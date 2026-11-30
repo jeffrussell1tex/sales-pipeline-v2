@@ -199,17 +199,26 @@ test('§0.285 an office save sent while another write holds the job waits for it
     neonConfig.webSocketConstructor = globalThis.WebSocket;
     const pool = new Pool({ connectionString: process.env.DATABASE_URL_TEST });
     const holder = await pool.connect();
-    let pending = null, waiting = 0;
+    let pending = null, waiting = 0, settled = false, polls = 0, waited = 0;
+    const began = Date.now();
     try {
         await holder.query('begin');
         await holder.query(`update dispatch_jobs set status = 'en_route', updated_at = now() where id = $1 and org_id = $2`, [id, A]);
         pending = put(A, { id, status: 'en_route' });
-        for (let i = 0; i < 400 && !waiting; i++) {
+        pending.then(() => { settled = true; }, () => { settled = true; });
+        // Bounded by time, never by a count of queries: on CI, 30 Nov, none of 400 of them (about 8 s) saw the save waiting, and
+        // the re-run was green (state §0.313; tests/itest-waits.test.mjs). Why is an open question: the job's log shows only
+        // that none of the 400 saw it; the save's own answer was not recorded — the message below now says it. It ends the
+        // moment the database shows the save waiting, or the save answers without waiting (an error, never a minute of polling).
+        const until = Date.now() + 60000;
+        while (!waiting && !settled && Date.now() < until) {
             // A session blocked by THIS one's lock, never another suite's wait (the suites run side by side; the pooler shows
             // its own reset as a waiting session's query, so the text cannot tell them apart).
             const { rows } = await holder.query(`select count(*)::int as n from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))`);
             waiting = rows[0].n;
+            polls++;
         }
+        waited = Date.now() - began;
         await holder.query('commit');
     } finally {
         holder.release();
@@ -217,7 +226,7 @@ test('§0.285 an office save sent while another write holds the job waits for it
     }
     // The save settled before anything is judged: a case that failed must not leave its request to land in the next one's.
     const res = await pending;
-    assert.ok(waiting > 0, 'the save reached the lock (the database shows it waiting)');
+    assert.ok(waiting > 0, `the save reached the lock (the database shows it waiting) — ${polls} checks over ${waited} ms; the save answered ${res.statusCode}: ${String(res.body).slice(0, 300)}`);
     assert.equal(res.statusCode, 200, res.body);
     assert.equal((await jobOf(id)).status, 'en_route');
     assert.deepEqual(await movesOf(id), [], 'REGRESSION: the save read the job before the other write landed — a move from scheduled recorded over a job en route');
