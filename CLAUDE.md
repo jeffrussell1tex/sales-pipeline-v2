@@ -540,6 +540,12 @@ One commit per verified batch; doc patch in the same commit.
   and a member is not told of their own act (by owner id). A deal's
   created date is the server's once it exists; its won date follows the
   stage (§0.240).
+- A mouse drop on the Pipeline board lands anywhere at or under its top: the column under
+  the pointer by x, across the whole window (`dropStageAtPoint`, src/utils/boardDrop.js);
+  above it a cancel; never a file, never over a popup; the touch drag is unchanged
+  (OPEN_ITEMS §4.2) (§0.312; Jeff, 30 Nov: "drag a deal anywhere on the screen"; THE
+  GUARD, tests/board-drop.test.mjs; guide §18b142 rule 2). Board drags are checked in
+  Jeff's Chrome — the app's browser pane delivers no native drop.
 - A danger confirm that is not a delete names its own button
   (`showConfirm`'s fourth argument, `{ confirm: 'Void invoice' }`) — never
   the "Delete" default (THE GUARD, tests/house-dialogs.test.mjs; state §0.272).

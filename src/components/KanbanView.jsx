@@ -6,6 +6,7 @@ import { maybeSaid } from '../utils/refusalWords.js';
 import { T } from '../tokens.js';
 import { todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
 import { stagesDrawn } from '../utils/stages.js';
+import { dropStageAtPoint } from '../utils/boardDrop.js';
 import { probabilityAfterMove } from '../utils/dealProbability.js';
 
 // ── Tokens — exact match to TOKENS in mockup ─────────────────
@@ -174,6 +175,13 @@ function KanbanCard({ opp, isSelected, onSelect, onOpen, isDragging, activities,
 // its chain began from, and a refusal puts back that.
 const dragBase = new WeakMap();   // an optimistic drag copy -> the copy its chain of drags began from
 
+// Whether a node sits in a layer drawn over the page — a popup, a window, a backdrop: an ancestor fixed in place. A drag
+// released there moves no deal behind it (state §0.312, the review).
+const inFixedLayer = (node) => {
+    for (let n = node; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') return true;
+    return false;
+};
+
 // ── Main KanbanView ──────────────────────────────────────────
 export default function KanbanView({
     pipelineFilteredOpps,
@@ -260,9 +268,44 @@ export default function KanbanView({
     // off the list written into the app had no column (state §0.299).
     const visibleStages = stagesDrawn(stages, pipelineFilteredOpps).filter(s => s !== 'Closed Lost');
 
+    // A drop anywhere on the screen at or under the board's top lands in the column under the pointer by x (state §0.312;
+    // Jeff, 30 Nov: "A user needs to be able to drag a deal anywhere on the screen and drop it in a new column and have it
+    // commit"). Only a column's own box took a drop: the empty board under a short column, the gaps, the page's margins
+    // and the window under the board drew the no-drop circle and sent nothing. While a deal of this board is dragged the
+    // document hears the drag and reads the column (dropStageAtPoint, over the board's box and its children's — its
+    // columns, in the order drawn — each clipped to the board, so a column scrolled out of view takes none); above the
+    // board's top is no column, a release there a cancel; a column for a stage off the org's list takes none (§0.299); the
+    // highlight follows the pointer. Never a file dragged in from outside, nor a release over a layer drawn over the page
+    // (inFixedLayer): no deal moves behind a popup. The drag's end is heard on the document too (the review, §0.312).
+    const boardRef = React.useRef(null);
+    const dragRef = React.useRef(null);
+    dragRef.current = { drawn: visibleStages, listed: stages, over: setKanbanDragOver, drop: handleKanbanDrop, end: setKanbanDragging };
+    React.useEffect(() => {
+        if (!kanbanDragging) return undefined;
+        const stageAt = (e) => {
+            const el = boardRef.current;
+            if (!el || [...(e.dataTransfer?.types || [])].includes('Files')) return null;
+            const layer = document.elementFromPoint(e.clientX, e.clientY);
+            if (layer && !el.contains(layer) && inFixedLayer(layer)) return null;
+            const { drawn, listed } = dragRef.current;
+            return dropStageAtPoint({ x: e.clientX, y: e.clientY }, el.getBoundingClientRect(), [...el.children].map((c) => c.getBoundingClientRect()), drawn, listed);
+        };
+        const onOver = (e) => { const stage = stageAt(e); dragRef.current.over(stage); if (stage) e.preventDefault(); };
+        const onDrop = (e) => { const stage = stageAt(e); if (!stage) return; e.preventDefault(); dragRef.current.drop(stage); };
+        const onEnd = () => { dragRef.current.over(null); dragRef.current.end(null); };
+        document.addEventListener('dragover', onOver);
+        document.addEventListener('drop', onDrop);
+        document.addEventListener('dragend', onEnd);
+        return () => {
+            document.removeEventListener('dragover', onOver);
+            document.removeEventListener('drop', onDrop);
+            document.removeEventListener('dragend', onEnd);
+        };
+    }, [kanbanDragging]);
+
     return (
         // Matches PV1Kanban layout exactly: flex row, gap 10, padding 0 24px 24px, overflowX auto
-        <div style={{
+        <div ref={boardRef} style={{
             display: 'flex',
             gap: 10,
             padding: '0 24px 24px',
@@ -279,9 +322,7 @@ export default function KanbanView({
                 return (
                     <div
                         key={stage}
-                        onDragOver={e => { if (!stages.includes(stage)) return; e.preventDefault(); setKanbanDragOver(stage); }}   // a stage off the org's list is drawn, never dropped on (§0.299)
-                        onDragLeave={() => setKanbanDragOver(null)}
-                        onDrop={() => { if (stages.includes(stage)) handleKanbanDrop(stage); }}
+                        // A mouse drop is the document's while a deal is dragged (above, §0.312): a column's own as well would send a second PUT for one drop.
                         onTouchMove={e => { if (!stages.includes(stage)) return; e.preventDefault(); setKanbanDragOver(stage); }}
                         onTouchEnd={() => { if (stages.includes(stage)) handleKanbanDrop(stage); }}
                         style={{ width: 200, flexShrink: 0 }}>
