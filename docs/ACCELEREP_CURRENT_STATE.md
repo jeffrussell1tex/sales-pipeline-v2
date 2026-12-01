@@ -9021,7 +9021,7 @@ Its check found that round's own Rename stage change could rename the wrong pipe
 **What Jeff sees.** Nothing on screen. A quote sent through the API with no billing email goes to the deal's primary contact only when the sender may see that contact; otherwise it is refused, saying to add a billing contact email.
 **The dev check:** none on screen; held by the push's CI.
 
-**Left, filed** (OPEN_ITEMS §4.6, left by §0.314 (a)-(b)).
+**Left, filed** (OPEN_ITEMS §4.6, left by §0.314 (a)-(b)). (a) answered 30 Nov, by design: a quote sent with no billing email still goes to a primary contact marked Do Not Contact (Jeff: "yes, send a quote to a do not contact").
 
 ### 0.313 An integration suite waits on the database by a deadline, never a count of tries — Built 30 Nov; **no browser check (tests only); one review; harness deferred — its 8 entries proven by hand**
 
