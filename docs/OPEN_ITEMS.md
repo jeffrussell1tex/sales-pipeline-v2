@@ -3217,7 +3217,10 @@ to add meetings. Nothing in the app adds a meeting to Google:
   customer now holds. An index (unique on org and
   account, where an account is set) would close the race but make such a
   merge fail. Jeff decides; quote -> job and the placeholder refuse a deal
-  two customers stand for either way.
+  two customers stand for either way. **Jeff, 1 Dec: "Block duplicate customers"** — asked to choose
+  among the remaining Next-up items, with: a database rule that makes a second customer for one account
+  impossible, a merge that would make one refused with a clear message, and a read-only check first that
+  no duplicates exist today. Being built in the next batch.
 - **A rep's Dispatch screen may find a deal's account where the server finds
   two** (§0.214's second review; read in code and run on made-up rows): for
   a deal with no account id, the won deal's placeholder reads the screen's
