@@ -557,13 +557,20 @@ const isUniqueViolation = (err) =>
     err?.cause?.code === '23505' ||
     /duplicate key value violates unique constraint/i.test(err?.message || '');
 
+// One customer for one CRM account (state §0.318): the index under it, and a unique violation of an index told apart by
+// its name — the driver's `constraint`, else its message (settings.mjs's lostFirstInsert reads one the same way).
+export const CUSTOMER_ACCOUNT_INDEX = 'dispatch_customers_org_account_uq';
+export const violatesIndex = (err, name) => [err, err?.cause].some((e) => e?.code === '23505'
+    && (e?.constraint === name || String(e?.message || '').includes(`"${name}"`)));
+
 export async function withNumberRetry(attempt, { tries = 5, label = 'record number' } = {}) {
     let lastErr;
     for (let i = 0; i < tries; i++) {
         try {
             return await attempt(i);
         } catch (err) {
-            if (!isUniqueViolation(err)) throw err;
+            // A customer's account another customer holds is no number taken: never retried — its write says it (§0.318).
+            if (!isUniqueViolation(err) || violatesIndex(err, CUSTOMER_ACCOUNT_INDEX)) throw err;
             lastErr = err;
             // Small jittered backoff so simultaneous callers do not re-collide in
             // lockstep on the retry.

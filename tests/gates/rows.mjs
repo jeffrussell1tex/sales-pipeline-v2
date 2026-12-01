@@ -875,13 +875,13 @@ export const UNREACHED = {
     '_dealScore.mjs': 1,
     '_heartbeat.mjs': 2,
     '_lib.mjs': 4,
-    '_links.mjs': 14,
+    '_links.mjs': 13,   // §0.318: the restore's request reaches one more
     'accounts.mjs': 6,
     'ai-score.mjs': 4,
     'api-keys.mjs': 1,
     'audit-stream.mjs': 1,
     'automations.mjs': 1,
-    'backup.mjs': 3,
+    'backup.mjs': 1,   // §0.318: a restore of a dispatch customer reached
     'calendar-add-event.mjs': 2,
     'coaching-notes.mjs': 1,
     'dashboard-configs.mjs': 1,
@@ -900,7 +900,7 @@ export const UNREACHED = {
     'invoices.mjs': 2,
     'lead-intake.mjs': 1,
     'lead-requests.mjs': 9,
-    'merge.mjs': 64,
+    'merge.mjs': 61,   // §0.318: a merge refused over a second customer reached
     'opportunities.mjs': 2,
     'pipeline-alerts.mjs': 9,
     'products.mjs': 1,

@@ -180,8 +180,27 @@ const settingsSaves = [
     { what: 'a stages list with no open stage', method: 'PUT', body: { funnelStages: CLOSES }, rows: inUse('Closed Won', 'p1') },
 ];
 
+// ── one dispatch customer for one CRM account (state §0.318) ─────────────
+// A merge that would leave the survivor two customers: refused in words before anything is written — the customers read.
+const mergeAccounts = [
+    { id: 'x1', orgId: 'org_a', name: 'Acme', accountTier: 'account', parentAccountId: null, mergeArchived: false },
+    { id: 'x2', orgId: 'org_a', name: 'Acme Co', accountTier: 'account', parentAccountId: null, mergeArchived: false },
+];
+const merge = [
+    { what: 'an account merge that would leave the survivor two dispatch customers - refused in words', method: 'POST',
+        body: { entityType: 'account', survivorId: 'x1', archivedId: 'x2', performedBy: 'Me' },
+        rows: { accounts: mergeAccounts, dispatch_customers: [{ id: 'dc1', name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'dc2', name: 'Acme Co', customerNumber: 'CUST-0002' }] } },
+];
+// A restore of a dispatch customer: this org's customers read first, a held account left to its customer.
+const backup = [
+    { what: 'a restore of a dispatch customer reads the org\'s customers first', method: 'PATCH',
+        body: { entities: { dispatch: { customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }] } } },
+        rows: { dispatch_customers: [{ id: 'dc1', accountId: 'x1' }] } },
+];
+
 export const REQUESTS = {
     'report-prompt': reportPrompt, settings: settingsSaves,
     documents, 'calendar-connections': calendarConnections, 'calendar-oauth-start': calendarOauthStart, 'calendar-oauth-callback': calendarOauthCallback,
     'ai-score': aiScore, 'email-inbound': emailInbound, 'send-email': sendEmail, 'send-sms': sendSms, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,
+    merge, backup,   // §0.318
 };

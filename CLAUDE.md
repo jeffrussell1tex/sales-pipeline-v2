@@ -400,7 +400,11 @@ One commit per verified batch; doc patch in the same commit.
   or a refusal — or, when no record has the name, a new customer; two
   customers for a deal are refused, naming both (quote ->
   job a 409 that writes nothing). One customer for one CRM account: the
-  customer create and edit refuse an account another customer holds.
+  customer create and edit refuse an account another customer holds, and
+  since §0.318 a unique index stands under every write — a merge or a
+  restore that would make a second is refused or unlinked in words (guide
+  §18b151; the index goes on the shared database only after production
+  ships the code).
   New Job's list holds every record its refusal names, first, by id
   (`refusalLeads`); a won deal two customers stand for makes no new
   customer while New Job carries it — a keystroke clears its words, never

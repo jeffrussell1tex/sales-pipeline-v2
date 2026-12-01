@@ -3,17 +3,18 @@ import { dispatchCustomers, dispatchServiceLocations } from '../../db/schema.js'
 import { eq, and, ne, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
-import { serverErrorBody, withNumberRetry, auditAs } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
 import { techScopeOf } from './_techScope.mjs';
 import { checkLinks } from './_links.mjs';
-import { accountInDispatch } from '../../src/utils/dispatchCustomer.js';
+import { accountInDispatch, accountLinkOf } from '../../src/utils/dispatchCustomer.js';
 
 // One customer for one CRM account (state §0.214; Jeff, 28 Oct: "Refuse it"): a write that names an account
 // anew — one the customer does not already hold — is refused (409, nothing written) while another customer of
 // this org stands for it, naming that customer. A business with several sites under one account keeps one
 // customer and a service location for each. An account the row already holds is never asked again, as a link
-// held is not (state §0.199). Read, then written: two writes at the same instant can still both pass (no index —
-// a merge moves a customer onto its survivor, which may hold one; OPEN_ITEMS §4.4).
+// held is not (state §0.199). Since §0.318 (Jeff, 1 Dec: "Block duplicate customers") the database's unique index
+// stands under it: two writes at the same instant — the second meets the index — are refused in the same words
+// (accountTakenAfter), never a 500; a blank account is no link, stored as none (accountLinkOf).
 async function accountTaken(orgId, accountId, selfId) {
     if (!accountId) return null;
     const [other] = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber })
@@ -23,6 +24,12 @@ async function accountTaken(orgId, accountId, selfId) {
     return other || null;
 }
 const takenReply = (other) => ({ statusCode: 409, headers, body: JSON.stringify({ error: accountInDispatch(other), field: 'accountId' }) });
+// A write the index refused (state §0.318): the customer that holds the account now, named — read after the refusal.
+async function accountTakenAfter(err, orgId, accountId, selfId) {
+    if (!violatesIndex(err, CUSTOMER_ACCOUNT_INDEX)) throw err;
+    const other = await accountTaken(orgId, accountId, selfId);
+    return other ? takenReply(other) : { statusCode: 409, headers, body: JSON.stringify({ error: 'That CRM account is already in Dispatch — add this site to its customer as a service location instead.', field: 'accountId' }) };
+}
 
 // A create's id this org holds already (state §0.290): an earlier press of the same create landed (its screen keeps the id
 // after an answer that proved nothing, §0.263), or two pressed at once — 409 code 'idInUse' with the row as stored, for the
@@ -280,6 +287,7 @@ export const handler = async (event) => {
             // account is no "already in Dispatch".
             const landed = await heldCustomer(orgId, data.id);
             if (landed) return landed;
+            if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
             // Its account, plan and preferred technician are this org's (state §0.199, §0.201).
             const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
@@ -329,12 +337,15 @@ export const handler = async (event) => {
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
-            const inserted = await withNumberRetry(async () => {
-                // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing.
-                const [made] = await db.insert(dispatchCustomers).values(buildRow(await nextCustomerNumber(orgId)))
-                    .onConflictDoNothing({ target: dispatchCustomers.id }).returning();
-                return made;
-            }, { label: 'customer number' });
+            let inserted;
+            try {
+                inserted = await withNumberRetry(async () => {
+                    // On its id alone: a number taken meanwhile is the retry's, never a create that wrote nothing.
+                    const [made] = await db.insert(dispatchCustomers).values(buildRow(await nextCustomerNumber(orgId)))
+                        .onConflictDoNothing({ target: dispatchCustomers.id }).returning();
+                    return made;
+                }, { label: 'customer number' });
+            } catch (raced) { return await accountTakenAfter(raced, orgId, data.accountId, data.id); }   // the index: the account taken since its check (§0.318)
             // Nothing written: the same create landed beside this one, or another org holds the id — the words alone (state
             // §0.166; this crashed, a 500 that said the id was taken elsewhere).
             if (!inserted) {
@@ -350,6 +361,7 @@ export const handler = async (event) => {
             const id = params.id;
             if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
             const data = JSON.parse(event.body || '{}');
+            if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
             // Its account, plan and preferred technician, named anew, are this org's; one the customer already
             // holds is not asked again (state §0.199, §0.201).
             if (CUSTOMER_LINKS.some((l) => l.key in data)) {
@@ -376,8 +388,11 @@ export const handler = async (event) => {
             if ('tags' in data) updates.tags = JSON.stringify(data.tags);
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
             // took (census-D §2C).
-            const [updated] = await db.update(dispatchCustomers).set(updates)
-                .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning();
+            let updated;
+            try {
+                [updated] = await db.update(dispatchCustomers).set(updates)
+                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning();
+            } catch (raced) { return await accountTakenAfter(raced, orgId, updates.accountId, id); }   // the index: the account taken since its check (§0.318)
             if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             await auditAs(orgId, auth.userId, { action: 'dispatch_customer.updated', entityType: 'dispatch_customer', entityId: updated.id, entityName: updated.name, detail: Object.keys(updates).filter(k => k !== 'updatedAt').join(', ').slice(0, 300) || null });
             return { statusCode: 200, headers, body: JSON.stringify({ customer: normaliseCust(updated) }) };

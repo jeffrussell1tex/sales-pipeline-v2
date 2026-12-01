@@ -137,6 +137,9 @@ export const ANSWERS = {
     },
     'netlify/functions/backup.mjs': {
         plain: { GET: ". adm3 adm3 adm3 adm3 adm3 adm3 out", POST: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PUT: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PATCH: ". adm3 adm3 adm3 adm3 adm3 adm3 out", DELETE: "x adm3 adm3 adm3 adm3 adm3 adm3 out", HEAD: "x adm3 adm3 adm3 adm3 adm3 adm3 out" },
+        aimed: [
+            ["a restore of a dispatch customer reads the org's customers first", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.318
+        ],
     },
     'netlify/functions/calendar-add-event.mjs': {
         plain: { GET: "x x x x x x x x", POST: ". . . . . . . out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
@@ -500,6 +503,9 @@ export const ANSWERS = {
     },
     'netlify/functions/merge.mjs': {
         plain: { GET: ". . mrg mrg mrg mrg mrg out", POST: ". . mrg mrg mrg mrg mrg out", PUT: "x x mrg mrg mrg mrg mrg out", PATCH: "x x mrg mrg mrg mrg mrg out", DELETE: "x x mrg mrg mrg mrg mrg out", HEAD: "x x mrg mrg mrg mrg mrg out" },
+        aimed: [
+            ['an account merge that would leave the survivor two dispatch customers - refused in words', '409 409 mrg mrg mrg mrg mrg out'],   // §0.318
+        ],
     },
     'netlify/functions/opportunities.mjs': {
         plain: { GET: ". . . . . . . out", POST: ". . . disp tech ro unk out", PUT: ". . . disp tech ro unk out", PATCH: "x x x disp tech ro unk out", DELETE: ". role role disp tech ro unk out", HEAD: "x x x x x x x out" },

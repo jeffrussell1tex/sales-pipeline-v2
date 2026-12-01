@@ -507,7 +507,7 @@ test('openDealsByAccount: each open deal once — by its link, or by the one liv
 
 test('the readers: quote -> job, the placeholder, New Job\'s field and Save, the customer form, the server\'s create and edit, the header', () => {
     const q = read('netlify/functions/quote-to-job.mjs');
-    assert.ok(q.includes("import { customerForDeal, dealCustomerRefusal } from '../../src/utils/dispatchCustomer.js';"));
+    assert.ok(q.includes("import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';"));
     assert.ok(q.includes('        const found = customerForDeal(orgCustomers, opp, orgAccounts);\n        // The 409 names what it refuses over: the customers, or — a deal on no account whose name two live accounts\n        // have, or only accounts merged into others — those accounts.\n        if (found.refusal) {'), 'refused, nothing written, before the customer or the job');
     // Moved in §0.269: the customer it makes is inserted inside the job's batch.
     assert.ok(q.includes('const found = customerForDeal(orgCustomers, opp, orgAccounts);') && q.indexOf('const found = customerForDeal(orgCustomers, opp, orgAccounts);') < q.indexOf('db.insert(dispatchCustomers).values({'));

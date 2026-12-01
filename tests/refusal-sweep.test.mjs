@@ -13813,7 +13813,11 @@ test('§0.268 THE CLASS — no Dispatch POST or PUT reads its row again after it
     }
     // Moved in §0.285 (19 → 18): the office's job update answers from its own write through officeWrite — one statement, the
     // job's locked read a with-list the update joins, returning the job as written and as it was — pinned here by its lines.
-    assert.ok(answered >= 18, `the answered writes scanned (${answered}) — one the scan stops reaching fails here (the §0.268 review)`);
+    // Moved in §0.318 (18 → 17): the customer edit's update sits in a try — the index's refusal said (accountTakenAfter) — so
+    // `const [updated] = …` reads `[updated] = …` after a `let`; it still answers from its own write, pinned here by its lines.
+    assert.ok(answered >= 17, `the answered writes scanned (${answered}) — one the scan stops reaching fails here (the §0.268 review)`);
+    assert.ok(code(read('netlify/functions/dispatch-customers.mjs')).includes("                [updated] = await db.update(dispatchCustomers).set(updates)\n                    .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId))).returning();\n"),
+        'the customer edit answered from its own write (§0.318: in a try)');
     {
         // Moved in §0.286: officeWrite takes the status the save's screen saw the job in (`fromStatus`); its locked read finds
         // the job only while it stands there (`seen`, none when the body names none) — still one statement, the same lines.
@@ -13918,7 +13922,8 @@ test('§0.269 quote → job: the customer it makes, the job, its lines and its h
         '...(rows.length ? [db.insert(dispatchJobLineItems).values(rows)] : []),', 'db.insert(dispatchJobStatusHistory).values({');
     assert.ok(post.includes('return made[customerCreated ? 1 : 0][0];'), 'the job, from its own insert — after the customer when one is made');
     // Both numbers are taken inside the retry, so a collision runs the whole batch again on fresh numbers.
-    const retry = between(post, 'const written = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
+    // Moved in §0.318: `written` is declared before a try — the index's refusal of the customer it makes said (JOB_CUSTOMER_RACE).
+    const retry = between(post, 'written = await withNumberRetry(async () => {', "}, { label: 'job or customer number' });");
     order(retry, 'const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;', 'const jobNumber = await nextJobNumber(orgId);', 'const made = await db.batch([');
     // The audits only after it all landed.
     order(post, "}, { label: 'job or customer number' });", "if (customerCreated) await auditAs(orgId, userId, { action: 'dispatch_customer.created'", "action: 'dispatch_job.created_from_quote'");

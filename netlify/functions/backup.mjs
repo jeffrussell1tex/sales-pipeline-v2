@@ -14,6 +14,7 @@ import { serverErrorBody, auditAs, memberNamesOf } from './_lib.mjs';
 // One name per member of an org (state §0.196).
 import { restorableMembers, restoreNotes, droppedErrors } from '../../src/utils/memberName.js';
 import { clearStrayLinks } from './_links.mjs';
+import { restoredCustomerLinks, restoredUnlinkedWords } from '../../src/utils/dispatchCustomer.js';
 import { invalidateRoster } from './_lib.mjs';
 // A restored settings row's revision tokens are its own (state §0.224 — batch 4b-3, step B).
 import { REV_KEYS, revsMinted } from '../../src/utils/settingsRevs.js';
@@ -479,6 +480,7 @@ export const handler = async (event) => {
 
             // Dispatch entities (nested under entities.dispatch)
             const dispatch = ents.dispatch;
+            let customerStrays = 0;   // a restored customer's link to no account of this org, cleared before its insert (state §0.318)
             if (dispatch && typeof dispatch === 'object') {
                 const dispatchEntities = [
                     { key: 'technicians',      table: dispatchTechnicians      },
@@ -491,10 +493,31 @@ export const handler = async (event) => {
                     { key: 'jobStatusHistory', table: dispatchJobStatusHistory },
                 ];
                 for (const { key, table } of dispatchEntities) {
-                    const rows = dispatch[key];
+                    let rows = dispatch[key];
                     if (!Array.isArray(rows) || rows.length === 0) continue;
+                    // One customer for one CRM account (state §0.318): a file customer on an account of this org another
+                    // customer stands for — or an earlier one of the file — lands with no account, and the restore says so
+                    // once the insert wrote it (the review: said before, a row the insert skipped was said twice).
+                    let unlinkedIds = [], strayIds = [];
+                    if (key === 'customers') {
+                        try {
+                            const held = await db.select({ id: dispatchCustomers.id, accountId: dispatchCustomers.accountId, customerNumber: dispatchCustomers.customerNumber })
+                                .from(dispatchCustomers).where(eq(dispatchCustomers.orgId, orgId));
+                            const orgAccountIds = new Set((await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.orgId, orgId))).map((a) => a.id));
+                            const linked = restoredCustomerLinks(rows, held, orgAccountIds);
+                            rows = linked.rows;
+                            unlinkedIds = linked.unlinkedIds;
+                            strayIds = linked.strayIds;
+                        } catch (e) { errs.push(`dispatch.customers: not restored — their accounts could not be checked (${e?.cause?.message || e?.message})`); continue; }
+                    }
                     try { imported += await upsertChunked(table, rows); }
                     catch (e) { errs.push(`dispatch.${key}: ${e.message}`); }
+                    if (unlinkedIds.length || strayIds.length) {
+                        const written = new Set(restored.get(table) || []);
+                        const n = unlinkedIds.filter((id) => written.has(id)).length;
+                        if (n) notes.push(restoredUnlinkedWords(n));
+                        customerStrays += strayIds.filter((id) => written.has(id)).length;   // counted with the cleared links, below
+                    }
                     sayRefused(`dispatch.${key}`, table);
                 }
             }
@@ -518,7 +541,8 @@ export const handler = async (event) => {
             let swept = null;
             try {
                 swept = await clearStrayLinks(orgId, restored);
-                if (swept.cleared) notes.push(`${swept.cleared} link${swept.cleared === 1 ? '' : 's'} that named no record of this organization ${swept.cleared === 1 ? 'was' : 'were'} cleared.`);
+                const cleared = swept.cleared + customerStrays;   // the customers' strays cleared before their insert too (state §0.318)
+                if (cleared) notes.push(`${cleared} link${cleared === 1 ? '' : 's'} that named no record of this organization ${cleared === 1 ? 'was' : 'were'} cleared.`);
                 if (swept.jobsWithoutCustomer) notes.push(`${swept.jobsWithoutCustomer} job${swept.jobsWithoutCustomer === 1 ? ' names' : 's name'} a customer that is not in this organization — a job's customer can't be cleared, so ${swept.jobsWithoutCustomer === 1 ? 'it was' : 'they were'} left as restored.`);
                 if (swept.quotesWithoutDeal) notes.push(`${swept.quotesWithoutDeal} quote${swept.quotesWithoutDeal === 1 ? ' names' : 's name'} a deal that is not in this organization — a quote's deal can't be cleared, so ${swept.quotesWithoutDeal === 1 ? 'it was' : 'they were'} left as restored.`);
                 if (swept.locationsWithoutCustomer) notes.push(`${swept.locationsWithoutCustomer} service location${swept.locationsWithoutCustomer === 1 ? ' names' : 's name'} a customer that is not in this organization — a location's customer can't be cleared, so ${swept.locationsWithoutCustomer === 1 ? 'it was' : 'they were'} left as restored.`);
@@ -553,7 +577,7 @@ export const handler = async (event) => {
             // write an Admin can make, and the one the log must carry (§0.143).
             // The links it cleared and the rows it left are the log's too (§0.143), not only the answer's.
             const linkDetail = swept ? [
-                swept.cleared ? `${swept.cleared} link${swept.cleared === 1 ? '' : 's'} cleared` : '',
+                (swept.cleared + customerStrays) ? `${swept.cleared + customerStrays} link${swept.cleared + customerStrays === 1 ? '' : 's'} cleared` : '',   // the customers' strays too (state §0.318)
                 swept.jobsWithoutCustomer ? `${swept.jobsWithoutCustomer} job${swept.jobsWithoutCustomer === 1 ? '' : 's'} with a customer not in this org` : '',
                 swept.quotesWithoutDeal ? `${swept.quotesWithoutDeal} quote${swept.quotesWithoutDeal === 1 ? '' : 's'} with a deal not in this org` : '',
                 swept.locationsWithoutCustomer ? `${swept.locationsWithoutCustomer} location${swept.locationsWithoutCustomer === 1 ? '' : 's'} with a customer not in this org` : '',

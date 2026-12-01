@@ -395,11 +395,14 @@ test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link 
     assert.ok(after(raw, 'swept = await clearStrayLinks(orgId, restored);', '// Record a synthetic snapshot entry'), 'the snapshot comment stays on the snapshot');
     assert.ok(b.includes('} catch (e) { errs.push(`links: not checked — ${e?.cause?.message || e?.message}`); }'), 'a clean-up that throws is said in its cause, and the restore stands');
     assert.ok(b.includes("if (swept.failed.length) errs.push(`links: not checked on ${swept.failed.join(', ')} — the restore stands, those links as the file had them.`);"), 'a field it could not check is named (the review, restore S2)');
-    assert.ok(b.includes("if (swept.cleared) notes.push(`${swept.cleared} link${swept.cleared === 1 ? '' : 's'} that named no record of this organization ${swept.cleared === 1 ? 'was' : 'were'} cleared.`);"), 'the answer says how many');
+    // Moved in §0.318: a restored customer's link to no account of this org is cleared before its insert (the index would
+    // skip it over another stray of the same id) and counted here with the rest — the answer and the log alike.
+    assert.ok(b.includes('const cleared = swept.cleared + customerStrays;') && b.includes("if (cleared) notes.push(`${cleared} link${cleared === 1 ? '' : 's'} that named no record of this organization ${cleared === 1 ? 'was' : 'were'} cleared.`);"), 'the answer says how many');
+    assert.ok(b.includes("(swept.cleared + customerStrays) ? `${swept.cleared + customerStrays} link${swept.cleared + customerStrays === 1 ? '' : 's'} cleared` : '',"), 'and the log');
     assert.ok(b.includes("if (swept.jobsWithoutCustomer) notes.push(`${swept.jobsWithoutCustomer} job${swept.jobsWithoutCustomer === 1 ? ' names' : 's name'} a customer that is not in this organization — a job's customer can't be cleared, so ${swept.jobsWithoutCustomer === 1 ? 'it was' : 'they were'} left as restored.`);"), "and the jobs whose customer it can't clear");
     assert.ok(b.includes("if (swept.quotesWithoutDeal) notes.push(`${swept.quotesWithoutDeal} quote${swept.quotesWithoutDeal === 1 ? ' names' : 's name'} a deal that is not in this organization — a quote's deal can't be cleared, so ${swept.quotesWithoutDeal === 1 ? 'it was' : 'they were'} left as restored.`);"), "and the quotes whose deal it can't clear (the review, restore S1)");
     assert.ok(b.includes("detail: `${imported} records imported${linkDetail ? ` · ${linkDetail}` : ''}"), 'the log carries the counts, not only the answer (the review, restore S5; §0.143)');
-    assert.ok(b.includes("swept.cleared ? `${swept.cleared} link${swept.cleared === 1 ? '' : 's'} cleared` : '',"));
+    assert.ok(b.includes("(swept.cleared + customerStrays) ? `${swept.cleared + customerStrays} link${swept.cleared + customerStrays === 1 ? '' : 's'} cleared` : '',"));   // moved in §0.318: the customers' strays counted too
     const l = fn('_links');
     const sweep = l.slice(l.indexOf('const RESTORE_LINKS = ['));
     assert.ok(sweep.length > 1000, 'the clean-up is there');

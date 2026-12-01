@@ -51,6 +51,9 @@ const NAMED = [
     { file: 'tests/auth-gated-loads.test.mjs',
       text: "setTimeout(() => { globalThis.window.__getClerkToken = () => Promise.resolve('t'); }, 150)",
       why: 'the token is staged to arrive 150 ms after the load begins, while the load polls for it on its own 100 ms clock (storage.js waitForToken) — the time must pass, a turn would not' },
+    { file: 'tests/customer-account.test.mjs',
+      text: 'globalThis.setTimeout',
+      why: "the real timer saved, never called: a fake installed over it runs withNumberRetry's jittered backoff at once (a setImmediate turn), and the real one is put back after (state §0.318)" },
 ];
 
 const CLOCK = new Set(['setTimeout', 'setInterval']);

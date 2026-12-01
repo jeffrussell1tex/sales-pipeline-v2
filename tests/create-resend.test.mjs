@@ -21,6 +21,7 @@ import { defaultWorkWeek } from '../src/utils/workWeek.js';
 import { loginAsked, loginDecided } from '../src/utils/techLogin.js';
 import { coveredJobTypesOf, coveredToStore } from '../src/utils/planLinks.js';
 import { percentRefused } from '../src/utils/quoteTotals.js';
+import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
 
 const ROOT = new URL('../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -819,6 +820,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         loginAsked, loginDecided, coveredJobTypesOf, coveredToStore, percentRefused, defaultWorkWeek,
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
+        accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)
         withNumberRetry: async (attempt) => { for (;;) try { return await attempt(); } catch (e) { if (e.code !== '23505') throw e; } },
         nextJobNumber: async () => `JOB-${++n}`, nextCustomerNumber: async () => `CUST-${++n}`,
         recordStatusChange: async (...a) => { log.push(['history', ...a]); }, notifyCustomer: async (a) => { log.push(['notice', a.before, a.after.id]); },

@@ -3160,7 +3160,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   of an unordered read: quote -> job refuses (409, both named) and a won
   deal's placeholder asks to pick (dispatchCustomer.js customerForDeal), and
   the server refuses a NEW second customer for one account — the merge
-  itself still makes one. The census of 28 Oct (SELECT counts only, 20:50
+  itself still makes one (since §0.318 no longer: it is refused, naming both, and the index stands under every write). The census of 28 Oct (SELECT counts only, 20:50
   UTC; docs/design/links-batch-2/ANSWERS.md): no account in any org has two
   customers, and no customer is linked to a merged-away account; customers
   NAMED as a merged-away account and linked to its survivor were not
@@ -3206,7 +3206,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   value is drawn as itself; then Jeff picks the rule — disabled is the one
   the role selects and §0.209 follow: `disabled` on all six, §16's example
   made to match, and that pin and harness entry updated, in one batch.
-- **One customer for one CRM account is read, then written** (§0.214; read
+- ~~**One customer for one CRM account is read, then written** (§0.214; read
   in code): dispatch-customers.mjs asks for another customer of the account
   before its insert, with no index under it, so two creates at one instant
   can both pass (quote-to-job.mjs's create is read, then written, the same
@@ -3220,7 +3220,8 @@ to add meetings. Nothing in the app adds a meeting to Google:
   two customers stand for either way. **Jeff, 1 Dec: "Block duplicate customers"** — asked to choose
   among the remaining Next-up items, with: a database rule that makes a second customer for one account
   impossible, a merge that would make one refused with a clear message, and a read-only check first that
-  no duplicates exist today. Being built in the next batch.
+  no duplicates exist today. Being built in the next batch.~~ — **DONE in §0.318 (BUILT 1 Dec; guide §18b151)**: the index `dispatch_customers_org_account_uq` stands under every write (built by db/apply-dispatch-customer-account.mjs — on the TEST database; the APP database owed after the production ship), each write saying its refusal in words; a merge leaving two refused before its batch; a restore putting such a customer back without the link, said. The read-only check of 1 Dec: no account with two customers. Left by it: "Left by §0.318", below.
+- **Left by §0.318** (1 Dec; its review; read in code): (a) **owed, Jeff's word: the index on the APP database** — after §0.318 ships to production (master); then `node --env-file=.env db/apply-dispatch-customer-account.mjs` (checks only; 1 Dec it found no account with two customers), then `--apply`. Until then the APP database has no index and the writes keep §0.214's check before them (High once shipped); (b) a customer linked between a restore's read of this org's customers and its insert is skipped by the index, counted "already here" (the review: refuted 2/2 as a silent drop — it is said, as every unique conflict of a restore is; an Admin-only race) (Low); (c) dispatch-customer.itest still seeds D_RES and its quote, unused since I1 was rewritten (nit).
 - **A rep's Dispatch screen may find a deal's account where the server finds
   two** (§0.214's second review; read in code and run on made-up rows): for
   a deal with no account id, the won deal's placeholder reads the screen's

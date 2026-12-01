@@ -216,3 +216,60 @@ export const DEAL_NEEDS_PICK = 'More than one dispatch customer stands for this 
 export function accountInDispatch(c) {
     return `That CRM account is already in Dispatch as ${customerLabel(c)} — add this site to it as a service location instead.`;
 }
+
+// ── One customer for one CRM account, made impossible to break (state §0.318; OPEN_ITEMS §4.4 — Jeff, 1 Dec: "Block
+// duplicate customers"). The database's unique index (dispatch_customers_org_account_uq, on org and account where an
+// account is set and not blank — db/apply-dispatch-customer-account.mjs) stands under every write; each write that
+// would break it says so in words, never a 500.
+
+// A blank account is no link: stored as none (the index leaves a blank out, as it does none).
+export const accountLinkOf = (value) => (value === '' ? null : value);
+
+// A merge that would leave the survivor more than one customer — the customers on the two accounts, as read before the
+// merge — is refused, naming them; null when one or none stands on them.
+export function mergeCustomerRefusal(archName, survName, customers) {
+    if (!Array.isArray(customers) || customers.length < 2) return null;
+    const into = String(survName ?? '').trim();
+    const labels = [...customers]
+        .sort((a, b) => String(a.customerNumber ?? '').localeCompare(String(b.customerNumber ?? '')) || String(a.name ?? '').localeCompare(String(b.name ?? '')))
+        .map(customerLabel).join(', ');
+    return `Merging “${String(archName ?? '').trim()}” into “${into}” would give “${into}” ${customers.length} Dispatch customers — ${labels} — and a CRM account has one. Unlink all but one under Dispatch → Customers (turn Dispatch on in Settings first if it is off), then merge again.`;
+}
+// A customer linked to either account between the merge's read and its write: the index refused the batch, nothing written.
+export const MERGE_CUSTOMER_CHANGED = 'A Dispatch customer was linked to one of these accounts while the merge was being made — a CRM account has one. Re-open and review again.';
+// A merge's Undo that would put a customer back on the account merged away while another stands for it (only a backup
+// restore can put one there): nothing written.
+export const undoCustomerRefusal = (archName) => `A Dispatch customer now stands for “${String(archName ?? '').trim()}”, the account merged away — a CRM account has one. Unlink it under Dispatch → Customers (turn Dispatch on in Settings first if it is off), then undo the merge again.`;
+// quote -> job making a customer for an account another press gave one between its read and its write: nothing written.
+export const JOB_CUSTOMER_RACE = "A Dispatch customer was just made for this deal's account — nothing was written. Create the job again to use it.";
+
+// A backup restore's customers (rows of the file) over this org's customers now (held: { id, accountId, customerNumber })
+// and this org's account ids (orgAccountIds): a file customer on an account of this org another customer stands for —
+// held here, or kept by an earlier row of the file — lands with no account; its id is handed back (unlinkedIds), counted
+// once the insert wrote it. A blank account lands as none. Left as the file has it, and claiming no account: a row whose
+// id this org holds, or whose number it holds (the insert leaves either as it is — the review: a row it skips took the
+// account from a later one). A row naming no account of this org — a stray link — lands with none, its id handed back
+// (strayIds) to be counted with the restore's cleared links: cleared after the insert, the index skipped it over another
+// stray of the same id here (link-ids.itest's restore); it claims no account (the review: another org's account id
+// claimed by a stray link here unlinked the file's own, saying another customer stood for it).
+export function restoredCustomerLinks(rows, held, orgAccountIds) {
+    const ours = orgAccountIds instanceof Set ? orgAccountIds : new Set(orgAccountIds || []);
+    const holder = new Map();
+    for (const c of held || []) { const a = accountLinkOf(c?.accountId); if (a) holder.set(a, c.id); }   // a stray held here is never asked: a file row naming no account of this org is cleared first
+    const heldIds = new Set((held || []).map((c) => c?.id));
+    const heldNumbers = new Set((held || []).map((c) => c?.customerNumber).filter((n) => n != null && n !== ''));
+    const unlinkedIds = [], strayIds = [];
+    const out = (rows || []).map((r) => {
+        if (!r || typeof r !== 'object' || heldIds.has(r.id)) return r;
+        if (r.customerNumber != null && r.customerNumber !== '' && heldNumbers.has(r.customerNumber)) return r;
+        const a = accountLinkOf(r.accountId);
+        if (!a) return r.accountId === '' ? { ...r, accountId: null } : r;
+        if (!ours.has(a)) { strayIds.push(r.id); return { ...r, accountId: null }; }
+        const by = holder.get(a);
+        if (by !== undefined && by !== r.id) { unlinkedIds.push(r.id); return { ...r, accountId: null }; }
+        holder.set(a, r.id);
+        return r;
+    });
+    return { rows: out, unlinked: unlinkedIds.length, unlinkedIds, strayIds };
+}
+export const restoredUnlinkedWords = (n) => `${n} Dispatch customer${n === 1 ? '' : 's'} restored without ${n === 1 ? 'its' : 'their'} CRM account — another customer stands for it, and a CRM account has one.`;

@@ -37,11 +37,11 @@ import { randomUUID } from 'node:crypto';
 import { verifyAuth, isTechnician } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { dealAccess } from './_dealAccess.mjs';
-import { serverErrorBody, withNumberRetry, auditAs } from './_lib.mjs';
+import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
 import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
 import { nextCustomerNumber } from './dispatch-customers.mjs';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
-import { customerForDeal, dealCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
+import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -183,7 +183,9 @@ export const handler = async (event) => {
         // behind it, answered 500 — and every press after was refused "already exists for this quote" over that job, so its
         // lines never came (census-D §2B-C). The numbers are taken inside the retry; one another press took fails the batch
         // whole and is tried again. The job is answered by its own insert — no read after the commit.
-        const written = await withNumberRetry(async () => {
+        let written;
+        try {
+        written = await withNumberRetry(async () => {
             const customerNumber = customerCreated ? await nextCustomerNumber(orgId) : null;
             const jobNumber = await nextJobNumber(orgId);
             const made = await db.batch([
@@ -219,6 +221,12 @@ export const handler = async (event) => {
             ]);
             return made[customerCreated ? 1 : 0][0];
         }, { label: 'job or customer number' });
+        } catch (raced) {
+            // The customer it made met the index — another press gave the deal's account one since this read (state §0.318):
+            // the batch wrote nothing; said, never a 500. Pressed again, the account's customer is found and taken.
+            if (customerCreated && violatesIndex(raced, CUSTOMER_ACCOUNT_INDEX)) return reply(409, { error: JOB_CUSTOMER_RACE, code: 'stale' });
+            throw raced;
+        }
 
         if (customerCreated) await auditAs(orgId, userId, { action: 'dispatch_customer.created', entityType: 'dispatch_customer', entityId: customer.id, entityName: customer.name, detail: `from quote ${quote.quoteNumber}` });
         await auditAs(orgId, userId, {

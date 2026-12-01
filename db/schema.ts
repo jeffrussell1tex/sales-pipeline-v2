@@ -1034,6 +1034,10 @@ export const dispatchCustomers = pgTable('dispatch_customers', {
     // add-one race in nextCustomerNumber: two concurrent creates now surface as a
     // 23505 the endpoint retries, rather than two customers sharing CUST-0007.
     uniqueIndex('dispatch_customers_org_number_uq').on(t.orgId, t.customerNumber),
+    // One customer for one CRM account (state §0.318; Jeff, 1 Dec: "Block duplicate customers"): an account set and not
+    // blank is one customer's in an org. Built by db/apply-dispatch-customer-account.mjs (never drizzle-kit push); every
+    // write that would break it is refused in words first, and its 23505 is said too (_lib.mjs CUSTOMER_ACCOUNT_INDEX).
+    uniqueIndex('dispatch_customers_org_account_uq').on(t.orgId, t.accountId).where(sql`${t.accountId} is not null and ${t.accountId} <> ''`),
 ]);
 
 // ── DISPATCH SERVICE PLANS ────────────────────────────────────────────────────

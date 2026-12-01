@@ -2,8 +2,9 @@
 //
 // A pick is saved as the record picked — Dispatch's customer (state §0.214; batch 2 of OPEN_ITEMS §1 item 1; Jeff,
 // 28 Oct: "Refuse, name both", "Refuse it"). Against the test database, through the real handlers:
-//   I1  quote -> job on a deal two customers stand for by its account (a merge's leftover): 409, both named by
-//       number, nothing written — no job, no customer, no audit row.
+//   I1  a second customer for one account (a merge's leftover, before §0.318) cannot be stored: the database's index
+//       refuses it, nothing written. (quote -> job's refusal of a deal two customers stand for by its account — data
+//       from before the index — is held on made-up rows, tests/dispatch-customer.test.mjs.)
 //   I2  quote -> job on the unit's deal, where only the site (its twin, one name) has a customer: a customer is made
 //       for the unit — the site's is never taken by its name.
 //   I3  quote -> job on a deal with no account id, two customers of its name (punctuation aside): 409 by name.
@@ -13,7 +14,8 @@
 //       it, nothing written; the same customer re-POSTed is answered with itself, nothing written (§0.290); org B's customer on
 //       its own account of the same name is no bar.
 //   I6  the customer edit: linking an account another customer stands for — 409, nothing written; a save of other
-//       fields on a customer whose account another already shares (stored before §0.214) is never asked again.
+//       fields on a customer naming the account it holds saves (that it asks no account is held on the gate engine,
+//       tests/customer-account.test.mjs).
 //   I7  org B's rows are as seeded.
 //   I8  quote -> job on a deal with no account id whose name is one live account's, that account's customer of
 //       another name: that customer — as the placeholder finds it (the review: the server read no accounts and
@@ -86,7 +88,8 @@ const ORGS = [A, B];
 const ID = (s) => 'itest_dcust_' + s;
 const CLERK_A = 'clerk_itest_dcust_admin', CLERK_B = 'clerk_itest_dcust_b';
 
-// Org A: Shell, its unit and its site (one name); Resinall, which a merge left with two customers; Acme, Inc., with a
+// Org A: Shell, its unit and its site (one name); Resinall, with its customer and a second of its name linked to nothing
+// (a merge's leftover of two on one account cannot be stored since §0.318); Acme, Inc., with a
 // customer typed as "Acme Inc" and linked to nothing; Lone Star, no customer. Org B: its own Resinall and customer.
 const SHELL = ID('acc_shell'), UNIT = ID('acc_unit'), SITE = ID('acc_site'), RESINALL = ID('acc_resinall'),
       ACME = ID('acc_acme'), LONE = ID('acc_lone'), B_ACCT = ID('acc_b'),
@@ -157,7 +160,7 @@ before(async () => {
     await db.insert(dispatchCustomers).values([
         { id: C_SITE, orgId: A, name: 'Dcust Shell - Port Allen', accountId: SITE, customerNumber: 'CUST-0001' },
         { id: C_RES, orgId: A, name: 'Dcust Resinall', accountId: RESINALL, customerNumber: 'CUST-0002' },
-        { id: C_RES_INC, orgId: A, name: 'Dcust Resinall, Inc.', accountId: RESINALL, customerNumber: 'CUST-0003' },
+        { id: C_RES_INC, orgId: A, name: 'Dcust Resinall, Inc.', accountId: null, customerNumber: 'CUST-0003' },   // on no account since §0.318
         { id: C_ACME, orgId: A, name: 'Dcust Acme Inc', accountId: null, customerNumber: 'CUST-0004' },
         { id: C_TWIN1, orgId: A, name: 'Dcust Twin Co', accountId: null, customerNumber: 'CUST-0005' },
         { id: C_TWIN2, orgId: A, name: 'DCUST TWIN CO.', accountId: null, customerNumber: 'CUST-0006' },
@@ -187,16 +190,17 @@ before(async () => {
 
 after(async () => { await cleanup(); });
 
-test('I1 — quote -> job on a deal two customers stand for by its account: 409, both named by number, nothing written', async () => {
+// Moved by design in §0.318 (Jeff, 1 Dec: "Block duplicate customers"): the leftover the old I1 seeded — two customers on
+// Resinall — is refused by the database now; quote -> job's refusal of such data is held on made-up rows
+// (tests/dispatch-customer.test.mjs, customerForDeal's 'many' by account), and the new rule's writes in
+// tests/integration/customer-account.itest.mjs.
+test('I1 — a second customer for one account cannot be stored: the database refuses it, nothing written', async () => {
     const custBefore = (await rowsOf(dispatchCustomers)).length;
-    const r = await call(toJob, 'POST', { body: { quoteId: Q(D_RES) } });
-    assert.equal(r.status, 409, JSON.stringify(r.body));
-    assert.equal(r.body.error, "More than one dispatch customer is linked to this deal's account — “Dcust Resinall” (CUST-0002), “Dcust Resinall, Inc.” (CUST-0003). Unlink the wrong one under Dispatch → Customers, then create the job again.");
-    assert.deepEqual(r.body.customers.map((c) => c.id).sort(), [C_RES, C_RES_INC].sort());
-    assert.equal(r.body.job, undefined, 'no job carried — the quote card shows the words');
+    await assert.rejects(db.update(dispatchCustomers).set({ accountId: RESINALL }).where(eq(dispatchCustomers.id, C_RES_INC)),
+        (e) => [e, e?.cause].some((x) => x?.code === '23505' && String(x?.constraint || x?.message || '').includes('dispatch_customers_org_account_uq')), 'refused by the index');
+    assert.equal((await one(dispatchCustomers, C_RES_INC)).accountId, null, 'nothing written');
+    assert.equal((await rowsOf(dispatchCustomers)).length, custBefore);
     assert.equal((await rowsOf(dispatchJobs)).length, 0, 'no job');
-    assert.equal((await rowsOf(dispatchCustomers)).length, custBefore, 'no customer');
-    assert.equal((await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.action, 'dispatch_job.created_from_quote')))).length, 0);
 });
 
 test("I2 — quote -> job on the unit's deal: the site's customer (the twin's, one name) is never taken — the unit gets its own", async () => {
@@ -259,11 +263,12 @@ test("I6 — the edit: linking an account another customer stands for is refused
     assert.equal(r.body.field, 'accountId');
     const twin = await one(dispatchCustomers, C_TWIN1);
     assert.deepEqual([twin.accountId, twin.name], [null, 'Dcust Twin Co'], 'nothing written — the name with it');
-    // Resinall's two customers, stored before: each saves its other fields with the account it holds, sent whole as the
-    // form sends it.
-    const keep = await call(custFn, 'PUT', { qs: { id: C_RES_INC }, body: { accountId: RESINALL, notes: 'still here' } });
+    // Resinall's customer saves its other fields with the account it holds, sent whole as the form sends it (moved in
+    // §0.318: its twin on the same account, stored before §0.214, cannot be stored now — that the save asks no account is
+    // held on the gate engine, tests/customer-account.test.mjs).
+    const keep = await call(custFn, 'PUT', { qs: { id: C_RES }, body: { accountId: RESINALL, notes: 'still here' } });
     assert.equal(keep.status, 200, JSON.stringify(keep.body));
-    assert.equal((await one(dispatchCustomers, C_RES_INC)).notes, 'still here');
+    assert.equal((await one(dispatchCustomers, C_RES)).notes, 'still here');
     // And linking to an account no customer holds saves.
     const free = await call(custFn, 'PUT', { qs: { id: C_TWIN2 }, body: { accountId: SHELL } });
     assert.equal(free.status, 200, JSON.stringify(free.body));

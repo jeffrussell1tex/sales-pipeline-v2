@@ -5,7 +5,8 @@ import {
 } from '../../db/schema.js';
 import { eq, and, or, isNull, inArray, desc, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
-import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
+import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
+import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
 import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched } from '../../src/utils/mergeLinks.js';
@@ -72,6 +73,8 @@ export const MERGE_CHANGED = 'One of these records changed while the merge was b
 async function mergeBatch(ops, { table, survivorId, archivedId, orgId, headers }) {
     try { return { results: await db.batch(ops) }; }
     catch (e) {
+        // A customer linked to either account since the merge's read: the index refused the batch, nothing written (§0.318).
+        if (violatesIndex(e, CUSTOMER_ACCOUNT_INDEX)) return { refused: { statusCode: 409, headers, body: JSON.stringify({ error: MERGE_CUSTOMER_CHANGED }) } };
         if (!['22012', '40001', '40P01'].includes(String(e?.cause?.code || e?.code || ''))) throw e;
         const rows = await db.select({ id: table.id, mergeArchived: table.mergeArchived }).from(table).where(and(eq(table.orgId, orgId), inArray(table.id, [survivorId, archivedId])));
         const now = (id) => rows.find((r) => r.id === id);
@@ -191,6 +194,14 @@ export const handler = async (event) => {
         const oldSurvName = surv.name;
         const survName = (resolved.name != null && String(resolved.name).trim()) ? resolved.name : oldSurvName;
         const archName = arch.name;
+
+        // One customer for one CRM account (state §0.318; Jeff, 1 Dec: "Block duplicate customers"): a merge that would
+        // leave the survivor more than one dispatch customer — the two accounts' customers, read in this org — is refused,
+        // naming them, nothing written; the database's index stands under it for one linked since (mergeBatch).
+        const pairCustomers = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name, customerNumber: dispatchCustomers.customerNumber })
+            .from(dispatchCustomers).where(and(eq(dispatchCustomers.orgId, orgId), inArray(dispatchCustomers.accountId, [survivorId, archivedId])));
+        const customerRefusal = mergeCustomerRefusal(archName, survName, pairCustomers);
+        if (customerRefusal) return { statusCode: 409, headers, body: JSON.stringify({ error: customerRefusal }) };
 
         // Name-string references that should now point at the surviving name.
         const nameOldValues = [archName];
@@ -715,6 +726,8 @@ export function undoOps(kind, log, rows, orgId, now) {
 export const undoBatch = async (ops, { log, table, orgId, headers }) => {
     try { return { results: await db.batch(ops) }; }
     catch (e) {
+        // A customer back on the account merged away while another stands for it (a backup restore's): nothing written (§0.318).
+        if (violatesIndex(e, CUSTOMER_ACCOUNT_INDEX)) return { refused: { statusCode: 409, headers, body: JSON.stringify({ error: undoCustomerRefusal(log.archivedName) }) } };
         if (!['22012', '40001', '40P01'].includes(String(e?.cause?.code || e?.code || ''))) throw e;
         const [again] = await db.select().from(mergeLog).where(and(eq(mergeLog.id, log.id), eq(mergeLog.orgId, orgId)));
         const refusal = again ? undoRefusal({ log: again, ...(await undoRowsOf(table, again, orgId)) }) : null;
