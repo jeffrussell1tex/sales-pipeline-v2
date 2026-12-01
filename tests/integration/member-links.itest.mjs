@@ -15,10 +15,12 @@
 //   PUT       an Admin's or a Manager's save naming a team anew — org B's, or one naming nothing — is 404, the
 //             row as it was; the team a row holds (removed since) re-sent stands; the pins a save sends are
 //             never written, and { id, active, pinnedReports } is no Deactivate
-//   FORECAST  the server's answer to the body a Manager's forecast call now sends ({ id, forecastCalls }): the
+//   FORECAST  the server's answer to the bodies a Manager's forecast call now sends ({ id, quarter, commit } or
+//             { id, quarter, bestCase }, PUT ?forecast=true — §0.315; it sent { id, forecastCalls }): the
 //             member's team, its date, pins and name kept — a guard (the tab's body itself is pinned in the
 //             unit suite, tests/member-links.test.mjs T6); an old tab's whole row naming a team removed since
-//             is 404, its call not stored
+//             is 404 — the team check (its call is never stored by that save since §0.315: keepQuotaPlans keeps
+//             the calls as stored, whatever a save carries)
 //   SELF      a member's own Pin names saved reports of this org — a colleague's private one too; org B's is
 //             404, pins that are no list or a pin that is no id 400; the pins held are never asked again; a
 //             team in the body is dropped by the allowlist, never asked
@@ -317,11 +319,15 @@ test("PUT (Manager): org B's team is 404 naming teamId — the org check binds a
 
 // ── 7. The Sales Manager tab's forecast call ─────────────────────────────────
 
-test("FORECAST (Manager): the body the tab now sends — { id, forecastCalls } — 200: the call stored, the member's team, its date, pins and name as they were — a guard: it passes before and after (the tab's body itself is pinned in tests/member-links.test.mjs T6)", async () => {
+// Moved in §0.315 (the one-figure save): the tab's body is one quarter's one figure, through PUT ?forecast=true — the
+// calls map it sent before ({ id, forecastCalls }) is refused 409 (tests/integration/forecast-calls.itest.mjs F1).
+test("FORECAST (Manager): the bodies the tab now sends — { id, quarter, commit } and { id, quarter, bestCase }, through ?forecast=true — 200: the call stored, the member's team, its date, pins and name as they were (since §0.315 — before it there was no ?forecast route) (the tab's body itself is pinned in tests/member-links.test.mjs T6)", async () => {
     const was = await one(users, USR.karen);
     const joined = await textOf(users, users.teamJoinedAt, USR.karen);
-    const r = await call('users', WHO.mgr, 'PUT', { id: USR.karen, forecastCalls: { '2026-Q4': { commit: 5000, bestCase: 7000 } } });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
+    for (const figure of [{ commit: 5000 }, { bestCase: 7000 }]) {
+        const r = await call('users', WHO.mgr, 'PUT', { id: USR.karen, quarter: '2026-Q4', ...figure }, { forecast: 'true' });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+    }
     const now = await one(users, USR.karen);
     assert.deepEqual(now.profile.forecastCalls, { '2026-Q4': { commit: 5000, bestCase: 7000 } });
     assert.deepEqual([now.name, now.team, now.profile.teamId, now.profile.pinnedReports], [was.name, was.team, was.profile.teamId, was.profile.pinnedReports]);

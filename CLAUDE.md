@@ -247,7 +247,11 @@ One commit per verified batch; doc patch in the same commit.
   `PUT /users?quotas=true` is its one writer; every other save keeps it
   (`storedQuota`, and `keepQuotaPlans` on any write of a member's whole
   profile); every reader names its year. A company's fiscal start is read
-  only through `fiscalStartOf`, January when none (guide §18b96).
+  only through `fiscalStartOf`, January when none (guide §18b96). A rep's
+  forecast call is saved one figure at a time: `PUT /users?forecast=true`
+  merges it in its own write; every other save keeps the calls
+  (`keepQuotaPlans`); the old `{ id, forecastCalls }` body is a 409 (§0.315,
+  guide §18b148; THE GUARD, tests/forecast-save.test.mjs).
 - A link a write stores (an account, contact, deal, lead, customer or
   location id; Dispatch's technician, vehicle, equipment unit, service
   plan or job id; a SPIFF claim's deal and SPIFF (an entry of the org's

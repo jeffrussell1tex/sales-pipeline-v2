@@ -83,3 +83,72 @@ export function bestCaseOf(rep, quarterKey, pipelineArr) {
     if (bestCase !== null) return { value: bestCase, estimated: false };
     return { value: (parseFloat(pipelineArr) || 0) * 0.6, estimated: true };
 }
+
+// ── The one-figure save (state §0.315) ───────────────────────────────────────
+// A call is saved one figure at a time: PUT /users?forecast=true, { id, quarter, commit?, bestCase? } — the server
+// merges the figures it names into the stored calls (users.mjs), as ?quotas=true merges one year (OPEN_ITEMS §4.6; the
+// profile batch's Q3, Jeff, 26 Oct: "Steps A and B"). The tab sent the rep's whole calls map from its copy, so one
+// Manager's call put back another's quarter, or this quarter's other figure.
+
+export const FORECAST_FIGURES = Object.freeze(['commit', 'bestCase']);
+export const FORECAST_WORDS = Object.freeze({
+    quarter: 'Name the quarter this call is for.',
+    none: 'Name the figure to save — Commit or Best case.',
+    figure: 'A forecast figure is a number of 0 or more, or blank to clear it.',
+});
+const FIGURE_LABEL = { commit: 'Commit', bestCase: 'Best case' };
+// A figure sent as text is a decimal number, as the cell's number box gives it ("2500.5", "1e5") — never hex ("0x10"),
+// "Infinity" or a number with words after it.
+const DECIMAL_RE = /^\s*(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
+
+/**
+ * A one-figure save's request, read: { quarter, figures } — each figure the body names, a number of 0 or more, or null
+ * to clear it ('' or null) — else { error, field }. A figure is refused, never read as a clear: a negative, a text that
+ * is not wholly a number ("12abc"), true, an object — so a bad request cannot look like a cleared call.
+ */
+export function forecastCallRequest(body) {
+    const quarter = body?.quarter;
+    if (typeof quarter !== 'string' || !QUARTER_KEY_RE.test(quarter)) return { error: FORECAST_WORDS.quarter, field: 'quarter' };
+    const named = FORECAST_FIGURES.filter((k) => Object.prototype.hasOwnProperty.call(body, k));
+    if (!named.length) return { error: FORECAST_WORDS.none, field: 'commit' };
+    const figures = {};
+    for (const k of named) {
+        const v = body[k];
+        if (v === null || v === '') { figures[k] = null; continue; }
+        const n = typeof v === 'number' ? v : typeof v === 'string' && DECIMAL_RE.test(v) ? Number(v) : NaN;
+        if (!Number.isFinite(n) || n < 0) return { error: FORECAST_WORDS.figure, field: k };
+        figures[k] = n;
+    }
+    return { quarter, figures };
+}
+
+/**
+ * What a Commit or Best case cell saves when it loses focus: the text typed, or undefined for nothing — when it is the
+ * figure the cell opened with (a click in and out re-sent the tab's copy, so a call another Manager made since was put
+ * back, and an unset Commit, shown as 0, was stored as a call of 0), or when the browser holds text its number box
+ * cannot read (`validity.badInput` — the value it gives is '', which would clear the call).
+ */
+export function figureToSave(typed, start, badInput = false) {
+    if (badInput) return undefined;
+    const text = typed == null ? '' : String(typed);
+    return text === (start == null ? '' : String(start)) ? undefined : text;
+}
+
+/** True when every figure named already stands as stored (a repeat: nothing to write). */
+export function sameForecastCall(storedCalls, quarter, figures) {
+    const stored = forecastCallOf({ forecastCalls: storedCalls }, quarter);
+    return Object.entries(figures).every(([k, v]) => stored[k] === v);
+}
+
+/** The figures named that differ from the stored call — what the audit row says changed (never "cleared" for none). */
+export function changedFigures(storedCalls, quarter, figures) {
+    const stored = forecastCallOf({ forecastCalls: storedCalls }, quarter);
+    return Object.fromEntries(Object.entries(figures).filter(([k, v]) => stored[k] !== v));
+}
+
+/** The audit row's words: "Rae Rep — 2026-Q3 Commit $12,000.50, Best case cleared". */
+export function forecastCallWords(name, quarter, figures) {
+    const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+    const parts = FORECAST_FIGURES.filter((k) => k in figures).map((k) => `${FIGURE_LABEL[k]} ${figures[k] === null ? 'cleared' : money(figures[k])}`);
+    return `${name} — ${quarter} ${parts.join(', ')}`;
+}

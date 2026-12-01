@@ -724,6 +724,8 @@ export const ANSWERS = {
             ["a Manager’s save reaches no ReadOnly", "200 uchg role role role role role out"],
             ["a Manager’s save reaches a Sales Rep", "200 200 role role role role role out"],
             ["deactivating a member is an Admin’s", "200 uoff role role role role role out"],
+            ["a forecast call is an Admin’s or a Manager’s, one figure for a Sales Rep", "200 200 role role role role role out"],
+            ["a forecast call whose rep was removed since the read is said gone", "404 404 role role role role role out"],
             ["clearing the roster is an Admin’s", "200 role role role role role role out"],
         ],
         also: {

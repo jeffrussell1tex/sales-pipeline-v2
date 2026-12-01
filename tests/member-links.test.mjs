@@ -223,7 +223,7 @@ test("T5 — users.mjs: a member's team is asked where a write names one anew �
 
 // ── the screens — pinned ────────────────────────────────────────────────────
 
-test("T6 — the screens (state §0.205): a forecast call sends only its field — { id, forecastCalls } — its refusal naming the rep from the tab's copy (Jeff: \"Send only what changed\"); the member profile page sends no pins; the import window stays open on the restore's answer — closed neither by the page that opens it nor from inside — shows a refused restore's errors one per line, as an accepted one's, shows any other answer the server gave in words in those words, with its log ref, says the restore may have written records when no answer came, the function crashed or the restore's own answer counts rows not reached, is inert while the restore runs, reloads the page on Close once records were restored or may have been — and says so — and says what it does with a record already here (Jeff, 16 Oct: \"Fold it in\"; the review, the second fix round and the re-check — T15 runs it)", () => {
+test("T6 — the screens (state §0.205): a forecast call sends only its figure — { id, quarter, commit } or { id, quarter, bestCase }, since §0.315 (it sent { id, forecastCalls }) — its refusal naming the rep from the tab's copy (Jeff: \"Send only what changed\"); the member profile page sends no pins; the import window stays open on the restore's answer — closed neither by the page that opens it nor from inside — shows a refused restore's errors one per line, as an accepted one's, shows any other answer the server gave in words in those words, with its log ref, says the restore may have written records when no answer came, the function crashed or the restore's own answer counts rows not reached, is inert while the restore runs, reloads the page on Close once records were restored or may have been — and says so — and says what it does with a record already here (Jeff, 16 Oct: \"Fold it in\"; the review, the second fix round and the re-check — T15 runs it)", () => {
     const m = code(read('src/Tabs/SalesManagerTab.jsx'));
     once(m, ind(4, 'const saveUser = async (user, label, who = user.name) => {'));
     // Moved in §0.249 (review fixes, round 2 — S2): the server's words through refusalWords, with their ref.
@@ -232,9 +232,10 @@ test("T6 — the screens (state §0.205): a forecast call sends only its field �
     // been saved — both naming the rep from the tab's copy.
     once(m, ind(20, ': `${who || \'A member\'}\'s ${label} may have been saved — reload the page to see whether it was: ${refusalWords(res, d)}` });'));
     assert.ok(!m.includes("${user.name || 'a member'}"), 'the refusal names the rep from the tab, not from the body sent');
-    const upd = between(m, '    const updateRepField = async (userId, field, value) => {', '\n    };');
+    // Moved in §0.315 (the one-figure save): the quarter's one figure, never the field's whole map — tests/forecast-call.test.mjs runs it.
+    const upd = between(m, '    const saveForecastCall = async (userId, quarterKey, patch) => {', '\n    };');
     order(upd, ind(8, 'const rep = (settings.users || []).find(u => u.id === userId);'), ind(8, 'if (!rep) return false;'),
-        ind(8, "if (!await saveUser({ id: userId, [field]: value }, 'forecast call', rep.name)) return false;"), ind(8, 'if (!stillOrg(askedOrg)) return false;'));
+        ind(8, "if (!await saveUser({ id: userId, quarter: quarterKey, ...patch }, 'forecast call', rep.name)) return false;"), ind(8, 'if (!stillOrg(askedOrg)) return false;'));
     assert.ok(!upd.includes('...rep'), "REGRESSION: the rep's whole cached row — an old team, a stale name, pins — put back");
 
     // The profile page sends the fields it edits that changed (state §0.211) — the pins are none of them.

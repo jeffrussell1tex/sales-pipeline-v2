@@ -39,6 +39,9 @@ export const REQUESTS = {
         ...['Admin', 'Dispatcher', 'Technician', 'ReadOnly'].map((role) => ({ what: `a Manager’s save reaches no ${role}`, method: 'PUT', qs: {}, body: { id: 'usr_other', title: 'Lead' }, rows: { users: [other({ role })] } })),
         { what: 'a Manager’s save reaches a Sales Rep', method: 'PUT', qs: {}, body: { id: 'usr_other', title: 'Lead' }, rows: { users: [other()] } },
         { what: 'deactivating a member is an Admin’s', method: 'PUT', qs: {}, body: { id: 'usr_other', active: false }, rows: { users: [other()] } },
+        // A rep's forecast call, one figure (state §0.315): the read, the merge, and the read again when the merge lands on no row.
+        { what: 'a forecast call is an Admin’s or a Manager’s, one figure for a Sales Rep', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: { users: [other()] } },
+        { what: 'a forecast call whose rep was removed since the read is said gone', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: then('users', [other()], []) },
         { what: 'clearing the roster is an Admin’s', method: 'DELETE', qs: { clear: 'true' }, rows: { users: [other()] } },
     ],
     'user-role': [

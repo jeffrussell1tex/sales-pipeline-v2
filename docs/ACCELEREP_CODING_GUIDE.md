@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** November 4, 2026 · rules current through **§18b133** (the line read §18b38 while §18b39 and §18b40 stood in the body, and §18b62 through §18b63 and §18b64 — the header has lagged three times; the body is the record).
+**Updated:** December 1, 2026 · rules current through **§18b148** (the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4934,6 +4934,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b148. A Rep's Forecast Call Is Saved One Figure At A Time — One Writer Merges It, Every Other Save Keeps The Calls (hard rule)
+
+**Origin (§0.315, 1 Dec 2026 — OPEN_ITEMS §4.6; the profile batch's Q3, Jeff, 26 Oct: "Steps A and B" — the one-figure save "its own small batch": "a server branch that merges one figure, as `?quotas=true` merges one year"; Jeff, 1 Dec: "move to a new conversation and keep working").** The Sales Manager tab's Commit and Best case cells sent the rep's whole calls map (`profile.forecastCalls`) from the tab's copy through the users PUT, so one Manager's call put back another's — another quarter's, or this quarter's other figure — and any save of a member's whole profile that read the row before a call put the calls back as read. Kin: §18b96 (a quota plan: one writer, every other save keeps it, `keepQuotaPlans`), §18b98 (a save sends its field), §18b125 (a save writes only what it names).
+
+1. **One writer, one figure:** `PUT /users?forecast=true`, `{ id, quarter, commit? , bestCase? }` — Admins and Managers (the users gate), for a Sales Rep of this org (400 naming the member otherwise; 404 for an id no member here holds). The request is read by `forecastCallRequest` (src/utils/forecastCall.js): a quarter key `QUARTER_KEY_RE` takes, and each figure named a number of 0 or more — a decimal text as the cell's number box gives it — or blank / null to clear; anything else is 400 naming the field, nothing written, never read as a clear.
+2. **Merged in the write, from the row as it stands:** the figures named set or removed on that quarter's call, every other quarter, figure and profile key kept; a quarter left empty goes; the last leaves none (`null`, as `sanitize` stores no calls). The update is held to the org, to a member still a Sales Rep, to a profile that is an object; a write that lands on no row is said as the row now stands (404, 400, 409). A repeat (`sameForecastCall`) writes nothing and adds no audit row; a change adds one, `user.forecast_set`, by the caller's name (`forecastCallWords`). "Your change wins": the later of two calls of one figure stands.
+3. **Every other save keeps the calls:** `keepQuotaPlans` keeps the calls the row holds when a whole-profile write lands (the PUT, the create's conflict, the member's own save, the first sign-in's link, a re-invitation, a role change), as it keeps the quota plans; a create stores none from its body; the general PUT refuses the old tab's body — `{ id, forecastCalls }` alone — 409 `code: 'reload'` in words, nothing written, never a 200 that stored nothing.
+4. **The screen sends the figure and takes it onto the rep as state holds them when it lands** (`saveForecastCall`, SalesManagerTab.jsx; `withForecastCall` in the `setSettings` updater) — never the calls map, never the copy it first read; a refusal or an org switch keeps the copy.
+
+THE GUARD: tests/forecast-save.test.mjs (the branch RUN on the gate engine — each refusal, the repeat, the update's SQL as drizzle writes it, the audit, a missed write, the old tab's 409, the create, `keepQuotaPlans`' SQL), tests/forecast-call.test.mjs (the request rule, the repeat, the words, the tab's save RUN); tests/integration/forecast-calls.itest.mjs (F1-F6 on the test database, `itest_fcall_A/B`: two Managers' calls both stand; the refusals; clears; the audit; the other saves keep the calls; org B as seeded).
 
 ## 18b147. A Deal's Email From The Deals Endpoint Goes To Its Owner, By App Id (hard rule)
 

@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanForecastCalls, forecastCallOf, withForecastCall, bestCaseOf, QUARTER_KEY_RE } from '../src/utils/forecastCall.js';
+import { cleanForecastCalls, forecastCallOf, withForecastCall, bestCaseOf, QUARTER_KEY_RE, forecastCallRequest, sameForecastCall, changedFigures, forecastCallWords, FORECAST_WORDS, figureToSave } from '../src/utils/forecastCall.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
@@ -112,10 +112,13 @@ test('buildRepStats reads this quarter\'s call, never the never-stored rep.commi
     assert.ok(sm.includes('bestCaseEstimated'), 'the estimate is flagged for the cell and the export');
 });
 
-test('the Commit and Best case cells write withForecastCall for the quarter, through the same users PUT as quotas', () => {
-    assert.ok(sm.includes("updateRepField(rs.rep.id, 'forecastCalls', withForecastCall(rs.rep, period.key, { commit: v }))"));
-    assert.ok(sm.includes("updateRepField(rs.rep.id, 'forecastCalls', withForecastCall(rs.rep, period.key, { bestCase: v }))"));
-    assert.doesNotMatch(sm, /updateRepField\(rs\.rep\.id,'commit'/, 'the old write of a key the server dropped');
+// Moved in §0.315 (the one-figure save — OPEN_ITEMS §4.6; Jeff, 26 Oct: "Steps A and B"): each cell sends its quarter's
+// one figure; the whole calls map is never sent (it put back another Manager's call). Run below.
+test('the Commit and Best case cells send the quarter\'s one figure through saveForecastCall — never the rep\'s calls map', () => {
+    assert.ok(sm.includes('onSave={v => { saveForecastCall(rs.rep.id, period.key, { commit: v }); setEditing(null); }} />'));
+    assert.ok(sm.includes('onSave={v => { saveForecastCall(rs.rep.id, period.key, { bestCase: v }); setEditing(null); }} />'));
+    assert.doesNotMatch(sm, /updateRepField/, "REGRESSION: the field's whole value sent — the rep's calls map from this tab's copy");
+    assert.ok(sm.includes("await dbFetch('/.netlify/functions/users?forecast=true', {"), 'the one-figure route');
     assert.ok(sm.includes('function CallCell({ value, estimated, editing, onEdit, onCancel, onSave, color })'), 'one cell component, module scope');
     assert.ok(sm.includes('function CallCell(') && sm.indexOf('function CallCell(') < sm.indexOf('function ForecastTab('), 'declared at module scope above the tab');
     assert.ok(sm.includes('period={curQ}'), 'the ledger is handed the current fiscal quarter');
@@ -178,4 +181,118 @@ test('Home: the quota is the quarter\'s own figure and closed is won by close da
     assert.equal((home.match(/const quarterStart = /g) || []).length, 1, 'one window, not two');
     assert.ok(home.includes('const qLabel = todayQk ? `Q${todayQk.q} FY${todayQk.fiscalYear}` : `Q${quarter}`;'), 'the card is labelled with the quarter it measures');
     assert.doesNotMatch(home, /getQuarterLabel\(q, opp\.forecastedCloseDate\)/, 'the first-forecast-bucket label');
+});
+
+// ── The one-figure save (state §0.315) ───────────────────────────────────────
+// OPEN_ITEMS §4.6; the profile batch's Q3 (Jeff, 26 Oct: "Steps A and B"): PUT /users?forecast=true merges one quarter's
+// named figure into the stored calls. Its request is read here; the server branch runs in tests/forecast-save.test.mjs,
+// and against the test database in tests/integration/forecast-calls.itest.mjs.
+
+test('§0.315 forecastCallRequest: a quarter and the figures it names — a number of 0 or more, or blank / null to clear — else the words and the field — RUN', () => {
+    const ok = (body, figures) => assert.deepEqual(forecastCallRequest(body), { quarter: body.quarter, figures }, JSON.stringify(body));
+    ok({ quarter: '2026-Q4', commit: 120000 }, { commit: 120000 });
+    ok({ quarter: '2026-Q4', bestCase: '2500.5' }, { bestCase: 2500.5 });
+    ok({ quarter: '2026-Q4', commit: 0 }, { commit: 0 });
+    ok({ quarter: '2026-Q4', commit: '0' }, { commit: 0 });
+    ok({ quarter: '2026-Q4', commit: '1e5' }, { commit: 100000 });
+    ok({ quarter: '2026-Q4', commit: ' 12 ' }, { commit: 12 });
+    ok({ quarter: '2026-Q4', commit: '.5' }, { commit: 0.5 });
+    ok({ quarter: '2026-Q4', commit: '' }, { commit: null });
+    ok({ quarter: '2026-Q4', bestCase: null }, { bestCase: null });
+    ok({ quarter: '2026-Q4', commit: 5, bestCase: '' }, { commit: 5, bestCase: null });
+    ok({ quarter: '2026-Q4', commit: 5, forecastCalls: { x: 1 }, id: 'u' }, { commit: 5 });   // only the two figures are read
+    const no = (body, field, words) => assert.deepEqual(forecastCallRequest(body), { error: words, field }, JSON.stringify(body));
+    for (const quarter of [undefined, '', '2026-Q5', '2026-Q0', 'Q4', '26-Q4', '2026-q4', ' 2026-Q4', 2026, null]) no({ quarter, commit: 1 }, 'quarter', FORECAST_WORDS.quarter);
+    no({ quarter: '2026-Q4' }, 'commit', FORECAST_WORDS.none);
+    no({ quarter: '2026-Q4', commitX: 1 }, 'commit', FORECAST_WORDS.none);
+    for (const v of [-1, '-1', 'abc', '12abc', '0x10', 'Infinity', Infinity, NaN, true, false, {}, [], [5], ' ', '1.2.3', '1e'])
+        no({ quarter: '2026-Q4', commit: v }, 'commit', FORECAST_WORDS.figure);
+    no({ quarter: '2026-Q4', commit: 5, bestCase: -2 }, 'bestCase', FORECAST_WORDS.figure);
+    assert.deepEqual(forecastCallRequest(null), { error: FORECAST_WORDS.quarter, field: 'quarter' }, 'no body');
+    assert.deepEqual(FORECAST_WORDS, {
+        quarter: 'Name the quarter this call is for.',
+        none: 'Name the figure to save — Commit or Best case.',
+        figure: 'A forecast figure is a number of 0 or more, or blank to clear it.',
+    });
+});
+
+test('§0.315 sameForecastCall: a repeat is every figure named already standing as stored — a clear of none is a repeat — RUN', () => {
+    const stored = { '2026-Q4': { commit: 120000, bestCase: 180000 }, '2026-Q3': { commit: 50000 } };
+    assert.equal(sameForecastCall(stored, '2026-Q4', { commit: 120000 }), true);
+    assert.equal(sameForecastCall(stored, '2026-Q4', { commit: 120000, bestCase: 180000 }), true);
+    assert.equal(sameForecastCall(stored, '2026-Q4', { commit: 120001 }), false);
+    assert.equal(sameForecastCall(stored, '2026-Q4', { commit: 120000, bestCase: null }), false, 'one figure of two differs');
+    assert.equal(sameForecastCall(stored, '2026-Q3', { bestCase: null }), true, 'a clear of a figure the quarter lacks');
+    assert.equal(sameForecastCall(stored, '2027-Q1', { commit: null }), true, 'a clear of a quarter with no call');
+    assert.equal(sameForecastCall(stored, '2027-Q1', { commit: 0 }), false, 'a typed 0 is a call');
+    assert.equal(sameForecastCall(null, '2026-Q4', { commit: null }), true, 'no calls');
+    assert.equal(sameForecastCall('x', '2026-Q4', { commit: 1 }), false, 'calls that are no object');
+});
+
+test('§0.315 changedFigures: the audit row says only what changed — never a figure "cleared" that the quarter never held — RUN', () => {
+    const stored = { '2026-Q3': { commit: 12000 } };
+    assert.deepEqual(changedFigures(stored, '2026-Q3', { commit: 12000.5, bestCase: null }), { commit: 12000.5 }, 'REGRESSION: "Best case cleared" for a Best case never set');
+    assert.deepEqual(changedFigures(stored, '2026-Q3', { commit: null, bestCase: 5 }), { commit: null, bestCase: 5 });
+    assert.deepEqual(changedFigures(stored, '2026-Q3', { commit: 12000 }), {});
+    assert.deepEqual(changedFigures(null, '2026-Q4', { commit: 0 }), { commit: 0 });
+});
+
+test('§0.315 forecastCallWords: the audit row names the rep, the quarter and each figure, cents only where there are some — RUN', () => {
+    assert.equal(forecastCallWords('Rae Rep', '2026-Q3', { commit: 12000 }), 'Rae Rep — 2026-Q3 Commit $12,000');
+    assert.equal(forecastCallWords('Rae Rep', '2026-Q3', { commit: 12000.5, bestCase: null }), 'Rae Rep — 2026-Q3 Commit $12,000.50, Best case cleared');
+    assert.equal(forecastCallWords('Rae Rep', '2026-Q3', { bestCase: 0 }), 'Rae Rep — 2026-Q3 Best case $0');
+    assert.equal(forecastCallWords('Rae Rep', '2026-Q3', { bestCase: 1.239, commit: null }), 'Rae Rep — 2026-Q3 Commit cleared, Best case $1.24', 'Commit first, as the ledger');
+});
+
+test('§0.315 figureToSave: a cell left as it opened saves nothing — never the tab\'s copy sent again, never an unset Commit stored as 0 — nor text the number box cannot read; any change is the text typed — RUN', () => {
+    assert.equal(figureToSave('50000', 50000), undefined, "REGRESSION: a click in and out re-sends the tab's copy over another Manager's call");
+    assert.equal(figureToSave('0', 0), undefined, 'an unset Commit shows 0: leaving it stores no call of 0');
+    assert.equal(figureToSave('', ''), undefined, 'an unset Best case (the estimate) left blank');
+    assert.equal(figureToSave('2500.5', 2500.5), undefined);
+    assert.equal(figureToSave('', '', true), undefined, "REGRESSION: text the box cannot read ('12abc' in Firefox) reaches the server as '' — a clear");
+    assert.equal(figureToSave('', 50000, true), undefined, 'the stored call kept');
+    assert.equal(figureToSave('60000', 50000), '60000');
+    assert.equal(figureToSave('', 50000), '', 'blank clears a call that was set');
+    assert.equal(figureToSave('0', ''), '0', 'a typed 0 over the estimate is a call');
+    assert.equal(figureToSave('5', null), '5');
+    const cell = sm.slice(sm.indexOf('function CallCell('), sm.indexOf('\nfunction ', sm.indexOf('function CallCell(') + 10));
+    assert.ok(cell.includes("const typed = figureToSave(e.target.value, estimated ? '' : value, e.target.validity?.badInput); if (typed === undefined) { onCancel(); return; } onSave(typed);"),
+        'the cell saves only what figureToSave hands it, from the figure it opened with');
+    assert.ok(cell.includes("defaultValue={estimated ? '' : value}"), 'the figure it opened with is the one it shows');
+});
+
+// The tab's save, sliced from the file and run on stand-ins: the body it hands saveUser, and the copy it keeps.
+const SAVE_CALL = '    const saveForecastCall = async (userId, quarterKey, patch) => {';
+const saveCallOf = ({ users, landed = true, switchOrg = false }) => {
+    const did = { sent: [], state: { users } };
+    const org = { now: 'org_a' };
+    const fn = new Function('requestOrg', 'stillOrg', 'settings', 'saveUser', 'setSettings', 'withForecastCall',
+        `${sm.slice(sm.indexOf(SAVE_CALL), sm.indexOf('\n    };', sm.indexOf(SAVE_CALL)))}\n    };\nreturn saveForecastCall;`);
+    did.run = fn(() => org.now, (o) => o === org.now, { users },
+        async (...a) => { did.sent.push(a); if (switchOrg) org.now = 'org_b'; return landed; },
+        (f) => { did.state = f(did.state); }, withForecastCall);
+    return did;
+};
+
+test('§0.315 the tab\'s saveForecastCall: sends the quarter\'s one figure — never the calls map — and takes it onto the rep as state holds them when it lands; a refusal or an org switch keeps the copy — RUN', async () => {
+    assert.ok(sm.includes(SAVE_CALL), 'the save, at module scope of the tab component');
+    const rae = { id: 'usr_r', name: 'Rae Rep', team: 'East', forecastCalls: { '2026-Q1': { commit: 50000, bestCase: 80000 } } };
+    const d = saveCallOf({ users: [rae, { id: 'usr_x', name: 'Rex' }] });
+    // Another Manager's call reached this tab's copy after it rendered (a reload, say): the save keeps it.
+    d.state = { users: [{ ...rae, forecastCalls: { ...rae.forecastCalls, '2026-Q2': { commit: 1000 } } }, { id: 'usr_x', name: 'Rex' }] };
+    assert.equal(await d.run('usr_r', '2026-Q1', { bestCase: '90000' }), true);
+    assert.deepEqual(d.sent, [[{ id: 'usr_r', quarter: '2026-Q1', bestCase: '90000' }, 'forecast call', 'Rae Rep']], "REGRESSION: the rep's whole calls map sent — another Manager's call put back");
+    assert.deepEqual(d.state.users[0].forecastCalls, { '2026-Q1': { commit: 50000, bestCase: 90000 }, '2026-Q2': { commit: 1000 } }, 'the figure onto the copy as state holds it');
+    assert.deepEqual(d.state.users[1], { id: 'usr_x', name: 'Rex' }, 'no other member touched');
+    const cleared = saveCallOf({ users: [rae] });
+    assert.equal(await cleared.run('usr_r', '2026-Q1', { commit: '' }), true);
+    assert.deepEqual(cleared.state.users[0].forecastCalls, { '2026-Q1': { bestCase: 80000 } }, 'blank clears its figure on the copy');
+    for (const [opts, why] of [[{ landed: false }, 'refused'], [{ switchOrg: true }, 'answered after an org switch']]) {
+        const x = saveCallOf({ users: [rae], ...opts });
+        assert.equal(await x.run('usr_r', '2026-Q1', { commit: 1 }), false, why);
+        assert.deepEqual(x.state.users[0], rae, `${why}: the copy as it was`);
+    }
+    const none = saveCallOf({ users: [rae] });
+    assert.equal(await none.run('usr_gone', '2026-Q1', { commit: 1 }), false, 'a rep no longer on the list');
+    assert.deepEqual(none.sent, [], 'nothing sent for them');
 });

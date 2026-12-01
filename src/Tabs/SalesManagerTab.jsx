@@ -9,6 +9,7 @@ import { cleanQuotaPeriods, quotaPlanOf, quotaDraftRow, editQuotaDraft, checkQuo
 import { fiscalRange } from '../utils/reportPeriod';
 import { userQuotaFor, closeDayInRange } from '../utils/pipelineReport';
 import { forecastCallOf, withForecastCall, bestCaseOf } from '../utils/forecastCall';
+import { figureToSave } from '../utils/forecastCall.js';   // a blur that changed nothing saves nothing (state §0.315)
 import { T } from '../tokens.js';
 import { useRegisterSave } from './settings/shared/useRegisterSave.js';
 import { writeSettings, takeLatestSettings } from './settings/shared/saveSettings.js';
@@ -188,7 +189,7 @@ function CallCell({ value, estimated, editing, onEdit, onCancel, onSave, color }
     if (editing) return (
         <input type="number" min="0" defaultValue={estimated ? '' : value} placeholder={estimated ? String(Math.round(value)) : '0'}
             autoFocus
-            onBlur={e => { if (skip.current) { skip.current = false; onCancel(); return; } onSave(e.target.value); }}
+            onBlur={e => { if (skip.current) { skip.current = false; onCancel(); return; } const typed = figureToSave(e.target.value, estimated ? '' : value, e.target.validity?.badInput); if (typed === undefined) { onCancel(); return; } onSave(typed); }}
             onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) { skip.current = true; e.target.blur(); } }}
             style={{ width:80, padding:'3px 6px', border:`1.5px dashed ${T.goldInk}`, borderRadius:T.r, fontSize:12, fontFamily:T.sans, background:T.surface2, color:T.ink, textAlign:'right', outline:'none' }} />
     );
@@ -269,7 +270,7 @@ function DraftActions({ label, busy, onSave, onCancel }) {
 // ════════════════════════════════════════════════════════
 // `period` is the current fiscal quarter (currentQuarter): the calls are keyed
 // by its `key` and the export is named by it (state §0.84).
-function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, updateRepField, period, exportToCSV, exportingCSV, showCoachingNote }) {
+function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, period, exportToCSV, exportingCSV, showCoachingNote }) {
     const [editing, setEditing] = useState(null);   // { id, field: 'commit' | 'bestCase' }
 
     // The tab's one export: the ledger as CSV, one row per rep plus the team
@@ -381,21 +382,22 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                         <div style={{ textAlign:'right', fontSize:13, color:T.ink, fontWeight:600, fontFamily:'ui-monospace,Menlo,monospace' }}>{fmtV(rs.closedArr)}</div>
 
                         {/* Commit and Best case — this quarter's call, saved per quarter in
-                            profile.forecastCalls through the users PUT (state §0.84); click to
-                            set, blank to clear. Best case unset shows the 60% estimate. */}
+                            profile.forecastCalls (state §0.84), one figure at a time through
+                            PUT /users?forecast=true (§0.315); click to set, blank to clear.
+                            Best case unset shows the 60% estimate. */}
                         <div style={{ textAlign:'right' }}>
                             <CallCell value={rs.commit} estimated={false} color={T.goldInk}
                                 editing={editing?.id === rs.rep.id && editing.field === 'commit'}
                                 onEdit={() => setEditing({ id: rs.rep.id, field: 'commit' })}
                                 onCancel={() => setEditing(null)}
-                                onSave={v => { updateRepField(rs.rep.id, 'forecastCalls', withForecastCall(rs.rep, period.key, { commit: v })); setEditing(null); }} />
+                                onSave={v => { saveForecastCall(rs.rep.id, period.key, { commit: v }); setEditing(null); }} />
                         </div>
                         <div style={{ textAlign:'right' }}>
                             <CallCell value={rs.bestCase} estimated={rs.bestCaseEstimated} color={T.inkMid}
                                 editing={editing?.id === rs.rep.id && editing.field === 'bestCase'}
                                 onEdit={() => setEditing({ id: rs.rep.id, field: 'bestCase' })}
                                 onCancel={() => setEditing(null)}
-                                onSave={v => { updateRepField(rs.rep.id, 'forecastCalls', withForecastCall(rs.rep, period.key, { bestCase: v })); setEditing(null); }} />
+                                onSave={v => { saveForecastCall(rs.rep.id, period.key, { bestCase: v }); setEditing(null); }} />
                         </div>
 
                         {/* Pipeline */}
@@ -947,7 +949,7 @@ export default function SalesManagerTab() {
         [visibleReps, opportunities, activities, tasks, curQ.key]   // eslint-disable-line react-hooks/exhaustive-deps
     );
 
-    // Lifted out of AdminTab: updateRepField and the saves below live here but the
+    // Lifted out of AdminTab: saveForecastCall and the saves below live here but the
     // status banner renders in AdminTab, so the state has to sit above both.
     // Declared above saveUser, which closes over it.
     const [saveState, setSaveState] = useState({ status: 'idle', msg: '' });
@@ -955,15 +957,15 @@ export default function SalesManagerTab() {
     // These PUTs used to live INSIDE the setSettings updater. A state reducer must
     // be pure: React invokes it twice under StrictMode, so every quota edit fired
     // two writes. Moved out, and the response is now checked.
-    // Each save sends only its field (state §0.205): `who` names the member a refusal is about. A forecast call's field
-    // is the rep's whole calls map as this tab holds it — withForecastCall (forecastCall.js) copies every quarter and the
-    // quarter's other figure — so another manager's call made since is put back: one for another quarter, and this
-    // quarter's other figure too (a Commit re-sends the Best case as this tab holds it). Filed, OPEN_ITEMS §4.6.
+    // A forecast call's save (state §0.315): one quarter's one figure, `{ id, quarter, commit }` or `{ id, quarter,
+    // bestCase }`, to PUT /users?forecast=true, which merges it into the calls the rep's row holds. It sent the rep's
+    // whole calls map as this tab held it (withForecastCall), so another Manager's call made since was put back — one
+    // for another quarter, or this quarter's other figure (OPEN_ITEMS §4.6). `who` names the member a refusal is about.
     const saveUser = async (user, label, who = user.name) => {
         // An answer after an org switch says nothing (state §0.249, review fixes round 2): the banner is the org's on screen.
         const askedOrg = requestOrg();
         try {
-            const res = await dbFetch('/.netlify/functions/users', {
+            const res = await dbFetch('/.netlify/functions/users?forecast=true', {
                 method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user),
             });
             if (!res.ok) {
@@ -994,21 +996,22 @@ export default function SalesManagerTab() {
         }
     };
 
-    // A rep's field — a forecast call — saved, then the app's copy (state §0.170).
+    // A rep's forecast call — one quarter's one figure — saved, then the app's copy (state §0.170).
     // The rep is the one in state NOW: it was read back out of a setSettings
     // updater, which React may run later than the line after it, and then the
     // save was skipped without a word.
     // Each save below stops at an org switch (state §0.175): the next PUT would carry
     // the new org's token, and the app's copy it updates is the new org's.
-    // Only the field is sent — { id, [field] } (state §0.205 — Jeff: "Send only what changed"): the rep's whole cached
-    // row put back a team, a name or pins saved since the tab loaded.
-    const updateRepField = async (userId, field, value) => {
+    // Only the figure is sent — { id, quarter, commit } or { id, quarter, bestCase } (state §0.315; §0.205 — Jeff: "Send
+    // only what changed"): the rep's whole cached row put back a team, a name or pins saved since the tab loaded, and the
+    // whole calls map another Manager's call. The copy takes the figure onto the rep as it stands in state when it lands.
+    const saveForecastCall = async (userId, quarterKey, patch) => {
         const askedOrg = requestOrg();
         const rep = (settings.users || []).find(u => u.id === userId);
         if (!rep) return false;
-        if (!await saveUser({ id: userId, [field]: value }, 'forecast call', rep.name)) return false;
+        if (!await saveUser({ id: userId, quarter: quarterKey, ...patch }, 'forecast call', rep.name)) return false;
         if (!stillOrg(askedOrg)) return false;
-        setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === userId ? { ...u, [field]: value } : u) }));
+        setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === userId ? { ...u, forecastCalls: withForecastCall(u, quarterKey, patch) } : u) }));
         return true;
     };
     // ── The Administration page's drafts (state §0.170) ──
@@ -1734,7 +1737,7 @@ export default function SalesManagerTab() {
             <SubTabs />
 
             {subTab === 'forecast' && <ForecastTab
-                card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} updateRepField={updateRepField}
+                card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} saveForecastCall={saveForecastCall}
                 period={curQ} exportToCSV={exportToCSV} exportingCSV={exportingCSV} showCoachingNote={showCoachingNote}
                 teamQuota={teamQuota} teamClosed={teamClosed} teamCommit={teamCommit}
                 teamBest={teamBest} teamPipe={teamPipe} teamAttain={teamAttain} />}

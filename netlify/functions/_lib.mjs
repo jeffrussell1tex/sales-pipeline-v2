@@ -55,10 +55,15 @@ export function serverErrorBody(err, label = 'function') {
 // writes the whole profile back: a quota save (PUT /users?quotas=true, their one writer)
 // landing between that read and the write was put back to the plans read, silently. The
 // row's own key at write time, or none when it holds none; anything else — a profile that
-// is no object, or none sent — is written as given.
+// is no object, or none sent — is written as given. And the forecast calls likewise (state
+// §0.315): PUT /users?forecast=true is their one writer, one figure at a time — a write that
+// read the row before a call put the calls back as read.
 export function keepQuotaPlans(profile) {
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return profile;
-    const sent = JSON.stringify(profile);
+    const json = JSON.stringify(profile);
+    const sent = sql`(case when ${users.profile} -> 'forecastCalls' is not null
+        then jsonb_set(${json}::jsonb, '{forecastCalls}', ${users.profile} -> 'forecastCalls')
+        else ${json}::jsonb - 'forecastCalls' end)`;
     return sql`(case when ${users.profile} -> 'quotaPlans' is not null
         then jsonb_set(${sent}::jsonb, '{quotaPlans}', ${users.profile} -> 'quotaPlans')
         else ${sent}::jsonb - 'quotaPlans' end)`;

@@ -199,7 +199,7 @@ fixed · 5. Design questions · 6. Tooling and housekeeping
        report of it, any of either, asked where a write names one anew;
        pins written only by the member's own Pin; the forecast call sends
        only its field, `{ id, forecastCalls }` (the field is the rep's
-       whole calls map — §4.6); the restore — every date column, "records
+       whole calls map — §4.6; **one figure since §0.315**); the restore — every date column, "records
        restored" counting only rows written, the rows refused, not reached
        and already here each said, the audit row naming each table whose
        rows were refused or not reached, with the count — and the clean-up
@@ -232,7 +232,7 @@ fixed · 5. Design questions · 6. Tooling and housekeeping
        close throwing on a resize — fixed with it, the Manager box's list
        and the Users and Industries row menus (two of them shipped);
        committed on dev 28 Oct and pushed 28 Oct. Filed
-       beside it: the forecast call's one-figure save (§4.6), the page's
+       beside it: the forecast call's one-figure save (§4.6; **built in §0.315**), the page's
        leave guard and the rest the batch found (§4.3, §4.6, §6), and the
        teams list saved from the app's copy (with batch 4b-3, below).
    - **Batch 4b-3:** the ids inside settings (teams, territories, crews,
@@ -2124,7 +2124,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   the sub-accounts the server lifts, merged-away ones too, so it could
   name more than the drawer lists (§0.206) — until §0.210, when it counts
   the live ones (useAccounts.js:77; Jeff, 18 Oct: "Count what you see");
-  the server still lifts a merged-away one. Recommended: carry the merge mark on
+  the server still lifts a merged-away one. **Read again 1 Dec (in code, for §0.315's pick):** since §0.282 the accounts DELETE refuses a merged-away account (409 `merged`, `mergedDeleteRefusal`, its batch claiming the row `notMerged`), so the row a delete answers is never merged away — the merge-mark half is closed by it; the created date and the last-edited time stand. Recommended: carry the merge mark on
   a restore (its survivor checked in the org); carry the
   created date only as text (the delete answering `created_at::text`, the
   restore writing it back so) or once the driver's parser is fixed for
@@ -3569,6 +3569,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   (h) a documents answer carries `storageKey`, which no screen needs to draw a list (a URL is asked for by id and signed; Low);
   (i) a Dispatcher reads every SPIFF claim on a deal the org still has, as they read every deal (guide §18b45; one with no deal, or whose deal was deleted, only where it names them) — the house rule as written; say if pay should be less (Low);
   (j) 221 statements in 51 files (220 since §0.299, 222 since §0.310, 221 since §0.314 — quote-email.mjs's contacts read reached) are reached by no request of the gate matrix (merge.mjs 64; each file's count in tests/gates/rows.mjs, UNREACHED): the reads, updates and deletes among them are held by the static scan of their own where or join, or named there, not by their SQL; the inserts and the raw executes by neither half of row-matrix (Low).
+- **Left by §0.315** (1 Dec; its two reviews; read in code; none fixed): (a) after a call lands the tab takes its own figure onto the rep, not the row the server answers (`{ user }`, the calls as stored) — another Manager's call made since shows only after a reload, and the ledger's team totals and its export read the tab's copy until then (older — the tab never read the calls back; `saveUser` returns true and never reads a landed body, pinned so by the refusal sweep) (Low); (b) a call's quarter is any `\d{4}-Q[1-4]` — `?quotas=true` holds its year to this one ±2 (`quotaYearAllowed`), the call has no window, so a script of an Admin's or a Manager's could store quarters no ledger shows (their own org only) (Low); (c) the 400 for a request naming no figure says `field: 'commit'` — no screen sends it (nit); (d) a tab from before §0.205 sent the rep's whole row with its calls — it is not the 2-key body the 409 catches, so it answers 200 and its call is kept out by `keepQuotaPlans`, unsaid (a tab six weeks old; nit); (e) `saveUser` (SalesManagerTab.jsx) keeps its general name and `(user, label, who)` while it now sends only to `?forecast=true` — its one caller is `saveForecastCall`; renaming it moves six pins (nit); (f) src/components/QuotaRepCard.jsx is imported nowhere — dead code with an `updateRepField` prop of its own (older; nit).
 - **Left by §0.314** (30 Nov; its map and review; read in code; none fixed): (a) a contact marked Do Not Contact (`contacts.doNotContact` — stored by contacts.mjs, carried by a merge, checked by no send) still gets a quote sent with no billing email when they are the deal's primary contact (older — the name match before §0.314 never checked it either) — **answered, by design: the send goes (Jeff, 30 Nov: "yes, send a quote to a do not contact"); nothing to build**; (b) the billing contact itself (`quote.billingContact`, "Name <email>" or an address) is free text from the quote, mailed as written, never checked against the org's contacts, nor through `emailOrNull` (a placeholder address is mailed, where the fallback recipient's must reach someone); no screen edits it (QuotesTab only shows and copies it), so the 422's "add a billing contact email" is done through the quotes API, as the send itself is (§0.293 (d)) (older; by design as written; Low).
 - **Left by §0.292's map and reviews** (23 Nov; read in code by two skeptics each unless said; pre-existing unless said; none fixed):
   (a) **pipeline-alerts.mjs wasRecentlyAlerted and task-reminders.mjs wasReminderSent answer a failed ledger read as "not sent"** (stated in both as a choice: "fail open" until §0.293, whose comments name Jeff's answer). The deal signals then email, text and post the rep again, write a second ledger row (Reports → Actions, Recommendation follow-through) and run the org's own rules again — a second task made, a field written again; task.overdue runs its rules alone; a renewal its email or Slack post; task-reminders one more text, within its minute. A throw as it stands would stop the deal loop, and task-reminders, for every later org (in the overdue and renewal scans it ends that scan), so the fix is per deal: skip it this run, count it, say it. Skipping costs a win-chance fall for good (its look-back is 24 hours). **Answered (Jeff, 23 Nov: "Send alert again"): it goes again, as it does — held by tests/own-key.test.mjs since §0.293; guide §18b138 rule 6**;
@@ -3715,7 +3716,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
     (§0.211): it also moved a member of a second team of one name onto
     the first. A team is now picked by its id and sent with its name, only
     when the Team box changes.
-  - A forecast call sends the rep's whole calls map, so one manager's call
+  - ~~A forecast call sends the rep's whole calls map, so one manager's call
     can put back another's for a different quarter, or the same quarter's
     other figure — a Commit re-sends the Best case as the tab holds it
     (forecastCall.js). Since §0.205 the call sends only that field,
@@ -3723,7 +3724,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
     the whole map. Since §0.211 the profile page no longer re-sends the
     calls. The one-figure save — a server branch that merges one figure,
     as `?quotas=true` merges one year — is its own small batch (Jeff, 26
-    Oct: "Steps A and B").
+    Oct: "Steps A and B").~~ — **DONE in §0.315 (BUILT 1 Dec; guide §18b148)**: `PUT /users?forecast=true` merges one quarter's named figure in its own write; every other save keeps the calls (`keepQuotaPlans`); the old body is refused 409. Left by it: "Left by §0.315", below.
   - A 51st Pin does nothing, and a pin of a deleted report can never be
     unpinned (users.mjs; ReportsTab.jsx).
   - ~~The settings PUT keeps a SPIFF list of any shape (settings.mjs) — for

@@ -186,7 +186,8 @@ test("I1 (P1) the page's body — the changed fields alone — keeps what change
     // Since the page opened: Tess's own panel, then a Manager's forecast call (Jeff, 26 Oct: "Your change wins").
     const own = await call(who(A, 'tess'), 'PUT', { id: U(A, 'tess'), title: 'Rep (newer)', emailSignature: 'sig (newer)', notificationPrefs: { digest: false } }, ME);
     assert.equal(own.status, 200, JSON.stringify(own.body));
-    const fc = await call(who(A, 'bob'), 'PUT', { id: U(A, 'tess'), forecastCalls: { '2026-Q4': { commit: 99 } } });
+    // The call through the one-figure route since §0.315 (the tab's body: one quarter's one figure).
+    const fc = await call(who(A, 'bob'), 'PUT', { id: U(A, 'tess'), quarter: '2026-Q4', commit: 99 }, { forecast: 'true' });
     assert.equal(fc.status, 200, JSON.stringify(fc.body));
 
     const body = { id: U(A, 'tess'), ...memberChanges(first, { ...first, phone: '2' }) };
@@ -208,12 +209,14 @@ test("I1 (P1) the page's body — the changed fields alone — keeps what change
     // CONTROL — the same story on Lou, with today's body: the page's copy of each put back.
     const firstLou = await firstCopy(A, 'lou');
     assert.equal((await call(who(A, 'lou'), 'PUT', { id: U(A, 'lou'), title: 'Rep (newer)', emailSignature: 'sig (newer)', notificationPrefs: { digest: false } }, ME)).status, 200);
-    assert.equal((await call(who(A, 'bob'), 'PUT', { id: U(A, 'lou'), forecastCalls: { '2026-Q4': { commit: 99 } } })).status, 200);
+    assert.equal((await call(who(A, 'bob'), 'PUT', { id: U(A, 'lou'), quarter: '2026-Q4', commit: 99 }, { forecast: 'true' })).status, 200);
     const old = await call(who(A, 'admin'), 'PUT', OLD_BODY({ ...firstLou, phone: '2' }, teamsOf(A)));
     assert.equal(old.status, 200, JSON.stringify(old.body));
     const lou = await one(U(A, 'lou'));
     assert.deepEqual([lou.profile.title, lou.profile.emailSignature, lou.profile.notificationPrefs, lou.profile.forecastCalls],
-        ['Rep', 'sig', { digest: true }, { '2026-Q4': { commit: 10 } }], "CONTROL: today's body puts back the member's own changes and the Manager's call");
+        // Moved in §0.315: the old body still puts back the member's own changes; the Manager's call it no longer can —
+        // every save but PUT ?forecast=true keeps the calls as stored (keepQuotaPlans).
+        ['Rep', 'sig', { digest: true }, { '2026-Q4': { commit: 99 } }], "CONTROL: today's body puts back the member's own changes — the Manager's call kept since §0.315");
 });
 
 test('I2 (P2) a rename over a First and Last set since the page opened: the body with First and Last cleared stores the name typed (a guard). CONTROL: a name alone stores the First/Last one, with a 200 — why the pair rides', async () => {

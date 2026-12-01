@@ -10974,14 +10974,14 @@ test('Part 12 fixes, round 2 (S2): the Sales Manager\'s forecast-call save — a
         const r = await p12fxSSaveUser(answer, true);
         assert.deepEqual([r.out, r.sent, r.states], [false, ['PUT'], []], 'REGRESSION: the other org\'s refusal said on this org\'s screen');
     }
-    // A landed save hands true back: updateRepField's own org check stops the copy (pinned in member-links T6).
+    // A landed save hands true back: saveForecastCall's own org check stops the copy (updateRepField's before §0.315) (pinned in member-links T6).
     const landed = await p12fxSSaveUser(onceOf(200, {}), true);
     assert.deepEqual([landed.out, landed.states], [true, []]);
 });
 
 test('Part 12 fixes, round 2 (S2): WIRING — saveUser takes its org, reads a refusal\'s body once under the ok check, says refusalWords\' words; no escaped dash, no "changes are not stored"', () => {
     const fn = between(code(read(P12FXS_SMT)), P12FXS2_SAVE_USER, '\n    };');
-    order(fn, 'const askedOrg = requestOrg();', "await dbFetch('/.netlify/functions/users', {", 'if (!res.ok) {',
+    order(fn, 'const askedOrg = requestOrg();', "await dbFetch('/.netlify/functions/users?forecast=true', {", 'if (!res.ok) {',   // the route moved in §0.315 (the one-figure save)
         'const d = await res.json().catch(() => null);', 'if (!stillOrg(askedOrg)) return false;',
         // Moved in §0.249 (review fixes, last pass, F4): the 403's role sentence, the server's own refusal, then the maybe.
         "setSaveState({ status: 'error', msg: res.status === 403 && !ownRefusal(res.status, d)",

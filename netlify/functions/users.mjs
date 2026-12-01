@@ -9,6 +9,8 @@ import { randomUUID } from 'crypto';
 // Pure, shared with the Sales Manager tab (the _stage.mjs / stageClock.js
 // arrangement): one validator decides the forecast-call shape on both sides.
 import { cleanForecastCalls } from '../../src/utils/forecastCall.js';
+// A call is saved one figure at a time (state §0.315): PUT ?forecast=true reads its request through the same module.
+import { forecastCallRequest, sameForecastCall, changedFigures, forecastCallWords } from '../../src/utils/forecastCall.js';
 import { streamAudit } from './_auditStream.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { INVITE_EXPIRY_DAYS, DEFAULT_INVITE_EXPIRY_DAYS } from '../../src/utils/inviteExpiry.js';
@@ -977,6 +979,8 @@ export const handler = async (event) => {
                 for (const k of QUOTA_KEYS) delete data[k];
                 // No pins either (state §0.205 — Jeff, 15 Oct): a member's pins are their own, written by their own Pin.
                 delete data.pinnedReports;
+                // Nor forecast calls (state §0.315): PUT ?forecast=true makes them, one figure at a time.
+                delete data.forecastCalls;
                 // No login link, status or access from the body (state §0.202): a
                 // create named any Clerk identity, a member to be, and a status
                 // 'Deactivated' or `active` false kept them out once linked — a
@@ -1113,11 +1117,71 @@ export const handler = async (event) => {
             return { statusCode: 200, headers, body: JSON.stringify({ users: answer, removed }) };
         }
 
+        // ── PUT ?forecast=true — one quarter's forecast call, one figure at a time (state §0.315) ──
+        // The Sales Manager tab's Commit and Best case cells (OPEN_ITEMS §4.6; the profile batch's Q3, Jeff, 26 Oct:
+        // "Steps A and B" — "a server branch that merges one figure, as ?quotas=true merges one year"). The tab sent the
+        // rep's whole calls map from its copy through the PUT below, so one Manager's call put back another's — a
+        // quarter, or this quarter's other figure. Admins and Managers (the gate above), for a Sales Rep of this org,
+        // as the ledger lists them. The figures named are merged into the calls the row holds when the write lands —
+        // every other quarter, figure and profile key kept; a quarter left empty goes, and the last leaves none (null,
+        // as sanitize stores no calls). The one writer of the calls: every other save keeps them (the merge below and
+        // keepQuotaPlans). A repeat writes nothing and adds no audit row; "Your change wins" (Q1): the later of two
+        // calls of one figure stands.
+        if (event.httpMethod === 'PUT' && event.queryStringParameters?.forecast === 'true') {
+            const body = JSON.parse(event.body || '{}');
+            if (!body || typeof body.id !== 'string' || !body.id) {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            }
+            const asked = forecastCallRequest(body);
+            if (asked.error) return { statusCode: 400, headers, body: JSON.stringify({ error: asked.error, field: asked.field }) };
+            const gone = { statusCode: 404, headers, body: JSON.stringify({ error: 'That member is not in your organization — they may have been removed. Reload and try again.' }) };
+            const notRep = (r) => ({ statusCode: 400, headers, body: JSON.stringify({ error: `${r.name} is not a Sales Rep — forecast calls are made for Sales Reps.` }) });
+            const unread = (r) => ({ statusCode: 409, headers, body: JSON.stringify({ error: `${r.name}'s record could not be read — nothing was saved.` }) });
+            const isObjectProfile = (p) => p == null || (typeof p === 'object' && !Array.isArray(p));
+            const [r] = await db.select().from(users).where(and(eq(users.id, body.id), eq(users.orgId, orgId)));
+            if (!r) return gone;
+            if (r.role !== 'User') return notRep(r);
+            if (!isObjectProfile(r.profile)) return unread(r);
+            const { quarter, figures } = asked;
+            if (sameForecastCall(r.profile?.forecastCalls, quarter, figures)) return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(r) }) };
+            // Built over the row as it stands when the update runs, never as read above, one step at a time: c, the calls
+            // (an object, else none); q, the quarter's call (an object, else none) with each figure named set or removed;
+            // n, the calls with that quarter's call, or without the quarter when it is left empty; none (null) for none.
+            const sets = Object.fromEntries(Object.entries(figures).filter(([, v]) => v !== null));
+            let quarterCall = sql`((case when jsonb_typeof(c->${quarter}::text) = 'object' then c->${quarter}::text else '{}'::jsonb end) || ${JSON.stringify(sets)}::jsonb)`;
+            for (const k of Object.keys(figures).filter((f) => figures[f] === null)) quarterCall = sql`(${quarterCall} - ${k}::text)`;
+            const [written] = await db.update(users)
+                .set({
+                    profile: sql`coalesce(${users.profile}, '{}'::jsonb) || (select jsonb_build_object('forecastCalls', case when n = '{}'::jsonb then 'null'::jsonb else n end)
+                        from (select case when q = '{}'::jsonb then c - ${quarter}::text else c || jsonb_build_object(${quarter}::text, q) end as n
+                            from (select c, ${quarterCall} as q
+                                from (select case when jsonb_typeof(${users.profile}->'forecastCalls') = 'object' then ${users.profile}->'forecastCalls' else '{}'::jsonb end as c) as calls_now) as quarter_now) as merged)`,
+                    updatedAt: new Date(),
+                })
+                // Still a Sales Rep of this org, with a profile that is an object, when it lands.
+                .where(and(eq(users.id, r.id), eq(users.orgId, orgId), eq(users.role, 'User'), sql`jsonb_typeof(coalesce(${users.profile}, '{}'::jsonb)) = 'object'`))
+                .returning();
+            if (!written) {
+                // Changed between the read and the write: said as it now stands.
+                const [now] = await db.select().from(users).where(and(eq(users.id, r.id), eq(users.orgId, orgId)));
+                return !now ? gone : now.role !== 'User' ? notRep(now) : unread(now);
+            }
+            invalidateRoster(orgId);
+            await writeAudit(orgId, 'user.forecast_set', written.id, forecastCallWords(written.name, quarter, changedFigures(r.profile?.forecastCalls, quarter, figures)), userId, await getCallerName(userId, orgId));
+            return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(written) }) };
+        }
+
         // ── PUT (update) ──────────────────────────────────────────────────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body || '{}');
             if (!data.id || typeof data.id !== 'string') {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            }
+            // A forecast call is saved one figure at a time (state §0.315): PUT ?forecast=true. A tab loaded before it sends
+            // the rep's whole calls map alone — refused in words, nothing written, never a 200 that stored nothing. Any
+            // other save keeps the calls as stored, whatever it sends (keepQuotaPlans).
+            if (Object.keys(data).length === 2 && 'forecastCalls' in data) {
+                return { statusCode: 409, headers, body: JSON.stringify({ error: 'Forecast calls are saved one figure at a time now — reload the page, then enter the call again.', code: 'reload' }) };
             }
             // Access is true or false (state §0.202): a value Postgres reads as false —
             // "false", 0, "off" — was stored as a deactivation the access branch below
