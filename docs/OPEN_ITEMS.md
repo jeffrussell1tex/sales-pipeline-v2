@@ -2128,7 +2128,10 @@ to add meetings. Nothing in the app adds a meeting to Google:
   a restore (its survivor checked in the org); carry the
   created date only as text (the delete answering `created_at::text`, the
   restore writing it back so) or once the driver's parser is fixed for
-  every read (a wider change — put to Jeff).
+  every read (a wider change — put to Jeff). **Jeff, 1 Dec: "Yes, restore it"** — asked whether a delete's
+  Undo should bring the account back with its own created date (carried back from the delete's answer,
+  against "a created date is the server's", §0.240) or keep the Undo's day: the Undo puts the created
+  date back. Being built in the next batch.
 - **A delete's batch can miss a sub-account added inside its own
   transaction** (§0.198; the server critic, 12 Oct). The batch reads the
   sub-accounts it answers, deletes, then lifts whatever still names the
