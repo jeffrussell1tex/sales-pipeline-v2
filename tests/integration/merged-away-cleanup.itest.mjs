@@ -8,10 +8,12 @@
 //   - the report engine, run on the server's own read (report-deliveries.mjs loadReportData → runReport), counts
 //     no merged-away account as a row; a deal on one is counted on its survivor, an id-less deal on the live
 //     account of its name (src/utils/reportQuery.js);
-//   - a quote emailed with no billing email goes to the LIVE contact of the deal's first named contact, never a
-//     merged-away twin's old address; a name only a merged-away contact has is the existing 422 (quote-email.mjs).
+//   - a quote emailed with no billing email goes to the deal's primary contact — LIVE, never a merged-away twin's old
+//     address; a name only a merged-away contact has is the existing 422 — and, since §0.314, only one the caller may
+//     read, by the deal's link first (quote-email.mjs; src/utils/quoteRecipient.js; I6).
 // Org B holds every name A holds, all live: B's rows reach no answer of A's, and A's merges change nothing of B's.
 //
+// I6 failed on the code before §0.314 (a rep's request mailed, and named, a contact their lists withhold).
 // I1, I2, I4 and I5 each fail on the code before §0.210: the old handlers listed and counted the merged-away rows,
 // the old engine counted "Resinall, Inc." as a row, and the old find mailed a merged-away contact (Kim Old, the only
 // one of the name — whatever order the database reads; Lee Ng's twin where it reads first). I3, isolation, held
@@ -221,7 +223,7 @@ before(async () => {
           stage: 'Proposal', forecastedCloseDate: '2026-12-15', arr: '20000', salesRep: 'Ada Cleanup', ownerId: USR.admin, contacts: 'Kim Old (Engineer)' },
     ]);
     // Approved quotes (quoteRules.js: Approved → Sent to Customer needs no approval check), no billing contact: the
-    // recipient is found by the deal's first named contact.
+    // recipient is the deal's primary contact (these deals were saved before links: by name, one contact of it or none).
     await db.insert(quotes).values([
         { id: QUOTE.lee, orgId: A, opportunityId: DEAL.won, quoteNumber: 'Q-ITEST-CLEANUP-1', version: 1, name: 'Resinall expansion', status: 'Approved', billingContact: null, createdBy: 'Rita Cleanup' },
         { id: QUOTE.kim, orgId: A, opportunityId: DEAL.laf, quoteNumber: 'Q-ITEST-CLEANUP-2', version: 1, name: 'Lafayette retrofit', status: 'Approved', billingContact: null, createdBy: 'Ada Cleanup' },
@@ -396,7 +398,7 @@ test('I4 the report engine on the server\'s read: "# of accounts" counts the liv
 // ── I5 the quote email ───────────────────────────────────────────────────────
 
 test('I5 the quote email: no billing contact — sent to the live Lee Ng\'s address, never his merged-away twin\'s, never org B\'s namesake\'s; a name only a merged-away contact has is the 422, nothing sent', async (t) => {
-    // The org's contacts read as quote-email.mjs reads them (no order): which "Lee Ng" a find by name alone would take.
+    // The org's contacts in the database's read order (none asked): which "Lee Ng" the find by name before §0.314 took.
     const read = await db.select().from(contacts).where(eq(contacts.orgId, A));
     const firstLee = read.find((c) => `${c.firstName || ''} ${c.lastName || ''}`.trim() === 'Lee Ng');
     t.diagnostic(`fixture premise (not asserted — the database's read order): the first "Lee Ng" of A's read is ${firstLee?.id === conId(A, 'leeGone') ? 'the merged-away twin, so the old find would have mailed the old address' : 'the live one'}`);
@@ -429,4 +431,44 @@ test('I5 the quote email: no billing contact — sent to the live Lee Ng\'s addr
     assert.equal(k.sentAt, null);
     const kimAudit = await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.entityId, QUOTE.kim)));
     assert.equal(kimAudit.length, 0, 'no audit row for a send that did not happen');
+});
+
+// ── I6 the recipient as the caller may read them (state §0.314) ──────────────
+
+test('I6 the quote email goes to the deal\'s first person by its link, as the caller may read them: a rep\'s request never mails, nor names, a contact their lists withhold; an Admin\'s reads every one', async () => {
+    // Added here, after I1-I5 have counted A's contacts; the cleanup takes them with the org.
+    const hid = conId(A, 'hid'), mine = conId(A, 'mine');
+    await db.insert(contacts).values([
+        { id: hid, orgId: A, firstName: 'Hana', lastName: 'Hidden', email: 'hana@hidden-itest.example', ownerId: 'usr_itest_cleanup_other', mergeArchived: false },
+        { id: mine, orgId: A, firstName: 'Mina', lastName: 'Mine', email: 'mina@mine-itest.example', ownerId: USR.rep, mergeArchived: false },
+    ]);
+    const D6 = 'opp_itest_cleanup_a_hid', D7 = 'opp_itest_cleanup_a_ids', Q6 = 'q_itest_cleanup_hid', Q7 = 'q_itest_cleanup_ids';
+    await db.insert(opportunities).values([
+        // The rep's deal, its first person another member's contact (a link any writer of the org may store, guide §18b92).
+        { id: D6, orgId: A, pipelineId: 'default', opportunityName: 'Hidden first', account: 'Open Co', stage: 'Proposal', arr: '1000', salesRep: 'Rita Cleanup', ownerId: USR.rep, contacts: 'Hana Hidden, Mina Mine', contactIds: [hid, mine] },
+        // The rep's deal whose text names Lee Ng and whose link is Mina Mine.
+        { id: D7, orgId: A, pipelineId: 'default', opportunityName: 'By its link', account: 'Open Co', stage: 'Proposal', arr: '1000', salesRep: 'Rita Cleanup', ownerId: USR.rep, contacts: 'Lee Ng (Plant Manager)', contactIds: [mine] },
+    ]);
+    await db.insert(quotes).values([
+        { id: Q6, orgId: A, opportunityId: D6, quoteNumber: 'Q-ITEST-CLEANUP-6', version: 1, name: 'Hidden first', status: 'Approved', billingContact: null, createdBy: 'Rita Cleanup' },
+        { id: Q7, orgId: A, opportunityId: D7, quoteNumber: 'Q-ITEST-CLEANUP-7', version: 1, name: 'By its link', status: 'Approved', billingContact: null, createdBy: 'Rita Cleanup' },
+    ]);
+
+    mails.length = 0;
+    const refused = await sendQuote(A, 'User', CLERK.rep, Q6);
+    assert.equal(refused.status, 422, 'REGRESSION (§0.314): the rep\'s request mailed the contact their lists withhold — ' + JSON.stringify(refused.body));
+    assert.match(refused.body.error, /^No customer email found/, 'the one 422: a withheld contact told apart from none by nothing');
+    assert.ok(!JSON.stringify(refused.body).includes('hana'), 'nothing of the withheld contact in the answer');
+    assert.equal(mails.length, 0, 'nothing sent — not to the withheld first person, not to the next');
+    assert.equal((await db.select().from(quotes).where(eq(quotes.id, Q6)))[0].status, 'Approved', 'the quote is not marked sent');
+    assert.equal((await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.entityId, Q6)))).length, 0, 'no audit row naming them');
+
+    const byLink = await sendQuote(A, 'User', CLERK.rep, Q7);
+    assert.equal(byLink.status, 200, JSON.stringify(byLink.body));
+    assert.deepEqual([byLink.body.customerEmail, byLink.body.customerName, mails.length, mails[0]?.to], ['mina@mine-itest.example', 'Mina Mine', 1, 'mina@mine-itest.example'], 'REGRESSION (§0.314): the text\'s first name, never the deal\'s link');
+
+    mails.length = 0;
+    const admin = await sendQuote(A, 'Admin', CLERK.admin, Q6);
+    assert.equal(admin.status, 200, JSON.stringify(admin.body));
+    assert.deepEqual([admin.body.customerEmail, mails[0]?.to], ['hana@hidden-itest.example', 'hana@hidden-itest.example'], 'an Admin reads every contact of the org — one neither theirs nor unassigned: the first person');
 });

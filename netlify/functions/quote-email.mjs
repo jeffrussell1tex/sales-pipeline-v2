@@ -22,10 +22,12 @@ import { quotes, opportunities, contacts, accounts, users } from '../../db/schem
 import { eq, and, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { sendEmail } from './send-email.mjs';
-import { serverErrorBody, auditAs, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
+import { serverErrorBody, auditAs, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead, getCallerId } from './_lib.mjs';
 import { dealAccess } from './_dealAccess.mjs';
 import { getApprovalTiers } from './quotes.mjs';
 import { quoteTransitionRefusal, quoteNeedsApproval } from '../../src/utils/quoteRules.js';
+import { crmReadScope } from '../../src/utils/roles.js';
+import { contactsReadable, quoteRecipientOf } from '../../src/utils/quoteRecipient.js';
 // Every value placed in the customer's email is escaped: notes, product names,
 // terms and names are typed by people, and markup in them would reach the inbox.
 import { esc } from '../../src/utils/customerNotifications.js';
@@ -130,22 +132,16 @@ export const handler = async (event) => {
             }
         }
 
-        // Fall back to primary contact on the opportunity
+        // Fall back to the deal's primary contact by the Quotes tab's rule, run over the org's live contacts — and only one
+        // the caller may read, as the contacts GET would answer them, with an address that reaches someone (state §0.314;
+        // src/utils/quoteRecipient.js). Else no recipient: the no-recipient 422 below, the same words whatever the reason. It took the text's first name over every contact of the org: a rep's request mailed, and answered with, a
+        // contact their lists withhold.
         if (!customerEmail && opp) {
-            const contactNames = (opp.contacts || '').split(', ').filter(Boolean);
-            if (contactNames.length > 0) {
-                const primaryName = contactNames[0].split(' (')[0].trim();
-                // Find by matching full name
-                const allContacts = await db.select().from(contacts).where(eq(contacts.orgId, orgId));
-                // A contact merged into another is no recipient (state §0.210): the live contact of the name; NULL reads live.
-                const match = allContacts.find(c =>
-                    c.mergeArchived !== true && `${c.firstName || ''} ${c.lastName || ''}`.trim() === primaryName
-                );
-                if (match) {
-                    customerEmail = match.email || null;
-                    customerName = `${match.firstName || ''} ${match.lastName || ''}`.trim();
-                }
-            }
+            const scope = crmReadScope(auth.userRole);
+            const callerId = scope === 'own' ? await getCallerId(userId, orgId) : null;
+            const orgContacts = await db.select().from(contacts).where(eq(contacts.orgId, orgId));
+            const to = quoteRecipientOf(opp, orgContacts, contactsReadable(orgContacts, scope, callerId));
+            if (to) { customerEmail = to.email; customerName = to.name; }
         }
 
         // Final fallback: use account name, no email
@@ -157,7 +153,7 @@ export const handler = async (event) => {
                 statusCode: 422,
                 headers: responseHeaders,
                 body: JSON.stringify({
-                    error: 'No customer email found. Please add a billing contact email to the quote or ensure the primary contact has an email address.',
+                    error: 'No customer email found. Please add a billing contact email to the quote.',
                 }),
             };
         }

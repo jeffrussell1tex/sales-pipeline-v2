@@ -49,6 +49,7 @@ import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
 import { linkedToContact, taskDay } from '../src/utils/historyFeed.js';
 import { runReport } from '../src/utils/reportQuery.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
+import { quoteRecipientOf } from '../src/utils/quoteRecipient.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -889,18 +890,22 @@ test('C20 — the public API answers no merged-away account or contact, filtered
     assert.ok(read('netlify/functions/public-api.mjs').includes(' * accounts and contacts leave out a record merged into another (Find & merge); total counts what is listed.'));
 });
 
-test("C21 — the quote email's fallback recipient is the live contact of the deal's first name — never a merged-away twin's old address; an Undo makes it the first of the name again (the find, sliced from the file and run)", () => {
-    const src = read('netlify/functions/quote-email.mjs');
-    const start = src.indexOf('const match = allContacts.find(c =>');
-    const end = src.indexOf(');', start);
-    assert.ok(start > 0 && end > start, 'the find');
-    const expr = src.slice(src.indexOf('allContacts.find', start), end + 1);
-    assert.ok(expr.includes('c.mergeArchived !== true && `${c.firstName || \'\'} ${c.lastName || \'\'}`.trim() === primaryName'));
-    const pick = (allContacts, e = expr) => new Function('allContacts', 'primaryName', `return ${e};`)(allContacts, 'Lee Ng')?.email ?? null;
+test("C21 — the quote email's fallback recipient is the live contact of the deal's first name — never a merged-away twin's old address; an Undo leaves two of the name, and the first of a name is never taken (since §0.314: src/utils/quoteRecipient.js, run)", () => {
+    const s = read('netlify/functions/quote-email.mjs');
+    assert.ok(s.includes('const to = quoteRecipientOf(opp, orgContacts, contactsReadable(orgContacts, scope, callerId));'), 'the send reads the rule');
+    // A deal saved before links, naming Lee Ng; an Admin reads every contact.
+    const deal = { contacts: 'Lee Ng (Plant Manager)' };
+    const pick = (list) => quoteRecipientOf(deal, list, list)?.email ?? null;
     assert.equal(pick(CONTACTS), 'lee@resinall.test', 'REGRESSION: the quote goes to the merged-away twin\'s old address');
     assert.equal(pick(CONTACTS.filter((c) => c.id !== 'con_lee')), null, 'a name only a merged-away contact has: no recipient (the 422)');
-    assert.equal(pick(undone(CONTACTS, 'con_lee_dup')), 'old@resinall.test', 'Undo: the first of the name again, as before');
-    assert.equal(pick(CONTACTS, expr.replace('c.mergeArchived !== true && ', '')), 'old@resinall.test', 'the old find took the first, merged away or not');
+    // The live-only filter alone holds the twin out (the §0.314 record check: above, the twin folds into Lee either way):
+    // a name only a merged-away twin has, the twin merged into a contact of ANOTHER name — no recipient; read with the
+    // merged-away rows, the twin's name would fold to Ana Ruiz and mail her.
+    assert.equal(pick([{ ...CONTACTS.find((c) => c.id === 'con_lee_dup'), mergedIntoId: 'con_ana' }, { ...CONTACTS.find((c) => c.id === 'con_ana'), email: 'ana@resinall.test' }]), null, 'REGRESSION: a merged-away contact\'s name mailed its survivor');
+    // Moved by design (§0.314): an Undo makes two live Lee Ngs — the first of the name was taken, in no order; now none.
+    assert.equal(pick(undone(CONTACTS, 'con_lee_dup')), null, 'Undo: two of the name — no recipient, never the first');
+    // By its link: the deal's contact id, whatever the text says.
+    assert.equal(quoteRecipientOf({ contacts: 'Ana Ruiz', contactIds: ['con_lee'] }, CONTACTS, CONTACTS)?.email, 'lee@resinall.test', 'the link');
 });
 
 test("C22 — Dispatch's New Job Customer field opens only with a row to show: a near spelling of a merged-away name — no exact name, so no Create — opens no empty box (§0.209's defect; Jeff, 23 Oct: \"File it, fix in §0.210\") (the condition and the field's pieces, from the file, run)", () => {

@@ -904,7 +904,7 @@ export const UNREACHED = {
     'opportunities.mjs': 2,
     'pipeline-alerts.mjs': 9,
     'products.mjs': 1,
-    'quote-email.mjs': 5,
+    'quote-email.mjs': 4,   // §0.314: the fallback recipient's read of the org's contacts is reached now (the deal's link, read)
     'quote-reminders.mjs': 5,
     'quote-to-job.mjs': 2,
     'quotes.mjs': 5,

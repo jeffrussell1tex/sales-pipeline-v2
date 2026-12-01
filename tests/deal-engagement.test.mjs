@@ -16,8 +16,8 @@
 // THE GUARDS (text scans with comments stripped, so the harness pays no second parse):
 //   G1 no code under src/ or netlify/functions reads or writes `contactName` but the
 //      dispatch customer's column (dispatch_customers.contact_name);
-//   G2 no code splits a deal's `contacts` text on ", " but quote-email.mjs's fallback
-//      recipient (recorded, its own batch) — dealEngagement.js reads the text.
+//   G2 no code splits a deal's `contacts` text on ", " but contactDeals.js's legacy matcher —
+//      dealEngagement.js reads the text (quote-email.mjs's fallback recipient reads it there since §0.314).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -335,10 +335,9 @@ test('G1 finds the shape as it was', () => {
 // Any split of a `contacts` value, whatever the separator.
 const TEXT_SPLIT = /\bcontacts\b[^;\n]{0,40}\.split\(/g;
 
-test('G2: nothing splits a deal\'s contacts text but the two recorded — dealEngagement.js reads it', () => {
+test('G2: nothing splits a deal\'s contacts text but contactDeals.js\'s legacy matcher — dealEngagement.js reads it', () => {
     assert.deepEqual(countsOver(TEXT_SPLIT), {
         'src/utils/contactDeals.js': 1,               // the delete check's legacy matcher (§0.176)
-        'netlify/functions/quote-email.mjs': 1,       // the fallback recipient — its own batch
     });
     assert.equal(hitsIn("const contactNames    = (opp.contacts||'').split(', ').filter(Boolean);", TEXT_SPLIT), 1, 'finds the shape as it was');
     assert.equal(hitsIn("const names = deal.contacts.split(',');", TEXT_SPLIT), 1);

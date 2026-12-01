@@ -302,6 +302,10 @@ One commit per verified batch; doc patch in the same commit.
   into the app (THE GUARD, tests/customer-docs.test.mjs). It is sent as
   the org and replies to the org — a quote to the rep (refused when they
   have no address, §0.293), a visit email to the support email; the members' emails keep the app's (guide §18b117).
+  A quote emailed with no billing email goes to the deal's primary contact —
+  by its link first, a live one — only when the sender may read them and their
+  address reaches someone, else the no-recipient 422 (§0.314, guide §18b101
+  rule 8; src/utils/quoteRecipient.js; THE GUARD, tests/quote-recipient.test.mjs).
   The rep a quote PDF names is the deal's, the maker only when the deal
   names none (`repOf`, §0.260).
   pdfkit stays outside the quote PDF's bundle (netlify.toml). The quote PDF
