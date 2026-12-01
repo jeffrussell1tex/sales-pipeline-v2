@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 1, 2026 · rules current through **§18b149** (the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 1, 2026 · rules current through **§18b150** (the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4935,6 +4935,16 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b150. A Contact's, Task's Or Activity's Undo Puts Back Its Own Created Date Too — Any Role That May Delete (hard rule)
+
+**Origin (§0.317, 1 Dec 2026 — OPEN_ITEMS §4.2, "Left by §0.316" (a); Jeff, 1 Dec: "Yes, all three").** §0.316 put an account's created date back; a contact's, a task's and an activity's Undo still dated the row the Undo — their deletes answered no date, and a task's and an activity's Undo was a create.
+
+1. **Each single DELETE answers `createdAtText`** — `created_at::text` in its own `.returning` (`createdAtTextOf`, netlify/functions/_restoredAt.mjs), beside `success`.
+2. **Each Undo re-posts `restoreBody(row, answer)`** (src/utils/restoredCreated.js): the screen's row, marked a restore, naming the text its OWN delete answered — a contacts press keeps each answer by id, the merged retry's too; an answer naming none sends none (the row dated the Undo); a text the row held is never re-sent.
+3. **Each POST reads the date on a restore mark alone, for any role that passes the write gate** — as §18b149 rule 2 reads it (`restoredCreated`, a 400 `field: 'createdAtText'` before anything is read or written) — and writes `createdAtWrite(created)`: the text as text, never later than now. The mark changes nothing else on a task or an activity (the owner is stamped as a create's); a create not marked a restore reads no date. Accounts keep the Admin-only restore (§18b149).
+
+THE GUARD: tests/restore-created.test.mjs (`restoreBody`; each DELETE and POST RUN on the gate engine for each role; the source), tests/stale-deletes.test.mjs (each Undo RUN from its hook: the date its own delete answered, the merged retry's second answer), tests/integration/restore-created.itest.mjs (each of the three on the test database — an Admin's, a Manager's and a rep's round trip to the microsecond, the refusals, the hold to now, the unmarked creates, org B untouched).
+
 ## 18b149. A Delete's Undo Puts An Account Back With Its Own Created Date — As Text, Never A Date (hard rule)
 
 **Origin (§0.316, 1 Dec 2026 — OPEN_ITEMS §4.2; Jeff, 1 Dec: "Yes, restore it").** The accounts Undo re-posted the row its delete answered, and the POST's `sanitize` dropped `createdAt`, so every account an Undo brought back was dated the Undo. §0.198 had once carried the date back through a Date and taken it out again: the app's driver reads a `timestamp without time zone` in the function process's own time zone (state §0.91), so a date read as a Date and written again moved by the zone's offset.
@@ -4942,7 +4952,7 @@ THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller
 1. **The delete answers the created date as text:** `createdAtText`, `created_at::text` in the delete's own `.returning`, beside the row as stored — never the driver's Date of it.
 2. **An Admin's marked restore alone takes it, written back as text:** `restoredCreated` (src/utils/restoredCreated.js) takes a date as Postgres prints the column — `YYYY-MM-DD HH:MM:SS`, 1-6 fraction digits or none, a real day and time; none named (undefined, null) is none, the column's default dating the row; any other shape is a 400 `field: 'createdAtText'`, refused before anything is read or written. The row writes `least(<text>::timestamp, localtimestamp)` — exact, and never later than now.
 3. **No other create takes a date from its body:** a Manager's or a rep's marked POST is an ordinary create, and an Admin's unmarked one; a body's `createdAt` key is read by none. A timestamp read for a write is read as text (`::text`), never round-tripped through a Date.
-4. **The last-edited time is the Undo's.** Contacts, tasks and activities date an undone row the Undo still (OPEN_ITEMS §4.2, "Left by §0.316" (a) — Jeff's question).
+4. **The last-edited time is the Undo's.** Contacts, tasks and activities put their created date back too since §0.317 — for any role that may delete (§18b150).
 
 THE GUARD: tests/restore-created.test.mjs (the rule on every shape; the DELETE and the POST RUN on the gate engine, their SQL as drizzle writes it; the source's one read, one write, one `::text`); tests/integration/accounts.itest.mjs ("§0.198 — H2, J6 and K3" — the Undo puts the date back to the microsecond; "§0.316 —" — the refusals, none, the hold to now, the creates that take none, org B untouched).
 

@@ -220,7 +220,9 @@ test('WIRING: the screens send operations and dealBody; the drag no history; the
     assert.ok(modal.includes('const isOwn = mayChangeNote(c, { id: currentUserId, name: currentUser });'));
     assert.ok(code(read('src/components/layout/ModalLayer.jsx')).includes('currentUserId={currentUserId}'), 'the deal window knows the member\'s id');
     const undo = code(read('src/hooks/useContacts.js'));
-    assert.ok(undo.includes('body: JSON.stringify({ ...c, restore: true }),'), 'the Undo marks a restore (Q4)');
+    // Moved in §0.317: the body is restoreBody's — the row marked a restore, naming the created date its delete answered
+    // (tests/restore-created.test.mjs runs restoreBody).
+    assert.ok(undo.includes('body: JSON.stringify(restoreBody(c, answered.get(c.id))),'), 'the Undo marks a restore (Q4)');
     const c = code(read('netlify/functions/contacts.mjs'));
     assert.ok(c.includes('const newRow = data.restore === true'), 'the restore mark read');
     assert.ok(!c.includes("data.restore === true && userRole === 'Admin'"), 'for any role that may delete (Q4)');

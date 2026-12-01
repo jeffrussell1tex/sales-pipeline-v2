@@ -19,6 +19,7 @@ import { isRestoring, undoWhileOut, stillRestoringWords } from '../src/utils/res
 import { undoOfDeletes, withTiers, withRows, parentsFirst } from '../src/utils/accountParent.js';
 import { isOpenDeal, activeDealsOf } from '../src/utils/contactDeals.js';
 import { isMergeArchived } from '../src/utils/pickLink.js';
+import { restoreBody } from '../src/utils/restoredCreated.js';   // each Undo's body since §0.317
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -57,7 +58,7 @@ const screen = (answers) => {
             const a = hit ? await hit[2] : [200, {}];
             return answerOf(a[0], a[1]);
         },
-        maybeSaid, isRestoring, undoWhileOut, stillRestoringWords, deps: {}, showBlockedDelete: () => { did.blocked = true; },
+        maybeSaid, isRestoring, undoWhileOut, stillRestoringWords, restoreBody, deps: {}, showBlockedDelete: () => { did.blocked = true; },
         isOpenDeal, activeDealsOf, isMergeArchived, undoOfDeletes, withTiers, withRows, parentsFirst,
         adoptScores: () => {}, loadAccounts: () => { did.reread = (did.reread || 0) + 1; },
         loadContacts: () => { did.recontacts = (did.recontacts || 0) + 1; },   // since §0.282: a merged refusal reads the list again
@@ -89,7 +90,7 @@ test('§0.273 landedBefore: a delete\'s 404 gone is landed; the same 404 with no
 });
 
 // ── tasks ──
-const TASK_NAMES = ['tasks', 'showConfirm', 'requestOrg', 'stillOrg', 'setTasks', 'dbWrite', 'setUndoToast', 'maybeSaid', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords'];
+const TASK_NAMES = ['tasks', 'showConfirm', 'requestOrg', 'stillOrg', 'setTasks', 'dbWrite', 'setUndoToast', 'maybeSaid', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords', 'restoreBody'];   // restoreBody since §0.317
 const taskDelete = build('src/hooks/useTasks.js', 'const handleDeleteTask = (taskId, opts = {}) => {', '\n    // No calendar event', TASK_NAMES);
 const runTask = async (answers, id = 'id_t1') => {
     const s = screen(answers);
@@ -133,7 +134,7 @@ test('§0.273 RUN tasks: the id sent encoded; a Delete while its own Undo is out
 });
 
 // ── activities ──
-const ACT_NAMES = ['activities', 'showConfirm', 'requestOrg', 'stillOrg', 'setActivities', 'dbWrite', 'setUndoToast', 'maybeSaid', 'adoptScores', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords'];
+const ACT_NAMES = ['activities', 'showConfirm', 'requestOrg', 'stillOrg', 'setActivities', 'dbWrite', 'setUndoToast', 'maybeSaid', 'adoptScores', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords', 'restoreBody'];   // restoreBody since §0.317
 const actDelete = build('src/hooks/useActivities.js', 'const handleDeleteActivity = (activityId) => {', '\n    // A deal\'s History tab logs an activity here', ACT_NAMES);
 const runAct = async (answers, id = 'id_a1') => {
     const s = screen(answers);
@@ -189,7 +190,7 @@ test('§0.273 RUN deals: one gone is off and unsaid; one refused with no code pu
 });
 
 // ── contacts ──
-const CONTACT_NAMES = ['contacts', 'deps', 'activeDealsOf', 'showBlockedDelete', 'showConfirm', 'requestOrg', 'stillOrg', 'setContacts', 'dbWrite', 'setUndoToast', 'maybeSaid', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords', 'loadContacts'];   // loadContacts since §0.282
+const CONTACT_NAMES = ['contacts', 'deps', 'activeDealsOf', 'showBlockedDelete', 'showConfirm', 'requestOrg', 'stillOrg', 'setContacts', 'dbWrite', 'setUndoToast', 'maybeSaid', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords', 'loadContacts', 'restoreBody'];   // loadContacts since §0.282; restoreBody since §0.317
 const contactDelete = build('src/hooks/useContacts.js', 'const handleDeleteContacts = (ids, opts = {}) => {', '\n    const handleSaveContact = async', CONTACT_NAMES);
 const runContacts = (answers) => {
     const s = screen(answers);
@@ -390,4 +391,52 @@ test('§0.274 RUN contacts: an Admin\'s Delete of every contact the list holds s
         ['/.netlify/functions/contacts?id=c1', '/.netlify/functions/contacts?id=c2', '/.netlify/functions/contacts?id=c3']);
     assert.ok(!r.did.sent.some(([, u]) => u.includes('clear=true')), 'no clear');
     assert.equal(r.did.undo.label, '3 contacts');
+});
+
+// ── §0.317 (Jeff, 1 Dec: "Yes, all three"): each Undo names the created date its delete answered ──
+test('§0.317 RUN: a task\'s, an activity\'s and each contact\'s Undo re-posts the row marked a restore, naming the created date its own delete answered (as text) — none where the answer named none; never the row\'s own date', async () => {
+    const STORED = '2025-01-02 03:04:05.678912';
+    const posts = (did) => did.sent.filter(([m]) => m === 'POST').map(([, u, b]) => [u, b]);
+    // a task
+    let t = await runTask([['DELETE', /tasks\?id=/, [200, { success: true, createdAtText: STORED }]]]);
+    t.del('id_t1'); await t.did.pending;
+    await t.did.undo.restore();
+    assert.deepEqual(posts(t.did), [['/.netlify/functions/tasks', { id: 'id_t1', title: 'Call Acme', restore: true, createdAtText: STORED }]]);
+    t = await runTask([['DELETE', /tasks\?id=/, [200, { success: true }]]]);
+    t.del('id_t1'); await t.did.pending;
+    await t.did.undo.restore();
+    assert.deepEqual(posts(t.did), [['/.netlify/functions/tasks', { id: 'id_t1', title: 'Call Acme', restore: true }]], 'an answer naming none: no date sent — the row dated the Undo');
+    // an activity
+    let a = await runAct([['DELETE', /activities\?id=/, [200, { success: true, createdAtText: STORED, dealScores: [] }]]]);
+    a.del('id_a1'); await a.did.pending;
+    await a.did.undo.restore();
+    assert.deepEqual(posts(a.did), [['/.netlify/functions/activities', { id: 'id_a1', type: 'Call', restore: true, createdAtText: STORED }]]);
+    a = await runAct([['DELETE', /activities\?id=/, [200, {}]]]);
+    a.del('id_a1'); await a.did.pending;
+    await a.did.undo.restore();
+    assert.deepEqual(posts(a.did), [['/.netlify/functions/activities', { id: 'id_a1', type: 'Call', restore: true }]]);
+    // contacts: each by its own delete's answer; one gone already is in no Undo
+    const c = runContacts([['DELETE', /id=c1/, [200, { success: true, createdAtText: STORED }]], ['DELETE', /id=c2/, [200, { success: true, createdAtText: '2024-02-29 23:59:59' }]], ['DELETE', /id=c3/, GONE]]);
+    c.del(['c1', 'c2', 'c3']); await c.did.pending;
+    await c.did.undo.restore();
+    assert.deepEqual(posts(c.did), [
+        ['/.netlify/functions/contacts', { id: 'c1', firstName: 'Ann', restore: true, createdAtText: STORED }],
+        ['/.netlify/functions/contacts', { id: 'c2', firstName: 'Bob', restore: true, createdAtText: '2024-02-29 23:59:59' }],
+    ], 'each its own date; the one gone already not re-posted');
+});
+
+test('§0.317 RUN contacts: one refused as merged into a contact the same press deleted, sent again and deleted — its Undo names the created date its SECOND delete answered, each row its own', async () => {
+    const c = runContacts([]);
+    const next = seq([409, MERGED[1]], [200, { success: true, createdAtText: '2023-05-06 07:08:09.1' }]);
+    c.env.dbWrite = async (url, opts = {}) => {
+        c.did.sent.push([opts.method, url, opts.body ? JSON.parse(opts.body) : undefined]);
+        if (opts.method === 'POST') return answerOf(201, {});
+        return /id=c1$/.test(url) ? answerOf(...next()) : answerOf(200, { success: true, createdAtText: '2024-02-29 23:59:59' });
+    };
+    const del = contactDelete({ ...c.env, deps: { opportunities: [] }, contacts: c.contacts.v, setContacts: c.contacts.set });
+    del(['c1', 'c2']); await c.did.pending;
+    assert.equal(c.did.undo.label, '2 contacts');
+    await c.did.undo.restore();
+    assert.deepEqual(c.did.sent.filter(([m]) => m === 'POST').map(([, , b]) => [b.id, b.createdAtText]),
+        [['c1', '2023-05-06 07:08:09.1'], ['c2', '2024-02-29 23:59:59']], "the retried one's own second answer; never the first refusal's, never another row's");
 });

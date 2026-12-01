@@ -49,7 +49,8 @@ test('THE GUARD: the contacts DELETE refuses a merged-away contact — after the
         "const mergedAway = await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable });",
         'if (mergedAway) return mergedAway;',
         'if (target && await openDealNamingContact(orgId, target)) {',
-        'const [deletedRow] = await db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts))).returning();',
+        // moved in §0.317: the delete answers its columns and the created date as text, on its next line
+        'const [deletedRow] = await db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))',
         "if (!deletedRow) return (await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable })) || await missedWrite({ table: contacts, id, orgId, headers,",
         "await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId }));");
 });

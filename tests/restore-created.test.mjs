@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ask, load, ROOT } from './gates/engine.mjs';
-import { restoredCreated, CREATED_TEXT_WORDS } from '../src/utils/restoredCreated.js';
+import { restoredCreated, CREATED_TEXT_WORDS, restoreBody } from '../src/utils/restoredCreated.js';
 
 const G = globalThis.__gates;
 G.sql = true;   // each statement rendered as drizzle writes it
@@ -105,4 +105,97 @@ test('§0.316 the source: the date read off a body in one place — after the id
     assert.ok(!/data\.createdAt\b|new Date\(data\.|storedDate/.test(src), 'no Date made of a body, no round trip');
     assert.ok(src.includes("                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),\n"), 'the delete answers it as text');
     assert.equal(src.split('::text`').length - 1, 1, 'the one read of the column as text');
+});
+
+// ── §0.317 (Jeff, 1 Dec: "Yes, all three"): contacts, tasks and activities — any role that may delete may Undo ──
+test("§0.317 restoreBody: the row as the screen held it, marked a restore, naming the created date its delete answered — as text, the delete's own; none where the answer named none; a date the row holds never sent as one", () => {
+    const row = { id: 't1', title: 'Call', createdAt: '2025-01-02T09:04:05.678Z' };
+    assert.deepEqual(restoreBody(row, { success: true, createdAtText: STORED }), { ...row, restore: true, createdAtText: STORED });
+    for (const answer of [undefined, null, {}, { success: true }, { createdAtText: null }, { createdAtText: 5 }, { createdAtText: '' }])
+        assert.deepEqual(restoreBody(row, answer), { ...row, restore: true }, `${JSON.stringify(answer)}: no date named — the row dated the Undo`);
+    assert.deepEqual(restoreBody({ ...row, createdAtText: '1999-01-01 00:00:00' }, {}), { ...row, restore: true }, "a text the row held is never re-sent — only the delete's");
+    assert.deepEqual(restoreBody({ ...row, createdAtText: '1999-01-01 00:00:00' }, { createdAtText: STORED }), { ...row, restore: true, createdAtText: STORED });
+    assert.deepEqual(restoreBody(undefined, { createdAtText: STORED }), { restore: true, createdAtText: STORED });
+    assert.deepEqual(row, { id: 't1', title: 'Call', createdAt: '2025-01-02T09:04:05.678Z' }, 'the row itself untouched');
+});
+
+const KINDS = {
+    contacts: { id: 'c_1', firstName: 'Ann', orgId: 'org_a', ownerId: null, mergeArchived: false },
+    tasks: { id: 't_1', title: 'T', orgId: 'org_a', ownerId: null },
+    activities: { id: 'a_1', type: 'Call', orgId: 'org_a', ownerId: null, opportunityId: null, leadId: null },
+};
+const HANDLERS = Object.fromEntries(await Promise.all(Object.keys(KINDS).map(async (k) => [k, await load(k)])));
+const runOf = (name) => async (r, role) => {
+    let res;
+    const x = await ask(async (e, c) => (res = await HANDLERS[name](e, c)), name, r, role);
+    let body = null;
+    try { body = JSON.parse(res?.body); } catch { /* none */ }
+    return { ...x, status: res?.statusCode, body, ops: [...G.ops] };
+};
+
+for (const [name, row] of Object.entries(KINDS)) {
+    const run = runOf(name);
+    const post = (body, role = 'User') => run({ method: 'POST', body, rows: (op) => (op.kind === 'insert' && op.table === name ? [row] : []) }, role);
+    const ins = (r) => r.ops.find((o) => o.kind === 'insert' && o.table === name)?.sql();
+
+    test(`§0.317 ${name}: the DELETE answers the created date as text — the statement's own \`created_at::text\` — for any role that may delete — RUN`, async () => {
+        for (const role of ['Admin', 'Manager', 'User']) {
+            const r = await run({ method: 'DELETE', qs: { id: row.id }, rows: (op) => (op.table !== name ? [] : op.kind === 'delete' ? [{ ...row, createdAtText: STORED }] : [row]) }, role);
+            assert.equal(r.status, 200, `${role}: ${JSON.stringify(r.body)}`);
+            assert.equal(r.body.createdAtText, STORED, `${role}: answered`);
+            const del = r.ops.find((o) => o.kind === 'delete' && o.table === name).sql();
+            assert.match(del.text, new RegExp(`^delete from "${name}" where \\("${name}"\\."id" = \\$1 and "${name}"\\."org_id" = \\$2`), "this org's row, by id");
+            assert.ok(del.text.endsWith('"created_at", "org_id", "updated_at", "created_at"::text'), `${role}: every column, then the created date as text: ${del.text.slice(-90)}`);
+        }
+    });
+
+    test(`§0.317 ${name}: a restore — any role's — writes the text back as text, held to now; none named, or a create not marked a restore, the column's default — RUN`, async () => {
+        for (const role of ['Admin', 'Manager', 'User']) {
+            const r = await post({ ...row, id: row.id + 'x', restore: true, createdAtText: STORED }, role);
+            assert.equal(r.status, 201, `${role}: ${JSON.stringify(r.body)}`);
+            const q = ins(r);
+            assert.match(q.text, /"owner_id", "created_at", "org_id", "updated_at"\) values \(.*, least\(\$\d+::timestamp, localtimestamp\), \$\d+, default\) on conflict/, `${role}: least(text::timestamp, now)`);
+            assert.deepEqual(q.params.slice(-2), [STORED, 'org_a'], `${role}: the text as answered; the caller's org`);
+        }
+        for (const body of [{ ...row, restore: true }, { ...row, restore: true, createdAtText: null }, { ...row, createdAtText: STORED }, { ...row, restore: 'true', createdAtText: STORED },
+            { ...row, createdAtText: 'not a date' }, { ...row, createdAt: STORED, restore: true }]) {
+            const r = await post({ ...body, id: row.id + 'x' });
+            assert.equal(r.status, 201, `${JSON.stringify(body)}: ${JSON.stringify(r.body)}`);
+            const q = ins(r);
+            assert.ok(!q.text.includes('::timestamp') && !q.params.includes(STORED), `${JSON.stringify(body)}: no date from the body`);
+            assert.match(q.text, /"created_at", "org_id", "updated_at"\) values \(.*, default, \$\d+, default\) on conflict/, `${JSON.stringify(body)}: the column's default`);
+        }
+    });
+
+    test(`§0.317 ${name}: a malformed created date on a restore is refused 400 naming the field, before anything is read or written — RUN`, async () => {
+        for (const bad of ['2025-13-02 03:04:05', '2025-01-02T03:04:05Z', '', 12345, {}]) {
+            const r = await post({ ...row, id: row.id + 'x', restore: true, createdAtText: bad });
+            assert.deepEqual([r.status, r.body], [400, { error: CREATED_TEXT_WORDS, field: 'createdAtText' }], JSON.stringify(bad));
+            assert.deepEqual(r.ops.filter((o) => ['select', 'insert', 'update', 'delete', 'execute', 'batch'].includes(o.kind)), [], `${JSON.stringify(bad)}: nothing read or written`);
+        }
+    });
+}
+
+test('§0.317 the source: each of the three reads the date off a restore once — after the id check, before any read — writes it once, through createdAtWrite, and answers it from its delete; _restoredAt.mjs holds the two SQL pieces', () => {
+    const at = read('netlify/functions/_restoredAt.mjs');
+    assert.ok(at.includes('export const createdAtTextOf = (table) => sql`${table.createdAt}::text`;'), 'the text the column prints');
+    assert.ok(at.includes('export const createdAtWrite = (created) => (created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {});'), 'written as text, held to now');
+    for (const name of ['contacts', 'tasks', 'activities']) {
+        const src = read(`netlify/functions/${name}.mjs`);
+        assert.ok(src.includes("import { restoredCreated } from '../../src/utils/restoredCreated.js';\n"), name);
+        assert.ok(src.includes("import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';"), name);
+        const post = src.slice(src.indexOf("if (event.httpMethod === 'POST') {"), src.indexOf("if (event.httpMethod === 'PUT') {"));
+        const ID = "            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };\n";
+        const CHECK = '            const created = data.restore === true ? restoredCreated(data.createdAtText) : null;\n';
+        const REFUSE = "            if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };\n";
+        assert.ok(post.includes(ID) && post.lastIndexOf(ID) < post.indexOf(CHECK), `${name}: read after the single create's id check`);
+        assert.ok(post.includes(CHECK) && post.indexOf(CHECK) < post.indexOf(REFUSE), `${name}: refused at once, naming the field`);
+        assert.ok(post.includes(REFUSE) && post.indexOf(REFUSE) < post.indexOf('const linked = await checkLinks('), `${name}: before any read`);
+        assert.ok(post.includes(`await db.insert(${name}).values({ ...newRow, orgId, ...createdAtWrite(created) })`), `${name}: written in the insert`);
+        assert.equal(src.split('data.createdAtText').length - 1, 1, `${name}: read off a body once`);
+        assert.equal(src.split('createdAtWrite(').length - 1, 1, `${name}: written once`);
+        assert.ok(!/data\.createdAt\b|new Date\(data\./.test(src), `${name}: no Date made of a body`);
+        assert.ok(src.includes(`.returning({ ...getTableColumns(${name}), createdAtText: createdAtTextOf(${name}) });`), `${name}: the delete answers it as text`);
+        assert.ok(src.includes('JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText'), `${name}: and hands it to the screen`);
+    }
 });

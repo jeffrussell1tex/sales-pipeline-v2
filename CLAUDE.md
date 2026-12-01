@@ -174,6 +174,8 @@ One commit per verified batch; doc patch in the same commit.
   now — never through a Date (the driver reads a `timestamp without time
   zone` in the process's own zone); no other create takes a date from its
   body (§0.316, guide §18b149; THE GUARD, tests/restore-created.test.mjs).
+  A contact's, task's and activity's delete and restore likewise, for any
+  role that may delete — each Undo sends `restoreBody` (§0.317, guide §18b150).
 - Every `settings.extra` key must appear in BOTH the GET response object and
   the PUT's `const extra = {` list in `settings.mjs`, and in `REV_KEYS`
   (`src/utils/settingsRevs.js`; tests/settings-revs.test.mjs R2) — missing

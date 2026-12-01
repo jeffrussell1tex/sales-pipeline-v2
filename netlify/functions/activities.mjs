@@ -1,8 +1,10 @@
 import { db } from '../../db/index.js';
 import { activities, leads, settings as settingsTable } from '../../db/schema.js';
-import { eq, asc, and } from 'drizzle-orm';
+import { eq, asc, and, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
+import { restoredCreated } from '../../src/utils/restoredCreated.js';
+import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
     serverErrorBody, writeAudit, getCallerId, assertOwnership,
     stampOwnerId, ownerIdForUpdate, ambiguousOwnerResponse,
@@ -116,6 +118,12 @@ export const handler = async (event) => {
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            // A restore's created date (state §0.317; Jeff, 1 Dec: "Yes, all three"): a POST marked a restore reads the text
+            // its delete answered (`createdAtText`), as Postgres prints the column — any role that may delete an activity may Undo it; a forged one dates a row it makes no later than now; any other shape refused
+            // here, before anything is read or written; none named, the column's default (the Undo). A create not marked a
+            // restore reads none.
+            const created = data.restore === true ? restoredCreated(data.createdAtText) : null;
+            if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };
             // An older activity holds its one contact in contactId with an empty list, and a delete's
             // Undo re-posts it as the list read it: that is the one contact, not none — sanitize builds
             // contactId from the list (§0.198, the re-check). A PUT that sends an empty list still clears.
@@ -125,7 +133,7 @@ export const handler = async (event) => {
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             const newRow = await stampOwnerId(sanitize({ ...data, ...linked.set }), 'activity', { clerkUserId: userId, orgId });
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
-            const [inserted] = await db.insert(activities).values({ ...newRow, orgId }).onConflictDoNothing({ target: activities.id }).returning();
+            const [inserted] = await db.insert(activities).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: activities.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(activities, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That activity id is already in use.', code: 'idInUse' }) };
@@ -212,13 +220,15 @@ export const handler = async (event) => {
             // statement that removes it. An id alone cannot be resolved back to a
             // name once the record is gone.
             const mine = await ownerWriteFilter({ table: activities, entity: 'activity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const [deletedRow] = await db.delete(activities).where(and(eq(activities.id, id), eq(activities.orgId, orgId), mine)).returning();
+            const [deletedRow] = await db.delete(activities).where(and(eq(activities.id, id), eq(activities.orgId, orgId), mine))
+                // the row as stored, its created date as text too — the Undo puts that back (state §0.317)
+                .returning({ ...getTableColumns(activities), createdAtText: createdAtTextOf(activities) });
             // An unknown id used to return success:true. It deleted nothing. Nor, since §0.275, a row reassigned since the
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return await missedWrite({ table: activities, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)
             await writeAudit(orgId, deletionAudit('activity', deletedRow, { userId }));
             if (delActy?.leadId) { try { await rescoreLead(orgId, delActy.leadId); } catch (e) { console.warn('lead rescore (del) failed:', e.message); } }
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [deletedRow.opportunityId])) }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText, dealScores: await scoresSeen(auth, await rescoreDeals(orgId, [deletedRow.opportunityId])) }) };   // the Undo re-sends createdAtText (state §0.317)
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {

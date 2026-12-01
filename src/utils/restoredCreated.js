@@ -1,8 +1,10 @@
-// The created date a delete's Undo puts back (state §0.316; Jeff, 1 Dec: "Yes, restore it"). The accounts DELETE
-// answers the row's created date as Postgres prints it — `created_at::text`, a `timestamp without time zone` — and an
-// Admin's restore writes that text back as it is (accounts.mjs). Never a Date: the app's driver reads that column in
-// the function process's own time zone (state §0.91), so a date read as a Date and written again moved by the
-// zone's offset — the round trip §0.198 took out. Pure: the server's rule, run by tests/restore-created.test.mjs.
+// The created date a delete's Undo puts back (state §0.316, accounts — Jeff, 1 Dec: "Yes, restore it"; §0.317,
+// contacts, tasks and activities — Jeff, 1 Dec: "Yes, all three"). Each DELETE answers the row's created date as
+// Postgres prints it — `created_at::text`, a `timestamp without time zone` — and a restore writes that text back as
+// it is (accounts.mjs an Admin's; contacts.mjs, tasks.mjs and activities.mjs any role's that may delete). Never a
+// Date: the app's driver reads that column in the function process's own time zone (state §0.91), so a date read as
+// a Date and written again moved by the zone's offset — the round trip §0.198 took out. Pure: the server's rule and
+// the Undo's body, run by tests/restore-created.test.mjs.
 
 export const CREATED_TEXT_WORDS = 'The created date to put back is not one this app wrote — nothing was saved.';
 
@@ -23,4 +25,14 @@ export function restoredCreated(value) {
     const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
     if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > daysIn(y, mo) || h > 23 || mi > 59 || s > 59) return { error: CREATED_TEXT_WORDS };
     return { text: value };
+}
+
+// The body a contact's, task's or activity's Undo re-posts (state §0.317): the row as the screen held it, marked a
+// restore, naming the created date its delete answered — as text, the delete's own; none when the answer named none
+// (a server before §0.317, or no answer read), the row then dated the Undo. A date the screen's row holds is never
+// sent as one: its `createdAt` came through the driver's Date, and the server reads no `createdAt` from a body.
+export function restoreBody(row, answer) {
+    const { createdAtText: _held, ...rest } = row || {};
+    const text = typeof answer?.createdAtText === 'string' ? answer.createdAtText : null;
+    return { ...rest, restore: true, ...(text ? { createdAtText: text } : {}) };
 }

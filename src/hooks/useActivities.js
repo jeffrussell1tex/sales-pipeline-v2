@@ -4,6 +4,7 @@ import { dbFetch, dbWrite, requestOrg, stillOrg, stopped } from '../utils/storag
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
+import { restoreBody } from '../utils/restoredCreated.js';
 
 // A quiet save's Activity rail setters (state §0.199's fifth re-check): the task rail's completion notes leave the
 // Activity rail's banner and wait alone — they are that rail's own save's, and a notes save that ended first let go
@@ -62,12 +63,12 @@ export function useActivities(deps) {
                 undoWhileOut('activity', [activityId], async () => {   // marked out until it ends (§0.273)
                     setUndoToast(null);
                     setActivities(prev => (prev.some(a => a.id === activityId) ? prev : [...prev, activity]));
-                    // Undo puts the row back on screen and re-POSTs it; a refused restore
-                    // takes it off again and says so.
+                    // Undo puts the row back on screen and re-POSTs it, marked a restore with the created date its
+                    // delete answered (restoreBody, state §0.317); a refused restore takes it off again and says so.
                     const rr = await dbWrite('/.netlify/functions/activities', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(activity),
+                        body: JSON.stringify(restoreBody(activity, r.data)),
                     });
                     if (rr.ok && stillOrg(askedOrg)) adoptScores(rr.data);
                     // Already stored (a 409 'idInUse': the delete never took, or a press before landed) is back (§0.261).

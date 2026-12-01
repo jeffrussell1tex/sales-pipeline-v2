@@ -5,6 +5,7 @@ import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
 import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
+import { restoreBody } from '../utils/restoredCreated.js';
 
 // Fire-and-forget SMS for task assignments. The task's id only: mention-sms.mjs
 // texts its owner and words the text from the saved task (state §0.172).
@@ -73,12 +74,12 @@ export function useTasks(deps) {
                 undoWhileOut('task', [taskId], async () => {   // marked out until it ends (§0.273)
                     setUndoToast(null);
                     setTasks(prev => (prev.some(t => t.id === taskId) ? prev : [...prev, task]));
-                    // Undo puts the row back on screen and re-POSTs it; a refused restore
-                    // takes it off again and says so.
+                    // Undo puts the row back on screen and re-POSTs it, marked a restore with the created date its
+                    // delete answered (restoreBody, state §0.317); a refused restore takes it off again and says so.
                     const rr = await dbWrite('/.netlify/functions/tasks', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(task),
+                        body: JSON.stringify(restoreBody(task, r.data)),
                     });
                     // Already stored (a 409 'idInUse') is back; one whose answer proves nothing is kept, said as maybe (§0.261).
                     if (rr.ok || rr.landed || !stillOrg(askedOrg)) return;

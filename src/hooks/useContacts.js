@@ -5,6 +5,7 @@ import { activeDealsOf } from '../utils/contactDeals.js';
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
+import { restoreBody } from '../utils/restoredCreated.js';
 
 export function useContacts(deps) {
     const { addAudit, showConfirm, softDelete, setUndoToast, showBlockedDelete } = deps;
@@ -66,6 +67,7 @@ export function useContacts(deps) {
             const failed = [];
             const send = (id) => dbWrite(`/.netlify/functions/contacts?id=${encodeURIComponent(id)}`, { method: 'DELETE' });   // the one sender (§0.274)
             const goneIds = [];   // gone already (§0.273): done, never in this press's Undo
+            const answered = new Map();   // each delete's answer by id: the created date it names, re-sent by the Undo (state §0.317)
             for (const c of going) {
                 if (!stillOrg(askedOrg)) return;   // the next DELETE would carry the new org's token
                 const r = await send(c.id);
@@ -74,6 +76,7 @@ export function useContacts(deps) {
                 if (!r.ok && r.landed) { goneIds.push(c.id); continue; }
                 // Merged away since this list was read (state §0.282, code 'merged'): refused, said — never put back as live.
                 if (!r.ok) failed.push({ c, error: r.error, unknown: r.unknown, merged: r.code === 'merged' });
+                else answered.set(c.id, r.data);
             }
             // One refused as merged into a contact this same press deleted (the review): that merge can no longer be undone,
             // so the server deletes it as any contact — sent again once (its loop checks the org before each send).
@@ -81,7 +84,7 @@ export function useContacts(deps) {
                 for (const f of failed.filter(f => f.merged)) {
                     if (!stillOrg(askedOrg)) return;
                     const again = await send(f.c.id);
-                    if (again.ok) f.retried = true;
+                    if (again.ok) { f.retried = true; answered.set(f.c.id, again.data); }
                     else if (again.landed) { f.retried = true; goneIds.push(f.c.id); }
                 }
                 failed.splice(0, failed.length, ...failed.filter(f => !f.retried));
@@ -126,15 +129,16 @@ export function useContacts(deps) {
                         return [...prev, ...deleted.filter(c => !have.has(c.id))];
                     });
                     // Undo re-POSTs each, marked a restore (state §0.236; Jeff's Q4): the server keeps the owner it
-                    // was stored with, by id — never the member pressing Undo. A refused restore takes it off the
-                    // screen again and says so.
+                    // was stored with, by id — never the member pressing Undo — and the created date its delete
+                    // answered, as text (restoreBody, state §0.317). A refused restore takes it off the screen again and
+                    // says so.
                     const notRestored = [];
                     for (const c of deleted) {
                         if (!stillOrg(askedOrg)) return;   // the next POST would carry the new org's token
                         const rr = await dbWrite('/.netlify/functions/contacts', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ ...c, restore: true }),
+                            body: JSON.stringify(restoreBody(c, answered.get(c.id))),
                         });
                         // Already stored (a 409 'idInUse') is back (§0.261).
                         if (!rr.ok && !rr.landed) notRestored.push({ c, error: rr.error, unknown: rr.unknown });
