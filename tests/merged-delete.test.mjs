@@ -63,7 +63,8 @@ test('THE GUARD: the accounts DELETE refuses a merged-away account — after the
         'const holding = target ? await openDealOfAccount(orgId, target) : null;',
         'const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));',
         'batched = await db.batch([...claim,',
-        'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts))).returning(),',
+        // moved in §0.316: the delete answers its columns and the created date as text
+        'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),',
         '} catch (e) {',
         'if (!claimRefused(e)) throw e;',
         "return (await mergedDeleteRefusal({ kind: 'account', id, orgId, headers })) || { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };",

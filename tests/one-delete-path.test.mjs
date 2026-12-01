@@ -236,7 +236,8 @@ test('server: accounts.mjs refuses an account with an open deal — after its ga
     const check = del.indexOf('const holding = target ? await openDealOfAccount(orgId, target) : null;');
     assert.ok(del.includes('if (forbiddenDelete) return forbiddenDelete;') && check > del.indexOf('if (forbiddenDelete) return forbiddenDelete;'), 'after the Admin gate');
     // Moved in §0.282: the delete carries the merged-away condition.
-    assert.ok(check < del.indexOf('db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts))).returning(),'), 'before the delete (one write with its promotion, §0.198)');
+    // Moved in §0.316: the delete names its answer's columns on its next line.
+    assert.ok(del.includes('db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))') && check < del.indexOf('db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))'), 'before the delete (one write with its promotion, §0.198)');
     const clear = del.indexOf('const holding = await openDealOfAnyAccount(orgId, everyAccount);');
     assert.ok(clear > 0 && clear < del.indexOf('const deleted = await db.delete(accounts).where(eq(accounts.orgId, orgId))'), 'the clear too');
 });

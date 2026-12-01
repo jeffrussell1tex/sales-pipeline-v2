@@ -169,6 +169,11 @@ One commit per verified batch; doc patch in the same commit.
   file fills (`filledCells`; guide §18b106 rule 8).
 - `bulkUpsert` must fail closed: `undefined` reads as `null` and can treat
   every owned row as unassigned.
+- An account's delete answers its created date as text (`createdAtText`,
+  `created_at::text`) and an Admin's restore writes that text back, held to
+  now — never through a Date (the driver reads a `timestamp without time
+  zone` in the process's own zone); no other create takes a date from its
+  body (§0.316, guide §18b149; THE GUARD, tests/restore-created.test.mjs).
 - Every `settings.extra` key must appear in BOTH the GET response object and
   the PUT's `const extra = {` list in `settings.mjs`, and in `REV_KEYS`
   (`src/utils/settingsRevs.js`; tests/settings-revs.test.mjs R2) — missing

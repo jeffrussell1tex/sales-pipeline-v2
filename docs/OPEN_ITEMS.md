@@ -46,7 +46,7 @@ fixed · 5. Design questions · 6. Tooling and housekeeping
      parent rule and keeps its tier wherever it still fits (D21) — a
      merge's re-parenting does not run the rule yet (§4.7); a delete's Undo
      (an Admin's) puts each account it deleted or promoted back as stored —
-     its fields, parent, tier and owner, not its created date (§4.2) — and
+     its fields, parent, tier, owner and created date (the date since §0.316) — and
      moves no deal; a sub-account another session moved since is refused.
      A move or a merge made since §0.198 moves up the
      deals it would leave on a site — by id; by name only where no other
@@ -2097,7 +2097,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   today's data meets it.
   Recommended: keep; or have the delete answer those tiers too and the
   Undo put them back.
-- **A delete's Undo does not put back an account's created date, its
+- ~~**A delete's Undo does not put back an account's created date, its
   merge mark or its last-edited time** (§0.198; the critics, 12 Oct). The
   restore re-posts the row as the delete answered it, but the accounts
   POST keeps only what the account form saves (`sanitize`), its parent,
@@ -2131,7 +2131,8 @@ to add meetings. Nothing in the app adds a meeting to Google:
   every read (a wider change — put to Jeff). **Jeff, 1 Dec: "Yes, restore it"** — asked whether a delete's
   Undo should bring the account back with its own created date (carried back from the delete's answer,
   against "a created date is the server's", §0.240) or keep the Undo's day: the Undo puts the created
-  date back. Being built in the next batch.
+  date back. Being built in the next batch.~~ — **DONE in §0.316 (BUILT 1 Dec; guide §18b149)**: the accounts DELETE answers the created date as text (`createdAtText`, `created_at::text`) and an Admin's restore writes that text back, held to now — never through a Date; the merge-mark half was closed by §0.282; the last-edited time stays the Undo's. Left by it: "Left by §0.316", below.
+- **Left by §0.316** (1 Dec; its review; read in code; none fixed): (a) **for Jeff:** contacts, tasks and activities have the same gap — an undone row is dated the Undo. Their DELETEs answer only `{ success: true }`, so each Undo re-posts the screen's copy, whose `createdAt` the driver read in the process's zone; carrying the date would need each DELETE to answer `created_at::text`, and contacts' restore mark is honoured for any role (a rep could then name a created date on their own contact), tasks and activities have no restore mark at all (their Undo is a create) — Jeff's 1 Dec "Yes, restore it" was asked of accounts (Low); (b) the last-edited time of a restored account is the Undo's — by design (an Undo is an edit), said here so it is not read as a gap (nit); (c) a created date the rule cannot read — under a DateStyle other than ISO, or a stored 'infinity', BC year or year past 9999 — refuses the whole Undo (400), where before §0.316 the row came back dated the Undo; no path of the app writes such a value and no code sets DateStyle (the review: refuted 2/2 as unreachable; `to_char(created_at, 'YYYY-MM-DD HH24:MI:SS.US')` would take DateStyle out) (nit).
 - **A delete's batch can miss a sub-account added inside its own
   transaction** (§0.198; the server critic, 12 Oct). The batch reads the
   sub-accounts it answers, deletes, then lifts whatever still names the

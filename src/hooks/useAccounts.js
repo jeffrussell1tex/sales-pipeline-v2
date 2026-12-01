@@ -172,8 +172,9 @@ export function useAccounts(deps) {
                     // is refused, never moved back. It moves no deal. A refusal says so, naming the
                     // account refused, and the list is read again: the Undo may have taken in part.
                     // Each account posted back is shown as the server wrote it (an owner it dropped
-                    // shows dropped). What the delete re-fitted further down, and each row's created
-                    // date (the Undo's), are not put back (OPEN_ITEMS §4.2).
+                    // shows dropped). Each row's created date comes back as stored — the delete answered
+                    // it as text (`createdAtText`), re-sent with the row, and accounts.mjs writes it back
+                    // (state §0.316). What the delete re-fitted further down is not put back (OPEN_ITEMS §4.2).
                     const notRestored = [];
                     const restored = [];   // the tiers the server gave back (D18, D21)
                     const answered = [];   // each account posted back, as the server wrote it

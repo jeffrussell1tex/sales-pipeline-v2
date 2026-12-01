@@ -32,7 +32,8 @@
 // put back, not the account refused; and the screen showed a restored row as the delete had
 // answered it, its dropped owner still named, until a reload. (Area 12 also posted a restored
 // row's created date back; area 13 took that out: the driver reads it in the process's own time
-// zone, so it came back moved by the zone's offset wherever that is not UTC.)
+// zone, so it came back moved by the zone's offset wherever that is not UTC. §0.316 put it back as
+// text — the delete answers `created_at::text`, the restore writes that text: tests/restore-created.)
 //
 // Here: the rule (src/utils/accountParent.js), RUN on UKG's Shell family — who may be a
 // parent, the tier a move, a create, a clear and a delete leave (an account KEEPS its tier
@@ -453,11 +454,13 @@ test("K2: a restore is refused over an account under it that would not rank belo
     assert.ok(src.includes("    if (selfId && rowsOf(rows).some((a) => a.parentAccountId === selfId && a.id !== selfId && (rankOf(a.accountTier) ?? 0) <= rankOf(tier))) return { status: 400, error: overRefusal(tier, selfName) };\n    return { tiers: new Map([[selfId, tier]]) };\n}"), 'after the parent checks, whatever the parent');
 });
 
-test("K3: an owner id a restore drops takes the owner's name with it — and a restore carries no created date, the column's default (the Undo's moment) standing: area 13 took K4's round trip out, since the driver reads a `timestamp without time zone` in the process's own time zone (state §0.91) and a date read back and written again moved by its offset (accounts.mjs)", () => {
+test("K3: an owner id a restore drops takes the owner's name with it — and a restore's created date is never a Date made of a body: area 13 took K4's round trip out, since the driver reads a `timestamp without time zone` in the process's own time zone (state §0.91) and a date read back and written again moved by its offset; §0.316 put the date back as the text its delete answered (tests/restore-created.test.mjs runs it) (accounts.mjs)", () => {
     const src = read('netlify/functions/accounts.mjs');
     const post = between(src, '// Single insert', "if (event.httpMethod === 'PUT') {");
     assert.ok(post.includes("            if (data.restore === true && mayRestore && data.ownerId && !newRow.ownerId) newRow.accountOwner = null;\n"), 'an owner id the restore dropped: no owner name either (a row stored with a name and no id keeps it)');
-    assert.ok(!/storedDate|createdAt/.test(src), "no created date read from a body, a restore's included, and none written back: the column dates every row");
+    // Moved by design in §0.316: the restore takes the text its delete answered (createdAtText), written back as text —
+    // restore-created.test.mjs counts its one read and its one write; no Date is made of a body anywhere.
+    assert.ok(!/storedDate|data\.createdAt\b|new Date\(data\./.test(src), "no created date made a Date from a body — a restore's is text (§0.316), and no create reads one");
 });
 
 test("L2 and L5: a delete's Undo never runs as a move — accounts.mjs refuses an Admin's marked PUT for a row another session moved since the delete, in movedSinceDelete's words; and the screen takes each account the Undo posted back whole, as the server wrote it (withRows), not only its tier", () => {
@@ -660,7 +663,7 @@ test('useAccounts: a new account under a parent takes the lowest tier above it; 
 
 test("accounts.mjs: a parent is checked against THIS org's rows when a create names one and when a save moves it — after the ownership check, before the write; the tiers fit, written to this org's rows only and handed back; a save that leaves the parent keeps the stored tier", () => {
     const src = read('netlify/functions/accounts.mjs');
-    assert.ok(src.includes("import { eq, asc, and, or, isNull, inArray } from 'drizzle-orm';"));
+    assert.ok(src.includes("import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';"));   // moved in §0.316: the created date as text
     assert.ok(src.includes("import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';"));
     assert.ok(src.includes('    stampOwnerId, stampOwnerIds, ownerIdForUpdate, rekeyBulkOwners, ambiguousOwnerResponse, rosterUserById,\n'), "J6: a restore's owner is read in this org's roster");
     const rule = between(src, "// ── An account's parent and tier", 'export const handler');
@@ -684,7 +687,8 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(post.includes('? restorePlace(await orgTreeOf(orgId), { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: asked.accountTier })'), "restored: the parent and tier as stored, checked for the org, loops and a site over accounts — the org's rows read whatever the parent (J1)");
     assert.ok(post.includes(': placeAccount(asked.parentAccountId ? await orgTreeOf(orgId) : [], { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: data.accountTier });'), 'a create: the tier the body asks for, kept where it fits');
     assert.ok(post.includes('            if (placed.error) return refusedPlace(placed, headers);\n            const territoryAssign = data.restore === true && mayRestore ? null : await resolveTerritory(orgId, sanitize(data));'), 'refused before anything is written; a restore meets no territory rule (J6)');
-    assert.ok(post.includes('            const newRow = data.restore === true && mayRestore\n                ? { ...sanitize(data), ownerId: (await rosterUserById(data.ownerId, orgId))?.id ?? null, accountTier: placed.tiers.get(asked.id) }\n                : await stampOwnerId('), "J6: a restore keeps the owner id it was stored with where that is a member of THIS org, else none — never the caller's — and no created date (area 13: the column's default); a create is stamped as before");
+    // Moved in §0.316: the restore row carries the created date its delete answered, as text, held to now.
+    assert.ok(post.includes('            const newRow = data.restore === true && mayRestore\n                ? { ...sanitize(data), ownerId: (await rosterUserById(data.ownerId, orgId))?.id ?? null, accountTier: placed.tiers.get(asked.id),\n                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}) }\n                : await stampOwnerId('), "J6: a restore keeps the owner id it was stored with where that is a member of THIS org, else none — never the caller's — and its created date as its delete answered it, as text (§0.316); a create is stamped as before");
     assert.ok(post.includes('{ ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}) }'), "the rule's tier, never the body's unchecked");
     const put = between(src, 'const clean = sanitize({ ...prior, ...data });', "if (event.httpMethod === 'DELETE') {");
     const owned = put.indexOf('if (forbiddenPut) return forbiddenPut;');
@@ -725,7 +729,7 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     // condition, every statement one step in (inside its try); the order is the same.
     const one = between(del, 'batched = await db.batch([...claim,', '                ]);');
     assert.ok(del.includes('const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));'));
-    assert.ok(one.startsWith('batched = await db.batch([...claim,\n                    db.select({ id: accounts.id, parentAccountId: accounts.parentAccountId, accountTier: accounts.accountTier })\n                        .from(accounts).where(and(eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId))),\n                    db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts))).returning(),\n'), "J3: each sub-account as stored — its parent and its tier, this org's alone — read in the batch before the delete; then the delete");
+    assert.ok(one.startsWith('batched = await db.batch([...claim,\n                    db.select({ id: accounts.id, parentAccountId: accounts.parentAccountId, accountTier: accounts.accountTier })\n                        .from(accounts).where(and(eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId))),\n                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316)\n                    db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),\n'), "J3: each sub-account as stored — its parent and its tier, this org's alone — read in the batch before the delete; then the delete, answering the row and its created date as text (moved in §0.316)");
     assert.ok(one.includes('                    ...below.map((b) => db.update(accounts).set({ accountTier: b.accountTier })\n                        .where(and(eq(accounts.orgId, orgId), eq(accounts.id, b.id), standsOn(orgId, b.chain)))\n                        .returning({ id: accounts.id, accountTier: accounts.accountTier })),\n'), 'J3: each account below re-fitted in this org, only while it stands on its chain');
     assert.ok(one.endsWith("                    db.update(accounts)\n                        .set({ parentAccountId: null, accountTier: 'account' })\n                        .where(and(eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId)))\n                        .returning({ id: accounts.id }),\n"), 'J3: the lift last — one update of what still names the deleted account, each an account (D18); after a delete that took nothing it lifts nothing');
     const stands = between(src, 'const standsOn = (orgId, [parentId, ...up]) => and(eq(accounts.parentAccountId, parentId), up.length\n', ';\n');

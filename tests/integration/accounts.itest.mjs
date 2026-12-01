@@ -64,7 +64,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 const { handler } = await import('../../netlify/functions/accounts.mjs');
 const { db } = await import('../../db/index.js');
 const { accounts, users } = await import('../../db/schema.js');
-const { eq } = await import('drizzle-orm');
+const { eq, sql } = await import('drizzle-orm');
 
 const A = 'itest_org_A', B = 'itest_org_B';
 const ev = (org, method, body, qs, role) => ({
@@ -423,6 +423,9 @@ const paCleanup = async () => {
     }
 };
 const rowOf = async (id) => (await db.select().from(accounts).where(eq(accounts.id, id)))[0];
+// An account's created date as Postgres prints it — read as text, never through a Date (the app's driver reads a
+// `timestamp without time zone` in the process's own time zone, state §0.91).
+const createdTextOf = async (id) => (await db.select({ t: sql`${accounts.createdAt}::text` }).from(accounts).where(eq(accounts.id, id)))[0]?.t ?? null;
 const errorOf = (res) => JSON.parse(res.body).error;
 const tierOf = async (id) => (await rowOf(id))?.accountTier;
 // Shell, its unit "Shell - Port Allen" and a site under the unit, through the handler.
@@ -1044,7 +1047,7 @@ test('§0.198 — H1: an Admin\'s restore that would close a loop through a chai
     } finally { await paCleanup(); }
 });
 
-test("§0.198 — H2, J6 and K3: a delete answers its row as stored and each sub-account as stored when its write ran (its parent, its tier) — the delete, the promotion and the tiers one write; the Undo re-sending exactly those puts each deleted row and each promoted sub-account back as it was — its parent, its tier and its owner: an owned row its owner, an unassigned row unassigned (never the Admin who pressed Undo), a row whose owner left the org since unassigned with no owner name, no territory rule met again; a deleted row's created date is the Undo's, not put back (OPEN_ITEMS §4.2), a promoted sub-account's its own", async () => {
+test("§0.198 — H2, J6 and K3: a delete answers its row as stored and each sub-account as stored when its write ran (its parent, its tier) — the delete, the promotion and the tiers one write; the Undo re-sending exactly those puts each deleted row and each promoted sub-account back as it was — its parent, its tier and its owner: an owned row its owner, an unassigned row unassigned (never the Admin who pressed Undo), a row whose owner left the org since unassigned with no owner name, no territory rule met again; a deleted row's created date its own, as stored to the microsecond — the delete answers it as text and the Undo puts that back (§0.316; Jeff, 1 Dec: \"Yes, restore it\") — a promoted sub-account's its own", async () => {
     await paCleanup();
     const { settings } = await import('../../db/schema.js');
     const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
@@ -1068,8 +1071,8 @@ test("§0.198 — H2, J6 and K3: a delete answers its row as stored and each sub
         // K3: an account whose owner leaves the org between its delete and the Undo
         await seedAccount(PA, 'acc_pa_gone', 'Itest Gone Co');
         await db.update(accounts).set({ ownerId: 'usr_itest_pa_gone', accountOwner: 'Itest PA Gone', assignedRep: 'Itest PA Gone' }).where(eq(accounts.id, 'acc_pa_gone'));
-        // every row created long before the delete (a constant written — never a date read back)
-        await db.update(accounts).set({ createdAt: new Date('2025-01-02T03:04:05.678Z') }).where(eq(accounts.orgId, PA));
+        // every row created long before the delete (a constant written as text, to the microsecond — never a date read back)
+        await db.update(accounts).set({ createdAt: sql`'2025-01-02 03:04:05.678912'::timestamp` }).where(eq(accounts.orgId, PA));
         // a territory rule that names every "Itest" account with no territory the Gulf's, and the rep's
         await db.insert(settings).values({ id: 'itest_parent_acc_settings_A', orgId: PA, extra: { assignmentRules: [{ field: 'name', contains: 'itest', territory: 'Itest Gulf', rep: 'Itest PA Rep' }] } });
         invalidateRoster(PA);
@@ -1104,23 +1107,89 @@ test("§0.198 — H2, J6 and K3: a delete answers its row as stored and each sub
         }
         const kept = (a) => [a.parentAccountId, a.accountTier, a.name, a.ownerId, a.accountOwner, a.assignedRep, a.assignedTerritory];
         for (const id of ids) assert.deepEqual(kept(await rowOf(id)), kept(before[id]), `${id}: back as it was — parent, tier, name, owner id and name, rep, territory`);
-        // the created date, each compared with a date the same driver read or a request answered — never an absolute
-        // one: it reads a `timestamp without time zone` in the process's own time zone (state §0.91). A promoted
-        // sub-account was never deleted and keeps its own; a deleted row comes back dated the Undo, the column's
-        // default — the date its restore answered, later than the one its delete answered (OPEN_ITEMS §4.2)
-        for (const id of ['acc_pa_unit', 'acc_pa_site', 'acc_pa_tank']) assert.equal((await rowOf(id)).createdAt.getTime(), before[id].createdAt.getTime(), `${id}: its own created date`);
+        // the created date, read as text — never through a Date: the driver reads a `timestamp without time zone` in the
+        // process's own time zone (state §0.91). A promoted sub-account was never deleted and keeps its own; a deleted
+        // row's delete answered its date as stored, as text, and its Undo put that back, to the microsecond (§0.316)
+        for (const id of ['acc_pa_unit', 'acc_pa_site', 'acc_pa_tank']) assert.equal(await createdTextOf(id), '2025-01-02 03:04:05.678912', `${id}: its own created date`);
         for (const [id, deleted, back] of [['acc_pa_loose', JSON.parse(loose.body).deleted, looseBack], ['acc_pa_shell', body.deleted, shellBack]]) {
-            assert.equal((await rowOf(id)).createdAt.getTime(), Date.parse(back.createdAt), `${id}: the date its restore answered`);
-            assert.ok(Date.parse(back.createdAt) - Date.parse(deleted.createdAt) > 86400000, `${id}: dated the Undo, not the date it was created`);
+            assert.equal(back.id, id, `${id}: its restore answered it`);
+            assert.equal(deleted.createdAtText, '2025-01-02 03:04:05.678912', `${id}: its delete answered its created date as stored, as text`);
+            assert.equal(await createdTextOf(id), '2025-01-02 03:04:05.678912', `${id}: back with its own created date, not the Undo's`);
         }
         // K3: its owner left the org since — unassigned, and no owner name with no owner; the rest as stored
         r = await handler(ev(PA, 'POST', { ...JSON.parse(goneCo.body).deleted, restore: true }));
         assert.equal(r.statusCode, 201, r.body);
         const gone = await rowOf('acc_pa_gone');
         assert.deepEqual([gone.ownerId, gone.accountOwner, gone.assignedRep, gone.parentAccountId, gone.accountTier], [null, null, 'Itest PA Gone', null, 'account'], 'no owner id, no owner name; its rep and tier as stored');
+        assert.equal(await createdTextOf('acc_pa_gone'), '2025-01-02 03:04:05.678912', 'its own created date too');
         const nobody = await handler(ev(PA, 'DELETE', null, { id: 'acc_pa_nobody' }));
         assert.equal(nobody.statusCode, 404, 'an unknown id: 404, nothing written');
     } finally { await ownerCleanup(); await paCleanup(); }
+});
+
+test("§0.316 — the created date a restore carries: an Admin's restore alone takes it, and only as the delete answers it — a date as Postgres prints a `timestamp without time zone`; any other shape is refused 400 naming the field, nothing written; a restore naming none (a tab loaded before §0.316) is dated the Undo; a date later than now is held to now; a Manager's marked create or an Admin's unmarked one takes none from its body", async () => {
+    await paCleanup();
+    try {
+        await seedAccount(PA, 'acc_pa_d1', 'Itest Dated Co');
+        await db.update(accounts).set({ createdAt: sql`'2025-01-02 03:04:05.678912'::timestamp` }).where(eq(accounts.id, 'acc_pa_d1'));
+        const del = await handler(ev(PA, 'DELETE', null, { id: 'acc_pa_d1' }));
+        assert.equal(del.statusCode, 200, del.body);
+        const deleted = JSON.parse(del.body).deleted;
+        assert.equal(deleted.createdAtText, '2025-01-02 03:04:05.678912', 'the delete answers the created date as stored, as text');
+        const gone = async () => { await db.delete(accounts).where(eq(accounts.id, 'acc_pa_d1')); };
+        // dated now: within the last hour and not later than now, read in SQL — never through a Date (a date taken from the
+        // body, or a Date round trip, lands far from now: the seeded date is 2025's)
+        const datedNow = async () => (await db.select({ ok: sql`${accounts.createdAt} <= localtimestamp and ${accounts.createdAt} > localtimestamp - interval '1 hour'` }).from(accounts).where(eq(accounts.id, 'acc_pa_d1')))[0]?.ok;
+        // any shape but the one the delete answers: refused, naming the field — nothing written
+        for (const bad of ['2025-13-02 03:04:05', '2025-02-30 03:04:05', '2025-01-02 24:00:00', '2025-01-02T03:04:05Z', '2025-01-02 03:04:05.1234567', '2025-01-02', '', ' 2025-01-02 03:04:05', "2025-01-02 03:04:05'; select 1", 12345, true, {}]) {
+            const r = await handler(ev(PA, 'POST', { ...deleted, createdAtText: bad, restore: true }));
+            assert.equal(r.statusCode, 400, `${JSON.stringify(bad)}: ${r.body}`);
+            assert.deepEqual([JSON.parse(r.body).field, JSON.parse(r.body).error], ['createdAtText', 'The created date to put back is not one this app wrote — nothing was saved.'], `${JSON.stringify(bad)}: said, naming the field`);
+            assert.equal(await rowOf('acc_pa_d1'), undefined, `${JSON.stringify(bad)}: nothing written`);
+        }
+        // as the delete answered it: its own date, to the microsecond
+        let r = await handler(ev(PA, 'POST', { ...deleted, restore: true }));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await createdTextOf('acc_pa_d1'), '2025-01-02 03:04:05.678912', 'back with its own created date');
+        await gone();
+        // a whole second with no fraction, as Postgres prints one
+        r = await handler(ev(PA, 'POST', { ...deleted, createdAtText: '2024-02-29 23:59:59', restore: true }));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await createdTextOf('acc_pa_d1'), '2024-02-29 23:59:59', 'a date with no fraction taken as it is');
+        await gone();
+        // a restore naming none — a tab loaded before §0.316 — is dated the Undo (the column's default)
+        const { createdAtText: _none, ...older } = deleted;
+        r = await handler(ev(PA, 'POST', { ...older, restore: true }));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await datedNow(), true, 'none named: the Undo dates it');
+        await gone();
+        r = await handler(ev(PA, 'POST', { ...deleted, createdAtText: null, restore: true }));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await datedNow(), true, 'null names none: the Undo dates it');
+        await gone();
+        // a date later than now is held to now — a created date is never in the future
+        r = await handler(ev(PA, 'POST', { ...deleted, createdAtText: '2999-01-01 00:00:00', restore: true }));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await datedNow(), true, 'held to now, not 2999');
+        await gone();
+        // a Manager's marked create is an ordinary create (the mark is an Admin's) — no date from its body
+        r = await handler(ev(PA, 'POST', { ...deleted, restore: true }, null, 'Manager'));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await datedNow(), true, "a Manager's marked create: no date from its body");
+        await gone();
+        // nor does a Manager's malformed one refuse: the field is not read off an ordinary create
+        r = await handler(ev(PA, 'POST', { ...deleted, createdAtText: 'not a date', restore: true }, null, 'Manager'));
+        assert.equal(r.statusCode, 201, r.body);
+        await gone();
+        // an Admin's create with no mark takes none either
+        const { restore: _r, ...unmarked } = { ...deleted, restore: true };
+        r = await handler(ev(PA, 'POST', unmarked));
+        assert.equal(r.statusCode, 201, r.body);
+        assert.equal(await datedNow(), true, "an Admin's unmarked create: no date from its body");
+        await gone();
+        // org B is untouched: none of this org's rows, nothing of PB written
+        assert.deepEqual(await db.select().from(accounts).where(eq(accounts.orgId, PB)), [], 'org B holds nothing');
+    } finally { await paCleanup(); }
 });
 
 test("§0.198 — J3: every write of a delete's batch is keyed to the rows as they stand when it runs — a delete another session's delete beat writes nothing and answers 404 (no tier its read worked out lands on a row moved since); a sub-account added between the read and the write is lifted and answered; a row stored before the rule below a lifted one is re-fitted, held to its chain — and the Undo does not put that one back (OPEN_ITEMS §4.2)", async () => {

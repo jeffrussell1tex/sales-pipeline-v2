@@ -1,6 +1,6 @@
 import { db } from '../../db/index.js';
 import { accounts, settings as settingsTable, opportunities, contacts } from '../../db/schema.js';
-import { eq, asc, and, or, isNull, inArray } from 'drizzle-orm';
+import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
 import {
@@ -16,6 +16,7 @@ import { partialRows } from './_sanitize.mjs';
 import { checkBulkLinks, clearStrayLinks } from './_links.mjs';
 import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
+import { restoredCreated } from '../../src/utils/restoredCreated.js';
 
 // A bulk create's parent: a live account of this org, or one of the batch's own (state §0.199). One merged
 // away is refused, as the single save's placeAccount refuses it (§0.198); then the rest of the single save's
@@ -269,6 +270,11 @@ export const handler = async (event) => {
             }
             // Single insert
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            // A restore's created date (state §0.316): an Admin's marked restore alone reads one off its body — the text
+            // the delete answered (`createdAtText`), as Postgres prints the column; any other shape refused here, before
+            // anything is read or written. An ordinary create — a Manager's marked one too — reads none.
+            const created = data.restore === true && mayRestore ? restoredCreated(data.createdAtText) : null;
+            if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };
             // Its parent, if it names one, is an account of this org it may stand under, and its
             // tier is the one the body asks for where that fits under the parent, else the lowest
             // above it (state §0.198; D3, D21); with no parent nothing is read: a top-level
@@ -283,11 +289,13 @@ export const handler = async (event) => {
             // an unassigned row shows no owner; and no territory rule (the server critic, 12 Oct:
             // the create's stamp made the Admin who pressed Undo the owner of an unassigned
             // account, and every rep lost it from their list; the critics, 12 Oct: a restore kept
-            // the name of an owner whose id it dropped). Its created date is not put back: the
-            // column's default, the moment of the Undo, stands — the app's driver reads a
-            // `timestamp without time zone` in the function process's own time zone (state
-            // §0.91), so a date read back and written again moves by that zone's offset (the
-            // behaviour critic, 12 Oct). Nor are its merge mark and its last-edited time
+            // the name of an owner whose id it dropped). Its created date is put back as the delete
+            // answered it — as text, written back as text (`::timestamp`), never through a Date: the
+            // app's driver reads a `timestamp without time zone` in the function process's own time
+            // zone (state §0.91), so a date read as a Date and written again moved by that zone's
+            // offset (§0.198 took that round trip out; state §0.316, Jeff, 1 Dec: "Yes, restore it").
+            // A date later than now is held to now. A restore naming none (a tab loaded before
+            // §0.316) is dated the Undo, the column's default. Its last-edited time is the Undo's
             // (OPEN_ITEMS §4.2).
             const asked = sanitize(data);
             const placed = data.restore === true && mayRestore
@@ -298,7 +306,8 @@ export const handler = async (event) => {
             // The caller owns what they create unless the payload names someone else; a restore
             // keeps the owner it was stored with.
             const newRow = data.restore === true && mayRestore
-                ? { ...sanitize(data), ownerId: (await rosterUserById(data.ownerId, orgId))?.id ?? null, accountTier: placed.tiers.get(asked.id) }
+                ? { ...sanitize(data), ownerId: (await rosterUserById(data.ownerId, orgId))?.id ?? null, accountTier: placed.tiers.get(asked.id),
+                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}) }
                 : await stampOwnerId({ ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}) }, 'account', { clerkUserId: userId, orgId });
             if (data.restore === true && mayRestore && data.ownerId && !newRow.ownerId) newRow.accountOwner = null;
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
@@ -588,7 +597,9 @@ export const handler = async (event) => {
                 batched = await db.batch([...claim,
                     db.select({ id: accounts.id, parentAccountId: accounts.parentAccountId, accountTier: accounts.accountTier })
                         .from(accounts).where(and(eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId))),
-                    db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts))).returning(),
+                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316)
+                    db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))
+                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),
                     ...below.map((b) => db.update(accounts).set({ accountTier: b.accountTier })
                         .where(and(eq(accounts.orgId, orgId), eq(accounts.id, b.id), standsOn(orgId, b.chain)))
                         .returning({ id: accounts.id, accountTier: accounts.accountTier })),
@@ -621,8 +632,9 @@ export const handler = async (event) => {
                 audit.detail += ` \u2014 ${promoted.length} sub-account${promoted.length === 1 ? '' : 's'} promoted to top level`;
             }
             await writeAudit(orgId, audit);
-            // The deleted row as it was stored, and each sub-account it lifted as it was stored
-            // before (its parent, its tier): the Undo re-sends exactly these (state §0.198).
+            // The deleted row as it was stored (its created date as text beside it, `createdAtText` — state §0.316), and
+            // each sub-account it lifted as it was stored before (its parent, its tier): the Undo re-sends exactly these
+            // (state §0.198).
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, deleted: deletedRow, children, promoted: promoted.length, retiered }) };
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
