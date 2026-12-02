@@ -24,6 +24,18 @@
 // Left by §0.320): an inactive service plan or technician a customer holds, drawn "(inactive)" among the active ones
 // (DispatchTab.jsx's plan list and `prefOptions`) — a record of the org, which leaves the list once another is picked.
 // Nor a select that draws no escape option at all (guide §16's first bug) — those are filed too.
+//
+// §0.321 (OPEN_ITEMS, Left by §0.320 (a) — the four of those that WROTE what they misread): New Job's Min License
+// started every job at 'Journeyman' with no None, so where the org's list has no Journeyman it showed the first level
+// and sent 'Journeyman' (Jeff, 2 Dec: "None" — a job starts with no minimum, as the job editor's); time off with no
+// types defined sent 'pto' under "No types defined" (now refused in words, as Settings says); the task rail's
+// completion showed the org's first type for a task whose type the list lacks while its notes logged the task's own;
+// and a territory's Assign owner showed "— Unassigned —" for an owner not on the roster, and its untouched Save wrote
+// 'Unassigned' over the owner's name and status. Each now draws what it holds, disabled — RUN below. Its review found two
+// more of the same: the task form's Type showed "— Select type —" for a task QuickLogFab's + Add Task opens as
+// 'Follow-up', and the activity rail's Type showed 'Call' for one a lead card's Schedule opens as 'Schedule' — each
+// saved the type unseen. And a territory owner held by their Clerk id is read as that member on the page, in the select
+// and in the press, as TeamsDetail's Manager is (state §0.222).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -44,7 +56,7 @@ const walk = (d) => readdirSync(d, { withFileTypes: true })
 // Options drawn under a condition that are a real choice, not a held value — each with how many times its file draws it
 // so, and why. A new one of the same tag is not covered by its name: the count says so.
 const CHOICES = new Map([
-    ['src/Tabs/DispatchTab.jsx <option value="">', { n: 1, why: "time off with no block types defined: the select's one option, standing for none (the form's own 'pto' fallback under it is filed — OPEN_ITEMS, Left by §0.320)" }],
+    ['src/Tabs/DispatchTab.jsx <option value="">', { n: 1, why: "time off with no block types defined: the select's one option, standing for none — a Save on it is refused in words (§0.321; it sent 'pto')" }],
     ['src/Tabs/settings/quoting/ApprovalTiersDetail.jsx <option value={NONE}>', { n: 1, why: "'No approval needed' — offered where a tier may need none, a value to pick" }],
 ]);
 
@@ -63,6 +75,15 @@ const HELD = [
     'src/Tabs/settings/people/UsersDetail.jsx <option value={value || \'\'} disabled>',
     'src/Tabs/settings/people/UsersDetail.jsx <option value={HELD_TEAM} disabled>',
     'src/Tabs/settings/people/UsersDetail.jsx <option value={form.territory} disabled>',
+    // §0.321: four selects that drew no escape option and WROTE what they misread (OPEN_ITEMS, Left by §0.320 (a))
+    'src/Tabs/DispatchTab.jsx <option value={newJobForm.minLicense} disabled>',
+    'src/Tabs/DispatchTab.jsx <option value={editing.blockType} disabled>',
+    'src/Tabs/DispatchTab.jsx <option value="" disabled>',
+    'src/components/rails/TaskRail.jsx <option value={completionType} disabled>',
+    'src/Tabs/settings/people/TerritoriesDetail.jsx <option value={ownerId} disabled>',
+    // §0.321's review: two more that wrote it — a task QuickLogFab opens as 'Follow-up', an activity a lead's Schedule opens
+    'src/components/rails/TaskRail.jsx <option value={formData.type} disabled>',
+    'src/components/rails/ActivityRail.jsx <option value={formData.type} disabled>',
 ];
 
 const MAPPED = /(=>|\breturn)\s*\(?\s*$/;
@@ -211,4 +232,179 @@ test('§0.320 the Automations\' Assign-to: a name no single active member has is
     for (const o of assigneeOptions(roster, { assignedTo: 'Bob Rep' }).options) assert.ok(!o.disabled, `a member and the default stay choices: ${o.label}`);
     const s = read('src/Tabs/settings/integrations/AutomationsDetail.jsx');
     assert.ok(s.includes('{assignee.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}'), 'the select draws it disabled');
+});
+
+// ── §0.321: the four selects that wrote what they misread ────────────────────────────────────────────────────────────
+
+// A select's own text, from its opening tag to its close.
+const selectOf = (src, open) => {
+    const i = src.indexOf(open);
+    assert.ok(i >= 0, open);
+    return src.slice(i, src.indexOf('</select>', i));
+};
+// The condition a held option is drawn under, as code to run.
+const heldCondOf = (sel, optionOpen, ...params) => {
+    const esc = optionOpen.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = sel.match(new RegExp(`\\{([^{}]*?)\\s*&&\\s*\\(?\\s*${esc}`));
+    assert.ok(m, `the condition over ${optionOpen}`);
+    return new Function(...params, `return !!(${m[1]});`);
+};
+
+test('§0.321 New Job\'s Min License: a job starts with none, None is a choice, a level the list lost is drawn as itself', () => {
+    const d = read('src/Tabs/DispatchTab.jsx');
+    const i = d.indexOf('    const EMPTY_JOB = {');
+    assert.ok(i >= 0, 'EMPTY_JOB');
+    const EMPTY_JOB = new Function(`return (${d.slice(i + '    const EMPTY_JOB = '.length, d.indexOf('};\n', i) + 1)});`)();
+    assert.equal(EMPTY_JOB.customer, '', 'the form read whole');
+    assert.equal(EMPTY_JOB.minLicense, '', "REGRESSION: every job began at 'Journeyman' — sent while the select showed the org's first level where its list has none (Jeff, 2 Dec: \"None\")");
+
+    const sel = selectOf(d, "<select value={newJobForm.minLicense || ''}");
+    const none = '<option value="">— None —</option>';
+    const held = '<option value={newJobForm.minLicense} disabled>{newJobForm.minLicense} (not in your licence list)</option>';
+    const list = '{licLevels.map(l => <option key={l} value={l}>{l}</option>)}';
+    assert.ok(sel.includes(none) && sel.indexOf(none) < sel.indexOf(held) && sel.includes(held) && sel.indexOf(held) < sel.indexOf(list),
+        'None, a held level, the org\'s levels — in order');
+    const drawsHeld = heldCondOf(sel, '<option value={newJobForm.minLicense} disabled>', 'newJobForm', 'licLevels');
+    const levels = ['Apprentice', 'Senior', 'Master'];
+    assert.equal(drawsHeld({ minLicense: 'Journeyman' }, levels), true, 'a level the list lost: drawn as itself');
+    assert.equal(drawsHeld({ minLicense: 'Senior' }, levels), false, 'a listed level: its own option');
+    assert.equal(drawsHeld({ minLicense: '' }, levels), false, 'none: None');
+    assert.ok(d.includes("    const licLevels = settings?.dispatchLicenses || ['Apprentice', 'Journeyman', 'Master', 'Lead'];"), "the levels the condition asks are the org's (the second review)");
+
+    assert.ok(d.includes('                minLicense:      newJobForm.minLicense || null,\n                needSkills:'), 'the job sends none as null');
+    assert.ok(d.includes('                minLicense:      newJobForm.minLicense || null,   // as sent'), 'and the board\'s row holds what was sent');
+});
+
+test('§0.321 time off: no reason is refused in words, never sent as \'pto\'; a type the list lost is drawn as itself', () => {
+    const d = read('src/Tabs/DispatchTab.jsx');
+    assert.ok(d.includes("        blockType: (blockTypes || [])[0]?.id || '',\n"), "a new time off: the org's first type, else none");
+    assert.ok(!d.includes("[0]?.id || 'pto'"), "REGRESSION: 'pto' sent under \"No types defined\" — a type the org never had");
+
+    const fn = d.match(/^const timeOffTypeRefusal = (\(blockTypes\) => [\s\S]*?\));$/m);
+    assert.ok(fn, 'timeOffTypeRefusal at module scope');
+    const refusal = new Function(`return ${fn[1]};`)();
+    assert.match(refusal([]), /^No time-off types are defined — an Admin adds one in Settings → Dispatch → Time off & availability/);
+    assert.equal(refusal(undefined), refusal([]));
+    assert.equal(refusal([{ id: 'bt_pto', name: 'PTO' }]), 'Pick a reason for this time off.');
+
+    const open = '    const submit = async () => {\n        if (!editing) return;\n';
+    const ask = '        if (!editing.blockType) { setErr(timeOffTypeRefusal(blockTypes)); return; }\n';
+    assert.ok(d.includes(open + ask), 'Save asks it first');
+    const sub = d.slice(d.indexOf(open));
+    assert.ok(sub.includes(ask) && sub.indexOf(ask) < sub.indexOf('onSaveBlock('), 'before anything is sent');
+
+    const sel = selectOf(d, '<select value={editing.blockType}');
+    const types = [{ id: 'bt_pto', name: 'PTO' }, { id: 'bt_sick', name: 'Sick' }];
+    // the dialog's own typeOf, over the types (the second review: a typeOf the test made itself let a broken one pass)
+    const typeOfLine = d.match(/^    const typeOf = (\(id\) => \(blockTypes \|\| \[\]\)\.find\(t => t\.id === id\) \|\| null);$/m);
+    assert.ok(typeOfLine, "ScheduleView's typeOf, by id");
+    const typeOf = new Function('blockTypes', `return ${typeOfLine[1]};`)(types);
+    const drawsHeld = heldCondOf(sel, '<option value={editing.blockType} disabled>', 'editing', 'typeOf');
+    assert.equal(drawsHeld({ blockType: 'pto' }, typeOf), true, "a type the list lost ('pto': the defaults are bt_pto…): drawn as itself — it showed the first type");
+    assert.equal(drawsHeld({ blockType: 'bt_sick' }, typeOf), false);
+    assert.equal(drawsHeld({ blockType: 'PTO' }, typeOf), true, 'by id, never by name');
+    assert.equal(drawsHeld({ blockType: '' }, typeOf), false);
+    const drawsPick = heldCondOf(sel, '<option value="" disabled>', 'editing', 'blockTypes');
+    assert.equal(drawsPick({ blockType: '' }, types), true, 'none held while the org has types: said — the first type is a pick');
+    assert.equal(drawsPick({ blockType: '' }, [types[0]]), true, 'one type defined: still said — else the only type shows and cannot be chosen (the second review)');
+    assert.equal(drawsPick({ blockType: '' }, []), false, 'none defined: "No types defined" stands for none');
+    assert.equal(drawsPick({ blockType: 'bt_pto' }, types), false);
+    const noTypes = '{(blockTypes || []).length === 0 && <option value="">No types defined</option>}';
+    const heldOpt = '<option value={editing.blockType} disabled>Unlisted type ({editing.blockType})</option>';
+    const list = '{(blockTypes || []).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}';
+    assert.ok(sel.includes(noTypes) && sel.indexOf(noTypes) < sel.indexOf(heldOpt) && sel.includes(heldOpt) && sel.indexOf(heldOpt) < sel.indexOf(list), 'in order');
+});
+
+test('§0.321 a task\'s completion: the task\'s own type, when the org\'s list lacks it, is drawn as itself — the type its notes log', () => {
+    const s = read('src/components/rails/TaskRail.jsx');
+    const sel = selectOf(s, '<select value={completionType}');
+    const drawsHeld = heldCondOf(sel, '<option value={completionType} disabled>', 'completionType', 'taskTypes');
+    const types = ['Call', 'Meeting', 'Email'];
+    assert.equal(drawsHeld('Follow-up', types), true, "REGRESSION: a 'Follow-up' task showed 'Call' while its notes logged 'Follow-up'");
+    assert.equal(drawsHeld('Meeting', types), false);
+    assert.equal(drawsHeld('', types), false);
+    assert.equal(drawsHeld('Call', ['Meeting', 'Email']), true, "the prompt's own 'Call' fallback, in an org without it: held too (the second review)");
+    const heldOpt = '<option value={completionType} disabled>{completionType} (not in your task types)</option>';
+    const list = '{taskTypes.map(tt => <option key={tt} value={tt}>{tt}</option>)}';
+    assert.ok(sel.includes(heldOpt) && sel.indexOf(heldOpt) < sel.indexOf(list) && sel.includes(list), 'the held type, then the list its condition asks');
+    assert.ok(s.includes("    const taskTypes  = settings?.taskTypes || ['Call', 'Meeting', 'Email', 'Demo', 'Follow-up'];"));
+    assert.ok(s.includes("        setCompletionType(task.type || (settings?.taskTypes?.[0]) || 'Call');"), 'it opens on the task\'s own type');
+    assert.ok(s.includes("                type:          completionType || task.type || 'Call',"), 'and its notes log what the select holds');
+});
+
+test('§0.321 (its review) the task form\'s and the activity rail\'s Type: a type the record holds that the org\'s list lacks is drawn as itself', () => {
+    const types = ['Call', 'Meeting', 'Email'];
+    const task = read('src/components/rails/TaskRail.jsx');
+    const tsel = selectOf(task, "<select value={formData.type || ''} onChange={e => hc('type', e.target.value)}");
+    const tDraws = heldCondOf(tsel, '<option value={formData.type} disabled>', 'formData', 'taskTypes');
+    assert.equal(tDraws({ type: 'Follow-up' }, types), true, "REGRESSION: QuickLogFab's + Add Task opened a 'Follow-up' task under \"— Select type —\" and Save wrote 'Follow-up'");
+    assert.equal(tDraws({ type: 'Call' }, types), false);
+    assert.equal(tDraws({ type: '' }, types), false, 'none: "— Select type —" stands for it');
+    const none = '<option value="">— Select type —</option>';
+    const tHeld = '<option value={formData.type} disabled>{formData.type} (not in your task types)</option>';
+    const list = '{taskTypes.map(tt => <option key={tt} value={tt}>{tt}</option>)}';
+    assert.ok(tsel.includes(none) && tsel.indexOf(none) < tsel.indexOf(tHeld) && tsel.includes(tHeld) && tsel.indexOf(tHeld) < tsel.indexOf(list), 'in order');
+    assert.ok(read('src/components/layout/QuickLogFab.jsx').includes("type: 'Follow-up', dueDate:"), 'the opener this answers');
+
+    const act = read('src/components/rails/ActivityRail.jsx');
+    const asel = selectOf(act, "<select value={formData.type || 'Call'} onChange={e => hc('type', e.target.value)}");
+    const aDraws = heldCondOf(asel, '<option value={formData.type} disabled>', 'formData', 'taskTypes');
+    assert.equal(aDraws({ type: 'Schedule' }, types), true, "REGRESSION: a lead card's Schedule opened under 'Call' and Save wrote 'Schedule'");
+    assert.equal(aDraws({ type: 'Email' }, types), false);
+    assert.equal(aDraws({ type: '' }, types), false);
+    assert.equal(aDraws({ type: 'Call' }, ['Meeting', 'Email']), true, "a new activity opens at 'Call': an org without it sees it held (the second review)");
+    assert.equal(tDraws({ type: 'Call' }, ['Meeting', 'Email']), true);
+    const aHeld = '<option value={formData.type} disabled>{formData.type} (not in your task types)</option>';
+    assert.ok(asel.includes(aHeld) && asel.indexOf(aHeld) < asel.indexOf(list) && asel.includes(list), 'the held type, then the list its condition asks');
+    assert.ok(act.includes("    const taskTypes   = settings?.taskTypes || ['Call', 'Meeting', 'Email', 'Demo', 'Follow-up'];"));
+});
+
+test('§0.321 a territory\'s Assign owner: an owner not on the roster is drawn as itself; an untouched Save keeps their name and status', async () => {
+    const { ownerOf, heldOwnerLabel, ownerPatchOf } = await import('../src/utils/territoryOwner.js');
+    const users = [{ id: 'usr_a', name: 'Ann Rep', clerkUserId: 'user_ann' }, { id: 'usr_n', name: '', clerkUserId: 'user_n' }];
+    const terr = (ownerId, owner, status) => ({ id: 't1', name: 'West', ownerId, owner, status, ownerInit: 'OL' });
+
+    // one rule reads the owner: a member with a name, by app id or Clerk id (§0.222)
+    assert.equal(ownerOf('usr_a', users)?.id, 'usr_a');
+    assert.equal(ownerOf('user_ann', users)?.id, 'usr_a', 'a Clerk id read as that member');
+    assert.equal(ownerOf('usr_n', users), null, 'a member with no name: not the list\'s');
+    assert.equal(ownerOf('user_n', users), null);
+    assert.equal(ownerOf('usr_gone', users), null);
+    assert.equal(ownerOf('', users), null);
+    assert.equal(ownerOf('usr_a', undefined), null, 'no roster read');
+
+    assert.equal(heldOwnerLabel('usr_a', terr('usr_a', 'Ann Rep', 'Active'), users), '', 'a member the list draws');
+    assert.equal(heldOwnerLabel('user_ann', terr('user_ann', 'Ann', 'Active'), users), '', 'a member held by Clerk id: their own option, never a second one (as TeamsDetail\'s Manager)');
+    assert.equal(heldOwnerLabel('', terr('', 'Unassigned', 'Unassigned'), users), '', 'none');
+    assert.equal(heldOwnerLabel('usr_n', terr('usr_n', 'Old Name', 'Active'), users), 'Old Name — not in the roster', 'a member with no name: the stored name');
+    assert.equal(heldOwnerLabel('user_n', terr('user_n', 'Old Name', 'Active'), users), 'Old Name — not in the roster');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'Old Name', 'Active'), users), 'Old Name — not in the roster', 'an id no member has');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'Unassigned', 'Unassigned'), users), 'Unknown member — not in the roster');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', undefined, undefined), users), 'Unknown member — not in the roster');
+    assert.equal(heldOwnerLabel('usr_gone', terr('usr_gone', 'X', 'Active'), undefined), 'X — not in the roster', 'no roster read');
+    assert.equal(heldOwnerLabel('usr_other', terr('usr_gone', 'Old Name', 'Active'), users), 'Unknown member — not in the roster', 'the stored name is said only for the owner stored');
+
+    assert.deepEqual(ownerPatchOf('usr_gone', terr('usr_gone', 'Old Name', 'Active'), users), { ownerId: 'usr_gone' },
+        "REGRESSION: an untouched Save wrote 'Unassigned' over the owner's name and status while the territory kept the id");
+    assert.deepEqual(ownerPatchOf('usr_n', terr('usr_n', 'Old Name', 'Active'), users), { ownerId: 'usr_n' });
+    assert.deepEqual(ownerPatchOf('usr_gone', terr('usr_gone', 'Old Name', 'Active'), undefined), { ownerId: 'usr_gone' }, 'no roster read: kept');
+    assert.deepEqual(ownerPatchOf('usr_a', terr('usr_gone', 'Old Name', 'Active'), users), { ownerId: 'usr_a', ownerInit: 'AN', owner: 'Ann Rep', status: 'Active' }, 'a member picked');
+    assert.deepEqual(ownerPatchOf('user_ann', terr('user_ann', 'Ann', 'Active'), users), { ownerId: 'user_ann', ownerInit: 'AN', owner: 'Ann Rep', status: 'Active' },
+        'a Clerk id read as that member, their name now — the id never rewritten');
+    const unassigned = { ownerId: '', ownerInit: null, owner: 'Unassigned', status: 'Unassigned' };
+    assert.deepEqual(ownerPatchOf('', terr('usr_gone', 'Old Name', 'Active'), users), unassigned, 'Unassigned picked');
+    assert.deepEqual(ownerPatchOf('', terr('', 'Unassigned', 'Unassigned'), users), unassigned);
+    assert.deepEqual(ownerPatchOf('usr_other', terr('usr_gone', 'Old Name', 'Active'), users), { ...unassigned, ownerId: 'usr_other' },
+        'an id the territory does not hold, no member\'s: never its stored name');
+
+    const t = read('src/Tabs/settings/people/TerritoriesDetail.jsx');
+    assert.ok(t.includes('                patch = ownerPatchOf(ownerId, territory, settings.users);'), 'the press writes ownerPatchOf');
+    assert.ok(!t.includes('allUsers.find(u => u.id === ownerId)'), 'REGRESSION: the owner looked up in the named list alone');
+    assert.ok(!t.includes('allUsers.find(u => u.id === tr.ownerId)'), 'REGRESSION: the page\'s row read by app id alone — a Clerk-id owner not found');
+    assert.ok(t.includes('            const u = ownerOf(tr.ownerId, allUsers);'), 'the page\'s row reads the owner by the one rule');
+    assert.ok(t.includes('    const heldOwner = heldOwnerLabel(ownerId, territory, settings.users);'));
+    const sel = selectOf(t, '<select value={ownerOf(ownerId, owners)?.id ?? ownerId}');
+    const noOwner = '<option value="">— Unassigned —</option>';
+    const heldOpt = '{heldOwner && <option value={ownerId} disabled>{heldOwner}</option>}';
+    assert.ok(sel.includes(noOwner) && sel.indexOf(noOwner) < sel.indexOf(heldOpt) && sel.includes(heldOpt) && sel.indexOf(heldOpt) < sel.indexOf('{owners.map(u =>'), 'in order');
 });

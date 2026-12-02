@@ -347,6 +347,11 @@ export default function ActivityRail() {
                     <FieldGroup label="Activity Type">
                         <select value={formData.type || 'Call'} onChange={e => hc('type', e.target.value)}
                             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
+                            {/* A type the activity holds that the org's list lacks — a lead card's Schedule opens one as
+                                'Schedule': drawn as itself, disabled (state §0.321) — it showed 'Call' while Save wrote the type. */}
+                            {formData.type && !taskTypes.includes(formData.type) && (
+                                <option value={formData.type} disabled>{formData.type} (not in your task types)</option>
+                            )}
                             {taskTypes.map(tt => <option key={tt} value={tt}>{tt}</option>)}
                         </select>
                     </FieldGroup>

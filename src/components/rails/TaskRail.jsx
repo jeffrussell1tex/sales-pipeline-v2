@@ -576,7 +576,12 @@ export default function TaskRail() {
                             <label style={{ display: 'block', fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 4 }}>Activity Type</label>
                             <select value={completionType} onChange={e => setCompletionType(e.target.value)} disabled={completing}
                                 style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
-                                {(settings?.taskTypes || ['Call','Meeting','Email','Demo','Follow-up']).map(tt => <option key={tt} value={tt}>{tt}</option>)}
+                                {/* The task's own type, when the org's list lacks it (a 'Follow-up' an automation made): drawn as
+                                    itself, disabled (state §0.321, §0.320) — it showed the first type while the notes logged this one. */}
+                                {completionType && !taskTypes.includes(completionType) && (
+                                    <option value={completionType} disabled>{completionType} (not in your task types)</option>
+                                )}
+                                {taskTypes.map(tt => <option key={tt} value={tt}>{tt}</option>)}
                             </select>
                         </div>
 
@@ -632,6 +637,12 @@ export default function TaskRail() {
                                 <select value={formData.type || ''} onChange={e => hc('type', e.target.value)}
                                     style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: formData.type ? T.ink : T.inkMuted, fontFamily: T.sans }}>
                                     <option value="">— Select type —</option>
+                                    {/* A type the task holds that the org's list lacks — QuickLogFab's + Add Task opens one as
+                                        'Follow-up': drawn as itself, disabled (state §0.321) — it showed "— Select type —" while
+                                        Save wrote the type. */}
+                                    {formData.type && !taskTypes.includes(formData.type) && (
+                                        <option value={formData.type} disabled>{formData.type} (not in your task types)</option>
+                                    )}
                                     {taskTypes.map(tt => <option key={tt} value={tt}>{tt}</option>)}
                                 </select>
                             </FieldGroup>

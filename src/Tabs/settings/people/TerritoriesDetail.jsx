@@ -11,6 +11,9 @@ import { listHolds } from '../../../utils/settingsRevs.js';
 import { maybeSaid } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
 import { UserAvatar } from '../shared/ui.jsx';
+// The owner a territory holds that the select's list leaves out, drawn as itself and disabled, and what an Assign owner
+// press writes — an untouched Save kept the id and wrote 'Unassigned' over its name and status (state §0.321).
+import { ownerOf, heldOwnerLabel, ownerPatchOf } from '../../../utils/territoryOwner.js';
 
 // A rep loop's words (state §0.264, the unknown-save rule, Part 5): the rows the server refused apart from the rows
 // whose answer proved nothing — those may have been updated, never "did not update" (guide §18b134 rule 11).
@@ -52,6 +55,7 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
     const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([name, parent, rule, ownerId, repIds]) !== opened, busy: saving });
 
     const owners = allUsers; // any user can own a territory
+    const heldOwner = heldOwnerLabel(ownerId, territory, settings.users);   // drawn as itself, disabled (state §0.321)
     const reps   = allUsers;
     const toggleRep = (id) => setRepIds(prev => prev.includes(id) ? prev.filter(r => r !== id) : [...prev, id]);
 
@@ -74,8 +78,7 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
             } else if (mode === 'rule') {
                 patch = { rule:rule.trim() };
             } else if (mode === 'owner') {
-                const owner = allUsers.find(u => u.id === ownerId);
-                patch = { ownerId, ownerInit: owner ? owner.name.slice(0,2).toUpperCase() : null, owner: owner?.name || 'Unassigned', status: owner ? 'Active' : 'Unassigned' };
+                patch = ownerPatchOf(ownerId, territory, settings.users);
             } else if (mode === 'reps') {
                 patch = { repIds, reps: repIds.length };
                 // Update u.territory for added/removed reps
@@ -203,8 +206,11 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
                     {mode === 'owner' && (
                         <div>
                             <label style={lbl}>Territory owner</label>
-                            <select value={ownerId} onChange={e=>setOwnerId(e.target.value)} style={sel} autoFocus>
+                            {/* An owner held by their Clerk id shows as their own option (state §0.222, as TeamsDetail's
+                                Manager); an untouched Save sends the id as held (state §0.321). */}
+                            <select value={ownerOf(ownerId, owners)?.id ?? ownerId} onChange={e=>setOwnerId(e.target.value)} style={sel} autoFocus>
                                 <option value="">— Unassigned —</option>
+                                {heldOwner && <option value={ownerId} disabled>{heldOwner}</option>}
                                 {owners.map(u => <option key={u.id} value={u.id}>{u.name} · {u.userType||u.role||'User'}</option>)}
                             </select>
                         </div>
@@ -370,7 +376,7 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
     // Resolve owner display from live users
     const resolveOwner = (tr) => {
         if (tr.ownerId) {
-            const u = allUsers.find(u => u.id === tr.ownerId);
+            const u = ownerOf(tr.ownerId, allUsers);   // by app id or Clerk id, as the Assign owner window reads it (state §0.321)
             return u ? { name: u.name, found: true } : { name: tr.owner || 'Unassigned', found: false };
         }
         return { name: tr.owner || 'Unassigned', found: false };

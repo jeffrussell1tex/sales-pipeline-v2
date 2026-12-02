@@ -1164,6 +1164,7 @@ const TERR_LATEST = { territories: [NORTH, SOUTH, THEIRS_T], revs: { territories
 const runTerritorySave = async ({ mode, territory = null, form = {}, base = null, answers = {}, latest = null, newTerrId = { current: null }, maybeSent = { current: null } }) => {
     if (mode === 'new' && !newTerrId.current) newTerrId.current = `terr_${Date.now()}`;   // as TerritoryModal mints it, once per opening
     const { revsAfter, listChanged, listHolds } = await import('../src/utils/settingsRevs.js');
+    const { ownerPatchOf } = await import('../src/utils/territoryOwner.js');   // since §0.321: an Assign owner press's patch
     const save = handlerIn(read('src/Tabs/settings/people/TerritoriesDetail.jsx'), 'TerritoryModal', 'save');
     const said = [], stale = [];
     const state = { settings: { territories: [NORTH, SOUTH], users: TERR_USERS, revs: { territories: 'NEWER', teams: 'TM' } }, base: null, closed: false, taken: 0 };
@@ -1189,6 +1190,7 @@ const runTerritorySave = async ({ mode, territory = null, form = {}, base = null
         revsAfter, listChanged,
         newTerrId, userRowsWords, maybeSaid: RW.maybeSaid,   // since §0.264 (the unknown-save rule, Part 5)
         maybeSent, listHolds,                                 // since §0.265
+        ownerPatchOf,                                         // since §0.321
         setErr: (v) => said.push(v), setSaving: () => {},
         setSettings: (f) => { state.settings = f(state.settings); },
         onStale: (w) => stale.push(w), onClose: () => { state.closed = true; },
@@ -1253,6 +1255,21 @@ test('S6 — TerritoryModal\'s save, run as written: a refusal sends no member r
     assert.equal(r.state.base.rev, 'T2', 'REGRESSION: Save again sends the token the window opened with — refused against its own save');
     assert.deepEqual(r.state.settings.territories[0].repIds, ['usr_a', 'usr_b']);
     assert.equal(r.state.closed, false, 'stays open so the message is read');
+});
+
+test('S6 — TerritoryModal\'s Assign owner, run as written (§0.321): an untouched Save of an owner not on the roster keeps their name and status', async () => {
+    // usr_x is a member with no name — the select's list (members with a name) leaves them out.
+    const HELD_T = { ...NORTH, ownerId: 'usr_x', owner: 'Xan Old', ownerInit: 'XA', status: 'Active' };
+    const base = { list: [HELD_T, SOUTH], rev: 'OPENED' };
+    const entry = (r) => { const t = r.calls[0].body.territories.find((x) => x.id === HELD_T.id); return [t.ownerId, t.owner, t.ownerInit, t.status]; };
+    const kept = await runTerritorySave({ mode: 'owner', territory: HELD_T, base });
+    assert.deepEqual(kept.calls.map((c) => c.to), ['settings'], 'the list alone — no member row');
+    assert.deepEqual(entry(kept), ['usr_x', 'Xan Old', 'XA', 'Active'], "REGRESSION: an untouched Save wrote 'Unassigned' over a held owner's name and status, the id kept");
+    assert.equal(kept.state.closed, true);
+    const picked = await runTerritorySave({ mode: 'owner', territory: HELD_T, base, form: { ownerId: 'usr_b' } });
+    assert.deepEqual(entry(picked), ['usr_b', 'Bo', 'BO', 'Active'], 'a member picked: their name now');
+    const cleared = await runTerritorySave({ mode: 'owner', territory: HELD_T, base, form: { ownerId: '' } });
+    assert.deepEqual(entry(cleared), ['', 'Unassigned', null, 'Unassigned'], 'Unassigned picked');
 });
 
 const EAST_TEAM = { id: 'team_east', name: 'East', territory: 'NAM', vertical: '', repIds: ['usr_b'] };

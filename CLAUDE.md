@@ -576,7 +576,10 @@ One commit per verified batch; doc patch in the same commit.
   disabled — seen, never picked anew; an untouched Save keeps it; its test
   asks the options the select draws; a held entry built as data is drawn
   only where held (§0.320, Jeff 2 Dec: "Grey them out"; guide §18b153; THE
-  GUARD, tests/held-options.test.mjs).
+  GUARD, tests/held-options.test.mjs). A form's own default is a value its
+  options hold, or none — New Job's Min License none, time off none until a
+  type is picked, refused in words; a territory's owner read by one rule,
+  app id or Clerk id (§0.321, Jeff 2 Dec: "None").
 - UI follows `docs/`-adjacent style guide (warm stone palette, Plus Jakarta
   Sans, near-black buttons, red only for delete and a danger confirm's
   button — Jeff, 19 Nov: "Keep red").

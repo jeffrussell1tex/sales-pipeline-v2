@@ -5087,6 +5087,12 @@ const jobsDuringBlock = (jobs, blk) => (jobs || []).filter(j => {
 const schNav = { padding: '4px 8px', background: 'transparent', border: `1px solid ${T.border}`,
     borderRadius: T.r, fontSize: 13, color: T.inkMid, cursor: 'pointer', fontFamily: T.sans, lineHeight: 1 };
 
+// Time off with no reason is not saved (state §0.321): Settings' own words — "technicians cannot be marked unavailable
+// until you add at least one" — are kept by the dialog. With no types defined it sent 'pto', a type the org never had.
+const timeOffTypeRefusal = (blockTypes) => ((blockTypes || []).length
+    ? 'Pick a reason for this time off.'
+    : 'No time-off types are defined — an Admin adds one in Settings → Dispatch → Time off & availability; until then no one can be marked unavailable.');
+
 const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNext, onToday, onSaveBlock, onDeleteBlock, onSaveHours }) => {
     const weekStart = startOfWeek(anchor);
     const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
@@ -5112,13 +5118,16 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
 
     const blank = (techId, dateStr) => ({
         id: 'dblk_' + crypto.randomUUID(), techId,
-        blockType: (blockTypes || [])[0]?.id || 'pto',
+        // The org's first type, else none — refused at Save in words (state §0.321): it sent 'pto' under "No types
+        // defined", a type the org never had.
+        blockType: (blockTypes || [])[0]?.id || '',
         startDate: dateStr, endDate: dateStr, allDay: true,
         startTime: '', endTime: '', title: '', notes: '', _isNew: true,
     });
 
     const submit = async () => {
         if (!editing) return;
+        if (!editing.blockType) { setErr(timeOffTypeRefusal(blockTypes)); return; }
         if (editing.endDate < editing.startDate) { setErr('End date cannot be before the start date.'); return; }
         if (!editing.allDay && (!editing.startTime || !editing.endTime)) {
             setErr('A partial-day block needs both a start and an end time.'); return;
@@ -5317,6 +5326,16 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                             <select value={editing.blockType}
                                 onChange={e => setEditing(p => ({ ...p, blockType: e.target.value }))} style={custInput}>
                                 {(blockTypes || []).length === 0 && <option value="">No types defined</option>}
+                                {/* A type this time off holds that the org's list has since lost: drawn as itself, disabled
+                                    (state §0.321, §0.320) — it showed the first type, and an untouched Save kept the old one. */}
+                                {editing.blockType && !typeOf(editing.blockType) && (
+                                    <option value={editing.blockType} disabled>Unlisted type ({editing.blockType})</option>
+                                )}
+                                {/* None held while the org has types (a row stored with none): said, so the first type is a
+                                    pick that changes the value, never a display of one it does not hold. */}
+                                {!editing.blockType && (blockTypes || []).length > 0 && (
+                                    <option value="" disabled>— Pick a reason —</option>
+                                )}
                                 {(blockTypes || []).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                             </select>
                         </CustFieldRow>
@@ -5775,7 +5794,9 @@ export default function DispatchTab() {
     const [newJobError,    setNewJobError]    = useState('');
     // customerId is the FK the server requires; `customer` is only the typed text.
     const EMPTY_JOB = { customer: '', customerId: '', accountId: '', title: '', trade: '', jobType: '', address: '', city: '', state: '', zip: '',
-        window: '', priority: 'normal', crewSize: 1, durationHrs: 2, minLicense: 'Journeyman',
+        // minLicense: none until a template or the dispatcher sets one (state §0.321; Jeff, 2 Dec: "None") — it was
+        // 'Journeyman', sent while the select showed the org's first level where the org's list has no Journeyman.
+        window: '', priority: 'normal', crewSize: 1, durationHrs: 2, minLicense: '',
         opportunityId: '', opportunityCopied: false, needSkills: [], equipCategories: [], requiredVehicleType: '',
         servicePlanId: '', planDueDate: '',
         // customerRefusal: a won deal's placeholder two customers stand for — said under the field and refused at Save
@@ -6451,7 +6472,7 @@ export default function DispatchTab() {
                 servicePlanId:   newJobForm.servicePlanId || null,
                 planDueDate:     newJobForm.planDueDate   || null,
                 value:           0,
-                minLicense:      newJobForm.minLicense,
+                minLicense:      newJobForm.minLicense || null,   // as sent (state §0.321): none is null, never ''
                 preferredTechId: null,
                 assignedTechIds: [],
                 start:           null,
@@ -7555,9 +7576,15 @@ export default function DispatchTab() {
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: T.inkMid, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 5 }}>Min License</label>
-                                    <select value={newJobForm.minLicense}
+                                    <select value={newJobForm.minLicense || ''}
                                         onChange={e => setNewJobForm(f => ({ ...f, minLicense: e.target.value }))}
                                         style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, outline: 'none' }}>
+                                        {/* None is a value to pick, as the job editor's (state §0.321); a level the form holds that the
+                                            org's list has since lost is drawn as itself, disabled (§0.320). */}
+                                        <option value="">— None —</option>
+                                        {newJobForm.minLicense && !licLevels.includes(newJobForm.minLicense) && (
+                                            <option value={newJobForm.minLicense} disabled>{newJobForm.minLicense} (not in your licence list)</option>
+                                        )}
                                         {licLevels.map(l => <option key={l} value={l}>{l}</option>)}
                                     </select>
                                 </div>
