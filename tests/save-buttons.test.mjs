@@ -83,7 +83,9 @@ test('the settings GET: a key never saved reads as the shared default; one saved
         assert.ok(new RegExp(`${k}:\\s+ex\\.${k}\\s+\\|\\| null,`).test(get), `${k} through the seeds`);
     }
     assert.ok(/dispatchLicenses:\s+ex\.dispatchLicenses\s+\|\| DEFAULT_SETTINGS\.dispatchLicenses,/.test(get));
-    assert.ok(/dispatchBlockTypes:\s+ex\.dispatchBlockTypes\s+\|\| DEFAULT_SETTINGS\.dispatchBlockTypes,/.test(get), 'one list of block types, not a second literal');
+    // The org's time-off types through the one rule the link check reads too (state §0.322), over the same default list.
+    assert.ok(/dispatchBlockTypes:\s+blockTypesOf\(ex\),/.test(get), 'one list of block types, not a second literal');
+    assert.ok(read('src/utils/blockTypes.js').includes('|| DEFAULT_SETTINGS.dispatchBlockTypes;'), 'the default list, read where the rule is');
     assert.ok(get.includes("funnelStages:     saved('funnelStages') ? (row.extra.funnelStages || row.stages || []) : (row.stages?.length ? row.stages : ex.funnelStages),"),
         'stages: an older row\'s column first');
     assert.ok(get.includes("painPoints:       saved('painPoints') ? (row.extra.painPoints || row.painPoints || []) : (row.painPoints?.length ? row.painPoints : ex.painPoints),"));

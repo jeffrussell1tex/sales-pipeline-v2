@@ -21,6 +21,7 @@ import { defaultWorkWeek } from '../src/utils/workWeek.js';
 import { loginAsked, loginDecided } from '../src/utils/techLogin.js';
 import { coveredJobTypesOf, coveredToStore } from '../src/utils/planLinks.js';
 import { percentRefused } from '../src/utils/quoteTotals.js';
+import { blockTypeTooLong, blockTypeUnstorable } from '../src/utils/blockTypes.js';
 import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
 
 const ROOT = new URL('../', import.meta.url);
@@ -651,7 +652,7 @@ const CREATES = [
     { what: 'equipment', ...EQUIPMENT, held: 'heldEquipment', table: 'dispatchEquipment', key: 'item', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(EQUIPMENT_LINKS, data, null, orgId);',
         asks: 'if (!data.id) return { statusCode: 400,', list: 'EQUIPMENT_LINKS', number: null, words: 'That equipment id is already in use.', first: "await auditAs(orgId, auth.userId, { action: 'dispatch_equipment.created'," },
     { what: 'block', ...BLOCKS, held: 'heldBlock', table: 'dispatchScheduleBlocks', key: 'block', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);',
-        asks: 'if (!data.id) return { statusCode: 400,', list: 'BLOCK_LINKS', number: null, words: 'That block id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_block.created'," },
+        asks: 'if (!data.id) return { statusCode: 400,', list: 'BLOCK_LINKS', own: ['noType', 'typeRequired', 'typeUnstorable'], number: null, words: 'That block id is already in use.', first: "await auditAs(orgId, userId, { action: 'dispatch_block.created'," },
     { what: 'plan', ...PLANS, held: 'heldPlan', table: 'dispatchServicePlans', key: 'plan', normalise: 'normalise', made: 'inserted', links: 'const linked = await checkLinks(PLAN_LINKS, data, null, orgId);',
         asks: 'if (!data.id) return { statusCode: 400,', list: 'PLAN_LINKS', own: ['DISCOUNT_REFUSED', 'CADENCE_DAYS', 'CADENCE_VISITS', 'deriveInterval', 'deriveVisits'],
         between: ["if (percentRefused(data.discountPercent, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: DISCOUNT_REFUSED, field: 'discountPercent' }) };"],
@@ -817,7 +818,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         event: { httpMethod: 'POST', body: JSON.stringify(body) }, orgId: 'org_a', userId: 'user_1', auth: { userId: 'user_1' }, headers: {}, db, ...tables,
         and: (...a) => ['and', ...a], eq: (a, b) => [a, b], ne: (a, b) => [a, '!=', b], JOB_STATUSES: ['unscheduled', 'scheduled'],
         ...Object.fromEntries(CREATES.filter((x) => x.list).map((x) => [x.list, x.list])),
-        loginAsked, loginDecided, coveredJobTypesOf, coveredToStore, percentRefused, defaultWorkWeek,
+        loginAsked, loginDecided, coveredJobTypesOf, coveredToStore, percentRefused, defaultWorkWeek, blockTypeTooLong, blockTypeUnstorable,
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)
@@ -838,7 +839,7 @@ const BODIES = {
     technician: { id: 'x1', firstName: 'Tess', lastName: 'Ng', userId: 'usr_1' },
     vehicle: { id: 'x1', name: 'Van 3', assignedTechId: 'dtech_1' },
     equipment: { id: 'x1', name: 'Meter', category: 'diagnostic', checkedOutToId: 'dtech_1' },
-    block: { id: 'x1', techId: 'dtech_1', startDate: '2026-11-25', endDate: '2026-11-26', allDay: true },
+    block: { id: 'x1', techId: 'dtech_1', blockType: 'bt_pto', startDate: '2026-11-25', endDate: '2026-11-26', allDay: true },
     plan: { id: 'x1', name: 'Gold', cadence: 'quarterly', discountPercent: '10', coveredJobTypes: ['jt_1'] },
 };
 const FRESH = {
@@ -953,6 +954,14 @@ test("G4 — §0.291's five, RUN: what each refuses with nothing written, and th
         const r = row(await runPost(B, { body: { ...BODIES.block, ...sent } }));
         assert.deepEqual([r.allDay, r.startTime, r.endTime], stored, `REGRESSION — ${JSON.stringify(sent)}: a block partial with no hours blocks nothing`);
     }
+    // Its type (state §0.322): one is named, asked as a link with the technician; none is a 400 naming the field — never stored 'pto'. A held block is asked nothing.
+    for (const none of [{ blockType: undefined }, { blockType: null }, { blockType: '' }]) {
+        const r = await runPost(B, { body: { ...BODIES.block, ...none } });
+        assert.deepEqual([...kinds(r), r.said.error], [400, 'blockType', ['held'], 'blockType required'], `REGRESSION — ${JSON.stringify(none)}: a block with no type stored`);
+        const held = await runPost(B, { body: { ...BODIES.block, ...none }, heldReads: [{ id: 'x1', orgId: 'org_a' }] });
+        assert.deepEqual([held.answer.statusCode, held.said.code, held.kinds], [409, 'idInUse', ['held']], 'a held block is asked nothing');
+    }
+    assert.equal(row(await runPost(B, { body: BODIES.block })).blockType, 'bt_pto', 'the type named, as sent');
     const oneDay = row(await runPost(B, { body: { ...BODIES.block, endDate: undefined } }));
     assert.deepEqual([oneDay.endDate, oneDay.createdBy], ['2026-11-25', 'Jeff']);
 });

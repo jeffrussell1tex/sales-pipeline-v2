@@ -261,7 +261,9 @@ One commit per verified batch; doc patch in the same commit.
   guide §18b148; THE GUARD, tests/forecast-save.test.mjs).
 - A link a write stores (an account, contact, deal, lead, customer or
   location id; Dispatch's technician, vehicle, equipment unit, service
-  plan or job id; a SPIFF claim's deal and SPIFF (an entry of the org's
+  plan or job id, a time-off block's type (an entry of the org's
+  time-off types, the defaults where it saved none; §0.322, guide
+  §18b154); a SPIFF claim's deal and SPIFF (an entry of the org's
   SPIFF list), a quote line's product, an automation's task assignee (a
   member); a member's team (an entry of the org's teams list), manager (a
   member of the org, never themselves) and pinned reports (saved reports

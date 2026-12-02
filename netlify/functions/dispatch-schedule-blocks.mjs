@@ -6,9 +6,15 @@ import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, getCallerName, auditAs } from './_lib.mjs';
 import { resolveTechnicianId } from './_techScope.mjs';
 import { checkLinks } from './_links.mjs';
+import { blockTypeTooLong, blockTypeUnstorable } from '../../src/utils/blockTypes.js';
 
-// A block's technician: a live technician of this org when a write names one anew (state §0.201).
-const BLOCK_LINKS = [{ key: 'techId', kind: 'technician' }];
+// A block's technician: a live technician of this org when a write names one anew (state §0.201). Its type (state §0.322;
+// src/utils/blockTypes.js): an entry of the org's time-off types — the saved list, else the defaults — when a write names one
+// anew; the type a block holds is never asked again (one removed from the list since stands). A block always has a type: a
+// create naming none, or an edit naming it empty, is refused — it stored 'pto', a type no org's list has.
+const BLOCK_LINKS = [{ key: 'techId', kind: 'technician' }, { key: 'blockType', kind: 'blockType' }];
+const TYPE_LINK = [{ key: 'blockType', kind: 'blockType' }];
+const noType = (v) => v == null || v === '';
 
 // Technician availability exceptions — PTO, sick, training, jury duty and so on.
 // The dispatch_schedule_blocks table was declared in schema.ts but had no
@@ -21,6 +27,10 @@ const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
+const typeRequired = () => ({ statusCode: 400, headers, body: JSON.stringify({ error: 'blockType required', field: 'blockType' }) });
+// A type whose id its column cannot hold (state §0.322's review): a list a backup restore landed can still name one made
+// before short ids — refused in words before the list is read, never the database's 500.
+const typeUnstorable = () => ({ statusCode: 400, headers, body: JSON.stringify({ error: blockTypeUnstorable, field: 'blockType' }) });
 
 function normalise(row) {
     return {
@@ -102,6 +112,8 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldBlock(orgId, data.id);
             if (landed) return landed;
+            if (noType(data.blockType)) return typeRequired();
+            if (blockTypeTooLong(data.blockType)) return typeUnstorable();
             const linked = await checkLinks(BLOCK_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
 
@@ -112,7 +124,7 @@ export const handler = async (event) => {
                 id:        data.id,
                 orgId,
                 techId:    data.techId,
-                blockType: data.blockType ?? 'pto',
+                blockType: data.blockType,   // one of the org's, asked above (state §0.322) — never 'pto' for none
                 title:     data.title     ?? null,
                 startDate: data.startDate,
                 endDate,
@@ -153,6 +165,17 @@ export const handler = async (event) => {
 
             if (updates.startDate && updates.endDate && updates.endDate < updates.startDate) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'endDate cannot be before startDate' }) };
+            }
+            // Its type, where the edit names one (state §0.322): none refused; one named anew is one of the org's, the type the
+            // block holds never asked again — read by its id in the org, none a 404 before the list is read.
+            if ('blockType' in data) {
+                if (noType(data.blockType)) return typeRequired();
+                if (blockTypeTooLong(data.blockType)) return typeUnstorable();
+                const [stored] = await db.select({ id: dispatchScheduleBlocks.id, blockType: dispatchScheduleBlocks.blockType }).from(dispatchScheduleBlocks)
+                    .where(and(eq(dispatchScheduleBlocks.id, id), eq(dispatchScheduleBlocks.orgId, orgId)));
+                if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+                const linked = await checkLinks(TYPE_LINK, data, stored, orgId);
+                if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             }
 
             // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that

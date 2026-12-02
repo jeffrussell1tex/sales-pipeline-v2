@@ -10,6 +10,7 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { newBlockTypeId } from '../../../utils/blockTypes.js';
 
 const SWATCHES = ['#4d6b3d', '#9c3a2e', '#3a5a7a', '#b87333', '#7a6a48', '#5a544c', '#8a8378'];
 
@@ -34,7 +35,9 @@ export const DispatchBlockTypesDetail = ({ settings, setSettings, onBack, setSet
         const n = newName.trim();
         if (!n) return;
         if (types.some(t => t.name.toLowerCase() === n.toLowerCase())) { setError('That type already exists.'); return; }
-        setTypes(p => [...p, { id: 'bt_' + crypto.randomUUID(), name: n, color: SWATCHES[p.length % SWATCHES.length] }]);
+        // A short id (state §0.322): 'bt_' and a whole UUID was 39 characters, and a block's type column holds 30 — time off
+        // on such a type was refused by the database.
+        setTypes(p => [...p, { id: newBlockTypeId(p), name: n, color: SWATCHES[p.length % SWATCHES.length] }]);
         setNewName(''); setError(''); touch();
     };
 

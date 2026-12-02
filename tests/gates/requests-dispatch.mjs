@@ -14,7 +14,7 @@ const EQUIP = { dispatch_equipment: [{ id: 'x1', ...o, name: 'Recovery unit', ca
 const JOB = { dispatch_jobs: [{ id: 'x1', ...o, jobNumber: 'JOB-2026-0001', customerId: 'c1', title: 'Tune-up', trade: 'hvac', jobType: 'maintenance', status: 'scheduled', assignedTechId: 'tech_me', coTechIds: '[]', updatedAt: '2026-11-20 10:00:00', stamp: '2026-11-20 10:00:00' }] };
 const JOB_OF_ANOTHER = { dispatch_jobs: [{ ...JOB.dispatch_jobs[0], assignedTechId: 'tech_other' }] };
 const VISIT = { dispatch_plan_visits: [{ id: 'x1', ...o, customerId: 'x1', planId: 'plan_1', dueDate: '2026-11-20', action: 'skipped' }] };
-const BLOCK = { dispatch_schedule_blocks: [{ id: 'x1', ...o, techId: 'tech_me', blockType: 'pto', startDate: '2026-12-01', endDate: '2026-12-01', allDay: true }] };
+const BLOCK = { dispatch_schedule_blocks: [{ id: 'x1', ...o, techId: 'tech_me', blockType: 'bt_pto', startDate: '2026-12-01', endDate: '2026-12-01', allDay: true }] };
 const PLAN = { dispatch_service_plans: [{ id: 'x1', ...o, name: 'Gold', cadence: 'annual', coveredJobTypes: [] }] };
 const VEHICLE = { dispatch_vehicles: [{ id: 'x1', ...o, name: 'Van 1', status: 'available', assignedTechId: 'tech_me' }] };
 const LINE = { dispatch_job_line_items: [{ id: 'x1', ...o, jobId: 'x1', itemType: 'part', description: 'Filter', quantity: '1', unitPrice: '10', totalPrice: '10' }] };
@@ -115,9 +115,9 @@ export const REQUESTS = {
     ],
     'dispatch-schedule-blocks': [
         off,
-        ...gate('time off', BLOCK, { post: { id: 'x1', techId: 'tech_me', startDate: '2026-12-01' }, put: { title: 'Holiday' }, del: true, own: 'dispatch_schedule_blocks' }),
+        ...gate('time off', BLOCK, { post: { id: 'x1', techId: 'tech_me', blockType: 'bt_pto', startDate: '2026-12-01' }, put: { title: 'Holiday' }, del: true, own: 'dispatch_schedule_blocks' }),
         unlinked('time off', BLOCK),
-        ...heldId('time off', { id: 'x1', techId: 'tech_gone', startDate: '2026-12-01' }, BLOCK),
+        ...heldId('time off', { id: 'x1', techId: 'tech_gone', blockType: 'bt_pto', startDate: '2026-12-01' }, BLOCK),
     ],
     'dispatch-service-plans': [
         off,

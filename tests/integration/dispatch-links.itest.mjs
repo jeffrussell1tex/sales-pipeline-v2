@@ -417,23 +417,63 @@ test("a plan visit's plan and customer are this org's — every visit names both
 });
 
 test('a time-off block names a technician of this org, and stays with it: a re-POST, naming another or not, writes nothing (reversed in §0.291)', async () => {
-    refused(await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: ID('bl_new'), techId: T_B, startDate: '2026-11-03' }), 'technician', 'techId');
+    refused(await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: ID('bl_new'), techId: T_B, blockType: 'bt_pto', startDate: '2026-11-03' }), 'technician', 'techId');
     assert.equal(await one(dispatchScheduleBlocks, ID('bl_new')), undefined, 'nothing written');
 
-    let r = await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: BL1, techId: T2, startDate: '2026-11-02', title: 'Moved' });
+    let r = await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: BL1, techId: T2, blockType: 'bt_pto', startDate: '2026-11-02', title: 'Moved' });
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.deepEqual([r.body.code, r.body.block?.techId, r.body.block?.title], ['idInUse', T1, 'Dentist']);
     let row = await one(dispatchScheduleBlocks, BL1);
     assert.deepEqual([row.techId, row.title], [T1, 'Dentist'], 'unchanged');
 
-    r = await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: BL1, techId: T1, startDate: '2026-11-02', title: 'Dentist, again' });
+    r = await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: BL1, techId: T1, blockType: 'bt_pto', startDate: '2026-11-02', title: 'Dentist, again' });
     assert.deepEqual([r.status, r.body.code], [409, 'idInUse'], JSON.stringify(r.body));
     row = await one(dispatchScheduleBlocks, BL1);
     assert.deepEqual([row.techId, row.title, row.createdBy], [T1, 'Dentist', 'Seeded Author'], "its author is the first create's");
 
-    r = await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: BL_B, techId: T1, startDate: '2026-11-04' });
+    r = await call('dispatch-schedule-blocks', ADMIN, 'POST', { id: BL_B, techId: T1, blockType: 'bt_pto', startDate: '2026-11-04' });
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.deepEqual(r.body, { error: 'That block id is already in use.' }, "an id org B holds: B's block stands");
+});
+test("a time-off block's type is one of this org's (state §0.322): none is a 400; one off the list, or another org's own, a 404 with nothing written; a held one kept on an edit", async () => {
+    const block = (id, blockType, org = A, techId = T1) => call('dispatch-schedule-blocks', ADMIN, 'POST', { id, techId, blockType, startDate: '2026-11-09' }, undefined, org);
+    for (const none of [undefined, null, '']) {
+        const r = await block(ID('bt_none'), none);
+        assert.deepEqual([r.status, r.body], [400, { error: 'blockType required', field: 'blockType' }], JSON.stringify(none));
+    }
+    refused(await block(ID('bt_old'), 'pto'), 'blockType', 'blockType');   // the bare word the form sent with no list: no entry's id
+    assert.deepEqual([await one(dispatchScheduleBlocks, ID('bt_none')), await one(dispatchScheduleBlocks, ID('bt_old'))], [undefined, undefined], 'nothing written');
+    // No list saved: the defaults the Settings panel shows.
+    let r = await block(ID('bt_def'), 'bt_pto');
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await one(dispatchScheduleBlocks, ID('bt_def'))).blockType, 'bt_pto');
+    // Org A's own list: the defaults are gone from it; org B's list is still the defaults, and A's type is no entry of it.
+    await db.update(settings).set({ extra: { dispatchEnabled: true, dispatchBlockTypes: [{ id: 'bt_itest_own', name: 'Own', color: '#4d6b3d' }] } }).where(eq(settings.orgId, A));
+    try {
+        refused(await block(ID('bt_gone'), 'bt_pto'), 'blockType', 'blockType');
+        r = await block(ID('bt_own'), 'bt_itest_own');
+        assert.equal(r.status, 201, JSON.stringify(r.body));
+        refused(await block(ID('bt_b_own'), 'bt_itest_own', B, T_B), 'blockType', 'blockType');
+        assert.equal(await one(dispatchScheduleBlocks, ID('bt_b_own')), undefined, "another org's type: nothing written in B");
+        // An edit: the type it holds is kept though the list lost it; a type named anew is asked; none is a 400.
+        const put = (id, body) => call('dispatch-schedule-blocks', ADMIN, 'PUT', body, { id });
+        r = await put(ID('bt_def'), { blockType: 'bt_pto', title: 'Kept' });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        refused(await put(ID('bt_def'), { blockType: 'bt_sick', title: 'Moved' }), 'blockType', 'blockType');
+        for (const none of [null, '']) assert.deepEqual((await put(ID('bt_def'), { blockType: none })).status, 400, JSON.stringify(none));
+        let row = await one(dispatchScheduleBlocks, ID('bt_def'));
+        assert.deepEqual([row.blockType, row.title], ['bt_pto', 'Kept'], 'the refused edits wrote nothing');
+        r = await put(ID('bt_def'), { blockType: 'bt_itest_own' });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal((await one(dispatchScheduleBlocks, ID('bt_def'))).blockType, 'bt_itest_own');
+        // Another org's block by its id: not found, whatever type it names.
+        assert.equal((await put(BL_B, { blockType: 'bt_itest_own' })).status, 404);
+        row = await one(dispatchScheduleBlocks, BL_B);
+        assert.equal(row.orgId, B);
+        assert.notEqual(row.blockType, 'bt_itest_own', "B's block untouched");
+    } finally {
+        await db.update(settings).set({ extra: { dispatchEnabled: true } }).where(eq(settings.orgId, A));
+    }
 });
 
 // ── 5. A backup restore (E4) ─────────────────────────────────────────────────

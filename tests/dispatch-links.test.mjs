@@ -219,7 +219,14 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
         "checkLinks is the visit's one customer check — the name read for the log only (a second refusal behind it made a mutant of the first prove nothing)");
 
     const b = fn('dispatch-schedule-blocks');
-    assert.ok(b.includes("const BLOCK_LINKS = [{ key: 'techId', kind: 'technician' }];"));
+    // Since §0.322 its type too (tests/block-types.test.mjs runs it): an entry of the org's time-off types, asked of a create with
+    // nothing held and of an edit that names one over the type the block holds.
+    assert.ok(b.includes("const BLOCK_LINKS = [{ key: 'techId', kind: 'technician' }, { key: 'blockType', kind: 'blockType' }];"));
+    assert.ok(inOrder(b, "            if ('blockType' in data) {", '                if (noType(data.blockType)) return typeRequired();',
+        '                const [stored] = await db.select({ id: dispatchScheduleBlocks.id, blockType: dispatchScheduleBlocks.blockType }).from(dispatchScheduleBlocks)',
+        '                const linked = await checkLinks(TYPE_LINK, data, stored, orgId);', '                if (linked.error) return',
+        '            const [updated] = await db.update(dispatchScheduleBlocks).set(updates)'),
+        'the edit reads the type the block holds, asks one named anew, and refuses before it writes');
     // Reversed in §0.291: a re-POST was an upsert — one naming another technician refused in words of its own, the rest written
     // over the block. A create only now: an id this org holds is answered with the block as stored, its technician and its author
     // with it, nothing written — so nothing re-points one; and the PUT's own field list still holds neither.
@@ -258,7 +265,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     assert.ok(sp.includes('        coveredJobTypes: coveredJobTypesOf(row.coveredJobTypes ?? row.covered_job_types),'),
         "the GET answers a list — a plan stored as text too (the screen filters a list)");
 
-    for (const [name, n] of [['dispatch-jobs', 2], ['dispatch-technicians', 2], ['dispatch-vehicles', 2], ['dispatch-equipment', 2], ['dispatch-customers', 2], ['dispatch-plan-visits', 1], ['dispatch-schedule-blocks', 1], ['dispatch-service-plans', 2]]) {
+    for (const [name, n] of [['dispatch-jobs', 2], ['dispatch-technicians', 2], ['dispatch-vehicles', 2], ['dispatch-equipment', 2], ['dispatch-customers', 2], ['dispatch-plan-visits', 1], ['dispatch-schedule-blocks', 2], ['dispatch-service-plans', 2]]) {   // a block's: its create, and since §0.322 its edit's type
         assert.equal(count(fn(name), REFUSE), n, `${name}: each check's refusal answered`);
         assert.ok(fn(name).includes("import { checkLinks } from './_links.mjs';"), name);
     }

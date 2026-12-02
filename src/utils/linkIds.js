@@ -14,7 +14,8 @@
 //             teams list) and pinned reports (saved reports of the org); since §0.212 a member's manager (a member);
 //             since §0.223 a service plan's visit template and covered job types (entries of the org's job
 //             templates and job types lists); since §0.297 a deal's pipeline (an entry of the org's pipelines
-//             list — pipelinesOf, src/utils/pipelines.js)
+//             list — pipelinesOf, src/utils/pipelines.js); since §0.322 a time-off block's type (an entry of the
+//             org's time-off types — blockTypesOf, src/utils/blockTypes.js)
 //   shape     one (a scalar id), many (an array of ids), chips (an array of { id, … })
 //   heldFrom  the stored fields whose ids count as held (an activity's contactIds and its contactId are
 //             one link; a task's chips and its Primary contactId too)
@@ -36,6 +37,9 @@ export const NOUNS = Object.freeze({
     jobTemplate: 'job template', jobType: 'job type',
     // A deal's (state §0.297): its pipeline — an entry of the org's pipelines list, or of the one every org that stored none has
     pipeline: 'pipeline',
+    // A time-off block's (state §0.322): its type — an entry of the org's time-off types, or of the defaults where it saved none
+    // (src/utils/blockTypes.js blockTypesOf)
+    blockType: 'time-off type',
     // A sales record's (state §0.204): a quote line's product, a rule's assignee, a claim's SPIFF — none ever merged away
     product: 'product', member: 'member', spiff: 'SPIFF',
     // A member's (state §0.205): their team — an entry of the org's teams list — and their pinned reports, saved reports

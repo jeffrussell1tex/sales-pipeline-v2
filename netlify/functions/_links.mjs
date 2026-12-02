@@ -35,6 +35,7 @@ import { teamNamesOf } from '../../src/utils/teamMembership.js';
 import { pipelinesOf, defaultPipelineOf } from '../../src/utils/pipelines.js';
 import { orgStages, decideStages } from '../../src/utils/stages.js';
 import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
+import { blockTypesOf } from '../../src/utils/blockTypes.js';
 // The settings row's writes carry revision tokens (state §0.224 — batch 4b-3, step B).
 import { revsMinted } from '../../src/utils/settingsRevs.js';
 import { mintRev, extraPatched } from './_settingsRevs.mjs';
@@ -65,13 +66,15 @@ const SWEPT = Object.freeze({ ...TABLES, quote: quotes });
 // row at random. Since §0.223 a service plan's visit template and covered job types: entries of the org's job templates
 // and job types lists — the lists THIS org stored (no default of either is effective unsaved: the settings GET answers
 // the stored list or none), so a built-in id every org's screen seeds (`jt_*`) counts only where this org saved it.
-const LISTS = Object.freeze({ spiff: 'spiffs', team: 'teams', jobTemplate: 'dispatchJobTemplates', jobType: 'dispatchJobTypes', pipeline: 'pipelines' });
-// A deal's pipeline (state §0.297) is the one kind of them whose list counts unsaved: an org that stored none has the one
+const LISTS = Object.freeze({ spiff: 'spiffs', team: 'teams', jobTemplate: 'dispatchJobTemplates', jobType: 'dispatchJobTypes', pipeline: 'pipelines', blockType: 'dispatchBlockTypes' });
+// A deal's pipeline (state §0.297) is one kind of them whose list counts unsaved: an org that stored none has the one
 // pipeline every screen draws (src/utils/pipelines.js pipelinesOf). The pipelines TABLE is not it: only a
-// backup reads or writes that one.
+// backup reads or writes that one. A time-off block's type (state §0.322) is the other: an org that saved no list has the
+// defaults, as the settings GET answers them (src/utils/blockTypes.js blockTypesOf).
 async function idsReadApart(kind, list, orgId) {
     if (kind === 'member') return db.select({ id: users.id }).from(users).where(and(eq(users.orgId, orgId), inArray(users.id, list)));
     if (kind === 'pipeline') { const own = new Set((await pipelinesInOrg(orgId)).map((p) => p.id)); return list.filter((id) => own.has(id)).map((id) => ({ id })); }
+    if (kind === 'blockType') { const own = new Set(listEntryIds(await blockTypesInOrg(orgId))); return list.filter((id) => own.has(id)).map((id) => ({ id })); }
     const rows = await db.select({ extra: settings.extra }).from(settings).where(eq(settings.orgId, orgId));
     const held = new Set(rows.flatMap((r) => listEntryIds(r.extra?.[LISTS[kind]])));
     return list.filter((id) => held.has(id)).map((id) => ({ id }));
@@ -86,6 +89,15 @@ export async function pipelinesInOrg(orgId) {
 }
 // The one a deal that names none is made in.
 export const defaultPipelineIn = async (orgId) => defaultPipelineOf(await pipelinesInOrg(orgId)).id;
+
+// The org's time-off types, as the settings GET answers them (state §0.322): the time-off list alone, never the rest of the
+// row (its key is in it) — the saved list, else the defaults (no row, or the key never saved or held as null). A read that
+// fails throws — never the defaults (guide §18b138).
+export async function blockTypesInOrg(orgId) {
+    const [row] = await db.select({ dispatchBlockTypes: sql`${settings.extra}->'dispatchBlockTypes'` }).from(settings)
+        .where(eq(settings.orgId, orgId));
+    return blockTypesOf({ dispatchBlockTypes: row?.dispatchBlockTypes });
+}
 
 // The org's deal stages, as every screen draws them (state §0.299): the saved list, else the row's old column, else the app's
 // own — as funnelStagesOf (_dealScore.mjs) reads them; those two fields alone, never the rest of the row. A read that fails

@@ -22,6 +22,8 @@ import { QUOTA_PERIODS, cleanQuotaPeriods } from '../../src/utils/quotaPlan.js';
 // The ids inside settings (state §0.221): each list's shape, and the links its entries name.
 import { SETTINGS_LISTS, listShapeRefused } from '../../src/utils/linkIds.js';
 import { checkSettingsLinks } from './_links.mjs';
+// The org's time-off types (state §0.322): the list as one rule reads it, and a type id the block column can hold.
+import { blockTypesOf, blockTypeIdsRefused } from '../../src/utils/blockTypes.js';
 // A team is one record (state §0.222): no new duplicate name; a rename renames every member holding the team.
 import { teamNameRefused, teamRenames } from '../../src/utils/teamMembership.js';
 // The AI models an Admin may choose and who may ask Claude (state §0.238): a value named anew is on the list.
@@ -260,7 +262,7 @@ const handle = async (event, retry) => {
                 dispatchLicenses:     ex.dispatchLicenses              || DEFAULT_SETTINGS.dispatchLicenses,
                 dispatchTrades:       row.extra?.dispatchTrades         || [],
                 dispatchJobTypes:     row.extra?.dispatchJobTypes       || [],
-                dispatchBlockTypes:   ex.dispatchBlockTypes             || DEFAULT_SETTINGS.dispatchBlockTypes,
+                dispatchBlockTypes:   blockTypesOf(ex),
                 dispatchVehicles:     row.extra?.dispatchVehicles      || [],
                 dispatchEquipment:     row.extra?.dispatchEquipment      || [],
                 dispatchJobs:         row.extra?.dispatchJobs          || [],
@@ -400,6 +402,9 @@ const handle = async (event, retry) => {
                 const held = stagesInUseWords(goneStages, dealsByStage(rows));
                 if (held) return { statusCode: 409, headers, body: JSON.stringify({ error: held, code: 'inUse', field: 'funnelStages' }) };
             }
+            // A time-off type named anew whose id its blocks' column cannot hold (state §0.322): refused, nothing written.
+            const longTypeId = blockTypeIdsRefused(data, existingExtra);
+            if (longTypeId) return { statusCode: longTypeId.status, headers, body: JSON.stringify({ error: longTypeId.error, field: longTypeId.field }) };
             const linked = await checkSettingsLinks(data, existingExtra, orgId);
             if (linked.status) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             // The teams this save renames (state §0.222 — Q7): every member holding one is renamed with it, below.

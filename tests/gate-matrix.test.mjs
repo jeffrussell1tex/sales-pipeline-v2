@@ -208,7 +208,7 @@ test('THE GUARD — every refusal a function returns, left out in memory, change
 test("a Dispatch create whose id the org holds answers 409 idInUse with the record as stored, nothing written; another org's id, the words alone — RUN", async () => {
     await asked;
     const row = { id: 'x1', orgId: 'org_a', name: 'As stored', title: 'As stored', firstName: 'As stored', lastName: 'Field', userId: 'user_ana', customerId: 'x1', customerNumber: 'CUST-0007', jobNumber: 'JOB-2026-0007', address: '1 Main St', city: 'Dallas', status: 'scheduled', scheduledDate: '2026-12-01',
-        category: 'hvac', cadence: 'annual', techId: 'tech_me', blockType: 'pto', startDate: '2026-12-01', endDate: '2026-12-02', allDay: true };
+        category: 'hvac', cadence: 'annual', techId: 'tech_me', blockType: 'bt_pto', startDate: '2026-12-01', endDate: '2026-12-02', allDay: true };
     const base = { settings: [{ extra: { dispatchEnabled: true } }], dispatch_customers: [{ ...row, id: 'c1' }], dispatch_technicians: [{ id: 'tech_me', orgId: 'org_a' }], users: [{ id: 'usr_ana', orgId: 'org_a', clerkUserId: 'user_ana', name: 'Ana Field' }] };
     // Each: the function, its answer's key, its look and the column its record is named by, its table, and what a create of it
     // sends; refusals: what it would be refused for were it a new one — a link, a login, a percent — and the status of each.
@@ -220,7 +220,7 @@ test("a Dispatch create whose id the org holds answers 409 idInUse with the reco
         ['dispatch-technicians', 'technician', 'Technician', 'firstName', 'dispatch_technicians', {}, { id: 'x1', firstName: 'Typed', lastName: 'Typed' }, 'That technician id is already in use.', [[{ assignedVehicleId: 'veh_gone' }, 404], [{ userId: 'usr_gone' }, 404]]],
         ['dispatch-vehicles', 'vehicle', 'Vehicle', 'name', 'dispatch_vehicles', {}, { id: 'x1', name: 'Typed' }, 'That vehicle id is already in use.', [[{ assignedTechId: 'tech_gone' }, 404]]],
         ['dispatch-equipment', 'item', 'Equipment', 'name', 'dispatch_equipment', {}, { id: 'x1', name: 'Typed' }, 'That equipment id is already in use.', [[{ checkedOutToId: 'tech_gone' }, 404], [{ checkedOutJobId: 'job_gone' }, 404]]],
-        ['dispatch-schedule-blocks', 'block', 'Block', 'title', 'dispatch_schedule_blocks', {}, { id: 'x1', techId: 'tech_me', title: 'Typed', startDate: '2026-12-05' }, 'That block id is already in use.', [[{ techId: 'tech_gone' }, 404]]],
+        ['dispatch-schedule-blocks', 'block', 'Block', 'title', 'dispatch_schedule_blocks', {}, { id: 'x1', techId: 'tech_me', blockType: 'bt_pto', title: 'Typed', startDate: '2026-12-05' }, 'That block id is already in use.', [[{ techId: 'tech_gone' }, 404]]],
         ['dispatch-service-plans', 'plan', 'Plan', 'name', 'dispatch_service_plans', {}, { id: 'x1', name: 'Typed' }, 'That plan id is already in use.', [[{ visitTemplateId: 'tpl_gone' }, 404], [{ coveredJobTypes: ['jt_gone'] }, 404], [{ discountPercent: 150 }, 400]]],
     ];
     for (const [f, key, look, named, table, qs, body, words, refusals] of creates) {
