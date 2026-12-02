@@ -44,7 +44,7 @@ import {
     unarchived, isMergeArchived, survivorOf, resolveLink, linkRefusal, standsFor, mergedInto, mergedSearchWords, accountOfDeal,
     heldAccountOption, HIDDEN_ACCOUNT, HIDDEN_DEAL, openDealsByAccount,
 } from '../src/utils/pickLink.js';
-import { customerForText, typedCustomerRefusal, DEAL_NEEDS_PICK } from '../src/utils/dispatchCustomer.js';
+import { customerForText, typedCustomerRefusal } from '../src/utils/dispatchCustomer.js';
 import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
 import { linkedToContact, taskDay } from '../src/utils/historyFeed.js';
 import { runReport } from '../src/utils/reportQuery.js';
@@ -477,7 +477,7 @@ const DISPATCH = 'src/Tabs/DispatchTab.jsx';
 test('C8 — Dispatch → New Job → Customer: no merged-away account offered; a name only one has offers no Create, the line under the field names the account to pick, and Save Job refuses it — unless a dispatch customer has the name (run as written)', () => {
     const d = code(read(DISPATCH));
     assert.ok(d.includes("import { isMergeArchived, unarchived, heldAccountOption, accountForDeal } from '../utils/pickLink.js';"));
-    assert.ok(d.includes("import { customerForDeal, customerForText, dealCustomerRefusal, typedCustomerRefusal, refusalLeads, DEAL_NEEDS_PICK } from '../utils/dispatchCustomer.js';"));
+    assert.ok(d.includes("import { customerForDeal, customerForText, dealCustomerRefusal, typedCustomerRefusal, refusalLeads } from '../utils/dispatchCustomer.js';"));
     const ROWS = [
         S(4) + 'const { shown: acctFound, more: acctMore } = matchSearch((accounts || [])',
         S(8) + '.filter(a => !holdAccounts && !acctLeadSet.has(a.id) && !isMergeArchived(a) && !linkedAccountIds.has(a.id)), query, byName);',
@@ -511,14 +511,16 @@ test('C8 — Dispatch → New Job → Customer: no merged-away account offered; 
         S(12) + 'if (newJobForm.customerRefusal && placeholderOn(newJobForm)) { setNewJobError(newJobForm.customerRefusal); return; }',
         S(12) + 'typed = customerForText(custName, customers, accounts);',
         S(8) + '}',
-        S(8) + "if (dealHolds(newJobForm) && !newJobForm.customerId && !typed?.customer) { setNewJobError(DEAL_NEEDS_PICK); return; }",
-        S(8) + 'if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }',
     ];
-    order(d, S(8) + "if (address && !city) { setNewJobError('City is required when a job address is entered.'); return; }", ...SAVE, S(8) + 'setNewJobSaving(true);');
+    // Since §0.319 the typed name's refusal is said inside the press, after the deal's hold (the deal's words first): a
+    // job naming no deal, as here, meets no hold.
+    const TYPED = S(12) + 'if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }';
+    order(d, S(8) + "if (address && !city) { setNewJobError('City is required when a job address is entered.'); return; }", ...SAVE, S(8) + 'setNewJobSaving(true);',
+        S(12) + 'if (newJobForm.opportunityId) {', TYPED, S(12) + "let customerId  = newJobForm.customerId || typed?.customer?.id || '';");
     const save = (custName, form = {}) => {
         let said = null;
-        const out = run(SAVE, ['newJobForm', 'customerForText', 'custName', 'customers', 'accounts', 'setNewJobError', 'typedCustomerRefusal', 'placeholderOn', 'dealHolds', 'DEAL_NEEDS_PICK'],
-            [form, customerForText, custName, [], ACCOUNTS, (m) => { said = m; }, typedCustomerRefusal, () => false, () => false, DEAL_NEEDS_PICK], "'sent'");
+        const out = run([...SAVE, TYPED], ['newJobForm', 'customerForText', 'custName', 'customers', 'accounts', 'setNewJobError', 'typedCustomerRefusal', 'placeholderOn'],
+            [form, customerForText, custName, [], ACCOUNTS, (m) => { said = m; }, typedCustomerRefusal, () => false], "'sent'");
         return [out ?? 'refused', said];
     };
     assert.deepEqual(save('Resinall, Inc.'), ['refused', '“Resinall, Inc.” was merged into “Resinall” — pick “Resinall”.'], 'REGRESSION: Save Job makes a second customer for Resinall');

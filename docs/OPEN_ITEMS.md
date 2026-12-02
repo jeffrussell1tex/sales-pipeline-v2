@@ -3255,7 +3255,7 @@ to add meetings. Nothing in the app adds a meeting to Google:
   The same where the parent is outside a Sales Rep's list (§0.214's tenth
   review, run on made-up rows): `parentNote` needs the parent in the
   screen's list, so a rep's twins under another rep's Shell read alike too.
-- **The "no new customer" hold is the screen's, from a won deal's placeholder
+- ~~**The "no new customer" hold is the screen's, from a won deal's placeholder
   alone** (§0.214, Jeff 29 Oct: "No new customer"; its ninth review, read in
   code): New Job holds a deal two customers stand for only when it opened
   from that deal's placeholder (`refusedDeal`). The same deal picked by hand
@@ -3268,7 +3268,8 @@ to add meetings. Nothing in the app adds a meeting to Google:
   check quote -> job already makes on a job saved by hand for a won deal, refusing with a clear message. Being
   built in the next batch. **And (Jeff, 1 Dec: "Pick one of them")** — asked what a job for a won deal two
   customers stand for may do: it saves only naming one of the deal's own customers; a new or unrelated customer
-  is refused — on the screen before any customer is made, and on the server (not quote -> job's refuse-every-job).
+  is refused — on the screen before any customer is made, and on the server (not quote -> job's refuse-every-job).~~ — **DONE in §0.319 (BUILT 1 Dec; guide §18b152)**: dispatch-jobs.mjs's create and edit hold a job for such a deal to one of its customers (409 `code: 'dealCustomers'`, over the org's every customer and account); New Job asks the server's hold (`GET ?dealCustomers=`) as soon as a deal is on its form, the field reading it, and Save asks again at every press — refused in its words before any customer is made. Left by it: "Left by §0.319", below.
+- **Left by §0.319** (1 Dec; its two reviews; read in code): (a) two edits of one job at once — one naming its customer, one its deal — can each pass the check against the job as read and together store a pair the rule refuses (officeWrite's WHERE holds the seen status, time and crew, not the deal or the customer); no screen sends either key on an edit (Low); (b) a hold that appears between a Save's own ask and its job POST (a second customer linked or made for the deal in that instant) lets the Save make its customer before the server refuses the job, 409 in its words — that answer becomes the field's hold; the customer made stays (Low).
 - **A deal's account text can differ from its account's name, and rule 2
   then misses the account's own customer** (§0.214's eighth and tenth
   reviews, read in code and run on made-up rows): the bulk deal create

@@ -18,6 +18,7 @@ import { techOnJob, techPatchHolds } from './_techJobs.mjs';
 import { techMoveRefusal } from '../../src/utils/techMoves.js';   // a technician's move, from where the job stands (state §0.281)
 import { JOB_STATUSES, pressLanded, seenIn, movedWords } from '../../src/utils/jobChanges.js';   // an office save's fromStatus and 'already' (state §0.286), what its screen saw (§0.289)
 import { checkLinks } from './_links.mjs';
+import { jobDealRefusal } from './_jobDeal.mjs';   // a job for a deal two customers stand for names one of them (state §0.319)
 
 // A job's customer, service location, CRM account and deal: live rows of this org when a write names
 // them anew (state §0.199) — and since §0.201 its crew, vehicle, the units reserved for it, its service plan
@@ -312,6 +313,14 @@ export const handler = async (event) => {
     };
 
     try {
+        // A deal's hold (state §0.319): New Job asks it as soon as a deal is on its form, before any customer is made, so
+        // the field, its Save and this endpoint's own create read the deal's customers alike — the org's lists, never a
+        // rep's narrowed ones (the review). { hold: null }, or the 409's body a job naming none of them would meet.
+        if (event.httpMethod === 'GET' && params.dealCustomers) {
+            if (tech) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Technicians cannot create or delete jobs.' }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ hold: await jobDealRefusal(orgId, String(params.dealCustomers), null) }) };
+        }
+
         // ════════════════════════════════════════════════════
         // LINE ITEMS sub-resource  ?resource=lineitems&jobId=xxx
         // ════════════════════════════════════════════════════
@@ -427,6 +436,12 @@ export const handler = async (event) => {
             const linked = await checkLinks(JOB_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             Object.assign(data, linked.set);
+            // A deal two customers stand for (state §0.319; Jeff, 1 Dec: "Pick one of them"): the job names one of them, else
+            // 409 code 'dealCustomers' naming them, nothing written — never a 404 a screen would drop a copied deal over.
+            if (data.opportunityId) {
+                const dealRefused = await jobDealRefusal(orgId, data.opportunityId, data.customerId);
+                if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };
+            }
 
             // jobNumber is issued inside the retry below, so a collision re-reads
             // the maximum instead of retrying with the same losing number.
@@ -597,6 +612,14 @@ export const handler = async (event) => {
             const linked = await checkLinks(JOB_LINKS, data, current, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             Object.assign(data, linked.set);
+            // Its deal or its customer named anew (state §0.319): the job's customer one of the deal's where two stand for it —
+            // what it already holds never asked again.
+            const dealAnew = 'opportunityId' in data && data.opportunityId !== current.opportunityId;
+            const customerAnew = 'customerId' in data && data.customerId !== current.customerId;
+            if (dealAnew || customerAnew) {
+                const dealRefused = await jobDealRefusal(orgId, 'opportunityId' in data ? data.opportunityId : current.opportunityId, 'customerId' in data ? data.customerId : current.customerId);
+                if (dealRefused) return { statusCode: 409, headers, body: JSON.stringify(dealRefused) };
+            }
 
             const scalarFields = [
                 // jobNumber deliberately omitted: server-assigned and immutable.

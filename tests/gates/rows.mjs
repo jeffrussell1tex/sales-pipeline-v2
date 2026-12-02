@@ -226,6 +226,10 @@ export const ROWS = {
         ], {
             'jobs': 'accountId actualEnd actualStart assignedEquipmentIds assignedTechId assignedVehicleId coTechIds completionNotes createdAt createdBy crewSize customFields customerId customerNotifications customerPoNumber customerSignature description dispatchedBy durationMinutes equipmentIds followUpJobId id invoiceAmount invoicePaidAt invoiceStatus jobNumber jobType laborCost laborHours locationId materialCost minLicense needSkills opportunityId orgId parentJobId photosCount planDueDate priority publicToken quoteId requiredVehicleType requiresFollowUp scheduledDate scheduledEnd scheduledStart servicePlanId status tags techNotes timeSlot title totalCost trade updatedAt',
         }],
+        ['GET ?dealCustomers=true', [
+            'Admin Manager User Dispatcher ReadOnly: {hold} ; from opportunities where (id = \'true\' and org_id = \'org_a\') limit 1 ; from dispatch_customers where org_id = \'org_a\' ; from accounts where org_id = \'org_a\'',
+            'Technician Nonsense: 403',
+        ], {}],
         ['GET ?jobId=true', [
             'Admin Manager User Dispatcher ReadOnly: job=mine ; from dispatch_jobs where (id = \'x1\' and org_id = \'org_a\')',
             'Technician: job=mine ; from dispatch_technicians where (org_id = \'org_a\' and user_id = \'user_me\') ; from dispatch_jobs where (id = \'x1\' and org_id = \'org_a\')',

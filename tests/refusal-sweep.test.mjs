@@ -6510,15 +6510,15 @@ const newJob = async ({ form = {}, answers, switchAt = -1, heldNewJobIds = { cur
     const askHeld = p10Edited(DISPATCH, '    const askHeld = (key, make) => {', '\n    };', askEdit, ['heldNewJobIds', 'maybeNewJobIds'], 'askHeld')(heldNewJobIds, maybeNewJobIds);
     const answerNow = () => { const a = queue.shift(); return typeof a === 'function' ? a(did.sent.at(-1)[2]) : a; };
     const handle = p10Edited(DISPATCH, '    const handleSaveNewJob = async () => {', '\n    };', edit,
-        ['newJobForm', 'setNewJobError', 'placeholderOn', 'customerForText', 'customers', 'accounts', 'dealHolds', 'DEAL_NEEDS_PICK', 'typedCustomerRefusal',
+        ['newJobForm', 'setNewJobError', 'placeholderOn', 'customerForText', 'customers', 'accounts', 'typedCustomerRefusal',
             'setNewJobSaving', 'requestOrg', 'saveDroppingRefused', 'stillOrg', 'dbFetch', 'refusalWords', 'readRefusal', 'failureWords', 'setCustomers', 'setNewJobForm',
             'setJobs', 'setJobsRaw', 'setSelectedJobId', 'EMPTY_JOB', 'setAppliedTemplate', 'setShowNewJobForm', 'askHeld', 'crypto', ...U4_NAMES,
-            'setCreateSaid', 'heldCreate', 'jobHolds', 'alreadySaid', 'boardJobOf'], 'handleSaveNewJob')(
-        f, (v) => did.errors.push(v), () => false, () => ({}), custsStart, [], () => false, 'Pick a customer.', () => 'refused',
+            'setCreateSaid', 'heldCreate', 'jobHolds', 'alreadySaid', 'boardJobOf', 'setDealHoldOf', 'askDealHold'], 'handleSaveNewJob')(   // the deal's hold since §0.319: none here
+        f, (v) => did.errors.push(v), () => false, () => ({}), custsStart, [], () => 'refused',
         (v) => did.saving.push(v), () => 'org_a', saveDroppingRefused, (o) => o === org.now, p11Fetch(did, answerNow, org, { switchAt }),
         refusalWords, readRefusal, failureWords, custs.set, (u) => did.forms.push(typeof u === 'function' ? u(f) : u), jobs.set, raw.set, (v) => did.selected.push(v),
         NJ_FORM, () => {}, (v) => did.shown.push(v), askHeld, { randomUUID: uuid }, ...U4,
-        (v) => did.said.push(v), heldCreate, jobHolds, alreadySaid, boardJobOfReal());
+        (v) => did.said.push(v), heldCreate, jobHolds, alreadySaid, boardJobOfReal(), () => {}, async () => null);
     await handle();
     return { ...did, jobs: jobs.value, jobsSame: jobs.value === jobsStart, custs: custs.value, custsSame: custs.value === custsStart, raw: raw.value, rawSame: raw.value === rawStart };
 };

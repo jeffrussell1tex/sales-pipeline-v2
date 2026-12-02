@@ -408,8 +408,12 @@ One commit per verified batch; doc patch in the same commit.
   New Job's list holds every record its refusal names, first, by id
   (`refusalLeads`); a won deal two customers stand for makes no new
   customer while New Job carries it — a keystroke clears its words, never
-  that (`dealHolds`; Jeff, 29 Oct: "No new customer"; guide §18b104 rules
-  9-10).
+  that (Jeff, 29 Oct: "No new customer"; guide §18b104 rules 9-10). Since
+  §0.319 a job for such a deal names one of its own customers — the
+  server's create and edit refuse any other (409 `dealCustomers`,
+  `jobDealRefusal` over the org's rows), and New Job asks that hold
+  (`GET dispatch-jobs?dealCustomers=`) before any customer is made, never
+  from its own lists (guide §18b152).
 - A merge's Undo (`merge.mjs`; the rule in `src/utils/mergeUndo.js`) puts
   back only what still holds what the merge wrote — a deal's account id
   and name together, the survivor's restored name cascaded by account id

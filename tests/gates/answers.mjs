@@ -265,6 +265,8 @@ export const ANSWERS = {
             ["jobs: a Technician with no technician row linked reads nothing", "200 200 reps 200 nolink 200 dunk out"],
             ["a create whose id the org holds (409)", "409 409 reps 409 tcd ro dunk out"],
             ["a create whose id the org holds (409), Dispatch open to reps", "409 409 409 409 tcd ro dunk out"],
+            ["a job for a deal two customers stand for, naming neither (409)", "409 409 reps 409 tcd ro dunk out"],   // §0.319
+            ["a deal's hold, asked before New Job makes any customer", "200 200 reps 200 tcd 200 dunk out"],   // §0.319
             ["a Technician reads no job they are not on (404)", "200 200 reps 200 404 200 dunk out"],
             ["a Technician reads a job they are on", "200 200 reps 200 200 200 dunk out"],
             ["line items: a Technician reads none of a job they are not on", "200 200 reps 200 404 200 dunk out"],

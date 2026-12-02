@@ -206,11 +206,6 @@ export function refusalLeads(result, customers, accounts) {
     return none;
 }
 
-// What New Job says, and its Save refuses with, once a keystroke has cleared a won deal's refusal of two customers:
-// the deal still makes no new customer — one is picked, any existing one (Jeff, 29 Oct: "No new customer"; quote ->
-// job refuses the same deal with a 409).
-export const DEAL_NEEDS_PICK = 'More than one dispatch customer stands for this won deal, so no new customer is made for it. Pick one from the list.';
-
 // The server's refusal of a second customer for one CRM account (Jeff, 28 Oct: "Refuse it"): a business with
 // several sites under one account keeps one customer and a service location for each.
 export function accountInDispatch(c) {
@@ -273,3 +268,19 @@ export function restoredCustomerLinks(rows, held, orgAccountIds) {
     return { rows: out, unlinked: unlinkedIds.length, unlinkedIds, strayIds };
 }
 export const restoredUnlinkedWords = (n) => `${n} Dispatch customer${n === 1 ? '' : 's'} restored without ${n === 1 ? 'its' : 'their'} CRM account — another customer stands for it, and a CRM account has one.`;
+
+// ── A job for a won deal two customers stand for names one of them (state §0.319; OPEN_ITEMS §4.4 — Jeff, 1 Dec:
+// "Check job saves on the server", "Pick one of them"). quote -> job refuses such a deal outright (it chooses the
+// customer itself); a job saved by hand — New Job, its server — names its customer, and saves only naming one of the
+// customers customerForDeal finds for the deal (two or more by its account or its name). A new or unrelated customer
+// is refused, on the screen before any customer is made and on the server. A deal one customer stands for, or none, holds
+// no job's customer; nor do twin accounts or a merged-away name — answered by an account pick (rule 10, §18b104).
+// Its words name five and count the rest (named), as every refusal here does; its customers list them all.
+export const jobDealWords = (found) => `More than one dispatch customer stands for this deal — ${named(found?.matches)}. Pick one of them for the job.`;
+// The job's refusal, or null: the deal's customer result (customerForDeal) and the customer the job names.
+export function jobDealCustomer(found, customerId) {
+    if (found?.refusal !== 'many' || found.of === 'account') return null;
+    const matches = found.matches || [];
+    if (customerId && matches.some((c) => c.id === customerId)) return null;
+    return { error: jobDealWords(found), code: 'dealCustomers', customers: matches.map(({ id, name, customerNumber, accountId }) => ({ id, name, customerNumber: customerNumber ?? null, accountId: accountId ?? null })) };
+}

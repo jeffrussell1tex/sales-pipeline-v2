@@ -24,6 +24,14 @@
 //       deal's name linked to ANOTHER account: a customer made for the deal's own account, the job on it — never
 //       on the other account.
 //   I10 quote -> job on a deal still on a merged-away account by id: the customer of the account it was merged into.
+//   J1  (state §0.319; Jeff, 1 Dec: "Check job saves on the server", "Pick one of them") a job saved by hand for a
+//       deal two customers stand for by its name, naming a customer not one of them: 409 code dealCustomers, both
+//       named, nothing written; naming one of them saves; a deal one customer stands for holds no job's customer;
+//       a deal on a merged-away name holds none either (answered by an account pick; twin accounts, the same, in
+//       tests/job-deal.test.mjs).
+//   J2  the job's edit naming anew a customer not one of the deal's: 409, nothing written; an edit of other fields saves.
+//   J3  New Job's ask (GET ?dealCustomers): the deal's hold — its customers and the 409's words — or none; nothing
+//       written; org B asking org A's deal is answered none.
 //   I11 quote -> job on a deal with no account id whose name only accounts merged into two others have: 409, the
 //       accounts named, nothing written — never a customer of the merged-away name.
 //
@@ -74,6 +82,7 @@ mock.module(new URL('../../netlify/functions/dispatch-automations.mjs', import.m
 
 const { handler: toJob } = await import('../../netlify/functions/quote-to-job.mjs');
 const { handler: custFn } = await import('../../netlify/functions/dispatch-customers.mjs');
+const { handler: jobFn } = await import('../../netlify/functions/dispatch-jobs.mjs');   // a job saved by hand (state §0.319)
 const { db } = await import('../../db/index.js');
 const { settings, users, accounts, opportunities, quotes, dispatchCustomers, dispatchJobs, dispatchJobLineItems,
         dispatchJobStatusHistory, auditLog } = await import('../../db/schema.js');
@@ -329,3 +338,64 @@ test('I12 — quote -> job on a deal whose account was deleted since: the custom
 test("I7 — org B's rows are as seeded", async () => {
     assert.deepEqual(await bRows(), bSeeded);
 });
+
+// ── §0.319: a job saved by hand for a won deal two customers stand for names one of them ──
+const DEAL_WORDS = 'More than one dispatch customer stands for this deal — “Dcust Twin Co” (CUST-0005), “DCUST TWIN CO.” (CUST-0006). Pick one of them for the job.';
+const job = (id, over = {}) => ({ id: ID(id), title: 'Dcust job ' + id, status: 'unscheduled', ...over });
+
+test('J1 (red first) — a job saved by hand for a deal two customers stand for by its name: one naming another customer refused 409 code dealCustomers, both named, nothing written; one of them saves; a deal one customer stands for, or on a merged-away name, holds no job\'s customer', async () => {
+    // a customer New Job made for the typed name before the job (its own request, as the screen sends it)
+    const made = await call(custFn, 'POST', { body: { id: ID('c_newco'), name: 'Dcust Brand New Co' } });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const jobsBefore = (await rowsOf(dispatchJobs)).length;
+    let r = await call(jobFn, 'POST', { body: job('j_new', { customerId: ID('c_newco'), opportunityId: D_NOID }) });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.deepEqual([r.body.error, r.body.code], [DEAL_WORDS, 'dealCustomers']);
+    assert.deepEqual(r.body.customers.map((c) => c.id).sort(), [C_TWIN1, C_TWIN2].sort(), 'the deal\'s customers named');
+    assert.equal((await rowsOf(dispatchJobs)).length, jobsBefore, 'no job');
+    // a customer of another name not on the deal: refused the same
+    r = await call(jobFn, 'POST', { body: job('j_acme', { customerId: C_ACME, opportunityId: D_NOID }) });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    // one of the deal's own customers: saves
+    r = await call(jobFn, 'POST', { body: job('j_twin', { customerId: C_TWIN1, opportunityId: D_NOID }) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.job.customerId, C_TWIN1);
+    // a deal one customer stands for: any customer the job names saves (the screen's pick is free)
+    r = await call(jobFn, 'POST', { body: job('j_one', { customerId: C_SITE, opportunityId: D_ACME }) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    // a deal on a name only accounts merged into two others have: no hold (quote -> job refuses it, I11; a pick answers it)
+    r = await call(jobFn, 'POST', { body: job('j_ghost', { customerId: C_ACME, opportunityId: D_GHOST }) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    // a deal with no deal: as before
+    r = await call(jobFn, 'POST', { body: job('j_nodeal', { customerId: ID('c_newco') }) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+});
+
+test('J2 (red first) — the job\'s edit naming anew a customer not one of its deal\'s: 409, nothing written; naming the other of them, or other fields, saves', async () => {
+    let r = await call(jobFn, 'PUT', { qs: { id: ID('j_twin') }, body: { customerId: ID('c_newco') } });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.deepEqual([r.body.error, r.body.code], [DEAL_WORDS, 'dealCustomers']);
+    assert.equal((await one(dispatchJobs, ID('j_twin'))).customerId, C_TWIN1, 'nothing written');
+    // a job without a deal given this deal with a customer not its: refused
+    r = await call(jobFn, 'PUT', { qs: { id: ID('j_nodeal') }, body: { opportunityId: D_NOID } });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal((await one(dispatchJobs, ID('j_nodeal'))).opportunityId, null, 'nothing written');
+    r = await call(jobFn, 'PUT', { qs: { id: ID('j_twin') }, body: { customerId: C_TWIN2 } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await call(jobFn, 'PUT', { qs: { id: ID('j_twin') }, body: { title: 'Dcust job renamed' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+});
+
+test('J3 — New Job\'s ask: the deal\'s hold, its customers and the 409\'s words, or none; nothing written; another org\'s deal answered none', async () => {
+    const jobsBefore = (await rowsOf(dispatchJobs)).length, custBefore = (await rowsOf(dispatchCustomers)).length;
+    let r = await call(jobFn, 'GET', { qs: { dealCustomers: D_NOID } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.hold.error, r.body.hold.code, r.body.hold.customers.map((c) => c.id).sort()], [DEAL_WORDS, 'dealCustomers', [C_TWIN1, C_TWIN2].sort()]);
+    r = await call(jobFn, 'GET', { qs: { dealCustomers: D_ACME } });
+    assert.deepEqual([r.status, r.body], [200, { hold: null }], 'one customer stands for it');
+    r = await call(jobFn, 'GET', { qs: { dealCustomers: D_NOID }, org: B, user: CLERK_B });
+    assert.deepEqual([r.status, r.body], [200, { hold: null }], 'REGRESSION: org A\'s deal read for org B');
+    assert.deepEqual([(await rowsOf(dispatchJobs)).length, (await rowsOf(dispatchCustomers)).length], [jobsBefore, custBefore], 'nothing written');
+    assert.deepEqual(await bRows(), bSeeded, 'org B as seeded');
+});
+

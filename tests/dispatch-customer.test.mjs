@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-    customerForDeal, customerForText, customerLabel, dealCustomerRefusal, typedCustomerRefusal, accountInDispatch, refusalLeads, DEAL_NEEDS_PICK,
+    customerForDeal, customerForText, customerLabel, dealCustomerRefusal, typedCustomerRefusal, accountInDispatch, refusalLeads, jobDealCustomer,
 } from '../src/utils/dispatchCustomer.js';
 import { accountForDeal, openDealsByAccount, isMergeArchived } from '../src/utils/pickLink.js';
 import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
@@ -219,25 +219,25 @@ test('New Job\'s list holds the customers a refusal names: first, by id; the res
         { id: 'c_x', name: 'Elsewhere', accountId: 'acc_other', customerNumber: 'CUST-0096' },
     ];
     const d = read('src/Tabs/DispatchTab.jsx');
-    assert.ok(d.includes('const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAccountId, placeholderRefusal, dealHold, placeholderLeads, onQueryChange,'));
+    assert.ok(d.includes('const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAccountId, placeholderRefusal, dealHold, holdNotRead, placeholderLeads, onQueryChange,'));
     assert.ok(d.includes('const NO_LEADS = { customerIds: [], accountIds: [], hold: false };\n'));
     assert.ok(d.includes('    const byName = { text: x => x.name, limit: 6 };'));
     // The eight lines, run as written; the typed name is worked out before them (it was below the list).
-    const start = d.indexOf('    const leads = refusal ? (placeholderLeads || NO_LEADS)\n');
+    const start = d.indexOf('    const leads = refusal ? (dealHold ? { customerIds: heldIds, accountIds: [], hold: true } : (placeholderLeads || NO_LEADS))\n');   // the hold's since §0.319
     const end = d.indexOf('    const custMatches = [...leadRows, ...custFound];\n');
     assert.ok(start > 0 && end > start, 'REGRESSION: the list no longer led by the customers a refusal names');
     assert.ok(d.includes('    const typed = q ? customerForText(query, customers, accounts) : null;\n') && d.indexOf('    const typed = q ? customerForText(query, customers, accounts) : null;\n') < start, 'the typed name before the list that reads it');
     const lines = d.slice(start, d.indexOf('\n', end) + 1);
-    assert.equal(lines.split('\n').filter(Boolean).length, 8);
+    assert.equal(lines.split('\n').filter(Boolean).length, 10, 'eight statements and the lead rows\' comment');
     assert.ok(lines.includes('matchSearch((customers || []).filter(c => !leadSet.has(c.id)), query, { ...byName, also: c => [byId.get(c.accountId)?.name] });'),
         'REGRESSION: the rows found by the customer\'s own name alone');
     const NO = { customerIds: [], accountIds: [], hold: false };
-    const list = ({ query, rows = customers, accts = accounts, refusal = '', placeholderLeads }) => {
+    const list = ({ query, rows = customers, accts = accounts, refusal = '', placeholderLeads, dealHold = null }) => {
         const typed = query.trim() ? customerForText(query, rows, accts) : null;
         const byId = new Map(accts.map((a) => [a.id, a]));
-        return new Function('refusal', 'placeholderLeads', 'NO_LEADS', 'refusalLeads', 'typed', 'customers', 'accounts', 'query', 'matchSearch', 'byName', 'byId',
+        return new Function('refusal', 'placeholderLeads', 'NO_LEADS', 'refusalLeads', 'typed', 'customers', 'accounts', 'query', 'matchSearch', 'byName', 'byId', 'dealHold', 'heldIds',
             `${lines}\nreturn { ids: custMatches.map((c) => c.id), more: custMore, leads };`)(
-            refusal, placeholderLeads, NO, refusalLeads, typed, rows, accts, query, matchSearch, { text: (x) => x.name, limit: 6 }, byId);
+            refusal, placeholderLeads, NO, refusalLeads, typed, rows, accts, query, matchSearch, { text: (x) => x.name, limit: 6 }, byId, dealHold, dealHold ? dealHold.customers.map((c) => c.id) : []);
     };
     // No refusal: own name first, the two linked to the account below; an account's name read only where the
     // customer's own does not answer.
@@ -286,6 +286,18 @@ test('New Job\'s list holds the customers a refusal names: first, by id; the res
         'REGRESSION: a deleted customer\'s lead row');
     // A typed refusal holds no account (the hold is a placeholder's).
     assert.equal(list({ query: 'TEST Undo, Inc.' }).leads.hold, false, 'REGRESSION: a typed refusal holds the CRM accounts back');
+    // Since §0.319 the deal's hold, the server's answer, leads under its words: its customers first, by id, in its order —
+    // over a placeholder's leads; no account led.
+    const HOLD = { customers: [{ id: 'c_s' }, { id: 'c_n' }], error: 'Hold words' };
+    const h = list({ query: 'Elsewhere', refusal: 'Hold words', dealHold: HOLD, placeholderLeads: { customerIds: ['c_x'], accountIds: ['acc_other'], hold: true } });
+    assert.deepEqual([h.ids, h.leads], [['c_s', 'c_n', 'c_x'], { customerIds: ['c_s', 'c_n'], accountIds: [], hold: true }], 'REGRESSION (§0.319): the deal\'s customers not first under its words');
+    assert.deepEqual(list({ query: 'Elsewhere', dealHold: HOLD }).ids, ['c_x'], 'no words, no leads');
+    // A held customer the screen's list lacks (made since it loaded): it leads from the hold's own row, so it can be picked
+    // (the second review: neither picked nor typed); a placeholder's id the list lacks still leads nothing.
+    const NEW_ROW = { id: 'c_new', name: 'TEST Undo West', customerNumber: 'CUST-0099', accountId: 'acc_undo' };
+    const late = list({ query: 'Elsewhere', refusal: 'Hold words', dealHold: { customers: [{ id: 'c_n' }, NEW_ROW], error: 'Hold words' } });
+    assert.deepEqual(late.ids, ['c_n', 'c_new', 'c_x'], 'REGRESSION (§0.319, the second review): a held customer the list lacks cannot be picked');
+    assert.deepEqual(list({ query: 'TEST Undo, Inc.', accts: [], refusal: 'w', placeholderLeads: { customerIds: ['c_gone', 'c_s'], accountIds: [], hold: true } }).ids.slice(0, 1), ['c_s'], 'no hold: a placeholder\'s missing id leads nothing');
     // A placeholder's refusal of two twin accounts, one held by a customer of another name: that customer leads, past
     // six that hold the name in their own (the fifth review — the placeholder carried no leads for twins).
     const twinDeal = customerForDeal(twinRows, { accountId: null, account: 'Port Allen' }, twinAccts);
@@ -316,8 +328,8 @@ test('New Job\'s list holds the customers a refusal names: first, by id; the res
     assert.equal(group2.split('\n').filter(Boolean).length, 14, 'its seven statements, the loop, and their comments');
     // leads and leadRows: what the field's list leads with (the block above) — a placeholder's while its refusal stands;
     // dealHold: a won deal two customers stand for, which makes no new customer.
-    const offered = (rows, accts, query, leads = NO, leadRows = [], dealHold = false) => new Function('customers', 'accounts', 'query', 'matchSearch', 'searchKey', 'isMergeArchived', 'byName', 'leads', 'leadRows', 'byId', 'dealHold',
-        `${group2}\nreturn acctMatches.map((a) => a.id);`)(rows, accts, query, matchSearch, searchKey, isMergeArchived, { text: (x) => x.name, limit: 6 }, leads, leadRows, new Map(accts.map((a) => [a.id, a])), dealHold);
+    const offered = (rows, accts, query, leads = NO, leadRows = [], dealHold = false, holdNotRead = '') => new Function('customers', 'accounts', 'query', 'matchSearch', 'searchKey', 'isMergeArchived', 'byName', 'leads', 'leadRows', 'byId', 'dealHold', 'holdNotRead',
+        `${group2}\nreturn acctMatches.map((a) => a.id);`)(rows, accts, query, matchSearch, searchKey, isMergeArchived, { text: (x) => x.name, limit: 6 }, leads, leadRows, new Map(accts.map((a) => [a.id, a])), dealHold, holdNotRead);
     // A won deal's placeholder refusal of two customers: no account offered (the third review — the deal's own account,
     // named otherwise than the deal's account text, was, and its pick saved a third customer for the deal).
     const holdings = [{ id: 'X', name: 'Acme Holdings' }];
@@ -325,6 +337,7 @@ test('New Job\'s list holds the customers a refusal names: first, by id; the res
     assert.deepEqual([held.refusal, held.by], ['many', 'name']);
     const heldLeads = { ...refusalLeads(held, twoAcmeOf(), holdings), hold: true };
     assert.deepEqual(offered(twoAcmeOf(), holdings, 'Acme'), ['X'], 'the deal\'s own account, by its other name');
+    assert.deepEqual(offered(twoAcmeOf(), holdings, 'Acme', NO, [], false, 'Reading…'), [], 'REGRESSION (§0.319, the second review): an account offered while the deal\'s hold is not read');
     assert.deepEqual(offered(twoAcmeOf(), holdings, 'Acme', heldLeads, twoAcmeOf(), true), [], 'REGRESSION: an account offered under the placeholder\'s refusal — its pick saves a third customer');
     assert.deepEqual(offered(twoAcmeOf(), holdings, 'Acme', heldLeads, [], true), [], 'REGRESSION: its customers deleted since, an account offered — its pick makes a customer Save refuses (the eighth review)');
     assert.deepEqual(offered(twoAcmeOf(), holdings, 'Acme', heldLeads, twoAcmeOf(), false), ['X'], 'the hold is the deal\'s alone: another deal picked, the accounts back');
@@ -416,55 +429,133 @@ test('refusalLeads: what each refusal names — two customers; two twins and the
 
 // Jeff, 29 Oct ("No new customer"): a keystroke cleared a won deal's refusal of two customers, and New Job then offered
 // Create — or the deal's own account — and made a third customer for the deal quote -> job refuses (the seventh review).
-test('A won deal two customers stand for makes no new customer while New Job carries it — a keystroke clears its words, never that', () => {
+test('A won deal two customers stand for makes no new customer while New Job carries it — a keystroke clears its words, never that', async () => {
     const d = read('src/Tabs/DispatchTab.jsx');
-    // The placeholder's refusal belongs to its deal (placeholderOn); the hold, to a refusal that names customers.
-    const defs = "const placeholderOn = (form) => !!form?.refusedDeal && form.refusedDeal === form.opportunityId;\n"
-        + 'const dealHolds = (form) => placeholderOn(form) && !!form.customerRefusalLeads?.hold;\n';
+    // The placeholder's refusal belongs to its deal (placeholderOn); since §0.319 the hold is the server's answer for any
+    // deal on the form (dealHoldOf) — the screen's own mark (dealHolds), on its own lists, is gone.
+    const defs = "const placeholderOn = (form) => !!form?.refusedDeal && form.refusedDeal === form.opportunityId;\n";
     assert.ok(d.includes(defs), 'REGRESSION: no mark that outlasts a keystroke');
-    const { placeholderOn, dealHolds } = new Function(`${defs}return { placeholderOn, dealHolds };`)();
-    const HELD = { customerIds: ['c1', 'c2'], accountIds: [], hold: true };
-    assert.equal(dealHolds({ refusedDeal: 'opp_1', opportunityId: 'opp_1', customerRefusalLeads: HELD }), true);
-    assert.equal(dealHolds({ refusedDeal: 'opp_1', opportunityId: 'opp_2', customerRefusalLeads: HELD }), false, 'another deal picked: the job is not that deal\'s');
+    assert.ok(!d.includes('dealHolds') && !d.includes('DEAL_NEEDS_PICK'), 'the screen\'s own hold gone (§0.319)');
+    const placeholderOn = new Function(`${defs}return placeholderOn;`)();
+    assert.equal(placeholderOn({ refusedDeal: 'opp_1', opportunityId: 'opp_1' }), true);
     assert.equal(placeholderOn({ refusedDeal: 'opp_1', opportunityId: 'opp_2' }), false, 'REGRESSION: the first deal\'s words over the next (the eighth review)');
-    assert.equal(dealHolds({ refusedDeal: 'opp_1', opportunityId: '', customerRefusalLeads: HELD }), false, 'no deal');
-    assert.equal(dealHolds({ refusedDeal: 'opp_1', opportunityId: 'opp_1', customerRefusalLeads: { ...HELD, hold: false } }), false, 'a refusal of twin accounts or a merged-away name: no hold');
-    assert.equal(dealHolds({ refusedDeal: '', opportunityId: '' }), false);
+    assert.equal(placeholderOn({ refusedDeal: '', opportunityId: '' }), false);
     // An account picked, then the held deal picked again: the field says the deal's words, as Save refuses it (the
-    // ninth review: it promised a customer).
-    assert.ok(d.includes("                    {dealHold ? DEAL_NEEDS_PICK : 'CRM account — a linked dispatch customer will be created on save'}\n"),
+    // ninth review: it promised a customer); a customer picked that is not one of the deal's, the same (§0.319).
+    assert.ok(d.includes("                    {dealHold ? dealHold.error : holdNotRead || 'CRM account — a linked dispatch customer will be created on save'}\n"),
         'REGRESSION: the field promises a customer Save refuses');
-    // The starter marks the deal for any placeholder refusal; the hold is the leads'.
+    assert.ok(d.includes("                    {holdNotRead || (dealHold && !heldIds.includes(selectedId) ? dealHold.error : 'Existing dispatch customer selected')}\n"),
+        'REGRESSION (§0.319): a customer not the deal\'s reads "selected", and Save refuses it');
+    // The starter marks the deal for any placeholder refusal.
     assert.ok(d.includes("            refusedDeal:    row.customerRefusal ? (row.opportunityId || '') : '',\n"));
-    // The field: the placeholder's words while its deal stands; the hold apart.
-    assert.ok(d.includes("                                    placeholderRefusal={placeholderOn(newJobForm) ? newJobForm.customerRefusal : ''}\n                                    dealHold={dealHolds(newJobForm)}\n"));
-    // Save, its refusals run as written: nothing picked and no customer typed in full — refused in the deal's words,
-    // before a typed name's (the eighth review: those pointed at accounts the held list does not show).
-    const s0 = d.indexOf('        let typed = null;\n        if (!newJobForm.customerId && !newJobForm.accountId) {\n');
-    const s1 = d.indexOf('        if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }\n', s0);
-    assert.ok(s0 > 0 && s1 > s0, 'REGRESSION: Save makes a customer for a refused deal');
-    const block = d.slice(s0, d.indexOf('\n', s1) + 1);
-    const accounts = [{ id: 'acc_x', name: 'Acme Holdings' }, { id: 'tw1', name: 'Port Allen' }, { id: 'tw2', name: 'Port Allen' }];
-    const customers = [{ id: 'c1', name: 'Acme North', accountId: 'acc_x' }, { id: 'c2', name: 'Acme South', accountId: 'acc_x' }];
-    const save = (form) => {
-        let said = null;
-        const out = new Function('newJobForm', 'custName', 'customers', 'accounts', 'customerForText', 'typedCustomerRefusal', 'setNewJobError', 'placeholderOn', 'dealHolds', 'DEAL_NEEDS_PICK',
-            `${block}return 'sent';`)({ customerId: '', accountId: '', customerRefusal: '', refusedDeal: 'opp_1', opportunityId: 'opp_1', customerRefusalLeads: HELD, ...form }, form.customer || '', customers, accounts,
-            customerForText, typedCustomerRefusal, (m) => { said = m; }, placeholderOn, dealHolds, DEAL_NEEDS_PICK);
-        return [out ?? 'refused', said];
+    // The field: the placeholder's words while its deal stands; the hold, the server's answer for the deal on the form.
+    assert.ok(d.includes("                                    placeholderRefusal={placeholderOn(newJobForm) ? newJobForm.customerRefusal : ''}\n                                    dealHold={dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId ? dealHoldOf.hold : null}\n"));
+    // The ask: as soon as a deal is on the open form, once a deal while it stays open; closed, the next opening asks again;
+    // a failed read is said in the field (the second review). Run as written below.
+    assert.ok(d.includes("        const r = await dbFetch(`/.netlify/functions/dispatch-jobs?dealCustomers=${encodeURIComponent(dealId)}`);\n        if (!r.ok) throw new Error(await readRefusal(r));\n        return (await r.json())?.hold || null;\n"));
+    assert.ok(d.includes("const NO_DEAL_HOLD = { dealId: '', hold: null, read: false, failed: false };\n"));
+    const e0 = d.indexOf('    useEffect(() => {\n        if (!showNewJobForm) { setDealHoldOf(NO_DEAL_HOLD); return undefined; }');
+    const e1 = d.indexOf('    }, [showNewJobForm, newJobForm.opportunityId]);', e0);
+    assert.ok(e0 > 0 && e1 > e0, 'REGRESSION: the ask\'s effect moved or gone');
+    const effectBody = d.slice(d.indexOf('\n', e0) + 1, e1);
+    const effect = ({ open = true, deal = 'opp_1', had = { dealId: '', hold: null, read: false, failed: false }, org = 'org_a' } = {}) => {
+        const sets = [], asks = [];
+        let settle;
+        const cleanup = new Function('showNewJobForm', 'newJobForm', 'dealHoldOf', 'setDealHoldOf', 'NO_DEAL_HOLD', 'askDealHold', 'requestOrg', 'stillOrg', effectBody)(
+            open, { opportunityId: deal }, had, (v) => sets.push(v), { dealId: '', hold: null, read: false, failed: false },
+            (id) => { asks.push(id); return new Promise((ok, no) => { settle = { ok, no }; }); }, () => 'org_a', (o) => o === org);
+        return { sets, asks, cleanup, settle: () => settle };
     };
-    assert.deepEqual(save({ customer: 'Acme' }), ['refused', DEAL_NEEDS_PICK], 'REGRESSION: the name typed over — Create made a third customer');
-    assert.deepEqual(save({ customer: 'Brand New' }), ['refused', DEAL_NEEDS_PICK]);
-    assert.deepEqual(save({ customer: 'Port Allen' }), ['refused', DEAL_NEEDS_PICK], 'REGRESSION: a typed name\'s words first — twin accounts the held list does not show');
-    assert.deepEqual(save({ customer: 'Acme Holdings', accountId: 'acc_x' }), ['refused', DEAL_NEEDS_PICK], 'an account picked: it would make one');
-    assert.deepEqual(save({ customer: 'Acme North', customerId: 'c1' }), ['sent', null], 'a customer picked');
-    assert.deepEqual(save({ customer: 'acme south' }), ['sent', null], 'a customer typed in full: that customer');
-    assert.deepEqual(save({ customer: 'Brand New', opportunityId: 'opp_2' }), ['sent', null], 'another deal: no hold');
-    assert.deepEqual(save({ customer: 'Brand New', opportunityId: 'opp_2', customerRefusal: 'More than one…' }), ['sent', null], 'REGRESSION: the first deal\'s refusal refuses the next deal\'s Save');
-    assert.deepEqual(save({ customer: 'Brand New', customerRefusal: 'More than one…' }), ['refused', 'More than one…'], 'the placeholder\'s own words while its deal stands');
-    assert.deepEqual(save({ customer: 'Brand New', refusedDeal: '' }), ['sent', null], 'no refused deal: Create as ever');
-    assert.deepEqual(save({ customer: 'Port Allen', refusedDeal: '' }), ['refused', 'More than one CRM account is named “Port Allen”. Pick the one you mean from the list — each row names its parent.'], 'no hold: the typed name\'s words');
-    assert.equal(DEAL_NEEDS_PICK, 'More than one dispatch customer stands for this won deal, so no new customer is made for it. Pick one from the list.');
+    const turns = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); };
+    let run = effect({ open: false });
+    assert.deepEqual([run.asks, run.sets], [[], [{ dealId: '', hold: null, read: false, failed: false }]], 'REGRESSION (the second review): closed, the answer kept for the next opening');
+    run = effect();
+    assert.deepEqual(run.asks, ['opp_1'], 'REGRESSION: a deal on the open form never asked');
+    run.settle().ok({ error: 'w', customers: [] }); await turns();
+    assert.deepEqual(run.sets, [{ dealId: 'opp_1', hold: { error: 'w', customers: [] }, read: true, failed: false }]);
+    run = effect({ had: { dealId: 'opp_1', hold: null, read: true, failed: false } });
+    assert.deepEqual(run.asks, [], 'the same deal, read while open: not asked again');
+    run = effect({ deal: 'opp_2', had: { dealId: 'opp_1', hold: null, read: true, failed: false } });
+    assert.deepEqual(run.asks, ['opp_2'], 'REGRESSION: another deal after one was read never asked');
+    run = effect({ deal: '' });
+    assert.deepEqual([run.asks, run.sets], [[], []], 'no deal: nothing');
+    run = effect(); run.settle().no(new Error('x')); await turns();
+    assert.deepEqual(run.sets, [{ dealId: 'opp_1', hold: null, read: false, failed: true }], 'a failed read kept as failed — said in the field');
+    run = effect(); run.cleanup(); run.settle().ok(null); await turns();
+    assert.deepEqual(run.sets, [], 'REGRESSION: a late answer for a deal no longer on the form lands');
+    run = effect({ org: 'org_b' }); run.settle().ok(null); await turns();
+    assert.deepEqual(run.sets, [], 'an org switch: nothing set');
+    // The field's hold and its words while not read — asking, or failed — never a pass (the second review).
+    const PROP = "                                    dealHold={dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId ? dealHoldOf.hold : null}\n" +
+        "                                    holdNotRead={!newJobForm.opportunityId || (dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId) ? ''\n" +
+        "                                        : dealHoldOf.failed && dealHoldOf.dealId === newJobForm.opportunityId ? DEAL_HOLD_FAILED : DEAL_HOLD_READING}\n";
+    assert.ok(d.includes("                                    placeholderRefusal={placeholderOn(newJobForm) ? newJobForm.customerRefusal : ''}\n" + PROP));
+    assert.ok(d.includes("const DEAL_HOLD_READING = 'Reading which dispatch customers stand for this deal…';\n") && d.includes("const DEAL_HOLD_FAILED = \"This deal's dispatch customers could not be read — Save will ask again.\";\n"));
+    const props = (deal, of) => new Function('newJobForm', 'dealHoldOf', 'DEAL_HOLD_FAILED', 'DEAL_HOLD_READING',
+        `return { ${PROP.trim().replace(/=\{/g, ': (').replace(/\}\n\s*/g, '), ').replace(/\}$/, ')')} };`)({ opportunityId: deal }, of, 'FAILED', 'READING');
+    assert.deepEqual(props('opp_1', { dealId: 'opp_1', hold: 'H', read: true, failed: false }), { dealHold: 'H', holdNotRead: '' });
+    assert.deepEqual(props('opp_1', { dealId: '', hold: null, read: false, failed: false }), { dealHold: null, holdNotRead: 'READING' }, 'REGRESSION (the second review): asking read as no hold');
+    assert.deepEqual(props('opp_1', { dealId: 'opp_1', hold: null, read: false, failed: true }), { dealHold: null, holdNotRead: 'FAILED' }, 'REGRESSION (the second review): a failed read shown as no hold');
+    assert.deepEqual(props('opp_2', { dealId: 'opp_1', hold: 'H', read: true, failed: false }), { dealHold: null, holdNotRead: 'READING' }, 'another deal\'s answer is not this one\'s');
+    assert.deepEqual(props('', { dealId: 'opp_1', hold: 'H', read: true, failed: false }), { dealHold: null, holdNotRead: '' }, 'no deal');
+    assert.ok(d.includes("                    {holdNotRead || (dealHold && !heldIds.includes(selectedId) ? dealHold.error : 'Existing dispatch customer selected')}\n"));
+    assert.ok(d.includes("                    {dealHold ? dealHold.error : holdNotRead || 'CRM account — a linked dispatch customer will be created on save'}\n"));
+    assert.ok(d.includes('    const holdAccounts = !!dealHold || !!holdNotRead;\n'));
+    // A job POST answered 409 dealCustomers (a customer linked between the press's ask and its POST): that answer is the hold.
+    assert.ok(d.includes("                    if (r.status === 409 && refused?.code === 'dealCustomers' && Array.isArray(refused.customers)) setDealHoldOf({ dealId: body.opportunityId || '', hold: refused, read: true, failed: false });\n"),
+        'REGRESSION (the second review): the field kept no hold after the server refused the job for one');
+    // Save, run as written: its checks before the press, then the deal's hold — asked at every press, never an answer kept
+    // from before (the second review) — and a typed name's refusal inside it, before any customer is made, the deal's words
+    // first (the eighth review: a typed name's pointed at accounts the held list does not show).
+    const s0 = d.indexOf('        let typed = null;\n        if (!newJobForm.customerId && !newJobForm.accountId) {\n');
+    const s1 = d.indexOf('        setNewJobSaving(true);\n', s0);
+    const h0 = d.indexOf('            if (newJobForm.opportunityId) {\n                let held;\n', s1);
+    const h1 = d.indexOf('            // 1 — resolve the customer FK\n', h0);
+    assert.ok(s0 > 0 && s1 > s0 && h0 > s1 && h1 > h0, 'REGRESSION: Save makes a customer before the deal\'s hold is read');
+    const pre = d.slice(s0, s1), step0 = d.slice(h0, h1);
+    assert.ok(!pre.includes('typed?.refusal'), 'no typed name\'s words before the deal\'s');
+    assert.ok(!step0.includes('dealHoldOf'), 'REGRESSION (the second review): Save takes an answer kept from before');
+    const TYPED = "            if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }\n";
+    assert.ok(step0.includes(TYPED) && step0.includes('setNewJobError(held.error)') && step0.indexOf('setNewJobError(held.error)') < step0.indexOf(TYPED), 'the deal\'s words before a typed name\'s');
+    const accounts = [{ id: 'acc_x', name: 'Acme Holdings' }, { id: 'tw1', name: 'Port Allen' }, { id: 'tw2', name: 'Port Allen' }];
+    const customers = [{ id: 'c1', name: 'Acme North', accountId: 'acc_x' }, { id: 'c2', name: 'Acme South', accountId: 'acc_x' }, { id: 'c3', name: 'Other Co', accountId: null }];
+    const HOLD = jobDealCustomer(customerForDeal(customers, { id: 'opp_1', accountId: 'acc_x', account: 'Acme Holdings' }, accounts), '');
+    const PICK = 'More than one dispatch customer stands for this deal — “Acme North”, “Acme South”. Pick one of them for the job.';
+    assert.equal(HOLD.error, PICK);
+    const TWINS = 'More than one CRM account is named “Port Allen”. Pick the one you mean from the list — each row names its parent.';
+    const save = async (form, { asked = () => HOLD, org = 'org_a' } = {}) => {
+        let said = null;
+        const asks = [], kept = [];
+        const f = { customerId: '', accountId: '', customerRefusal: '', refusedDeal: 'opp_1', opportunityId: 'opp_1', ...form };
+        const out = await new Function('newJobForm', 'custName', 'customers', 'accounts', 'customerForText', 'typedCustomerRefusal', 'setNewJobError', 'placeholderOn',
+            'setDealHoldOf', 'askDealHold', 'stillOrg', 'askedOrg', 'failureWords', `return (async () => {\n${pre}${step0}return 'sent';\n})();`)(
+            f, form.customer || '', customers, accounts, customerForText, typedCustomerRefusal, (m) => { said = m; }, placeholderOn,
+            (v) => kept.push(v), async (id) => { asks.push(id); return asked(); }, (o) => o === org, 'org_a', (e) => e.message);
+        return [out ?? 'refused', said, asks, kept.length];
+    };
+    const ONE = ['opp_1'];
+    assert.deepEqual(await save({ customer: 'Acme' }), ['refused', PICK, ONE, 1], 'REGRESSION: the name typed over — Create made a third customer');
+    assert.deepEqual(await save({ customer: 'Brand New' }), ['refused', PICK, ONE, 1]);
+    assert.deepEqual(await save({ customer: 'Port Allen' }), ['refused', PICK, ONE, 1], 'REGRESSION: a typed name\'s words first — twin accounts the held list does not show');
+    assert.deepEqual(await save({ customer: 'Acme Holdings', accountId: 'acc_x' }), ['refused', PICK, ONE, 1], 'an account picked: it would make one');
+    assert.deepEqual(await save({ customer: 'Acme North', customerId: 'c1' }), ['sent', null, ONE, 1], 'one of the deal\'s customers picked');
+    assert.deepEqual(await save({ customer: 'acme south' }), ['sent', null, ONE, 1], 'one of them typed in full: that customer');
+    assert.deepEqual(await save({ customer: 'Other Co', customerId: 'c3' }), ['refused', PICK, ONE, 1], 'REGRESSION (§0.319): an existing customer not the deal\'s passed');
+    assert.deepEqual(await save({ customer: 'other co' }), ['refused', PICK, ONE, 1], 'typed in full, not one of the deal\'s: the same');
+    assert.deepEqual(await save({ customer: 'Brand New', refusedDeal: '' }), ['refused', PICK, ONE, 1], 'REGRESSION (§0.319): a deal picked by hand saved a new customer for it');
+    assert.deepEqual(await save({ customer: 'Brand New', customerRefusal: 'More than one…' }), ['refused', 'More than one…', [], 0], 'the placeholder\'s own words while its deal stands');
+    assert.deepEqual(await save({ customer: 'Brand New', opportunityId: 'opp_2', customerRefusal: 'More than one…' }, { asked: () => null }), ['sent', null, ['opp_2'], 1],
+        'REGRESSION: the first deal\'s refusal or hold refuses the next deal\'s Save — its own asked');
+    // Asked at every press — a deal held since the form read it is held now (the second review); one not readable stops it,
+    // said — never taken for none; an org switch says nothing.
+    assert.deepEqual(await save({ customer: 'Brand New' }, { asked: () => { throw new Error('The server returned 500.'); } }),
+        ['refused', "The deal's customers could not be read, so nothing was saved — The server returned 500.", ONE, 0]);
+    assert.deepEqual(await save({ customer: 'Brand New' }, { org: 'org_b' }), ['refused', null, ONE, 0], 'an org switch: nothing said, nothing sent, nothing kept');
+    // A deal no two customers stand for, or no deal: no hold; a typed name's own refusal, after it.
+    assert.deepEqual(await save({ customer: 'Brand New' }, { asked: () => null }), ['sent', null, ONE, 1]);
+    assert.deepEqual(await save({ customer: 'Port Allen' }, { asked: () => null }), ['refused', TWINS, ONE, 1], 'a deal with no hold: the typed name\'s words');
+    assert.deepEqual(await save({ customer: 'Port Allen', refusedDeal: '', opportunityId: '' }), ['refused', TWINS, [], 0], 'no deal: the typed name\'s words, nothing asked');
+    assert.deepEqual(await save({ customer: 'Brand New', refusedDeal: '', opportunityId: '' }), ['sent', null, [], 0], 'no deal: Create as ever');
 });
 
 test('accountInDispatch: the server\'s words for a second customer on one account', () => {
@@ -533,14 +624,18 @@ test('the readers: quote -> job, the placeholder, New Job\'s field and Save, the
     assert.ok(d.includes("            const custAccountId = newJobForm.accountId || typed?.customer?.accountId || typed?.account?.id || '';"), 'a live account typed in full saves linked to it');
     assert.ok(d.includes('            const custLabel = typed?.customer?.name || typed?.account?.name || custName;   // a record typed in full, under its own spelling'), 'under its own spelling');
     // The placeholder's refusal goes when a customer is picked, an account picked, Create pressed or the name typed over.
-    assert.ok(d.includes("    const refusal = placeholderRefusal || (dealHold && typed?.how !== 'customer' ? DEAL_NEEDS_PICK : '');\n"),
-        'the deal\'s words once the placeholder\'s are typed over (Jeff, 29 Oct: "No new customer") — but a customer typed in full reads as itself (the eighth review)');
-    const refusalOf = new Function('placeholderRefusal', 'dealHold', 'typed', 'DEAL_NEEDS_PICK',
-        "const refusal = placeholderRefusal || (dealHold && typed?.how !== 'customer' ? DEAL_NEEDS_PICK : '');\nreturn refusal;");
-    assert.equal(refusalOf('', true, { how: 'create' }, DEAL_NEEDS_PICK), DEAL_NEEDS_PICK);
-    assert.equal(refusalOf('', true, { how: 'customer', customer: {} }, DEAL_NEEDS_PICK), '', 'REGRESSION: a customer typed in full reads refused, though Save takes it');
-    assert.equal(refusalOf('Placeholder words', true, null, DEAL_NEEDS_PICK), 'Placeholder words');
-    assert.equal(refusalOf('', false, { how: 'create' }, DEAL_NEEDS_PICK), '');
+    const REFUSAL = "    const heldIds = dealHold ? dealHold.customers.map(c => c.id) : [];\n    // A hold not read (`holdNotRead`: asking, or failed) refuses for now, in its own words (the second review: it read as none).\n    const refusal = placeholderRefusal || holdNotRead || (dealHold && !heldIds.includes(typed?.customer?.id) ? dealHold.error : '');\n";
+    assert.ok(d.includes(REFUSAL), 'the deal\'s words once the placeholder\'s are typed over (Jeff, 29 Oct: "No new customer") — but one of its customers typed in full reads as itself (the eighth review); the hold the server\'s since §0.319');
+    const refusalOf = (p, h, t, notRead = '') => new Function('placeholderRefusal', 'dealHold', 'typed', 'holdNotRead', `${REFUSAL}return refusal;`)(p, h, t, notRead);
+    const HELD = { customers: [{ id: 'c1' }, { id: 'c2' }], error: 'Hold words' };
+    assert.equal(refusalOf('', HELD, { how: 'create' }), 'Hold words');
+    assert.equal(refusalOf('', HELD, { how: 'customer', customer: { id: 'c2' } }), '', 'REGRESSION: one of the deal\'s customers typed in full reads refused, though Save takes it');
+    assert.equal(refusalOf('', HELD, { how: 'customer', customer: { id: 'c3' } }), 'Hold words', 'REGRESSION (§0.319): a customer not the deal\'s, typed in full, reads taken');
+    assert.equal(refusalOf('', HELD, null), 'Hold words', 'nothing typed');
+    assert.equal(refusalOf('Placeholder words', HELD, null), 'Placeholder words');
+    assert.equal(refusalOf('', null, { how: 'create' }), '');
+    assert.equal(refusalOf('', null, { how: 'create' }, 'Reading…'), 'Reading…', 'REGRESSION (§0.319, the second review): a hold not read offers Create');
+    assert.equal(refusalOf('Placeholder words', null, null, 'Reading…'), 'Placeholder words');
     assert.ok(d.includes("onQueryChange={v => setNewJobForm(f => ({ ...f, customer: v, customerId: '', accountId: '', customerRefusal: '' }))}"));
     assert.ok(d.includes("onPick={c => setNewJobForm(f => ({ ...f, customer: c.name, customerId: c.id, accountId: c.accountId || '', customerRefusal: '' }))}"));
     assert.ok(d.includes("                                        accountId:  a.id,\n                                        customerRefusal: '',"));

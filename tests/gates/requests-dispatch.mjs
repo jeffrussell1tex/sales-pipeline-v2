@@ -88,6 +88,14 @@ export const REQUESTS = {
         // As the customers': the account it names is none of the org's, and is never asked.
         { what: 'a create whose id the org holds (409)', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', accountId: 'acc_gone' }, rows: { ...ON, ...TECH, ...JOB } },
         { what: 'a create whose id the org holds (409), Dispatch open to reps', method: 'POST', qs: {}, body: { id: 'x1', customerId: 'c1', title: 'Tune-up', accountId: 'acc_gone' }, rows: { ...OPEN, ...TECH, ...JOB } },
+        // A job for a won deal two customers stand for names one of them (state §0.319): the deal's customers read, the job's refused.
+        { what: 'a job for a deal two customers stand for, naming neither (409)', method: 'POST', qs: {}, body: { id: 'x9', customerId: 'c3', title: 'Tune-up', opportunityId: 'opp_1' },
+            rows: { ...ON, ...TECH, opportunities: [{ id: 'opp_1', ...o, account: 'Acme', accountId: null, opportunityName: 'Acme deal', stage: 'Closed Won' }],
+                dispatch_customers: [{ id: 'c1', ...o, name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'c2', ...o, name: 'ACME.', customerNumber: 'CUST-0002' }, { id: 'c3', ...o, name: 'Other' }] } },
+        // New Job's ask of the same deal, as soon as it is on the form: the hold, read-only; a Technician makes no job.
+        { what: "a deal's hold, asked before New Job makes any customer", method: 'GET', qs: { dealCustomers: 'opp_1' },
+            rows: { ...ON, ...TECH, opportunities: [{ id: 'opp_1', ...o, account: 'Acme', accountId: null, opportunityName: 'Acme deal', stage: 'Closed Won' }],
+                dispatch_customers: [{ id: 'c1', ...o, name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'c2', ...o, name: 'ACME.', customerNumber: 'CUST-0002' }] } },
         { what: 'a Technician reads no job they are not on (404)', method: 'GET', qs: { id: 'x1' }, rows: { ...ON, ...TECH, ...JOB_OF_ANOTHER } },
         { what: 'a Technician reads a job they are on', method: 'GET', qs: { id: 'x1' }, rows: { ...ON, ...TECH, ...JOB } },
         { what: 'line items: a Technician reads none of a job they are not on', method: 'GET', qs: { resource: 'lineitems', jobId: 'x1' }, rows: { ...ON, ...TECH, ...JOB_OF_ANOTHER, ...LINE } },

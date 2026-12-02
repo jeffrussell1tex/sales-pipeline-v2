@@ -26,7 +26,7 @@ import { T as TOKENS } from '../tokens.js';
 import { matchSearch, searchKey } from '../utils/searchMatch.js';
 import { isMergeArchived, unarchived, heldAccountOption, accountForDeal } from '../utils/pickLink.js';
 import { parentNote } from '../utils/accountParent.js';
-import { customerForDeal, customerForText, dealCustomerRefusal, typedCustomerRefusal, refusalLeads, DEAL_NEEDS_PICK } from '../utils/dispatchCustomer.js';
+import { customerForDeal, customerForText, dealCustomerRefusal, typedCustomerRefusal, refusalLeads } from '../utils/dispatchCustomer.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 // Dispatch keeps its own base radius (4, not the app's 3) — the one deliberate
@@ -347,14 +347,21 @@ const typedCustomerLine = (r) => r.how === 'customer'
 // A won deal's placeholder refusal belongs to its deal: its starter marks the form with the deal (`refusedDeal`), and
 // its words, its leads and its hold stand while the form's deal is that one — another deal picked drops them all (the
 // eighth review: they stood over the next deal). A deal two customers stand for makes no new customer while New Job
-// carries it (Jeff, 29 Oct: "No new customer") — a keystroke clears the placeholder's words, never that.
+// carries it (Jeff, 29 Oct: "No new customer") — a keystroke clears the placeholder's words, never that: since §0.319
+// the hold is the server's answer for any deal on the form, the placeholder's or one picked by hand (dealHoldOf).
 const placeholderOn = (form) => !!form?.refusedDeal && form.refusedDeal === form.opportunityId;
-const dealHolds = (form) => placeholderOn(form) && !!form.customerRefusalLeads?.hold;
+
+// A deal on New Job whose hold is not read (state §0.319, its second review): never a pass — the field says so, offers
+// no Create and no CRM account, and Save asks again at its press.
+const DEAL_HOLD_READING = 'Reading which dispatch customers stand for this deal…';
+const DEAL_HOLD_FAILED = "This deal's dispatch customers could not be read — Save will ask again.";
+// The form's hold when none is read (New Job closed, or no deal asked yet).
+const NO_DEAL_HOLD = { dealId: '', hold: null, read: false, failed: false };
 
 // What the field's list leads with when nothing does: no customer, no account, no hold.
 const NO_LEADS = { customerIds: [], accountIds: [], hold: false };
 
-const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAccountId, placeholderRefusal, dealHold, placeholderLeads, onQueryChange, onPick, onPickAccount, onCreateIntent }) => {
+const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAccountId, placeholderRefusal, dealHold, holdNotRead, placeholderLeads, onQueryChange, onPick, onPickAccount, onCreateIntent }) => {
     const [open, setOpen] = React.useState(false);
     const q = (query || '').trim().toLowerCase();
 
@@ -369,7 +376,11 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
     const typed = q ? customerForText(query, customers, accounts) : null;
     // The refusal under the field: a won deal's placeholder's; once a keystroke cleared it on a deal two customers stand
     // for, the deal's — but for a customer typed in full, which saves as itself (the eighth review: it read refused).
-    const refusal = placeholderRefusal || (dealHold && typed?.how !== 'customer' ? DEAL_NEEDS_PICK : '');
+    // Since §0.319 the hold is the server's for any deal on the form ({ customers, error }): one of its customers typed in
+    // full saves as itself; anything else is refused in its words.
+    const heldIds = dealHold ? dealHold.customers.map(c => c.id) : [];
+    // A hold not read (`holdNotRead`: asking, or failed) refuses for now, in its own words (the second review: it read as none).
+    const refusal = placeholderRefusal || holdNotRead || (dealHold && !heldIds.includes(typed?.customer?.id) ? dealHold.error : '');
     // No Create while a won deal's placeholder says two customers stand for it: one is picked, or the name typed over.
     const showCreate = !refusal && typed?.how === 'create';
     const typedRefusal = typed?.refusal ? typedCustomerRefusal(typed) : '';
@@ -383,11 +394,13 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
     // each was still not in the list): a won deal's placeholder's (`placeholderLeads`, worked out on the deal — found
     // on its account, which a rep's list or a deleted account leaves this screen without, so no name finds them),
     // else the typed name's — the one customer it saves as, or what its refusal names (dispatchCustomer.js refusalLeads).
-    const leads = refusal ? (placeholderLeads || NO_LEADS)
+    const leads = refusal ? (dealHold ? { customerIds: heldIds, accountIds: [], hold: true } : (placeholderLeads || NO_LEADS))
         : typed?.how === 'customer' ? { ...NO_LEADS, customerIds: [typed.customer.id] }
         : typed?.refusal ? { ...refusalLeads(typed, customers, accounts), hold: false }
         : NO_LEADS;
-    const leadRows = leads.customerIds.map(id => (customers || []).find(c => c.id === id)).filter(Boolean);
+    // A held customer the screen's list lacks — made since it loaded; the hold reads the org's as they stand — leads from the
+    // hold's own row (id, name, number, account), so it can be picked (the second review: it could not be).
+    const leadRows = leads.customerIds.map(id => (customers || []).find(c => c.id === id) || (dealHold && leads.hold ? dealHold.customers.find(c => c.id === id) : null)).filter(Boolean);
     const leadSet = new Set(leadRows.map(c => c.id));
     const { shown: custFound, more: custMore } = matchSearch((customers || []).filter(c => !leadSet.has(c.id)), query, { ...byName, also: c => [byId.get(c.accountId)?.name] });
     const custMatches = [...leadRows, ...custFound];
@@ -407,7 +420,7 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
     // text, was offered and saved a third (the third review), and held while its customers are deleted since too (the
     // eighth). A refusal that names accounts — two twins, a merged-away name's survivor — leads with those not yet in
     // Dispatch, by id.
-    const holdAccounts = !!dealHold;
+    const holdAccounts = !!dealHold || !!holdNotRead;
     const acctLead = holdAccounts ? [] : leads.accountIds.map(id => byId.get(id)).filter(a => a && !isMergeArchived(a) && !linkedAccountIds.has(a.id));
     const acctLeadSet = new Set(acctLead.map(a => a.id));
     const { shown: acctFound, more: acctMore } = matchSearch((accounts || [])
@@ -433,16 +446,17 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
                 onChange={e => { onQueryChange(e.target.value); setOpen(true); }}
                 placeholder="Search customers, or type a new name"
                 style={inputSt} />
+            {/* A customer picked that is not one of a held deal's: Save refuses it, in the hold's words (state §0.319). */}
             {selectedId && (
-                <div style={{ marginTop: 4, fontSize: 11, color: T.ok, fontWeight: 600, fontFamily: T.sans }}>
-                    Existing dispatch customer selected
+                <div style={{ marginTop: 4, fontSize: 11, color: holdNotRead || (dealHold && !heldIds.includes(selectedId)) ? T.inkMuted : T.ok, fontWeight: holdNotRead || (dealHold && !heldIds.includes(selectedId)) ? 400 : 600, fontFamily: T.sans }}>
+                    {holdNotRead || (dealHold && !heldIds.includes(selectedId) ? dealHold.error : 'Existing dispatch customer selected')}
                 </div>
             )}
             {/* An account picked, then its won deal two customers stand for picked again: Save refuses it, in the deal's
                 words (the ninth review: this line promised a customer). */}
             {!selectedId && selectedAccountId && (
-                <div style={{ marginTop: 4, fontSize: 11, color: dealHold ? T.inkMuted : T.info, fontWeight: dealHold ? 400 : 600, fontFamily: T.sans }}>
-                    {dealHold ? DEAL_NEEDS_PICK : 'CRM account — a linked dispatch customer will be created on save'}
+                <div style={{ marginTop: 4, fontSize: 11, color: dealHold || holdNotRead ? T.inkMuted : T.info, fontWeight: dealHold || holdNotRead ? 400 : 600, fontFamily: T.sans }}>
+                    {dealHold ? dealHold.error : holdNotRead || 'CRM account — a linked dispatch customer will be created on save'}
                 </div>
             )}
             {/* A won deal's placeholder two customers stand for says so until a customer is picked or the name typed
@@ -5767,9 +5781,29 @@ export default function DispatchTab() {
         // service location ({ id, key }) a Save made before it was refused, so a retry with the same customer and
         // address reuses them (state §0.214). customerRefusalLeads: the records that refusal names, which lead the
         // field's list while it stands, and whether it holds the CRM accounts back (dispatchCustomer.js refusalLeads).
-        // refusedDeal: the won deal that refusal belongs to (placeholderOn; dealHolds — no new customer for it).
+        // refusedDeal: the won deal that refusal belongs to (placeholderOn).
         customerRefusal: '', customerRefusalLeads: null, madeCustomerId: '', madeLocation: null, refusedDeal: '' };
     const [newJobForm, setNewJobForm] = useState(EMPTY_JOB);
+    // The deal on the form's hold, the server's (state §0.319): { dealId, hold, read, failed } — hold the deal's customers
+    // when two stand for it (dispatch-jobs.mjs ?dealCustomers), else null; read false until it was, failed when its read
+    // failed. The field reads it; Save asks again at every press (the second review: one answer was kept for the tab's life).
+    const [dealHoldOf, setDealHoldOf] = useState(NO_DEAL_HOLD);
+    const askDealHold = async (dealId) => {
+        const r = await dbFetch(`/.netlify/functions/dispatch-jobs?dealCustomers=${encodeURIComponent(dealId)}`);
+        if (!r.ok) throw new Error(await readRefusal(r));
+        return (await r.json())?.hold || null;
+    };
+    useEffect(() => {
+        if (!showNewJobForm) { setDealHoldOf(NO_DEAL_HOLD); return undefined; }   // closed: the next opening asks again
+        const dealId = newJobForm.opportunityId;
+        if (!dealId || (dealHoldOf.read && dealHoldOf.dealId === dealId)) return undefined;
+        const askedOrg = requestOrg();
+        let gone = false;
+        askDealHold(dealId).then(
+            (hold) => { if (!gone && stillOrg(askedOrg)) setDealHoldOf({ dealId, hold, read: true, failed: false }); },
+            () => { if (!gone && stillOrg(askedOrg)) setDealHoldOf({ dealId, hold: null, read: false, failed: true }); });   // said; Save asks again
+        return () => { gone = true; };
+    }, [showNewJobForm, newJobForm.opportunityId]);   // eslint-disable-line react-hooks/exhaustive-deps
     // { id, name, applied[], skipped[], equip, prevForm }. prevForm is the form
     // as it stood before the template was applied, so Undo — and switching to a
     // second template — restore rather than compound.
@@ -6214,8 +6248,6 @@ export default function DispatchTab() {
             if (newJobForm.customerRefusal && placeholderOn(newJobForm)) { setNewJobError(newJobForm.customerRefusal); return; }
             typed = customerForText(custName, customers, accounts);
         }
-        if (dealHolds(newJobForm) && !newJobForm.customerId && !typed?.customer) { setNewJobError(DEAL_NEEDS_PICK); return; }
-        if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }
 
         setNewJobSaving(true);
         setNewJobError('');
@@ -6223,6 +6255,23 @@ export default function DispatchTab() {
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
         let step = ['The customer', 'created'];   // what a failure with no answer may have made (state §0.263)
         try {
+            // 0 — the deal's hold, the server's (state §0.319; Jeff, 1 Dec: "Pick one of them"): a deal two customers stand for —
+            // the placeholder's or one picked by hand — saves only naming one of them, refused in the server's words before any
+            // customer is made. Asked at every press — the deal's customers as they stand, never an answer kept from before (the
+            // second review) — and kept for the field; one not read stops the Save, said — never taken for none (the review:
+            // the screen's own lists, a rep's narrowed ones, disagreed with the server's, and a customer was made for a job then
+            // refused).
+            if (newJobForm.opportunityId) {
+                let held;
+                try { held = await askDealHold(newJobForm.opportunityId); }
+                catch (e) { if (stillOrg(askedOrg)) setNewJobError(`The deal's customers could not be read, so nothing was saved — ${failureWords(e)}`); return; }
+                if (!stillOrg(askedOrg)) return;
+                setDealHoldOf({ dealId: newJobForm.opportunityId, hold: held, read: true, failed: false });
+                if (held && !held.customers.some(c => c.id === (newJobForm.customerId || typed?.customer?.id || ''))) { setNewJobError(held.error); return; }
+            }
+            // A typed name's refusal after the deal's — whose words come first (the eighth review: a typed name's pointed at
+            // accounts the held list does not show).
+            if (typed?.refusal) { setNewJobError(typedCustomerRefusal(typed)); return; }
             // 1 — resolve the customer FK
             let customerId  = newJobForm.customerId || typed?.customer?.id || '';
             const custAccountId = newJobForm.accountId || typed?.customer?.accountId || typed?.account?.id || '';
@@ -6350,6 +6399,8 @@ export default function DispatchTab() {
                     const refused = await r.json().catch(() => null);
                     held = heldCreate(r.status, refused, 'job', body.id);   // an earlier press made it
                     if (held) return { ok: true, status: r.status };
+                    // The deal held since this press asked (state §0.319, its second review): its answer is the hold the field shows.
+                    if (r.status === 409 && refused?.code === 'dealCustomers' && Array.isArray(refused.customers)) setDealHoldOf({ dealId: body.opportunityId || '', hold: refused, read: true, failed: false });
                     why = refusalWords(r, refused); jheard = heardRefusal(r.status, refused);
                     return { ok: false, status: r.status, field: refused?.field };
                 }
@@ -7387,7 +7438,9 @@ export default function DispatchTab() {
                                     selectedId={newJobForm.customerId}
                                     selectedAccountId={newJobForm.accountId}
                                     placeholderRefusal={placeholderOn(newJobForm) ? newJobForm.customerRefusal : ''}
-                                    dealHold={dealHolds(newJobForm)}
+                                    dealHold={dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId ? dealHoldOf.hold : null}
+                                    holdNotRead={!newJobForm.opportunityId || (dealHoldOf.read && dealHoldOf.dealId === newJobForm.opportunityId) ? ''
+                                        : dealHoldOf.failed && dealHoldOf.dealId === newJobForm.opportunityId ? DEAL_HOLD_FAILED : DEAL_HOLD_READING}
                                     placeholderLeads={newJobForm.customerRefusalLeads}
                                     onQueryChange={v => setNewJobForm(f => ({ ...f, customer: v, customerId: '', accountId: '', customerRefusal: '' }))}
                                     onPick={c => setNewJobForm(f => ({ ...f, customer: c.name, customerId: c.id, accountId: c.accountId || '', customerRefusal: '' }))}
