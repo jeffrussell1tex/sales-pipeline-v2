@@ -455,13 +455,15 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                 </div>
                                 <div>
                                     <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.6, marginBottom:5, fontFamily:T.sans }}>Required vehicle</div>
-                                    <select value={selected.vehicleType||''} onChange={e=>updateTemplate('vehicleType',e.target.value)}
+                                    <select value={String(selected.vehicleType||'').toLowerCase()} onChange={e=>updateTemplate('vehicleType',e.target.value)}
                                         style={{ width:'100%', padding:'7px 10px', border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:13, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' }}>
                                         <option value="">— Any vehicle —</option>
                                         {/* A class that has left the fleet must not fall through to
-                                            "Any": that silently drops the requirement on next save. */}
+                                            "Any": that silently drops the requirement on next save. The select reads the stored
+                                            class as its own test and the fleet's options do, lower-cased — a stored "Van" is the fleet's "van";
+                                            one not in the fleet is drawn as itself, disabled (state §0.320). */}
                                         {selected.vehicleType && !vehicleTypes.includes(String(selected.vehicleType).toLowerCase()) && (
-                                            <option value={selected.vehicleType}>{heldClassLabel(selected.vehicleType, fleetError)}</option>
+                                            <option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError)}</option>
                                         )}
                                         {vehicleTypes.map(vt => {
                                             const n = fleet.filter(v => (v.type||'').toLowerCase() === vt).length;

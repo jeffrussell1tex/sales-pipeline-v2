@@ -76,7 +76,7 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
                             {['Low','Medium','High'].map(p => <option key={p}>{p}</option>)}</select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Assign to</label>
                         <select value={assignee.value} onChange={e => setAssignee(idx, e.target.value)} style={sel}>
-                            {assignee.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            {assignee.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}
                         </select></div>
                     <div style={{ gridColumn:'1 / -1' }}><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Notes (optional)</label>
                         <textarea value={action.params.notes||''} onChange={e => setAction(idx,'notes',e.target.value)} rows={2} placeholder="e.g. {{days_silent}} days without activity on {{opportunity_name}}" style={{ ...inp, resize:'vertical' }}/></div>

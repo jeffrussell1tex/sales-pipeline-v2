@@ -3945,7 +3945,7 @@ test('Part 9d review fix: Job templates — the Required vehicle row is never ok
         'if (!res.ok) throw new Error(await readRefusal(res));', 'const data = await res.json();', 'if (cancelled) return;', 'setFleet(data.vehicles || []);',
         '} catch (e) {', 'if (!cancelled) setFleetError(`The vehicles could not be read — ${failureWords(e)}`);');
     assert.ok(s.includes('vehicleCheckOf(selected.vehicleType, fleet, vehicleTypes, fleetError),'), 'the readiness row through the one rule');
-    order(s, '<option value={selected.vehicleType}>{heldClassLabel(selected.vehicleType, fleetError)}</option>', '</select>',
+    order(s, '<option value={String(selected.vehicleType).toLowerCase()} disabled>{heldClassLabel(selected.vehicleType, fleetError)}</option>', '</select>',
         '{fleetError && <div role="alert"', '>{fleetError}</div>}');
     assert.ok(!s.includes('/* picker stays empty */'), 'REGRESSION: the fleet read\'s failure swallowed');
 });
@@ -4061,7 +4061,7 @@ test('Part 9d review fix: Crews — "Unknown vehicle" only once the vehicles wer
     assert.equal(labelOf('veh_9', false, ''), 'Saved vehicle (veh_9)', 'while the read is out: the saved one, nothing claimed');
     order(s, "const [vehiclesRead, setVehiclesRead] = useState(false);", 'setVehicles(data.vehicles || []);', 'setVehiclesRead(true);', '} catch (e) {');
     // The stored id stays selected and saved as is: the option's value is the id.
-    assert.ok(s.includes('<option value={selectedCrew.defaultVehicle}>{heldVehicleLabel(selectedCrew.defaultVehicle, vehiclesRead, vehiclesError)}</option>'));
+    assert.ok(s.includes('<option value={selectedCrew.defaultVehicle} disabled>{heldVehicleLabel(selectedCrew.defaultVehicle, vehiclesRead, vehiclesError)}</option>'));
     assert.ok(s.includes("<select value={selectedCrew.defaultVehicle || ''} onChange={e => updateCrew('defaultVehicle', e.target.value)}"));
 });
 

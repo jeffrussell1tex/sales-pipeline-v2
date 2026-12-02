@@ -349,7 +349,8 @@ export function assigneeOptions(roster, params) {
     else if (name) {
         const byName = rows.filter(u => String(u.name).trim().toLowerCase() === name.toLowerCase());
         if (byName.length === 1) value = byName[0].id;
-        else { value = nameValue(name); options.push({ value, label: `${name} (by name — ${byName.length ? 'more than one user' : 'not in the roster'})` }); }
+        // Held, so drawn disabled — seen, never picked anew (state §0.320).
+        else { value = nameValue(name); options.push({ value, label: `${name} (by name — ${byName.length ? 'more than one user' : 'not in the roster'})`, disabled: true }); }
     }
     return { value, options };
 }

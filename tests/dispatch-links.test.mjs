@@ -327,7 +327,7 @@ test("THE GUARD: the Technicians screen picks a member by their app id and shows
     assert.ok(inOrder(d, "                            <select value={draft.memberId || (draft.userId ? '__held__' : '')}",
         "                                onChange={e => { if (saving) return; const v = e.target.value; setDraft(d => { const row = (techsRaw || []).find(t => t.id === d.id);",
         "                                    return { ...d, userId: v && row && row.memberId === v ? row.userId : v, memberId: v || null }; }); }}",
-        '                                {draft.userId && !draft.memberId && <option value="__held__">Unknown login — no member of this organization has it</option>}',
+        '                                {draft.userId && !draft.memberId && <option value="__held__" disabled>Unknown login — no member of this organization has it</option>}',
         '                                {(users || []).map(u => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}',
         "                                    : draft.userId && !draft.memberId",
         "                                        ? 'No member of your organization has this login, so no one signs in as this technician. Pick a member, or No login to clear it.'"),

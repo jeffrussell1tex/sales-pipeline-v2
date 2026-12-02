@@ -256,7 +256,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
                                         style={{ width: '100%', padding: '7px 10px', border: `1px solid ${T.borderStrong}`, borderRadius: T.r, fontSize: 13, fontFamily: T.sans, outline: 'none', background: T.surface, boxSizing: 'border-box' }}>
                                         <option value="">— None —</option>
                                         {selectedCrew.defaultVehicle && !vehicles.some(v => v.id === selectedCrew.defaultVehicle) && (
-                                            <option value={selectedCrew.defaultVehicle}>{heldVehicleLabel(selectedCrew.defaultVehicle, vehiclesRead, vehiclesError)}</option>
+                                            <option value={selectedCrew.defaultVehicle} disabled>{heldVehicleLabel(selectedCrew.defaultVehicle, vehiclesRead, vehiclesError)}</option>
                                         )}
                                         {vehicles.map(v => <option key={v.id} value={v.id}>{v.name} ({v.type})</option>)}
                                     </select>

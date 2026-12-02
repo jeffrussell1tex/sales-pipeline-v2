@@ -150,6 +150,6 @@ test('the Approval tiers page: the choice, an approver and a backup per tier; no
     for (const gone of ['approvalTriggers', 'Switch to advanced rules', 'Add co-approver', 'View quotes routed', 'View pending now', "'Move…'", 'fallback', 'ATToggle', 'SPDrag', 'trialValue', 'trialTerm']) {
         assert.ok(!s.includes(gone), `gone: ${gone}`);
     }
-    assert.ok(/\nconst ApproverSelect = \(/.test(s) && /\nconst MenuItem = \(/.test(s), 'module scope (the focus rule)');
+    assert.ok(/\nexport const ApproverSelect = \(/.test(s) && /\nconst MenuItem = \(/.test(s), 'module scope (the focus rule)');
     assert.ok(s.includes("startEdit(i,'maxDiscount',String(Math.round(hi*100)))"), 'the discount cap can be edited — its editor was unreachable');
 });

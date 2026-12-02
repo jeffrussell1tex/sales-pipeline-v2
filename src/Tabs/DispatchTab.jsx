@@ -2832,9 +2832,11 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                 <CustFieldRow label="Customer type">
                     <select value={draft.customerType || 'commercial'} onChange={e => set('customerType', e.target.value)} style={custInput}>
                         {/* A type removed from settings must not fall through to the
-                            first option — that silently reassigns the customer. */}
-                        {draft.customerType && !(propertyTypes || []).some(t => t.id === draft.customerType) && (
-                            <option value={draft.customerType}>Unlisted type ({draft.customerType})</option>
+                            first option — that silently reassigns the customer. Asked of the types this select lists:
+                            propertyTypesFor lists one still on a customer, this one's among them, `unlisted` for the rail.
+                            Drawn as itself, disabled — seen, never picked anew (guide §18b24.3, state §0.320). */}
+                        {draft.customerType && !(propertyTypes || []).some(t => !t.unlisted && t.id === draft.customerType) && (
+                            <option value={draft.customerType} disabled>Unlisted type ({draft.customerType})</option>
                         )}
                         {(propertyTypes || []).filter(t => !t.unlisted).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                     </select>
@@ -2843,9 +2845,9 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                     <select value={draft.servicePlanId || ''} onChange={e => set('servicePlanId', e.target.value || null)} style={custInput}>
                         <option value="">— No plan —</option>
                         {/* A deleted plan must not fall through to "No plan":
-                            that clears real coverage on the next save. */}
+                            that clears real coverage on the next save. Disabled: seen, never picked anew (§0.320). */}
                         {draft.servicePlanId && !(plans || []).some(p => p.id === draft.servicePlanId) && (
-                            <option value={draft.servicePlanId}>Deleted plan ({draft.servicePlanId})</option>
+                            <option value={draft.servicePlanId} disabled>Deleted plan ({draft.servicePlanId})</option>
                         )}
                         {(plans || [])
                             .filter(p => p.active !== false || p.id === draft.servicePlanId)
@@ -2916,8 +2918,8 @@ const CustomerEditForm = ({ draft, set, accounts, accountsById, takenBy, techs, 
                     <option value="">— No preference —</option>
                     {/* A stale id must not fall through to the first option: an
                         unmatched select value renders as "No preference" and the
-                        next save would clear a real preference without saying so. */}
-                    {prefMissing && <option value={draft.preferredTechId}>Unknown technician ({draft.preferredTechId})</option>}
+                        next save would clear a real preference without saying so. Disabled: seen, never picked anew (§0.320). */}
+                    {prefMissing && <option value={draft.preferredTechId} disabled>Unknown technician ({draft.preferredTechId})</option>}
                     {prefOptions.map(t => (
                         <option key={t.id} value={t.id}>
                             {t.name}{t.status !== 'active' ? ` (${labelise(t.status || 'inactive')})` : ''}
@@ -3795,7 +3797,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                                     return { ...d, userId: v && row && row.memberId === v ? row.userId : v, memberId: v || null }; }); }}
                                 style={custInput}>
                                 <option value="">— No login (subcontractor) —</option>
-                                {draft.userId && !draft.memberId && <option value="__held__">Unknown login — no member of this organization has it</option>}
+                                {draft.userId && !draft.memberId && <option value="__held__" disabled>Unknown login — no member of this organization has it</option>}
                                 {(users || []).map(u => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
                             </select>
                             <div style={{ marginTop: 5, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>

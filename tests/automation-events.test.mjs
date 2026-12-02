@@ -341,7 +341,7 @@ test('the panel picks the assignee from the roster and stores both keys; the eng
     assert.ok(s.includes("    const roster = useApp().settings?.users || [];"), 'the org roster the Admin already holds');
     assert.ok(s.includes("    const setAssignee = (i, v) => setActs(p => p.map((a,j) => j===i ? { ...a, params:{ ...a.params, ...assigneeParams(v, roster) } } : a));"));
     assert.ok(s.includes("<select value={assignee.value} onChange={e => setAssignee(idx, e.target.value)} style={sel}>"), 'a SELECT, not a typed name');
-    assert.ok(s.includes('{assignee.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}'));
+    assert.ok(s.includes('{assignee.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}'), 'a held name drawn disabled (§0.320)');
     assert.ok(!s.includes('placeholder="leave blank = use deal rep"'), 'the typed input is gone');
     assert.ok(s.includes('setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)}/>)}'));
     assert.ok(s.includes("{a.type==='create_task' && a.params?.assignedTo && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params.assignedTo}</span>}"), 'the review names the assignee');

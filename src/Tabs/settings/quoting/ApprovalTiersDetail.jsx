@@ -57,15 +57,16 @@ const NumStep = ({ value, onChange, suffix='', min=0, max=100 }) => (
 // One tier's approver or backup — a role or a person, by the workspace's choice.
 // Module scope, as every sub-component here (one defined inside its parent remounts
 // on each render). `offerNone` adds an explicit "No approval needed" beside a
-// "Choose an approver…" placeholder.
-const ApproverSelect = ({ mode, value, onChange, people, placeholder, offerNone, exclude, disabled }) => (
+// "Choose an approver…" placeholder. A person a tier holds who is no longer an approver is drawn
+// only in the select that holds them, as themself, disabled — seen, never picked anew (state §0.320).
+export const ApproverSelect = ({ mode, value, onChange, people, placeholder, offerNone, exclude, disabled }) => (
     <select value={value || ''} disabled={disabled} onChange={e => onChange(e.target.value || null)}
         style={{ width:'100%', padding:'4px 6px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, color: value ? T.ink : T.inkMuted, fontFamily:T.sans, background: disabled ? T.surface2 : T.surface, cursor: disabled ? 'default' : 'pointer' }}>
         <option value="">{placeholder}</option>
         {offerNone && <option value={NONE}>No approval needed</option>}
         {mode === 'role'
             ? APPROVER_ROLES.filter(r => r !== exclude).map(r => <option key={r} value={r}>{r}</option>)
-            : people.filter(p => p.id !== exclude).map(p => <option key={p.id} value={p.id}>{p.name}{p.eligible ? '' : ' — no longer an approver'}</option>)}
+            : people.filter(p => p.id !== exclude && (p.eligible || p.id === value)).map(p => <option key={p.id} value={p.id} disabled={!p.eligible}>{p.name}{p.eligible ? '' : ' — no longer an approver'}</option>)}
     </select>
 );
 

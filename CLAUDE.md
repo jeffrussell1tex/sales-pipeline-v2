@@ -572,6 +572,11 @@ One commit per verified batch; doc patch in the same commit.
 - A danger confirm that is not a delete names its own button
   (`showConfirm`'s fourth argument, `{ confirm: 'Void invoice' }`) — never
   the "Delete" default (THE GUARD, tests/house-dialogs.test.mjs; state §0.272).
+- A value a select holds that its options leave out is drawn as itself,
+  disabled — seen, never picked anew; an untouched Save keeps it; its test
+  asks the options the select draws; a held entry built as data is drawn
+  only where held (§0.320, Jeff 2 Dec: "Grey them out"; guide §18b153; THE
+  GUARD, tests/held-options.test.mjs).
 - UI follows `docs/`-adjacent style guide (warm stone palette, Plus Jakarta
   Sans, near-black buttons, red only for delete and a danger confirm's
   button — Jeff, 19 Nov: "Keep red").

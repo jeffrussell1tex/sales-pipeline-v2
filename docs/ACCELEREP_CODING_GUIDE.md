@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 1, 2026 · rules current through **§18b152** (the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 2, 2026 · rules current through **§18b153** (the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -806,10 +806,10 @@ A stored id that resolves to nothing does not render blank — the browser shows
 **Always emit an explicit escape option for an unresolved value:**
 
 ```jsx
-{isMissing && <option value={draft.fieldId}>Unknown technician ({draft.fieldId})</option>}
+{isMissing && <option value={draft.fieldId} disabled>Unknown technician ({draft.fieldId})</option>}
 ```
 
-This bit three separate fields in one session: preferred technician, crew default vehicle, and template vehicle class. Pair it with a visible note saying what happened.
+This bit three separate fields in one session: preferred technician, crew default vehicle, and template vehicle class. Pair it with a visible note saying what happened. Draw it **disabled** — seen, never picked anew; an untouched Save still keeps it (§18b24.3, §18b153 — the example had no `disabled` until §0.320). Its test asks the options the select draws, never a wider list (§18b153 rule 2).
 
 ### Never coerce a controlled input inside `onChange`
 
@@ -3047,6 +3047,8 @@ are the same line of code.
 value on the user's behalf, and never translate a value you do not recognise —
 showing the raw `member` string is what makes the drift findable.
 
+**Its guard, since §0.320** (2 Dec 2026; Jeff: "Grey them out"): tests/held-options.test.mjs — every held option the app draws, disabled, and the ones built as data run (§18b153).
+
 ### 4. Two fields answering one question: the column wins
 
 `users.role` (the column) and `profile.userType` (a copy inside the jsonb blob)
@@ -4581,7 +4583,7 @@ through `dbFetch`.
 2. **Held is what the plan stores** — a create holds nothing: an id this org holds is answered 409 `idInUse` with its plan before any link or percent is asked, nothing written (§0.291, §18b134 rule 15), and a new plan's every link is asked; the update reads the plan before every write (404 before anything is asked). A plan stored as JSON text reads back as its list through drizzle, so its ids are held.
 3. **The list itself is stored** (`coveredToStore` — guide §18b62 rule 4), never its JSON text; the GET always answers a list (`coveredJobTypesOf`), so a screen is never handed a string.
 4. **The legacy seed makes only what is missing** (`legacyPlansToCreate`): a label a plan of this org stands for — its name by `nameKey`, or the old button's id — is skipped and counted; labels of one name make one plan; new plans take random ids; the press re-reads the plans, checks the org after the answer and fails closed on a bad read.
-5. **A stale covered type shows as itself** on the plan form ("Deleted job type (<id>)"), as a stale template does; whether such options are disabled is the pending OPEN_ITEMS item.
+5. **A stale covered type shows as itself** on the plan form ("Deleted job type (<id>)"), as a stale template does; since §0.320 the template's option is disabled (§18b153); the covered type stays a chip a click takes off (§18b101 rule 4). Both read the tab's settings copy while the plans are read fresh, so "Deleted" can name an entry another Admin added since this tab loaded — the words are filed (OPEN_ITEMS, Left by §0.320 (b)).
 6. **The guard.** tests/plan-links.test.mjs, tests/dispatch-links.test.mjs THE GUARD, tests/sales-links.test.mjs, tests/integration/plan-links.itest.mjs; the harness's §0.223 block, each entry proven caught by hand.
 
 ## 18b114. A Settings Save Writes Only Its Keys, Each With A Revision Token Compared In The Write — Every Other Writer Merges Only Its Own (hard rule)
@@ -4934,6 +4936,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b153. A Value A Select Holds That Its Options Leave Out Is Drawn As Itself, Disabled — Every Select (hard rule)
+
+**Origin (§0.320, 2 Dec 2026 — OPEN_ITEMS §4.4; Jeff, 2 Dec: "Grey them out").** §18b24.3 said "Render an unmatched value as itself, disabled", and §16's example drew it enabled. The role selects and §0.209's Linked CRM account followed the rule; Dispatch's customer type, service plan, preferred technician and technician login, a crew's default vehicle, a job template's Required vehicle, a service plan's visit template, the Price Book's product type, the Approval tiers' former approver and the Automations' Assign-to by name drew theirs as live choices — the Approval tiers' in every tier's select, a pick the server refuses. The customer type's was never drawn at all: its test asked `propertyTypesFor`'s list, which holds a type still on a customer (`unlisted`, for the rail), while its options leave those out — React showed the first type.
+
+1. **Drawn as itself, disabled** — seen, never picked anew. React 18 selects a disabled option whose value matches (react-dom `updateOptions` matches the value before it looks at `disabled`), so an untouched Save keeps the stored value; once another is picked, the held one leaves the list.
+2. **The held test asks the options the select draws** — never a wider list (the customer type: `!t.unlisted`), and in the select's own form (the job template's vehicle class: its value read lower-cased, as its held test and the fleet's options are, so a stored "Van" is the fleet's "van").
+3. **A held value built as data** — an entry pushed into a list the select maps — is drawn only in the select that holds it, `disabled` (`ApproverSelect`: `p.eligible || p.id === value`, `disabled={!p.eligible}`; `assigneeOptions`: the held entry `disabled: true`, drawn `disabled={!!o.disabled}`). A live entry the select holds stays live.
+4. **A chip a click takes off stays a chip** (a plan's covered job type, §18b101 rule 4); a multi-select picker's "Already linked" stays ticked.
+5. **Not covered here**: a select that draws no escape option at all (§16's first bug) and an inactive plan or technician a customer holds, drawn "(inactive)" and live — filed (OPEN_ITEMS, Left by §0.320).
+
+THE GUARD: tests/held-options.test.mjs — a scan of every `<option>` in src drawn under a condition, kept in a name or returned, or straight after one that is or inside such an `<optgroup>`, and not a `.map`'s own keyed option: a bare `disabled`, else named in CHOICES with its count and why; the held options the app draws listed exactly; the scan's own shapes tested; the customer type's test RUN over `propertyTypesFor`; `ApproverSelect` RENDERED; `assigneeOptions` RUN.
 
 ## 18b152. A Job For A Won Deal Two Customers Stand For Names One Of Them — The Server's Hold, New Job's Ask Of It (hard rule)
 

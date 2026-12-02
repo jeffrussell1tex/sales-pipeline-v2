@@ -152,7 +152,7 @@ const PlanForm = ({ draft, set, templates, jobTypes, holders, busy, error, onSav
                     <option value="">— No template (visits created bare) —</option>
                     {/* A template that has since been deleted must not fall through to
                         "no template": that silently drops the staffing rule on save. */}
-                    {tmplMissing && <option value={draft.visitTemplateId}>Deleted template ({draft.visitTemplateId})</option>}
+                    {tmplMissing && <option value={draft.visitTemplateId} disabled>Deleted template ({draft.visitTemplateId})</option>}
                     {templates.map(t => <option key={t.id} value={t.id}>{t.name || t.ctype || 'Untitled template'}</option>)}
                 </select>
             </Field>
