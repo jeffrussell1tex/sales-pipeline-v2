@@ -9,11 +9,12 @@ import { putSettings } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from '../salesProcess/shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { licenseLevelsOf } from '../../../utils/licenseRank.js';
 
 export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const savedSkills   = settings?.dispatchSkills   || [];
     const savedCerts    = settings?.dispatchCerts    || [];
-    const savedLicenses = settings?.dispatchLicenses || ['Apprentice','Journeyman','Master','Lead'];
+    const savedLicenses = licenseLevelsOf(settings);
     const [skills,   setSkills]   = useState(() => JSON.parse(JSON.stringify(savedSkills)));
     const [certs,    setCerts]    = useState(() => JSON.parse(JSON.stringify(savedCerts)));
     const [licenses, setLicenses] = useState(() => [...savedLicenses]);

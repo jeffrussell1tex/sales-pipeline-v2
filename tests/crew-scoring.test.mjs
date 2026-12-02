@@ -31,7 +31,8 @@ test('scoreTech: the clash check is same-day and needs a real start — no 9 AM 
 
 test('the crew builder hands the scorer its chosen start and re-scores when it changes; selecting a job seeds Start from the preferred time', () => {
     assert.ok(s.includes('start: scheduleTime ? hhToNum(scheduleTime) : (selectedJob.start ?? null) }) }))'));
-    assert.ok(s.includes('    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, scheduleDate, scheduleTime]);'), 'scheduleTime is a dependency');
+    // The org's licence levels joined the dependencies in §0.323 (tests/license-rank.test.mjs).
+    assert.ok(s.includes('    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);'), 'scheduleTime is a dependency');
     assert.ok(s.includes("        setScheduleTime(sel?.scheduledStart || '');"), 'the preferred start seeds the builder');
     // The board mapping is boardJobOf at module scope since §0.286 (the load's and every adopted answer's one mapping).
     assert.ok(boardJobOf.includes('        scheduledStart: j.scheduledStart || null,'), 'the board job shape carries it');

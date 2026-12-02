@@ -218,13 +218,13 @@ const runWeekMove = async (move, rows, answer, { edits = [], org = () => true } 
     const names = ['weekMove', 'settings', 'techs', 'shiftForDate', 'blocksOnDate', 'blocks', 'jobs', 'planWeekDrop', 'setWeekMove', 'equipmentConflicts',
         'equipment', 'describeConflict', 'pickEquipmentFor', 'overlappingRivals', 'scoreTech', 'skills', 'vehicles', 'setJobs', 'requestOrg', 'dbFetch',
         'writeRefusalOf', 'stillOrg', 'refusalError', 'adoptJob', 'keepSent', 'sentOf', 'seenOf', 'jobAnswerOf', 'KNOWN_STATUSES', 'addAudit', 'unitLabel', 'weekMoveTimer', 'setTimeout',
-        'clearTimeout', 'unknownOf', 'maybeSaid', 'failureWords', 'showConfirm'];
+        'clearTimeout', 'unknownOf', 'maybeSaid', 'failureWords', 'showConfirm', 'licLevels'];
     const handleWeekMove = new Function(...names, `${fn}\nreturn handleWeekMove;`)(
         { busy: false }, { dispatchBlockTypes: blockTypes }, [ann, bob, cara], () => SHIFT, () => [], [], rows, planWeekDrop, (v) => st.moves.push(v),
         () => [], [], () => '', () => ({ picked: [] }), () => [], () => ({ blockers: [] }), [], [], setJobs, () => 'org_a', dbFetch,
         writeRefusalOf, org, refusalError, (row) => { st.adopted.push(row); adoptJobReal(row); }, (id, sent) => { st.kept.push([id, sent]); keepSentReal(id, sent); }, sentOf,
         seenOf, jobAnswerOf, JOB_STATUSES,
-        (...a) => st.audit.push(a), (id) => id, { current: null }, () => 0, () => {}, unknownOf, maybeSaid, failureWords, null);
+        (...a) => st.audit.push(a), (id) => id, { current: null }, () => 0, () => {}, unknownOf, maybeSaid, failureWords, null, []);   // licLevels (§0.323): the scorer above is a stub
     await handleWeekMove(move);
     return st;
 };

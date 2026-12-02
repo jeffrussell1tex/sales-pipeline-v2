@@ -16,6 +16,7 @@ import { defaultWorkWeek, DEFAULT_SHIFT_HOURS } from '../utils/workWeek.js';
 import { to12h } from '../utils/customerNotifications.js';
 // The week board's drop planner — the crew after a drop, the gates, the partial PUT (state §0.134).
 import { planWeekDrop } from '../utils/weekDrop.js';
+import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
 // An office save names only what it changed, a status move where it moved from (state §0.286).
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
@@ -49,7 +50,6 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // they belong in the unassigned tray, which stays unfiltered by design.
 const jobsInRange = (jobs, fromStr, toStr) =>
     jobs.filter(j => j.scheduledDate && j.scheduledDate >= fromStr && j.scheduledDate <= toStr);
-const LICENSE_ORDER = { Apprentice: 0, Journeyman: 1, Master: 2, Lead: 3 };
 
 // ── Availability ─────────────────────────────────────────────────────────────
 // Two layers: workingHours (recurring weekly pattern on the technician row) and
@@ -608,16 +608,17 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
     // minimum — an incomplete technician record must not dispatch someone to
     // work they may not be qualified for. The blocker names the real cause so
     // the dispatcher fixes the record rather than hunting a phantom mismatch.
+    // Ranked by the org's own list (avail.licenses, lowest first — state
+    // §0.323): a level the list does not hold blocks, naming it.
     if (job.minLicense && !tech.license) {
         blockers.push(`License not set · job needs ${job.minLicense}`);
     } else if (job.minLicense) {
-        const techLevel = LICENSE_ORDER[tech.license] ?? -1;
-        const jobLevel  = LICENSE_ORDER[job.minLicense] ?? 0;
-        if (techLevel >= jobLevel) {
+        const fit = licenseFit(tech.license, job.minLicense, avail.licenses);
+        if (fit.ok) {
             score += 15;
             why.push(`${tech.license} license`);
         } else {
-            blockers.push(`License too low · need ${job.minLicense}`);
+            blockers.push(fit.blocker);
         }
     }
 
@@ -1026,7 +1027,7 @@ const CrewNextStep = ({ crewNames, addedCount, crewSlots, held, dateStr, onDate,
     );
 };
 
-const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehicles = [], blocks, blockTypes, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, onCreateBridgeJob, onOpenJob }) => {
+const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehicles = [], blocks, blockTypes, licenses, selectedJobId, onSelectJob, onBack, onScheduled, onHeld, onAdopt, onCreateBridgeJob, onOpenJob }) => {
     const [queueSort, setQueueSort] = useState('Priority');
     // The list is what its heading says (Jeff, 11 Sep: "Doesn't it make more
     // sense to only show unscheduled jobs under that list"): jobs still to
@@ -1081,7 +1082,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
     const candidates = useMemo(() => {
         if (!selectedJob) return [];
         return techs
-            .map(t => ({ tech: t, ...scoreTech(t, selectedJob, jobs, skills, { blocks, blockTypes, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate,
+            .map(t => ({ tech: t, ...scoreTech(t, selectedJob, jobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate,
                 start: scheduleTime ? hhToNum(scheduleTime) : (selectedJob.start ?? null) }) }))
             .filter(c => c.score >= 50)
             // Blocked candidates sort below every clean one regardless of score.
@@ -1094,7 +1095,7 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
                 return b.score - a.score;
             })
             .slice(0, 5);
-    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, scheduleDate, scheduleTime]);
+    }, [selectedJob, techs, jobs, skills, blocks, blockTypes, licenses, scheduleDate, scheduleTime]);
 
     // Full roster, independent of the board filters, so the preference note can
     // tell "filtered out of this view" apart from "not on the roster".
@@ -1115,11 +1116,11 @@ const CrewBuilderView = ({ jobs, techs, allTechs, skills, equipUnits = [], vehic
         if (!inPool) return { tone: 'muted', text: `${pt.name} is preferred by this customer but is hidden by the current board filter.` };
 
         const s = scoreTech(pt, selectedJob, jobs, skills,
-            { blocks, blockTypes, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate });
+            { blocks, blockTypes, licenses, vehicles, dateStr: scheduleDate || selectedJob.scheduledDate });
         if (s.blockers.length) return { tone: 'warn', text: `${pt.name} is preferred by this customer but is blocked — ${s.blockers.join('; ')}.` };
         if (!candidates.some(c => c.tech.id === pt.id)) return { tone: 'muted', text: `${pt.name} is preferred by this customer but did not reach the shortlist (match ${s.score}).` };
         return { tone: 'muted', text: `${pt.name} is preferred by this customer; another technician scores higher on this job.` };
-    }, [selectedJob, roster, techs, candidates, jobs, skills, blocks, blockTypes, scheduleDate]);
+    }, [selectedJob, roster, techs, candidates, jobs, skills, blocks, blockTypes, licenses, scheduleDate]);
 
     // Live equipment read for the job on screen, so the shortage is visible while
     // the dispatcher is still choosing a date rather than only on the failed save.
@@ -4803,7 +4804,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
 //   3. Placements made EARLIER IN THIS RUN were invisible to equipment checks.
 //      Technician load already had a running `busy` ledger; equipment needed the
 //      same, or the first two proposals would each look fine in isolation.
-const planWeek = ({ jobs, techs, skills, blocks, blockTypes, vehicles = [], equipUnits = [], fromStr, toStr }) => {
+const planWeek = ({ jobs, techs, skills, blocks, blockTypes, licenses, vehicles = [], equipUnits = [], fromStr, toStr }) => {
     const proposals = [];
     const skipped   = [];
 
@@ -4835,7 +4836,7 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, vehicles = [], equi
         const dur = job.durationHrs || 2;
         return techs
             .filter(t => !only || only.has(t.id))   // a held crew: these people, exactly (§0.115)
-            .map(t => ({ tech: t, ...scoreTech(t, job, jobs, skills, { blocks, blockTypes, vehicles, dateStr }) }))
+            .map(t => ({ tech: t, ...scoreTech(t, job, jobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr }) }))
             .filter(c => c.blockers.length === 0)
             .sort((a, b) => b.score - a.score)
             .map(c => {
@@ -4914,7 +4915,7 @@ const planWeek = ({ jobs, techs, skills, blocks, blockTypes, vehicles = [], equi
 
         if (!placed) {
             const anyCandidate = techs
-                .map(t => ({ tech: t, ...scoreTech(t, job, jobs, skills, { blocks, blockTypes, vehicles, dateStr: job.scheduledDate }) }))
+                .map(t => ({ tech: t, ...scoreTech(t, job, jobs, skills, { blocks, blockTypes, licenses, vehicles, dateStr: job.scheduledDate }) }))
                 .sort((a, b) => a.blockers.length - b.blockers.length)[0];
 
             let reason;
@@ -5875,7 +5876,7 @@ export default function DispatchTab() {
     const skills    = settings?.dispatchSkills   || [];
 
     const crews     = settings?.dispatchCrews    || [];
-    const licLevels = settings?.dispatchLicenses || ['Apprentice', 'Journeyman', 'Master', 'Lead'];
+    const licLevels = licenseLevelsOf(settings);
     // Requirement vocabulary, derived from the equipment table rather than stored
     // separately — a category exists exactly when a unit carries it.
     const equipCategories = useMemo(
@@ -6555,7 +6556,7 @@ export default function DispatchTab() {
             // that does not exist, and every write would 404.
             jobs: filteredJobs.filter(j => !j.isBridge), techs: filteredTechs, skills, vehicles,
             equipUnits: equipment,
-            blocks, blockTypes: settings?.dispatchBlockTypes || [],
+            blocks, blockTypes: settings?.dispatchBlockTypes || [], licenses: licLevels,
             fromStr, toStr,
         });
         setMassProg({ done: 0, total: proposals.length, failed: 0, error: '' });
@@ -6900,7 +6901,7 @@ export default function DispatchTab() {
         // The blockers the crew builder shows an Override for. The hard gates
         // above already covered rostering, time off and the clash.
         const soft = toTech
-            ? scoreTech(toTech, job, jobs, skills, { blocks, blockTypes, vehicles, dateStr: toDate }).blockers
+            ? scoreTech(toTech, job, jobs, skills, { blocks, blockTypes, licenses: licLevels, vehicles, dateStr: toDate }).blockers
                 .filter(b => !/^(Not rostered|Off ·|Double-booked)/.test(b))
             : [];
 
@@ -7334,7 +7335,7 @@ export default function DispatchTab() {
                         }}/>
                 ) : (
                     <CrewBuilderView jobs={filteredJobs} techs={filteredTechs} allTechs={techs} skills={skills} equipUnits={equipment} vehicles={vehicles}
-                        blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []}
+                        blocks={blocks} blockTypes={settings?.dispatchBlockTypes || []} licenses={licLevels}
                         onCreateBridgeJob={startBridgeJob}
                         selectedJobId={selectedJobId}
                         onSelectJob={setSelectedJobId}

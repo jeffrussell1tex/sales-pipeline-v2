@@ -9,6 +9,7 @@ import { T } from '../shared/tokens.js';
 import { putSettings } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { licenseLevelsOf } from '../../../utils/licenseRank.js';
 
 // `name` and `ctype` were bound to the SAME field: the "Template name" input and
 // the customer-type select both called updateTemplate('ctype', ...), so a
@@ -127,7 +128,7 @@ const heldClassLabel = (vehicleType, fleetError) => (fleetError ? labelise(vehic
 export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const saved = settings?.dispatchJobTemplates || [];
     const skills   = settings?.dispatchSkills   || [];
-    const licenses = settings?.dispatchLicenses || ['Apprentice','Journeyman','Master','Lead'];
+    const licenses = licenseLevelsOf(settings);
     const custTypes = settings?.customerTypes   || [];
     // Premises segments — the same org-configured list Dispatch → Customers uses.
     const propTypes = (settings?.dispatchPropertyTypes || []).length

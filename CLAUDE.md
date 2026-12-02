@@ -582,6 +582,11 @@ One commit per verified batch; doc patch in the same commit.
   options hold, or none — New Job's Min License none, time off none until a
   type is picked, refused in words; a territory's owner read by one rule,
   app id or Clerk id (§0.321, Jeff 2 Dec: "None").
+- A technician's licence level meets a job's minimum by its org's own
+  list (`licenseLevelsOf`, `licenseFit`, src/utils/licenseRank.js), every
+  scorer handing it in; a level off the list blocks, naming it (§0.323,
+  Jeff 2 Dec: "Block, name it"; guide §18b155; THE GUARD,
+  tests/license-rank.test.mjs).
 - UI follows `docs/`-adjacent style guide (warm stone palette, Plus Jakarta
   Sans, near-black buttons, red only for delete and a danger confirm's
   button — Jeff, 19 Nov: "Keep red").

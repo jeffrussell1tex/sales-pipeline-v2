@@ -269,7 +269,8 @@ test('§0.321 New Job\'s Min License: a job starts with none, None is a choice, 
     assert.equal(drawsHeld({ minLicense: 'Journeyman' }, levels), true, 'a level the list lost: drawn as itself');
     assert.equal(drawsHeld({ minLicense: 'Senior' }, levels), false, 'a listed level: its own option');
     assert.equal(drawsHeld({ minLicense: '' }, levels), false, 'none: None');
-    assert.ok(d.includes("    const licLevels = settings?.dispatchLicenses || ['Apprentice', 'Journeyman', 'Master', 'Lead'];"), "the levels the condition asks are the org's (the second review)");
+    // Moved in §0.323: the org's levels read by the one rule (licenseLevelsOf, src/utils/licenseRank.js; tests/license-rank.test.mjs).
+    assert.ok(d.includes('    const licLevels = licenseLevelsOf(settings);'), "the levels the condition asks are the org's (the second review)");
 
     assert.ok(d.includes('                minLicense:      newJobForm.minLicense || null,\n                needSkills:'), 'the job sends none as null');
     assert.ok(d.includes('                minLicense:      newJobForm.minLicense || null,   // as sent'), 'and the board\'s row holds what was sent');
