@@ -3264,6 +3264,9 @@ to add meetings. Nothing in the app adds a meeting to Google:
   dispatch-jobs.mjs checks only that the deal is live. quote -> job refuses
   the same deal (409). Recommended: the job save (or New Job on any deal
   picked) asks the deal's customers by `customerForDeal`, as quote -> job does.
+  **Jeff, 1 Dec: "Check job saves on the server"** — asked to choose the next item, with: the server makes the
+  check quote -> job already makes on a job saved by hand for a won deal, refusing with a clear message. Being
+  built in the next batch.
 - **A deal's account text can differ from its account's name, and rule 2
   then misses the account's own customer** (§0.214's eighth and tenth
   reviews, read in code and run on made-up rows): the bulk deal create
