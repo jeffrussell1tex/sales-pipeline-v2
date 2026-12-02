@@ -3266,7 +3266,9 @@ to add meetings. Nothing in the app adds a meeting to Google:
   picked) asks the deal's customers by `customerForDeal`, as quote -> job does.
   **Jeff, 1 Dec: "Check job saves on the server"** — asked to choose the next item, with: the server makes the
   check quote -> job already makes on a job saved by hand for a won deal, refusing with a clear message. Being
-  built in the next batch.
+  built in the next batch. **And (Jeff, 1 Dec: "Pick one of them")** — asked what a job for a won deal two
+  customers stand for may do: it saves only naming one of the deal's own customers; a new or unrelated customer
+  is refused — on the screen before any customer is made, and on the server (not quote -> job's refuse-every-job).
 - **A deal's account text can differ from its account's name, and rule 2
   then misses the account's own customer** (§0.214's eighth and tenth
   reviews, read in code and run on made-up rows): the bulk deal create
