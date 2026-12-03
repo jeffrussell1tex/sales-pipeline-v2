@@ -659,6 +659,8 @@ export const ANSWERS = {
             ["a stage renamed, its deals with it", "200 role role role role role role out"],
             ["a rename of a stage not saved", "400 role role role role role role out"],
             ["a stages list with no open stage", "400 role role role role role role out"],
+            ["a licence level renamed, its holders with it", "200 role role role role role role out"],
+            ["a licence level dropped while a technician and an open job hold it", "409 role role role role role role out"],
         ],
     },
     'netlify/functions/spiff-claims.mjs': {

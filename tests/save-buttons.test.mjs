@@ -123,7 +123,8 @@ const AFTER_SAVE = [
     ['salesProcess/LeadVisibilityDetail.jsx',   'putSettings(patch, opened)',                         'setSettings(prev => ({ ...prev, ...patch }));'],
     ['company/CompanyProfileDetail.jsx',        'putSettings(patch, opened)',                         'setSettings(prev => ({ ...prev, ...patch }));'],
     ['company/FiscalYearDetail.jsx',            'putSettings(payload, opened)',                       'setSettings(prev => ({ ...prev, ...payload }));'],   // only what changed (state §0.203)
-    ['dispatch/DispatchSkillsDetail.jsx',       'putSettings(payload, opened)',                       'setSettings(prev => ({ ...prev, ...payload }));'],
+    // Moved in §0.324: the levels stored as names, the templates as the server carried them (tests/license-levels.test.mjs).
+    ['dispatch/DispatchSkillsDetail.jsx',       'putSettings(payload, opened)',                       'setSettings(prev => ({ ...prev, ...payload, dispatchLicenses: levels, ...(renames.length ? { dispatchJobTemplates: templatesWithRenames(prev?.dispatchJobTemplates, renames) } : {}) }));'],
     ['dispatch/DispatchCrewsDetail.jsx',        'putSettings({ dispatchCrews: crews }, opened)',      'setSettings(prev => ({ ...prev, dispatchCrews: crews }));'],
     ['dispatch/DispatchJobTemplatesDetail.jsx', 'putSettings({ dispatchJobTemplates: clean }, opened)', 'setSettings(prev => ({ ...prev, dispatchJobTemplates: clean }));'],
     ['dispatch/DispatchCustomerNotificationsDetail.jsx', 'putSettings(payload, opened)',              'setSettings(prev => ({ ...prev, ...payload }));'],

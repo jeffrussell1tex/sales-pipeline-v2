@@ -586,7 +586,12 @@ One commit per verified batch; doc patch in the same commit.
   list (`licenseLevelsOf`, `licenseFit`, src/utils/licenseRank.js), every
   scorer handing it in; a level off the list blocks, naming it (§0.323,
   Jeff 2 Dec: "Block, name it"; guide §18b155; THE GUARD,
-  tests/license-rank.test.mjs).
+  tests/license-rank.test.mjs). A level renamed in Settings (an entry's
+  `was`) carries the technicians, jobs and job templates holding it in the
+  save's own batch (`_licenseRename.mjs`); one dropped while a technician,
+  an open job or a job template holds it is a 409 `inUse` naming them (§0.324, Jeff 2 Dec:
+  "Refuse, name holders"; guide §18b156; THE GUARD,
+  tests/license-levels.test.mjs).
 - UI follows `docs/`-adjacent style guide (warm stone palette, Plus Jakarta
   Sans, near-black buttons, red only for delete and a danger confirm's
   button — Jeff, 19 Nov: "Keep red").

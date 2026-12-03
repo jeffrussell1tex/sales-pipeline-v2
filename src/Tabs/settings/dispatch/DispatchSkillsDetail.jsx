@@ -9,7 +9,7 @@ import { putSettings } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from '../salesProcess/shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
-import { licenseLevelsOf } from '../../../utils/licenseRank.js';
+import { licenseLevelsOf, licensesRefused, licensesToStore, licenseRenames, templatesWithRenames } from '../../../utils/licenseRank.js';
 
 export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const savedSkills   = settings?.dispatchSkills   || [];
@@ -17,7 +17,8 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
     const savedLicenses = licenseLevelsOf(settings);
     const [skills,   setSkills]   = useState(() => JSON.parse(JSON.stringify(savedSkills)));
     const [certs,    setCerts]    = useState(() => JSON.parse(JSON.stringify(savedCerts)));
-    const [licenses, setLicenses] = useState(() => [...savedLicenses]);
+    // Each row's name and the level it opened as (`was`; none for a row added here) — a rename is sent as one (state §0.324).
+    const [licenses, setLicenses] = useState(() => savedLicenses.map((name) => ({ name, was: name })));
     const [dirty,    setDirty]    = useState(false);
     const [saving,   setSaving]   = useState(false);
     const [saveError, setSaveError] = useState('');
@@ -40,12 +41,20 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
     const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const handleSave = once(async () => {
+        // A renamed row says what it was: the save carries the technicians, jobs and job templates holding it (state §0.324).
+        const sentLevels = licenses.map((l) => (l.was && l.was !== l.name ? { name: l.name, was: l.was } : l.name));
+        // The server's own rule, said before anything is sent (src/utils/licenseRank.js).
+        const words = licensesRefused(sentLevels, savedLicenses)?.error;
+        if (words) { setSaveError(words); throw new Error(words); }
         setSaving(true);
-        const payload = { dispatchSkills: skills, dispatchCerts: certs, dispatchLicenses: licenses };
+        const payload = { dispatchSkills: skills, dispatchCerts: certs, dispatchLicenses: sentLevels };
         try {
             const answer = await putSettings(payload, opened);
-            // The app's copy follows the save (state §0.170): set before it, a refused save showed anyway.
-            setSettings(prev => ({ ...prev, ...payload }));
+            // The app's copy follows the save (state §0.170): set before it, a refused save showed anyway. The levels as
+            // stored — names — and, where a level was renamed, the job templates as the server carried them (state §0.324).
+            const levels = licensesToStore(sentLevels, savedLicenses), renames = licenseRenames(sentLevels, savedLicenses);
+            setSettings(prev => ({ ...prev, ...payload, dispatchLicenses: levels, ...(renames.length ? { dispatchJobTemplates: templatesWithRenames(prev?.dispatchJobTemplates, renames) } : {}) }));
+            setLicenses(levels.map((name) => ({ name, was: name })));
             landed(answer);
             setSaveError('');
             setDirty(false);
@@ -79,7 +88,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
         <CategoryDetailChrome error={saveError} crumb="Skills & certifications" category="Dispatch" title="Skills & certifications"
             subtitle="Skills, certs, and license levels your dispatchers schedule around."
             onBack={onBack} dirty={dirty}
-            onCancel={() => { setSkills(JSON.parse(JSON.stringify(savedSkills))); setCerts(JSON.parse(JSON.stringify(savedCerts))); setLicenses([...savedLicenses]); setDirty(false); }}
+            onCancel={() => { if (saving) return; setSkills(JSON.parse(JSON.stringify(savedSkills))); setCerts(JSON.parse(JSON.stringify(savedCerts))); setLicenses(savedLicenses.map((name) => ({ name, was: name }))); setSaveError(''); setDirty(false); }}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
             extraActions={<button style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Import preset</button>}>
 
@@ -170,7 +179,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                     {licenses.map((l,i)=>(
                         <div key={i} style={{ display:'grid', gridTemplateColumns:'40px 1fr 70px 100px 28px', gap:12, padding:'10px 14px', alignItems:'center', borderBottom:i<licenses.length-1?`1px solid ${T.border}`:'none', fontSize:13, fontFamily:T.sans }}>
                             <span style={{ fontSize:11, fontWeight:700, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{i+1}</span>
-                            <input value={l} onChange={e=>{ const n=[...licenses]; n[i]=e.target.value; setLicenses(n); setDirty(true); }}
+                            <input value={l.name} disabled={saving} onChange={e=>{ const n=[...licenses]; n[i]={ ...n[i], name: e.target.value }; setLicenses(n); setDirty(true); }}
                                 style={{ border:'none', outline:'none', background:'transparent', fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, width:'100%' }}/>
                             <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>—</span>
                             <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>—</span>
@@ -178,7 +187,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                         </div>
                     ))}
                 </div>
-                <button onClick={()=>{ setLicenses(p=>[...p,'New level']); setDirty(true); }}
+                <button disabled={saving} onClick={()=>{ if (saving) return; setLicenses(p=>[...p,{ name:'New level', was:null }]); setDirty(true); }}
                     style={{ marginTop:8, padding:'6px 12px', background:T.surface, border:`1px solid ${T.borderStrong}`, fontWeight:600, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>
                     + Add level
                 </button>
@@ -226,7 +235,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                         <div style={{position:'fixed',inset:0,zIndex:9998}} onClick={()=>setLicMenu(null)}/>
                         <div style={{position:'fixed',top:licMenu.rect.top,right:licMenu.rect.right,zIndex:9999,background:T.surface,border:`1px solid ${T.border}`,borderRadius:T.r+2,boxShadow:'0 4px 16px rgba(42,38,34,0.12)',minWidth:140,overflow:'hidden'}}>
                             <button onClick={()=>setLicMenu(null)} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Rename</button>
-                            <button onClick={()=>{if(licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
+                            <button onClick={()=>{if(saving||licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={saving||licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
                                 Delete{licenses.length<=1 && <div style={{fontSize:10.5,color:T.inkMuted,marginTop:2}}>Need at least one level</div>}
                             </button>
                         </div>

@@ -1,6 +1,6 @@
 import { db } from '../../db/index.js';
-import { settings, users, opportunities } from '../../db/schema.js';
-import { eq, desc, and, inArray } from 'drizzle-orm';
+import { settings, users, opportunities, dispatchTechnicians, dispatchJobs } from '../../db/schema.js';
+import { eq, desc, and, inArray, notInArray } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAdmin } from './auth.mjs';
 import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { cleanSlackAlerts } from '../../src/utils/slackAlerts.js';
@@ -32,6 +32,8 @@ import { pipelinesRefused, removedPipelines, inUseWords } from '../../src/utils/
 import { isOpenDeal } from '../../src/utils/contactDeals.js';
 import { orgStages, stagesRefused, stagesToStore, stageRenames, removedStages, dealsByStage, stagesInUseWords } from '../../src/utils/stages.js';
 import { stageRenameStatements } from './_stageRename.mjs';
+import { licenseLevelsOf, licensesRefused, licensesToStore, licenseRenames, removedLicenses, holdersByLevel, templateLevelsOf, licensesInUseWords, CLOSED_JOB_STATUSES, LICENSE_RENAME_ALONE } from '../../src/utils/licenseRank.js';
+import { licenseRenameStatements } from './_licenseRename.mjs';
 import { funnelStagesOf } from './_dealScore.mjs';
 // The org's default tax rate a save names (state §0.242): a percent, checked by the quote money's one rule.
 import { percentRefused } from '../../src/utils/quoteTotals.js';
@@ -402,6 +404,27 @@ const handle = async (event, retry) => {
                 const held = stagesInUseWords(goneStages, dealsByStage(rows));
                 if (held) return { statusCode: 409, headers, body: JSON.stringify({ error: held, code: 'inUse', field: 'funnelStages' }) };
             }
+            // The licence levels (state §0.324): a list of names of their own, each fitting the columns that hold one; one renamed
+            // carries the technicians, jobs and job templates holding it — a save of its own, naming no templates; and none dropped
+            // while a technician, an open job or a job template of this org holds it (Jeff, 2 Dec: "Refuse, name holders") — judged
+            // by the list as it stands, the defaults where none was saved.
+            const heldLicenses = 'dispatchLicenses' in data ? licenseLevelsOf(existingExtra) : null;
+            const badLicenses = heldLicenses ? licensesRefused(data.dispatchLicenses, heldLicenses) : null;
+            if (badLicenses) return { statusCode: badLicenses.status, headers, body: JSON.stringify({ error: badLicenses.error, field: badLicenses.field }) };
+            const goneLicenses = heldLicenses ? removedLicenses(data.dispatchLicenses, heldLicenses) : [];
+            const renamedLicenses = heldLicenses ? licenseRenames(data.dispatchLicenses, heldLicenses) : [];
+            if (renamedLicenses.length && 'dispatchJobTemplates' in data) return { statusCode: 400, headers, body: JSON.stringify({ error: LICENSE_RENAME_ALONE, field: 'dispatchJobTemplates' }) };
+            if (heldLicenses) data.dispatchLicenses = licensesToStore(data.dispatchLicenses, heldLicenses);
+            if (goneLicenses.length) {
+                const techs = await db.select({ level: dispatchTechnicians.licenseLevel }).from(dispatchTechnicians)
+                    .where(and(eq(dispatchTechnicians.orgId, orgId), inArray(dispatchTechnicians.licenseLevel, goneLicenses)));
+                const jobs = await db.select({ level: dispatchJobs.minLicense }).from(dispatchJobs)
+                    .where(and(eq(dispatchJobs.orgId, orgId), inArray(dispatchJobs.minLicense, goneLicenses), notInArray(dispatchJobs.status, CLOSED_JOB_STATUSES)));
+                // The job templates as the save leaves them: the body's where it names them, else the stored ones.
+                const templateHolds = holdersByLevel(templateLevelsOf('dispatchJobTemplates' in data ? data.dispatchJobTemplates : existingExtra.dispatchJobTemplates));
+                const held = licensesInUseWords(goneLicenses, holdersByLevel(techs.map((t) => t.level)), holdersByLevel(jobs.map((j) => j.level)), templateHolds);
+                if (held) return { statusCode: 409, headers, body: JSON.stringify({ error: held, code: 'inUse', field: 'dispatchLicenses' }) };
+            }
             // A time-off type named anew whose id its blocks' column cannot hold (state §0.322): refused, nothing written.
             const longTypeId = blockTypeIdsRefused(data, existingExtra);
             if (longTypeId) return { statusCode: longTypeId.status, headers, body: JSON.stringify({ error: longTypeId.error, field: longTypeId.field }) };
@@ -590,8 +613,10 @@ const handle = async (event, retry) => {
             // A renamed stage carries its deals, their history, the automations, the saved reports and the deal model (state
             // §0.302), in the same transaction, each only while the list as stored is this save's.
             const carrying = renamedStages.length ? stageRenameStatements({ orgId, renames: renamedStages, rest: restStages, rev: newRevs.funnelStages }) : [];
+            // A renamed licence level carries its technicians, its jobs and the job templates (state §0.324), likewise.
+            const levelCarrying = renamedLicenses.length ? licenseRenameStatements({ orgId, renames: renamedLicenses, rev: newRevs.dispatchLicenses, templatesRev: mintRev() }) : [];
             let landed = [], renamedRows = [];
-            try { [landed, ...renamedRows] = await db.batch([upsert, ...renaming, ...carrying]); }
+            try { [landed, ...renamedRows] = await db.batch([upsert, ...renaming, ...carrying, ...levelCarrying]); }
             catch (err) { if (!lostFirstInsert(err)) throw err; }
             // Nothing landed: another save changed a key this one writes since this read. Nothing of it was written — no
             // member renamed, no audit. A save that named none of its tokens (Q6 — accepted unchecked), or whose own keys
@@ -603,6 +628,7 @@ const handle = async (event, retry) => {
                 if ((!sent.checked || !moved.some((k) => sentKeys.includes(k))) && retry < 2) return handle(event, retry + 1);
                 return { statusCode: 409, headers, body: JSON.stringify({ error: STALE_ERROR, code: 'stale', stale: moved }) };
             }
+            const [techsCarried, jobsCarried, templatesCarried] = renamedRows.splice(renaming.length + carrying.length).map((rows) => rows.length);
             const [dealsCarried, historiesCarried, rulesCarried, reportsCarried] = renamedRows.splice(renaming.length).map((rows) => rows.length);
             const membersRenamed = renamedRows.reduce((n, rows) => n + rows.length, 0);
             const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -626,7 +652,8 @@ const handle = async (event, retry) => {
                     // A save that renamed members says how many, whatever else it did (state §0.222): a stale tab's list
                     // put back renames them too.
                     + (membersRenamed ? `; ${membersRenamed} member(s) renamed with their team` : '')
-                    + (renamedStages.length ? `; renamed ${renamedStages.map((r) => `"${r.from}" to "${r.to}"`).join(', ')} (${carriedWords})` : ''),
+                    + (renamedStages.length ? `; renamed ${renamedStages.map((r) => `"${r.from}" to "${r.to}"`).join(', ')} (${carriedWords})` : '')
+                    + (renamedLicenses.length ? `; renamed licence levels ${renamedLicenses.map((r) => `"${r.from}" to "${r.to}"`).join(', ')} (${many(techsCarried, 'technician')}, ${many(jobsCarried, 'job')}${templatesCarried ? ', the job templates' : ''})` : ''),
                 userId,
                 userName: callerName,
             });
@@ -634,7 +661,8 @@ const handle = async (event, retry) => {
             // The new tokens of the keys the save SENT — the screen holds their values. A key the server derived is not
             // answered: the screen does not hold its new value, so its next save of it is refused once and reads the latest.
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, sentKeys),
-                ...(renamedStages.length ? { renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried } } : {}) }) };
+                ...(renamedStages.length ? { renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried } } : {}),
+                ...(renamedLicenses.length ? { levelsRenamed: { technicians: techsCarried, jobs: jobsCarried, templates: templatesCarried > 0 } } : {}) }) };
         }
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

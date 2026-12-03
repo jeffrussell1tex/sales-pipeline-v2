@@ -171,6 +171,8 @@ const reportPrompt = [
 // A settings save whose list drops what a deal of the org is in (state §0.297, §0.299): read to be refused, an Admin's alone.
 const CLOSES = [{ name: 'Closed Won', weight: 100 }, { name: 'Closed Lost', weight: 0 }];
 const inUse = (stage, pipelineId) => ({ settings: [{ id: 'org_a', orgId: 'org_a', extra: { pipelines: [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }], funnelStages: [{ name: 'Site visit', weight: 20 }, { name: 'Bid sent', weight: 50 }, ...CLOSES] } }], opportunities: [{ id: 'd1', orgId: 'org_a', stage, pipelineId }] });
+const levelsHeld = { settings: [{ id: 'org_a', orgId: 'org_a', extra: { dispatchLicenses: ['Apprentice', 'Journeyman', 'Master', 'Lead'], dispatchJobTemplates: [{ id: 'tp1', minLicense: 'Journeyman' }] } }],
+    dispatch_technicians: [{ id: 'tech_1', orgId: 'org_a', licenseLevel: 'Master', level: 'Master' }], dispatch_jobs: [{ id: 'job_1', orgId: 'org_a', minLicense: 'Master', level: 'Master', status: 'scheduled' }] };
 const settingsSaves = [
     { what: 'a pipelines list without one an open deal is in', method: 'PUT', body: { pipelines: [{ id: 'p1', name: 'One' }] }, rows: inUse('Proposal', 'p2') },
     { what: 'a stages list without the one a deal is in', method: 'PUT', body: { funnelStages: [{ name: 'Bid sent', weight: 50 }, ...CLOSES] }, rows: inUse('Site visit', 'p1') },
@@ -178,6 +180,9 @@ const settingsSaves = [
     { what: 'a stage renamed, its deals with it', method: 'PUT', body: { funnelStages: [{ name: 'Visit', was: 'Site visit', weight: 20 }, { name: 'Bid sent', weight: 50 }, ...CLOSES] }, rows: inUse('Site visit', 'p1') },
     { what: 'a rename of a stage not saved', method: 'PUT', body: { funnelStages: [{ name: 'Visit', was: 'Nope', weight: 20 }, { name: 'Bid sent', weight: 50 }, ...CLOSES] }, rows: inUse('Site visit', 'p1') },
     { what: 'a stages list with no open stage', method: 'PUT', body: { funnelStages: CLOSES }, rows: inUse('Closed Won', 'p1') },
+    // A licence level (state §0.324): a rename carries its technicians, jobs and job templates; a drop reads what holds it.
+    { what: 'a licence level renamed, its holders with it', method: 'PUT', body: { dispatchLicenses: ['Apprentice', { name: 'Tech', was: 'Journeyman' }, 'Master', 'Lead'] }, rows: levelsHeld },
+    { what: 'a licence level dropped while a technician and an open job hold it', method: 'PUT', body: { dispatchLicenses: ['Apprentice', 'Journeyman', 'Lead'] }, rows: levelsHeld },
 ];
 
 // ── one dispatch customer for one CRM account (state §0.318) ─────────────

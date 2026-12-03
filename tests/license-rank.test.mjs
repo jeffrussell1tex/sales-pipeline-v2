@@ -93,7 +93,7 @@ test('L5 the Settings panels read the levels by the one rule', () => {
     for (const f of ['src/Tabs/settings/dispatch/DispatchSkillsDetail.jsx', 'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx']) {
         const p = code(read(f));
         assert.ok(!p.includes("['Apprentice','Journeyman','Master','Lead']"), f);
-        assert.ok(p.includes("import { licenseLevelsOf } from '../../../utils/licenseRank.js';"), f);
+        assert.ok(/import \{ licenseLevelsOf[ ,][^}]*\} from '\.\.\/\.\.\/\.\.\/utils\/licenseRank\.js';/.test(p), f);   // Skills imports the save's rules too (§0.324)
         assert.ok(/= licenseLevelsOf\(settings\);/.test(p), f);
     }
 });
