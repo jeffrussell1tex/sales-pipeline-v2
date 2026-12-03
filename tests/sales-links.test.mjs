@@ -555,19 +555,23 @@ test("automations.mjs: a rule's create-task assignee is a member of this org —
         ind(12, ONE('assigned')),
         ind(12, 'const [inserted] = await db.insert(automations).values({'));
     const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
+    // Moved in §0.327: the rule is read when the save names its actions, trigger or conditions — the conditions are judged
+    // under the trigger the rule will have (written-selects.test.mjs WS4); the assignees still only when it names actions.
     order(put,
         ind(12, "if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };"),
-        ind(12, "if ('actions' in data) {"),
-        ind(16, 'const [held] = await db.select({ actions: automations.actions }).from(automations)'),
+        ind(12, 'let held = null;'),
+        ind(12, "if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {"),
+        ind(16, '[held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)'),
         ind(20, '.where(and(eq(automations.orgId, orgId), eq(automations.id, data.id))).limit(1);'),
         ind(16, "if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };"),
+        ind(12, "if ('actions' in data) {"),
         ind(16, 'const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, { actions: assigneesOf(held.actions) }, orgId);'),
         ind(16, ONE('assigned')),
         ind(12, '}'),
         ind(12, 'const updates = { updatedAt: new Date() };'),
         ind(12, 'const [updated] = await db'));
-    assert.ok(put.includes(ind(12, "if ('actions' in data) {\n") + ind(16, 'const [held] = await db.select({ actions: automations.actions }).from(automations)\n')),
-        'the read is behind the guard: a toggle ({ id, active }) names no actions and reads nothing');
+    assert.ok(put.includes(ind(12, "if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {\n") + ind(16, '[held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)\n')),
+        'the read is behind the guard: a toggle ({ id, active }) names no actions, trigger or conditions, and reads nothing');
 });
 
 // ── THE GUARD: what saveDroppingRefused never leaves off (design §3.3) ──────

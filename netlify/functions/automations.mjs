@@ -16,6 +16,9 @@ import { verifyAuth }  from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
 import { assigneesOf } from '../../src/utils/linkIds.js';
+// A rule's conditions (state §0.327): each on a field its trigger's events carry, with an operator the engine reads — or
+// one the stored rule holds under the same trigger.
+import { conditionsRefused } from '../../src/utils/automationEvents.js';
 
 const headers = {
     'Content-Type':                'application/json',
@@ -78,6 +81,12 @@ export const handler = async (event) => {
             if (!Array.isArray(data.actions) || data.actions.length === 0) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'at least one action is required' }) };
             }
+            // Its conditions (state §0.327; Jeff, 3 Dec: "Show it, refuse save"): a list, each on a field its trigger's
+            // events carry, with an operator the engine reads — else refused naming the condition, and nothing is written.
+            // None sent is none.
+            const conditions = data.conditions == null ? [] : data.conditions;
+            const badConditions = conditionsRefused(conditions, data.triggerEvent.trim());
+            if (badConditions) return { statusCode: 400, headers, body: JSON.stringify(badConditions) };
             // Each assignee it names is a member of this org (state §0.204): another org's, or an id that names no
             // member, is refused naming the field, and nothing is written.
             const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);
@@ -87,7 +96,7 @@ export const handler = async (event) => {
                 orgId,
                 name:         data.name.trim(),
                 triggerEvent: data.triggerEvent.trim(),
-                conditions:   Array.isArray(data.conditions) ? data.conditions : [],
+                conditions,
                 actions:      data.actions,
                 active:       data.active ?? true,
                 createdBy:    userId,
@@ -105,14 +114,23 @@ export const handler = async (event) => {
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // A rule's create-task assignee is a member of this org (state §0.204), deactivated or invited too; the
             // one the rule holds is never asked again. The rule is read in this org: one it does not hold is 404,
-            // as the update's own. The toggle names no actions and reads nothing.
-            if ('actions' in data) {
-                const [held] = await db.select({ actions: automations.actions }).from(automations)
+            // as the update's own. The toggle names no actions, trigger or conditions, and reads nothing.
+            let held = null;
+            if (['actions', 'triggerEvent', 'conditions'].some((k) => k in data)) {
+                [held] = await db.select({ actions: automations.actions, triggerEvent: automations.triggerEvent, conditions: automations.conditions }).from(automations)
                     .where(and(eq(automations.orgId, orgId), eq(automations.id, data.id))).limit(1);
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            }
+            if ('actions' in data) {
                 const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, { actions: assigneesOf(held.actions) }, orgId);
                 if (assigned.error) return { statusCode: assigned.status, headers, body: JSON.stringify({ error: assigned.error, field: assigned.field }) };
             }
+            // Its conditions (state §0.327), when the save names them or a trigger: judged under the trigger the rule will
+            // have. A field or operator the stored rule holds stands while its trigger does — a rule stored that way before
+            // this check is edited as it is; a trigger changed asks each anew, so a switch never keeps a condition its new
+            // events do not carry (the editor drew it as the new trigger's first field, the save kept it, the rule never ran).
+            const badConditions = 'triggerEvent' in data || 'conditions' in data ? conditionsRefused('conditions' in data ? data.conditions : held.conditions, 'triggerEvent' in data ? data.triggerEvent : held.triggerEvent, held) : null;
+            if (badConditions) return { statusCode: 400, headers, body: JSON.stringify(badConditions) };
             const updates = { updatedAt: new Date() };
             if (data.name         !== undefined) updates.name         = data.name;
             if (data.triggerEvent !== undefined) updates.triggerEvent = data.triggerEvent;

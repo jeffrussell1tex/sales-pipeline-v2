@@ -180,6 +180,26 @@ export function cleanApprovalTiers(tiers, mode) {
     return out;
 }
 
+// An approver the save would clear unseen (state §0.327; Jeff, 3 Dec: "Ask before saving"): a role off the approving
+// roles, or a person named by anything but a member's app id, in the mode the save stores. cleanApprovalTiers stores
+// none for it — and a tier with no approver needs no approval, so the band would open. Words naming the tier, or null.
+// A backup equal to the approver, a backup with no approver and the other mode's keys are dropped by design (no loss).
+export function approverRefusal(tiers, mode) {
+    if (!Array.isArray(tiers) || (mode !== 'role' && mode !== 'person')) return null;
+    for (const [i, t] of tiers.slice(0, 12).entries()) {
+        const kept = cleanApprovalTiers([t], mode)[0];   // this tier alone, as the save would store it
+        const name = `Tier "${String(t?.label ?? '').trim().slice(0, 60) || `Tier ${i + 1}`}"`;
+        if (mode === 'role') {
+            if (t?.approverRole && !kept.approverRole) return `${name}: "${t.approverRole}" is not a role that approves quotes — choose Manager, Admin or No approval needed.`;
+            if (kept.approverRole && t?.backupRole && t.backupRole !== t.approverRole && !kept.backupRole) return `${name}: the backup "${t.backupRole}" is not a role that approves quotes — choose Manager, Admin or No backup.`;
+        } else {
+            if (t?.approverUserId && !kept.approverUserId) return `${name}: its approver is not a member of this workspace — choose an approver, or No approval needed.`;
+            if (kept.approverUserId && t?.backupUserId && t.backupUserId !== t.approverUserId && !kept.backupUserId) return `${name}: its backup is not a member of this workspace — choose a backup, or No backup.`;
+        }
+    }
+    return null;
+}
+
 // The words "this {status} quote", for a refusal.
 const named = (s) => (s === 'Rejected / Lost' || s === 'Rejected' ? 'rejected' : String(s || 'draft').toLowerCase());
 

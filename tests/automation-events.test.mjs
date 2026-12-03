@@ -298,7 +298,8 @@ test('the panel renders the shared vocabulary — no local trigger list, a field
     assert.ok(s.includes('                                {AUTOMATION_TRIGGERS.filter(e => e.group===group).map(ev => ('));
     assert.ok(s.includes("                            {group === 'Deal health' && ("), 'the hourly group says how it fires');
     assert.ok(s.includes('A rule fires once per deal per signal per week, at the deal rep\'s alert hour'));
-    assert.ok(s.includes("                            <select value={c.field} onChange={e => setCond(i,'field',e.target.value)} style={sel}>"), 'the field is chosen, not typed');
+    // Moved in §0.327: the select always holds a string (a condition stored with no field is drawn held, written-selects WS6).
+    assert.ok(s.includes("                            <select value={c.field ?? ''} onChange={e => setCond(i,'field',e.target.value)} style={sel}>"), 'the field is chosen, not typed');
     assert.ok(s.includes('                                {conditionFields(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}'));
     assert.ok(!s.includes('placeholder="Field (e.g. stage, arr)"'), 'REGRESSION: a typed field name a typo turns into "never matches"');
     assert.ok(s.includes("    const addCond = () => setConds(p => [...p, { field: conditionFields(trigger)[0]?.key || '', operator:'eq', value:'' }]);"));

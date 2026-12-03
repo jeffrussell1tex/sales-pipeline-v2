@@ -28,7 +28,7 @@ import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { QPill } from './shared.jsx';
 import {
-    APPROVER_ROLES, cleanApprovalRouting, cleanApprovalTiers, tierNeedsApproval, decidedByWords, approvalTierFor, slaHours,
+    APPROVER_ROLES, cleanApprovalRouting, cleanApprovalTiers, approverRefusal, tierNeedsApproval, decidedByWords, approvalTierFor, slaHours,
     DEFAULT_QUOTE_APPROVAL_TIERS,
 } from '../../../utils/quoteRules.js';
 
@@ -65,7 +65,8 @@ export const ApproverSelect = ({ mode, value, onChange, people, placeholder, off
         <option value="">{placeholder}</option>
         {offerNone && <option value={NONE}>No approval needed</option>}
         {mode === 'role'
-            ? APPROVER_ROLES.filter(r => r !== exclude).map(r => <option key={r} value={r}>{r}</option>)
+            ? <>{APPROVER_ROLES.filter(r => r !== exclude).map(r => <option key={r} value={r}>{r}</option>)}
+                {value && value !== NONE && !APPROVER_ROLES.includes(value) && <option value={value} disabled>{value} (not a role that approves)</option>}</>
             : people.filter(p => p.id !== exclude && (p.eligible || p.id === value)).map(p => <option key={p.id} value={p.id} disabled={!p.eligible}>{p.name}{p.eligible ? '' : ' — no longer an approver'}</option>)}
     </select>
 );
@@ -146,6 +147,10 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
             setSaveError(e.message);
             throw e;
         }
+        // A role or person the cleaner would clear unseen (state §0.327 — Jeff, 3 Dec: "Ask before saving"): the tier would
+        // need no approval. Refused naming the tier, thrown as the choice above is, until one is chosen.
+        const offApprover = approverRefusal(tiers, mode);
+        if (offApprover) { setSaveError(offApprover); throw new Error(offApprover); }
         const clean = cleanApprovalTiers(tiers, mode);
         setSaving(true);
         try {

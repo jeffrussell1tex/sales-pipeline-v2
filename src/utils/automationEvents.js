@@ -122,7 +122,70 @@ export const EVENT_FIELDS = Object.freeze({
 });
 
 /** The fields a condition or a merge field can name for this trigger ([] for an unknown one). */
-export const conditionFields = (trigger) => EVENT_FIELDS[trigger] || [];
+// Only a trigger the list names (state §0.327's review): 'constructor' or '__proto__' read off the object's prototype
+// would hand back a function, and the conditions' check would throw (a 500) where it refuses in words.
+export const conditionFields = (trigger) => (typeof trigger === 'string' && Object.prototype.hasOwnProperty.call(EVENT_FIELDS, trigger) ? EVENT_FIELDS[trigger] : []);
+
+// What every event carries beside its trigger's fields (state §0.327's review): its record's id and owner — the builders
+// below emit both, the engine reads a condition on either, and the editor does not offer them (an id is no choice).
+export const EVENT_KEYS = Object.freeze(['id', 'owner_id']);
+
+/** Does this trigger's event carry this key — a field it offers, or one every event carries? An unknown trigger carries none. */
+export const conditionCarries = (trigger, key) => conditionFields(trigger).some((f) => f.key === key) || (isAutomationTrigger(trigger) && EVENT_KEYS.includes(key));
+
+// The operators a condition names — every one the engine reads (dispatch-automations.mjs evalCondition), and only
+// those: the engine reads one it does not know as a match on every event (state §0.327).
+export const CONDITION_OPERATORS = Object.freeze([
+    Object.freeze({ value: 'eq',       label: 'equals' }),
+    Object.freeze({ value: 'neq',      label: 'does not equal' }),
+    Object.freeze({ value: 'contains', label: 'contains' }),
+    Object.freeze({ value: 'gt',       label: 'greater than' }),
+    Object.freeze({ value: 'lt',       label: 'less than' }),
+    Object.freeze({ value: 'gte',      label: 'at least' }),
+    Object.freeze({ value: 'lte',      label: 'at most' }),
+    Object.freeze({ value: 'exists',   label: 'is not empty' }),
+]);
+
+/** A field's label, whichever trigger carries it; its key where none does, or where two label it apart ('score': "Win
+ *  chance (%)" on a deal, "Lead score" on a lead — the review); "No field" for none. */
+export function fieldLabelOf(key) {
+    if (key === undefined || key === null || key === '') return 'No field';
+    const labels = new Set(Object.values(EVENT_FIELDS).flatMap((fields) => fields.filter((x) => x.key === key).map((x) => x.label)));
+    return labels.size === 1 ? [...labels][0] : String(key);
+}
+
+/** The words of a condition's field the trigger does not offer, drawn held (state §0.327): one its events still carry
+ *  runs, and says so; any other cannot. */
+export const heldFieldLabel = (key, trigger) => `${fieldLabelOf(key)} (${conditionCarries(trigger, key) ? 'not offered here — the rule still reads it' : 'not a field of this trigger'})`;
+
+// A condition the engine cannot run as the editor shows it (state §0.327; Jeff, 3 Dec: "Show it, refuse save"): a field
+// its trigger's events do not carry (`conditionCarries`) — the engine reads it as empty, so the rule never matches — or an operator it does
+// not know. Words, or null. `held` is the stored rule's conditions under the same trigger: a field or operator one of
+// them holds is never asked again.
+export function conditionRefusal(cond, trigger, held = []) {
+    if (!cond || typeof cond !== 'object' || Array.isArray(cond)) return 'this is not a condition — remove it';
+    const kept = Array.isArray(held) ? held.filter((h) => h && typeof h === 'object') : [];
+    if (!conditionCarries(trigger, cond.field) && !kept.some((h) => h.field === cond.field)) {
+        return `${fieldLabelOf(cond.field)} is not a field of this trigger — pick another field or remove the condition`;
+    }
+    if (!CONDITION_OPERATORS.some((o) => o.value === cond.operator) && !kept.some((h) => h.operator === cond.operator)) {
+        return `"${String(cond.operator ?? '')}" is not an operator — pick one`;
+    }
+    return null;
+}
+
+// A write's conditions, judged against the stored rule (`stored`: { triggerEvent, conditions }, or none for a create):
+// held only while the trigger stays the stored one. The first refused, by its place — { error, field: 'conditions' } —
+// or null.
+export function conditionsRefused(conditions, trigger, stored = null) {
+    if (!Array.isArray(conditions)) return { error: 'Conditions must be a list.', field: 'conditions' };
+    const held = stored && stored.triggerEvent === trigger && Array.isArray(stored.conditions) ? stored.conditions : [];
+    for (let i = 0; i < conditions.length; i++) {
+        const words = conditionRefusal(conditions[i], trigger, held);
+        if (words) return { error: `Condition ${i + 1}: ${words}.`, field: 'conditions' };
+    }
+    return null;
+}
 
 // ── Building an event from a row ──────────────────────────────────────────────
 // Each builder reads the STORED row (drizzle camelCase) and emits the payload.

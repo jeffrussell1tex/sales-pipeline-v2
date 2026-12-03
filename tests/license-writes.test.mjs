@@ -172,7 +172,8 @@ test("LW4 the writes: a level named anew asked before any link or write, from th
     before(s, tplRefuse, 'const linked = await checkSettingsLinks(data, existingExtra, orgId);');
     // The keys those checks read without writing are compared in the write (the review): a templates save holds the list it
     // judged by, a drop the templates whose holders it counted — a save of either since is met there and tried again fresh.
-    const readAlso = "const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : [])];";
+    // Moved in §0.327: a job type's category judged by the stored categories is read too (written-selects.test.mjs WS4).
+    const readAlso = "const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : []),\n";
     const compared = 'const compared = [...new Set([...Object.keys(newRevs), ...sentKeys, ...readAlso])];';
     for (const x of [readAlso, compared]) assert.equal(count(s, x), 1, x);
     before(s, readAlso, compared);

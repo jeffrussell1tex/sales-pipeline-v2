@@ -10,6 +10,8 @@ import { useApp } from '../../../AppContext';
 // keys are the engine's own (state §0.124): a trigger offered here is one the
 // engine fires, and a condition names a field the event actually has.
 import { AUTOMATION_TRIGGERS, TRIGGER_GROUPS, HOURLY_TRIGGERS, UPDATABLE_FIELD_OPTIONS, conditionFields, triggerOf, assigneeOptions, assigneeParams } from '../../../utils/automationEvents.js';
+// The operators the engine reads, and a condition it cannot run as shown (state §0.327): drawn as itself, the save refused.
+import { CONDITION_OPERATORS, TASK_PRIORITIES, heldFieldLabel, conditionRefusal, conditionsRefused } from '../../../utils/automationEvents.js';
 import { updateFieldPatch } from '../../../utils/automationEvents.js';
 
 const ACTION_TYPES = [
@@ -18,15 +20,6 @@ const ACTION_TYPES = [
     { value:'webhook',      label:'Fire webhook',      icon:'⚡' },
     { value:'send_slack',   label:'Post to Slack',     icon:'💬' },
     { value:'update_field', label:'Update field',      icon:'✏️' },
-];
-
-const CONDITION_OPERATORS = [
-    { value:'eq',       label:'equals'           },
-    { value:'neq',      label:'does not equal'   },
-    { value:'contains', label:'contains'         },
-    { value:'gt',       label:'greater than'     },
-    { value:'lt',       label:'less than'        },
-    { value:'exists',   label:'is not empty'     },
 ];
 
 const fmtRunAge = (iso) => {
@@ -73,7 +66,8 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
                         <input type="number" min="0" value={action.params.dueOffsetDays??1} onChange={e => setAction(idx,'dueOffsetDays',Number(e.target.value))} style={inp}/></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Priority</label>
                         <select value={action.params.priority||'Medium'} onChange={e => setAction(idx,'priority',e.target.value)} style={sel}>
-                            {['Low','Medium','High'].map(p => <option key={p}>{p}</option>)}</select></div>
+                            {TASK_PRIORITIES.map(p => <option key={p}>{p}</option>)}
+                            {action.params.priority && !TASK_PRIORITIES.includes(action.params.priority) && <option value={action.params.priority} disabled>{action.params.priority} (not a task priority — tasks are made Medium)</option>}</select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Assign to</label>
                         <select value={assignee.value} onChange={e => setAssignee(idx, e.target.value)} style={sel}>
                             {assignee.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}
@@ -111,11 +105,13 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Entity</label>
                         <select value={action.params.entity||'opportunity'} onChange={e => setAction(idx,'entity',e.target.value)} style={sel}>
                             <option value="opportunity">Opportunity</option>
+                            {(action.params.entity || 'opportunity') !== 'opportunity' && <option value={action.params.entity} disabled>{action.params.entity} (not a record a rule updates)</option>}
                         </select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Field</label>
                         <select value={action.params.field||''} onChange={e => setAction(idx,'field',e.target.value)} style={sel}>
                             <option value="">Choose a field…</option>
                             {UPDATABLE_FIELD_OPTIONS.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                            {action.params.field && !UPDATABLE_FIELD_OPTIONS.some(f => f.key === action.params.field) && <option value={action.params.field} disabled>{action.params.field} (not a field a rule sets)</option>}
                         </select></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Value</label>
                         <input value={action.params.value||''} onChange={e => setAction(idx,'value',e.target.value)} placeholder="commit" style={inp}/></div>
@@ -172,6 +168,10 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
     const handleSave = async () => {
         if (held) return;
         if (!name.trim()) { setError('Name is required'); return; }
+        // A condition the engine cannot run as shown (state §0.327 — Jeff, 3 Dec: "Show it, refuse save"): refused naming it,
+        // on the Conditions step, until it is changed or removed.
+        const badConditions = conditionsRefused(conditions, trigger);
+        if (badConditions) { setError(badConditions.error); setStep(2); return; }
         if (actions.length === 0) { setError('Add at least one action'); return; }
         if (actions.some(a => a.type === 'update_field' && !a.params?.field)) { setError('Update field: choose the field to set'); return; }
         const unset = actions.filter(a => a.type === 'update_field').map(a => updateFieldPatch(a.params)).find(r => !r.ok);
@@ -264,11 +264,13 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                     <div style={{ fontSize:12, color:T.inkMid, marginBottom:14 }}>Leave empty to run on every <code style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{trigger}</code> event.</div>
                     {conditions.map((c,i) => (
                         <div key={i} style={{ display:'grid', gridTemplateColumns:'1fr 160px 1fr 28px', gap:8, marginBottom:8, alignItems:'center' }}>
-                            <select value={c.field} onChange={e => setCond(i,'field',e.target.value)} style={sel}>
+                            <select value={c.field ?? ''} onChange={e => setCond(i,'field',e.target.value)} style={sel}>
                                 {conditionFields(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                                {!conditionFields(trigger).some(f => f.key === c.field) && <option value={String(c.field ?? '')} disabled>{heldFieldLabel(c.field, trigger)}</option>}
                             </select>
-                            <select value={c.operator} onChange={e => setCond(i,'operator',e.target.value)} style={sel}>
+                            <select value={c.operator ?? ''} onChange={e => setCond(i,'operator',e.target.value)} style={sel}>
                                 {CONDITION_OPERATORS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                                {!CONDITION_OPERATORS.some(o => o.value === c.operator) && <option value={String(c.operator ?? '')} disabled>{String(c.operator ?? '') || 'None'} (not an operator)</option>}
                             </select>
                             <input value={c.value} onChange={e => setCond(i,'value',e.target.value)} placeholder="Value" style={inp} disabled={c.operator==='exists'}/>
                             <button onClick={() => delCond(i)} style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:18, padding:0 }}>×</button>
@@ -304,6 +306,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                                 {conditions.map((c,i) => (
                                     <div key={i} style={{ fontSize:12.5, color:T.ink, marginBottom:4, fontFamily:'ui-monospace,Menlo,monospace' }}>
                                         {c.field} {c.operator} {c.value}
+                                        {conditionRefusal(c, trigger) && <span style={{ color:T.danger, fontFamily:T.sans }}> — {conditionRefusal(c, trigger)}</span>}
                                     </div>
                                 ))}
                             </div>

@@ -88,6 +88,15 @@ const HELD = [
     'src/Tabs/DispatchTab.jsx <option value={draft.licenseLevel} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.minLicense} disabled>',
     'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx <option value={selected.minLicense} disabled>',
+    // §0.327: the written three (Left by §0.320 (f)) and the Automations panel's other selects — a condition's field and
+    // operator, an update's entity and field, a task's priority; an approval tier's role; a job type's category
+    "src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={String(c.field ?? '')} disabled>",
+    "src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={String(c.operator ?? '')} disabled>",
+    'src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={action.params.entity} disabled>',
+    'src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={action.params.field} disabled>',
+    'src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={action.params.priority} disabled>',
+    'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx <option value={value} disabled>',
+    'src/Tabs/settings/dispatch/DispatchJobTypesDetail.jsx <option value={t.categoryId} disabled>',
 ];
 
 const MAPPED = /(=>|\breturn)\s*\(?\s*$/;

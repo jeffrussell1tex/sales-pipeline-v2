@@ -10,7 +10,7 @@ import { cleanEmailTemplates } from '../../src/utils/emailTemplates.js';
 import { cleanProductTypes } from '../../src/utils/invoices.js';
 // Who approves each discount tier (§0.157): the mode and the tiers, cleaned by the
 // quote rule's own cleaner; quotes.mjs enforces them.
-import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes } from '../../src/utils/quoteRules.js';
+import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes, approverRefusal } from '../../src/utils/quoteRules.js';
 import { randomBytes } from 'crypto';
 import { encrypt, decrypt } from './crypto.mjs';
 import { serverErrorBody, writeAudit, getCallerName } from './_lib.mjs';
@@ -22,6 +22,8 @@ import { QUOTA_PERIODS, cleanQuotaPeriods } from '../../src/utils/quotaPlan.js';
 // The ids inside settings (state §0.221): each list's shape, and the links its entries name.
 import { SETTINGS_LISTS, listShapeRefused } from '../../src/utils/linkIds.js';
 import { checkSettingsLinks } from './_links.mjs';
+// A job type's category is one of the org's job categories (state §0.327).
+import { jobTypeCategoriesRefused } from '../../src/utils/jobTypeCategories.js';
 // The org's time-off types (state §0.322): the list as one rule reads it, and a type id the block column can hold.
 import { blockTypesOf, blockTypeIdsRefused } from '../../src/utils/blockTypes.js';
 // A team is one record (state §0.222): no new duplicate name; a rename renames every member holding the team.
@@ -341,6 +343,11 @@ const handle = async (event, retry) => {
                 if ('approvalRouting' in data && data.approvalRouting != null && !mode) {
                     return { statusCode: 400, headers, body: JSON.stringify({ error: 'Choose who approves: by role or by person.' }) };
                 }
+                // An approver the cleaner would clear unseen (state §0.327 — Jeff, 3 Dec: "Ask before saving"): a role off the
+                // approving roles, or a person by anything but a member's app id — refused naming the tier, nothing written; never
+                // stored as none, which would let the band's discounts through with no approval.
+                const offApprover = approverRefusal('approvalTiers' in data ? data.approvalTiers : existingExtra.approvalTiers, mode);
+                if (offApprover) return { statusCode: 400, headers, body: JSON.stringify({ error: offApprover, field: 'approvalTiers' }) };
                 const tiers = cleanApprovalTiers('approvalTiers' in data ? data.approvalTiers : existingExtra.approvalTiers, mode);
                 const named = [...new Set((tiers || []).flatMap(t => [t.approverUserId, t.backupUserId]).filter(Boolean))];
                 if (named.length) {
@@ -419,6 +426,10 @@ const handle = async (event, retry) => {
             // asked again (state §0.325).
             const badTemplateLevel = 'dispatchJobTemplates' in data ? templateLevelsRefused(data.dispatchJobTemplates, existingExtra.dispatchJobTemplates, heldLicenses ? data.dispatchLicenses : licenseLevelsOf(existingExtra)) : null;
             if (badTemplateLevel) return { statusCode: badTemplateLevel.status, headers, body: JSON.stringify({ error: badTemplateLevel.error, field: badTemplateLevel.field }) };
+            // A job type's category named anew is one of the job categories as this save leaves them — the list it sends, else
+            // the stored one; none is a pick, and the one a type holds is never asked again (state §0.327).
+            const badCategory = 'dispatchJobTypes' in data ? jobTypeCategoriesRefused(data.dispatchJobTypes, existingExtra.dispatchJobTypes, 'dispatchTrades' in data ? data.dispatchTrades : existingExtra.dispatchTrades) : null;
+            if (badCategory) return { statusCode: badCategory.status, headers, body: JSON.stringify({ error: badCategory.error, field: badCategory.field }) };
             if (goneLicenses.length) {
                 const techs = await db.select({ level: dispatchTechnicians.licenseLevel }).from(dispatchTechnicians)
                     .where(and(eq(dispatchTechnicians.orgId, orgId), inArray(dispatchTechnicians.licenseLevel, goneLicenses)));
@@ -598,7 +609,9 @@ const handle = async (event, retry) => {
             // And the keys this save's licence checks read without writing them (state §0.325): a template's level judged by the
             // stored list, a drop's holders among the stored job templates — a save of either since is met in the write, and this
             // one is tried again on a fresh read (refused there, never a template left on a level the list no longer has).
-            const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : [])];
+            // So too a job type's category judged by the stored categories (state §0.327).
+            const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : []),
+                ...('dispatchJobTypes' in data && !('dispatchTrades' in data) ? ['dispatchTrades'] : [])];
             const compared = [...new Set([...Object.keys(newRevs), ...sentKeys, ...readAlso])];
             const dropped = keysDropped(existingExtra, new Set([...Object.keys(extra), 'revs']));
             const upsert = db.insert(settings).values({ ...dbRow, extra: { ...settingsSeeds(), ...patch, revs: newRevs } }).onConflictDoUpdate({

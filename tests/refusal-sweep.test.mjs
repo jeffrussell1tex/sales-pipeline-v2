@@ -96,6 +96,7 @@ import { refusalOf, NETWORK_ERROR } from '../src/utils/storage.js';
 import { maybeSettingsError, settingsSaid } from '../src/Tabs/settings/shared/saveSettings.js';
 import { pressNoticeOf } from '../src/utils/pressNotice.js';
 import { probabilityAfterMove } from '../src/utils/dealProbability.js';
+import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
 import { sentBody, shownRow } from '../src/utils/leaveOut.js';
 import { withTiers } from '../src/utils/accountParent.js';
@@ -2932,18 +2933,20 @@ test('Part 8a review fix: WIRING — the toggle and the menu\'s Pause / Resume a
 // over stubs. A new rule's id is the server's, so after an answer that proved nothing its Create is held with the
 // may-have words (a second press could make a second rule); an edit is said as maybe and may be pressed again (it sends
 // the same rule by id). Only the server's own refusal is "not"; a landed answer that cannot be read is landed.
-const automationSave = async ({ rule = null, answer, held = '', switchOrg = false }) => {
+// Moved in §0.327: the Save refuses a condition the engine cannot run as shown (conditionsRefused — the real one) and
+// opens the Conditions step (setStep).
+const automationSave = async ({ rule = null, answer, held = '', switchOrg = false, conditions = [] }) => {
     const src = code(read(AUTOMATIONS));
     const modal = src.slice(src.indexOf('const AutomationModal = ('));
     const fn = between(modal, '    const handleSave = async () => {', '\n    };') + '\n    };';
-    const did = { sent: [], saving: [], errors: [], held: [], saved: [], closed: 0, panelHeld: [] };
+    const did = { sent: [], saving: [], errors: [], held: [], saved: [], closed: 0, panelHeld: [], steps: [] };
     const handleSave = new Function('held', 'name', 'actions', 'editing', 'rule', 'trigger', 'conditions', 'setSaving', 'setError', 'setHeld',
-        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
+        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
         held, ' Stage alert ', [{ type: 'create_task', params: { title: 'Call', dueOffsetDays: 1, priority: 'Medium' } }], !!rule, rule,
-        'opportunity.stage_changed', [], (v) => did.saving.push(v), (v) => did.errors.push(v), setHeldOf(modal, (v) => did.held.push(v), null, (v) => did.panelHeld.push(v)),
+        'opportunity.stage_changed', conditions, (v) => did.saving.push(v), (v) => did.errors.push(v), setHeldOf(modal, (v) => did.held.push(v), null, (v) => did.panelHeld.push(v)),
         () => 'org_a', () => !switchOrg,
         async (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; },
-        (r) => did.saved.push(r), () => { did.closed++; }, ...U4);
+        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), ...U4);
     await handleSave();
     return did;
 };
@@ -2996,6 +2999,19 @@ test('Part 8a (§0.264): the rule window\'s Save — the server\'s own refusal "
         'const handleSave = async () => {', 'if (held) return;',
         '{(error || held) && <div', '{error || held}</div>}',
         "<IntBtn label={saving?'Saving…':editing?'Save changes':'Create automation'} primary onClick={handleSave} disabled={saving || !!held}/>");
+});
+
+test("§0.327 the rule window's Save: a condition its trigger's events do not carry is refused in words, on the Conditions step, nothing sent — RUN", async () => {
+    const answer = answerOf(201, { automation: { id: 'aut_1' } });
+    // A lead's Email under a stage-move trigger (the trigger switched, the condition kept).
+    const off = await automationSave({ answer, conditions: [{ field: 'to_stage', operator: 'eq', value: 'Won' }, { field: 'email', operator: 'eq', value: 'x' }] });
+    assert.deepEqual([off.sent, off.errors, off.steps, off.saving, off.saved],
+        [[], ['Condition 2: Email is not a field of this trigger — pick another field or remove the condition.'], [2], [], []], 'REGRESSION: saved, the rule never ran');
+    const op = await automationSave({ answer, conditions: [{ field: 'to_stage', operator: 'like', value: 'Won' }] });
+    assert.deepEqual([op.sent, op.errors], [[], ['Condition 1: "like" is not an operator — pick one.']]);
+    const fine = await automationSave({ answer, conditions: [{ field: 'to_stage', operator: 'gte', value: '1' }] });
+    assert.equal(fine.sent.length, 1, 'a condition its events carry, an operator the engine reads: sent');
+    assert.deepEqual(fine.sent[0][2].conditions, [{ field: 'to_stage', operator: 'gte', value: '1' }]);
 });
 
 // Export's Pause / Enable (review fix 1c): a landed 200 whose body is not JSON was put back and said "was not paused".

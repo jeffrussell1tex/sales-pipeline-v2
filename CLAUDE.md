@@ -582,7 +582,17 @@ One commit per verified batch; doc patch in the same commit.
   GUARD, tests/held-options.test.mjs). A form's own default is a value its
   options hold, or none — New Job's Min License none, time off none until a
   type is picked, refused in words; a territory's owner read by one rule,
-  app id or Clerk id (§0.321, Jeff 2 Dec: "None").
+  app id or Clerk id (§0.321, Jeff 2 Dec: "None"). A select whose save
+  WRITES what it holds also has its save ask it (§0.327, guide §18b159;
+  THE GUARD, tests/written-selects.test.mjs): an automation's condition on
+  a field its trigger's events do not carry, or an operator the engine does
+  not know (`CONDITION_OPERATORS`, the engine's eight), refused in words at
+  Save and on the server, one the stored rule holds under its own trigger
+  never asked again (`conditionsRefused`, src/utils/automationEvents.js); an
+  approval tier's approver the clean would drop refused naming the tier,
+  never cleared (`approverRefusal`, quoteRules.js; Jeff: "Ask before
+  saving"); a job type's category named anew one of the categories
+  (`jobTypeCategoriesRefused`). The words are "X (not in your …)".
 - A technician's licence level meets a job's minimum by its org's own
   list (`licenseLevelsOf`, `licenseFit`, src/utils/licenseRank.js), every
   scorer handing it in; a level off the list blocks, naming it (§0.323,

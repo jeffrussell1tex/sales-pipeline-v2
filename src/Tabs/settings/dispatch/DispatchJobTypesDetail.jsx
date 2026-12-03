@@ -75,7 +75,8 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
     const addType = () => {
         const n = newType.name.trim();
         if (!n) return;
-        setTypes(p => [...p, { id: uid('jt'), name: n, categoryId: newType.categoryId || null }]);
+        // Only a category the list holds (state §0.327): one removed since the composer took it is none.
+        setTypes(p => [...p, { id: uid('jt'), name: n, categoryId: cats.some(c => c.id === newType.categoryId) ? newType.categoryId : null }]);
         setNewType({ name: '', categoryId: newType.categoryId });
         setError(''); touch();
     };
@@ -84,6 +85,8 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
         setCats(p => p.filter(c => c.id !== id));
         // Orphaned types become uncategorised rather than disappearing.
         setTypes(p => p.map(t => t.categoryId === id ? { ...t, categoryId: null } : t));
+        // The new-type composer lets it go too (state §0.327): Add stored the removed id.
+        setNewType(p => (p.categoryId === id ? { ...p, categoryId: '' } : p));
         touch();
     };
 
@@ -208,6 +211,7 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
                                 style={{ ...inp, padding: '6px 8px', flex: 1 }}>
                                 <option value="">All categories</option>
                                 {cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                {t.categoryId && !cats.some(c => c.id === t.categoryId) && <option value={t.categoryId} disabled>{t.categoryId} (not in your job categories)</option>}
                             </select>
                             <button onClick={() => { setTypes(p => p.filter(x => x.id !== t.id)); touch(); }}
                                 style={{ background: 'none', border: 'none', color: T.danger, cursor: 'pointer',
