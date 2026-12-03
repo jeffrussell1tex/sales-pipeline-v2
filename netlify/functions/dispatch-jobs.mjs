@@ -18,6 +18,7 @@ import { techOnJob, techPatchHolds } from './_techJobs.mjs';
 import { techMoveRefusal } from '../../src/utils/techMoves.js';   // a technician's move, from where the job stands (state §0.281)
 import { JOB_STATUSES, pressLanded, seenIn, movedWords } from '../../src/utils/jobChanges.js';   // an office save's fromStatus and 'already' (state §0.286), what its screen saw (§0.289)
 import { checkLinks } from './_links.mjs';
+import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a minimum named anew is one of the org's levels (state §0.325)
 import { jobDealRefusal } from './_jobDeal.mjs';   // a job for a deal two customers stand for names one of them (state §0.319)
 
 // A job's customer, service location, CRM account and deal: live rows of this org when a write names
@@ -432,6 +433,10 @@ export const handler = async (event) => {
             // since is no refusal of a create that landed.
             const landed = await heldJob(orgId, data.id);
             if (landed) return landed;
+            // A minimum licence it names is one of the org's levels, exactly as crew scoring ranks it (state §0.325): none is a
+            // pick; the levels are the ones the gate read with the org's settings.
+            const badLevel = levelRefused(data.minLicense, null, licenseLevelsOf(gate.extra), 'minLicense');
+            if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
             // Each link it names is one of this org's (state §0.199).
             const linked = await checkLinks(JOB_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
@@ -606,6 +611,10 @@ export const handler = async (event) => {
             if ('status' in data && !JOB_STATUSES.includes(data.status)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: `status is one of: ${JOB_STATUSES.join(', ')}.`, field: 'status' }) };
             }
+            // A minimum named anew is one of the org's levels; the one the job holds is never asked again — a job done under a
+            // level since dropped keeps it (state §0.325).
+            const badLevel = levelRefused(data.minLicense, current.minLicense, licenseLevelsOf(gate.extra), 'minLicense');
+            if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
 
             // Each link it names anew is one of this org's; one the job already holds is not asked again
             // (state §0.199).

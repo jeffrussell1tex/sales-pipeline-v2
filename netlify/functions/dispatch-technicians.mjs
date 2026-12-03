@@ -5,6 +5,7 @@ import { verifyAuth, isTechnician } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
+import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a level named anew is one of the org's (state §0.325)
 import { loginAsked, loginDecided } from '../../src/utils/techLogin.js';
 
 const techName = (t) => [t?.firstName, t?.lastName].filter(Boolean).join(' ') || t?.email || 'Technician';
@@ -132,6 +133,10 @@ export const handler = async (event) => {
             // A create only (state §0.291): an id this org holds is answered with its row before any link is asked.
             const landed = await heldTechnician(orgId, data.id);
             if (landed) return landed;
+            // A licence level it names is one of the org's, exactly as crew scoring ranks it (state §0.325): none is a pick; the
+            // levels are the ones the gate read with the org's settings.
+            const badLevel = levelRefused(data.licenseLevel, null, licenseLevelsOf(gate.extra), 'licenseLevel');
+            if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
             const linked = await checkLinks(TECH_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             const login = await loginOf(orgId, data.id, data, null);
@@ -190,9 +195,13 @@ export const handler = async (event) => {
             const updates = { updatedAt: new Date() };
 
             // Its vehicle and its login, named anew, are this org's; what it holds is held (state §0.201).
-            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId })
+            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel })
                 .from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId)));
             if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+            // A licence level named anew is one of the org's; the one the technician holds is never asked again — a form opened
+            // before a rename and sent whole names the old name anew, and is refused (state §0.325).
+            const badLevel = levelRefused(data.licenseLevel, current.licenseLevel, licenseLevelsOf(gate.extra), 'licenseLevel');
+            if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
             const linked = await checkLinks(TECH_LINKS, data, current, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             const login = await loginOf(orgId, id, data, current);

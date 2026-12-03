@@ -153,7 +153,8 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // §0.291: the technician answered for a taken id names its login's member too, read in this org — the screen reads the login
     // as one value (the member's app id picked, their Clerk identity stored), and an answer without it reads as another login than the one sent.
     assert.ok(inOrder(t, 'async function heldTechnician(orgId, id) {', '    const memberId = held ? await memberIdOf(orgId, held.userId) : null;', 'technician: normalise({ ...held, memberId })', '\n}'), "the held technician's member");
-    assert.ok(inOrder(t, "            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId })",
+    // Since §0.325 the row's licence level too: a level it holds is never asked again (tests/license-writes.test.mjs LW4).
+    assert.ok(inOrder(t, "            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel })",
         "            if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };",
         '            const linked = await checkLinks(TECH_LINKS, data, current, orgId);', REFUSE,
         '            const login = await loginOf(orgId, id, data, current);',

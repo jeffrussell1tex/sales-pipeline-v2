@@ -131,3 +131,37 @@ export function licensesInUseWords(removed, techs, jobs, templates = {}) {
     }).filter(Boolean);
     return said.length ? `${said.join('; ')}. Move them to another level first.` : null;
 }
+
+// ── A technician's level and a job's minimum, as a write names them (state §0.325, guide §18b157) ──────────────────────
+// A level a write names anew is one of the org's levels, exactly as licenseFit ranks it — the technicians' and jobs'
+// creates and edits, and a job template's minimum in a settings save (OPEN_ITEMS "Left by §0.324" (a); Jeff, 3 Dec: "Send
+// changes + refuse", "All three"). None ('' or null) is a pick. The level the row holds is never asked again: a job done
+// under a level since dropped keeps it (§0.324 drops only what no open job holds), and a row stored before these rules
+// stands until a level is named anew. A listed name the columns cannot hold (a list saved before §0.324) is refused in
+// words, never the database's 500.
+export const LICENSE_PICK = 'Pick a licence level from the list.';
+export const licenseNotListed = (name) => `"${name}" is not one of your licence levels — pick one from the list.`;
+// { status: 400, error, field } — or null, when it may be stored. held: the row's level as stored (null for a create);
+// levels: the org's (licenseLevelsOf — none handed in is none).
+export function levelRefused(value, held, levels, field) {
+    if (value == null || value === '' || value === held) return null;
+    const no = (error) => ({ status: 400, error, field });
+    if (typeof value !== 'string') return no(LICENSE_PICK);
+    if (!(Array.isArray(levels) && levels.includes(value))) return no(licenseNotListed(value));
+    if (value.length > LICENSE_MAX) return no(LICENSE_TOO_LONG);
+    return null;
+}
+// A settings save's job templates: each one's minimum named anew, by levelRefused — held by the stored template of its id —
+// against the levels as the save leaves them; the refusal names the template. What is no template, or no list, is the
+// shape check's (listShapeRefused).
+export function templateLevelsRefused(sent, stored, levels) {
+    if (!Array.isArray(sent)) return null;
+    const isTemplate = (t) => !!t && typeof t === 'object' && !Array.isArray(t);
+    const heldOf = new Map((Array.isArray(stored) ? stored : []).filter((t) => isTemplate(t) && typeof t.id === 'string').map((t) => [t.id, t.minLicense]));
+    for (const t of sent) {
+        if (!isTemplate(t)) continue;
+        const bad = levelRefused(t.minLicense, typeof t.id === 'string' ? heldOf.get(t.id) : undefined, levels, 'dispatchJobTemplates');
+        if (bad) return { ...bad, error: `Job template "${t.name || 'Untitled template'}": ${bad.error}` };
+    }
+    return null;
+}

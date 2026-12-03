@@ -17,6 +17,7 @@ import { to12h } from '../utils/customerNotifications.js';
 // The week board's drop planner — the crew after a drop, the gates, the partial PUT (state §0.134).
 import { planWeekDrop } from '../utils/weekDrop.js';
 import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
+import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
@@ -3608,6 +3609,13 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
         .sort((a, b) => `${a.lastName}${a.firstName}`.localeCompare(`${b.lastName}${b.firstName}`));
 
     const selected = (techsRaw || []).find(t => t.id === selectedId) || null;
+    // The technician as the form took them (state §0.325): an edit sends only what was changed since, so a form opened before
+    // another member's change — a rename of its level (§0.324), a working week set from the week view — never writes it back.
+    const opened = useRef(null);
+    // An edit's fields whose answer proved nothing, by the technician's id (state §0.325): the PUT may have written them, so
+    // the next save of that draft sends each again, whatever the form took — a change put back is never read as none. A form
+    // that takes the technician again from the list forgets them: it no longer holds what was sent (its second review).
+    const unsure = useRef({});
 
     React.useEffect(() => {
         // `startNew` clears selectedId and then sets a blank draft. Without this
@@ -3618,6 +3626,8 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
         // save puts the server's answer in it (state §0.201).
         if (draft && ((draft._isNew && selectedId == null) || draft.id === selectedId)) return;
         setDraft(selected ? { ...selected } : null);
+        opened.current = selected;
+        if (selected) delete unsure.current[selected.id];
         setStatus(null);
     }, [selectedId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -3656,8 +3666,9 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             setStatus({ kind: 'err', msg: 'First and last name are required.' }); return;
         }
         setSaving(true); savingRef.current = true; setStatus(null);
-        let sentNew = null;
-        const keepSentNew = () => { if (sentNew) (unproven.current[sentNew.id] = unproven.current[sentNew.id] || []).push(sentNew); };
+        let sentNew = null, sentEdit = null;
+        const keepUnsure = () => { if (sentEdit) unsure.current[sentEdit.id] = [...new Set([...(unsure.current[sentEdit.id] || []), ...Object.keys(sentEdit).filter((k) => k !== 'id')])]; };
+        const keepSentNew = () => { if (sentNew) (unproven.current[sentNew.id] = unproven.current[sentNew.id] || []).push(sentNew); keepUnsure(); };
         try {
             const body = { ...draft,
                 firstName: draft.firstName.trim(),
@@ -3669,6 +3680,8 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             };
             delete body._isNew;
             if (draft._isNew) sentNew = body;
+            const sent = draft._isNew ? body : techChanges(body, opened.current, unsure.current[draft.id]);
+            if (!draft._isNew) sentEdit = sent;
             const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
             const url = draft._isNew
                 ? '/.netlify/functions/dispatch-technicians'
@@ -3676,7 +3689,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             const res = await dbFetch(url, {
                 method: draft._isNew ? 'POST' : 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
+                body: JSON.stringify(sent),
             });
             if (!res.ok) {   // the ok check first, the house words; a 403 the role's sentence (state §0.248, Q13)
                 const r = await writeRefusalOf(res, 'Your role cannot change technicians.');
@@ -3694,6 +3707,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                     else if (shown.differs) onSaid(alreadySaid('The technician', 'created'));
                     return;
                 }
+                opened.current = held;
                 setDraft(shown.draft); setSelectedId(held.id);
                 setStatus(shown.mine.length ? { kind: 'err', msg: keptSaid('The technician') }
                     : { kind: 'ok', msg: shown.differs ? alreadySaid('The technician', 'created') : 'Technician created' });
@@ -3708,6 +3722,8 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
             // (the pick sent their app id), the row's updatedAt moved, a create is new no more — the form read as
             // unsaved after every save. Nothing changed it while the save was out (set, the picker and guarded
             // hold still), so the answer is this form's.
+            if (saved) opened.current = saved;
+            if (saved) delete unsure.current[saved.id];   // proved: the row it answered is what the next save reads against
             if (saved) { onSaved(saved); setDraft({ ...saved }); setSelectedId(saved.id); }
             setStatus({ kind: 'ok', msg: draft._isNew ? 'Technician created' : 'Saved' });
         } catch (e) {
@@ -3822,6 +3838,9 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                         <CustFieldRow label="License level">
                             <select value={draft.licenseLevel || ''} onChange={e => set('licenseLevel', e.target.value)} style={custInput}>
                                 <option value="">— Not set —</option>
+                                {draft.licenseLevel && !(licenseLevels || []).includes(draft.licenseLevel) && (
+                                    <option value={draft.licenseLevel} disabled>{draft.licenseLevel} (not in your licence list)</option>
+                                )}
                                 {(licenseLevels || []).map(l => <option key={l} value={l}>{l}</option>)}
                             </select>
                             <div style={{ marginTop: 5, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>
@@ -4637,6 +4656,9 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                             <CustFieldRow label="Min license">
                                 <select value={draft.minLicense || ''} onChange={e => set('minLicense', e.target.value)} style={custInput}>
                                     <option value="">— None —</option>
+                                    {draft.minLicense && !(licenseLevels || []).includes(draft.minLicense) && (
+                                        <option value={draft.minLicense} disabled>{draft.minLicense} (not in your licence list)</option>
+                                    )}
                                     {(licenseLevels || []).map(l => <option key={l} value={l}>{l}</option>)}
                                 </select>
                             </CustFieldRow>

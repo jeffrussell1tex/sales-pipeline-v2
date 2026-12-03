@@ -591,7 +591,13 @@ One commit per verified batch; doc patch in the same commit.
   save's own batch (`_licenseRename.mjs`); one dropped while a technician,
   an open job or a job template holds it is a 409 `inUse` naming them (§0.324, Jeff 2 Dec:
   "Refuse, name holders"; guide §18b156; THE GUARD,
-  tests/license-levels.test.mjs).
+  tests/license-levels.test.mjs). A level a technician's, job's or job
+  template's write names anew is one of the org's — a held one never asked
+  again — else a 400 naming the field (`levelRefused`,
+  `templateLevelsRefused`); the technician form sends only its changes
+  (`techChanges`), an unproven edit's fields again; a new template starts
+  on none (§0.325, Jeff 3 Dec: "Send changes + refuse"; guide §18b157; THE
+  GUARD, tests/license-writes.test.mjs).
 - UI follows `docs/`-adjacent style guide (warm stone palette, Plus Jakarta
   Sans, near-black buttons, red only for delete and a danger confirm's
   button — Jeff, 19 Nov: "Keep red").

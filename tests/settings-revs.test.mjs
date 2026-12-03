@@ -150,7 +150,8 @@ test('R4 — the PUT writes the patch alone, merged in SQL, compared on the toke
     assert.ok(s.includes("const aiScrubbed = !('aiSettings' in data) && JSON.stringify(scrubAiSettings(existingExtra.aiSettings) ?? null) !== JSON.stringify(existingExtra.aiSettings ?? null);"), 'REGRESSION: a stored blob\'s junk no longer scrubbed on a save (the scrub\'s own test)');
     assert.ok(s.includes('const patch = pick(extra, written);'));
     assert.ok(s.includes('const newRevs = revsMinted([...written, ...COLUMN_KEYS.filter((k) => k in data)], mintRev);'), 'a token only for what is written');
-    assert.ok(s.includes('const compared = [...new Set([...Object.keys(newRevs), ...sentKeys])];'));
+    // And the keys its licence checks read without writing them (state §0.325; tests/license-writes.test.mjs LW4).
+    assert.ok(s.includes('const compared = [...new Set([...Object.keys(newRevs), ...sentKeys, ...readAlso])];'));
     assert.ok(s.includes("const dropped = keysDropped(existingExtra, new Set([...Object.keys(extra), 'revs']));"), 'a retired key dropped by the list (§0.171), never revs');
     // The write: the insert's whole new row; the update's SQL merge, compared in the same statement.
     assert.ok(s.includes('const upsert = db.insert(settings).values({ ...dbRow, extra: { ...settingsSeeds(), ...patch, revs: newRevs } }).onConflictDoUpdate({'));

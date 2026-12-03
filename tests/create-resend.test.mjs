@@ -22,6 +22,7 @@ import { loginAsked, loginDecided } from '../src/utils/techLogin.js';
 import { coveredJobTypesOf, coveredToStore } from '../src/utils/planLinks.js';
 import { percentRefused } from '../src/utils/quoteTotals.js';
 import { blockTypeTooLong, blockTypeUnstorable } from '../src/utils/blockTypes.js';
+import { licenseLevelsOf, levelRefused } from '../src/utils/licenseRank.js';   // a level a create names, asked after its held look (state §0.325)
 import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
 
 const ROOT = new URL('../', import.meta.url);
@@ -819,6 +820,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         and: (...a) => ['and', ...a], eq: (a, b) => [a, b], ne: (a, b) => [a, '!=', b], JOB_STATUSES: ['unscheduled', 'scheduled'],
         ...Object.fromEntries(CREATES.filter((x) => x.list).map((x) => [x.list, x.list])),
         loginAsked, loginDecided, coveredJobTypesOf, coveredToStore, percentRefused, defaultWorkWeek, blockTypeTooLong, blockTypeUnstorable,
+        licenseLevelsOf, levelRefused, gate: { extra: {} },   // the org's settings as the gate read them: no list saved, the defaults (state §0.325)
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)

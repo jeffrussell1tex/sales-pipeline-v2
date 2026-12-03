@@ -88,6 +88,7 @@ import { fmtMoney, isLiveInvoice } from '../src/utils/invoices.js';
 import { esc, to12h } from '../src/utils/customerNotifications.js';
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, movedWords, jobHolds, JOB_STATUSES } from '../src/utils/jobChanges.js';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
+import { techChanges } from '../src/utils/techChanges.js';   // a technician's edit sends its changes (state §0.325)
 import { T } from '../src/tokens.js';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, alreadySaid, maybeSaid, writeRefusal, writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
 import { withIfRevs, staleOf, STALE_ERROR } from '../src/utils/settingsRevs.js';
@@ -5317,19 +5318,19 @@ const custSave = async ({ answer, switchAt = -1, isNew = false, over = {}, unpro
     return { ...did, unproven, held: savingRef.current, adopting: adopting.current };
 };
 // Since §0.291 a new technician's Save answered 'idInUse' takes the technician an earlier press made, as custSave's does.
-const techSave = async ({ answer, switchAt = -1, isNew = false, over = {}, unproven = { current: {} }, shown = true, edit = null }) => {
+const techSave = async ({ answer, switchAt = -1, isNew = false, over = {}, unproven = { current: {} }, shown = true, edit = null, opened = null, unsure = { current: {} } }) => {
     const did = { sent: [], statuses: [], saving: [], saved: [], drafts: [], selected: [], said: [] };
     const org = { now: 'org_a' };
     const savingRef = { current: false };
     const draft = { ...(isNew ? { _isNew: true } : {}), id: 'dtech_1', firstName: 'Ann ', lastName: 'Lee', userId: '', assignedVehicleId: '', laborRate: '', overtimeRate: '', ...over };
     const save = p10Edited(DISPATCH, "    const save = async () => {\n        if (!draft || !(draft.firstName || '').trim()", '\n    };', edit,
         ['draft', 'setStatus', 'setSaving', 'savingRef', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'onSaved', 'setDraft', 'setSelectedId', 'failureWords', ...U4_NAMES,
-            'heldCreate', 'overStored', 'alreadySaid', 'keptSaid', 'unproven', 'shownRef', 'onSaid'], 'save')(
+            'heldCreate', 'overStored', 'alreadySaid', 'keptSaid', 'unproven', 'shownRef', 'onSaid', 'techChanges', 'opened', 'unsure'], 'save')(
         draft, (v) => did.statuses.push(v), (v) => did.saving.push(v), savingRef, () => 'org_a', p11Fetch(did, answer, org, { switchAt }), (o) => o === org.now, readRefusal,
         (t) => did.saved.push(t), (v) => did.drafts.push(v), (v) => did.selected.push(v), failureWords, ...U4,
-        heldCreate, overStored, alreadySaid, keptSaid, unproven, { current: shown }, (t) => did.said.push(t));
+        heldCreate, overStored, alreadySaid, keptSaid, unproven, { current: shown }, (t) => did.said.push(t), techChanges, { current: opened }, unsure);
     await save();
-    return { ...did, unproven, held: savingRef.current };
+    return { ...did, unproven, unsure, held: savingRef.current };
 };
 
 test('Part 11: the customer and technician saves — each refusal in the house words, a 403 the role\'s sentence; nothing saved — RUN', async () => {
@@ -5560,6 +5561,43 @@ test('§0.291 Part 11: the technician\'s Save — a create an earlier press made
     const view = between(dispatchSrc(), 'const TechniciansView = (', '    const save = async () => {');
     order(view, 'const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLevels, onSaved, onSaid, confirmDiscard }) => {', 'licenseLevel: null, certifications: [], memberId: null });',
         'const unproven = useRef({});', 'const shownRef = useRef(true);', 'React.useEffect(() => { shownRef.current = true; return () => { shownRef.current = false; }; }, []);');
+});
+
+// §0.325 (its review): a technician edit sends only what changed since the form took the technician — so an edit whose answer
+// proved nothing (landed unread, thrown, an unheard refusal) may stand on the row while the form still reads against the row
+// before it; its fields are sent again on that technician's next save, put back or not, until an answer proves the row.
+test('§0.325: a technician edit whose answer proved nothing — its fields sent again on the next save — RUN', async () => {
+    const OPENED = Object.freeze({ id: 'dtech_1', firstName: 'Ann', lastName: 'Lee', userId: null, assignedVehicleId: null, laborRate: null, overtimeRate: null, licenseLevel: 'Journeyman', notes: null });
+    const AS_OPENED = { licenseLevel: 'Journeyman', notes: null };
+    for (const [answer, why] of [[P11_UNREADABLE(), 'landed, its answer unreadable'], [UNSENT(), 'thrown'], [onceOf(500, { error: 'Internal server error', requestId: 'r1' }), 'an unheard refusal']]) {
+        const unsure = { current: {} };
+        const first = await techSave({ answer, over: { ...AS_OPENED, licenseLevel: 'Master' }, opened: OPENED, unsure });
+        assert.deepEqual(first.sent.map((x) => x[2]), [{ id: 'dtech_1', licenseLevel: 'Master' }], `${why}: the change alone sent`);
+        assert.deepEqual(unsure.current, { dtech_1: ['licenseLevel'] }, `${why}: REGRESSION — its fields not kept as unsure`);
+        // Put back as the form took it: still sent — the row may hold the first.
+        const back = await techSave({ answer: onceOf(200, { technician: { ...OPENED } }), over: { ...AS_OPENED, notes: 'x' }, opened: OPENED, unsure });
+        assert.deepEqual(back.sent.map((x) => x[2]), [{ id: 'dtech_1', licenseLevel: 'Journeyman', notes: 'x' }], `${why}: REGRESSION — the level put back read as no change`);
+        assert.deepEqual(unsure.current, {}, `${why}: proved by the answer, none unsure`);
+        const after = await techSave({ answer: onceOf(200, { technician: { ...OPENED } }), over: { ...AS_OPENED, notes: 'y' }, opened: OPENED, unsure });
+        assert.deepEqual(after.sent.map((x) => x[2]), [{ id: 'dtech_1', notes: 'y' }], `${why}: once proved, the changes alone`);
+    }
+    // Two unproven edits in a row: the second adds to the first's, and the next save sends both.
+    const twice = { current: {} };
+    await techSave({ answer: UNSENT(), over: { ...AS_OPENED, licenseLevel: 'Master' }, opened: OPENED, unsure: twice });
+    await techSave({ answer: P11_UNREADABLE(), over: { ...AS_OPENED, notes: 'q' }, opened: OPENED, unsure: twice });
+    assert.deepEqual(twice.current, { dtech_1: ['licenseLevel', 'notes'] }, 'REGRESSION: a second unproven edit forgets the first');
+    const both = await techSave({ answer: onceOf(200, { technician: { ...OPENED } }), over: { ...AS_OPENED }, opened: OPENED, unsure: twice });
+    assert.deepEqual(both.sent.map((x) => x[2]), [{ id: 'dtech_1', licenseLevel: 'Journeyman', notes: null }], 'both sent again, as the form now holds them');
+    // The server's own refusal wrote nothing: none unsure. Another technician's unsure fields are not this one's.
+    const unsure = { current: { dtech_9: ['phone'] } };
+    await techSave({ answer: onceOf(400, { error: 'Pick a licence level from the list.', field: 'licenseLevel' }), over: { ...AS_OPENED, licenseLevel: 'Master' }, opened: OPENED, unsure });
+    assert.deepEqual(unsure.current, { dtech_9: ['phone'] }, "a refusal in the server's words keeps none");
+    const mine = await techSave({ answer: onceOf(200, { technician: { ...OPENED } }), over: { ...AS_OPENED, notes: 'z' }, opened: OPENED, unsure });
+    assert.deepEqual(mine.sent.map((x) => x[2]), [{ id: 'dtech_1', notes: 'z' }]);
+    // A create keeps its bodies, never fields: a POST sends the form whole.
+    const made = { current: {} };
+    await techSave({ answer: P11_UNREADABLE(), isNew: true, over: { notes: 'n' }, unsure: made });
+    assert.deepEqual(made.current, {}, 'a create keeps no unsure fields');
 });
 
 // The job's invoice panel (JobInvoicePanel): its read of the job's invoices (the effect) and its writes (write).

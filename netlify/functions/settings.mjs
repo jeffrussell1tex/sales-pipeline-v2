@@ -32,7 +32,7 @@ import { pipelinesRefused, removedPipelines, inUseWords } from '../../src/utils/
 import { isOpenDeal } from '../../src/utils/contactDeals.js';
 import { orgStages, stagesRefused, stagesToStore, stageRenames, removedStages, dealsByStage, stagesInUseWords } from '../../src/utils/stages.js';
 import { stageRenameStatements } from './_stageRename.mjs';
-import { licenseLevelsOf, licensesRefused, licensesToStore, licenseRenames, removedLicenses, holdersByLevel, templateLevelsOf, licensesInUseWords, CLOSED_JOB_STATUSES, LICENSE_RENAME_ALONE } from '../../src/utils/licenseRank.js';
+import { licenseLevelsOf, licensesRefused, licensesToStore, licenseRenames, removedLicenses, holdersByLevel, templateLevelsOf, licensesInUseWords, CLOSED_JOB_STATUSES, LICENSE_RENAME_ALONE, templateLevelsRefused } from '../../src/utils/licenseRank.js';
 import { licenseRenameStatements } from './_licenseRename.mjs';
 import { funnelStagesOf } from './_dealScore.mjs';
 // The org's default tax rate a save names (state §0.242): a percent, checked by the quote money's one rule.
@@ -415,6 +415,10 @@ const handle = async (event, retry) => {
             const renamedLicenses = heldLicenses ? licenseRenames(data.dispatchLicenses, heldLicenses) : [];
             if (renamedLicenses.length && 'dispatchJobTemplates' in data) return { statusCode: 400, headers, body: JSON.stringify({ error: LICENSE_RENAME_ALONE, field: 'dispatchJobTemplates' }) };
             if (heldLicenses) data.dispatchLicenses = licensesToStore(data.dispatchLicenses, heldLicenses);
+            // A job template's minimum named anew is one of the levels as this save leaves them; the one a template holds is never
+            // asked again (state §0.325).
+            const badTemplateLevel = 'dispatchJobTemplates' in data ? templateLevelsRefused(data.dispatchJobTemplates, existingExtra.dispatchJobTemplates, heldLicenses ? data.dispatchLicenses : licenseLevelsOf(existingExtra)) : null;
+            if (badTemplateLevel) return { statusCode: badTemplateLevel.status, headers, body: JSON.stringify({ error: badTemplateLevel.error, field: badTemplateLevel.field }) };
             if (goneLicenses.length) {
                 const techs = await db.select({ level: dispatchTechnicians.licenseLevel }).from(dispatchTechnicians)
                     .where(and(eq(dispatchTechnicians.orgId, orgId), inArray(dispatchTechnicians.licenseLevel, goneLicenses)));
@@ -591,7 +595,11 @@ const handle = async (event, retry) => {
             const written = writtenKeys(data, Object.keys(extra), { keyAction, aiScrubbed });
             const patch = pick(extra, written);
             const newRevs = revsMinted([...written, ...COLUMN_KEYS.filter((k) => k in data)], mintRev);
-            const compared = [...new Set([...Object.keys(newRevs), ...sentKeys])];
+            // And the keys this save's licence checks read without writing them (state §0.325): a template's level judged by the
+            // stored list, a drop's holders among the stored job templates — a save of either since is met in the write, and this
+            // one is tried again on a fresh read (refused there, never a template left on a level the list no longer has).
+            const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : [])];
+            const compared = [...new Set([...Object.keys(newRevs), ...sentKeys, ...readAlso])];
             const dropped = keysDropped(existingExtra, new Set([...Object.keys(extra), 'revs']));
             const upsert = db.insert(settings).values({ ...dbRow, extra: { ...settingsSeeds(), ...patch, revs: newRevs } }).onConflictDoUpdate({
                 target: settings.id,

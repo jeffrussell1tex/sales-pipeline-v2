@@ -84,6 +84,10 @@ const HELD = [
     // §0.321's review: two more that wrote it — a task QuickLogFab opens as 'Follow-up', an activity a lead's Schedule opens
     'src/components/rails/TaskRail.jsx <option value={formData.type} disabled>',
     'src/components/rails/ActivityRail.jsx <option value={formData.type} disabled>',
+    // §0.325: the three licence selects (Left by §0.320 (a)) — a technician's level, a job's and a job template's minimum
+    'src/Tabs/DispatchTab.jsx <option value={draft.licenseLevel} disabled>',
+    'src/Tabs/DispatchTab.jsx <option value={draft.minLicense} disabled>',
+    'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx <option value={selected.minLicense} disabled>',
 ];
 
 const MAPPED = /(=>|\breturn)\s*\(?\s*$/;
