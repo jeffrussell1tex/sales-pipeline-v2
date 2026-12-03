@@ -166,6 +166,19 @@ export function closeDayInRange(o, from, to) {
 }
 
 /**
+ * A member's attainment for fiscal quarter `period` ({ q, fiscalYear, from, to } — currentQuarter's), state §0.328:
+ * the deals handed in won inside it by close day — every pipeline — against that quarter of that year's plan
+ * (`member.quotaPlans`; a users row's profile). { quota, closedArr, attainPct }: attainPct a whole percent, null with no
+ * quota. One rule for Sales Manager (buildRepStats) and the Monday team digest; no period is none.
+ */
+export function quarterAttainment(member, deals, period) {
+    if (!period) return { quota: 0, closedArr: 0, attainPct: null };
+    const quota = userQuotaFor(member, `Q${period.q}`, period.fiscalYear);
+    const closedArr = sum((Array.isArray(deals) ? deals : []).filter((o) => o?.stage === 'Closed Won' && closeDayInRange(o, period.from, period.to)));
+    return { quota, closedArr, attainPct: quota > 0 ? Math.round((closedArr / quota) * 100) : null };
+}
+
+/**
  * The last `count` fiscal quarters ending with the CURRENT one, oldest first:
  * [{ fiscalYear, q, key, label, from, to, isCurrent }], days inclusive.
  */

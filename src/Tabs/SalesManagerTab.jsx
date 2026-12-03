@@ -7,7 +7,7 @@ import { isoLocal, todayLocal, daysSince } from '../utils/dateLocal';
 import { currentQuarter, fiscalStartOf, fiscalMonthOf } from '../utils/quarters';
 import { cleanQuotaPeriods, quotaPlanOf, quotaDraftRow, editQuotaDraft, checkQuotaSave, quotaRefusal, quotaYearsOffered } from '../utils/quotaPlan.js';
 import { fiscalRange } from '../utils/reportPeriod';
-import { userQuotaFor, closeDayInRange } from '../utils/pipelineReport';
+import { closeDayInRange, quarterAttainment } from '../utils/pipelineReport';
 import { forecastCallOf, withForecastCall, bestCaseOf } from '../utils/forecastCall';
 import { figureToSave } from '../utils/forecastCall.js';   // a blur that changed nothing saves nothing (state §0.315)
 import { T } from '../tokens.js';
@@ -38,7 +38,7 @@ const Avatar = ({ name, size=28 }) => {
 // `period` is the current fiscal quarter from currentQuarter(): { q, fiscalYear, from, to }.
 // Closed and quota are QUARTER-TO-DATE — the deals won inside it by close day
 // (closeDayInRange, §0.75) against that quarter of THIS fiscal year's plan
-// (userQuotaFor, state §0.203 — 0 when the year has none). They used to be every Closed
+// (userQuotaFor, state §0.203 — 0 when the year has none; quarterAttainment since §0.328). They used to be every Closed
 // Won deal the rep ever had against the ANNUAL quota, under a header that names
 // a quarter (state §0.80; Jeff's call). wonOpps stays all-time: the Team tab's
 // win rate reads it.
@@ -50,13 +50,10 @@ function buildRepStats(rep, opportunities, activities, tasks, period) {
     const activeOpps  = allRepOpps.filter(o => !['Closed Won','Closed Lost'].includes(o.stage));
     const wonOpps     = allRepOpps.filter(o => o.stage === 'Closed Won');
     const wonInQ      = wonOpps.filter(o => closeDayInRange(o, period.from, period.to));
-
-    const closedArr   = wonInQ.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
     const pipelineArr = activeOpps.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
 
-    // Quota — this quarter's
-    const quota     = userQuotaFor(rep, `Q${period.q}`, period.fiscalYear);
-    const attainPct = quota > 0 ? Math.round((closedArr / quota) * 100) : null;
+    // Closed, quota and attainment — this quarter's: one rule with the Monday team digest (state §0.328).
+    const { quota, closedArr, attainPct } = quarterAttainment(rep, allRepOpps, period);
 
     // Commit and Best case — the rep's forecast call for THIS quarter, from
     // profile.forecastCalls keyed by quarter (state §0.84). `rep.commit` was a

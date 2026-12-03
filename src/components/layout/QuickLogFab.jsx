@@ -7,10 +7,26 @@ import { T } from '../../tokens.js';
 import { rankMatches, capMatches, searchKey } from '../../utils/searchMatch.js';
 import { unarchived } from '../../utils/pickLink.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { pipelineReader, pipelinesOf } from '../../utils/pipelines.js';
+
+// A deal as Quick log offers it: its name ("Unnamed" with none), and its pipeline's where the org has more than one —
+// every pipeline's open deals are offered (state §0.328), so two of one name in two pipelines are told apart (two in one
+// pipeline still read alike). The list read as the app reads it (pipelinesOf); the reader built once for every option.
+export function quickLogDealLabeller(pipelines) {
+    const list = pipelinesOf(pipelines);
+    const nameOf = (o) => o?.opportunityName || o?.account || 'Unnamed';
+    if (list.length < 2) return nameOf;
+    const of = pipelineReader(list);
+    return (o) => {
+        const p = list.find((x) => x.id === of(o));
+        return p ? `${nameOf(o)} · ${p.name}` : nameOf(o);
+    };
+}
+export const quickLogDealLabel = (o, pipelines) => quickLogDealLabeller(pipelines)(o);
 
 export default function QuickLogFab() {
     const {
-        activeTab, contacts, opportunities, visibleOpportunities, currentUser, addAudit, activities, setActivities,
+        activeTab, contacts, opportunities, visibleAllPipelines, allPipelines, currentUser, addAudit, activities, setActivities,
         quickLogOpen, setQuickLogOpen,
         quickLogForm, setQuickLogForm,
         quickLogContactResults, setQuickLogContactResults,
@@ -19,6 +35,7 @@ export default function QuickLogFab() {
         setUndoToast, adoptDealScores, loadActivities,
         escapeBlocked,
     } = useApp();
+    const dealLabel = quickLogDealLabeller(allPipelines);   // once a render, for every option (state §0.328)
 
     // The log being sent (state §0.252): nothing closes the panel while it is out, and a second press sends nothing —
     // the panel closed on Escape, its backdrop or Cancel mid-send (Cancel emptying the draft), and each press minted a
@@ -137,8 +154,8 @@ export default function QuickLogFab() {
                             <select value={quickLogForm.opportunityId} onChange={e => setQuickLogForm(f => ({ ...f, opportunityId: e.target.value }))}
                                 style={inputStyle}>
                                 <option value="">Type opportunity or account name…</option>
-                                {(visibleOpportunities || []).filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost').map(o => (
-                                    <option key={o.id} value={o.id}>{o.opportunityName || o.account}</option>
+                                {(visibleAllPipelines || []).filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost').map(o => (
+                                    <option key={o.id} value={o.id}>{dealLabel(o)}</option>
                                 ))}
                             </select>
                         </div>

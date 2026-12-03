@@ -842,7 +842,8 @@ loadMyProfile(organization?.id || null);
     const allPipelines = pipelinesOf(settings.pipelines);
     const activePipeline = allPipelines.find(p => p.id === activePipelineId) || defaultPipelineOf(allPipelines);
     const inPipeline = pipelineReader(allPipelines);
-    // A deal made or moved in a pipeline that is not the one on screen leaves the screen: said (state §0.297).
+    // A deal made or moved in a pipeline that is not the one picked leaves the Pipeline board: said (state §0.297; since
+    // §0.328 Home, Reports and Quick log count every pipeline — the board alone follows the one picked).
     const saidElsewhere = (deal) => {
         const to = allPipelines.find(p => p.id === inPipeline(deal));
         if (!to || to.id === activePipeline.id) return;
@@ -875,11 +876,13 @@ loadMyProfile(organization?.id || null);
         return opps;
     };
 
-    const visibleOpportunities = applyViewingFilter(
-        (opportunities || [])
-        .filter(opp => isRepVisible(opp.salesRep))
-        .filter(opp => inPipeline(opp) === activePipeline.id)
+    // Every pipeline's deals the caller may see, through the Viewing slice — what Home, Reports and Quick log count
+    // (state §0.328; Jeff, 3 Dec: "Every pipeline"): a quota has no pipeline in it, and Sales Manager, the digest and an
+    // emailed report count every one. The Pipeline board alone follows the pipeline picked under its Filter, and names it.
+    const visibleAllPipelines = applyViewingFilter(
+        (opportunities || []).filter(opp => isRepVisible(opp.salesRep))
     );
+    const visibleOpportunities = visibleAllPipelines.filter(opp => inPipeline(opp) === activePipeline.id);
     const visibleAccounts = (accounts || [])
         .filter(acc => isRepVisible(acc.accountOwner))
         .filter(acc => !acc.parentAccountId && !acc.parentId);
@@ -1977,7 +1980,8 @@ loadMyProfile(organization?.id || null);
         spiffClaims, setSpiffClaims,
         promptSpiffClaim,
         // Derived/filtered lists
-        visibleOpportunities,
+        visibleAllPipelines,    // every pipeline: Home, Reports, Quick log (state §0.328)
+        visibleOpportunities,   // the pipeline picked: the Pipeline board alone
         visibleAccounts,
         visibleContacts,
         visibleTasks,

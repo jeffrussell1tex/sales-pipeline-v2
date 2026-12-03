@@ -64,12 +64,10 @@ export default function ReportsTab({ leadsEnabled = true }) {
         viewingRep, setViewingRep,
         viewingTeam, setViewingTeam,
         viewingTerritory, setViewingTerritory,
-        visibleOpportunities,
+        visibleAllPipelines,   // every pipeline: a quota has none in it (state §0.328)
         visibleAccounts,
         visibleContacts,
         visibleTasks,
-        activePipeline,
-        allPipelines,
         isMobile,
         setViewingAccount,
         showConfirm,
@@ -190,7 +188,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                 };
 
                 // Role-gated base arrays — everything downstream uses these
-                const roleFilteredOpps       = visibleOpportunities.filter(oppInScope);
+                const roleFilteredOpps       = visibleAllPipelines.filter(oppInScope);
                 const roleFilteredActivities = (activities || []).filter(actInScope);
                 const roleFilteredLeads      = (leads || []).filter(leadInScope);
                 const roleFilteredTasks      = (tasks || []).filter(taskInScope);

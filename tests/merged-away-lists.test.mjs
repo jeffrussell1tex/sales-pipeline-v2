@@ -601,7 +601,7 @@ const WHOLE_READS = {
         ['contacts', 'const scanKey = `${(contacts || []).length}:${(contacts || []).filter(isMergeArchived).length}`;', 2, "the duplicate scan's key, as the accounts' (state §0.207)", STAY],
     ],
     'src/Tabs/HomeTab.jsx': [
-        ['accounts', 'const data = { opportunities: visibleOpportunities || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };', 1, "Home's reports: the report data handed whole to runReport (reportQuery.js), which leaves merged-away accounts out of the Accounts source and counts a deal on one on its survivor (state §0.210; tests/merged-away-cleanup.test.mjs C15)", STAY],
+        ['accounts', 'const data = { opportunities: visibleAllPipelines || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };', 1, "Home's reports: the report data handed whole to runReport (reportQuery.js), which leaves merged-away accounts out of the Accounts source and counts a deal on one on its survivor (state §0.210; tests/merged-away-cleanup.test.mjs C15)", STAY],
     ],
     'src/Tabs/TasksTab.jsx': [
         ['accounts', 'account: a.account || resolveActivityAccount(a, opportunities, accounts, contacts),', 1, "the feed's account (resolveActivityAccount, local, :97): by id — the item's own accountId, else its deal's (a merge moves tasks', activities' and deals' accountId, merge.mjs) — else the name it stores; a stale write is the filed edge", STAY],

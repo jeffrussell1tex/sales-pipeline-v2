@@ -456,7 +456,8 @@ test('the hourly digest: what went is recorded for the member\'s own day, so a r
     assert.equal(store.get('org_2|usr_m2|managerTeamDigest'), '2026-11-23');
     assert.deepEqual(team(await run(MON, FOUR, store)), [], 'REGRESSION (§0.310): a retry sent the team digests again');
     // A team digest whose record or reads fail before its send: counted, the other Admin's sent; the retry sends the one left.
-    for (const [what, n] of [['select opportunities', 1], ['select activities', 1], ['select opportunities', 2]]) {
+    // §0.328: the org's fiscal start, read for each team digest — a failed one counted, never January.
+    for (const [what, n] of [['select opportunities', 1], ['select activities', 1], ['select opportunities', 2], ['select settings', 1], ['select settings', 2]]) {
         store = new Map();
         const first = await run(MON, FOUR, store, { fails: (op, k) => op.kind + ' ' + op.table === what && k === n });
         assert.deepEqual([first.status, first.body], [500, said(0, 1)], what + ' #' + n);

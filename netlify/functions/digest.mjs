@@ -20,7 +20,11 @@
 import { db } from '../../db/index.js';
 // Every link into the app a digest carries (state §0.237).
 import { appLink } from '../../src/utils/appLinks.js';
-import { users, opportunities, tasks, activities, digestSends } from '../../db/schema.js';
+import { users, opportunities, tasks, activities, digestSends, settings } from '../../db/schema.js';
+// The team digest's attainment: Sales Manager's rule, for the org's own fiscal quarter (state §0.328).
+import { quarterAttainment } from '../../src/utils/pipelineReport.js';
+import { currentQuarter, fiscalStartOf } from '../../src/utils/quarters.js';
+import { parseLocalDate } from '../../src/utils/dateLocal.js';
 import { gte, eq, and } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { sendSms, smsTemplates, normalizePhone } from './send-sms.mjs';
@@ -382,6 +386,10 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                     if (await sentOn(mgr, 'managerTeamDigest', day)) continue;   // went this day: a retry sends it no second time
 
                     const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, mgr.orgId));
+                    // The org's fiscal quarter on the manager's own day (state §0.328): a read that fails throws — this
+                    // manager counted and left, never a digest of every rep's attainment "—".
+                    const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);
+                    const period   = currentQuarter(fiscalStartOf(fiscalRow?.fiscalYearStart), parseLocalDate(day));
                     const allTasks = await db.select().from(tasks).where(eq(tasks.orgId, mgr.orgId));
                     const allActs  = await db.select().from(activities).where(eq(activities.orgId, mgr.orgId));
                     const today    = now.toISOString().slice(0, 10);
@@ -413,11 +421,11 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                         const pipelineArr = repOpps.reduce((s,o) => s + (parseFloat(o.arr)||0), 0);
                         const dealCount   = repOpps.length;
 
-                        const quota = rep.quotaType === 'quarterly'
-                            ? ['q1','q2','q3','q4'].reduce((s,q) => s + (rep[q+'Quota']||0), 0) / 4
-                            : (rep.annualQuota || 0) / 4;
-                        const wonArr     = wonOpps.reduce((s,o) => s + (parseFloat(o.arr)||0), 0);
-                        const attainPct  = quota > 0 ? Math.round((wonArr / quota) * 100) : null;
+                        // This quarter's wins by close day, every pipeline, against that quarter of the rep's plan
+                        // (profile.quotaPlans) — Sales Manager's rule (state §0.328). It read rep.annualQuota and
+                        // rep.q1Quota… at the top of the row, which no users row has: every rep "—", 10 points off,
+                        // and its numerator was every deal the rep ever won.
+                        const { attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);
 
                         // Health score (mirrors frontend logic)
                         let score = 100;
@@ -537,7 +545,7 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                             </div>
                             <table>
                                 <thead><tr>
-                                    <th>Rep</th><th>Score</th><th>Status</th><th>Pipeline</th><th>Win rate</th><th>Attainment</th><th>Activity</th>
+                                    <th>Rep</th><th>Score</th><th>Status</th><th>Pipeline</th><th>Win rate</th><th>Attainment · ${period.label}</th><th>Activity</th>
                                 </tr></thead>
                                 <tbody>${repRowsHtml}</tbody>
                             </table>

@@ -158,7 +158,7 @@ export default function HomeTab() {
         currentUser, userRole, canSeeAll, spiffClaims,
         getStageColor,
         getKpiColor,
-        visibleOpportunities, visibleTasks, activePipeline, allPipelines, stages,
+        visibleAllPipelines, visibleTasks, stages,   // every pipeline the caller may see (state §0.328)
         calendarEvents, calendarConnected, calendarLoading, calendarError, fetchCalendarEvents, calendarRead,
         setActiveTab, isMobile,
         coachingNotes, coachingNotesError, markCoachingNoteRead, currentUserId, setPressNotices,
@@ -194,14 +194,14 @@ export default function HomeTab() {
     const pinnedReports = React.useMemo(() => {
         const ids = Array.isArray(myProfile?.pinnedReports) ? myProfile.pinnedReports : [];
         if (!ids.length || !homeReports.length) return [];
-        const data = { opportunities: visibleOpportunities || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };
+        const data = { opportunities: visibleAllPipelines || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };
         const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
         return ids.map(id => homeReports.find(r => r.id === id)).filter(Boolean).map(r => ({
             report: r,
             chartType: REPORT_CHARTS.some(c => c.id === r.chartType) ? r.chartType : 'table',
             result: r.config?.templateId ? null : runReport({ source: r.source, dims: r.dims || [], metrics: r.metrics || [], period: r.filters?.period || 'all', from: r.filters?.from || '', to: r.filters?.to || '', where: r.filters?.where || [], limit: 8 }, data, { fiscalStart }),
         }));
-    }, [myProfile, homeReports, visibleOpportunities, accounts, leads, activities, settings]);
+    }, [myProfile, homeReports, visibleAllPipelines, accounts, leads, activities, settings]);
     const openPinnedReport = (r) => {
         try { localStorage.setItem('tab:reports:subTab', 'custom'); localStorage.setItem('tab:reports:openReport', r.id); } catch { /* storage unavailable */ }
         setActiveTab('reports');
@@ -329,7 +329,7 @@ export default function HomeTab() {
         const timeStr   = ev.start?.dateTime
             ? new Date(ev.start.dateTime).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
             : 'All day';
-        const linkedOpp = ev.oppId ? visibleOpportunities.find(o => o.id === ev.oppId) : null;
+        const linkedOpp = ev.oppId ? visibleAllPipelines.find(o => o.id === ev.oppId) : null;
         plate.push({
             type:      'meeting',
             urgency:   'meeting',
@@ -367,7 +367,7 @@ export default function HomeTab() {
     }
 
     todayTasks.filter(t => !overdueTasks.includes(t)).forEach(t => {
-        const relOpp = t.opportunityId ? visibleOpportunities.find(o => o.id === t.opportunityId) : null;
+        const relOpp = t.opportunityId ? visibleAllPipelines.find(o => o.id === t.opportunityId) : null;
         plate.push({
             type:      'task',
             urgency:   'today',
@@ -412,7 +412,7 @@ export default function HomeTab() {
     const quotaReady     = !!myProfileHere && !!activeOrgId && settingsOrgId === activeOrgId;
 
     // Always scoped to current user — canSeeAll Admins/Managers still see their own home
-    const myOpps         = visibleOpportunities.filter(o => !o.salesRep || o.salesRep === currentUser);
+    const myOpps         = visibleAllPipelines.filter(o => !o.salesRep || o.salesRep === currentUser);
     const myClosedWonARR = myOpps.filter(o => o.stage === 'Closed Won' && closeDayInRange(o, quarterStart, quarterEnd)).reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
     const laneOf         = laneReader(settings);
     const myCommitARR    = myOpps.filter(o => {
@@ -490,7 +490,7 @@ export default function HomeTab() {
     });
     const stillOpenTasks = openTasks.length;
 
-    const dealsAdvanced = visibleOpportunities.filter(o => {
+    const dealsAdvanced = visibleAllPipelines.filter(o => {
         const sc = o.stageChangedDate || '';
         return sc >= weekStartStr && !['Closed Won','Closed Lost'].includes(o.stage);
     });
@@ -499,7 +499,7 @@ export default function HomeTab() {
     // ── "Worth Your Attention" ────────────────────────────────
     const worthAttention = (() => {
         const items = [];
-        const activeOpps = visibleOpportunities.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
+        const activeOpps = visibleAllPipelines.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
         const directory = contactIndex(contacts);   // the caller's contacts, indexed once for every deal below
 
         activeOpps.forEach(opp => {
@@ -949,7 +949,7 @@ export default function HomeTab() {
                                     {recentFeed.map((act, idx) => {
                                         const name     = act.salesRep || act.author || currentUser;
                                         const initials = name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase();
-                                        const relOpp   = act.opportunityId ? visibleOpportunities.find(o => o.id === act.opportunityId) : null;
+                                        const relOpp   = act.opportunityId ? visibleAllPipelines.find(o => o.id === act.opportunityId) : null;
 
                                         return (
                                             <div key={act.id || idx} style={{

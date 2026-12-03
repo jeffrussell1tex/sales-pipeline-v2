@@ -239,6 +239,8 @@ const NOT_READS = [
     ['src/utils/settingsCards.js', "if (item.id === 'fiscal-year') statusDetail = fiscalYearDetail(settings?.fiscalYearStart);"],
     // The settings PUT's columns a revision token covers (state §0.224): the key's name, not a read of the start.
     ['src/utils/settingsRevs.js', "export const COLUMN_KEYS = Object.freeze(['companyName', 'companyLogo', 'fiscalYearStart', 'taskTypes', 'verticalMarkets']);"],
+    // The team digest's column, selected; read through fiscalStartOf on the next line (state §0.328).
+    ['netlify/functions/digest.mjs', 'const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);'],
 ];
 const STORE = ['netlify/functions/settings.mjs', 'src/utils/settingsDefaults.js'];
 // Quarter arithmetic on the start: quarters.js and reportPeriod.js own it; the Fiscal year page's ribbon draws the
@@ -276,7 +278,7 @@ test('THE GUARD: one reader of a company\'s fiscal start — every read of fisca
             if (ARITH.test(line) || held.some((re) => re.test(line))) assert.ok(allowed(OWN_ARITH), `${p}:${n + 1} does its own quarter arithmetic on the start — use quarterOf / fiscalRange: ${t}`);
         });
     }
-    assert.ok(reads >= 18, `the guard saw ${reads} reads`);
+    assert.ok(reads >= 19, `the guard saw ${reads} reads`);   // §0.328: the team digest's
     // its patterns, on fixtures
     for (const bad of ['const fs = Number(settings.fiscalYearStart) || 10;', 'const fs = settings?.fiscalYearStart ?? 10;',
         "const fs = parseInt(String(settings.fiscalYearStart)) || '10';", 'const { fiscalYearStart: fs } = settings;', 'const fs = parseInt(settings?.fiscalYearStart) || 10;'])

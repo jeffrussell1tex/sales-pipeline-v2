@@ -130,11 +130,14 @@ test('SalesManagerTab takes its quarter from quarters.js with the org fiscal sta
 // ── the totals are on the same quarter as the header (Jeff, 3 Sep) ──────────
 
 test('Closed and Quota are quarter-to-date: won by close day inside the quarter, against that quarter\'s figure', () => {
-    assert.match(smt, /import \{ userQuotaFor, closeDayInRange \} from '\.\.\/utils\/pipelineReport';/);
+    assert.match(smt, /import \{ closeDayInRange, quarterAttainment \} from '\.\.\/utils\/pipelineReport';/);
     assert.match(smt, /function buildRepStats\(rep, opportunities, activities, tasks, period\)/, 'the stats take the quarter');
     assert.match(smt, /const wonInQ\s+= wonOpps\.filter\(o => closeDayInRange\(o, period\.from, period\.to\)\);/);
-    assert.match(smt, /const closedArr\s+= wonInQ\.reduce/, 'closed sums the in-quarter wins, not every win ever');
-    assert.match(smt, /const quota\s+= userQuotaFor\(rep, `Q\$\{period\.q\}`, period\.fiscalYear\);/, "this quarter of THIS fiscal year's plan (state §0.203), not the annual figure");
+    // Since §0.328 closed, quota and attainment are one rule with the Monday digest's — quarterAttainment, RUN in
+    // tests/every-pipeline.test.mjs EP1: the in-quarter wins by close day, against that quarter of THIS fiscal year's plan.
+    assert.match(smt, /const \{ quota, closedArr, attainPct \} = quarterAttainment\(rep, allRepOpps, period\);/, 'closed sums the in-quarter wins, not every win ever, against this quarter of THIS fiscal year\'s plan (state §0.203)');
+    const pr = readFileSync(new URL('../src/utils/pipelineReport.js', import.meta.url), 'utf8');
+    assert.ok(pr.includes("const quota = userQuotaFor(member, `Q${period.q}`, period.fiscalYear);") && pr.includes("o?.stage === 'Closed Won' && closeDayInRange(o, period.from, period.to)"), 'the rule: this quarter\'s plan, the wins by close day inside it');
     assert.doesNotMatch(smt, /rep\.annualQuota \|\| 0/, 'the old annual-or-summed-quarterlies block');
     assert.match(smt, /buildRepStats\(rep, opportunities, activities, tasks, curQ\)/, 'the memo hands the current quarter in');
     assert.match(smt, /\[visibleReps, opportunities, activities, tasks, curQ\.key\]/, 'and re-runs when the quarter turns');

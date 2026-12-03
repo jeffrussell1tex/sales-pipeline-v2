@@ -2515,10 +2515,10 @@ to add meetings. Nothing in the app adds a meeting to Google:
   (f) a pipeline's own copy of the stage names is not renamed with them (beside left by §0.297 (b)); (g) a stages save rescores no deal: each keeps its score until its next save or activity, Train now or the night's pass; and a list that names no open stage is read by the score as it is stored (Low);
   (h) a deal moved into a stage in the moment a save drops it lands off the list (as a pipeline's, left by §0.297 (i); Low, by design); (i) a saved view naming a stage gone shows no deals, though its filter now names it (Low).
 - **Left by §0.297** (24 Nov; its map and reviews; read in code; none fixed):
-  (a) **a question for Jeff**: Home and Reports count one pipeline's deals — the one last picked under Pipeline → Filter — against a rep's whole quota, and name it nowhere; Sales Manager, the quota board and the digest count every pipeline; a saved report emailed differs from the one on screen. An org of one pipeline sees nothing (Medium for real UKG, which has three);
+  ~~(a) **a question for Jeff**: Home and Reports count one pipeline's deals — the one last picked under Pipeline → Filter — against a rep's whole quota, and name it nowhere; Sales Manager, the quota board and the digest count every pipeline; a saved report emailed differs from the one on screen. An org of one pipeline sees nothing (Medium for real UKG, which has three);~~ — **DONE in §0.328 (BUILT 3 Dec; guide §18b160)** (Jeff, 3 Dec: "Every pipeline"): Home, Reports and Quick log count every pipeline the caller may see (`visibleAllPipelines`); the Pipeline board alone follows the one picked; an emailed report's other differences are "Left by §0.328" (f);
   (b) **a question for Jeff**: a pipeline's own stages and the Assignment rules are read by nothing (the page says so now; the rules card shows only where some were saved) — take them out, or build them (Low);
   (c) no screen renames a pipeline, or moves its deals to another at once (Low);
-  (d) quick log offers the deals of the pipeline on screen alone (Low);
+  ~~(d) quick log offers the deals of the pipeline on screen alone (Low);~~ — **DONE in §0.328 (BUILT 3 Dec; guide §18b160 rule 4)**: every pipeline's open deals, each naming its pipeline where the org has more than one;
   (e) the public API and the webhooks hand out the pipeline id stored, and the public API filters by it — a deal drawn in the default one is not answered for its id (Low);
   (f) a backup's restore lands deals and a pipelines list unchecked — its deals count in the default one where the org lacks theirs; the `pipelines` table it carries is read by nothing else (Low);
   (g) Settings' card counts the stored stages, and its check "Default pipeline set" asks only that there is a pipeline; Funnel stages' "Used in" is fixed text (taken out in §0.299) (Low);
@@ -3230,6 +3230,15 @@ to add meetings. Nothing in the app adds a meeting to Google:
   (d) **the display-only selects remain**: some thirty selects still draw a held value as their first option or "None" — an untouched Save keeps it (OPEN_ITEMS "Left by §0.320" (a)'s list less the panels done here: the technician's Assigned vehicle and the vehicle's technician, the job editor's Category and Type, the Price Book's Unit, the team window's Manager, Territory and Vertical, and the others the §0.327 map found — the report builder's period, New Job's Linked Opportunity, the deal window's Reason Won/Lost). Recommended: a batch per screen group, the held value drawn disabled (§18b153) (Low).
   (e) **`CSelect` has no held rule**: the house custom select draws a value its options lack as its placeholder. Recommended: the held option as a disabled row, with (d) (Low).
   (f) **the held words**: §0.327's are the family Jeff chose ("X (not in your …)", "X (not a … )"); the older ones — "— no longer an approver", "— not in the roster", "Unknown member", "Unlisted type (…)", "Deleted template" — move over in a later batch, with "Left by §0.320" (b) and "Left by §0.321" (f) (Low).
+- **Left by §0.328** (3 Dec; its map and its review; read in code; Jeff, 3 Dec: file them, the digest fixed): (a) **Home's "Worth your attention → See all" opens a board without the deals Home listed**: Home counts every pipeline since §0.328, the button only switches to the Pipeline tab, and the board shows the pipeline picked — a stalled deal in another pipeline is on Home and not on the board, neither screen saying why (Low; the cards each open their deal). Sales Manager's "Pipeline" / "Their pipeline" buttons (SalesManagerTab.jsx:1391, :1636) likewise, older. Recommended: the press names the pipeline it opens, or opens the board on every pipeline — Jeff's call.
+  (b) **a question for Jeff — Reports cannot be cut to one pipeline**: before §0.328 the Filter pick narrowed every Reports figure, unnamed — the only way to read one pipeline's funnel or win rate; the report builder has no Pipeline dimension or filter (reportQuery.js OPP_DIMS, the `where` allowlist; the prompt readers). Recommended: a Pipeline dimension and filter over `pipelineReader` (Low; UKG has three).
+  (c) **which deals are a rep's, four ways**: Home `!o.salesRep || o.salesRep === currentUser` (an unassigned deal counts as every rep's, now from every pipeline), Reports `(o.salesRep || o.assignedTo) === rep`, Sales Manager `o.salesRep === rep.name || o.assignedTo === rep.name` (one deal can count for two reps), the digest `o.ownerId === rep.id`; Home's quota card sums the quarter itself (HomeTab.jsx:411-422) where Sales Manager and the digest read `quarterAttainment`; its bar caps the percent at 100. Recommended: one rule, by owner id, then Home on `quarterAttainment` (Medium).
+  (d) **the digest's attainment is quarter to date against the whole quarter**: early in a quarter every rep with a plan reads near 0% — 25 health points off, "N reps need attention" up, "⚠️ Team quota attainment averaging X%" on the first Mondays; Sales Manager uses the same thresholds. The column names the quarter since §0.328. Recommended: pace it against the quarter gone (`period.daysLeft`), or say "to date" in the insight — Jeff's call (Low). The digest also decides open and won by the literal 'Closed Won' / 'Closed Lost' (digest.mjs, pipeline-alerts.mjs), and reads `profile.managedReps` and `profile.alertTime`, which nothing writes (older, §0.159).
+  (e) **Reports' periods and sums differ from Sales Manager's**: its Period filter dates a deal by `forecastedCloseDate || createdDate` (ReportsTab.jsx:236, reportQuery.js:282), so a won deal counts in a quarter by its forecast date; the Pipeline ring's and the leaderboard's Closed add `implementationCost`; "Quota pacing" sums every member's quota, no slice and no role; Template t1's "Your commits this month" has no window and is not the caller's alone for an Admin or Manager (Low).
+  (f) **an emailed report is not the one on screen**: report-deliveries.mjs runs a Manager owner's report over the whole org (their screen, their team), none of Reports' slices; a template report (t1-t6) can be delivered — `deliverReport` does not check `templateId` (Low).
+  (g) **Sales Manager's words**: the team bar prints "Commit to date {commit} of {quota} · {pct}%" where the percent is closed over quota (SalesManagerTab.jsx:1256, :1312); Coaching's red flags say "in this period" over all-time deals (:1414-1435); Today → Stuck Deals is not narrowed to `visibleReps` (:1560) (Low).
+  (h) **dead code and house rules seen**: `getKpiColor` is called by nothing (Settings → KPI thresholds' Attainment colours nothing); QuotaRepCard.jsx, the Viewing bar and SliceDropdown are never drawn, and App's `totalRevenue` / `avgRevenue` (the board's pipeline only) are read by nothing; AccountsTab.jsx:848 defines `Lane` inside a component and ReportsTab.jsx's SavedReportsTab's Template components (PanelD, SecHdrD, KpiD, StageChipD) likewise — CLAUDE.md's module-scope rule; Accounts and Contacts match deals to an account by name (AccountsTab.jsx:49, ContactsTab.jsx:381); Export PDF uses `alert()` (ReportsTab.jsx:471) (Low).
+  (i) **the digests put member names in their HTML unescaped** (older; §0.328's second review): digest.mjs greets `Hi ${user.name}` and `Hi ${mgr.name}` and draws each rep's `${r.name}` with no escaping — a member named `<img …>` puts markup in another member's mail, within one org (a name is written by the org's own members). The helper is there (`esc`, src/utils/customerNotifications.js, send-email.mjs's `escHtml`). Recommended: a class-wide scan of every email that draws a member's or record's name, each escaped, the scan committed as a test (Medium).
 - ~~**One customer for one CRM account is read, then written** (§0.214; read
   in code): dispatch-customers.mjs asks for another customer of the account
   before its insert, with no index under it, so two creates at one instant
@@ -3478,10 +3487,12 @@ to add meetings. Nothing in the app adds a meeting to Google:
   difference is filed (§3.5, Reports: "a pinned report on Home uses the
   app's visibility, the tab its own scope"). So a rep's email can count
   fewer accounts than both screens, and fewer leads, activities and
-  deals than Home. For any role it can also count more deals than
+  deals than Home. ~~For any role it can also count more deals than
   either: both screens hold only the active pipeline's
   (`visibleOpportunities`, App.jsx:834-838), the email every pipeline's
-  (`runReport` filters by no pipeline; no line here names it). Yet
+  (`runReport` filters by no pipeline; no line here names it).~~ (Since
+  §0.328 both screens count every pipeline the caller may see,
+  `visibleAllPipelines`, as the email does.) Yet
   report-deliveries.mjs:96-97 says "the table sent is the picture the
   builder showed", and state §0.135 (ACCELEREP_CURRENT_STATE.md:5863)
   calls the own-only read "the server's rule". It also asks `canSeeAll`
@@ -3560,12 +3571,16 @@ to add meetings. Nothing in the app adds a meeting to Google:
 - **Three stored `createdBy` columns hold a Clerk id** (§0.240's map): `audit-stream.mjs:72`, `automations.mjs:93`, `webhooks.mjs:190`, and Dispatch's status changes (`dispatch-jobs.mjs` `recordStatusChange(..., userId)` as `changedBy`). No screen shows them today (Automations resolves `triggeredBy` by `recordName`). Recommended: the member's app id where one is stored, before any screen reads them. Low. **Since §0.250 (14 Nov — the batch's map, its house-rules check; read in code; older): the house's maker is two things — one rule wanted.** A member NAME: products, quotes and deals (`createdBy`, from `getCallerName` — a deal's single create from `resolveCaller` since §0.292 — none when it names none), saved reports' and documents' `ownerName` (documents.mjs:348 falls back to 'Unknown'), Dispatch's schedule blocks (dispatch-schedule-blocks.mjs:115). A CLERK id: export schedules (export-schedules.mjs:65), GDPR requests (export-dsr.mjs:97), Dispatch jobs (dispatch-jobs.mjs:383), quote-to-job (quote-to-job.mjs:179), invoices (invoices.mjs:170), API keys (api-keys.mjs:80), and the three above. And a settings list's, from the screen: a quote template's Duplicate stamps `createdBy` / `createdByName` from a mock member (`CURRENT_USER`, "Bea Chen", src/Tabs/settings/quoting/QuoteTemplatesDetail.jsx:22, :1249), saved with the org's `quoteTemplates` (the docs check; §3.2's Quote templates item names the invented defaults, not this stamp). A name goes stale on a rename (§4.6); a Clerk id is not the app's identity (CLAUDE.md: `users.id` is app-owned). Recommended: one rule for a stored maker — the member's app id (`usr_…`), its name read live where it is shown (as saved reports since §0.250, by the Clerk id they already hold) — decided once, then a batch per table. Low.
 - **The Notifications tab files "Maintenance agreement expiring (Dispatch)"
   under "Quote alerts".** §0.158.
-- **The Monday team digest's Attainment reads "—" for every rep.**
-  - It reads quota fields from the row's top level; they live in `profile`.
-  - Since §0.203 a quota is a plan per fiscal year (`profile.quotaPlans`):
+- ~~**The Monday team digest's Attainment reads "—" for every rep.**~~ —
+  **DONE in §0.328 (BUILT 3 Dec; guide §18b160 rules 2-3)**: the quarter's
+  wins by close day against that quarter of the plan in the org's fiscal
+  year (`quarterAttainment`, one rule with Sales Manager's); a rep with no
+  plan for it still reads "—"; the column names the quarter.
+  - ~~It reads quota fields from the row's top level; they live in `profile`.~~
+  - ~~Since §0.203 a quota is a plan per fiscal year (`profile.quotaPlans`):
     the fix reads `quotaPlanOf` for the quarter's fiscal year, from the
-    org's own start (`fiscalStartOf`), and says "No quota set" for none.
-  - The jobs also read `profile.managedReps` and `profile.alertTime`, which
+    org's own start (`fiscalStartOf`), and says "No quota set" for none.~~
+  - Still open ("Left by §0.328" (d)): the jobs also read `profile.managedReps` and `profile.alertTime`, which
     nothing writes.
   - Source: §0.159; re-read 7 Oct.
 - **The Slack digest template has no caller.** §0.187 (d).
@@ -3663,11 +3678,11 @@ to add meetings. Nothing in the app adds a meeting to Google:
   list accounts and contacts the Accounts and Contacts tabs hide, and the
   deals naming no rep, which the server sends (roles.js:87) and
   `isRepVisible` hides (App.jsx:793). Home's pinned reports run deals over
-  `visibleOpportunities`, but accounts, leads and activities over the whole
+  `visibleAllPipelines` (every pipeline since §0.328), but accounts, leads and activities over the whole
   lists (HomeTab.jsx:192), so §3.5's "a pinned report on Home uses the
   app's visibility" holds for deals alone. Reports narrows a Manager by
   their team's names (`myTeamMembers`, ReportsTab.jsx:120-135; one with no
-  team, to their own name) — deals on top of `visibleOpportunities`,
+  team, to their own name) — deals on top of `visibleAllPipelines`,
   activities, leads and tasks instead (:172-175); its saved reports take
   the whole `accounts` (:2109, :2391), and Activity History lists every
   live account and contact to a Manager (`seesAllRecords`, :5052, :5083,

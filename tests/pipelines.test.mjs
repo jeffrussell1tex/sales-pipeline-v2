@@ -110,7 +110,7 @@ test('P7 — what a save drops, the fallback of an org that stored none too; the
 test('the app reads one rule: the org\'s pipelines, the one picked else the default, and each deal in the one it counts in; a deal that leaves the screen is said', () => {
     const app = code('src/App.jsx');
     assert.equal(count(app, "    const allPipelines = pipelinesOf(settings.pipelines);\n    const activePipeline = allPipelines.find(p => p.id === activePipelineId) || defaultPipelineOf(allPipelines);\n    const inPipeline = pipelineReader(allPipelines);\n"), 1);
-    assert.equal(count(app, '        .filter(opp => inPipeline(opp) === activePipeline.id)\n'), 1);
+    assert.equal(count(app, '    const visibleOpportunities = visibleAllPipelines.filter(opp => inPipeline(opp) === activePipeline.id);\n'), 1, 'the board: the pipeline picked, cut from every pipeline the caller may see (state §0.328)');
     assert.ok(!/pipelineId \|\| 'default'/.test(app), 'REGRESSION: a deal naming no pipeline of the org is hidden');
     assert.ok(code('src/hooks/useUIState.js').includes('const [activePipelineId, setActivePipelineId] = useOrgBoundState(resets, null);'), 'none picked: the default, never the id of one');
     assert.ok(code('src/Tabs/PipelineTab.jsx').includes('        setDraftPipeline(defaultPipelineOf(allPipelines).id);'), 'and Reset');

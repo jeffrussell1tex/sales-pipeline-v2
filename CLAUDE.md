@@ -258,7 +258,13 @@ One commit per verified batch; doc patch in the same commit.
   forecast call is saved one figure at a time: `PUT /users?forecast=true`
   merges it in its own write; every other save keeps the calls
   (`keepQuotaPlans`); the old `{ id, forecastCalls }` body is a 409 (§0.315,
-  guide §18b148; THE GUARD, tests/forecast-save.test.mjs).
+  guide §18b148; THE GUARD, tests/forecast-save.test.mjs). A figure set
+  against a quota counts every pipeline (§0.328, guide §18b160; Jeff:
+  "Every pipeline"; THE GUARD, tests/every-pipeline.test.mjs): Home,
+  Reports and Quick log read `visibleAllPipelines`, the Pipeline board
+  alone the pipeline picked (`visibleOpportunities`); a quarter's
+  attainment is one rule, `quarterAttainment` (pipelineReport.js) — Sales
+  Manager's and the Monday digest's, the digest in its org's fiscal year.
 - A link a write stores (an account, contact, deal, lead, customer or
   location id; Dispatch's technician, vehicle, equipment unit, service
   plan or job id, a time-off block's type (an entry of the org's
