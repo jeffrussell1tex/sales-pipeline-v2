@@ -379,6 +379,13 @@ export function settingsLinksAsked(data, stored) {
 // match a viewer whose profile has not loaded); a list field's entries that name none are dropped, the rest kept in
 // their order; a list field that is no list is left as it is. Every other key of an entry, and an entry that is no
 // object, as it was. liveOf(kind): the ids of this org among those named (a Set or liveIdsInOrg's Map).
+// What clearing a list entry's one-id field writes beside the id: a territory whose owner goes reads unassigned, as its
+// Assign owner window writes one with none (territoryOwner.js ownerPatchOf) — its name, initials and status with it — for
+// a member's removal and a restore's clean-up alike (state §0.326; OPEN_ITEMS "Left by §0.321" (b): the clean-up cleared
+// the id alone, and the page read the old name, Active, while Assign owner read "— Unassigned —"). A team's manager is
+// its id alone; no other list stores a name beside an id.
+const clearedWith = (key, field) => (key === 'territories' && field === 'ownerId' ? { owner: 'Unassigned', ownerInit: null, status: 'Unassigned' } : {});
+
 export function settingsLinksCleared(extra, liveOf) {
     const patch = {};
     let cleared = 0;
@@ -395,7 +402,7 @@ export function settingsLinksCleared(extra, liveOf) {
                 const live = liveOf(kind);
                 if (shape === 'one') {
                     if (isEntryId(v) && live.has(v)) continue;
-                    out = { ...out, [field]: '' };
+                    out = { ...out, [field]: '', ...clearedWith(key, field) };
                     cleared++;
                     continue;
                 }
@@ -451,7 +458,7 @@ export function membersOffLists(extra, ids) {
                 const v = e[field];
                 if (shape === 'one') {
                     if (!gone.has(v)) continue;
-                    entry = { ...entry, [field]: '', ...(key === 'territories' ? { owner: 'Unassigned', ownerInit: null, status: 'Unassigned' } : {}) };
+                    entry = { ...entry, [field]: '', ...clearedWith(key, field) };
                     removed += 1;
                     continue;
                 }

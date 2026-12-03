@@ -879,7 +879,7 @@ export const UNREACHED = {
     '_dealScore.mjs': 1,
     '_heartbeat.mjs': 2,
     '_lib.mjs': 4,
-    '_links.mjs': 13,   // §0.318: the restore's request reaches one more
+    '_links.mjs': 10,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more
     'accounts.mjs': 6,
     'ai-score.mjs': 4,
     'api-keys.mjs': 1,

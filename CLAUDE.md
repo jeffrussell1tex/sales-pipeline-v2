@@ -281,7 +281,8 @@ One commit per verified batch; doc patch in the same commit.
   a quote template's products: refused naming the list, the stored list's
   ids held anywhere, each list of records a list with ids of its own; a
   restore cleans the settings row it lands (`checkSettingsLinks`, guide
-  §18b111). Since §0.222 a team is one record: the server pairs a
+  §18b111; a territory's owner it clears reads Unassigned whole, as a
+  removal's — `clearedWith`, §0.326). Since §0.222 a team is one record: the server pairs a
   member's team name with its id (`teamPaired`); a rename renames every
   holder by id in the save's transaction; no new duplicate team name; a
   removed member's ids, app and Clerk, leave every team's and territory's
@@ -597,7 +598,11 @@ One commit per verified batch; doc patch in the same commit.
   `templateLevelsRefused`); the technician form sends only its changes
   (`techChanges`), an unproven edit's fields again; a new template starts
   on none (§0.325, Jeff 3 Dec: "Send changes + refuse"; guide §18b157; THE
-  GUARD, tests/license-writes.test.mjs).
+  GUARD, tests/license-writes.test.mjs). A backup restore keeps a level the
+  list lacks as filed and says so — the technicians, open jobs and job
+  templates holding one counted, the levels named, in its answer and audit
+  row, a failed read said (`restoredLevelsOff`; §0.326, Jeff 3 Dec: "Keep it,
+  say it"; guide §18b158; THE GUARD, tests/restore-levels.test.mjs).
 - UI follows `docs/`-adjacent style guide (warm stone palette, Plus Jakarta
   Sans, near-black buttons, red only for delete and a danger confirm's
   button — Jeff, 19 Nov: "Keep red").

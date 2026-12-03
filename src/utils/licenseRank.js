@@ -165,3 +165,40 @@ export function templateLevelsRefused(sent, stored, levels) {
     }
     return null;
 }
+
+// ── A backup restore's levels (state §0.326, guide §18b158) ────────────────────────────────────────────────────────────
+// A restore lands each level as the file holds it (OPEN_ITEMS "Left by §0.325" (b); Jeff, 3 Dec: "Keep it, say it"): nothing
+// lowered — a job's minimum is never dropped to any technician — and its answer and audit row count the technicians, open
+// jobs and job templates it restored that hold a level the org's list (as the restore leaves it) lacks, naming the levels.
+// A closed job's level is history (CLOSED_JOB_STATUSES, as a drop reads it). A level off the list blocks in the crew
+// builder, naming it (§0.323) — the count says so at once, and where to fix it.
+// { technicians, jobs, templates, levels } — levels: each off the list once, in that order. technicians: [{ licenseLevel }],
+// jobs: [{ minLicense, status }], templates: a job template list; levels: the org's (licenseLevelsOf — none handed in is none).
+export function restoredLevelsOff({ technicians, jobs, templates } = {}, levels) {
+    const list = Array.isArray(levels) ? levels : [];
+    const named = new Set();
+    const count = (held) => held.filter((v) => typeof v === 'string' && v !== '' && !list.includes(v) && !!named.add(v)).length;
+    const rows = (x) => (Array.isArray(x) ? x.filter((r) => r && typeof r === 'object') : []);
+    return {
+        technicians: count(rows(technicians).map((t) => t.licenseLevel)),
+        jobs: count(rows(jobs).filter((j) => !CLOSED_JOB_STATUSES.includes(j.status)).map((j) => j.minLicense)),
+        templates: count(templateLevelsOf(templates)),
+        levels: [...named],
+    };
+}
+const LEVELS_SAID = 5;   // the levels a note names before "and N more"
+// The restore window's note — null when none holds a level off the list.
+export function restoredLevelsWords(off) {
+    const { technicians = 0, jobs = 0, templates = 0, levels = [] } = off || {};
+    const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    const who = [technicians ? many(technicians, 'technician') : null, jobs ? many(jobs, 'open job') : null, templates ? many(templates, 'job template') : null].filter(Boolean);
+    if (!who.length) return null;
+    const holders = who.length > 1 ? `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}` : who[0];
+    const shown = levels.slice(0, LEVELS_SAID).map((l) => `"${l}"`).join(', ') + (levels.length > LEVELS_SAID ? ` and ${levels.length - LEVELS_SAID} more` : '');
+    return `${holders} restored ${technicians + jobs + templates === 1 ? 'holds' : 'hold'} a licence level not in your licence list (${shown}) — kept as filed. Add the level in Settings → Dispatch → Skills & certifications, or pick another on each.`;
+}
+// The audit row's few words — '' when none.
+export function restoredLevelsDetail(off) {
+    const n = off ? (off.technicians || 0) + (off.jobs || 0) + (off.templates || 0) : 0;
+    return n ? `${n} with a licence level not in the list` : '';
+}

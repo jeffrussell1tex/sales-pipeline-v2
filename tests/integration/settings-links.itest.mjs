@@ -317,7 +317,8 @@ test("RESTORE: where the restore lands the org's settings row, what its lists na
     const FILE = { entities: {
         settings: [{ id: 'any', orgId: B, extra: {
             teams: [{ id: ID('c_team'), name: 'C Team', managerId: USR.adminB, repIds: [M1, NOTHING, CLERKISH], color: '#3a5a7a' }, { id: ID('c_west'), name: 'C West', managerId: '', repIds: [] }],
-            territories: [{ id: ID('c_terr'), name: 'C North', ownerId: M1, repIds: [USR.repB] }],
+            territories: [{ id: ID('c_terr'), name: 'C North', ownerId: M1, repIds: [USR.repB] },
+                { id: ID('c_terr_gone'), name: 'C South', ownerId: NOTHING, owner: 'Gone Owner', ownerInit: 'GO', status: 'Active', repIds: [] }],
             dispatchCrews: [{ id: ID('c_crew'), name: 'C Crew', members: [TECH_B, TECH_C], lead: TECH_B, defaultVehicle: VEH_B }],
             quoteTemplates: [{ id: ID('c_qt'), name: 'C Starter', productIds: [PROD_B, PROD_C] }],
             competitors: ['Kept as filed'],
@@ -327,12 +328,16 @@ test("RESTORE: where the restore lands the org's settings row, what its lists na
     } };
     const r = await call('backup', WHO.adminC, 'PATCH', FILE);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    // B's manager, the id naming nothing, the Clerk-shaped id; B's rep; B's technician twice and B's vehicle; B's product
-    assert.ok(r.body.notes.includes(cleared(8)), JSON.stringify(r.body.notes));
+    // B's manager, the id naming nothing, the Clerk-shaped id; B's rep; the territory owner naming nothing; B's technician
+    // twice and B's vehicle; B's product
+    assert.ok(r.body.notes.includes(cleared(9)), JSON.stringify(r.body.notes));
     const x = await extraOf(C);
     assert.deepEqual(x.teams, [{ id: ID('c_team'), name: 'C Team', managerId: '', repIds: [M1], color: '#3a5a7a' }, { id: ID('c_west'), name: 'C West', managerId: '', repIds: [] }],
         "the restored member stands; the manager cleared to '' — never null (null === null); a team with no manager as filed, not counted");
-    assert.deepEqual(x.territories, [{ id: ID('c_terr'), name: 'C North', ownerId: M1, repIds: [] }]);
+    // A territory whose owner is cleared reads unassigned, as a member's removal and the Assign owner window write one
+    // (state §0.326; OPEN_ITEMS "Left by §0.321" (b)): the id cleared alone left the old name, Active, on the page.
+    assert.deepEqual(x.territories, [{ id: ID('c_terr'), name: 'C North', ownerId: M1, repIds: [] },
+        { id: ID('c_terr_gone'), name: 'C South', ownerId: '', owner: 'Unassigned', ownerInit: null, status: 'Unassigned', repIds: [] }]);
     assert.deepEqual(x.dispatchCrews, [{ id: ID('c_crew'), name: 'C Crew', members: [TECH_C], lead: '', defaultVehicle: '' }]);
     assert.deepEqual(x.quoteTemplates, [{ id: ID('c_qt'), name: 'C Starter', productIds: [PROD_C] }]);
     assert.deepEqual(x.competitors, ['Kept as filed'], 'every other key as filed');

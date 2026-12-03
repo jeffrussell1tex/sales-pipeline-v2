@@ -304,7 +304,7 @@ test("T7 — the restore's dates, by the table's own columns, run against drizzl
     assert.deepEqual(dateKeysOf(T), ['joinedAt', 'createdAt', 'dayAsDate'],
         "exactly the columns whose write calls toISOString — a text column holding a date (a job's invoice paid date), a string-mode timestamp and a plain date() are text to the driver");
     assert.ok(!b.includes('TIMESTAMP_KEYS'), 'no list of names');
-    once(b, "import { eq, and, desc, getTableColumns } from 'drizzle-orm';");
+    once(b, "import { eq, and, desc, getTableColumns, inArray } from 'drizzle-orm';");   // inArray: the restored levels' read (state §0.326)
     const src = between(b, '            const JSONB_KEYS = new Set([', '\n            });');
     const stamp = new Function('orgId', 'dateKeysOf', `${src}\nreturn stamp;`)('org_A', dateKeysOf);
     const [r1, r2, r3] = stamp(T, [
@@ -666,7 +666,8 @@ test("T13 — the restore's rows not reached — the database did not answer for
         const answer = new Function('imported', 'missed', 'errs', 'notes', 'snapId', `return ${ANSWER};`)(imported, missed, errs, [], 'bk_snap_x_import');
         const snapshot = new Function('errs', `return ${SNAP};`)(errs);
         const rowDetail = new Function('notWritten', `${ROWS}\nreturn rowDetail;`)(notWritten);
-        const detail = new Function('imported', 'linkDetail', 'already', 'errs', 'rowDetail', `return ${DETAIL};`)(imported, '', already, errs, rowDetail);
+        // levelDetail: the restored licence levels off the list (state §0.326) — none here.
+        const detail = new Function('imported', 'linkDetail', 'levelDetail', 'already', 'errs', 'rowDetail', `return ${DETAIL};`)(imported, '', '', already, errs, rowDetail);
         return { errs, warned, already, status, unreached: answer.unreached, snapshot, detail };
     };
     assert.deepEqual(says(new Map([[TA, r1.tally.get(TA)], [TB, r1.tally.get(TB)]]), [['products', TA], ['dispatch.jobs', TB]], 2), {

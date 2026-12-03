@@ -139,6 +139,7 @@ export const ANSWERS = {
         plain: { GET: ". adm3 adm3 adm3 adm3 adm3 adm3 out", POST: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PUT: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PATCH: ". adm3 adm3 adm3 adm3 adm3 adm3 out", DELETE: "x adm3 adm3 adm3 adm3 adm3 adm3 out", HEAD: "x adm3 adm3 adm3 adm3 adm3 adm3 out" },
         aimed: [
             ["a restore of a dispatch customer reads the org's customers first", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.318
+            ["a restore of a technician and a job reads their licence levels against the org's list", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.326
         ],
     },
     'netlify/functions/calendar-add-event.mjs': {

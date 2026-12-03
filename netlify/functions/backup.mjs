@@ -7,7 +7,7 @@ import {
     dispatchCustomers, dispatchServiceLocations,
     dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
 } from '../../db/schema.js';
-import { eq, and, desc, getTableColumns } from 'drizzle-orm';
+import { eq, and, desc, getTableColumns, inArray } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs, memberNamesOf } from './_lib.mjs';
@@ -22,6 +22,8 @@ import { mintRev } from './_settingsRevs.mjs';
 // A deal's stage and close-date histories, kept entry by entry on a restore (state §0.239).
 import { restoredHistories } from '../../src/utils/dealHistory.js';
 import { scoreOrgDeals } from './_dealScore.mjs';
+// A restored licence level the org's list lacks, counted and said (state §0.326).
+import { licenseLevelsOf, restoredLevelsOff, restoredLevelsWords, restoredLevelsDetail } from '../../src/utils/licenseRank.js';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -552,6 +554,29 @@ export const handler = async (event) => {
                 if (swept.shelfFailed) errs.push('equipment: the units whose holder was cleared could not be marked available — they show as checked out to no one. Set them to Available in Settings → Dispatch → Vehicles & equipment.');
             } catch (e) { errs.push(`links: not checked — ${e?.cause?.message || e?.message}`); }
 
+            // A licence level the org's list lacks — a restored technician's, an open job's minimum, a restored settings
+            // row's job templates' — lands as the file holds it (state §0.326; Jeff, 3 Dec: "Keep it, say it"): nothing
+            // lowered, a job's minimum never dropped to any technician. Each is counted, naming the levels, against the
+            // org's list as the restore leaves it (its own row, the file's where the restore landed it, else the product's
+            // defaults); a closed job's level is history; a row already here is none of the restore's. A read that fails
+            // is said, never a count of none (§0.292).
+            let levelsOff = null;
+            const techIds = restored.get(dispatchTechnicians) || [], jobIds = restored.get(dispatchJobs) || [], settingsIds = restored.get(settingsTable) || [];
+            if (techIds.length || jobIds.length || settingsIds.length) {
+                try {
+                    const [held] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
+                    const extra = held?.extra && typeof held.extra === 'object' && !Array.isArray(held.extra) ? held.extra : {};
+                    const techs = techIds.length ? await db.select({ licenseLevel: dispatchTechnicians.licenseLevel }).from(dispatchTechnicians).where(and(eq(dispatchTechnicians.orgId, orgId), inArray(dispatchTechnicians.id, techIds))) : [];
+                    const jobs = jobIds.length ? await db.select({ minLicense: dispatchJobs.minLicense, status: dispatchJobs.status }).from(dispatchJobs).where(and(eq(dispatchJobs.orgId, orgId), inArray(dispatchJobs.id, jobIds))) : [];
+                    levelsOff = restoredLevelsOff({ technicians: techs, jobs, templates: settingsIds.length ? extra.dispatchJobTemplates : [] }, licenseLevelsOf(extra));
+                    const said = restoredLevelsWords(levelsOff);
+                    if (said) notes.push(said);
+                } catch (e) {
+                    console.warn('backup: the restored licence levels could not be checked:', e?.cause?.message || e?.message);
+                    errs.push('licence levels: not checked — the restore stands, each level as the file had it.');
+                }
+            }
+
             // Each deal scored by the server, never the file (AI scoring batch 2A): the restored deals land with none
             // (restoredHistories), and the org's deals are scored on its model as stored. A failure leaves them for the
             // nightly pass and says so.
@@ -587,8 +612,9 @@ export const handler = async (event) => {
             // And which tables' rows were refused or not reached, each with its count (state §0.205 — the review): the
             // window's answer is never stored, so this row is the record that outlives it ("· refused: products 1").
             const rowsBy = (k) => notWritten.filter((t) => t[k]).map((t) => `${t.label} ${t[k]}`).join(', ');
+            const levelDetail = restoredLevelsDetail(levelsOff);   // the levels off the list, counted (state §0.326)
             const rowDetail = [rowsBy('refused') && `refused: ${rowsBy('refused')}`, rowsBy('unreached') && `not reached: ${rowsBy('unreached')}`].filter(Boolean).join(' · ');
-            await auditAs(orgId, userId, { action: 'backup.restored', entityType: 'backup', entityId: snapId, entityName: 'Restore from file', detail: `${imported} records imported${linkDetail ? ` · ${linkDetail}` : ''}${already ? ` · ${already} already here` : ''}${errs.length ? ` · ${errs.length} error${errs.length === 1 ? '' : 's'}` : ''}${rowDetail ? ` · ${rowDetail}` : ''}` });
+            await auditAs(orgId, userId, { action: 'backup.restored', entityType: 'backup', entityId: snapId, entityName: 'Restore from file', detail: `${imported} records imported${linkDetail ? ` · ${linkDetail}` : ''}${levelDetail ? ` · ${levelDetail}` : ''}${already ? ` · ${already} already here` : ''}${errs.length ? ` · ${errs.length} error${errs.length === 1 ? '' : 's'}` : ''}${rowDetail ? ` · ${rowDetail}` : ''}` });
 
             // The answer counts the rows not reached (state §0.205 — the re-check): with any, the restore may have
             // written records no count shows, so the window reloads the page on Close — on a 500 as on a 200.

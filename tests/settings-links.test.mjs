@@ -165,7 +165,8 @@ test("S8 — the restore's clean-up: a one id that names nothing here becomes ''
     assert.equal(done.cleared, 7, "B's manager, two reps naming nothing — a list's count is its strays — a territory's owner that is no text, B's crew member and lead, B's vehicle");
     assert.deepEqual(done.patch, {
         teams: [{ id: 't', name: 'T', managerId: '', repIds: ['u_a', '', 'u_a2'], color: 'c' }, 'Legacy', { id: 't2', managerId: 'u_a' }],
-        territories: [{ id: 'n', ownerId: '', repIds: 'not a list' }],
+        // A territory whose owner is cleared reads unassigned — its name, initials and status with it (state §0.326).
+        territories: [{ id: 'n', ownerId: '', owner: 'Unassigned', ownerInit: null, status: 'Unassigned', repIds: 'not a list' }],
         dispatchCrews: [{ id: 'c', members: ['t_a'], lead: '', defaultVehicle: '' }],
     }, 'only the lists it changed; a list field that is no list left as it is');
     assert.deepEqual(settingsLinksCleared({ quoteTemplates: extra.quoteTemplates }, (kind) => live[kind]), { patch: {}, cleared: 0 });
@@ -258,7 +259,7 @@ test("S10 — _links.mjs: the settings check, and the restore's branch — only 
     ].map((l) => { const i = fnBody.indexOf(l + '\n'); assert.ok(i > 0, l); return i; });
     assert.deepEqual(steps, [...steps].sort((a, b) => a - b), 'in this order');
     const cleared = code(read('src/utils/linkIds.js'));
-    assert.ok(cleared.includes("out = { ...out, [field]: '' };"), "a one id cleared to '' (null === null)");
+    assert.ok(cleared.includes("out = { ...out, [field]: '', ...clearedWith(key, field) };"), "a one id cleared to '' (null === null) — a territory's owner whole (state §0.326)");
     assert.doesNotMatch(cleared.slice(cleared.indexOf('export function settingsLinksCleared')), /\[field\]: null/);
 });
 

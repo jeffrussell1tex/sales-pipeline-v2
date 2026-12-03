@@ -201,6 +201,10 @@ const backup = [
     { what: 'a restore of a dispatch customer reads the org\'s customers first', method: 'PATCH',
         body: { entities: { dispatch: { customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }] } } },
         rows: { dispatch_customers: [{ id: 'dc1', accountId: 'x1' }] } },
+    // A restore of a technician and a job: the org's licence list and their levels read once they land (state §0.326).
+    { what: 'a restore of a technician and a job reads their licence levels against the org\'s list', method: 'PATCH',
+        body: { entities: { dispatch: { technicians: [{ id: 'dt9', firstName: 'Ann', lastName: 'Lee', licenseLevel: 'Senior' }], jobs: [{ id: 'dj9', customerId: 'dc1', title: 'Fix', minLicense: 'Senior', status: 'scheduled' }] } } },
+        rows: { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true, dispatchLicenses: ['Apprentice'] } }], dispatch_technicians: [{ id: 'dt9', licenseLevel: 'Senior' }], dispatch_jobs: [{ id: 'dj9', minLicense: 'Senior', status: 'scheduled' }], dispatch_customers: [{ id: 'dc1' }] } },
 ];
 
 export const REQUESTS = {
