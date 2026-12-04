@@ -10,15 +10,8 @@
 import { dayOf } from './reportPeriod.js';
 import { todayLocal, parseLocalDate } from './dateLocal.js';
 
-/** Text into HTML: everything user-typed that is interpolated into markup. */
-export function escapeHtml(value) {
-    return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
+/** Text into HTML: everything user-typed that is interpolated into markup — the one escape (state §0.329). */
+export { escapeHtml } from './escapeMarkup.js';
 
 /** The day a task belongs to on a timeline: done → completedDate, else due, else created. */
 export function taskDay(t) {

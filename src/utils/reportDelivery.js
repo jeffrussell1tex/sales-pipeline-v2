@@ -19,6 +19,7 @@
 // "clock.hour === d.hour" had that property by accident; the window keeps it
 // on purpose). A schedule stored before §0.140 has no minute and reads as :00.
 import { chartData, formatMetric, formatKey, REPORT_PERIODS } from './reportQuery.js';
+import { escapeHtml as escHtml, escapeMrkdwn } from './escapeMarkup.js';
 
 export const DELIVERY_CADENCES = Object.freeze([
     Object.freeze({ id: 'daily',   label: 'Every day' }),
@@ -158,11 +159,27 @@ export function deliveryTable(result) {
     return { header, body, totals, more: Math.max(0, rows.length - body.length), count: result?.count ?? rows.length };
 }
 
-const pad = (s, n) => String(s ?? '').padEnd(n).slice(0, n);
+// A cell cut to its column by whole characters (state §0.329): a cut between an emoji's two halves left half of it, which
+// the sender takes out (fitSlackBlocks), and every later column on the row then stood one place left. The space it
+// leaves is padded like any other.
+const pad = (s, n) => {
+    let t = String(s ?? '');
+    if (t.length > n) {
+        t = t.slice(0, n);
+        const last = t.charCodeAt(n - 1);
+        if (last >= 0xd800 && last <= 0xdbff) t = t.slice(0, -1);
+    }
+    return t.padEnd(n);
+};
+// A cell is one line (state §0.329): a name holding a line break split its row in two in Slack's code block — misaligned,
+// and cut between its halves there, as slackTableText keeps whole lines. Every other space but a space's own (a tab, a
+// form feed) is one too: a tab stood one column in the count and jumped to the next tab stop in the block.
+const oneLine = (cells) => cells.map(c => String(c ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(/[^\S ]/g, ' '));
 
-/** The table as monospace text (Slack's code block, the email's text part). */
-export function deliveryText(table) {
-    if (!table?.header?.length) return 'Nothing in this period.';
+/** The table as monospace text, for Slack's code block (the email draws deliveryHtmlTable). */
+export function deliveryText(given) {
+    if (!given?.header?.length) return 'Nothing in this period.';
+    const table = { ...given, header: oneLine(given.header), body: (given.body || []).map(oneLine), totals: given.totals ? oneLine(given.totals) : null };
     const cols = table.header.map((h, i) => Math.min(28, Math.max(String(h).length, ...table.body.map(r => String(r[i] ?? '').length), ...(table.totals ? [String(table.totals[i] ?? '').length] : []))));
     const line = (cells) => cells.map((c, i) => pad(c, cols[i])).join('  ').trimEnd();
     const out = [line(table.header), line(cols.map(n => '-'.repeat(n)))];
@@ -183,23 +200,43 @@ export function periodLabel(period, from = '', to = '') {
     return REPORT_PERIODS.find(p => p.value === (period || 'all'))?.label || 'All time';
 }
 
+// The table escaped for Slack's code block, whole lines only (state §0.329): an escape grows a cell, so a table that
+// no longer fits keeps the lines that do and says the rest is in the app — never its totals or its "more rows" line
+// dropped unsaid, never a row or an entity cut in half.
+export const SLACK_TABLE_CUT = '… the rest is in the app';
+export function slackTableText(text, max) {
+    const lines = String(text ?? '').split('\n').map(escapeMrkdwn);
+    const all = lines.join('\n');
+    if (all.length <= max) return all;
+    const kept = [];
+    let len = 0;
+    for (const l of lines) {
+        const add = (kept.length ? 1 : 0) + l.length;
+        if (len + add + 1 + SLACK_TABLE_CUT.length > max) break;
+        kept.push(l);
+        len += add;
+    }
+    return [...kept, SLACK_TABLE_CUT].join('\n');
+}
+
 /**
  * Slack Block Kit for a delivered report: a header, a context line, the table
  * in a code block (Slack has no tables), a button to the app.
  */
+// Every field Slack parses as mrkdwn is escaped (state §0.329): the report's name, source, a custom period's days,
+// its owner's name and the table's cells, in the code block too; the header is plain_text, left as typed.
 export function slackBlocksForReport({ name, source, period, from = '', to = '', ownerName, table, url }) {
     const text = deliveryText(table);
     const label = periodLabel(period, from, to);
     const blocks = [
         { type: 'header', text: { type: 'plain_text', text: String(name || 'Report').slice(0, 150), emoji: false } },
-        { type: 'context', elements: [{ type: 'mrkdwn', text: `${source || 'Opportunities'} · ${label}${ownerName ? ` · saved by ${ownerName}` : ''} · ${table?.count ?? 0} row${table?.count === 1 ? '' : 's'} in the period` }] },
-        { type: 'section', text: { type: 'mrkdwn', text: '```' + text.slice(0, 2900) + '```' } },
+        { type: 'context', elements: [{ type: 'mrkdwn', text: `${escapeMrkdwn(source || 'Opportunities')} · ${escapeMrkdwn(label)}${ownerName ? ` · saved by ${escapeMrkdwn(ownerName)}` : ''} · ${escapeMrkdwn(table?.count ?? 0)} row${table?.count === 1 ? '' : 's'} in the period` }] },
+        // A section's text is 3,000 at most: the code block's fences are six of them.
+        { type: 'section', text: { type: 'mrkdwn', text: '```' + slackTableText(text, 2994) + '```' } },
     ];
     if (url) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open in Accelerep', emoji: false }, url }] });
-    return { text: `${name || 'Report'} — ${source || 'Opportunities'} · ${label}`, blocks };
+    return { text: `${escapeMrkdwn(name || 'Report')} — ${escapeMrkdwn(source || 'Opportunities')} · ${escapeMrkdwn(label)}`, blocks };
 }
-
-const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 /** The table as an HTML fragment for the email (every cell escaped). */
 export function deliveryHtmlTable(table) {
@@ -208,7 +245,7 @@ export function deliveryHtmlTable(table) {
     const tr = (cells, bold = false) => `<tr>${cells.map(c => `<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;font-size:13px;${bold ? 'font-weight:700;' : ''}color:#1a1a2e">${escHtml(c)}</td>`).join('')}</tr>`;
     const rows = table.body.map(r => tr(r)).join('');
     const totals = table.totals ? tr(table.totals, true) : '';
-    const more = table.more > 0 ? `<p style="font-size:12px;color:#4a4a6a">… ${table.more} more row${table.more === 1 ? '' : 's'} in the app.</p>` : '';
+    const more = table.more > 0 ? `<p style="font-size:12px;color:#4a4a6a">… ${escHtml(table.more)} more row${table.more === 1 ? '' : 's'} in the app.</p>` : '';
     return `<table style="border-collapse:collapse;width:100%"><thead><tr>${th}</tr></thead><tbody>${rows}${totals}</tbody></table>${more}`;
 }
 

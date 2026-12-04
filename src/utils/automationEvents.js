@@ -37,6 +37,7 @@
 import { isoLocal } from './dateLocal.js';
 import { probabilityOf, probabilityOfCell } from './dealProbability.js';
 import { categoryOf, categoryToStore } from './stages.js';
+import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
 
 const str = (v, max = 500) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -432,22 +433,27 @@ export function assigneeParams(value, roster) {
 // Block Kit — a section, a context line, a button — and a rule's post now
 // takes the same shape: the message is the section (the Admin's own words,
 // rendered), the context line names the rule, the trigger and the record it
-// fired for, and the button opens the app. `text` stays the plain message —
-// it is the notification preview and the fallback for a client without blocks.
+// fired for, and the button opens the app. `text` is the message as the
+// section has it — the notification preview and the fallback for a client
+// without blocks, parsed as mrkdwn like the section, so escaped like it.
 // Pure, so the shape is a unit test; send-slack.mjs wraps it as a template.
-const mrkdwn = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// The one escape for Slack's mrkdwn (src/utils/escapeMarkup.js, state §0.329).
+const mrkdwn = escapeMrkdwn;
 
 export function automationSlackMessage({ message, ruleName, triggerLabel, subject, appUrl } = {}) {
     const text = str(message, 3000) || 'Automation fired';
-    const context = [
+    const context = cutMrkdwn([
         ruleName ? `Automation: *${mrkdwn(str(ruleName, 200))}*` : 'Automation',
         triggerLabel ? mrkdwn(str(triggerLabel, 200)) : null,
         subject ? mrkdwn(str(subject, 200)) : null,
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join(' · '), 3000);   // three escaped pieces of 200 can pass 3,000 (state §0.329)
+    // Cut after its escape (state §0.329): an escape grows a '<' four times, and a section over 3,000 is refused.
+    const section = cutMrkdwn(mrkdwn(text), 3000);
     const blocks = [
-        { type: 'section', text: { type: 'mrkdwn', text: mrkdwn(text) } },
+        { type: 'section', text: { type: 'mrkdwn', text: section } },
         { type: 'context', elements: [{ type: 'mrkdwn', text: context }] },
     ];
     if (appUrl) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open Accelerep →' }, url: String(appUrl), action_id: 'open_app' }] });
-    return { text, blocks };
+    // The notification preview is mrkdwn too (state §0.329): a merge field's '<!channel>' is no mention there either.
+    return { text: section, blocks };
 }

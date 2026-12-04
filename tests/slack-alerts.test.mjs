@@ -203,7 +203,7 @@ test('the bulk stage move posts ONE line for the batch, under the stageChanged s
     assert.ok(slack.includes('    if (!summary || !(summary.moved > 0)) return false;'), 'REGRESSION: an import that moved nothing posts nothing');
     assert.ok(slack.includes("    return sendSlackToOrg(orgId, slackTemplates.bulkStageMoved({ mover: mover || 'Someone', total: total || summary.moved, ...summary, orgId }), 'stageChanged');"), 'one post, the org\'s stage-changed switch (its button the Pipeline tab in its org since §0.237)');
     assert.ok(slack.includes('    bulkStageMoved: ({ mover, moved, won, total, byStage, orgId }) => {'), 'the template');
-    assert.ok(slack.includes("{ type: 'mrkdwn', text: `Imported by *${mover}*` }"), 'names who imported');
+    assert.ok(slack.includes("{ type: 'mrkdwn', text: `Imported by *${m(mover)}*` }"), 'names who imported');   // moved pin (§0.329): escaped
     const opp = code(read('netlify/functions/opportunities.mjs'));
     assert.ok(opp.includes("import { postDealEvents, postBulkStageMove } from './send-slack.mjs';"));
     assert.ok(opp.includes("import { bulkStageSummary } from '../../src/utils/slackAlerts.js';"));

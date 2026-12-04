@@ -134,10 +134,17 @@ test('the templates escape what a person typed; the header menu: instant, "Quote
     for (const v of ['escHtml(name)', 'escHtml(quoteNumber)', 'escHtml(submittedBy)', "escHtml(account || '—')", "escHtml(dealName || '—')", 'escHtml(decidedBy)', 'escHtml(note)', 'escHtml(url)']) {
         assert.ok(tpl.includes(v), v);
     }
-    // A subject is a plain-text header, not HTML; the page title it becomes is escaped.
+    // A subject is a plain-text header, not HTML; the page title it becomes is escaped — since §0.329 by layout()
+    // itself, for every template (moved pin; tests/markup-escapes.test.mjs runs each).
     const htmlOnly = tpl.replace(/const subject = [\s\S]*?;/g, '');
     assert.ok(!/\$\{(name|account|dealName|note|decidedBy|submittedBy|quoteNumber)\}/.test(htmlOnly), 'nothing typed by a person reaches the HTML raw');
-    assert.ok(tpl.includes('layout(escHtml(subject),'), 'the title escaped');
+    assert.ok(tpl.includes('layout(subject,'), 'the quote mails go through layout()');
+    // Both layouts write their <title>, each escaped: the members' layout() and the customers' customerLayout().
+    const layoutOf = (name, next) => m.slice(m.indexOf(`function ${name}(`), next ? m.indexOf(`function ${next}(`) : undefined);
+    assert.ok(m.includes('function layout(') && m.includes('function customerLayout(') && m.indexOf('function layout(') < m.indexOf('function customerLayout('), 'the two layouts, in order');
+    assert.ok(layoutOf('layout', 'customerLayout').includes('  <title>${escHtml(title)}</title>'), "layout()'s title escaped");
+    assert.ok(layoutOf('customerLayout').includes('  <title>${escHtml(title)}</title>'), "customerLayout()'s title escaped");
+    assert.equal(m.split('<title>').length - 1, 2, 'no third <title> written elsewhere in the file');
     const h = code(read('src/components/layout/AppHeader.jsx'));
     assert.ok(h.includes("const isInstantOnly = alertType === 'quotePending' || alertType === 'quoteApproved' || alertType === 'quoteRejected';"));
     assert.ok(h.includes('{!isDigestOnly && !isInstantOnly && pref.enabled && ('), 'no digest choice for them');

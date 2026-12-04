@@ -68,7 +68,7 @@ test('EP2 one rule: Sales Manager\'s rep stats and the Monday digest each read q
         'const { attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);',
     ]);
     // The column names the quarter it measures (to date, against the whole quarter's plan) — the org's own fiscal year.
-    assert.ok(dg.includes('<th>Attainment · ${period.label}</th>'), 'the digest names the quarter');
+    assert.ok(dg.includes('<th>Attainment · ${escHtml(period.label)}</th>'), 'the digest names the quarter');   // moved pin (§0.329): escaped
 });
 
 // ── The screens ──────────────────────────────────────────────────────────────

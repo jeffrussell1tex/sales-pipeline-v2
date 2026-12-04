@@ -38,6 +38,7 @@ import { ownerToMail } from './_dealMail.mjs';
 import {
     isAutomationTrigger, renderMerge, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
 } from '../../src/utils/automationEvents.js';
+import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 
 // ── Condition evaluation ──────────────────────────────────────────────────────
 // Each condition: { field, operator, value }
@@ -64,9 +65,6 @@ const evalConditions = (conditions, data) => {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const escapeHtml = (s) => String(s ?? '')
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 // A member by app id, in THIS org, read fresh — the record's owner (state §0.305), a rule's picked assignee or the member a typed
 // name finds (state §0.308): whatever their status, which the caller asks; none for an id of no member here. A failed read
 // throws: the action is an error on the run, nothing sent or made in its place. Until §0.305 a blank To
@@ -140,7 +138,7 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}) => {
             await sendEmail({
                 to,
                 subject,
-                html: `<p>${escapeHtml(body).replace(/\r?\n/g, '<br>')}</p>`,
+                html: `<p>${escapeHtmlLines(body)}</p>`,   // escaped, then its lines (state §0.329)
                 text: body,
             });
             return { type: 'send_email', status: 'ok' };

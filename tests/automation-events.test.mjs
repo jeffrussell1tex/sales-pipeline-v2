@@ -204,7 +204,8 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     for (const x of ['            const who = mailRecipient(triggerEvent, p, data);\n            if (who.skip) return { type: \'send_email\', status: \'skipped\', reason: who.skip };\n            const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);\n            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;\n            if (!to) return { type: \'send_email\', status: \'skipped\', reason: !member ? \'the record\\\'s owner is not a member here\' : member.active === false ? \'the record\\\'s owner is not an active member here\' : \'the record\\\'s owner has no address to send to\' };',
         "async function ownerRowOf(ownerId, orgId) {\n    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active })\n        .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;"]) assert.equal(s.split(x).length - 1, 1, x);
     assert.ok(!/repEmail|data\.sales_rep|eq\(users\.name/.test(s), 'REGRESSION: a recipient by name');
-    assert.ok(s.includes("                html: `<p>${escapeHtml(body).replace(/\\r?\\n/g, '<br>')}</p>`,"), 'the body is escaped');
+    // Moved pin (§0.329): the one escape, then the lines (src/utils/escapeMarkup.js escapeHtmlLines).
+    assert.ok(s.includes("                html: `<p>${escapeHtmlLines(body)}</p>`,"), 'the body is escaped');
     assert.ok(s.includes('const subject = renderMerge(p.subject ||') && s.includes('const body    = renderMerge(p.body ||'), 'merge fields in subject and body');
     // update_field
     assert.ok(s.includes('            const patch = updateFieldPatch(p);'));
@@ -483,9 +484,10 @@ test('the hourly job scans overdue tasks for orgs that have a rule, at the assig
     assert.equal((s.match(/'task\.overdue'/g) || []).length, 2, 'the rule read and the fire, nothing else');
 });
 
-test('automationSlackMessage: the rendered message is the section, the context names the rule / trigger / record, the button opens the app; text stays the plain message; mrkdwn is escaped', () => {
+test('automationSlackMessage: the rendered message is the section, the context names the rule / trigger / record, the button opens the app; text is the message as the section has it; mrkdwn is escaped', () => {
     const m = automationSlackMessage({ message: 'Acme <b> & Co has been silent 16 days', ruleName: 'Silent → flag', triggerLabel: 'Deal gone silent (no activity for 14 days)', subject: 'Acme — HVAC', appUrl: 'https://app.example' });
-    assert.equal(m.text, 'Acme <b> & Co has been silent 16 days', 'the notification preview is the plain message');
+    // Moved pin (§0.329): the preview is mrkdwn too — escaped like the section.
+    assert.equal(m.text, 'Acme &lt;b&gt; &amp; Co has been silent 16 days', 'the notification preview is the message, escaped');
     assert.equal(m.blocks.length, 3);
     assert.deepEqual(m.blocks[0], { type: 'section', text: { type: 'mrkdwn', text: 'Acme &lt;b&gt; &amp; Co has been silent 16 days' } });
     assert.equal(m.blocks[1].type, 'context');

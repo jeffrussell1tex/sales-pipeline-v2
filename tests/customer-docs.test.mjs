@@ -191,7 +191,8 @@ test('WIRING: the mailer sends the From name and the reply address it is handed 
     const tree = treeOf(read('netlify/functions/send-email.mjs'));
     for (const t of ['customerAppointmentConfirmed', 'customerTechOnTheWay']) {
         const m = read('netlify/functions/send-email.mjs').slice(methodNode(tree, 'emailTemplates', t).start, methodNode(tree, 'emailTemplates', t).end);
-        assert.ok(m.includes('const html = customerLayout(escHtml(subject), `') && m.includes('`, { name: companyName, contactLine });'), `${t}: the org's layout`);
+        // Moved pin (§0.329): the subject handed in as text; customerLayout escapes it into <title>.
+        assert.ok(m.includes('const html = customerLayout(subject, `') && m.includes('`, { name: companyName, contactLine });'), `${t}: the org's layout`);
     }
 });
 

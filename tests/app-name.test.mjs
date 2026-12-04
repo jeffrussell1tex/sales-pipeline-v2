@@ -66,7 +66,7 @@ test('NAME: no screen or email still says "Sales Pipeline Tracker", or spells th
     walk('src/'); walk('netlify/functions/');
     assert.deepEqual(hits, [], 'the old name, and the old spelling, are gone from every screen and email');
     assert.ok(read('netlify/functions/send-email.mjs').includes('<p class="header-title">Accelerep</p>'), "the notification email's header");
-    assert.ok(read('netlify/functions/send-email.mjs').includes('an account on <a href="${appUrl}">Accelerep</a>'), "the notification email's footer");
+    assert.ok(read('netlify/functions/send-email.mjs').includes('an account on <a href="${escHtml(appUrl)}">Accelerep</a>'), "the notification email's footer");   // moved pin (§0.329): escaped into its href
     assert.ok(read('netlify/functions/digest.mjs').includes('<p class="header-title">Accelerep</p>'), "the digest email's header");
 });
 

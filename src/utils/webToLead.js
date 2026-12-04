@@ -11,6 +11,7 @@
 // claim-request flow (§0.58) and the Manager's assignment already serve — so a
 // web lead is handled the way every other unowned lead is, and nothing about
 // who-may-write changes for a public caller: it never names an owner.
+import { escapeHtml } from './escapeMarkup.js';
 
 export const WEB_LEAD_SOURCE = 'Web Form';
 
@@ -102,6 +103,6 @@ export function webToLeadLinks(origin, token) {
     if (!token) return { formUrl: null, embed: null, postUrl: null };
     const formUrl = `${base}/lead-form/${token}`;
     const postUrl = `${base}/.netlify/functions/lead-intake?t=${token}`;
-    const embed = `<iframe src="${formUrl}" title="Contact us" width="100%" height="620" style="border:0;max-width:560px" loading="lazy"></iframe>`;
+    const embed = `<iframe src="${escapeHtml(formUrl)}" title="Contact us" width="100%" height="620" style="border:0;max-width:560px" loading="lazy"></iframe>`;
     return { formUrl, postUrl, embed };
 }

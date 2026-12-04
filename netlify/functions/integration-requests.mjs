@@ -32,6 +32,7 @@ import { verifyAuth, requireRole } from './auth.mjs';
 import { writeAudit, serverErrorBody, ensureRosterRow } from './_lib.mjs';
 import { sendEmail } from './send-email.mjs';
 import { requestableApp, cleanNote } from '../../src/utils/integrationCatalog.js';
+import { escapeHtml as esc } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 
 const HEADERS = {
     'Content-Type': 'application/json',
@@ -41,7 +42,6 @@ const HEADERS = {
 };
 const json = (statusCode, body) => ({ statusCode, headers: HEADERS, body: JSON.stringify(body) });
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Who asked, for the mail and the record. users.clerk_user_id is the Clerk
 // identity verifyAuth hands back; users.id is the app id — separate spaces.
@@ -83,7 +83,7 @@ async function notifyOwner({ app, orgId, orgName, requester, note, requestedAt, 
 <b>Requested by:</b> ${esc(who)}<br>
 <b>When:</b> ${esc(requestedAt)}</p>
 <p><b>Note:</b> ${note ? esc(note) : '<i>(none)</i>'}</p>
-<p style="color:#666">This workspace has now requested ${totalForOrg} integration${totalForOrg === 1 ? '' : 's'}.</p>`,
+<p style="color:#666">This workspace has now requested ${esc(totalForOrg)} integration${totalForOrg === 1 ? '' : 's'}.</p>`,
         });
         return true;
     } catch (err) {

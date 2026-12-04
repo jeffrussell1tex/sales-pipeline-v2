@@ -1,8 +1,9 @@
 import { serverErrorBody } from './_lib.mjs';
-// Customer-facing templates (state §0.111) render customer and company strings
-// from the database, so they are escaped; the internal templates above render
-// our own users' data and always have not.
-import { esc as escHtml } from '../../src/utils/customerNotifications.js';
+// Every template escapes every value it writes into its HTML (state §0.329; guide §18b161): a member's name, a
+// deal's, an account's, a stage, a task's title, a note — typed by people, read in another member's inbox. Until
+// §0.329 only the customer templates (state §0.111), the quote approvals and the report delivery did; the rest wrote
+// them raw. The subject is a header, read as text: left as typed, and escaped where layout() writes it into <title>.
+import { escapeHtml as escHtml, escapeHtmlLines } from '../../src/utils/escapeMarkup.js';
 import { mailFromAs, emailOrNull } from '../../src/utils/orgIdentity.js';
 // Every link into the app a message carries (state §0.237): appLink, read by App.jsx's one reader.
 import { appLink } from '../../src/utils/appLinks.js';
@@ -85,13 +86,14 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
 const appUrl = process.env.APP_URL || 'https://salespipelinetracker.com';
 
 // `org`: the org whose event this is — its preferences link opens the Notifications tab there (state §0.237).
+// `title` arrives as text (the subject) and is escaped here; `bodyHtml` arrives escaped.
 function layout(title, bodyHtml, { org = null } = {}) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${title}</title>
+  <title>${escHtml(title)}</title>
   <style>
     body { margin: 0; padding: 0; background: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1a1a2e; }
     .wrapper { max-width: 600px; margin: 32px auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
@@ -134,8 +136,8 @@ function layout(title, bodyHtml, { org = null } = {}) {
       ${bodyHtml}
     </div>
     <div class="footer">
-      <p>You're receiving this because you have an account on <a href="${appUrl}">Accelerep</a>.</p>
-      <p><a href="${appLink(appUrl, { kind: 'notifications', org })}">Manage notification preferences</a></p>
+      <p>You're receiving this because you have an account on <a href="${escHtml(appUrl)}">Accelerep</a>.</p>
+      <p><a href="${escHtml(appLink(appUrl, { kind: 'notifications', org }))}">Manage notification preferences</a></p>
     </div>
   </div>
 </body>
@@ -144,7 +146,7 @@ function layout(title, bodyHtml, { org = null } = {}) {
 
 // The layout of an email to an org's CUSTOMER (state §0.234): headed by the org's name, closed by its name and
 // contact line — never the app's name, never "an account on" the app or a link into it (the customer has neither).
-// `name` and `contactLine` arrive raw and are escaped here; `title` and `bodyHtml` arrive escaped.
+// `title` (the subject), `name` and `contactLine` arrive raw and are escaped here; `bodyHtml` arrives escaped.
 function customerLayout(title, bodyHtml, { name = '', contactLine = '' } = {}) {
     const foot = [name, contactLine].filter(Boolean).map(escHtml).join(' · ');
     return `<!DOCTYPE html>
@@ -152,7 +154,7 @@ function customerLayout(title, bodyHtml, { name = '', contactLine = '' } = {}) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${title}</title>
+  <title>${escHtml(title)}</title>
   <style>
     body { margin: 0; padding: 0; background: #f4f6f8; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1a1a2e; }
     .wrapper { max-width: 600px; margin: 32px auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
@@ -187,8 +189,9 @@ function stageBadge(stage) {
         'Proposal':    'badge-blue',
         'Negotiation': 'badge-yellow',
     };
-    const cls = map[stage] || 'badge-gray';
-    return `<span class="badge ${cls}">${stage}</span>`;
+    // An org names its own stages (state §0.299): its own key only, never a prototype's ('constructor').
+    const cls = Object.prototype.hasOwnProperty.call(map, stage) ? map[stage] : 'badge-gray';
+    return `<span class="badge ${escHtml(cls)}">${escHtml(stage)}</span>`;   // a stage is the org's own name for it (state §0.329)
 }
 
 function formatCurrency(val) {
@@ -197,6 +200,11 @@ function formatCurrency(val) {
 }
 
 // ─── Email templates ─────────────────────────────────────────────────────────
+
+// The templates that take a field as rendered markup, written into the mail as it is (state §0.329): each built only by
+// the server — the internal handler refuses them from a request, and THE GUARD holds every call's field to its one
+// renderer (tests/markup-escapes.test.mjs MARKUP_ARGS).
+export const MARKUP_FIELDS = Object.freeze({ reportDelivery: Object.freeze(['tableHtml']) });
 
 export const emailTemplates = {
 
@@ -212,7 +220,7 @@ export const emailTemplates = {
         const subject = reminder
             ? `Reminder: quote ${quoteNumber} is still waiting for approval`
             : `Quote ${quoteNumber} is waiting for your approval`;
-        const html = layout(escHtml(subject), `
+        const html = layout(subject, `
             <h2>${reminder ? 'A quote is still waiting for approval' : 'A quote is waiting for your approval'}</h2>
             <p>Hi ${escHtml(name)}, ${reminder
                 ? `quote <strong>${escHtml(quoteNumber)}</strong> has waited ${escHtml(String(waitedHours ?? ''))} hours for a decision. You can approve it or send it back.`
@@ -221,7 +229,7 @@ export const emailTemplates = {
                 <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Discount</span><span>${escHtml(String(discountPct ?? 0))}% · ${escHtml(tierLabel || '')}</span></div>
-                <div class="detail-row"><span class="detail-label">Value</span><span>${formatCurrency(value)}</span></div>
+                <div class="detail-row"><span class="detail-label">Value</span><span>${escHtml(formatCurrency(value))}</span></div>
             </div>
             <a class="btn" href="${escHtml(url)}">Open the quote →</a>
         `, { org: orgId });
@@ -235,7 +243,7 @@ export const emailTemplates = {
     quoteDecided({ name, quoteNumber, account, dealName, decision, decidedBy, note, url, orgId = null }) {
         const approved = decision === 'approved';
         const subject = approved ? `Quote ${quoteNumber} is approved` : `Quote ${quoteNumber} was sent back`;
-        const html = layout(escHtml(subject), `
+        const html = layout(subject, `
             <h2>${approved ? 'Your quote is approved' : 'Your quote was sent back'}</h2>
             <p>Hi ${escHtml(name)}, <strong>${escHtml(decidedBy)}</strong> ${approved ? 'approved' : 'sent back'} quote <strong>${escHtml(quoteNumber)}</strong>${approved ? ' — it can go to the customer.' : '. Change it, then submit it again.'}</p>
             ${!approved && note ? `<div class="detail-box"><div style="font-size:13px;line-height:1.5;color:#1a1a2e;white-space:pre-wrap">${escHtml(note)}</div></div>` : ''}
@@ -259,7 +267,7 @@ export const emailTemplates = {
         const how = trigger === 'manual' ? 'sent now from Accelerep' : `your ${cadence || 'scheduled'} delivery`;
         const html = layout(subject, `
             <h2>${escHtml(title)}</h2>
-            <p>${escHtml(source || 'Opportunities')} · ${escHtml(period || 'All time')}${ownerName ? ` · saved by ${escHtml(ownerName)}` : ''} · ${Number(count) || 0} row${Number(count) === 1 ? '' : 's'} in the period — ${escHtml(how)}.</p>
+            <p>${escHtml(source || 'Opportunities')} · ${escHtml(period || 'All time')}${ownerName ? ` · saved by ${escHtml(ownerName)}` : ''} · ${escHtml(Number(count) || 0)} row${Number(count) === 1 ? '' : 's'} in the period — ${escHtml(how)}.</p>
             ${tableHtml || '<p>Nothing in this period.</p>'}
             ${url ? `<a class="btn" href="${escHtml(url)}">Open in Accelerep →</a>` : ''}
         `, { org: orgId });
@@ -274,7 +282,7 @@ export const emailTemplates = {
     customerAppointmentConfirmed({ companyName, contactLine = '', canReply = false, customerName, jobTitle, when, techFirstName, statusUrl }) {
         const co = escHtml(companyName || 'Your service provider');
         const subject = `Your ${jobTitle || 'service'} visit is scheduled — ${companyName || 'confirmation'}`;
-        const html = customerLayout(escHtml(subject), `
+        const html = customerLayout(subject, `
             <h2>Your visit is scheduled</h2>
             <p>Hi ${escHtml(customerName || 'there')}, ${co} has scheduled your <strong>${escHtml(jobTitle || 'service')}</strong> visit.</p>
             <div class="detail-box">
@@ -296,7 +304,7 @@ export const emailTemplates = {
         const co = escHtml(companyName || 'Your service provider');
         const who = techFirstName ? `${techFirstName} is` : 'Your technician is';
         const subject = `${who} on the way — ${companyName || 'your service visit'}`;
-        const html = customerLayout(escHtml(subject), `
+        const html = customerLayout(subject, `
             <h2>${escHtml(who)} on the way</h2>
             <p>Hi ${escHtml(customerName || 'there')}, ${escHtml(who)} heading to you now for your <strong>${escHtml(jobTitle || 'service')}</strong> visit from ${co}.</p>
             ${statusUrl ? `<a class="btn" href="${escHtml(statusUrl)}">Track visit status →</a>` : ''}
@@ -317,14 +325,14 @@ export const emailTemplates = {
         const subject = `${expired ? '🔴' : '🔔'} Maintenance agreement ${when}: ${customerName}`;
         const html = layout(subject, `
             <h2>${expired ? 'Agreement expired' : 'Agreement renewal due'}</h2>
-            <p>Hi ${recipientName}, the maintenance agreement for <strong>${customerName}</strong> ${when}.</p>
+            <p>Hi ${escHtml(recipientName)}, the maintenance agreement for <strong>${escHtml(customerName)}</strong> ${escHtml(when)}.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Customer</span><span>${customerName}${customerNumber ? ` · ${customerNumber}` : ''}</span></div>
-                <div class="detail-row"><span class="detail-label">Plan</span><span>${planName}</span></div>
-                <div class="detail-row"><span class="detail-label">Agreement ends</span><span>${expiry}</span></div>
+                <div class="detail-row"><span class="detail-label">Customer</span><span>${escHtml(customerName)}${customerNumber ? ` · ${escHtml(customerNumber)}` : ''}</span></div>
+                <div class="detail-row"><span class="detail-label">Plan</span><span>${escHtml(planName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Agreement ends</span><span>${escHtml(expiry)}</span></div>
             </div>
             <p>Renew it from Dispatch → Service Due, or edit the customer's agreement end date.</p>
-            <a class="btn" href="${appUrl}">Open Dispatch →</a>
+            <a class="btn" href="${escHtml(appUrl)}">Open Dispatch →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -337,14 +345,14 @@ export const emailTemplates = {
         const subject = `Deal assigned to you: ${dealName}`;
         const html = layout(subject, `
             <h2>You've been assigned a deal</h2>
-            <p>Hi ${repName}, <strong>${assignedBy}</strong> has assigned the following opportunity to you.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(assignedBy)}</strong> has assigned the following opportunity to you.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
                 <div class="detail-row"><span class="detail-label">Stage</span><span>${stageBadge(stage || '—')}</span></div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -360,15 +368,15 @@ export const emailTemplates = {
         const subject = `${emoji} ${dealName} moved to ${toStage}`;
         const html = layout(subject, `
             <h2>${isWon ? 'Deal closed — well done!' : isLost ? 'Deal marked as lost' : 'Deal stage updated'}</h2>
-            <p>Hi ${repName}, <strong>${changedBy}</strong> updated the stage on one of your deals.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(changedBy)}</strong> updated the stage on one of your deals.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
                 <div class="detail-row"><span class="detail-label">Previous Stage</span><span>${stageBadge(fromStage)}</span></div>
                 <div class="detail-row"><span class="detail-label">New Stage</span><span>${stageBadge(toStage)}</span></div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -381,14 +389,14 @@ export const emailTemplates = {
         const subject = `New opportunity assigned: ${dealName}`;
         const html = layout(subject, `
             <h2>A new opportunity has been created</h2>
-            <p>Hi ${repName}, <strong>${createdBy}</strong> created a new opportunity assigned to you.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(createdBy)}</strong> created a new opportunity assigned to you.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
                 <div class="detail-row"><span class="detail-label">Stage</span><span>${stageBadge(stage || '—')}</span></div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -401,14 +409,14 @@ export const emailTemplates = {
         const subject = `Deal updated: ${dealName}`;
         const html = layout(subject, `
             <h2>An opportunity was updated</h2>
-            <p>Hi ${repName}, <strong>${updatedBy}</strong> made changes to one of your deals.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(updatedBy)}</strong> made changes to one of your deals.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
                 <div class="detail-row"><span class="detail-label">Stage</span><span>${stageBadge(stage || '—')}</span></div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -423,14 +431,14 @@ export const emailTemplates = {
         const subject = `${emoji} Deal ${isWon ? 'won' : 'lost'}: ${dealName}`;
         const html = layout(subject, `
             <h2>${isWon ? '🎉 Deal closed — well done!' : 'Deal marked as lost'}</h2>
-            <p>Hi ${repName}, <strong>${closedBy}</strong> marked the following deal as <strong>Closed ${outcome}</strong>.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(closedBy)}</strong> marked the following deal as <strong>Closed ${escHtml(outcome)}</strong>.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
-                <div class="detail-row"><span class="detail-label">Outcome</span><span class="badge ${isWon ? 'badge-green' : 'badge-red'}">Closed ${outcome}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
+                <div class="detail-row"><span class="detail-label">Outcome</span><span class="badge ${isWon ? 'badge-green' : 'badge-red'}">Closed ${escHtml(outcome)}</span></div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -443,16 +451,16 @@ export const emailTemplates = {
         const subject = `New comment on ${dealName}`;
         const html = layout(subject, `
             <h2>New comment on your deal</h2>
-            <p>Hi ${repName}, <strong>${commentBy}</strong> left a comment on one of your deals.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(commentBy)}</strong> left a comment on one of your deals.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row" style="flex-direction:column; gap:4px">
                     <span class="detail-label">Comment</span>
-                    <span style="color:#4a4a6a; margin-top:4px; font-style:italic">"${comment}"</span>
+                    <span style="color:#4a4a6a; margin-top:4px; font-style:italic">"${escapeHtmlLines(comment)}"</span>
                 </div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -467,18 +475,18 @@ export const emailTemplates = {
             <li>
                 <span class="task-icon">📌</span>
                 <div>
-                    <strong>${t.title}</strong>
-                    ${t.opportunityName ? `<br><span style="color:#8b92a9">${t.opportunityName}</span>` : ''}
-                    ${t.dueTime ? `<br><span style="color:#8b92a9">${t.dueTime}</span>` : ''}
+                    <strong>${escHtml(t.title)}</strong>
+                    ${t.opportunityName ? `<br><span style="color:#8b92a9">${escHtml(t.opportunityName)}</span>` : ''}
+                    ${t.dueTime ? `<br><span style="color:#8b92a9">${escHtml(t.dueTime)}</span>` : ''}
                     ${t.priority === 'High' ? ' <span class="badge badge-red" style="font-size:10px">High priority</span>' : ''}
                 </div>
             </li>
         `).join('');
         const html = layout(subject, `
-            <h2>Good morning, ${repName} 👋</h2>
-            <p>You have <strong>${taskList.length} task${taskList.length !== 1 ? 's' : ''}</strong> due today.</p>
+            <h2>Good morning, ${escHtml(repName)} 👋</h2>
+            <p>You have <strong>${escHtml(taskList.length)} task${taskList.length !== 1 ? 's' : ''}</strong> due today.</p>
             <ul class="task-list">${taskItems}</ul>
-            <a class="btn" href="${appLink(appUrl, { kind: 'tasks', org: orgId })}">View All Tasks →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'tasks', org: orgId }))}">View All Tasks →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -493,17 +501,17 @@ export const emailTemplates = {
             <li class="task-overdue">
                 <span class="task-icon">⚠</span>
                 <div>
-                    <strong>${t.title}</strong>
-                    ${t.opportunityName ? `<br><span style="color:#8b92a9">${t.opportunityName}</span>` : ''}
-                    <br><span style="color:#dc2626">Due ${t.dueDate} · ${t.daysOverdue} day${t.daysOverdue !== 1 ? 's' : ''} overdue</span>
+                    <strong>${escHtml(t.title)}</strong>
+                    ${t.opportunityName ? `<br><span style="color:#8b92a9">${escHtml(t.opportunityName)}</span>` : ''}
+                    <br><span style="color:#dc2626">Due ${escHtml(t.dueDate)} · ${escHtml(t.daysOverdue)} day${t.daysOverdue !== 1 ? 's' : ''} overdue</span>
                 </div>
             </li>
         `).join('');
         const html = layout(subject, `
             <h2>Overdue tasks need your attention</h2>
-            <p>Hi ${repName}, the following tasks are past their due date.</p>
+            <p>Hi ${escHtml(repName)}, the following tasks are past their due date.</p>
             <ul class="task-list">${taskItems}</ul>
-            <a class="btn" href="${appLink(appUrl, { kind: 'tasks', org: orgId })}">Resolve Tasks →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'tasks', org: orgId }))}">Resolve Tasks →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -516,14 +524,14 @@ export const emailTemplates = {
         const subject = `New activity on ${dealName}`;
         const html = layout(subject, `
             <h2>Activity logged on your deal</h2>
-            <p>Hi ${managerName}, <strong>${repName}</strong> logged a new activity.</p>
+            <p>Hi ${escHtml(managerName)}, <strong>${escHtml(repName)}</strong> logged a new activity.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
-                <div class="detail-row"><span class="detail-label">Activity Type</span><span>${activityType}</span></div>
-                ${note ? `<div class="detail-row" style="flex-direction:column; gap:4px"><span class="detail-label">Note</span><span style="color:#4a4a6a;margin-top:4px">${note}</span></div>` : ''}
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
+                <div class="detail-row"><span class="detail-label">Activity Type</span><span>${escHtml(activityType)}</span></div>
+                ${note ? `<div class="detail-row" style="flex-direction:column; gap:4px"><span class="detail-label">Note</span><span style="color:#4a4a6a;margin-top:4px">${escapeHtmlLines(note)}</span></div>` : ''}
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -536,24 +544,24 @@ export const emailTemplates = {
         const subject = `Weekly pipeline summary — week of ${weekOf}`;
         const moverRows = (topMovers || []).map(d => `
             <div class="detail-row">
-                <span class="detail-label">${d.name}</span>
-                <span>${stageBadge(d.fromStage)} → ${stageBadge(d.toStage)} · ${formatCurrency(d.arr)}</span>
+                <span class="detail-label">${escHtml(d.name)}</span>
+                <span>${stageBadge(d.fromStage)} → ${stageBadge(d.toStage)} · ${escHtml(formatCurrency(d.arr))}</span>
             </div>
         `).join('');
         const html = layout(subject, `
             <h2>Your weekly pipeline summary</h2>
-            <p>Hi ${managerName}, here's a snapshot of your pipeline for the week of <strong>${weekOf}</strong>.</p>
+            <p>Hi ${escHtml(managerName)}, here's a snapshot of your pipeline for the week of <strong>${escHtml(weekOf)}</strong>.</p>
             <div class="summary-grid">
-                <div class="summary-card"><div class="value">${formatCurrency(totalArr)}</div><div class="label">Total Pipeline ARR</div></div>
-                <div class="summary-card"><div class="value">${dealsOpen}</div><div class="label">Open Deals</div></div>
-                <div class="summary-card"><div class="value">${dealsWonThisWeek}</div><div class="label">Won This Week</div></div>
-                <div class="summary-card"><div class="value">${formatCurrency(arrWonThisWeek)}</div><div class="label">ARR Won This Week</div></div>
+                <div class="summary-card"><div class="value">${escHtml(formatCurrency(totalArr))}</div><div class="label">Total Pipeline ARR</div></div>
+                <div class="summary-card"><div class="value">${escHtml(dealsOpen)}</div><div class="label">Open Deals</div></div>
+                <div class="summary-card"><div class="value">${escHtml(dealsWonThisWeek)}</div><div class="label">Won This Week</div></div>
+                <div class="summary-card"><div class="value">${escHtml(formatCurrency(arrWonThisWeek))}</div><div class="label">ARR Won This Week</div></div>
             </div>
             ${topMovers?.length ? `
                 <p style="font-weight:600; margin-bottom:8px;">Top movers this week</p>
                 <div class="detail-box">${moverRows}</div>
             ` : ''}
-            <a class="btn" href="${appLink(appUrl, { kind: 'pipeline', org: orgId })}">View Full Pipeline →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'pipeline', org: orgId }))}">View Full Pipeline →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -565,17 +573,17 @@ export const emailTemplates = {
         const subject = `Action needed: "${dealName}" has been silent for ${daysSilent} days`;
         const html = layout(subject, `
             <h2>This deal needs your attention</h2>
-            <p>Hi ${repName}, <strong>${dealName}</strong> hasn't had any activity in <strong>${daysSilent} days</strong>. Deals that go silent in ${stage} rarely recover without outreach.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(dealName)}</strong> hasn't had any activity in <strong>${escHtml(daysSilent)} days</strong>. Deals that go silent in ${escHtml(stage)} rarely recover without outreach.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Stage</span><span>${stageBadge(stage)}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
-                <div class="detail-row"><span class="detail-label">Last activity</span><span>${daysSilent} days ago</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
+                <div class="detail-row"><span class="detail-label">Last activity</span><span>${escHtml(daysSilent)} days ago</span></div>
             </div>
             <p style="color:#92400e;background:#fef3c7;padding:12px 16px;border-radius:6px;font-size:13px;">
                 <strong>Recommended action:</strong> Log a call or send a follow-up email today to keep this deal moving.
             </p>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -588,17 +596,17 @@ export const emailTemplates = {
         const subject = `"${dealName}" has been in ${stage} for ${daysInStage} days`;
         const html = layout(subject, `
             <h2>Deal may be stuck</h2>
-            <p>Hi ${repName}, <strong>${dealName}</strong> has been in <strong>${stage}</strong> for ${daysInStage} days — ${avgDays ? `your average for this stage is ${avgDays} days` : 'well above typical'}. Consider advancing it or disqualifying.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(dealName)}</strong> has been in <strong>${escHtml(stage)}</strong> for ${escHtml(daysInStage)} days — ${avgDays ? `your average for this stage is ${escHtml(avgDays)} days` : 'well above typical'}. Consider advancing it or disqualifying.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Current stage</span><span>${stageBadge(stage)}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
-                <div class="detail-row"><span class="detail-label">Days in stage</span><span>${daysInStage}d ${avgDays ? `(avg: ${avgDays}d)` : ''}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
+                <div class="detail-row"><span class="detail-label">Days in stage</span><span>${escHtml(daysInStage)}d ${avgDays ? `(avg: ${escHtml(avgDays)}d)` : ''}</span></div>
             </div>
             <p style="color:#1e40af;background:#dbeafe;padding:12px 16px;border-radius:6px;font-size:13px;">
                 <strong>Recommended action:</strong> Schedule a next step, advance the stage, or mark as Closed Lost to keep your pipeline accurate.
             </p>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -611,14 +619,14 @@ export const emailTemplates = {
         const subject = `Close date lapsed: "${dealName}" was due ${daysLapsed} day${daysLapsed !== 1 ? 's' : ''} ago`;
         const html = layout(subject, `
             <h2>Close date needs updating</h2>
-            <p>Hi ${repName}, the forecasted close date for <strong>${dealName}</strong> passed ${daysLapsed} day${daysLapsed !== 1 ? 's' : ''} ago. Please update your pipeline to keep forecasting accurate.</p>
+            <p>Hi ${escHtml(repName)}, the forecasted close date for <strong>${escHtml(dealName)}</strong> passed ${escHtml(daysLapsed)} day${daysLapsed !== 1 ? 's' : ''} ago. Please update your pipeline to keep forecasting accurate.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Stage</span><span>${stageBadge(stage)}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
-                <div class="detail-row"><span class="detail-label">Was due</span><span>${originalCloseDate} (${daysLapsed}d ago)</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
+                <div class="detail-row"><span class="detail-label">Was due</span><span>${escHtml(originalCloseDate)} (${escHtml(daysLapsed)}d ago)</span></div>
             </div>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">Update Close Date →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">Update Close Date →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -633,18 +641,18 @@ export const emailTemplates = {
         const subject = `Pipeline alert: ${alertLabels[alertType] || alertType} — ${dealName} (${repName})`;
         const html = layout(subject, `
             <h2>Pipeline alert for your team</h2>
-            <p>Hi ${managerName}, a deal on <strong>${repName}'s</strong> pipeline needs attention.</p>
+            <p>Hi ${escHtml(managerName)}, a deal on <strong>${escHtml(repName)}'s</strong> pipeline needs attention.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Rep</span><span>${repName}</span></div>
-                <div class="detail-row"><span class="detail-label">Deal</span><span>${dealName}</span></div>
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
+                <div class="detail-row"><span class="detail-label">Rep</span><span>${escHtml(repName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Deal</span><span>${escHtml(dealName)}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Stage</span><span>${stageBadge(stage)}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
-                <div class="detail-row"><span class="detail-label">Alert</span><span class="badge badge-yellow">${alertLabels[alertType] || alertType}</span></div>
-                <div class="detail-row"><span class="detail-label">Detail</span><span>${detail}</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
+                <div class="detail-row"><span class="detail-label">Alert</span><span class="badge badge-yellow">${escHtml(alertLabels[alertType] || alertType)}</span></div>
+                <div class="detail-row"><span class="detail-label">Detail</span><span>${escHtml(detail)}</span></div>
             </div>
-            <p style="font-size:13px;color:#4a4a6a;">Consider reaching out to ${repName} to coach on next steps.</p>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <p style="font-size:13px;color:#4a4a6a;">Consider reaching out to ${escHtml(repName)} to coach on next steps.</p>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
@@ -657,21 +665,22 @@ export const emailTemplates = {
         const subject = `Great momentum: "${dealName}" is moving fast — keep it going!`;
         const html = layout(subject, `
             <h2>Keep this deal moving</h2>
-            <p>Hi ${repName}, <strong>${dealName}</strong> has advanced through ${stageCount} stages in just ${daysSinceCreated} days — excellent velocity! Don't let the momentum stall.</p>
+            <p>Hi ${escHtml(repName)}, <strong>${escHtml(dealName)}</strong> has advanced through ${escHtml(stageCount)} stages in just ${escHtml(daysSinceCreated)} days — excellent velocity! Don't let the momentum stall.</p>
             <div class="detail-box">
-                <div class="detail-row"><span class="detail-label">Account</span><span>${account || '—'}</span></div>
+                <div class="detail-row"><span class="detail-label">Account</span><span>${escHtml(account || '—')}</span></div>
                 <div class="detail-row"><span class="detail-label">Current stage</span><span>${stageBadge(stage)}</span></div>
-                <div class="detail-row"><span class="detail-label">ARR</span><span>${formatCurrency(arr)}</span></div>
-                <div class="detail-row"><span class="detail-label">Progression</span><span>${stageCount} stages in ${daysSinceCreated} days</span></div>
+                <div class="detail-row"><span class="detail-label">ARR</span><span>${escHtml(formatCurrency(arr))}</span></div>
+                <div class="detail-row"><span class="detail-label">Progression</span><span>${escHtml(stageCount)} stages in ${escHtml(daysSinceCreated)} days</span></div>
             </div>
             <p style="color:#065f46;background:#d1fae5;padding:12px 16px;border-radius:6px;font-size:13px;">
                 <strong>Recommended action:</strong> Schedule the next step now to maintain velocity.
             </p>
-            <a class="btn" href="${appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId })}">View Deal →</a>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
         return { subject, html };
     },
 };
+
 //
 // This handler allows other parts of the app (or future scheduled functions)
 // to trigger emails by POSTing to /.netlify/functions/send-email.
@@ -716,14 +725,20 @@ export const handler = async (event) => {
             return { statusCode: 400, headers, body: JSON.stringify({ error: 'type, to, and data are required' }) };
         }
 
-        const templateFn = emailTemplates[type];
+        // A template of its own (state §0.329): 'constructor' and the other names every object answers are none — the
+        // Object function handed the body back, its html sent raw. Nor one that takes rendered markup (MARKUP_FIELDS):
+        // the body's own would be sent as HTML.
+        const own = typeof type === 'string' && Object.prototype.hasOwnProperty.call(emailTemplates, type);
+        const templateFn = own && !Object.prototype.hasOwnProperty.call(MARKUP_FIELDS, type) ? emailTemplates[type] : null;
         if (!templateFn) {
             return {
                 statusCode: 400,
                 headers,
                 body: JSON.stringify({
-                    error: `Unknown template type: ${type}`,
-                    available: Object.keys(emailTemplates),
+                    error: typeof type !== 'string' ? 'type must be a template name'
+                        : own ? `${type} takes rendered markup — the server sends it, never a request`
+                            : `Unknown template type: ${type}`,
+                    available: Object.keys(emailTemplates).filter((k) => !Object.prototype.hasOwnProperty.call(MARKUP_FIELDS, k)),
                 }),
             };
         }

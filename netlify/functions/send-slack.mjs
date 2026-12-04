@@ -35,6 +35,7 @@ import { serverErrorBody } from './_lib.mjs';
 import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { slackAlertEnabled, dealSlackEvents } from '../../src/utils/slackAlerts.js';
 import { automationSlackMessage } from '../../src/utils/automationEvents.js';
+import { escapeMrkdwn, cutMrkdwn, fitSlackBlocks, fitSlackText } from '../../src/utils/escapeMarkup.js';
 
 // ── Core send function ────────────────────────────────────────────────────────
 /**
@@ -49,7 +50,10 @@ export async function sendSlack({ webhookUrl, text, blocks }) {
     const checked = validateSlackWebhookUrl(webhookUrl);
     if (!checked.ok) throw new Error('sendSlack: ' + checked.error);
 
-    const payload = { text, ...(blocks ? { blocks } : {}) };
+    // Every post fitted to Slack's limits here, the one sender (state §0.329): an escaped field can grow five times,
+    // and a text object over its limit (a section's 3,000, a field's 2,000, a header's 150, a button's 75) has Slack
+    // refuse the whole post; every string made whole, the preview too. A post with no blocks sends none.
+    const payload = { text: fitSlackText(text), ...(blocks ? { blocks: fitSlackBlocks(blocks) } : {}) };
 
     // Four seconds, like the audit stream: an event post now sits inside the
     // deal save (state §0.99), and a hung Slack must not hang the save.
@@ -142,6 +146,12 @@ const fmtArr = (v) => {
     return '$' + n.toLocaleString();
 };
 
+// Every value a template writes into a mrkdwn text — the top-level text too, Slack's notification preview — is escaped
+// (state §0.329; guide §18b161): `m` is the one escape for Slack's mrkdwn (src/utils/escapeMarkup.js). A name, a deal,
+// a stage or a web-form visitor's words are text: a "<!channel>" in one is no mention, a "<https://…|Click>" no link.
+// plain_text (a header, a button) is not parsed and is left as typed.
+const m = escapeMrkdwn;
+
 export const slackTemplates = {
 
     // An automation rule's Post to Slack action (state §0.132): the Admin's
@@ -160,19 +170,19 @@ export const slackTemplates = {
             : `expires in ${n} day${n === 1 ? '' : 's'}`;
         const icon = expired ? '🔴' : '🔔';
         return {
-            text: `${icon} Maintenance agreement ${when} — *${customerName}*`,
+            text: `${icon} Maintenance agreement ${m(when)} — *${m(customerName)}*`,
             blocks: [
                 {
                     type: 'section',
                     text: {
                         type: 'mrkdwn',
-                        text: `${icon} *Agreement ${expired ? 'expired' : 'renewal due'}*\n*${customerName}*${customerNumber ? ` (${customerNumber})` : ''} — ${when}`,
+                        text: `${icon} *Agreement ${expired ? 'expired' : 'renewal due'}*\n*${m(customerName)}*${customerNumber ? ` (${m(customerNumber)})` : ''} — ${m(when)}`,
                     },
                 },
                 {
                     type: 'context',
                     elements: [
-                        { type: 'mrkdwn', text: `Plan: *${planName}* · Agreement ends: *${expiry}*` },
+                        { type: 'mrkdwn', text: `Plan: *${m(planName)}* · Agreement ends: *${m(expiry)}*` },
                     ],
                 },
                 {
@@ -187,19 +197,19 @@ export const slackTemplates = {
 
     // Deal has gone silent (no activity in 14+ days)
     dealSilent: ({ repName, dealName, account, arr, stage, daysSilent, opportunityId, orgId }) => ({
-        text: `⚠️ *${dealName}* has gone silent — ${daysSilent} days without activity`,
+        text: `⚠️ *${m(dealName)}* has gone silent — ${m(daysSilent)} days without activity`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `⚠️ *Deal silent alert*\n*${dealName}* (${account}) — ${daysSilent} days without activity`,
+                    text: `⚠️ *Deal silent alert*\n*${m(dealName)}* (${m(account)}) — ${m(daysSilent)} days without activity`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Rep: *${repName}* · Stage: *${stage}* · ARR: *${fmtArr(arr)}*` },
+                    { type: 'mrkdwn', text: `Rep: *${m(repName)}* · Stage: *${m(stage)}* · ARR: *${m(fmtArr(arr))}*` },
                 ],
             },
             {
@@ -213,19 +223,19 @@ export const slackTemplates = {
 
     // Deal stuck in stage
     dealStuck: ({ repName, dealName, account, arr, stage, daysInStage, avgDays, opportunityId, orgId }) => ({
-        text: `🚧 *${dealName}* has been stuck in ${stage} for ${daysInStage} days`,
+        text: `🚧 *${m(dealName)}* has been stuck in ${m(stage)} for ${m(daysInStage)} days`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `🚧 *Deal stuck in stage*\n*${dealName}* (${account}) — ${daysInStage} days in *${stage}*${avgDays ? ` (avg ${avgDays}d)` : ''}`,
+                    text: `🚧 *Deal stuck in stage*\n*${m(dealName)}* (${m(account)}) — ${m(daysInStage)} days in *${m(stage)}*${avgDays ? ` (avg ${m(avgDays)}d)` : ''}`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Rep: *${repName}* · ARR: *${fmtArr(arr)}*` },
+                    { type: 'mrkdwn', text: `Rep: *${m(repName)}* · ARR: *${m(fmtArr(arr))}*` },
                 ],
             },
             {
@@ -239,19 +249,19 @@ export const slackTemplates = {
 
     // Close date has passed
     closeDateLapsed: ({ repName, dealName, account, arr, stage, daysLapsed, originalCloseDate, opportunityId, orgId }) => ({
-        text: `🔴 *${dealName}* close date passed ${daysLapsed} day${daysLapsed !== 1 ? 's' : ''} ago`,
+        text: `🔴 *${m(dealName)}* close date passed ${m(daysLapsed)} day${daysLapsed !== 1 ? 's' : ''} ago`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `🔴 *Close date lapsed*\n*${dealName}* (${account}) — close date ${originalCloseDate} passed *${daysLapsed} day${daysLapsed !== 1 ? 's' : ''} ago*`,
+                    text: `🔴 *Close date lapsed*\n*${m(dealName)}* (${m(account)}) — close date ${m(originalCloseDate)} passed *${m(daysLapsed)} day${daysLapsed !== 1 ? 's' : ''} ago*`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Rep: *${repName}* · Stage: *${stage}* · ARR: *${fmtArr(arr)}*` },
+                    { type: 'mrkdwn', text: `Rep: *${m(repName)}* · Stage: *${m(stage)}* · ARR: *${m(fmtArr(arr))}*` },
                 ],
             },
             {
@@ -265,19 +275,19 @@ export const slackTemplates = {
 
     // Deal moving fast (positive)
     dealMomentum: ({ repName, dealName, account, arr, stage, stageCount, daysSinceCreated }) => ({
-        text: `🚀 *${dealName}* is moving fast — ${stageCount} stages in ${daysSinceCreated} days`,
+        text: `🚀 *${m(dealName)}* is moving fast — ${m(stageCount)} stages in ${m(daysSinceCreated)} days`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `🚀 *High-velocity deal*\n*${dealName}* (${account}) — ${stageCount} stages advanced in just ${daysSinceCreated} days`,
+                    text: `🚀 *High-velocity deal*\n*${m(dealName)}* (${m(account)}) — ${m(stageCount)} stages advanced in just ${m(daysSinceCreated)} days`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Rep: *${repName}* · Stage: *${stage}* · ARR: *${fmtArr(arr)}*` },
+                    { type: 'mrkdwn', text: `Rep: *${m(repName)}* · Stage: *${m(stage)}* · ARR: *${m(fmtArr(arr))}*` },
                 ],
             },
         ],
@@ -285,19 +295,19 @@ export const slackTemplates = {
 
     // The win chance fell into Critical (AI scoring batch 2C): `score` the win chance, `verdict` its band.
     scoreDrop: ({ repName, dealName, account, arr, stage, score, verdict, opportunityId, orgId }) => ({
-        text: `⚠️ *${dealName}* win chance fell to ${score}% — ${verdict}`,
+        text: `⚠️ *${m(dealName)}* win chance fell to ${m(score)}% — ${m(verdict)}`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `⚠️ *Win chance alert*\n*${dealName}* (${account}) fell to *${score}%* — ${verdict}`,
+                    text: `⚠️ *Win chance alert*\n*${m(dealName)}* (${m(account)}) fell to *${m(score)}%* — ${m(verdict)}`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Rep: *${repName}* · Stage: *${stage}* · ARR: *${fmtArr(arr)}*` },
+                    { type: 'mrkdwn', text: `Rep: *${m(repName)}* · Stage: *${m(stage)}* · ARR: *${m(fmtArr(arr))}*` },
                 ],
             },
             {
@@ -311,21 +321,21 @@ export const slackTemplates = {
 
     // A bulk stage move — one line for the batch (state §0.106)
     bulkStageMoved: ({ mover, moved, won, total, byStage, orgId }) => {
-        const where = (byStage || []).map(s => `*${s.n}* → ${s.to}`).join(' · ');
+        const where = (byStage || []).map(s => `*${m(s.n)}* → ${m(s.to)}`).join(' · ');
         return {
-            text: `➡️ *${moved} deal${moved === 1 ? '' : 's'}* moved stage in an import by ${mover}${won ? ` · 🏆 ${won} closed won` : ''}`,
+            text: `➡️ *${m(moved)} deal${moved === 1 ? '' : 's'}* moved stage in an import by ${m(mover)}${won ? ` · 🏆 ${m(won)} closed won` : ''}`,
             blocks: [
                 {
                     type: 'section',
                     text: {
                         type: 'mrkdwn',
-                        text: `➡️ *Stages moved in bulk*\n*${moved}* of ${total} imported deal${total === 1 ? '' : 's'} changed stage${where ? ` — ${where}` : ''}${won ? `\n🏆 *${won}* closed won` : ''}`,
+                        text: `➡️ *Stages moved in bulk*\n*${m(moved)}* of ${m(total)} imported deal${total === 1 ? '' : 's'} changed stage${where ? ` — ${where}` : ''}${won ? `\n🏆 *${m(won)}* closed won` : ''}`,
                     },
                 },
                 {
                     type: 'context',
                     elements: [
-                        { type: 'mrkdwn', text: `Imported by *${mover}*` },
+                        { type: 'mrkdwn', text: `Imported by *${m(mover)}*` },
                     ],
                 },
                 {
@@ -342,30 +352,33 @@ export const slackTemplates = {
     // A submission on the org's web-to-lead form (state §0.121) — posted the
     // moment it lands, under the org's 'webLead' switch. Fields as given by the
     // visitor; the lead is unassigned, so the post is the prompt to claim it.
+    // A stranger typed every one of them (state §0.329): escaped, the message's own lines each quoted.
     webLead: ({ name, company, email, phone, message }) => ({
-        text: `📝 New web lead — *${name}* (${company})`,
+        text: `📝 New web lead — *${m(name)}* (${m(company)})`,
         blocks: [
-            { type: 'section', text: { type: 'mrkdwn', text: `📝 *New lead from the web form*\n*${name}* — ${company}` } },
-            { type: 'context', elements: [{ type: 'mrkdwn', text: `Email: *${email}* · Phone: *${phone}* · Unassigned — claim it in Leads` }] },
-            ...(message ? [{ type: 'section', text: { type: 'mrkdwn', text: `> ${String(message).slice(0, 600).replace(/\n/g, '\n> ')}` } }] : []),
+            // A section's text is 3,000 at most, and an escape can grow a field five times: each cut after its escape,
+            // never inside an entity (cutMrkdwn), or Slack refuses the post and the lead goes unsaid.
+            { type: 'section', text: { type: 'mrkdwn', text: `📝 *New lead from the web form*\n*${cutMrkdwn(m(name), 1000)}* — ${cutMrkdwn(m(company), 1000)}` } },
+            { type: 'context', elements: [{ type: 'mrkdwn', text: `Email: *${m(email)}* · Phone: *${m(phone)}* · Unassigned — claim it in Leads` }] },
+            ...(message ? [{ type: 'section', text: { type: 'mrkdwn', text: cutMrkdwn(`> ${m(String(message).slice(0, 600)).replace(/\n/g, '\n> ')}`, 3000) } }] : []),
             { type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'View leads →' }, url: APP_URL, action_id: 'view_leads' }] },
         ],
     }),
 
     stageChanged: ({ mover, repName, dealName, account, arr, fromStage, toStage, opportunityId, orgId }) => ({
-        text: `➡️ *${dealName}* moved to ${toStage}${fromStage ? ` (from ${fromStage})` : ''}`,
+        text: `➡️ *${m(dealName)}* moved to ${m(toStage)}${fromStage ? ` (from ${m(fromStage)})` : ''}`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `➡️ *Stage changed*\n*${dealName}* (${account}) — ${fromStage ? `*${fromStage}* → ` : ''}*${toStage}*`,
+                    text: `➡️ *Stage changed*\n*${m(dealName)}* (${m(account)}) — ${fromStage ? `*${m(fromStage)}* → ` : ''}*${m(toStage)}*`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Moved by *${mover}* · Rep: *${repName}* · ARR: *${fmtArr(arr)}*` },
+                    { type: 'mrkdwn', text: `Moved by *${m(mover)}* · Rep: *${m(repName)}* · ARR: *${m(fmtArr(arr))}*` },
                 ],
             },
             {
@@ -379,19 +392,19 @@ export const slackTemplates = {
 
     // A deal was won — posted from the save (state §0.99)
     dealWon: ({ mover, repName, dealName, account, arr, fromStage, opportunityId, orgId }) => ({
-        text: `🏆 *${dealName}* closed won — ${fmtArr(arr)} ARR (${repName})`,
+        text: `🏆 *${m(dealName)}* closed won — ${m(fmtArr(arr))} ARR (${m(repName)})`,
         blocks: [
             {
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `🏆 *Closed Won*\n*${dealName}* (${account}) — *${fmtArr(arr)}* ARR${fromStage ? ` · from ${fromStage}` : ''}`,
+                    text: `🏆 *Closed Won*\n*${m(dealName)}* (${m(account)}) — *${m(fmtArr(arr))}* ARR${fromStage ? ` · from ${m(fromStage)}` : ''}`,
                 },
             },
             {
                 type: 'context',
                 elements: [
-                    { type: 'mrkdwn', text: `Rep: *${repName}* · Closed by *${mover}*` },
+                    { type: 'mrkdwn', text: `Rep: *${m(repName)}* · Closed by *${m(mover)}*` },
                 ],
             },
             {
@@ -405,7 +418,7 @@ export const slackTemplates = {
 
     // Daily/weekly digest summary
     digest: ({ teamName, totalPipeline, repCount, atRiskCount, weekActivities, topDeals }) => ({
-        text: `📊 Pipeline digest — ${totalPipeline} total pipeline across ${repCount} rep${repCount !== 1 ? 's' : ''}`,
+        text: `📊 Pipeline digest — ${m(totalPipeline)} total pipeline across ${m(repCount)} rep${repCount !== 1 ? 's' : ''}`,
         blocks: [
             {
                 type: 'header',
@@ -414,17 +427,17 @@ export const slackTemplates = {
             {
                 type: 'section',
                 fields: [
-                    { type: 'mrkdwn', text: `*Total pipeline*\n${totalPipeline}` },
-                    { type: 'mrkdwn', text: `*Reps tracked*\n${repCount}` },
-                    { type: 'mrkdwn', text: `*Need attention*\n${atRiskCount > 0 ? `⚠️ ${atRiskCount}` : '✅ 0'}` },
-                    { type: 'mrkdwn', text: `*Activities this week*\n${weekActivities}` },
+                    { type: 'mrkdwn', text: `*Total pipeline*\n${m(totalPipeline)}` },
+                    { type: 'mrkdwn', text: `*Reps tracked*\n${m(repCount)}` },
+                    { type: 'mrkdwn', text: `*Need attention*\n${atRiskCount > 0 ? `⚠️ ${m(atRiskCount)}` : '✅ 0'}` },
+                    { type: 'mrkdwn', text: `*Activities this week*\n${m(weekActivities)}` },
                 ],
             },
             ...(topDeals && topDeals.length > 0 ? [{
                 type: 'section',
                 text: {
                     type: 'mrkdwn',
-                    text: `*Top deals*\n${topDeals.slice(0, 3).map(d => `• ${d.name} — ${d.arr} (${d.stage})`).join('\n')}`,
+                    text: `*Top deals*\n${topDeals.slice(0, 3).map(d => `• ${m(d.name)} — ${m(d.arr)} (${m(d.stage)})`).join('\n')}`,
                 },
             }] : []),
             {
@@ -438,7 +451,7 @@ export const slackTemplates = {
 
     // Test message (used by Connected Apps → Test connection)
     test: ({ orgName }) => ({
-        text: `✅ Accelerep is connected to Slack${orgName ? ` for *${orgName}*` : ''}. Pipeline alerts and digests will post here.`,
+        text: `✅ Accelerep is connected to Slack${orgName ? ` for *${m(orgName)}*` : ''}. Pipeline alerts and digests will post here.`,
     }),
 };
 

@@ -20,6 +20,7 @@
 import { db } from '../../db/index.js';
 // Every link into the app a digest carries (state §0.237).
 import { appLink } from '../../src/utils/appLinks.js';
+import { escapeHtml as escHtml } from '../../src/utils/escapeMarkup.js';   // every value into the digests' HTML (state §0.329)
 import { users, opportunities, tasks, activities, digestSends, settings } from '../../db/schema.js';
 // The team digest's attainment: Sales Manager's rule, for the org's own fiscal quarter (state §0.328).
 import { quarterAttainment } from '../../src/utils/pipelineReport.js';
@@ -301,7 +302,7 @@ export const runDigest = async ({ now = new Date() } = {}) => {
 
                     if (updatedRecently.length > 0 && !(await sentOn(user, 'opportunityDigest', day))) {
                         const dealRows = updatedRecently.map(o =>
-                            `<div class="detail-row"><span class="detail-label">${o.opportunityName || o.account || 'Deal'}</span><span>${o.stage}</span></div>`
+                            `<div class="detail-row"><span class="detail-label">${escHtml(o.opportunityName || o.account || 'Deal')}</span><span>${escHtml(o.stage)}</span></div>`
                         ).join('');
 
                         try {
@@ -324,11 +325,11 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                                     <div class="header"><p class="header-title">Accelerep</p></div>
                                     <div class="body">
                                         <h2>Your daily pipeline digest</h2>
-                                        <p>Hi ${user.name}, here are the deals that were updated in the last 24 hours.</p>
+                                        <p>Hi ${escHtml(user.name)}, here are the deals that were updated in the last 24 hours.</p>
                                         <div class="detail-box">${dealRows}</div>
-                                        <a class="btn" href="${appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'pipeline', org: user.orgId })}">View Pipeline →</a>
+                                        <a class="btn" href="${escHtml(appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'pipeline', org: user.orgId }))}">View Pipeline →</a>
                                     </div>
-                                    <div class="footer"><p>You're receiving this as your daily digest. <a href="${appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'notifications', org: user.orgId })}">Manage preferences</a></p></div>
+                                    <div class="footer"><p>You're receiving this as your daily digest. <a href="${escHtml(appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'notifications', org: user.orgId }))}">Manage preferences</a></p></div>
                                 </div></body></html>`,
                             });
                             await recordSent(user, 'opportunityDigest', day, now);
@@ -498,17 +499,17 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                     // Build rep rows HTML
                     const repRowsHtml = repRows.map(r => `
                         <tr>
-                            <td style="padding:8px 12px;font-size:13px;font-weight:600;color:#1a1a2e;border-bottom:1px solid #f4f6f8">${r.name}</td>
-                            <td style="padding:8px 12px;font-size:13px;color:${r.statusColor};font-weight:700;border-bottom:1px solid #f4f6f8">${r.score}</td>
-                            <td style="padding:8px 12px;font-size:13px;color:${r.statusColor};border-bottom:1px solid #f4f6f8">${r.statusLabel}</td>
-                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.fmtPipeline} · ${r.dealCount} deals</td>
-                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.winRate !== null ? r.winRate+'%' : '—'}</td>
-                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.attainPct !== null ? r.attainPct+'%' : '—'}</td>
-                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.weekActs} this week</td>
+                            <td style="padding:8px 12px;font-size:13px;font-weight:600;color:#1a1a2e;border-bottom:1px solid #f4f6f8">${escHtml(r.name)}</td>
+                            <td style="padding:8px 12px;font-size:13px;color:${escHtml(r.statusColor)};font-weight:700;border-bottom:1px solid #f4f6f8">${escHtml(r.score)}</td>
+                            <td style="padding:8px 12px;font-size:13px;color:${escHtml(r.statusColor)};border-bottom:1px solid #f4f6f8">${escHtml(r.statusLabel)}</td>
+                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${escHtml(r.fmtPipeline)} · ${escHtml(r.dealCount)} deals</td>
+                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.winRate !== null ? escHtml(r.winRate) + '%' : '—'}</td>
+                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.attainPct !== null ? escHtml(r.attainPct) + '%' : '—'}</td>
+                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${escHtml(r.weekActs)} this week</td>
                         </tr>`).join('');
 
                     const insightsHtml = insights.map(t =>
-                        `<div style="font-size:13px;line-height:1.6;color:#4a4a6a;padding:6px 0;border-bottom:1px solid #f4f6f8">${t}</div>`
+                        `<div style="font-size:13px;line-height:1.6;color:#4a4a6a;padding:6px 0;border-bottom:1px solid #f4f6f8">${escHtml(t)}</div>`
                     ).join('');
 
                     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><style>
@@ -532,27 +533,27 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                     </style></head><body><div class="wrapper">
                         <div class="header">
                             <p class="header-title">Accelerep — Weekly Team Health Summary</p>
-                            <p class="header-sub">Week of ${now.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}</p>
+                            <p class="header-sub">Week of ${escHtml(now.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}))}</p>
                         </div>
                         <div class="body">
-                            <h2>Hi ${mgr.name},</h2>
+                            <h2>Hi ${escHtml(mgr.name)},</h2>
                             <p>Here's your weekly snapshot of team pipeline health.</p>
                             <div class="stat-row">
-                                <div class="stat"><div class="stat-val">${repRows.length}</div><div class="stat-lbl">Reps tracked</div></div>
-                                <div class="stat"><div class="stat-val">${fmtTotal}</div><div class="stat-lbl">Total pipeline</div></div>
-                                <div class="stat"><div class="stat-val" style="color:${atRisk>0?'#E24B4A':'#639922'}">${atRisk}</div><div class="stat-lbl">Need attention</div></div>
-                                <div class="stat"><div class="stat-val">${totalWeekActs}</div><div class="stat-lbl">Activities this week</div></div>
+                                <div class="stat"><div class="stat-val">${escHtml(repRows.length)}</div><div class="stat-lbl">Reps tracked</div></div>
+                                <div class="stat"><div class="stat-val">${escHtml(fmtTotal)}</div><div class="stat-lbl">Total pipeline</div></div>
+                                <div class="stat"><div class="stat-val" style="color:${atRisk>0?'#E24B4A':'#639922'}">${escHtml(atRisk)}</div><div class="stat-lbl">Need attention</div></div>
+                                <div class="stat"><div class="stat-val">${escHtml(totalWeekActs)}</div><div class="stat-lbl">Activities this week</div></div>
                             </div>
                             <table>
                                 <thead><tr>
-                                    <th>Rep</th><th>Score</th><th>Status</th><th>Pipeline</th><th>Win rate</th><th>Attainment · ${period.label}</th><th>Activity</th>
+                                    <th>Rep</th><th>Score</th><th>Status</th><th>Pipeline</th><th>Win rate</th><th>Attainment · ${escHtml(period.label)}</th><th>Activity</th>
                                 </tr></thead>
                                 <tbody>${repRowsHtml}</tbody>
                             </table>
                             ${insights.length > 0 ? `<div class="insight-box"><div class="insight-title">Team coaching insights</div>${insightsHtml}</div>` : ''}
-                            <a class="btn" href="${process.env.APP_URL || 'https://salespipelinetracker.com'}">Open Sales Manager →</a>
+                            <a class="btn" href="${escHtml(process.env.APP_URL || 'https://salespipelinetracker.com')}">Open Sales Manager →</a>
                         </div>
-                        <div class="footer"><p>Weekly manager digest · <a href="${appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'notifications', org: mgr.orgId })}">Manage preferences</a></p></div>
+                        <div class="footer"><p>Weekly manager digest · <a href="${escHtml(appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'notifications', org: mgr.orgId }))}">Manage preferences</a></p></div>
                     </div></body></html>`;
 
                     sending = true;

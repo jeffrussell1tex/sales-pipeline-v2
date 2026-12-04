@@ -49,7 +49,7 @@ test('the words, every channel: the subject, the log, the why — the factor cos
     });
     assert.equal(fallWords({ ...S(12, 'Critical'), previousStatus: 'At Risk' }, 'D', 'Proposal').why, 'Its win chance has fallen');
     const slack = code(read('netlify/functions/send-slack.mjs'));
-    assert.ok(slack.includes('text: `⚠️ *${dealName}* win chance fell to ${score}% — ${verdict}`,'));
+    assert.ok(slack.includes('text: `⚠️ *${m(dealName)}* win chance fell to ${m(score)}% — ${m(verdict)}`,'));   // moved pin (§0.329): escaped
     assert.ok(read('netlify/functions/send-email.mjs').includes("'score-critical': 'Win chance critical' };"), 'REGRESSION: the manager\'s subject read the key');
     assert.ok(read('src/utils/automationEvents.js').includes("label: 'Win chance fell to Critical',"));
     assert.ok(read('src/utils/automationEvents.js').includes("F('score', 'Win chance (%)'), F('verdict', 'Band')"), 'the keys stay, relabelled');

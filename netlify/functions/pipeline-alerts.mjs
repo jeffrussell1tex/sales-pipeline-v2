@@ -28,6 +28,7 @@
 import { db } from '../../db/index.js';
 // Every link into the app an alert carries (state §0.237).
 import { appLink } from '../../src/utils/appLinks.js';
+import { escapeHtml as escHtml } from '../../src/utils/escapeMarkup.js';   // every value into the win-chance mail's HTML (state §0.329)
 import { opportunities, activities, users, recommendationLog, dispatchCustomers, dispatchServicePlans, tasks, automations } from '../../db/schema.js';
 import { eq, and, gte, inArray } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
@@ -479,19 +480,19 @@ export const runPipelineAlerts = async ({ now = new Date() } = {}) => {
                             </style></head><body><div class="wrapper">
                                 <div class="header"><p class="header-title">Accelerep — Win chance alert</p></div>
                                 <div class="body">
-                                    <h2>Win chance warning: ${name}</h2>
-                                    <p>Hi ${repName}, the win chance on your deal <strong>${name}</strong> (${opp.account}) fell to Critical — it was ${winScore.previousStatus}.</p>
+                                    <h2>Win chance warning: ${escHtml(name)}</h2>
+                                    <p>Hi ${escHtml(repName)}, the win chance on your deal <strong>${escHtml(name)}</strong> (${escHtml(opp.account)}) fell to Critical — it was ${escHtml(winScore.previousStatus)}.</p>
                                     <div class="score-box">
-                                        <div class="score-num">${winScore.score}%</div>
+                                        <div class="score-num">${escHtml(winScore.score)}%</div>
                                         <div class="score-detail">
-                                            <div class="score-verdict">${fall.band} (the stage's usual is ${winScore.weight}%)</div>
-                                            <div class="score-headline">${fall.why}</div>
+                                            <div class="score-verdict">${escHtml(fall.band)} (the stage's usual is ${escHtml(winScore.weight)}%)</div>
+                                            <div class="score-headline">${escHtml(fall.why)}</div>
                                         </div>
                                     </div>
-                                    <p>Stage: ${opp.stage} · ARR: ${Math.round(arr).toLocaleString()}</p>
-                                    <a class="btn" href="${appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'deal', id: opp.id, org: orgId })}">Review this deal →</a>
+                                    <p>Stage: ${escHtml(opp.stage)} · ARR: ${escHtml(Math.round(arr).toLocaleString())}</p>
+                                    <a class="btn" href="${escHtml(appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'deal', id: opp.id, org: orgId }))}">Review this deal →</a>
                                 </div>
-                                <div class="footer"><p>Win chance alert · <a href="${appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'notifications', org: orgId })}">Manage preferences</a></p></div>
+                                <div class="footer"><p>Win chance alert · <a href="${escHtml(appLink(process.env.APP_URL || 'https://salespipelinetracker.com', { kind: 'notifications', org: orgId }))}">Manage preferences</a></p></div>
                             </div></body></html>`,
                         });
                         }

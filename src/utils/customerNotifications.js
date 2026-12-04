@@ -13,8 +13,10 @@
 // and nothing else changes). The public status link is a per-job unguessable
 // token, never an id (guide §18b35).
 //
-// Pure: no React, no db, no imports — shared by the settings panel, the jobs
-// function, the notifier and the public page, and reachable by `node --test`.
+// Pure: no React, no db, one pure import (the escape) — shared by the settings
+// panel, the jobs function, the notifier and the public page, and reachable by
+// `node --test`.
+import { escapeHtml } from './escapeMarkup.js';
 
 export const CUSTOMER_NOTIFICATION_DEFAULTS = Object.freeze({
     enabled:           false,   // master switch — the whole feature per org
@@ -123,7 +125,8 @@ export function channelsFor(type, cfg) {
 }
 
 // ── Text ─────────────────────────────────────────────────────────────────────
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+// The one escape (src/utils/escapeMarkup.js, state §0.329), under the name the screens and functions import.
+export const esc = escapeHtml;
 
 export const publicStatusPath = (token) => `/status/${encodeURIComponent(token)}`;
 

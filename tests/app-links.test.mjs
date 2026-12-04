@@ -184,7 +184,8 @@ test('WIRING: every sender hands its record\'s org — the deal emails\' helper,
     assert.ok(read('netlify/functions/_approvalMail.mjs').includes('url: quoteLink(appUrl(), quote.id, orgId) };'), 'the quote emails name the org');
     assert.ok(read('netlify/functions/quote-reminders.mjs').includes('url: quoteLink(appUrl(), q.id, org),'));
     const se = code(read('netlify/functions/send-email.mjs'));
-    assert.ok(se.includes("<p><a href=\"${appLink(appUrl, { kind: 'notifications', org })}\">Manage notification preferences</a></p>"), 'the members\' footer opens the Notifications tab');
+    // Moved pin (§0.329): the link escaped into its href, as every value the templates write.
+    assert.ok(se.includes("<p><a href=\"${escHtml(appLink(appUrl, { kind: 'notifications', org }))}\">Manage notification preferences</a></p>"), 'the members\' footer opens the Notifications tab');
     assert.ok(se.includes('function layout(title, bodyHtml, { org = null } = {}) {'));
 });
 

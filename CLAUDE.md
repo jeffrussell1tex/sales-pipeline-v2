@@ -331,6 +331,20 @@ One commit per verified batch; doc patch in the same commit.
   pdfkit stays outside the quote PDF's bundle (netlify.toml). The quote PDF
   lays out its own pages (`_quotePdf.mjs`): nothing of the body below its
   floor, every text placed by position bounded to its lines (guide §18b118).
+- Text the server writes into markup another client reads is escaped for
+  it by one module, src/utils/escapeMarkup.js (§0.329, guide §18b161; THE
+  GUARD, tests/markup-escapes.test.mjs): every value into an email's HTML
+  `escapeHtml` (a note's lines `escapeHtmlLines`; `layout()` and
+  `customerLayout()` escape the subject into `<title>` themselves — a
+  template hands it in as text), every value into Slack's mrkdwn
+  `escapeMrkdwn` (the top-level text too; plain_text left as typed), a
+  builder's cut after the escape (`cutMrkdwn`), and every post fitted to
+  Slack's limits by the one sender (`fitSlackBlocks` in `sendSlack`); every
+  post built by a template the tests run, or named (WIRING); no other copy
+  of either; an escape is trusted by what its name is bound to in scope,
+  and a name by what builds it; a template taking rendered markup
+  (send-email.mjs `MARKUP_FIELDS`) only from its one renderer, never from
+  a request.
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price
