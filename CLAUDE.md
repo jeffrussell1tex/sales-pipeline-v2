@@ -352,6 +352,13 @@ One commit per verified batch; doc patch in the same commit.
   known by its id, `WEB_LEAD_ID`) are read as written whole; every
   dispatcher and each call's kind named (guide §18b162; THE GUARD,
   tests/slack-verbatim.test.mjs).
+- A merge field is read in once, from the text its author wrote (§0.331,
+  guide §18b163; Jeff, 4 Dec: "Fix the {{field}} leak"; THE GUARD,
+  tests/merge-once.test.mjs): an automation rule's own subject, body,
+  message and task title are merged (`mergedOr`), a default — the
+  record's own words spliced in — never; a value holding `{{x}}` is
+  written as it stands; every expander use, every function handing one
+  its own parameter and every `{{` fill named.
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price

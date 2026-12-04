@@ -41,7 +41,7 @@ import { resolveOwnerId } from './_lib.mjs';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
 import { ownerToMail } from './_dealMail.mjs';
 import {
-    isAutomationTrigger, renderMerge, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
+    isAutomationTrigger, mergedOr, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
 } from '../../src/utils/automationEvents.js';
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 
@@ -138,8 +138,9 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);
             const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;
             if (!to) return { type: 'send_email', status: 'skipped', reason: !member ? 'the record\'s owner is not a member here' : member.active === false ? 'the record\'s owner is not an active member here' : 'the record\'s owner has no address to send to' };
-            const subject = renderMerge(p.subject || `Automation: ${eventSubject(data) || triggerEvent}`, data);
-            const body    = renderMerge(p.body || `Event: ${triggerEvent}`, data);
+            // The rule's own text merged; a default, which splices in the record's own words, never (state §0.331).
+            const subject = mergedOr(p.subject, `Automation: ${eventSubject(data) || triggerEvent}`, data);
+            const body    = mergedOr(p.body, `Event: ${triggerEvent}`, data);
             await sendEmail({
                 to,
                 subject,
@@ -176,7 +177,7 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             // context line names the rule, the trigger and the record, and a
             // button opens the app — the shape every other alert posts.
             const p = action.params || {};
-            const message = renderMerge(String(p.message || '').trim() || `Automation: ${eventSubject(data) || triggerEvent}`, data);
+            const message = mergedOr(String(p.message || '').trim(), `Automation: ${eventSubject(data) || triggerEvent}`, data);   // the default never merged (state §0.331)
             const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));
             return posted ? { type: 'send_slack', status: 'ok' } : { type: 'send_slack', status: 'skipped', reason: 'Slack is not connected for this workspace' };
         }

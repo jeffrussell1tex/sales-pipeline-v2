@@ -206,7 +206,8 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     assert.ok(!/repEmail|data\.sales_rep|eq\(users\.name/.test(s), 'REGRESSION: a recipient by name');
     // Moved pin (§0.329): the one escape, then the lines (src/utils/escapeMarkup.js escapeHtmlLines).
     assert.ok(s.includes("                html: `<p>${escapeHtmlLines(body)}</p>`,"), 'the body is escaped');
-    assert.ok(s.includes('const subject = renderMerge(p.subject ||') && s.includes('const body    = renderMerge(p.body ||'), 'merge fields in subject and body');
+    // Moved pin (§0.331): the rule's own subject and body merged, a default never (tests/merge-once.test.mjs runs it).
+    assert.ok(s.includes('const subject = mergedOr(p.subject, `Automation: ${eventSubject(data) || triggerEvent}`, data);') && s.includes('const body    = mergedOr(p.body, `Event: ${triggerEvent}`, data);'), 'merge fields in subject and body');
     // update_field
     assert.ok(s.includes('            const patch = updateFieldPatch(p);'));
     assert.ok(s.includes("            if (!patch.ok) return { type: 'update_field', status: 'skipped', reason: patch.reason };"));
@@ -366,7 +367,8 @@ test('send_slack: the engine posts the rendered message through the org-aware se
     const e = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(e.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
     assert.ok(e.includes("        case 'send_slack': {"));
-    assert.ok(e.includes("            const message = renderMerge(String(p.message || '').trim() || `Automation: ${eventSubject(data) || triggerEvent}`, data);"), 'merge fields render; a blank message still says what fired');
+    // Moved pin (§0.331): the rule's own message merged; a blank one says what fired, as written, never merged.
+    assert.ok(e.includes("            const message = mergedOr(String(p.message || '').trim(), `Automation: ${eventSubject(data) || triggerEvent}`, data);"), 'merge fields render; a blank message still says what fired');
     assert.ok(e.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));'), 'no alert type: not gated by a pipeline-alert switch the Admin may have off; the webhook and the master switch still gate (Block Kit since §0.132)');
     assert.ok(e.includes("            return posted ? { type: 'send_slack', status: 'ok' } : { type: 'send_slack', status: 'skipped', reason: 'Slack is not connected for this workspace' };"), 'an unconnected Slack is a skip that says why');
     const s = code(read('src/Tabs/settings/integrations/AutomationsDetail.jsx'));

@@ -257,6 +257,17 @@ export function renderMerge(template, data) {
         (Object.prototype.hasOwnProperty.call(d, key) && d[key] !== null && d[key] !== undefined ? String(d[key]) : m));
 }
 
+/**
+ * A rule's text, or its default (state §0.331, guide §18b163; Jeff, 4 Dec: "Fix the {{field}} leak"): the text the rule's
+ * author wrote is merged — once, a value holding `{{x}}` written as it stands; a default, which splices in the record's
+ * own words (a web-form visitor's name), is handed back as written and never merged. A default merged after the splice
+ * read a visitor's `{{score}}` in, and a blank-To email on a lead event mailed it to them. `template` is read as `||`
+ * reads it: a blank, null or missing one takes the default.
+ */
+export function mergedOr(template, fallback, data) {
+    return template ? renderMerge(template, data) : String(fallback ?? '');
+}
+
 /** The deal or lead an event is about, for a default title. */
 export const eventSubject = (data) => {
     const d = data || {};
@@ -307,7 +318,7 @@ export function taskFromAction(action, triggerEvent, data, { now = new Date(), i
     const p = (action && action.params && typeof action.params === 'object') ? action.params : {};
     const d = data && typeof data === 'object' ? data : {};
     const subject = eventSubject(d);
-    const title = str(p.title, 500) || `Follow up — ${subject || triggerEvent}`;
+    const title = mergedOr(str(p.title, 500), `Follow up — ${subject || triggerEvent}`, d);   // the default never merged (state §0.331)
     const offset = num(p.dueOffsetDays);
     const dueDate = offset !== null && offset >= 0 ? isoDate(now.getTime() + Math.floor(offset) * 86400000) : null;
     const assignedTo = str(p.assignedTo, 255) || null;
@@ -315,7 +326,7 @@ export function taskFromAction(action, triggerEvent, data, { now = new Date(), i
     const dealId = dealIdOfEvent(triggerEvent, d);
     return {
         id:            id || `task_auto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        title:         renderMerge(title, d),
+        title,
         description:   p.notes ? renderMerge(str(p.notes, 5000), d) : null,
         type:          str(p.type, 100) || 'Follow-up',
         status:        'Open',
