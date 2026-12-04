@@ -11,6 +11,8 @@
   "workspace": {
     "packageJson": {
       "dependencies": [
+        "npm:@aws-sdk/client-s3@^3.1124.0",
+        "npm:@aws-sdk/s3-request-presigner@^3.1124.0",
         "npm:@babel/parser@^8.0.4",
         "npm:@clerk/backend@^3.0.1",
         "npm:@clerk/clerk-react@5",
