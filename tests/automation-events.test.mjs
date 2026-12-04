@@ -277,9 +277,9 @@ test('every call site hands the engine the shared payload: deals, leads (both en
     assert.ok(opps.includes("const autoEvt = upserted.stage === 'Closed Won' ? 'opportunity.won' : upserted.stage === 'Closed Lost' ? 'opportunity.lost' : 'opportunity.stage_changed';"));
     const leads = code(read('netlify/functions/leads.mjs'));
     assert.ok(leads.includes("            dispatchAutomations(orgId, 'lead.created', leadEventData(inserted)).catch(e => console.warn('auto error:', e.message));"));
-    assert.ok(leads.includes("                dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted)).catch(e => console.warn('auto error:', e.message));"));
+    assert.ok(leads.includes("                dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) }).catch(e => console.warn('auto error:', e.message));"));
     const intake = code(read('netlify/functions/lead-intake.mjs'));
-    assert.ok(intake.includes("        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted)).catch(e => console.warn('lead-intake automations:', e.message));"));
+    assert.ok(intake.includes("        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true }).catch(e => console.warn('lead-intake automations:', e.message));"));
     const tasks = code(read('netlify/functions/tasks.mjs'));
     assert.ok(tasks.includes("import { dispatchAutomations } from './dispatch-automations.mjs';"));
     const gate = tasks.indexOf('if (!wasCompleted && upserted.completed) {');
@@ -367,7 +367,7 @@ test('send_slack: the engine posts the rendered message through the org-aware se
     assert.ok(e.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
     assert.ok(e.includes("        case 'send_slack': {"));
     assert.ok(e.includes("            const message = renderMerge(String(p.message || '').trim() || `Automation: ${eventSubject(data) || triggerEvent}`, data);"), 'merge fields render; a blank message still says what fired');
-    assert.ok(e.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data) }));'), 'no alert type: not gated by a pipeline-alert switch the Admin may have off; the webhook and the master switch still gate (Block Kit since §0.132)');
+    assert.ok(e.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));'), 'no alert type: not gated by a pipeline-alert switch the Admin may have off; the webhook and the master switch still gate (Block Kit since §0.132)');
     assert.ok(e.includes("            return posted ? { type: 'send_slack', status: 'ok' } : { type: 'send_slack', status: 'skipped', reason: 'Slack is not connected for this workspace' };"), 'an unconnected Slack is a skip that says why');
     const s = code(read('src/Tabs/settings/integrations/AutomationsDetail.jsx'));
     assert.ok(s.includes("    { value:'send_slack',   label:'Post to Slack',     icon:'💬' },"));
@@ -489,7 +489,9 @@ test('automationSlackMessage: the rendered message is the section, the context n
     // Moved pin (§0.329): the preview is mrkdwn too — escaped like the section.
     assert.equal(m.text, 'Acme &lt;b&gt; &amp; Co has been silent 16 days', 'the notification preview is the message, escaped');
     assert.equal(m.blocks.length, 3);
-    assert.deepEqual(m.blocks[0], { type: 'section', text: { type: 'mrkdwn', text: 'Acme &lt;b&gt; &amp; Co has been silent 16 days' } });
+    // Moved pin (§0.330): a call that says nothing of its event is read as written — verbatim (an event of the org's own
+    // says outside: false; tests/slack-verbatim.test.mjs RULE POST).
+    assert.deepEqual(m.blocks[0], { type: 'section', text: { type: 'mrkdwn', text: 'Acme &lt;b&gt; &amp; Co has been silent 16 days', verbatim: true } });
     assert.equal(m.blocks[1].type, 'context');
     assert.equal(m.blocks[1].elements[0].text, 'Automation: *Silent → flag* · Deal gone silent (no activity for 14 days) · Acme — HVAC');
     assert.equal(m.blocks[2].type, 'actions');
@@ -503,13 +505,13 @@ test('automationSlackMessage: the rendered message is the section, the context n
 test('the engine posts the Block Kit shape through the send-slack template, with the rule\'s name and the trigger\'s label; the panel says how Tasks triggers fire', () => {
     const s = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(s.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
-    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}) => {'), 'the rule reaches the action');
-    assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule);'));
-    assert.ok(s.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data) }));'), 'one line: the rule\'s name, the trigger\'s label, the record — and NO third argument (an alert type would gate it)');
+    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'), 'the rule reaches the action');
+    assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);'));
+    assert.ok(s.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));'), 'one line: the rule\'s name, the trigger\'s label, the record — and NO third argument (an alert type would gate it)');
     assert.ok(!s.includes('await sendSlackToOrg(orgId, { text });'), 'REGRESSION: the plain-text post is gone');
     const slack = code(read('netlify/functions/send-slack.mjs'));
     assert.ok(slack.includes("import { automationSlackMessage } from '../../src/utils/automationEvents.js';"));
-    assert.ok(slack.includes('        automationSlackMessage({ message, ruleName, triggerLabel, subject, appUrl: APP_URL }),'), 'the template delegates to the pure helper with the app url');
+    assert.ok(slack.includes('        automationSlackMessage({ message, ruleName, triggerLabel, subject, outside, appUrl: APP_URL }),'), 'the template delegates to the pure helper with the app url');
     const panel = code(read('src/Tabs/settings/integrations/AutomationsDetail.jsx'));
     assert.ok(panel.includes("                            {group === 'Tasks' && ("), 'the Tasks group says how its triggers fire');
     assert.ok(panel.includes('Task overdue is checked every hour: a rule fires once per task per week, at the assignee\'s alert hour, for an open task whose due date has passed.'));

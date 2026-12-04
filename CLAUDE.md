@@ -344,7 +344,14 @@ One commit per verified batch; doc patch in the same commit.
   of either; an escape is trusted by what its name is bound to in scope,
   and a name by what builds it; a template taking rendered markup
   (send-email.mjs `MARKUP_FIELDS`) only from its one renderer, never from
-  a request.
+  a request. Since §0.330 Slack reads every mrkdwn text object as written
+  (`verbatim: true`, marked by the one sender: `slackVerbatim` in
+  `sendSlack`) but an automation rule's message section on an event of the
+  org's own — an Admin's links stay links; a web-form lead's events
+  (lead-intake `{ outside: true }`, a Convert `{ outside: fromWebForm(lead) }`,
+  known by its id, `WEB_LEAD_ID`) are read as written whole; every
+  dispatcher and each call's kind named (guide §18b162; THE GUARD,
+  tests/slack-verbatim.test.mjs).
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price

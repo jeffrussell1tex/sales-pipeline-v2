@@ -35,7 +35,7 @@ import { serverErrorBody } from './_lib.mjs';
 import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { slackAlertEnabled, dealSlackEvents } from '../../src/utils/slackAlerts.js';
 import { automationSlackMessage } from '../../src/utils/automationEvents.js';
-import { escapeMrkdwn, cutMrkdwn, fitSlackBlocks, fitSlackText } from '../../src/utils/escapeMarkup.js';
+import { escapeMrkdwn, cutMrkdwn, fitSlackBlocks, fitSlackText, slackVerbatim } from '../../src/utils/escapeMarkup.js';
 
 // ── Core send function ────────────────────────────────────────────────────────
 /**
@@ -52,8 +52,9 @@ export async function sendSlack({ webhookUrl, text, blocks }) {
 
     // Every post fitted to Slack's limits here, the one sender (state §0.329): an escaped field can grow five times,
     // and a text object over its limit (a section's 3,000, a field's 2,000, a header's 150, a button's 75) has Slack
-    // refuse the whole post; every string made whole, the preview too. A post with no blocks sends none.
-    const payload = { text: fitSlackText(text), ...(blocks ? { blocks: fitSlackBlocks(blocks) } : {}) };
+    // refuse the whole post; every string made whole, the preview too. A post with no blocks sends none. And every mrkdwn
+    // text object read as written (state §0.330): a bare URL or a plain mention in it is text, unless it says false.
+    const payload = { text: fitSlackText(text), ...(blocks ? { blocks: slackVerbatim(fitSlackBlocks(blocks)) } : {}) };
 
     // Four seconds, like the audit stream: an event post now sits inside the
     // deal save (state §0.99), and a hung Slack must not hang the save.
@@ -158,8 +159,9 @@ export const slackTemplates = {
     // rendered message as the section, the rule / trigger / record as the
     // context line, the app button — the same Block Kit shape as every alert
     // below. Built by the pure helper so its shape is a unit test.
-    automation: ({ message, ruleName, triggerLabel, subject }) =>
-        automationSlackMessage({ message, ruleName, triggerLabel, subject, appUrl: APP_URL }),
+    // `outside`: the event came from outside the org (the web form) — its message is read as written (state §0.330).
+    automation: ({ message, ruleName, triggerLabel, subject, outside }) =>
+        automationSlackMessage({ message, ruleName, triggerLabel, subject, outside, appUrl: APP_URL }),
 
     // A dispatch customer's maintenance agreement is inside its renewal window
     // or has expired (state §0.110) — posted under the org's 'agreementRenewal' switch

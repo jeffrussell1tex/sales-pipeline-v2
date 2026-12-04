@@ -83,3 +83,23 @@ export function fitSlackBlocks(blocks) {
 
 /** A post's top-level text (the notification preview) made whole; anything not a string as given. */
 export const fitSlackText = (text) => (typeof text === 'string' ? wellFormed(text) : text);
+
+// Read as written (state §0.330; guide §18b162; Jeff, 4 Dec: "All but rule messages"). An escape makes a typed "<!channel>"
+// or "<https://…|Click>" text, but a mrkdwn text object Slack parses by default (`verbatim: false`) still turns a bare
+// URL into a link and parses some plain mentions — a web-form visitor's "https://evil.test" was a link in the org's
+// channel. The one sender marks every mrkdwn text object `verbatim: true` (Slack: "it won't modify any plain-text
+// content"; its formatting and a link the app writes as <url|label> still render) — unless the object says `false`,
+// which only an automation rule's message on an event of the org's own does (the Admin's own links). plain_text is never
+// parsed: nothing to say. The top-level text is a string, which verbatim cannot reach — escaped, as §0.329 left it.
+/** A post's blocks with every mrkdwn text object verbatim unless it says false; the blocks handed in are not changed. */
+export function slackVerbatim(blocks) {
+    const mark = (n) => {
+        if (Array.isArray(n)) return n.map(mark);
+        if (!n || typeof n !== 'object') return n;
+        const copy = {};
+        for (const [k, v] of Object.entries(n)) copy[k] = mark(v);
+        if (n.type === 'mrkdwn') copy.verbatim = n.verbatim !== false;
+        return copy;
+    };
+    return mark(blocks);
+}

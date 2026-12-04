@@ -6,6 +6,7 @@ import { crmReadScope } from '../../src/utils/roles.js';
 import { dispatchWebhook } from './webhooks.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
 import { leadEventData } from '../../src/utils/automationEvents.js';
+import { fromWebForm } from '../../src/utils/webToLead.js';
 import {
     serverErrorBody, writeAudit, getCallerId, bulkInsert, assertOwnership,
     stampOwnerId, stampOwnerIds, ownerIdForUpdate, resolveOwnerId, ambiguousOwnerResponse,
@@ -323,7 +324,8 @@ export const handler = async (event) => {
                     assigned_to:   upserted.assignedTo,
                     converted_at:  upserted.convertedAt,
                 });
-                dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted)).catch(e => console.warn('auto error:', e.message));
+                // A web-form lead's Convert: a stranger typed its fields — a rule's Slack post for it read as written (state §0.330).
+                dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) }).catch(e => console.warn('auto error:', e.message));
             }
 
             return { statusCode: 200, headers, body: JSON.stringify({ lead: upserted }) };

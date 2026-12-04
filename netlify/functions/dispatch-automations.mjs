@@ -25,6 +25,11 @@
  * name finds, is read again by id too and owns the task only while active here;
  * one who is not hands it to the record's owner by that same rule, else it is
  * unassigned — said on the run either way (state §0.308; Jeff, 26 Nov: "B").
+ *
+ * An event from outside the org — the web form's lead, a stranger's every field, or a rep's Convert of one — is
+ * dispatched with `{ outside: true }`: a rule's Slack post for it is read by Slack as written, the Admin's message too
+ * (state §0.330; Jeff, 4 Dec: "Yes, verbatim the whole post", "Verbatim it"). Every other event is the org's own (a
+ * member's act, or the hourly job on the org's records) and passes none: its rule message keeps the Admin's links.
  */
 
 import { db }          from '../../db/index.js';
@@ -76,7 +81,7 @@ async function ownerRowOf(ownerId, orgId) {
 }
 
 // ── Action execution ──────────────────────────────────────────────────────────
-const executeAction = async (action, orgId, triggerEvent, data, rule = {}) => {
+const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {
     switch (action.type) {
 
         case 'create_task': {
@@ -172,7 +177,7 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}) => {
             // button opens the app — the shape every other alert posts.
             const p = action.params || {};
             const message = renderMerge(String(p.message || '').trim() || `Automation: ${eventSubject(data) || triggerEvent}`, data);
-            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data) }));
+            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));
             return posted ? { type: 'send_slack', status: 'ok' } : { type: 'send_slack', status: 'skipped', reason: 'Slack is not connected for this workspace' };
         }
 
@@ -204,8 +209,9 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}) => {
 };
 
 // ── Main export ───────────────────────────────────────────────────────────────
-export const dispatchAutomations = async (orgId, triggerEvent, data) => {
+export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
     try {
+        const outside = !!(opts && opts.outside);   // an event from outside the org (state §0.330)
         if (!orgId) { console.warn('dispatchAutomations: no orgId — nothing fired'); return; }
         if (!isAutomationTrigger(triggerEvent)) {
             console.warn(`dispatchAutomations: "${triggerEvent}" is not an automation trigger — nothing fired`);
@@ -256,7 +262,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data) => {
                 const actions = Array.isArray(rule.actions) ? rule.actions : [];
                 for (const action of actions) {
                     try {
-                        const result = await executeAction(action, orgId, triggerEvent, payload, rule);
+                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);
                         if (result?.status === 'ok') actionsExecuted++;
                         if (result?.status === 'skipped') notes.push(`${result.type}: skipped — ${result.reason}`);
                         if (result?.status === 'error')   notes.push(`${result.type}: ${result.reason}`);

@@ -35,7 +35,7 @@ import { leadEventData } from '../../src/utils/automationEvents.js';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { writeAudit } from './_lib.mjs';
 import { esc } from '../../src/utils/customerNotifications.js';
-import { TOKEN_RE, INTAKE_FIELDS, HONEYPOT_FIELD, cleanWebToLead, cleanIntake } from '../../src/utils/webToLead.js';
+import { TOKEN_RE, INTAKE_FIELDS, HONEYPOT_FIELD, WEB_LEAD_ID, cleanWebToLead, cleanIntake } from '../../src/utils/webToLead.js';
 
 const BODY_CAP    = 16 * 1024;
 const RATE_LIMIT  = 30;                 // submissions per token …
@@ -189,7 +189,7 @@ export const handler = async (event) => {
         const referer = String(event.headers?.referer || event.headers?.Referer || '').slice(0, 300);
         const notes = [clean.lead.notes, `Submitted via web form${referer ? ` from ${referer}` : ''}.`].filter(Boolean).join('\n\n');
         const base = {
-            id: 'lead_web_' + randomUUID(),
+            id: WEB_LEAD_ID + randomUUID(),   // the web form's mark, kept by every save (fromWebForm, state §0.330)
             ...clean.lead,
             notes,
             source:     org.cfg.source,
@@ -216,7 +216,8 @@ export const handler = async (event) => {
             email: inserted.email, source: inserted.source, status: inserted.status, score: inserted.score,
             estimated_arr: null, assigned_to: null,
         }).catch(e => console.warn('lead-intake webhook:', e.message));
-        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted)).catch(e => console.warn('lead-intake automations:', e.message));
+        // A stranger typed every field: a rule's Slack post for it is read as written (state §0.330).
+        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true }).catch(e => console.warn('lead-intake automations:', e.message));
         await sendSlackToOrg(org.orgId, slackTemplates.webLead({
             name: [inserted.firstName, inserted.lastName].filter(Boolean).join(' ') || '—',
             company: inserted.company || '—', email: inserted.email || '—', phone: inserted.phone || '—', message: clean.lead.notes || '',

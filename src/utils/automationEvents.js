@@ -440,7 +440,13 @@ export function assigneeParams(value, roster) {
 // The one escape for Slack's mrkdwn (src/utils/escapeMarkup.js, state §0.329).
 const mrkdwn = escapeMrkdwn;
 
-export function automationSlackMessage({ message, ruleName, triggerLabel, subject, appUrl } = {}) {
+// Read as written (state §0.330; Jeff, 4 Dec: "All but rule messages", "Yes, verbatim the whole post"): the sender marks
+// every mrkdwn text object verbatim — a bare URL or a plain mention in it is text. The message section alone says
+// `false` on an event of the org's own (a member's act, or the hourly job on the org's records: `outside: false`), so a
+// link the Admin wrote into the rule stays a link; on an event from outside the org (`outside` — the web form's lead, or
+// a rep's Convert of one, Jeff: "Verbatim it") the whole message is verbatim, the Admin's words with the visitor's. A
+// call that says neither is verbatim: one that forgets is never less. The context line says nothing: verbatim always.
+export function automationSlackMessage({ message, ruleName, triggerLabel, subject, appUrl, outside } = {}) {
     const text = str(message, 3000) || 'Automation fired';
     const context = cutMrkdwn([
         ruleName ? `Automation: *${mrkdwn(str(ruleName, 200))}*` : 'Automation',
@@ -450,7 +456,7 @@ export function automationSlackMessage({ message, ruleName, triggerLabel, subjec
     // Cut after its escape (state §0.329): an escape grows a '<' four times, and a section over 3,000 is refused.
     const section = cutMrkdwn(mrkdwn(text), 3000);
     const blocks = [
-        { type: 'section', text: { type: 'mrkdwn', text: section } },
+        { type: 'section', text: { type: 'mrkdwn', text: section, verbatim: outside !== false } },
         { type: 'context', elements: [{ type: 'mrkdwn', text: context }] },
     ];
     if (appUrl) blocks.push({ type: 'actions', elements: [{ type: 'button', text: { type: 'plain_text', text: 'Open Accelerep →' }, url: String(appUrl), action_id: 'open_app' }] });
