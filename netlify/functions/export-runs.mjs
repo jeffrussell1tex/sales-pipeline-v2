@@ -6,6 +6,7 @@ import { eq, desc }                                                   from 'driz
 import { verifyAuth, requireRole }                                    from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { csvText } from '../../src/utils/csvCells.js';   // the one CSV rule (state §0.332)
 
 const HEADERS = {
     'Content-Type':                 'application/json',
@@ -25,25 +26,14 @@ const SCOPE_TABLE = {
 };
 
 // ── CSV serialiser ─────────────────────────────────────────────────────────────
-// Converts an array of DB rows to a CSV string.
-// Skips internal columns (orgId, updatedAt for brevity) and jsonb blobs.
-const SKIP_COLS = new Set(['orgId', 'org_id']);
+// An array of DB rows as a CSV string, every column but the org's id, each cell by the one rule (state §0.332:
+// src/utils/csvCells.js — a formula's start guarded, a timestamp its ISO instant, a jsonb value its JSON).
+const SKIP_COLS = new Set(['orgId']);
 
-function rowsToCsv(rows) {
+export function rowsToCsv(rows) {
     if (!rows || rows.length === 0) return '';
     const allKeys = Object.keys(rows[0]).filter(k => !SKIP_COLS.has(k));
-    const escape  = (v) => {
-        if (v === null || v === undefined) return '';
-        const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-        // Wrap in quotes if contains comma, newline, or quote
-        if (s.includes(',') || s.includes('\n') || s.includes('"')) {
-            return '"' + s.replace(/"/g, '""') + '"';
-        }
-        return s;
-    };
-    const header = allKeys.join(',');
-    const body   = rows.map(r => allKeys.map(k => escape(r[k])).join(','));
-    return [header, ...body].join('\r\n');
+    return csvText(allKeys, rows.map(r => allKeys.map(k => r[k])));
 }
 
 // ── Human-readable file size ───────────────────────────────────────────────────

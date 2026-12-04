@@ -14,6 +14,7 @@ import { UserAvatar } from '../shared/ui.jsx';
 // The owner a territory holds that the select's list leaves out, drawn as itself and disabled, and what an Assign owner
 // press writes — an untouched Save kept the id and wrote 'Unassigned' over its name and status (state §0.321).
 import { ownerOf, heldOwnerLabel, ownerPatchOf } from '../../../utils/territoryOwner.js';
+import { parseCsv } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332)
 
 // A rep loop's words (state §0.264, the unknown-save rule, Part 5): the rows the server refused apart from the rows
 // whose answer proved nothing — those may have been updated, never "did not update" (guide §18b134 rule 11).
@@ -289,15 +290,15 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
             if (!file) return;
             try {
                 const text = await file.text();
-                const rows = text.split(/\r?\n/).filter(l => l.trim());
+                // The one CSV parser (state §0.332, src/utils/csvCells.js): cells trimmed, a quoted line break kept in its cell.
+                const rows = parseCsv(text).map(r => r.cells);
                 if (rows.length < 2) { window.alert('No rows found in the CSV.'); return; }
-                const parseLine = (line) => { const c=[]; let cur=''; let q=false; for (let i=0;i<line.length;i++){ const ch=line[i]; if(q){ if(ch==='"'){ if(line[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=ch; } else if(ch===','){ c.push(cur); cur=''; } else if(ch==='"'){ q=true; } else cur+=ch; } c.push(cur); return c; };
-                const header = parseLine(rows[0]).map(h => h.trim().toLowerCase());
+                const header = rows[0].map(h => h.toLowerCase());
                 const col = (names) => { for (const n of names) { const i = header.indexOf(n); if (i>=0) return i; } return -1; };
                 const iName = col(['name','territory','territory name']);
                 if (iName < 0) { window.alert('CSV must include a "Name" column.'); return; }
                 const iParent = col(['parent']); const iRule = col(['rule']);
-                const parsed = rows.slice(1).map(parseLine).filter(c => (c[iName]||'').trim());
+                const parsed = rows.slice(1).filter(c => (c[iName]||'').trim());
                 const byName = new Map(territories.map(tr => [String(tr.name||'').toLowerCase(), tr]));
                 parsed.forEach(c => {
                     const name = (c[iName]||'').trim(); const key = name.toLowerCase();

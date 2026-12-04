@@ -1,0 +1,104 @@
+// One rule for every CSV the app writes and reads (state §0.332; guide §18b164; OPEN_ITEMS "Left by §0.329" (g)).
+// A spreadsheet reads a cell that starts with =, +, -, or @ — behind a space, a tab or a carriage return too, which a
+// spreadsheet that trims sets aside — as a formula: "=HYPERLINK(…)" typed into the web form was a live link in the
+// Admin's copy of the leads export. So such a cell is
+// written with a leading apostrophe, which the spreadsheet shows as text; a number alone ("-500", "+5", "3.25") is
+// written as it is, so an amount stays a number (Jeff, 4 Dec: "Leave plain numbers"). Every importer reads a cell
+// through cellOf, which trims it and takes that apostrophe off again (Jeff, 4 Dec: "Strip it on import"), so an
+// export imports back as it was, trimmed as every imported cell is. Never a copy of the cell rule, the quoting or a
+// CSV parser in another file (THE GUARD, tests/csv-cells.test.mjs).
+
+const FORMULA_START = /^[=+\-@]/;
+const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+/**
+ * Whether a spreadsheet would read this text as a formula: once the whitespace around it is set aside (" =1", a tab
+ * or a carriage return before "=1"), it starts with =, +, - or @ and is not a number alone. A tab before plain text
+ * is plain text (§0.332's second review: the writer and this answer alike).
+ */
+export const readsAsFormula = (text) => {
+    const core = String(text).trim();
+    return FORMULA_START.test(core) && !PLAIN_NUMBER.test(core);
+};
+
+// The one question the writer and the reader both ask, of the same text: is the cell a formula once its own
+// surrounding whitespace and its own leading apostrophes are set aside? So " =1" is guarded, "-5 " stays a number,
+// "'=x" typed as such is written "''=x" and reads back "'=x" — and the reader, which trims, never answers otherwise
+// than the writer did (§0.332's review: "-5 " was guarded on the way out and kept its apostrophe on the way in).
+const guarded = (text) => readsAsFormula(text.replace(/^[\s']+/, ''));
+
+/** A value as a cell's text: nothing is empty, a date its ISO instant, an object or list its JSON, else as written. */
+export function cellText(value) {
+    if (value === null || value === undefined) return '';
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? '' : value.toISOString();
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+}
+
+/** One CSV cell: a formula's start guarded by an apostrophe, then quoted when it holds a quote, a comma or a line break. */
+export function csvCell(value) {
+    const text = cellText(value);
+    const shown = guarded(text) ? `'${text}` : text;
+    return /[",\r\n]/.test(shown) ? `"${shown.replace(/"/g, '""')}"` : shown;
+}
+
+/** A row of cells, comma-separated. */
+export const csvRow = (cells) => cells.map(csvCell).join(',');
+
+/** A whole file: its header row, then its rows, each line ended CRLF as the spreadsheets write it. */
+export const csvText = (headers, rows) => [headers, ...rows].map(csvRow).join('\r\n');
+
+/** A cell as read from a file: trimmed, and the apostrophe csvCell put before a formula's start taken off. */
+export function cellOf(raw) {
+    const text = String(raw ?? '').trim();
+    return text.startsWith("'") && guarded(text.slice(1)) ? text.slice(1).trim() : text;
+}
+
+/**
+ * A CSV file's records: each { cells, row } — its cells read by cellOf, `row` its place in the file counting a blank
+ * record (Excel's row number, so a refusal names the row to fix). A cell whose first mark (after whitespace) is a
+ * quote is quoted: it may hold commas, line breaks and a doubled quote (one quote); a quote anywhere else is the
+ * character itself, as a spreadsheet reads it (a stray O"Neil never swallows the rows after it), and so is a cell's
+ * opening quote that never closes — read again from it as the character, never the rest of the file one cell
+ * (§0.332's second review: "Acme with no closing quote took every later row). A record ends at a line break outside
+ * quotes — LF, CRLF or a lone CR (a Mac CSV). A blank record is left out.
+ */
+export function parseCsv(text) {
+    const src = String(text ?? '');
+    const records = [];
+    let cells = [];
+    let cell = '';
+    let raw = '';
+    let quoted = false;
+    let filled = false;         // the cell holds more than whitespace — kept as it grows, never by a trim of it (linear)
+    let opened = null;          // where the open quote stood, and the cell and record text as they were then
+    const literal = new Set();  // quotes found never to close: each the character itself
+    const add = (ch) => { cell += ch; if (!filled && /\S/.test(ch)) filled = true; };
+    const next = () => { cells.push(cell); cell = ''; filled = false; };
+    const end = () => { next(); records.push({ cells, raw }); cells = []; raw = ''; };
+    for (let i = 0; i < src.length; i++) {
+        const ch = src[i];
+        if (quoted) {
+            if (ch === '"' && src[i + 1] === '"') { add('"'); raw += '""'; i++; }
+            else if (ch === '"') { quoted = false; raw += ch; }
+            else { add(ch); raw += ch; }
+        } else if (ch === '"' && !filled && !literal.has(i)) { quoted = true; opened = { at: i, cell, raw }; raw += ch; }
+        else if (ch === ',') { next(); raw += ch; }
+        else if (ch === '\n' || ch === '\r') { if (ch === '\r' && src[i + 1] === '\n') i++; end(); }
+        else { add(ch); raw += ch; }
+        if (quoted && i >= src.length - 1) {
+            // The file ended inside quotes: that quote opened nothing. Back to it, the cell and record text as they
+            // were, and on — inside quotes no cell ends, so the record's earlier cells stand; the quote, read again as
+            // a character, marks the cell filled.
+            literal.add(opened.at);
+            ({ cell, raw } = opened);
+            quoted = false;
+            i = opened.at - 1;
+        }
+    }
+    if (raw) end();
+    return records
+        .map((r, i) => ({ cells: r.cells.map(cellOf), row: i + 1, blank: !r.raw.trim() }))
+        .filter((r) => !r.blank)
+        .map(({ cells: c, row }) => ({ cells: c, row }));
+}

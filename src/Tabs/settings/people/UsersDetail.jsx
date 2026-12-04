@@ -35,6 +35,7 @@ import { popoverPlacement } from '../../../utils/popoverPlacement.js';
 // which auth.mjs did not recognise, and used to wave through as a rep anyway.
 import { ROLE_OPTIONS } from '../../../utils/roles.js';
 import { todayLocal } from '../../../utils/dateLocal';
+import { csvText } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332)
 // One rule for clerk-mfa-status's answer, with the MFA page and the overview's tile (the §0.249 review, round 3).
 import { mfaAnswerRead } from '../../../utils/settingsCards.js';
 const ROLE_LABEL = ROLE_OPTIONS.reduce((m, o) => { m[o.value] = o.label; return m; }, {});
@@ -403,7 +404,6 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
 
 const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
     const users = settings.users || [];
-    const [format, setFormat] = useState('CSV');
     const [statusFilter, setStatusFilter] = useState('All');
     const [exporting, setExporting] = useState(false);
     const [exportDone, setExportDone] = useState(false);
@@ -420,37 +420,34 @@ const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
     const filteredUsers = users.filter(u => statusFilter === 'All' || u.role === statusFilter);
     const checkedFields = Object.entries(checked).filter(([,v])=>v).map(([k])=>k);
 
+    // A member's row: each field picked, as the file and its preview write it.
+    const cellsOf = (u) => checkedFields.map(f => {
+        if (f === 'Name') return u.name || '';
+        if (f === 'Email') return u.email || '';
+        if (f === 'Role') return u.role || '';
+        if (f === 'Team') return u.team || '';
+        if (f === 'Manager') return managerNameOf(u, users) || '';
+        if (f === 'Territory') return u.territory || '';
+        if (f === 'Status') return memberStatus(u);   // was "Active" for everyone (state §0.164)
+        // Live from Clerk (§0.59) — was smsNotifications.enabled, a
+        // notification preference exported as a security fact.
+        if (f === 'MFA') { const v = mfaByEmail?.get((u.email || '').toLowerCase()); return v === true ? 'On' : v === false ? 'Off' : 'Unknown'; }
+        return '';
+    });
+
     const handleExport = () => {
         setExporting(true);
         setTimeout(() => {
-            // Build CSV from real users data
-            const header = checkedFields.join(',');
-            const rows = filteredUsers.map(u => checkedFields.map(f => {
-                if (f === 'Name') return `"${u.name||''}"`;
-                if (f === 'Email') return `"${u.email||''}"`;
-                if (f === 'Role') return `"${u.role||''}"`;
-                if (f === 'Team') return `"${u.team||''}"`;
-                if (f === 'Manager') return `"${managerNameOf(u, users)||''}"`;
-                if (f === 'Territory') return `"${u.territory||''}"`;
-                if (f === 'Status') return `"${memberStatus(u)}"`;   // was "Active" for everyone (state §0.164)
-                // Live from Clerk (§0.59) — was smsNotifications.enabled, a
-                // notification preference exported as a security fact.
-                if (f === 'MFA') { const v = mfaByEmail?.get((u.email || '').toLowerCase()); return `"${v === true ? 'On' : v === false ? 'Off' : 'Unknown'}"`; }
-                return '""';
-            }).join(','));
-            const csv = [header, ...rows].join('\n');
-            const blob = new Blob([csv], { type:'text/csv' });
+            // Build CSV from real users data — every cell by the one rule (state §0.332: a name holding a quote or a
+            // formula's start was written raw); CSV alone (Jeff, 4 Dec: "CSV only" — XLSX and JSON wrote this same text).
+            const blob = new Blob([csvText(checkedFields, filteredUsers.map(cellsOf))], { type:'text/csv' });
             const url = URL.createObjectURL(blob);
-            const a = document.createElement('a'); a.href = url; a.download = `accelerep-users-${todayLocal()}.${format.toLowerCase()}`;
+            const a = document.createElement('a'); a.href = url; a.download = `accelerep-users-${todayLocal()}.csv`;
             a.click(); URL.revokeObjectURL(url);
             setExporting(false); setExportDone(true);
             setTimeout(() => setExportDone(false), 3000);
         }, 800);
     };
-
-    const fmtBtn = (f) => (
-        <button key={f} onClick={() => setFormat(f)} style={{ padding:'6px 14px', fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans, border:`1px solid ${T.border}`, borderRadius: f === 'CSV' ? `${T.r}px 0 0 ${T.r}px` : f === 'JSON' ? `0 ${T.r}px ${T.r}px 0` : '0', background: format===f ? T.ink : T.surface, color: format===f ? '#fbf8f3' : T.inkMid, marginLeft: f==='CSV'?0:-1 }}>{f}</button>
-    );
 
     return (
         <div style={{ fontFamily:T.sans }}>
@@ -463,7 +460,7 @@ const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
                 rightActions={<>
                     <PeopleSecBtn onClick={onUsers}>Cancel</PeopleSecBtn>
                     <PeoplePriBtn onClick={handleExport} disabled={exporting}>
-                        {exporting ? 'Exporting…' : exportDone ? '✓ Downloaded' : `Download ${format}`}
+                        {exporting ? 'Exporting…' : exportDone ? '✓ Downloaded' : 'Download CSV'}
                     </PeoplePriBtn>
                 </>}
             />
@@ -483,7 +480,7 @@ const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
                             </div>
                             <div>
                                 <div style={{ ...eb(T.inkMuted), marginBottom:5 }}>Format</div>
-                                <div style={{ display:'flex' }}>{['CSV','XLSX','JSON'].map(fmtBtn)}</div>
+                                <div style={{ fontSize:12.5, color:T.inkMid, padding:'6px 0' }}>CSV</div>
                             </div>
                         </div>
                     </SectionCard>
@@ -508,13 +505,8 @@ const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
                 <div style={{ position:'sticky', top:0 }}>
                     <SectionCard title="Preview" description="First row, selected fields.">
                         <div style={{ padding:10, background:T.bg, borderRadius:T.r, fontFamily:'ui-monospace,Menlo,monospace', fontSize:11, color:T.inkMid, wordBreak:'break-all', lineHeight:1.6 }}>
-                            {checkedFields.join(', ')}<br/>
-                            {filteredUsers.slice(0,1).map(u => checkedFields.map(f => {
-                                if (f==='Name') return `"${u.name||''}"`;
-                                if (f==='Email') return `"${u.email||''}"`;
-                                if (f==='Role') return `"${u.role||''}"`;
-                                return '""';
-                            }).join(', '))}
+                            {/* The file's first lines as written (state §0.332) — it showed three fields and quotes of its own. */}
+                            {csvText(checkedFields, filteredUsers.slice(0,1).map(cellsOf)).split('\r\n').map((line, i) => <div key={i}>{line}</div>)}
                         </div>
                     </SectionCard>
                     <SectionCard title="About exports" description="">

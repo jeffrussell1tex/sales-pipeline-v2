@@ -3,6 +3,7 @@ import { useDraggable, useResizable } from '../../hooks/useDraggable';
 import ResizeHandles from '../../hooks/ResizeHandles';
 import { autoMapHeaders } from '../../utils/csvAutoMap';
 import { mapCsvRows, describeDropped, filledCells } from '../../utils/csvMapping';
+import { parseCsv } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332)
 import { planAccountImport, planContactImport, planDealImport, describeRefused } from '../../utils/importLinks.js';
 import {
     mergeReceipts, receiptFromPreflight, isClean, isPartial, describeReceipt,
@@ -198,56 +199,19 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         : accountFields;
 
     // ---------------------------------------------------------------------------
-    // CSV parsing (unchanged from original)
+    // CSV parsing: the one parser (src/utils/csvCells.js parseCsv, state §0.332)
     // ---------------------------------------------------------------------------
 
     const parseCSV = (text) => {
-        const splitLines = (raw) => {
-            const lines = [];
-            let current = '';
-            let inQuotes = false;
-            for (let i = 0; i < raw.length; i++) {
-                const ch = raw[i];
-                if (ch === '"') {
-                    if (inQuotes && raw[i + 1] === '"') { current += '"'; i++; }
-                    else { inQuotes = !inQuotes; current += ch; }
-                } else if ((ch === '\n' || (ch === '\r' && raw[i + 1] === '\n')) && !inQuotes) {
-                    if (ch === '\r') i++;
-                    lines.push(current);
-                    current = '';
-                } else {
-                    current += ch;
-                }
-            }
-            if (current) lines.push(current);
-            // Each record with its row in the file — Excel's row number, a blank row counted (state §0.215: a refusal
-            // names the row to fix).
-            return lines.map((l, i) => ({ l, row: i + 1 })).filter(x => x.l.trim());
-        };
-        const records = splitLines(text);
-        const lines = records.map(x => x.l);
-        if (lines.length < 2) { setParseError('CSV must have a header row and at least one data row.'); return; }
+        // The one parser (state §0.332, src/utils/csvCells.js): each record with its row in the file — Excel's row
+        // number, a blank row counted (state §0.215: a refusal names the row to fix) — and a doubled quote inside a
+        // cell one quote (it was dropped, and a comma after it split the cell); a cell the app's export guarded read
+        // back as it was written.
+        const records = parseCsv(text);
+        if (records.length < 2) { setParseError('CSV must have a header row and at least one data row.'); return; }
 
-        const parseLine = (line) => {
-            const result = []; let current = ''; let inQuotes = false;
-            for (let i = 0; i < line.length; i++) {
-                const ch = line[i];
-                if (inQuotes) {
-                    if (ch === '"' && line[i + 1] === '"') { current += '"'; i++; }
-                    else if (ch === '"') { inQuotes = false; }
-                    else { current += ch; }
-                } else {
-                    if (ch === '"') { inQuotes = true; }
-                    else if (ch === ',') { result.push(current.trim()); current = ''; }
-                    else { current += ch; }
-                }
-            }
-            result.push(current.trim());
-            return result;
-        };
-
-        const headers = parseLine(lines[0]);
-        const body = records.slice(1).map(x => ({ cells: parseLine(x.l), row: x.row })).filter(x => x.cells.some(cell => cell));
+        const headers = records[0].cells;
+        const body = records.slice(1).filter(x => x.cells.some(cell => cell));
         const rows = body.map(x => x.cells);
 
         setCsvHeaders(headers);

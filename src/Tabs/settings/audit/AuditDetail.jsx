@@ -25,6 +25,7 @@ import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch } from '../../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalWords.js';
 import { todayLocal } from '../../../utils/dateLocal';
+import { csvText } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332)
 import { useApp } from '../../../AppContext';
 import { T } from '../shared/tokens.js';
 import { SecCrumb, SecTitle, SecBtn, DropdownPanel, DropdownOption, PolicySelect } from '../security/shared.jsx';
@@ -92,8 +93,8 @@ const downloadEvents = (events, fmt) => {
     if (fmt === 'JSON') { content = JSON.stringify(events.map(e => ({ ...e, rawTs: undefined })), null, 2); mime = 'application/json'; ext = 'json'; }
     else if (fmt === 'NDJSON') { content = events.map(e => JSON.stringify({ ...e, rawTs: undefined })).join('\n'); mime = 'application/x-ndjson'; ext = 'ndjson'; }
     else {
-        const esc = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-        content = [EXPORT_COLS.join(','), ...events.map(e => EXPORT_COLS.map(c => esc(c === 'timestamp' ? e.rawTs : e[c])).join(','))].join('\r\n');
+        // Every cell by the one rule (state §0.332): a web-form lead's audit row names the visitor as they typed.
+        content = csvText(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => (c === 'timestamp' ? e.rawTs : e[c]))));
         mime = 'text/csv'; ext = 'csv';
     }
     const blob = new Blob([content], { type: mime });

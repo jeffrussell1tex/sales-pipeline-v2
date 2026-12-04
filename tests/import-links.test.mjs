@@ -155,7 +155,7 @@ test('a row of one live account of its name is its conflict — that one account
     assert.equal(describeRefused([], 4), null);
 });
 
-test('mapCsvRows hands each record its row in the file — a refusal names it', () => {
+test('mapCsvRows hands each record its row in the file — a refusal names it', async () => {
     const fields = [{ key: 'name', label: 'Account Name', required: true }, { key: 'parentAccount', label: 'Parent Account' }];
     const m = mapCsvRows([['A', ''], ['', ''], ['B', 'A']], fields, { name: 0, parentAccount: 1 });
     assert.deepEqual(m.rowNumbers, [2, 4]);
@@ -165,8 +165,11 @@ test('mapCsvRows hands each record its row in the file — a refusal names it', 
     const lined = mapCsvRows([['A', ''], ['', ''], ['B', 'Nope']], fields, { name: 0, parentAccount: 1 }, [2, 4, 6]);
     assert.deepEqual([lined.rowNumbers, lined.dropped.map((d) => d.rowNumber)], [[2, 6], [4]], "each row named by its line in the file — the blank lines the parse dropped counted (the review of 3a)");
     const modal = code(read('src/components/modals/CsvImportModal.jsx'));
-    assert.ok(modal.includes("return lines.map((l, i) => ({ l, row: i + 1 })).filter(x => x.l.trim());"), 'the parse keeps each record\'s row in the file');
-    assert.ok(modal.includes('const body = records.slice(1).map(x => ({ cells: parseLine(x.l), row: x.row })).filter(x => x.cells.some(cell => cell));'));
+    // Moved pins (§0.332): the one parser, src/utils/csvCells.js, keeps each record's row in the file — run here.
+    const { parseCsv } = await import(new URL('../src/utils/csvCells.js', import.meta.url).href);
+    assert.deepEqual(parseCsv('h\nA\n\nB\n').map((r) => r.row), [1, 2, 4], 'the parse keeps each record\'s row in the file, a blank one counted');
+    assert.ok(modal.includes('const records = parseCsv(text);'));
+    assert.ok(modal.includes('const body = records.slice(1).filter(x => x.cells.some(cell => cell));'));
     assert.ok(modal.includes('setCsvLines(body.map(x => x.row));') && modal.includes('const mapped = mapCsvRows(csvRows, appFields, fieldMapping, csvLines);'), 'and hands them to the mapper');
     const skipped = mapCsvRows([['A', ''], ['', ''], ['B', 'Nope']], fields, { name: 0, parentAccount: 1 });
     assert.deepEqual(planAccountImport(skipped.records, skipped.rowNumbers, []).refused.map((r) => r.rowNumber), [4], "the refusal names the file's row 4 — never 3, the row the mapper dropped (the review of 3a)");

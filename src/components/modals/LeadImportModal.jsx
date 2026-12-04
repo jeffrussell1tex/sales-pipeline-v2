@@ -6,6 +6,7 @@ import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { receiptFromError, describeReceipt, describeOwners } from '../../utils/importReceipt';
 import { failureWords } from '../../utils/refusalWords.js';
+import { parseCsv } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332)
 
 const LEAD_FIELDS = [
     { key: 'firstName',    label: 'First Name',     required: true },
@@ -41,31 +42,15 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
     const fileRef = useRef();
 
     // ── CSV parser ────────────────────────────────────────────────────────────
-    const parseLine = (line) => {
-        const result = []; let cur = ''; let inQ = false;
-        for (let i = 0; i < line.length; i++) {
-            const ch = line[i];
-            if (inQ) {
-                if (ch === '"' && line[i+1] === '"') { cur += '"'; i++; }
-                else if (ch === '"') { inQ = false; }
-                else { cur += ch; }
-            } else {
-                if (ch === '"') { inQ = true; }
-                else if (ch === ',') { result.push(cur.trim()); cur = ''; }
-                else { cur += ch; }
-            }
-        }
-        result.push(cur.trim());
-        return result;
-    };
-
+    // The one parser (state §0.332, src/utils/csvCells.js): a quoted line break stays in its cell (the file was split
+    // line by line first, which broke the row), and a cell the app's export guarded reads back as it was written.
     const parseCSV = (text) => {
         setParseError('');
-        const lines = text.split(/\r?\n/).filter(l => l.trim());
-        if (lines.length < 2) { setParseError('CSV must have a header row and at least one data row.'); return; }
+        const records = parseCsv(text);
+        if (records.length < 2) { setParseError('CSV must have a header row and at least one data row.'); return; }
 
-        const headers = parseLine(lines[0]);
-        const rows    = lines.slice(1).map(parseLine).filter(r => r.some(c => c));
+        const headers = records[0].cells;
+        const rows    = records.slice(1).map(r => r.cells).filter(r => r.some(c => c));
 
         setCsvHeaders(headers);
         setCsvRows(rows);

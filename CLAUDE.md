@@ -359,6 +359,13 @@ One commit per verified batch; doc patch in the same commit.
   record's own words spliced in — never; a value holding `{{x}}` is
   written as it stands; every expander use, every function handing one
   its own parameter and every `{{` fill named.
+- Every CSV the app writes or reads goes through src/utils/csvCells.js (§0.332, guide §18b164; Jeff, 4 Dec:
+  "CSV formula guard", "Strip it on import", "Leave plain numbers", "CSV only"; THE GUARD,
+  tests/csv-cells.test.mjs): a writer builds its file by `csvText`, a reader parses by `parseCsv`; a cell
+  that, its whitespace and apostrophes set aside, starts with `=`, `+`, `-` or `@` and is not a number
+  alone is written behind a `'`, which `cellOf` takes off on import; no other file quotes a cell, joins
+  or splits a row on a comma, or parses a CSV — every file that names, makes, takes or reads a file is
+  named with its marks.
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price

@@ -57,6 +57,7 @@ import MeetingPrepPanel from './components/layout/MeetingPrepPanel';
 import { layersAbove, topLayer } from './utils/escapeOrder.js';
 import { pushLayer, removeLayer, onTopOfPlace, placesOpen, samePlaces } from './utils/tabLayers.js';
 import { T } from './tokens.js';
+import { csvText } from './utils/csvCells.js';   // the one CSV rule (state §0.332)
 
 
 function App() {
@@ -1209,16 +1210,8 @@ loadMyProfile(organization?.id || null);
     const exportToCSV = (filename, headers, rows, exportKey = 'default') => {
         setExportingCSV(exportKey);
         try {
-            const escape = (v) => {
-                if (v === null || v === undefined) return '';
-                const s = String(v).replace(/"/g, '""');
-                return /[",\n\r]/.test(s) ? `"${s}"` : s;
-            };
-            const lines = [
-                headers.map(escape).join(','),
-                ...rows.map(row => row.map(escape).join(','))
-            ];
-            const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            // Every cell by the one rule (state §0.332: a formula's start guarded, quoted as a spreadsheet reads it).
+            const blob = new Blob([csvText(headers, rows)], { type: 'text/csv;charset=utf-8;' });
             const url  = URL.createObjectURL(blob);
             const a    = document.createElement('a');
             a.href = url;

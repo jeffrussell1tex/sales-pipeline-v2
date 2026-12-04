@@ -977,11 +977,12 @@ test('S15 (P14) the readers name the manager as the org names them now — the m
     const s = code(read(UD));
     once(s, ind(28, "{roleLabel(user.role)} · {user.team || '—'} · reports to {managerNameOf(user, settings.users) || '—'}"), 'REGRESSION: the band reports to the stored name');
     once(s, ind(12, 'manager: managerNameOf(u, settings.users),'), 'REGRESSION: the Users list reads the stored name');
-    const EXPORT = ind(16, "if (f === 'Manager') return `\"${managerNameOf(u, users)||''}\"`;");
+    // Moved pin (§0.332): the cell is its value; the one CSV rule (src/utils/csvCells.js) quotes it.
+    const EXPORT = ind(8, "if (f === 'Manager') return managerNameOf(u, users) || '';");
     once(s, EXPORT, 'REGRESSION: the export names the manager by the stored name');
     const cell = new Function('f', 'u', 'users', 'managerNameOf', `${EXPORT.trim()} return null;`);
-    assert.equal(cell('Manager', { manager: 'Bob Russell', managerId: 'usr_bob' }, roster, managerNameOf), '"Robert Russell"');
-    assert.equal(cell('Manager', {}, roster, managerNameOf), '""');
+    assert.equal(cell('Manager', { manager: 'Bob Russell', managerId: 'usr_bob' }, roster, managerNameOf), 'Robert Russell');
+    assert.equal(cell('Manager', {}, roster, managerNameOf), '');
 });
 
 test('S16 (P14, D15) the Manager box is a type-ahead of one pick at module scope — the shared matcher with its count, a portaled list, Escape marked handled, the chip\'s × clearing the pick', () => {

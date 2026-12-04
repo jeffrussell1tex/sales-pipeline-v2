@@ -51,8 +51,12 @@ test('the Users list, the profile header and the export all read memberStatus �
     assert.ok(screen.includes('    const status = memberStatus(user);'), 'the profile');
     assert.ok(screen.includes('<StatusPill status={status}/>'), 'the profile header shows the status');
     assert.ok(!screen.includes('● Active</span>'), 'REGRESSION: the profile header says Active for everyone again');
-    assert.ok(screen.includes("if (f === 'Status') return `\"${memberStatus(u)}\"`;"), 'the export');
-    assert.ok(!screen.includes(`if (f === 'Status') return '"Active"';`), 'REGRESSION: the export writes Active for everyone again');
+    // Moved pin (§0.332): the cell is its value; the one CSV rule (src/utils/csvCells.js) quotes it.
+    // Its Status branch is one, and reads memberStatus — so no other branch above it can answer "Active" for everyone,
+    // quoted (the shape before §0.332) or not (§0.332's review: the old negative pin could not see the new shape).
+    assert.equal(screen.split("if (f === 'Status') return").length - 1, 1, 'one Status branch');
+    assert.ok(screen.includes("if (f === 'Status') return memberStatus(u);"), 'the export');
+    assert.ok(!/if \(f === 'Status'\) return '"?Active"?';/.test(screen), 'REGRESSION: the export writes Active for everyone again');
 });
 
 test('deactivate and reactivate — from the row menu and the profile — send only `active`, keep the server answer, and confirm with the plain dialog', () => {

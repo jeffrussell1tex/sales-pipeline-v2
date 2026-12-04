@@ -6,6 +6,7 @@ import { T } from '../shared/tokens.js';
 import { putSettings } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { painPointGroups } from '../../../utils/painPoints.js';
+import { parseCsv } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332)
 import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { SPDrag } from './shared.jsx';
@@ -28,27 +29,9 @@ const MOST_USED_PAIN_POINTS = [
     { k:'Pipeline hygiene is poor',         n:19 },
 ];
 
-// Minimal CSV parser (quoted fields + commas)
-const parsePainCSV = (text) => {
-    const rows = [];
-    for (const line of String(text).replace(/\r\n/g, '\n').split('\n')) {
-        if (line.trim() === '') continue;
-        const cells = []; let cur = '', inQ = false;
-        for (let i = 0; i < line.length; i++) {
-            const c = line[i];
-            if (inQ) {
-                if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-                else if (c === '"') inQ = false;
-                else cur += c;
-            } else if (c === '"') inQ = true;
-            else if (c === ',') { cells.push(cur); cur = ''; }
-            else cur += c;
-        }
-        cells.push(cur);
-        rows.push(cells.map(s => s.trim()));
-    }
-    return rows;
-};
+// The one CSV parser (state §0.332, src/utils/csvCells.js): each row's cells, trimmed; a quoted line break kept in its
+// cell, and a cell the app's export guarded read back as it was written.
+const parsePainCSV = (text) => parseCsv(text).map(r => r.cells);
 
 export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     // Read through the one rule (state §0.227): the app's default, and an org that never saved here, hold a flat list

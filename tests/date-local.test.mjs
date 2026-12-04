@@ -302,7 +302,8 @@ test('the five export file names are the member\'s day (state §0.242, Q6)', () 
     assert.ok(at('src/Tabs/AccountsTab.jsx').includes('exportToCSV(`accounts-${todayLocal()}.csv`'));
     assert.ok(at('src/Tabs/ContactsTab.jsx').includes('exportToCSV(`contacts-${todayLocal()}.csv`'));
     assert.ok(at('src/Tabs/settings/audit/AuditDetail.jsx').includes('a.download = `accelerep-audit-${todayLocal()}.${ext}`;'));
-    assert.ok(at('src/Tabs/settings/people/UsersDetail.jsx').includes('a.download = `accelerep-users-${todayLocal()}.${format.toLowerCase()}`;'));
+    // Moved pin (§0.332): CSV alone (Jeff, 4 Dec: "CSV only").
+    assert.ok(at('src/Tabs/settings/people/UsersDetail.jsx').includes('a.download = `accelerep-users-${todayLocal()}.csv`;'));
     assert.ok(at('src/Tabs/settings/salesProcess/PipelinesDetail.jsx').includes('a.download = `accelerep-pipelines-${todayLocal()}.json`;'));
 });
 
