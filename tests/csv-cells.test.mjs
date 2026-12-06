@@ -1,8 +1,8 @@
 // tests/csv-cells.test.mjs
 //
 // One rule for every CSV the app writes and reads (state §0.332; guide §18b164; OPEN_ITEMS "Left by §0.329" (g);
-// Jeff, 4 Dec: "CSV formula guard"). A spreadsheet reads a cell that starts with =, +, -, @, a tab or a carriage
-// return as a formula. Until §0.332 four writers built CSV with four cell escapes and none guarded one: Settings →
+// Jeff, 4 Dec: "CSV formula guard"). A spreadsheet reads a cell that starts with =, +, - or @ — behind whitespace
+// too — as a formula. Until §0.332 four writers built CSV with four cell escapes and none guarded one: Settings →
 // Data's export (export-runs.mjs, its leads scope a web-form visitor's own fields), the tabs' exportToCSV (Accounts,
 // Contacts, Pipeline, the forecast ledger), the Audit log's (a web-form lead's audit row names the visitor) and
 // Settings → Users' (which doubled no quote, and wrote the same CSV under .xlsx and .json). Four importers parsed with
@@ -14,6 +14,9 @@
 //   PARSE      parseCsv: quoted commas, line breaks and doubled quotes; a quote mid-cell the character itself (a stray
 //              O"Neil swallowed every later row); LF, CRLF and a lone CR; Excel's row number with blank rows counted;
 //              the guard's apostrophe taken off (Jeff: "Strip it on import")
+//   SEMICOLON  §0.333 (Jeff, 4 Dec: "Apostrophe after semicolons (Recommended)"): a formula's start after a ;, a CR
+//              or an LF inside a cell guarded right after that mark — a ;-splitting Excel reads what follows as a cell
+//              of its own — and taken off on import; its linear checks in PARSE: linear
 //   ROUND TRIP every hard value written and read back as it was, trimmed as every imported cell is
 //   SERVER     export-runs' rowsToCsv run: a timestamp its ISO instant, no quotes of JSON's; a formula guarded
 //   WIRING     every file that writes, reads, takes or names a CSV, or joins or splits on a comma, named with what it
@@ -49,7 +52,7 @@ test('RULE: a formula\'s start is guarded, a number alone is not, and a cell is 
     assert.equal(csvCell("'=x"), "''=x", 'an apostrophe of its own before a formula is kept behind the guard\'s');
     assert.equal(csvCell("'Acme"), "'Acme");
     assert.equal(csvCell("'-500"), "'-500");
-    assert.equal(csvCell(`${CR}=1`), `"'${CR}=1"`, 'a carriage return is quoted too');
+    assert.equal(csvCell(`${CR}=1`), `"'${CR}'=1"`, 'a carriage return is quoted too — and a formula\'s start after it guarded after it too (§0.333)');
     assert.equal(csvCell(' =1'), "' =1", 'a formula behind a space: a spreadsheet that trims computes it');
     assert.equal(csvCell(" '=1"), "' '=1");
     assert.equal(csvCell(-500), '-500', 'an amount stays a number');
@@ -113,6 +116,92 @@ test('PARSE: one parser — quoted commas, line breaks and doubled quotes, LF or
     assert.equal(cellOf(undefined), '');
 });
 
+test('SEMICOLON: a formula\'s start after a ;, a CR or an LF inside a cell is guarded too, and taken off on import (§0.333)', async () => {
+    // Excel opening a .csv splits it on the system list separator — a ; in much of continental Europe — so the text
+    // after a ; inside a cell is a cell of its own there, and (read in code, OPEN_ITEMS "Left by §0.332" (a)) a line
+    // break inside a quoted cell ends its record, so the text after it begins a line. Jeff, 4 Dec: "Apostrophe after
+    // semicolons (Recommended)" — an apostrophe after every ;, CR or LF that a formula's start follows, whitespace
+    // other than a CR or an LF, apostrophes and double quotes set aside; a number too (its field there runs on into
+    // the next cell); taken off on import.
+    assert.equal(csvCell('Bob;=1+1'), "Bob;'=1+1");
+    assert.equal(csvCell('Bob;=HYPERLINK("https://evil.test","Open")'), `"Bob;'=HYPERLINK(""https://evil.test"",""Open"")"`);
+    assert.equal(csvCell('a; =1'), "a;' =1", 'behind a space');
+    assert.equal(csvCell(`a;${TAB}@x`), `a;'${TAB}@x`, 'behind a tab');
+    assert.equal(csvCell("a;'=x"), "a;''=x", 'an apostrophe of its own kept behind the guard\'s');
+    assert.equal(csvCell('a;-5'), "a;'-5", 'a number after a ; too');
+    assert.equal(csvCell('a;+cmd|\' /C calc\'!A0'), "a;'+cmd|' /C calc'!A0");
+    assert.equal(csvCell('Notes\n- one\n- two'), `"Notes\n'- one\n'- two"`, 'after a line break');
+    assert.equal(csvCell(`a${CR}=1`), `"a${CR}'=1"`, 'after a lone CR');
+    assert.equal(csvCell(`a${CR}\n=1`), `"a${CR}\n'=1"`, 'after the LF of a CRLF — never between its CR and LF');
+    assert.equal(csvCell('a;;=1'), "a;;'=1");
+    assert.equal(csvCell('a;\n=1'), `"a;\n'=1"`);
+    assert.equal(csvCell('=1;=2'), "'=1;'=2", 'the cell\'s start and each ; alike');
+    assert.equal(csvCell('\n=1'), `"'\n'=1"`);
+    assert.equal(csvCell(`a;${CR}=1`), `"a;${CR}'=1"`, 'never past a CR: the ; that a CR follows is no field\'s start before a formula');
+    assert.equal(csvCell(`a${CR}${CR}=1`), `"a${CR}${CR}'=1"`);
+    assert.equal(csvCell('x;"=1+1;y'), `"x;'""=1+1;y"`, 'past a double quote: a ;-splitting Excel reads ""=1+1 as an empty quoted start, then the formula (§0.333\'s review)');
+    assert.equal(csvCell('a\n"=1+1'), `"a\n'""=1+1"`);
+    assert.equal(csvCell('a; "\'@x'), `"a;' ""'@x"`);
+    assert.equal(csvCell('a;"b'), `"a;""b"`, 'a quote before plain text is no formula\'s start');
+    assert.equal(cellOf("a;'\n'=1"), "a;'\n=1", 'the guard after the LF off; the member\'s own apostrophe after the ; kept — never past a line break');
+    assert.equal(cellOf(`a;'"=1`), 'a;"=1');
+    const NBSP = String.fromCharCode(160);
+    const VT = String.fromCharCode(11);
+    assert.equal(csvCell(`a;${NBSP}=1`), `a;'${NBSP}=1`, 'past every whitespace but a line break — a no-break space too');
+    assert.equal(csvCell(`a;${VT}=1`), `a;'${VT}=1`);
+    for (const s of [`a;${NBSP}=1`, `a;${VT}=1`, `a;'${NBSP}=1`]) assert.equal(cellOf(csvCell(s)), s, `back as typed: ${JSON.stringify(s)}`);
+    // Never more than the rule: no other mark, no other character looked past, no other start (§0.333's second review —
+    // a widened writer or reader changed a member's text and no test saw it).
+    for (const s of ['a;b', 'a; b', 'a;', ';', 'a;1-2', 'a;b=c', `a${TAB}=1`, 'a, =1', 'a:=1', 'a;\'b', 'line\nnext', '-500', 'x;\n', `a;${TAB}`,
+        'a;(=1', 'a;,=1', 'a;%5', 'a|=1', 'a,=1', 'a;.=1', 'a;!=1', 'a;#=1', "a,'=1", "a|'=1", "a;'(=1", "a;',=1", "a;'%", "a;'.=1"]) {
+        assert.equal(cellOf(csvCell(s).replace(/^"|"$/g, '').split('""').join('"')), s.trim(), `kept: ${JSON.stringify(s)}`);
+        assert.equal(csvCell(s).split("'").length, s.split("'").length, `no apostrophe added where no formula's start follows: ${JSON.stringify(s)}`);
+    }
+    assert.equal(csvCell(`a${TAB}=1`), `a${TAB}=1`, 'a tab is no break: a .csv is never split on one');
+    assert.equal(cellOf("Bob;'=1+1"), 'Bob;=1+1');
+    assert.equal(cellOf("a;''=x"), "a;'=x", 'one apostrophe off, the typed one kept');
+    assert.equal(cellOf("a;' =1"), 'a; =1');
+    assert.equal(cellOf("a;'b"), "a;'b", 'an apostrophe before plain text is the member\'s own');
+    assert.equal(cellOf("a;'"), "a;'");
+    assert.equal(cellOf(`"Notes\n'- one"`.slice(1, -1)), 'Notes\n- one');
+    assert.equal(cellOf(`'\n'=1`), '=1', 'the start\'s guard and the line\'s, both off, then trimmed');
+    assert.equal(cellOf(`' \n'=1`), '=1');
+    assert.equal(cellOf(`\n'-5`), '-5', 'a number guarded after a leading line break: its guard off before the trim takes the line break');
+    const values = ['Bob;=1+1', 'a; =1', `a;${TAB}@x`, "a;'=x", "a;''=x", 'a;-5', 'Notes\n- one\n- two', `a${CR}=1`, `a${CR}\n=1`, 'a;;=1',
+        'a;\n=1', '=1;=2', '\n=1', ' \n=1', "'\n=1", '\n-5', `${CR}\n+5`, ' ;-5', "a;'\n=1", `a;'${CR}=1`, "a;' \n=1", `a;${CR}=1`, `a${CR}${CR}=1`, `a;'${CR}\n@x`,
+        'x;"=1+1;y', 'a\n"=1+1', 'a; "\'@x', 'a;"b', `a;'"=1`, '"=1', 'a;b', 'a;1-2', "it's;@home", 'x;  ', 'Bob;=HYPERLINK("https://evil.test","Open")', `-5;${TAB}'+1`];
+    const back = parseCsv(csvText(['Value'], values.map((v) => [v])));
+    assert.deepEqual(back.map((r) => r.cells[0]), ['Value', ...values.map((v) => v.trim())], 'every value back as it was, trimmed');
+    assert.deepEqual(back.map((r) => r.row), back.map((_, i) => i + 1), 'no record split, none joined');
+    const { rowsToCsv } = await import(new URL('netlify/functions/export-runs.mjs', ROOT).href);
+    assert.equal(rowsToCsv([{ id: 'lead_web_2', firstName: 'Bob;=HYPERLINK("https://evil.test","Open")', company: 'Acme;@x' }]),
+        `id,firstName,company\r\nlead_web_2,"Bob;'=HYPERLINK(""https://evil.test"",""Open"")",Acme;'@x`, 'Settings → Data\'s export guards it');
+});
+
+test('FIRST CELL: a row\'s first cell that is a signed number alone is guarded too, and taken off on import (§0.333)', async () => {
+    // A ;-splitting Excel starts a field at a line's start too, and there the field runs on across the commas into
+    // the next cell: a Contacts row of First Name -1 and Last Name 5+cmd|… reads as one field -1,5+cmd|…, a formula
+    // (§0.333's review). Jeff, 6 Dec: "Guard signed first cell (Recommended)" — column one only; an unsigned number,
+    // and a number in any other column, as they were ("Leave plain numbers").
+    assert.equal(csvRow(['-1', "5+cmd|' /C calc'!A0;", 'Acme']), "'-1,5+cmd|' /C calc'!A0;,Acme");
+    assert.equal(csvRow(['+5', 'x']), "'+5,x");
+    assert.equal(csvRow([-1, 2]), "'-1,2", 'a number value too');
+    assert.equal(csvRow(['-0.50', '-0.50']), "'-0.50,-0.50", 'the first cell only');
+    assert.equal(csvRow(['5', '-1', '+2']), '5,-1,+2', 'an unsigned first cell, and every other column, as they were');
+    assert.equal(csvRow(["'-1", 'x']), "''-1,x", 'an apostrophe of its own kept behind the guard\'s');
+    assert.equal(csvRow([' -1', 'x']), "' -1,x");
+    assert.equal(csvRow(['-5 ', 'x']), "'-5 ,x");
+    assert.equal(csvRow(['=1', '-1']), "'=1,-1");
+    assert.equal(csvRow(['"-1', 'x']), '"""-1",x', 'a quote before the number: never looked past at a cell\'s start — the line\'s field opens quoted there');
+    assert.equal(csvText(['h1', 'h2'], [['-1', 'a'], ['2', '-3'], ['+5', '+5']]), "h1,h2\r\n'-1,a\r\n2,-3\r\n'+5,+5");
+    assert.deepEqual(parseCsv("'-1,'-1\n'+5,x").map((r) => r.cells), [['-1', "'-1"], ['+5', 'x']], 'off the first cell only; an apostrophe before a number elsewhere is the member\'s own');
+    const firsts = ['-1', '+5', "'-1", ' -1', '-5 ', '-0.50', '+15551234567', '5', "'5", '-', '-x', '=1', 'Acme', "''-1", '', '"-1', '"=1'];
+    const back = parseCsv(csvText(['First', 'Next'], firsts.map((v) => [v, '-1'])));
+    assert.deepEqual(back.map((r) => r.cells), [['First', 'Next'], ...firsts.map((v) => [v.trim(), '-1'])], 'every first cell back as typed, trimmed');
+    const { rowsToCsv } = await import(new URL('netlify/functions/export-runs.mjs', ROOT).href);
+    assert.equal(rowsToCsv([{ id: '-5', name: '-5' }]), "id,name\r\n'-5,-5", 'Settings → Data\'s export: its first column guarded too');
+});
+
 test('PARSE: linear — a record of many quoted cells and a cell of many quote marks read in one pass', () => {
     // §0.332's third review: a trim of the cell at every quote and a copy of the record at every opening quote made
     // these 73 s and 14 s (0.6 MB and 0.7 MB); one pass reads each in well under a second. The bound is generous.
@@ -124,6 +213,19 @@ test('PARSE: linear — a record of many quoted cells and a cell of many quote m
         const ms = performance.now() - t0;
         assert.equal(records[1].cells.length, cells, what);
         assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms — read in one pass`);
+    }
+    // §0.333: the guard after a break looks past whitespace, apostrophes and double quotes only as far as the next
+    // ;, CR or LF — a look past a line break reads each run again from every break in it (§0.333's review: 2.4 s on
+    // 60,000 LFs, 4.7 s on 60,000 LF-and-apostrophes).
+    for (const [what, text] of [['one ; and 600,000 marks after it', ';' + `${TAB}'"`.repeat(200000)], ['300,000 breaks', ';\n '.repeat(300000)],
+        ['300,000 LFs', '\n'.repeat(300000)], ['300,000 LFs and spaces', '\n '.repeat(300000)], ['300,000 LFs and apostrophes', "\n'".repeat(300000)],
+        ['300,000 CRs and quotes', `${CR}"`.repeat(300000)]]) {
+        const t0 = performance.now();
+        csvCell(text);
+        cellOf(text);
+        cellOf(`;'${text}`);
+        const ms = performance.now() - t0;
+        assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms — one pass`);
     }
 });
 

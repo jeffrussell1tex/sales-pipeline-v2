@@ -3,10 +3,15 @@
 // spreadsheet that trims sets aside — as a formula: "=HYPERLINK(…)" typed into the web form was a live link in the
 // Admin's copy of the leads export. So such a cell is
 // written with a leading apostrophe, which the spreadsheet shows as text; a number alone ("-500", "+5", "3.25") is
-// written as it is, so an amount stays a number (Jeff, 4 Dec: "Leave plain numbers"). Every importer reads a cell
+// written as it is, so an amount stays a number (Jeff, 4 Dec: "Leave plain numbers") — but a signed one in a row's
+// first cell, which starts its line (§0.333, below; Jeff, 6 Dec: "Guard signed first cell"). Every importer reads a cell
 // through cellOf, which trims it and takes that apostrophe off again (Jeff, 4 Dec: "Strip it on import"), so an
-// export imports back as it was, trimmed as every imported cell is. Never a copy of the cell rule, the quoting or a
-// CSV parser in another file (THE GUARD, tests/csv-cells.test.mjs).
+// export imports back as it was, trimmed as every imported cell is. Excel splits a .csv on its system list separator —
+// a ; in much of continental Europe — so there the text after a ; inside a cell is a cell of its own, and a line break
+// inside a quoted cell ends its record (read in code): a formula's start after a ;, a CR or an LF inside a cell is
+// guarded too, behind an apostrophe put right after that mark, a number included, and taken off on import (§0.333;
+// Jeff, 4 Dec: "Apostrophe after semicolons (Recommended)"). Never a copy of the cell rule, the quoting or a CSV parser
+// in another file (THE GUARD, tests/csv-cells.test.mjs).
 
 const FORMULA_START = /^[=+\-@]/;
 const PLAIN_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -27,6 +32,20 @@ export const readsAsFormula = (text) => {
 // than the writer did (§0.332's review: "-5 " was guarded on the way out and kept its apostrophe on the way in).
 const guarded = (text) => readsAsFormula(text.replace(/^[\s']+/, ''));
 
+// A row's first cell starts its line, and a ;-splitting Excel starts a field there that runs on across the commas into
+// the next cell — so a signed number alone is guarded there too: "-1" then "5+cmd|…" is one field "-1,5+cmd|…", a
+// formula (§0.333's review; Jeff, 6 Dec: "Guard signed first cell (Recommended)"). Every other cell keeps "Leave plain
+// numbers": it starts after a comma, inside that Excel's field.
+const guardedAt = (text, startsLine) => (startsLine ? FORMULA_START.test(text.replace(/^[\s']+/, '').trim()) : guarded(text));
+
+// Inside a cell, a ;, a CR or an LF followed by =, +, - or @ — past whitespace other than a CR or an LF, apostrophes
+// and double quotes (a ;-splitting Excel reads `""=1` after a ; as an empty quoted start and then the formula: §0.333's
+// review), never past another of those marks (§0.333). The writer puts an apostrophe right after the mark; the reader
+// takes one off by the same question, so a CRLF is guarded after its LF, never between the two, and an apostrophe of
+// the member's own is kept.
+const BREAK_BEFORE_FORMULA = /([;\r\n])(?=(?:[^\S\r\n]|['"])*[=+\-@])/g;
+const GUARD_AFTER_BREAK = /([;\r\n])'(?=(?:[^\S\r\n]|['"])*[=+\-@])/g;
+
 /** A value as a cell's text: nothing is empty, a date its ISO instant, an object or list its JSON, else as written. */
 export function cellText(value) {
     if (value === null || value === undefined) return '';
@@ -35,28 +54,36 @@ export function cellText(value) {
     return String(value);
 }
 
-/** One CSV cell: a formula's start guarded by an apostrophe, then quoted when it holds a quote, a comma or a line break. */
-export function csvCell(value) {
-    const text = cellText(value);
-    const shown = guarded(text) ? `'${text}` : text;
+/**
+ * One CSV cell: a formula's start guarded by an apostrophe — at its start and after a ;, CR or LF in it, and a signed
+ * number alone too when the cell starts its row (`startsLine`) — then quoted when it holds a quote, a comma or a line
+ * break.
+ */
+export function csvCell(value, startsLine = false) {
+    const text = cellText(value).replace(BREAK_BEFORE_FORMULA, "$1'");
+    const shown = guardedAt(text, startsLine) ? `'${text}` : text;
     return /[",\r\n]/.test(shown) ? `"${shown.replace(/"/g, '""')}"` : shown;
 }
 
-/** A row of cells, comma-separated. */
-export const csvRow = (cells) => cells.map(csvCell).join(',');
+/** A row of cells, comma-separated, its first cell starting the line. */
+export const csvRow = (cells) => cells.map((c, i) => csvCell(c, i === 0)).join(',');
 
 /** A whole file: its header row, then its rows, each line ended CRLF as the spreadsheets write it. */
 export const csvText = (headers, rows) => [headers, ...rows].map(csvRow).join('\r\n');
 
-/** A cell as read from a file: trimmed, and the apostrophe csvCell put before a formula's start taken off. */
-export function cellOf(raw) {
-    const text = String(raw ?? '').trim();
-    return text.startsWith("'") && guarded(text.slice(1)) ? text.slice(1).trim() : text;
+/**
+ * A cell as read from a file: each apostrophe csvCell put before a formula's start taken off — after a ;, CR or LF
+ * first, before the trim (a trim first would take a leading line break off and leave its guard, "\n'-5"), then at its
+ * start, by the writer's question for a cell starting its row or not (`startsLine`) — and trimmed.
+ */
+export function cellOf(raw, startsLine = false) {
+    const text = String(raw ?? '').replace(GUARD_AFTER_BREAK, '$1').trim();
+    return text.startsWith("'") && guardedAt(text.slice(1), startsLine) ? text.slice(1).trim() : text;
 }
 
 /**
- * A CSV file's records: each { cells, row } — its cells read by cellOf, `row` its place in the file counting a blank
- * record (Excel's row number, so a refusal names the row to fix). A cell whose first mark (after whitespace) is a
+ * A CSV file's records: each { cells, row } — its cells read by cellOf, the first as starting its row, `row` its place
+ * in the file counting a blank record (Excel's row number, so a refusal names the row to fix). A cell whose first mark (after whitespace) is a
  * quote is quoted: it may hold commas, line breaks and a doubled quote (one quote); a quote anywhere else is the
  * character itself, as a spreadsheet reads it (a stray O"Neil never swallows the rows after it), and so is a cell's
  * opening quote that never closes — read again from it as the character, never the rest of the file one cell
@@ -98,7 +125,7 @@ export function parseCsv(text) {
     }
     if (raw) end();
     return records
-        .map((r, i) => ({ cells: r.cells.map(cellOf), row: i + 1, blank: !r.raw.trim() }))
+        .map((r, i) => ({ cells: r.cells.map((c, k) => cellOf(c, k === 0)), row: i + 1, blank: !r.raw.trim() }))
         .filter((r) => !r.blank)
         .map(({ cells: c, row }) => ({ cells: c, row }));
 }

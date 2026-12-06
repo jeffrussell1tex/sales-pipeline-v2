@@ -365,7 +365,10 @@ One commit per verified batch; doc patch in the same commit.
   that, its whitespace and apostrophes set aside, starts with `=`, `+`, `-` or `@` and is not a number
   alone is written behind a `'`, which `cellOf` takes off on import; no other file quotes a cell, joins
   or splits a row on a comma, or parses a CSV — every file that names, makes, takes or reads a file is
-  named with its marks.
+  named with its marks. Since §0.333 (Jeff, 4 and 6 Dec: "Apostrophe after semicolons", "Guard signed first
+  cell") a formula's start after a `;`, CR or LF inside a cell — past whitespace, apostrophes and double quotes, a
+  number too — is guarded right after that mark, and a row's first cell that is a signed number alone too (a
+  `;`-splitting Excel reads each as a field's start); `cellOf` takes both off on import.
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price
