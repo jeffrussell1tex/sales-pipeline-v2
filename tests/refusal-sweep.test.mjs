@@ -3435,7 +3435,7 @@ const adHocExport = async ({ answer, switchOrg = false, held = { current: {} }, 
     const URL = { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} };
     class Blob { constructor(parts, o) { this.type = o && o.type; } }
     const go = new Function('requestOrg', 'stillOrg', 'setAdhocLoading', 'setAdhocError', 'dbFetch', 'readRefusal', 'failureWords', 'adHocScope',
-        'adHocFmt', 'setRuns', 'crypto', 'atob', 'document', 'URL', 'Blob', 'heldRunIds', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid',
+        'adHocFmt', 'setRuns', 'crypto', 'atob', 'document', 'URL', 'Blob', 'heldRunIds', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'todayLocal',
         `${fn}\nreturn handleAdHoc;`)(
         () => 'org_a', (o) => o === org, (v) => did.loading.push(v), (v) => did.said.push(v),
         async (url, opts) => {
@@ -3443,7 +3443,7 @@ const adHocExport = async ({ answer, switchOrg = false, held = { current: {} }, 
             did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (switchOrg) org = 'org_b'; if (answer instanceof Error) throw answer; return answer;
         },
         readRefusal, failureWords, 'accounts', fmt, runs.set, { randomUUID: () => uuid },
-        atob || ((b64) => Buffer.from(b64, 'base64').toString('binary')), document, URL, Blob, held, refusalWords, heardRefusal, landedBefore, maybeSaid);
+        atob || ((b64) => Buffer.from(b64, 'base64').toString('binary')), document, URL, Blob, held, refusalWords, heardRefusal, landedBefore, maybeSaid, () => '2026-12-07');   // §0.337: the member's day
     await go();
     return { ...did, runs: runs.value, held: { ...held.current } };
 };
@@ -3452,7 +3452,7 @@ const RUN_KEY = (fmt = 'CSV') => JSON.stringify({ scope: 'accounts', format: fmt
 
 test('Part 8d: an ad-hoc export answered after an org switch saves no file and says nothing; in the org that asked, the file — RUN', async () => {
     const landed = await adHocExport({ answer: EXPORTED() });
-    assert.deepEqual(landed.sent, [['/.netlify/functions/export-runs', 'POST', { id: 'run_u1', scope: 'accounts', format: 'CSV' }]]);
+    assert.deepEqual(landed.sent, [['/.netlify/functions/export-runs', 'POST', { id: 'run_u1', scope: 'accounts', format: 'CSV', today: '2026-12-07' }]]);
     assert.deepEqual([landed.saved, landed.runs, landed.said, landed.loading], [['accounts.csv'], [{ id: 'run_u1' }], [null], [true, false]]);
     const switched = await adHocExport({ answer: EXPORTED(), switchOrg: true });
     assert.deepEqual(switched.saved, [], 'REGRESSION (state §0.175): the old org\'s export saved to disk on the new org\'s screen');
@@ -3495,7 +3495,7 @@ test('Part 8d (§0.264): the ad-hoc export keeps its id after an answer that pro
     assert.deepEqual(first.held, { [RUN_KEY()]: 'run_u1' });
     const again = await adHocExport({ answer: answerOf(409, { error: 'That export run id is already in use.', code: 'idInUse' }), held, uuid: 'u2',
         listAnswer: answerOf(200, { runs: [{ id: 'run_u1' }, { id: 'run_0' }] }) });
-    assert.deepEqual(again.sent[0][2], { id: 'run_u1', scope: 'accounts', format: 'CSV' }, 'REGRESSION: a press again sent a fresh id — a second run');
+    assert.deepEqual(again.sent[0][2], { id: 'run_u1', scope: 'accounts', format: 'CSV', today: '2026-12-07' }, 'REGRESSION: a press again sent a fresh id — a second run');
     assert.deepEqual(again.reads, ['/.netlify/functions/export-runs'], 'the runs read again');
     assert.deepEqual([again.runs, again.saved, again.held], [[{ id: 'run_u1' }, { id: 'run_0' }], [], {}]);
     assert.deepEqual(again.said, [null, 'The export was already run by an earlier press, but its file was not downloaded here — press Download now for a new one.']);
@@ -9342,14 +9342,16 @@ test('Part 12 fixes (A): the Audit log\'s export — off, saying why, while the 
         'REGRESSION: an export of none over a read that failed');
     assert.deepEqual(p12fxAExport(false, null), { eventsRead: true, exportWhy: undefined });
     const s = code(read(P12A_AUDIT));
-    assert.ok(s.includes("<button disabled={!eventsRead} title={exportWhy} onClick={() => { if (eventsRead) downloadEvents(visible, 'CSV'); }}"),
+    // Moved in §0.337: the press goes through exportAs — recorded in the audit log first, one press at a time.
+    assert.ok(s.includes("<button disabled={!eventsRead} title={exportWhy} onClick={() => { if (eventsRead) exportAs('CSV'); }}"),
         'REGRESSION: Export CSV saves a file of none over a read that failed');
     assert.ok(s.includes('<button ref={exportBtnRef} disabled={!eventsRead} title={exportWhy} onClick={() => { if (eventsRead) setExportOpen(o => !o); }}'),
         'REGRESSION: ▾ opens "CSV · 0 events" over a read that failed');
     assert.ok(between(s, '{exportOpen && eventsRead && (', '\n                        )}').includes('<AuditExportDropdown events={visible}'),
         'REGRESSION: the export menu drawn over a log that was not read');
     assert.equal(count(s, '<AuditExportDropdown '), 1, 'one export menu');
-    assert.equal(count(s, 'downloadEvents(visible,'), 1, 'one press outside the menu saves the view — behind the gate');
+    assert.equal(count(s, 'downloadEvents(visible,'), 1, 'one press saves the view — behind the gate');
+    assert.ok(s.includes('<AuditExportDropdown events={visible} onExport={exportAs} onClose={() => setExportOpen(false)}/>'), 'the menu presses exportAs too (§0.337)');
 });
 
 test('Part 12 fixes (A): WIRING — the Audit log\'s unknown destinations list is its own line, kept until a read lands; errorOf gone', () => {
@@ -11558,8 +11560,8 @@ test('Part 12 fixes (U3): WIRING — Settings → Users reads clerk-mfa-status t
     for (const line of ["const email   = user.emailAddresses?.[0]?.emailAddress || '';", "const role    = roleIn.get(user.id) || 'User';",
         'const userId  = user.id;', "const name    = [user.firstName, user.lastName].filter(Boolean).join(' ') || email;",
         'if (!roleMap[u.role]) roleMap[u.role] = { role: u.role, enrolled: 0, total: 0 };',
-        'enrolled:     enrolledCount,', 'notEnrolled:  notEnrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role })),',
-        'enrolledUsers: enrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role })),', 'byRole,']) {
+        'enrolled:     enrolledCount,', 'notEnrolled:  notEnrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role, joinedAt: u.joinedAt })),',
+        'enrolledUsers: enrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role, joinedAt: u.joinedAt })),', 'byRole,']) {   // joinedAt since §0.337: the export's Joined
         assert.ok(fn.includes(line), `REGRESSION: the server's answer changed shape — the rule reads what it no longer sends: ${line}`);
     }
 });
@@ -12453,13 +12455,13 @@ test('Part 12 fixes (U4): the profile\'s Security card and the list\'s MFA dot n
 test('Part 12 fixes (U4): WIRING — one module-scope rule for an unknown MFA mark\'s words; the profile is handed mfaFailed as a prop; the chip draws its title; the load keeps the failure\'s words', () => {
     const s = p12fxU4Src();
     // Module scope: defined at column 0, before UserProfilePage — never inside a component.
-    order(s, '\nconst mfaUnreadWords = (mfaByEmail, mfaFailed) => mfaByEmail ? ', '\nconst UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, mfaFailed }) => {');
+    order(s, '\nconst mfaUnreadWords = (mfaByEmail, mfaFailed) => mfaByEmail ? ', '\nconst UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed }) => {');
     assert.equal(count(s, 'const mfaUnreadWords = '), 1);
     assert.equal(count(s, 'mfaUnreadWords(mfaByEmail, mfaFailed)'), 4, 'the chip\'s title, the empty line, the dot and the profile read the one rule');
     const profile = between(s, 'const UserProfilePage = ', 'export const UsersDetail = ');
     assert.ok(profile.includes("{v !== null ? 'Second factor' : mfaUnreadWords(mfaByEmail, mfaFailed) || 'Not linked in Clerk'}"),
         'REGRESSION: the profile\'s card does not read the failure');
-    assert.ok(s.includes(' mfaByEmail={mfaByEmail} mfaFailed={mfaFailed}/>;'), 'REGRESSION: the profile is not handed mfaFailed');
+    assert.ok(s.includes(' mfaByEmail={mfaByEmail} clerkById={clerkById} mfaFailed={mfaFailed}/>;'), 'REGRESSION: the profile is not handed mfaFailed');   // clerkById since §0.337
     assert.ok(s.includes('<button key={ft.key} title={ft.title} onClick={() => setFilter(ft.key)}'), 'REGRESSION: the chip\'s title is never drawn');
     assert.ok(s.includes("const [mfaFailed, setMfaFailed] = useState('');"), 'mfaFailed holds words, none while none failed');
     const load = between(s, "                const res = await dbFetch('/.netlify/functions/clerk-mfa-status');", '\n        })();');

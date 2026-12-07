@@ -156,5 +156,10 @@ export const REQUESTS = {
         { what: 'a Dispatch entry: the Dispatch gate (a Dispatcher in, a rep out)', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'dispatch.schedule', entityType: 'dispatch_job', entityId: 'x1' }, rows: { ...ON, ...AUDIT } },
         { what: 'a Dispatch entry: Dispatch open to reps', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'dispatch.schedule', entityType: 'dispatch_job', entityId: 'x1' }, rows: { ...OPEN, ...AUDIT } },
         { what: 'an entry of no screen of the app: refused everyone', method: 'POST', qs: {}, body: { id: 'aud_1', action: 'user.role', entityType: 'user', entityId: 'x1' }, rows: { ...ON, ...AUDIT } },
+        // An export the browser builds, recorded first (§0.337): each kind behind the gate of the screen that makes it.
+        { what: 'an export record of the Accounts tab: every role that reads the CRM', method: 'POST', qs: { export: 'true' }, body: { kind: 'accounts', format: 'CSV', rows: 1 }, rows: { ...AUDIT } },
+        { what: 'an export record of Settings → Users: the Admin', method: 'POST', qs: { export: 'true' }, body: { kind: 'users', format: 'CSV', rows: 1 }, rows: { ...AUDIT } },
+        { what: "an export record of the Audit log: the trail's readers", method: 'POST', qs: { export: 'true' }, body: { kind: 'audit', format: 'NDJSON', rows: 1 }, rows: { ...AUDIT } },
+        { what: 'an export record naming text of its own: refused everyone, nothing written', method: 'POST', qs: { export: 'true' }, body: { kind: 'accounts', format: 'CSV', rows: 1, detail: 'x' }, rows: { ...AUDIT } },
     ],
 };

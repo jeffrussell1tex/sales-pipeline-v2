@@ -372,7 +372,12 @@ One commit per verified batch; doc patch in the same commit.
   named with its marks. Since §0.333 (Jeff, 4 and 6 Dec: "Apostrophe after semicolons", "Guard signed first
   cell") a formula's start after a `;`, CR or LF inside a cell — past whitespace, apostrophes and double quotes, a
   number too — is guarded right after that mark, and a row's first cell that is a signed number alone too (a
-  `;`-splitting Excel reads each as a field's start); `cellOf` takes both off on import.
+  `;`-splitting Excel reads each as a field's start); `cellOf` takes both off on import. Since §0.337 (Jeff, 7 Dec: "Every CSV
+  file", "Refuse in words", "Log every export") every CSV file a member is handed starts with the byte-order mark — built
+  in the browser by `csvFile`, on the server (export-runs.mjs) as `BYTE_ORDER_MARK` + `csvText`; JSON never; every importer reads its file by `readCsvFile` (UTF-8 by its bytes, else `NOT_UTF8`, nothing sent) and
+  names a row by its row in the file; every export built in the browser asks `recordExport` first — the server builds the
+  audit row from a checked kind, format and count (`_exportAudit.mjs`, the screen's gate), and no file is saved without its
+  201 (guide §18b168; THE GUARD, tests/export-records.test.mjs).
 - A print copy and a link built from a stored value are each one module's (§0.334, guide §18b165; Jeff, 6 Dec: "Print windows + all links", "Show priced qty + refuse"; THE GUARD, tests/print-links.test.mjs): every print window is `printPage` (a policy that runs no script, first; every value escaped) opened by `openPrint` (no opener, printed from the app) — src/utils/printWindow.js; no other file writes a document or markup or opens a window to write into; every `mailto:`, `tel:` and web link from a stored value is `mailtoHref`, `telHref` or `webHref` (http(s) with a host, else drawn as text) — src/utils/linkHrefs.js; a LinkedIn address named anew that is no web address is a 400 (accounts.mjs, merge.mjs), one held never asked — an Admin's restore keeps it; a quote line's quantity named anew is none or a number above 0, to two places, up to 999,999.99 (`lineQuantityRefusal`), a held line never asked, every document showing `pricedQty`.
 - Text fits its column (§0.335, guide §18b166; Jeff, 7 Dec: "All 19 text cases", "Cut it to fit", "Refuse at
   Settings save", "Refuse in words"; THE GUARD, tests/column-fit.test.mjs): a `varchar(n)` fails a longer write

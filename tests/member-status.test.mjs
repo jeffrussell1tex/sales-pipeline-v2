@@ -55,7 +55,9 @@ test('the Users list, the profile header and the export all read memberStatus �
     // Its Status branch is one, and reads memberStatus — so no other branch above it can answer "Active" for everyone,
     // quoted (the shape before §0.332) or not (§0.332's review: the old negative pin could not see the new shape).
     assert.equal(screen.split("if (f === 'Status') return").length - 1, 1, 'one Status branch');
-    assert.ok(screen.includes("if (f === 'Status') return memberStatus(u);"), 'the export');
+    // Moved in §0.337: a pending invitation row reads Invited, as the list draws it; every other row is memberStatus's.
+    assert.ok(screen.includes("const exportStatusOf = (u) => (u.id?.startsWith('pending_') ? 'Invited' : memberStatus(u));")
+        && screen.includes("if (f === 'Status') return exportStatusOf(u);"), 'the export');
     assert.ok(!/if \(f === 'Status'\) return '"?Active"?';/.test(screen), 'REGRESSION: the export writes Active for everyone again');
 });
 

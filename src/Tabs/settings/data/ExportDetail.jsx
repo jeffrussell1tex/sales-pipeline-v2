@@ -4,6 +4,8 @@ import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, writeRefusalOf, refusalError, unknownOf } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
+import { todayLocal } from '../../../utils/dateLocal';
+import { runByWords } from '../../../utils/runMaker.js';   // who ran an export, by member name (state §0.337)
 import { DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
 
 // A create an earlier press landed (state §0.264, the unknown-save rule, Part 5 — a 409 `code: 'idInUse'`, this org's):
@@ -293,7 +295,9 @@ export const ExportDetail = ({ onBack }) => {
             try {
                 res = await dbFetch('/.netlify/functions/export-runs', {
                     method: 'POST',
-                    body: JSON.stringify({ id, ...body }),
+                    // The member's day beside it, never in the held key (state §0.337; Jeff, 7 Dec: "Screen sends its day"):
+                    // a press thrown before midnight and pressed again after it keeps its id — one run, one file.
+                    body: JSON.stringify({ id, ...body, today: todayLocal() }),
                 });
             } catch (e) {
                 heldRunIds.current[key] = id;
@@ -421,7 +425,7 @@ export const ExportDetail = ({ onBack }) => {
                 title="Export"
                 sub="Scheduled and ad-hoc exports; GDPR data subject requests"
                 badge={`${activeCount} active schedule${activeCount !== 1 ? 's' : ''} · ${openDsr} open DSR`}
-                updatedBy={runs[0] ? (runs[0].triggeredBy || 'system') : null}
+                updatedBy={runs[0] ? runByWords(runs[0]) : null}
                 updatedAt={runs[0] ? fmtTs(runs[0].createdAt) : null}
                 actions={[
                     <DataBtn key="adhoc" label={adhocLoading ? 'Exporting…' : 'Run ad-hoc export'} disabled={adhocLoading} onClick={() => {
@@ -535,7 +539,7 @@ export const ExportDetail = ({ onBack }) => {
                                 <tr key={r.id} style={{ borderBottom: i < runs.length-1 ? `1px solid ${T.border}` : 'none' }}>
                                     <td style={{ padding:'10px 12px', color:T.inkMuted }}>{fmtTs(r.createdAt)}</td>
                                     <td style={{ padding:'10px 12px', fontWeight:500 }}>{r.name}</td>
-                                    <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{r.triggeredBy || 'system'}</td>
+                                    <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{runByWords(r)}</td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{(r.rowCount || 0).toLocaleString()}</td>
                                     <td style={{ padding:'10px 12px' }}><DPill tone="neutral">{r.format}</DPill></td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{fmtSize(r.sizeBytes)}</td>

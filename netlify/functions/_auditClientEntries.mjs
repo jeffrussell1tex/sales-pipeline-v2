@@ -7,7 +7,9 @@
 // "settings.updated" with their own name on it, and the log — the evidence trail
 // for every other control — read it as the app's. Now the POST takes only the
 // pairs App.jsx's addAudit is called with. A new call site adds its pair here, or
-// the scan in tests/audit-client-entries.test.mjs fails.
+// the scan in tests/security-closes.test.mjs ("AUDIT: every addAudit call…") fails.
+// An export the browser builds is not one of these: its row is built by the server
+// from a checked kind, format and count (_exportAudit.mjs, POST ?export=true; §0.337).
 //
 // Two gates: a CRM entry needs the CRM write roles (requireWrite), as before; a
 // Dispatch entry needs the Dispatch module's own gate (dispatchGate) — the

@@ -88,7 +88,7 @@ test('a repeated address, a cell that is not an address, and a role, team or ter
         { email: 'e@x.test', role: 'sales rep', team: 'east', territory: 'north' },   // invited
     ], { roster: [], teams: [{ name: 'East' }], territories: [{ name: 'North' }] });
     assert.deepEqual(reasons(c), [
-        [1, 'repeated in this file'],
+        [1, "repeats row 2's email"],   // §0.337: the file's row, never "this file"
         [2, 'not an email address'],
         [3, '"Boss" is not a role'],
         [4, 'no team named "West"'],
@@ -107,8 +107,9 @@ test('a name already on the team, or earlier in the file, is not invited — own
     ], { roster });
     assert.deepEqual(reasons(c), [
         [0, 'a member is already named "pat smith"'],
-        [2, 'an earlier row is also named "LEE"'],
-        [4, 'an earlier row is also named "jo"'],
+        // §0.337: named by the file's row that claimed it (a header is row 1).
+        [2, 'row 3 is also named "LEE"'],
+        [4, 'row 5 is also named "jo"'],
     ]);
 });
 
@@ -147,7 +148,7 @@ test('the importer: a team import always stops at Review, sends through onImport
     const m = code(read('src/components/modals/CsvImportModal.jsx'));
     assert.ok(m.includes("import { USER_IMPORT_FIELDS, userConflicts, inviteFrom, roleLabelOf } from '../../utils/userImport.js';"));
     const check = between(m, 'const handleCheckDuplicates = () => {', 'const found = detectDuplicates(');
-    assert.ok(/if \(importType === 'users'\) \{\s*setConflicts\(userConflicts\(data, \{ roster: users \|\| \[\], teams, territories \}\)\);\s*setConflictPage\(0\);\s*setStep\('conflicts'\);\s*return;\s*\}/.test(check),
+    assert.ok(/if \(importType === 'users'\) \{\s*setConflicts\(userConflicts\(data, \{ roster: users \|\| \[\], teams, territories, rowNumbers: checked\.rowNumbers \}\)\);\s*setConflictPage\(0\);\s*setStep\('conflicts'\);\s*return;\s*\}/.test(check),
         'REGRESSION: a team import with nothing to skip goes straight to sending');
     assert.ok(!check.includes('runImport('), 'nothing is sent from Preview');
     assert.ok(m.includes('const sent = await onImportUsers(newRecords.map(r => inviteFrom(r, { teams, territories })));'));

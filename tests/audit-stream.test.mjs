@@ -146,10 +146,12 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(users.includes('}))).returning();\n                    for (const row of auditRows) await streamAudit(orgId, row);'), 'users.mjs quota writer');
     const al = code(read('netlify/functions/audit-log.mjs'));
     assert.ok(al.includes('await streamAudit(orgId, inserted);'), 'audit-log POST');
+    // An export's record (state §0.337): its row streamed as the client entries' are.
+    assert.ok(al.includes('}).returning();\n            await streamAudit(orgId, recorded);'), 'audit-log POST ?export=true');
     const sync = code(read('netlify/functions/users-sync.mjs'));
     assert.ok(sync.includes('await streamAudit(orgId, row);'), 'users-sync');
-    // Every audit_log insert in the functions directory is one of these five.
-    const inserts = [['netlify/functions/_lib.mjs', 1], ['netlify/functions/users.mjs', 2], ['netlify/functions/audit-log.mjs', 1], ['netlify/functions/users-sync.mjs', 1]];
+    // Every audit_log insert in the functions directory is one of these six.
+    const inserts = [['netlify/functions/_lib.mjs', 1], ['netlify/functions/users.mjs', 2], ['netlify/functions/audit-log.mjs', 2], ['netlify/functions/users-sync.mjs', 1]];
     for (const [f, n] of inserts) assert.equal((code(read(f)).match(/db\.insert\(auditLog\)/g) || []).length, n, f);
 });
 

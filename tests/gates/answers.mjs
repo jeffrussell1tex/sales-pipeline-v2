@@ -127,6 +127,10 @@ export const ANSWERS = {
             ["a Dispatch entry: the Dispatch gate (a Dispatcher in, a rep out)", "201 201 reps 201 tech ro dunk out"],
             ["a Dispatch entry: Dispatch open to reps", "201 201 201 201 tech ro dunk out"],
             ["an entry of no screen of the app: refused everyone", "entry entry entry entry entry entry entry out"],
+            ["an export record of the Accounts tab: every role that reads the CRM", "201 201 201 201 role 201 role out"],
+            ["an export record of Settings → Users: the Admin", "201 role role role role role role out"],
+            ["an export record of the Audit log: the trail's readers", "201 201 role role role role role out"],
+            ["an export record naming text of its own: refused everyone, nothing written", "400 400 400 400 400 400 400 out"],
         ],
     },
     'netlify/functions/audit-stream.mjs': {

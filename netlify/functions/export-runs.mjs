@@ -1,12 +1,13 @@
 import { db }                                                        from '../../db/index.js';
 import { exportRuns,
          accounts, contacts, opportunities,
-         tasks, activities, leads }                                   from '../../db/schema.js';
+         tasks, activities, leads, users }                            from '../../db/schema.js';
 import { eq, desc }                                                   from 'drizzle-orm';
 import { verifyAuth, requireRole }                                    from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
-import { csvText } from '../../src/utils/csvCells.js';   // the one CSV rule (state §0.332)
+import { csvText, BYTE_ORDER_MARK } from '../../src/utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
+import { moveDayOf } from './_stage.mjs';   // a day the screen sends, within one of the server's (state §0.337)
 
 const HEADERS = {
     'Content-Type':                 'application/json',
@@ -34,6 +35,31 @@ export function rowsToCsv(rows) {
     if (!rows || rows.length === 0) return '';
     const allKeys = Object.keys(rows[0]).filter(k => !SKIP_COLS.has(k));
     return csvText(allKeys, rows.map(r => allKeys.map(k => r[k])));
+}
+
+// The JSON file's rows: every column but the org's id, as the CSV leaves it out (state §0.337; "Found by §0.337's map"
+// (39)) — the two formats of one export hold the same fields.
+export const rowsForJson = (rows) => (rows || []).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SKIP_COLS.has(k))));
+
+// The formats a run is made in (state §0.337; "Found by §0.337's map" (26)): any other was stored as typed — "XLSX"
+// recorded over a CSV file, a format past 20 characters a 500.
+export const RUN_FORMATS = Object.freeze(['CSV', 'JSON']);
+
+// Who ran each export, by member name (state §0.337; CLAUDE.md: a message names who acted by member name, never a
+// Clerk id): `byName` the member of THIS org whose Clerk id ran it, null when none is (a member since removed). One
+// read of this org's roster, names and Clerk ids only; a run with no maker (none yet: no schedule runs) is left as is.
+// A read that fails throws — never a list naming no one; each caller catches it and answers its runs unnamed (the name
+// a label, §0.292), the screen saying "Not known" (src/utils/runMaker.js).
+export async function runsNamed(rows, orgId) {
+    if (!rows.some((r) => r.triggeredBy)) return rows;
+    const roster = await db.select({ clerkUserId: users.clerkUserId, name: users.name }).from(users).where(eq(users.orgId, orgId));
+    return namedRuns(rows, roster);
+}
+
+/** Each run with its maker's name from the roster read (pure; the unit suite runs it): null for a maker no member is. */
+export function namedRuns(rows, roster) {
+    const named = new Map((roster || []).filter((m) => m.clerkUserId).map((m) => [m.clerkUserId, m.name || null]));
+    return rows.map((r) => (r.triggeredBy ? { ...r, byName: named.get(r.triggeredBy) ?? null } : r));
 }
 
 // ── Human-readable file size ───────────────────────────────────────────────────
@@ -66,22 +92,40 @@ export const handler = async (event) => {
                 .where(eq(exportRuns.orgId, orgId))
                 .orderBy(desc(exportRuns.createdAt))
                 .limit(20);
-            return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ runs: rows }) };
+            // Each maker named (state §0.337). The name is a label nothing decides on (CLAUDE.md, §0.292's maker's name):
+            // a roster read that fails answers the runs as read, unnamed — the screen says "Not known" — never a 500 over
+            // the page's schedules, runs and requests (§0.337's review).
+            let shown = rows;
+            try { shown = await runsNamed(rows, orgId); } catch (e) { console.warn('export-runs: the makers could not be named:', e.message); }
+            return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ runs: shown }) };
         }
 
         // ── POST — trigger an ad-hoc export ───────────────────────────────
-        // Body: { id, scope, format, name? }
+        // Body: { id, scope, format, today? } — the run's name is the server's (state §0.337)
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
             if (!data.id)    return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
             if (!data.scope) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'scope is required' }) };
 
-            const table = SCOPE_TABLE[data.scope];
+            // A scope of the map's own (state §0.337): "constructor" read the object's own function as a table — a 500.
+            const table = typeof data.scope === 'string' && Object.prototype.hasOwnProperty.call(SCOPE_TABLE, data.scope) ? SCOPE_TABLE[data.scope] : null;
             if (!table) {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: `Unknown scope: ${data.scope}` }) };
             }
 
-            const format     = (data.format || 'CSV').toUpperCase();
+            // Named by the server, never a body (state §0.337): no screen sends a name, and one past the column failed
+            // the run whole (a 500).
+            if (Object.prototype.hasOwnProperty.call(data, 'name')) {
+                return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'An export run is named by the server, so a request may not name "name".', field: 'name' }) };
+            }
+            const format     = data.format == null ? 'CSV' : String(data.format).toUpperCase();
+            if (!RUN_FORMATS.includes(format)) {
+                return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: `An export is made as CSV or JSON, not "${String(data.format)}".`, field: 'format' }) };
+            }
+            // The member's day (state §0.337; Jeff, 7 Dec: "Screen sends its day"): the day the screen sends when it is a
+            // real yyyy-mm-dd within one day of the server's, else the server's — a run made after 6 pm Central was
+            // named, and its file dated, tomorrow.
+            const day        = moveDayOf(data.today, new Date().toISOString().slice(0, 10));
             const t0         = Date.now();
 
             // Query all rows for this org scoped to the requested entity
@@ -93,19 +137,19 @@ export const handler = async (event) => {
             // Build the export payload
             let payload, contentType, ext;
             if (format === 'JSON') {
-                payload     = JSON.stringify(rows, null, 2);
+                payload     = JSON.stringify(rowsForJson(rows), null, 2);
                 contentType = 'application/json';
                 ext         = 'json';
             } else {
-                // Default to CSV
-                payload     = rowsToCsv(rows);
+                // CSV, marked UTF-8 for Excel (state §0.337; Jeff, 7 Dec: "Every CSV file") — JSON never takes the mark.
+                payload     = BYTE_ORDER_MARK + rowsToCsv(rows);
                 contentType = 'text/csv';
                 ext         = 'csv';
             }
 
             const durationMs = Date.now() - t0;
             const sizeBytes  = Buffer.byteLength(payload, 'utf8');
-            const name       = data.name || `Ad-hoc · ${data.scope} · ${new Date().toISOString().split('T')[0]}`;
+            const name       = `Ad-hoc · ${data.scope} · ${day}`;
 
             // Record the run. It names no schedule, whatever the body says (state §0.204 — "Fix these 3"): no
             // screen sends one, nothing reads it and nothing runs a schedule. An id another org holds writes
@@ -134,15 +178,21 @@ export const handler = async (event) => {
             // A whole table left the app as a file — the log says which, how big, by whom (§0.143).
             await auditAs(orgId, userId, { action: 'export.run', entityType: 'export', entityId: run.id, entityName: name, detail: `${data.scope} · ${format} · ${rows.length} rows · ${Math.round(sizeBytes / 1024)} KB` });
 
+            // The run as stored, its maker named (state §0.337). A roster read that fails after the run landed keeps its own
+            // catch (§0.292): the run is answered without the name — its file is handed over — and the screen says the
+            // name is not known.
+            let shown = run;
+            try { [shown] = await runsNamed([run], orgId); } catch (e) { console.warn('export-runs: the maker could not be named:', e.message); }
+
             // Return the CSV/JSON as a base64-encoded download payload
             // The client will decode and trigger a browser download.
             return {
                 statusCode: 200,
                 headers: HEADERS,
                 body: JSON.stringify({
-                    run,
+                    run: shown,
                     download: {
-                        filename:    `accelerep-export-${data.scope}-${new Date().toISOString().split('T')[0]}.${ext}`,
+                        filename:    `accelerep-export-${data.scope}-${day}.${ext}`,
                         contentType,
                         data:        Buffer.from(payload).toString('base64'),
                         rowCount:    rows.length,

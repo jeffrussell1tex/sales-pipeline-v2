@@ -88,19 +88,23 @@ const reasonNotInvited = (rec, invite, { byEmail, rosterNames, teamNames, terrNa
         const s = memberStatus(existing);
         return s === 'Invited' ? 'already invited' : s === 'Deactivated' ? 'a deactivated member' : 'already a member';
     }
-    if (seenEmails.has(invite.email)) return 'repeated in this file';
+    // The earlier row named by its row in the file (state §0.337; "Found by §0.337's map" (3)): "repeated in this file"
+    // said neither which row nor where.
+    if (seenEmails.has(invite.email)) return `repeats row ${seenEmails.get(invite.email)}'s email`;
     if (text(rec.role) && !ROLE_OPTIONS.some((o) => o.value === invite.role)) return `"${text(rec.role)}" is not a role`;
     if (text(rec.team) && !canonical(rec.team, teamNames)) return `no team named "${text(rec.team)}"`;
     if (text(rec.territory) && !canonical(rec.territory, terrNames)) return `no territory named "${text(rec.territory)}"`;
     if (rosterNames.has(nameKey(invite.name))) return `a member is already named "${invite.name}"`;
-    if (seenNames.has(nameKey(invite.name))) return `an earlier row is also named "${invite.name}"`;
+    if (seenNames.has(nameKey(invite.name))) return `row ${seenNames.get(nameKey(invite.name))} is also named "${invite.name}"`;
     return null;
 };
 
 // Rows that are not invited, in the importer's conflict shape — { incomingIndex,
-// incoming, existing, matchReason, action } — each SKIPPED: an invitation is an
-// email to a person, so nothing here is overwritten.
-export function userConflicts(records, { roster, teams, territories } = {}) {
+// rowNumber, incoming, existing, matchReason, action } — each SKIPPED: an invitation
+// is an email to a person, so nothing here is overwritten. `rowNumbers` (mapCsvRows')
+// names each record's row in the file (state §0.337), as the other imports' plans do.
+export function userConflicts(records, { roster, teams, territories, rowNumbers } = {}) {
+    const rowOf = (i) => (Array.isArray(rowNumbers) && rowNumbers[i]) || i + 2;
     const byEmail = new Map();
     const rosterNames = new Set();
     for (const u of roster || []) {
@@ -111,20 +115,20 @@ export function userConflicts(records, { roster, teams, territories } = {}) {
     const ctx = {
         byEmail, rosterNames,
         teamNames: namesOf(teams), terrNames: namesOf(territories),
-        seenEmails: new Set(), seenNames: new Set(),
+        seenEmails: new Map(), seenNames: new Map(),   // each → the row in the file that claimed it
     };
     const conflicts = [];
     (records || []).forEach((rec, idx) => {
         const invite = inviteFrom(rec, { teams, territories });
         const matchReason = reasonNotInvited(rec, invite, ctx);
         if (matchReason) {
-            conflicts.push({ incomingIndex: idx, incoming: rec, existing: byEmail.get(invite.email) || null, matchReason, action: 'skip' });
+            conflicts.push({ incomingIndex: idx, rowNumber: rowOf(idx), incoming: rec, existing: byEmail.get(invite.email) || null, matchReason, action: 'skip' });
             return;
         }
         // Only a row that WILL be invited claims its address and its name: a later
         // row repeating a refused one is judged on its own.
-        ctx.seenEmails.add(invite.email);
-        ctx.seenNames.add(nameKey(invite.name));
+        ctx.seenEmails.set(invite.email, rowOf(idx));
+        ctx.seenNames.set(nameKey(invite.name), rowOf(idx));
     });
     return conflicts;
 }

@@ -209,7 +209,7 @@ test('THE GUARD: the modal plans an account import at Preview through planAccoun
     const m = code(read('src/components/modals/CsvImportModal.jsx'));
     assert.ok(m.includes("import { planAccountImport, planContactImport, planDealImport, describeRefused } from '../../utils/importLinks.js';"));
     assert.ok(m.includes("const plan = importType === 'accounts' ? planAccountImport(mapped.records, mapped.rowNumbers, accounts)"));
-    assert.ok(m.includes('return { ...mapped, records: plan.records, conflicts: plan.conflicts, refused: plan.refused, mapped: mapped.records };'), 'the refused rows leave the records');
+    assert.ok(m.includes('return { ...mapped, records: plan.records, rowNumbers: plan.rowNumbers, conflicts: plan.conflicts, refused: plan.refused, mapped: mapped.records };'), 'the refused rows leave the records');
     assert.ok(m.includes('const droppedNotice = describeDropped({ ...previewMap, records: previewMap.mapped || previewMap.records }, csvRows.length);'), "the dropped banner counts the mapper's records — rows a name refused are not rows missing their fields (the review of 3a)");
     assert.ok(m.includes('setRefusedRows(refused);'), 'the Results list what the receipt counts');
     assert.ok(m.includes('const detectDuplicates = (importType, planned) => planned || [];') && m.includes('const found = detectDuplicates(importType, planned);'), "every import's conflicts are the plan's — never the first of the name (state §0.216)");

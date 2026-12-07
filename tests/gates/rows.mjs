@@ -497,10 +497,10 @@ export const ROWS = {
     ],
     'export-runs': [
         ['GET no query', [
-            'Admin: runs=mine,theirs,none ; from export_runs where org_id = \'org_a\' order by created_at desc limit 20',
+            'Admin: runs=mine,theirs,none ; from export_runs where org_id = \'org_a\' order by created_at desc limit 20 ; from users where org_id = \'org_a\'',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'runs': 'createdAt durationMs errorMsg format id name orgId rowCount scheduleId scope sizeBytes status triggeredBy',
+            'runs': 'byName createdAt durationMs errorMsg format id name orgId rowCount scheduleId scope sizeBytes status triggeredBy',
         }],
     ],
     'export-schedules': [

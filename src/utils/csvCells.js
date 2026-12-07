@@ -72,6 +72,29 @@ export const csvRow = (cells) => cells.map((c, i) => csvCell(c, i === 0)).join('
 export const csvText = (headers, rows) => [headers, ...rows].map(csvRow).join('\r\n');
 
 /**
+ * The byte-order mark every CSV file the app makes starts with (§0.337; Jeff, 7 Dec: "Every CSV file"): Excel opens a
+ * UTF-8 file without one in the system code page, so "José" reads "JosÃ©". Built by its code, never typed: the
+ * character itself is invisible in source. A JSON file never takes one (RFC 8259).
+ */
+export const BYTE_ORDER_MARK = String.fromCharCode(0xFEFF);
+
+/** A CSV FILE: the mark, then the text (csvText). Every writer that hands a member a .csv builds it by this. */
+export const csvFile = (headers, rows) => BYTE_ORDER_MARK + csvText(headers, rows);
+
+/**
+ * A file's bytes read as UTF-8, or null when they are not UTF-8 (§0.337; Jeff, 7 Dec: "Refuse in words"). A lenient
+ * read puts U+FFFD where a byte is no UTF-8 — a file Excel saved in Windows' code page turned "José" into "Jos" and
+ * that mark, said nowhere. Decided by the bytes, never by the text (§0.337's review): a real UTF-8 file may hold U+FFFD
+ * itself — the app's own export of a name an earlier import already lost — and reads as it is. A leading byte-order
+ * mark is taken off by the decoder. Every importer reads its file by readCsvFile and says NOT_UTF8 for null.
+ */
+export function utf8TextOf(bytes) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return null; }
+}
+export const readCsvFile = async (file) => utf8TextOf(await file.arrayBuffer());
+export const NOT_UTF8 ='This file is not UTF-8, so its accented letters would be lost. In Excel, choose Save As → "CSV UTF-8 (Comma delimited)" and import that file. Nothing was imported.';
+
+/**
  * A cell as read from a file: each apostrophe csvCell put before a formula's start taken off — after a ;, CR or LF
  * first, before the trim (a trim first would take a leading line break off and leave its guard, "\n'-5"), then at its
  * start, by the writer's question for a cell starting its row or not (`startsLine`) — and trimmed.
@@ -91,7 +114,10 @@ export function cellOf(raw, startsLine = false) {
  * quotes — LF, CRLF or a lone CR (a Mac CSV). A blank record is left out.
  */
 export function parseCsv(text) {
-    const src = String(text ?? '');
+    // One leading byte-order mark is no cell's (§0.337): the decoders drop it, and a pasted or hand-built text that
+    // keeps one never names its first header with it — said here, not left to JS counting U+FEFF as whitespace.
+    const whole = String(text ?? '');
+    const src = whole.startsWith(BYTE_ORDER_MARK) ? whole.slice(1) : whole;
     const records = [];
     let cells = [];
     let cell = '';

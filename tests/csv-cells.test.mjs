@@ -264,7 +264,7 @@ test('SERVER: Settings → Data\'s export writes a timestamp as its instant and 
 // input, getAsFile) or read (a FileReader, a file's or blob's text()); and the module's calls — the module's only when
 // imported by name from src/utils/csvCells.js itself. A comma is a literal, or a name a const binds to one.
 const MODULE = 'src/utils/csvCells.js';
-const API = ['csvText', 'csvRow', 'csvCell', 'parseCsv', 'cellOf', 'cellText', 'readsAsFormula'];
+const API = ['csvText', 'csvRow', 'csvCell', 'parseCsv', 'cellOf', 'cellText', 'readsAsFormula', 'csvFile', 'readCsvFile', 'utf8TextOf'];
 const walk = (n, fn) => {
     if (!n || typeof n.type !== 'string') return;
     fn(n);
@@ -355,11 +355,15 @@ const WRITERS = {
     'src/Tabs/settings/audit/AuditDetail.jsx': 'the Audit log\'s Export CSV (downloadEvents); a web-form lead\'s audit row names the visitor',
     'src/Tabs/settings/people/UsersDetail.jsx': 'Settings → Users → Export, CSV alone (Jeff, 4 Dec: "CSV only")',
 };
+// Each browser writer builds its FILE by csvFile — the byte-order mark, then csvText (state §0.337; Jeff, 7 Dec: "Every
+// CSV file"); Settings → Data's server-built file by rowsToCsv's csvText, its payload marked in the handler (pinned in
+// tests/export-records.test.mjs).
+const BUILT_BY = { 'netlify/functions/export-runs.mjs': 'csvText()' };
 const BUILDS = {
     'netlify/functions/export-runs.mjs': '    return csvText(allKeys, rows.map(r => allKeys.map(k => r[k])));',
-    'src/App.jsx': "            const blob = new Blob([csvText(headers, rows)], { type: 'text/csv;charset=utf-8;' });",
-    'src/Tabs/settings/audit/AuditDetail.jsx': "        content = csvText(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => (c === 'timestamp' ? e.rawTs : e[c]))));",
-    'src/Tabs/settings/people/UsersDetail.jsx': "            const blob = new Blob([csvText(checkedFields, filteredUsers.map(cellsOf))], { type:'text/csv' });",
+    'src/App.jsx': "            const blob = new Blob([csvFile(headers, rows)], { type: 'text/csv;charset=utf-8;' });",
+    'src/Tabs/settings/audit/AuditDetail.jsx': "        content = csvFile(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => exportEventOf(e)[c])));",
+    'src/Tabs/settings/people/UsersDetail.jsx': "            const blob = new Blob([csvFile(checkedFields, rows)], { type:'text/csv' });",
 };
 // The readers: each parses by parseCsv, imported from the module.
 const READERS = {
@@ -379,6 +383,7 @@ const NAMES_ONE = {
     'src/components/documents/atoms.jsx': [["'csv'"], 'a document\'s type label'],
     'src/utils/documentsStorage.js': [["'csv'"], 'an upload\'s allowed types'],
     'netlify/functions/documents.mjs': [["'csv'"], 'an upload\'s allowed types'],
+    'netlify/functions/_exportAudit.mjs': [["'csv'"], 'an export record\'s format, checked — it records a file the browser makes, and makes none (state §0.337)'],
     'src/Tabs/settings/data/ExportDetail.jsx': [["'csv'", 'makes a file'], 'Settings → Data: the format picked; it saves the file the server built (rowsToCsv) as handed back'],
     'netlify/functions/export-schedules.mjs': [["'csv'"], 'an export schedule\'s stored format — nothing runs one (OPEN_ITEMS "Left by §0.332")'],
     'src/Tabs/settings/data/BackupDetail.jsx': [['makes a file', 'reads a file', 'takes a file'], 'a JSON backup saved as the server wrote it, and one read back (JSON.parse) — no CSV'],
@@ -419,8 +424,11 @@ test('WIRING: every file that writes, reads, takes or names a CSV does so throug
         if (f in NOT_CSV) { assert.deepEqual(marks, NOT_CSV[f][0], `${f}: only what it is named for`); continue; }
         if (f in NAMES_ONE) { assert.deepEqual(marks, NAMES_ONE[f][0], `${f}: only what it is named for — a CSV built or parsed here goes through the module`); continue; }
         assert.ok(!['""', "=== ','", "joins on ','", "splits on ','"].some((m) => marks.includes(m)), `${f}: its own quoting, joining or parsing — the module's alone (${marks.join(', ')})`);
-        if (f in WRITERS) assert.ok(marks.includes('csvText()'), `${f}: builds its file by csvText`);
+        if (f in WRITERS) assert.ok(marks.includes(BUILT_BY[f] || 'csvFile()'), `${f}: builds its file by ${BUILT_BY[f] || 'csvFile()'}`);
         if (f in READERS) assert.ok(marks.includes('parseCsv()'), `${f}: parses by parseCsv`);
+        // A file not UTF-8 is refused before anything is shown or sent (state §0.337): every importer reads it through the
+        // module, by its bytes (the review: a decoded text's U+FFFD also stands in a UTF-8 file that holds one).
+        if (f in READERS) assert.ok(marks.includes('readCsvFile()'), `${f}: reads the file by readCsvFile — its bytes decided UTF-8 or not`);
         if (marks.includes('makes a file')) assert.ok(f in WRITERS, `${f}: makes a file — a CSV is built by csvText`);
         if (marks.includes('reads a file') || marks.includes('takes a file')) assert.ok(f in READERS, `${f}: takes a file — a CSV is parsed by parseCsv`);
     }
@@ -435,14 +443,19 @@ test('WIRING: every file that writes, reads, takes or names a CSV does so throug
     assert.ok(pageNode, 'the export page');
     const texts = [];
     const names = [];
+    const keys = [];
     walk(pageNode, (n) => {
         if (n.type === 'StringLiteral' || n.type === 'JSXText') texts.push(n.value);
         if (n.type === 'TemplateLiteral') texts.push(...n.quasis.map((q) => q.value.cooked ?? q.value.raw));
         if (n.type === 'Identifier') names.push(n.name);
+        // A key the page sends (its record's `format: 'CSV'`, state §0.337) is no format to choose: counted to set aside.
+        if (n.type === 'ObjectProperty' && !n.computed && n.key.type === 'Identifier') keys.push(n.key.name);
     });
     assert.ok(texts.includes('Download CSV'), 'its button');
     assert.deepEqual(texts.filter((t) => /xlsx|json|ndjson/i.test(t)), [], 'Settings → Users → Export: CSV alone — no other format drawn or written');
-    assert.deepEqual(names.filter((n) => /^(set)?(format|fmt)$/i.test(n)), [], 'no format to choose');
+    const formatNames = (list) => list.filter((n) => /^(set)?(format|fmt)$/i.test(n));
+    assert.deepEqual(formatNames(keys), ['format'], 'its record names its format once — CSV');
+    assert.equal(formatNames(names).length, formatNames(keys).length, 'no format to choose: no name bound to one, only the key it sends');
     const usersCode = codeOf(users);   // a pin is held by code, never by a comment repeating it (§0.332's third review)
     const page = usersCode.slice(usersCode.indexOf('const UsersExportPage'), usersCode.indexOf('const UsersPendingPage'));
     assert.ok(page.includes('a.download = `accelerep-users-${todayLocal()}.csv`;'), 'its file a .csv');

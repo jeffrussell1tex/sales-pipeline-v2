@@ -35,7 +35,9 @@ import { popoverPlacement } from '../../../utils/popoverPlacement.js';
 // which auth.mjs did not recognise, and used to wave through as a rep anyway.
 import { ROLE_OPTIONS } from '../../../utils/roles.js';
 import { todayLocal } from '../../../utils/dateLocal';
-import { csvText } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332)
+import { csvText, csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
+import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
+import { clerkMembersOf, mfaOfMember, joinedOfMember } from './clerkMembers.js';   // a member read from Clerk by their id (§0.337)
 // One rule for clerk-mfa-status's answer, with the MFA page and the overview's tile (the §0.249 review, round 3).
 import { mfaAnswerRead } from '../../../utils/settingsCards.js';
 const ROLE_LABEL = ROLE_OPTIONS.reduce((m, o) => { m[o.value] = o.label; return m; }, {});
@@ -402,51 +404,74 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
 // members now — CsvImportModal, with the rules in src/utils/userImport.js — and
 // each row it imports is an invitation.
 
-const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
-    const users = settings.users || [];
+// The export's rows are the list's (state §0.337; "Found by §0.337's map" (13)-(15), (18)): every named member, a
+// pending invitation as Invited — filtered by a real Status (the list's one rule, memberStatus) and by Role, which the
+// one control labelled "Status filter" did alone. Last active is gone (Jeff, 7 Dec: "Take it off"): nothing in the
+// org's data holds it, and Clerk's last sign-in is the person's across every org they belong to. Joined is the day
+// their membership of this org began, from Clerk ("Accepted the invite"); MFA by their Clerk id.
+const EXPORT_STATUSES = [['All', 'All'], ['Active', 'Active'], ['Invited', 'Pending'], ['Deactivated', 'Deactivated']];
+const exportStatusOf = (u) => (u.id?.startsWith('pending_') ? 'Invited' : memberStatus(u));   // as the list draws a pending row
+const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail, clerkById }) => {
+    const users = (settings.users || []).filter(u => u.name);   // the list's rows: it draws no row without a name
     const [statusFilter, setStatusFilter] = useState('All');
+    const [roleFilter, setRoleFilter] = useState('All');
     const [exporting, setExporting] = useState(false);
     const [exportDone, setExportDone] = useState(false);
+    const [exportError, setExportError] = useState('');
 
     const fieldGroups = [
         { group:'Identity', items:[['Name',true],['Email',true],['Phone',false],['Title',false]] },
         { group:'Access',   items:[['Role',true],['Team',true],['Manager',true],['Territory',true]] },
-        { group:'Status',   items:[['Status',true],['MFA',true],['Last active',true],['Joined',false]] },
+        { group:'Status',   items:[['Status',true],['MFA',true],['Joined',false]] },
     ];
     const [checked, setChecked] = useState(() => {
         const m = {}; fieldGroups.forEach(g => g.items.forEach(([k,v]) => { m[k] = v; })); return m;
     });
 
-    const filteredUsers = users.filter(u => statusFilter === 'All' || u.role === statusFilter);
+    const filteredUsers = users.filter(u => (statusFilter === 'All' || exportStatusOf(u) === statusFilter) && (roleFilter === 'All' || u.role === roleFilter));
     const checkedFields = Object.entries(checked).filter(([,v])=>v).map(([k])=>k);
 
     // A member's row: each field picked, as the file and its preview write it.
     const cellsOf = (u) => checkedFields.map(f => {
         if (f === 'Name') return u.name || '';
         if (f === 'Email') return u.email || '';
+        if (f === 'Phone') return u.phone || u.mobile || '';   // the profile's own rule (state §0.337): its phone, else its mobile
+        if (f === 'Title') return u.title || '';
         if (f === 'Role') return u.role || '';
         if (f === 'Team') return u.team || '';
         if (f === 'Manager') return managerNameOf(u, users) || '';
         if (f === 'Territory') return u.territory || '';
-        if (f === 'Status') return memberStatus(u);   // was "Active" for everyone (state §0.164)
-        // Live from Clerk (§0.59) — was smsNotifications.enabled, a
-        // notification preference exported as a security fact.
-        if (f === 'MFA') { const v = mfaByEmail?.get((u.email || '').toLowerCase()); return v === true ? 'On' : v === false ? 'Off' : 'Unknown'; }
+        if (f === 'Status') return exportStatusOf(u);   // was "Active" for everyone (state §0.164)
+        // Live from Clerk (§0.59) — was smsNotifications.enabled, a notification preference exported as a security fact;
+        // found by the member's Clerk id since §0.337.
+        if (f === 'MFA') { const v = mfaOfMember(u, clerkById, mfaByEmail); return v === true ? 'On' : v === false ? 'Off' : 'Unknown'; }
+        if (f === 'Joined') return joinedOfMember(u, clerkById) || 'Unknown';
         return '';
     });
 
-    const handleExport = () => {
-        setExporting(true);
-        setTimeout(() => {
-            // Build CSV from real users data — every cell by the one rule (state §0.332: a name holding a quote or a
-            // formula's start was written raw); CSV alone (Jeff, 4 Dec: "CSV only" — XLSX and JSON wrote this same text).
-            const blob = new Blob([csvText(checkedFields, filteredUsers.map(cellsOf))], { type:'text/csv' });
+    // Built at the press (state §0.337): an 800 ms wait saved the old org's roster after an org switch. Recorded in the
+    // audit log first (Jeff, 7 Dec: "Log every export"): no record, no file — said above the page, kept until the next
+    // press. After an org switch nothing is saved and nothing said (§0.175).
+    const handleExport = async () => {
+        if (exporting) return;
+        const askedOrg = requestOrg();
+        const rows = filteredUsers.map(cellsOf);
+        setExporting(true); setExportDone(false); setExportError('');
+        try {
+            const unrecorded = await recordExport({ kind: 'users', format: 'CSV', rows: rows.length });
+            if (!stillOrg(askedOrg)) return;
+            if (unrecorded) { setExportError(unrecorded); return; }
+            // Every cell by the one rule (state §0.332: a name holding a quote or a formula's start was written raw), the
+            // file marked UTF-8 for Excel (§0.337); CSV alone (Jeff, 4 Dec: "CSV only").
+            const blob = new Blob([csvFile(checkedFields, rows)], { type:'text/csv' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a'); a.href = url; a.download = `accelerep-users-${todayLocal()}.csv`;
             a.click(); URL.revokeObjectURL(url);
-            setExporting(false); setExportDone(true);
+            setExportDone(true);
             setTimeout(() => setExportDone(false), 3000);
-        }, 800);
+        } finally {
+            setExporting(false);
+        }
     };
 
     return (
@@ -465,13 +490,28 @@ const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
                 </>}
             />
 
+            {exportError && (
+                <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:10, padding:'10px 14px', marginBottom:12, background:'rgba(156,58,46,0.08)', border:`1px solid ${T.border}`, borderRadius:T.r, color:T.danger, fontSize:12.5, fontWeight:600 }}>
+                    <span style={{ flex:1 }}>{exportError}</span>
+                    {/* Kept until closed (guide §18b125 rule 5), never only by another press that records another export. */}
+                    <button onClick={() => setExportError('')} aria-label="Close" style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:13, padding:0, fontFamily:T.sans }}>✕</button>
+                </div>
+            )}
             <div style={{ display:'grid', gridTemplateColumns:'1fr 280px', gap:18, alignItems:'start' }}>
                 <div>
                     <SectionCard title="Scope" description="Which users to include.">
-                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12 }}>
                             <div>
-                                <div style={{ ...eb(T.inkMuted), marginBottom:5 }}>Status filter</div>
+                                <div style={{ ...eb(T.inkMuted), marginBottom:5 }}>Status</div>
                                 <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}
+                                    style={{ width:'100%', padding:'6px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12.5, fontFamily:T.sans, background:T.surface, color:T.ink, outline:'none' }}>
+                                    {/* The list's own statuses (memberStatus.js), "Pending" for an invitation as its chip says. */}
+                                    {EXPORT_STATUSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <div style={{ ...eb(T.inkMuted), marginBottom:5 }}>Role</div>
+                                <select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}
                                     style={{ width:'100%', padding:'6px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12.5, fontFamily:T.sans, background:T.surface, color:T.ink, outline:'none' }}>
                                     <option value="All">All</option>
                                     {/* The one role list (src/utils/roles.js) — this filter carried its own four. */}
@@ -511,7 +551,7 @@ const UsersExportPage = ({ settings, onBack, onUsers, mfaByEmail }) => {
                     </SectionCard>
                     <SectionCard title="About exports" description="">
                         <div style={{ fontSize:12, color:T.inkMid, lineHeight:1.6 }}>
-                            Exports are logged in the audit trail. Files are available for download immediately and expire after 7 days.
+                            Each export is recorded in the audit log. The file is saved by your browser; nothing is kept on the server.
                         </div>
                     </SectionCard>
                 </div>
@@ -1112,7 +1152,7 @@ const usersEmptyWords = (filter, search, mfaUnread) => {
     return search ? `No ${who} matches the search.` : none;
 };
 
-const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, mfaFailed }) => {
+const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed }) => {
     const { setSettings, showConfirm, setMyProfile } = useApp();
     // The member as this page holds them (state §0.211): the roster's row it opened on, then the row as stored after
     // each save — what the title band, the crumb and "Save changes" read (OPEN_ITEMS §4.3, "after a save").
@@ -1489,7 +1529,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                     <SectionCard title="Security" description="MFA live from Clerk. Sessions, SSO and passwords are managed there.">
                         <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:14 }}>
                             {(() => {
-                                const v = mfaByEmail ? (mfaByEmail.get((user.email || '').toLowerCase()) ?? null) : null;
+                                const v = mfaOfMember(user, clerkById, mfaByEmail);   // by their Clerk id (state §0.337)
                                 return (
                                     <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'10px 12px', background:T.bg, borderRadius:T.r, border:`1px solid ${T.border}` }}>
                                         <div>
@@ -1520,7 +1560,6 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                             { label:'Owned opportunities', value: '—' },
                             { label:'Pipeline',            value: '—' },
                             { label:'Quota attainment',    value: '—' },
-                            { label:'Last login',          value: user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleDateString() : '—' },
                         ].map((r,i) => (
                             <div key={i} style={{ display:'flex', justifyContent:'space-between', padding:'7px 0', borderTop: i>0?`1px solid ${T.border}`:'none' }}>
                                 <span style={{ fontSize:12.5, color:T.inkMid }}>{r.label}</span>
@@ -1679,6 +1718,8 @@ export const UsersDetail = ({ settings, onBack }) => {
         (mfaData.notEnrolled   || []).forEach(u => { if (u.email) m.set(u.email.toLowerCase(), false); });
         return m;
     }, [mfaData]);
+    // Each Clerk member by their id — MFA and the day they joined this org (clerkMembers.js, state §0.337).
+    const clerkById = React.useMemo(() => clerkMembersOf(mfaData), [mfaData]);
 
     // Drift check on load. Clerk is authoritative for who is in the org (the
     // role is the row's — state §0.163); the roster and Clerk diverge quietly
@@ -1752,12 +1793,12 @@ export const UsersDetail = ({ settings, onBack }) => {
 
     // Sub-page router
     if (peopleView === 'invite')   return <UsersInvitePage   settings={settings} onBack={onBack} onUsers={onUsers} heldWords={inviteHeld} onHeld={setInviteHeld}/>;
-    if (peopleView === 'export')   return <UsersExportPage   settings={settings} onBack={onBack} onUsers={onUsers} mfaByEmail={mfaByEmail}/>;
+    if (peopleView === 'export')   return <UsersExportPage   settings={settings} onBack={onBack} onUsers={onUsers} mfaByEmail={mfaByEmail} clerkById={clerkById}/>;
     if (peopleView === 'pending')  return <UsersPendingPage  settings={settings} onBack={onBack} onUsers={onUsers}/>;
     if (peopleView === 'seats')    return <UsersSeatPage     settings={settings} onBack={onBack} onUsers={onUsers} seats={seats} seatsFailed={seatsFailed}/>;
     if (peopleView === 'security') return <UsersSecurityPage settings={settings} onBack={onBack} onUsers={onUsers} mfaData={mfaData} mfaFailed={mfaFailed}/>;
     // A removal leaves the member's page for the list, with what it has to say there (state §0.222: the lists left).
-    if (peopleView === 'profile' && viewingUser) return <UserProfilePage user={viewingUser} settings={settings} onBack={onBack} onUsers={onUsers} onRemoved={(note) => { setUserActionError(note || ''); onUsers(); }} mfaByEmail={mfaByEmail} mfaFailed={mfaFailed}/>;
+    if (peopleView === 'profile' && viewingUser) return <UserProfilePage user={viewingUser} settings={settings} onBack={onBack} onUsers={onUsers} onRemoved={(note) => { setUserActionError(note || ''); onUsers(); }} mfaByEmail={mfaByEmail} clerkById={clerkById} mfaFailed={mfaFailed}/>;
 
     // Map settings.users into the table display format
     const realUsers = (settings.users || []).filter(u => u.name && !u.id?.startsWith('pending_')).map(u => {
@@ -1770,10 +1811,9 @@ export const UsersDetail = ({ settings, onBack }) => {
             role: u.role || 'User',
             team: u.team || null,
             manager: managerNameOf(u, settings.users),
-            lastActive: u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString() : '—',
             // Tri-state from Clerk: true/false when known, null when unknown
-            // (fetch pending/failed, or not a Clerk member yet).
-            mfa: mfaByEmail ? (mfaByEmail.get((u.email || '').toLowerCase()) ?? null) : null,
+            // (fetch pending/failed, or not a Clerk member yet) — by the row's Clerk id (state §0.337).
+            mfa: mfaOfMember(u, clerkById, mfaByEmail),
             status,
             _raw: u,
         };
@@ -1786,7 +1826,6 @@ export const UsersDetail = ({ settings, onBack }) => {
         role: u.role || 'User',
         team: u.team || null,
         manager: null,
-        lastActive: '—',
         mfa: false,
         status: 'Invited',
         _raw: u,
@@ -1812,8 +1851,6 @@ export const UsersDetail = ({ settings, onBack }) => {
         const q = search.toLowerCase();
         return !q || u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || (u.team||'').toLowerCase().includes(q);
     });
-
-    const isStale = (s) => s && (s.includes('days ago') || s.includes('week'));
 
     const activeCount       = displayUsers.filter(u=>u.status==='Active').length;
     const deactivatedCount  = displayUsers.filter(u=>u.status==='Deactivated').length;
@@ -1916,8 +1953,9 @@ export const UsersDetail = ({ settings, onBack }) => {
                             <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Click any row to open the user profile. Deactivate or reactivate from a row's ⋯ menu.</div>
                         </div>
                         {/* Table header */}
-                        <div style={{ display:'grid', gridTemplateColumns:'32px 1fr 120px 110px 110px 100px 40px 80px 32px', gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
-                            {['','NAME','ROLE','TEAM','MANAGER','LAST ACTIVE','MFA','STATUS',''].map((h,i) => (
+                        {/* No Last active (state §0.337; Jeff, 7 Dec: "Take it off"): nothing in this org's data holds it. */}
+                        <div style={{ display:'grid', gridTemplateColumns:'32px 1fr 120px 110px 110px 40px 80px 32px', gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
+                            {['','NAME','ROLE','TEAM','MANAGER','MFA','STATUS',''].map((h,i) => (
                                 <div key={i} style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', fontFamily:T.sans }}>{h}</div>
                             ))}
                         </div>
@@ -1928,7 +1966,7 @@ export const UsersDetail = ({ settings, onBack }) => {
                         )}
                         {visible.map((u, i) => (
                             <div key={u.id}
-                                style={{ display:'grid', gridTemplateColumns:'32px 1fr 120px 110px 110px 100px 40px 80px 32px', gap:8, padding:'10px 16px', borderBottom: i<visible.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
+                                style={{ display:'grid', gridTemplateColumns:'32px 1fr 120px 110px 110px 40px 80px 32px', gap:8, padding:'10px 16px', borderBottom: i<visible.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
                                 onClick={() => { setViewingUser(u._raw || u); setPeopleView('profile'); }}
                                 onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
                                 onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
@@ -1949,8 +1987,6 @@ export const UsersDetail = ({ settings, onBack }) => {
                                 <div style={{ fontSize:12.5, color:T.inkMid }}>{u.team || '—'}</div>
                                 {/* Manager */}
                                 <div style={{ fontSize:12.5, color:T.inkMid }}>{u.manager || '—'}</div>
-                                {/* Last active */}
-                                <div style={{ fontSize:12, color: isStale(u.lastActive) ? T.warn : T.inkMid }}>{u.lastActive || '—'}</div>
                                 {/* MFA — live from Clerk; dim dash = unknown */}
                                 <div style={{ textAlign:'center' }}>
                                     {u.status === 'Active'

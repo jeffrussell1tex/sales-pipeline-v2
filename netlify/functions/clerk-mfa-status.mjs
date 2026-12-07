@@ -3,7 +3,10 @@
  * Returns real MFA enrollment data for the org by querying Clerk's Backend API.
  *
  * GET /.netlify/functions/clerk-mfa-status
- *   → { enrolled, total, notEnrolled: [{ email, role, userId }], byRole: [...] }
+ *   → { enrolled, total, notEnrolled: [{ userId, email, name, role, joinedAt }], enrolledUsers: [...], byRole: [...] }
+ *     joinedAt: the day this org's Clerk membership began — the invitation accepted — in epoch ms, or null when Clerk
+ *     gave none (state §0.337; Jeff, 7 Dec: "Accepted the invite"). The membership's, never the person's: a person in
+ *     two orgs joined each on its own day, and nothing of their other org is read here.
  *
  * Admin-only. Uses CLERK_SECRET_KEY (already set in Netlify env).
  * Uses createClerkClient — same pattern as auth.mjs.
@@ -95,8 +98,11 @@ export const handler = async (event) => {
             const role    = roleIn.get(user.id) || 'User';
             const userId  = user.id;
             const name    = [user.firstName, user.lastName].filter(Boolean).join(' ') || email;
+            // The day this org's membership began (state §0.337): the membership this user's record was read for.
+            const joined  = allMembers[idx]?.createdAt;
+            const joinedAt = Number.isFinite(joined) ? joined : null;
 
-            const record = { userId, email, name, role, hasMfa };
+            const record = { userId, email, name, role, hasMfa, joinedAt };
             if (hasMfa) enrolled.push(record);
             else        notEnrolled.push(record);
         });
@@ -126,12 +132,12 @@ export const handler = async (event) => {
             body: JSON.stringify({
                 enrolled:     enrolledCount,
                 total,
-                notEnrolled:  notEnrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role })),
+                notEnrolled:  notEnrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role, joinedAt: u.joinedAt })),
                 // Per-user enrollment for the roster surfaces (§0.59): an email
                 // absent from BOTH lists is genuinely unknown (not a Clerk
                 // member — e.g. a pending invite), and clients render it as
                 // such rather than guessing a direction.
-                enrolledUsers: enrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role })),
+                enrolledUsers: enrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role, joinedAt: u.joinedAt })),
                 byRole,
             }),
         };

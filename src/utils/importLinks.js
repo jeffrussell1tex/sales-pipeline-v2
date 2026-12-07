@@ -224,18 +224,20 @@ export function planAccountImport(records, rowNumbers, accounts) {
 
     // The rows kept, in the file's order; the conflicts index into them.
     const kept = [];
+    const keptRows = [];   // each kept record's row in the file, for the Preview's Row column (state §0.337)
     const conflicts = [];
     rows.forEach((rec, i) => {
         if (refused.has(i)) return;
         if (existingOf.has(i)) {
             const existing = existingOf.get(i);
-            conflicts.push({ incomingIndex: kept.length, incoming: rec, existing, note: accountNote(existing, byId), matchReason: 'same name', action: 'skip' });
-            kept.push(rec);
+            conflicts.push({ incomingIndex: kept.length, rowNumber: rowOf(i), incoming: rec, existing, note: accountNote(existing, byId), matchReason: 'same name', action: 'skip' });
+            kept.push(rec); keptRows.push(rowOf(i));
             return;
         }
+        keptRows.push(rowOf(i));
         kept.push({ ...rec, _ref: i, _parent: placed.get(i)?.parent || null, _tier: placed.get(i)?.tier || TIERS[0] });
     });
-    return { records: kept, conflicts, refused: [...refused.values()].sort((a, b) => a.rowNumber - b.rowNumber) };
+    return { records: kept, rowNumbers: keptRows, conflicts, refused: [...refused.values()].sort((a, b) => a.rowNumber - b.rowNumber) };
 }
 
 // One line for the Preview banner, as csvMapping.js describeDropped says its drops: null for none.
@@ -375,6 +377,7 @@ export function planContactImport(records, rowNumbers, accounts, contacts) {
         if (!refused.has(i) && !held && co && co.key && !spelt.has(co.key)) spelt.set(co.key, String(rec.company).trim());
     });
     const kept = [];
+    const keptRows = [];   // each kept record's row in the file, for the Preview's Row column (state §0.337)
     const conflicts = [];
     rows.forEach((rec, i) => {
         if (refused.has(i)) return;
@@ -389,11 +392,11 @@ export function planContactImport(records, rowNumbers, accounts, contacts) {
         const row = { ...rec, ...(co ? { company: co.name } : {}), _company: co };
         if (existingOf.has(i)) {
             const { existing, reason } = existingOf.get(i);
-            conflicts.push({ incomingIndex: kept.length, incoming: row, existing, note: contactNote(existing), matchReason: reason, action: 'skip' });
+            conflicts.push({ incomingIndex: kept.length, rowNumber: rowOf(i), incoming: row, existing, note: contactNote(existing), matchReason: reason, action: 'skip' });
         }
-        kept.push(row);
+        kept.push(row); keptRows.push(rowOf(i));
     });
-    return { records: kept, conflicts, refused: [...refused.values()].sort((a, b) => a.rowNumber - b.rowNumber) };
+    return { records: kept, rowNumbers: keptRows, conflicts, refused: [...refused.values()].sort((a, b) => a.rowNumber - b.rowNumber) };
 }
 
 // What tells a deal apart from another of its name: its account and stage.
@@ -498,6 +501,7 @@ export function planDealImport(records, rowNumbers, accounts, deals, stages = nu
         (idx, i) => `${capital(rowsNamed(idx.map(rowOf)))} each make the deal ${quoted(nameOf(i))} on ${quoted(linkOf.get(i).name)} — keep one of them.`);
 
     const kept = [];
+    const keptRows = [];   // each kept record's row in the file, for the Preview's Row column (state §0.337)
     const conflicts = [];
     rows.forEach((rec, i) => {
         if (refused.has(i)) return;
@@ -505,8 +509,8 @@ export function planDealImport(records, rowNumbers, accounts, deals, stages = nu
         const existing = existingOf.get(i) || null;
         // A new deal is named as nameOf names it; an overwrite's blank Opportunity Name is not sent (Q14).
         const row = { ...rec, ...(existing ? {} : { opportunityName: nameOf(i) }), account: link.name, _link: link, ...(stageOf.has(i) ? { stage: stageOf.get(i) } : {}) };
-        if (existing) conflicts.push({ incomingIndex: kept.length, incoming: row, existing, note: dealNote(existing), matchReason: 'same name + account', action: 'skip' });
-        kept.push(row);
+        if (existing) conflicts.push({ incomingIndex: kept.length, rowNumber: rowOf(i), incoming: row, existing, note: dealNote(existing), matchReason: 'same name + account', action: 'skip' });
+        kept.push(row); keptRows.push(rowOf(i));
     });
-    return { records: kept, conflicts, refused: [...refused.values()].sort((a, b) => a.rowNumber - b.rowNumber) };
+    return { records: kept, rowNumbers: keptRows, conflicts, refused: [...refused.values()].sort((a, b) => a.rowNumber - b.rowNumber) };
 }

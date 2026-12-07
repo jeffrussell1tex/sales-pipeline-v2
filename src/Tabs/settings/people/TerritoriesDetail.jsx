@@ -14,7 +14,8 @@ import { UserAvatar } from '../shared/ui.jsx';
 // The owner a territory holds that the select's list leaves out, drawn as itself and disabled, and what an Assign owner
 // press writes — an untouched Save kept the id and wrote 'Unassigned' over its name and status (state §0.321).
 import { ownerOf, heldOwnerLabel, ownerPatchOf } from '../../../utils/territoryOwner.js';
-import { parseCsv } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332)
+import { parseCsv, readCsvFile, NOT_UTF8 } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
+import { planTerritoryImport, territoryImportWords } from '../../../utils/territoryImport.js';   // each row by its row in the file (state §0.337)
 
 // A rep loop's words (state §0.264, the unknown-save rule, Part 5): the rows the server refused apart from the rows
 // whose answer proved nothing — those may have been updated, never "did not update" (guide §18b134 rule 11).
@@ -289,29 +290,21 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
             const file = ev.target.files?.[0];
             if (!file) return;
             try {
-                const text = await file.text();
-                // The one CSV parser (state §0.332, src/utils/csvCells.js): cells trimmed, a quoted line break kept in its cell.
-                const rows = parseCsv(text).map(r => r.cells);
-                if (rows.length < 2) { window.alert('No rows found in the CSV.'); return; }
-                const header = rows[0].map(h => h.toLowerCase());
-                const col = (names) => { for (const n of names) { const i = header.indexOf(n); if (i>=0) return i; } return -1; };
-                const iName = col(['name','territory','territory name']);
-                if (iName < 0) { window.alert('CSV must include a "Name" column.'); return; }
-                const iParent = col(['parent']); const iRule = col(['rule']);
-                const parsed = rows.slice(1).filter(c => (c[iName]||'').trim());
-                const byName = new Map(territories.map(tr => [String(tr.name||'').toLowerCase(), tr]));
-                parsed.forEach(c => {
-                    const name = (c[iName]||'').trim(); const key = name.toLowerCase();
-                    const parent = iParent>=0 ? (c[iParent]||'').trim() : '';
-                    const rule   = iRule>=0   ? (c[iRule]||'').trim()   : '';
-                    if (byName.has(key)) byName.set(key, { ...byName.get(key), parent, rule });
-                    else byName.set(key, { id:'terr_'+crypto.randomUUID(), name, parent, rule, ownerId:'', repIds:[], accounts:0, pipeline:'—', status:'Unassigned' });
-                });
-                const updated = Array.from(byName.values());
+                // A file not UTF-8 is refused, nothing sent (state §0.337; Jeff, 7 Dec: "Refuse in words"), decided by its
+                // bytes (readCsvFile).
+                const text = await readCsvFile(file);
+                if (text === null) { window.alert(NOT_UTF8); return; }
+                // The one CSV parser (state §0.332, src/utils/csvCells.js): cells trimmed, a quoted line break kept in its
+                // cell; each row by its row in the file (src/utils/territoryImport.js, state §0.337) — a name too long
+                // refused before anything is sent, a row with no name said.
+                const plan = planTerritoryImport(parseCsv(text), territories);
+                if (plan.error) { window.alert(plan.error); return; }
+                if (plan.refused.length) { window.alert(['Nothing was imported.', ...plan.refused].join(String.fromCharCode(10))); return; }
+                const updated = plan.list;
                 if (!stillOrg(askedOrg)) return;
                 const w = await writeSettings({ territories: updated }, { territories: listRev });
                 if (!stillOrg(askedOrg)) return;
-                if (w.ok) { setSettings(prev => ({ ...prev, territories: updated, revs: revsAfter(prev.revs, w.revs) })); window.alert(`Imported ${parsed.length} territor${parsed.length===1?'y':'ies'}.`); }
+                if (w.ok) { setSettings(prev => ({ ...prev, territories: updated, revs: revsAfter(prev.revs, w.revs) })); window.alert(territoryImportWords(plan)); }
                 else if (w.stale) {
                     // Not re-applied (state §0.225): the page takes the latest; choosing the file again imports it on that.
                     const latest = await takeLatestSettings(setSettings);

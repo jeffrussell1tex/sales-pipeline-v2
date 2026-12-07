@@ -6,7 +6,8 @@ import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { receiptFromError, describeReceipt, describeOwners } from '../../utils/importReceipt';
 import { failureWords } from '../../utils/refusalWords.js';
-import { parseCsv } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332)
+import { parseCsv, readCsvFile, NOT_UTF8 } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
+import { leadRowsOf, planLeadImport, pastedTextRefusal } from '../../utils/leadImport.js';   // each row by its row in the file (state §0.337)
 
 const LEAD_FIELDS = [
     { key: 'firstName',    label: 'First Name',     required: true },
@@ -23,9 +24,6 @@ const LEAD_FIELDS = [
     { key: 'notes',        label: 'Notes' },
 ];
 
-const VALID_STATUSES = ['New','Contacted','Qualified','Working','Converted','Dead'];
-const VALID_SOURCES  = ['Web Form','LinkedIn','Trade Show','Referral','CSV Import','Cold List','Email','Other'];
-
 export default function LeadImportModal({ onClose, onImport, existingLeads = [] }) {
     const [step, setStep]               = useState('upload');   // upload | mapping | preview | results
     const [csvHeaders, setCsvHeaders]   = useState([]);
@@ -34,6 +32,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
     const [parseError, setParseError]   = useState('');
     const [importStats, setImportStats] = useState(null);
     const [importing, setImporting]     = useState(false);
+    const [pasteText, setPasteText]     = useState('');   // read on its button, never at a keystroke (state §0.337)
     // Escape closes it, as its × does — never mid-import (state §0.186) — while no layer
     // above the draggable windows is open.
     const { escapeBlocked } = useApp();
@@ -44,13 +43,14 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
     // ── CSV parser ────────────────────────────────────────────────────────────
     // The one parser (state §0.332, src/utils/csvCells.js): a quoted line break stays in its cell (the file was split
     // line by line first, which broke the row), and a cell the app's export guarded reads back as it was written.
+    // Each row keeps its row in the file (parseCsv's `row`), so a refusal names the row to fix.
     const parseCSV = (text) => {
         setParseError('');
         const records = parseCsv(text);
         if (records.length < 2) { setParseError('CSV must have a header row and at least one data row.'); return; }
 
         const headers = records[0].cells;
-        const rows    = records.slice(1).map(r => r.cells).filter(r => r.some(c => c));
+        const rows    = leadRowsOf(records);
 
         setCsvHeaders(headers);
         setCsvRows(rows);
@@ -72,57 +72,27 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
         setStep('mapping');
     };
 
-    const handleFile = (e) => {
-        const file = e.target.files[0];
+    // A file not UTF-8 is refused before anything is shown or sent (state §0.337; Jeff, 7 Dec: "Refuse in words"),
+    // decided by its bytes (readCsvFile) — chosen or dropped alike. Pasted text is text already: never asked.
+    const readFile = async (file) => {
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = ev => parseCSV(ev.target.result);
-        reader.readAsText(file);
+        setParseError('');
+        let text;
+        try { text = await readCsvFile(file); } catch { setParseError('Failed to read file.'); return; }
+        if (text === null) { setParseError(NOT_UTF8); return; }
+        parseCSV(text);
     };
+    const handleFile = (e) => readFile(e.target.files[0]);
 
-    const handlePaste = (e) => {
-        const text = e.target.value;
-        if (text.includes(',') && text.includes('\n')) parseCSV(text);
+    const readPasted = () => {
+        const refused = pastedTextRefusal(pasteText);
+        if (refused) { setParseError(refused); return; }
+        parseCSV(pasteText);
     };
 
     // ── Build preview rows ────────────────────────────────────────────────────
-    const buildLeads = () => {
-        const existingEmails = new Set(
-            existingLeads.map(l => (l.email||'').toLowerCase()).filter(Boolean)
-        );
-        let added = 0, skipped = 0, errors = [];
-        const leads = [];
-
-        csvRows.forEach((row, i) => {
-            const get = (key) => {
-                const idx = fieldMapping[key];
-                return idx !== undefined ? (row[idx] || '').trim() : '';
-            };
-
-            const firstName = get('firstName');
-            const lastName  = get('lastName');
-            if (!firstName && !lastName) { errors.push(`Row ${i+2}: missing first and last name`); skipped++; return; }
-
-            const email = get('email').toLowerCase();
-            if (email && existingEmails.has(email)) { skipped++; return; }
-
-            const rawScore  = parseInt(get('score')) || 50;
-            const score     = Math.min(100, Math.max(0, rawScore));
-            const estARR    = parseFloat((get('estimatedARR')||'').replace(/[$,]/g,'')) || 0;
-            const rawStatus = get('status');
-            const status    = VALID_STATUSES.includes(rawStatus) ? rawStatus : 'New';
-            const rawSource = get('source');
-            const source    = VALID_SOURCES.includes(rawSource) ? rawSource : (rawSource || 'CSV Import');
-
-            const id = 'lead_' + crypto.randomUUID() + '_' + i;
-            leads.push({ id, firstName, lastName, company:get('company'), title:get('title'),
-                         email:get('email'), phone:get('phone'), source, status, score,
-                         estimatedARR: estARR, assignedTo:get('assignedTo'), notes:get('notes') });
-            if (email) existingEmails.add(email);
-            added++;
-        });
-        return { leads, added, skipped, errors };
-    };
+    // src/utils/leadImport.js (state §0.337): a refused row and a duplicate each named by its row in the file.
+    const buildLeads = () => planLeadImport(csvRows, fieldMapping, existingLeads);
 
     const [preview, setPreview] = useState(null);
 
@@ -142,7 +112,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
             // The owner names the server matched to no member, or to more than one (§0.249, the review's round 3): said on
             // the Results as the other three importers say them (describeOwners; state §0.216) — never a failure, so a
             // clean run is still "Import Complete" (isClean), with the lines beneath it. They were never said here.
-            setImportStats({ added: receipt ? receipt.created : preview.added, skipped: preview.skipped, errors: preview.errors, owners: describeOwners(receipt) });
+            setImportStats({ added: receipt ? receipt.created : preview.added, skipped: preview.errors.length, errors: preview.errors, owners: describeOwners(receipt) });
             setStep('results');
         } catch (err) {
             // The handler's receipt (§0.249, the review's round 2): once any lead landed, the Results say how many in the
@@ -151,7 +121,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
             const receipt = receiptFromError(err);
             // Rows that may have saved (state §0.261) are said on the Results too — no second Import over them.
             if (receipt && (receipt.created > 0 || receipt.maybe > 0)) {
-                setImportStats({ added: receipt.created, failed: receipt.failed, said: describeReceipt(receipt, 'lead'), skipped: preview.skipped, errors: preview.errors, owners: describeOwners(receipt) });
+                setImportStats({ added: receipt.created, failed: receipt.failed, said: describeReceipt(receipt, 'lead'), skipped: preview.errors.length, errors: preview.errors, owners: describeOwners(receipt) });
                 setStep('results');
             } else {
                 setParseError(`Import failed — ${receipt ? describeReceipt(receipt, 'lead') : failureWords(err)}`);
@@ -217,7 +187,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                              style={{ border:`2px dashed ${T.borderStrong}`, borderRadius:'10px', padding:'2rem', textAlign:'center', cursor:'pointer', background:T.surface2, marginBottom:'1.25rem' }}
                              onDragOver={e=>{e.preventDefault();e.currentTarget.style.borderColor=T.info;}}
                              onDragLeave={e=>{e.currentTarget.style.borderColor=T.borderStrong;}}
-                             onDrop={e=>{e.preventDefault();e.currentTarget.style.borderColor=T.borderStrong;const f=e.dataTransfer.files[0];if(f){const r=new FileReader();r.onload=ev=>parseCSV(ev.target.result);r.readAsText(f);}}}>
+                             onDrop={e=>{e.preventDefault();e.currentTarget.style.borderColor=T.borderStrong;readFile(e.dataTransfer.files[0]);}}>
                             <div style={{ fontSize:'2rem', marginBottom:'0.5rem' }}>📄</div>
                             <div style={{ fontWeight:'700', color:T.ink, fontSize:'0.875rem' }}>Click to upload or drag &amp; drop</div>
                             <div style={{ color:T.inkMuted, fontSize:'0.75rem', marginTop:'0.25rem' }}>CSV files only</div>
@@ -228,7 +198,10 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                         <div style={{ marginBottom:'1rem' }}>
                             <label style={lblStyle}>Or paste CSV content directly:</label>
                             <div style={{ border:`1px solid ${T.border}`, borderRadius:'8px', overflow:'hidden' }}>
-                            <textarea onChange={handlePaste} placeholder={"First Name,Last Name,Company,Email,Source\nJohn,Smith,Acme Corp,john@acme.com,LinkedIn"} style={{ display:'block', width:'100%', height:'120px', padding:'0.625rem', border:'none', borderRadius:0, outlineOffset:'-2px', fontSize:'0.75rem', fontFamily:'monospace', resize:'vertical', boxSizing:'border-box' }} />
+                            <textarea value={pasteText} onChange={e => setPasteText(e.target.value)} placeholder={"First Name,Last Name,Company,Email,Source\nJohn,Smith,Acme Corp,john@acme.com,LinkedIn"} style={{ display:'block', width:'100%', height:'120px', padding:'0.625rem', border:'none', borderRadius:0, outlineOffset:'-2px', fontSize:'0.75rem', fontFamily:'monospace', resize:'vertical', boxSizing:'border-box' }} />
+                            </div>
+                            <div style={{ display:'flex', justifyContent:'flex-end', marginTop:'0.5rem' }}>
+                                <button onClick={readPasted} disabled={!pasteText.trim()} style={{ ...btn(T.ink), opacity: pasteText.trim() ? 1 : 0.5, cursor: pasteText.trim() ? 'pointer' : 'not-allowed' }}>Read pasted text</button>
                             </div>
                         </div>
 
@@ -242,7 +215,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                                     </span>
                                 ))}
                             </div>
-                            <div style={{ fontSize:'0.6875rem', color:T.inkMuted, marginTop:'0.5rem' }}>* Required. Duplicate emails are automatically skipped.</div>
+                            <div style={{ fontSize:'0.6875rem', color:T.inkMuted, marginTop:'0.5rem' }}>* Required. A row whose email is already a lead, or repeats an earlier row's, is skipped and named on the Preview.</div>
                         </div>
                     </div>
                     <div style={ftr}>
@@ -296,9 +269,14 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                                 <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.ok }}>{preview.added}</div>
                                 <div style={{ fontSize:'0.6875rem', color:T.ok, fontWeight:'600' }}>Will Import</div>
                             </div>
+                            {/* Two counts, each what it says (state §0.337): "Skipped (dupes)" counted rows missing a name too. */}
                             <div style={{ background:`${T.warn}18`, border:`1px solid ${T.warn}40`, borderRadius:'8px', padding:'0.5rem 0.875rem', textAlign:'center' }}>
-                                <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.warn }}>{preview.skipped}</div>
-                                <div style={{ fontSize:'0.6875rem', color:T.warn, fontWeight:'600' }}>Skipped (dupes)</div>
+                                <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.warn }}>{preview.duplicates.length}</div>
+                                <div style={{ fontSize:'0.6875rem', color:T.warn, fontWeight:'600' }}>Duplicates</div>
+                            </div>
+                            <div style={{ background:`${T.warn}18`, border:`1px solid ${T.warn}40`, borderRadius:'8px', padding:'0.5rem 0.875rem', textAlign:'center' }}>
+                                <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.warn }}>{preview.missingName.length}</div>
+                                <div style={{ fontSize:'0.6875rem', color:T.warn, fontWeight:'600' }}>Missing name</div>
                             </div>
                         </div>
 

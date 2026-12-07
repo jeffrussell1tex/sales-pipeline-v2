@@ -57,7 +57,9 @@ import MeetingPrepPanel from './components/layout/MeetingPrepPanel';
 import { layersAbove, topLayer } from './utils/escapeOrder.js';
 import { pushLayer, removeLayer, onTopOfPlace, placesOpen, samePlaces } from './utils/tabLayers.js';
 import { T } from './tokens.js';
-import { csvText } from './utils/csvCells.js';   // the one CSV rule (state §0.332)
+import { csvFile } from './utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
+import { recordExport } from './utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
+import { pressNoticeOf } from './utils/pressNotice.js';
 
 
 function App() {
@@ -1207,11 +1209,21 @@ loadMyProfile(organization?.id || null);
     };
 
     // ── CSV Export utility ──────────────────────────────────────────────
-    const exportToCSV = (filename, headers, rows, exportKey = 'default') => {
+    // `exportKey` names the export (Accounts, Contacts, Pipeline, the forecast ledger) — the audit row's kind too.
+    const exportToCSV = async (filename, headers, rows, exportKey) => {
+        if (exportingCSV) return;   // a press while one is out sends nothing
+        const askedOrg = requestOrg();
         setExportingCSV(exportKey);
         try {
-            // Every cell by the one rule (state §0.332: a formula's start guarded, quoted as a spreadsheet reads it).
-            const blob = new Blob([csvText(headers, rows)], { type: 'text/csv;charset=utf-8;' });
+            // Recorded in the audit log first (state §0.337; Jeff, 7 Dec: "Log every export"): no record, no file — said
+            // in a press notice, the tabs' Export having no error place of its own. After an org switch the old org's
+            // list is never saved, nor its words said (§0.175).
+            const unrecorded = await recordExport({ kind: exportKey, format: 'CSV', rows: rows.length });
+            if (!stillOrg(askedOrg)) return;
+            if (unrecorded) { setPressNotices(list => [...list, pressNoticeOf(filename, unrecorded)]); return; }
+            // Every cell by the one rule (state §0.332: a formula's start guarded, quoted as a spreadsheet reads it), the
+            // file marked UTF-8 for Excel (§0.337).
+            const blob = new Blob([csvFile(headers, rows)], { type: 'text/csv;charset=utf-8;' });
             const url  = URL.createObjectURL(blob);
             const a    = document.createElement('a');
             a.href = url;

@@ -245,8 +245,9 @@ test('the team import refuses a name already on the team, or earlier in the file
     assert.deepEqual(conflicts.map((c) => [c.incomingIndex, c.matchReason]), [
         [0, 'a member is already named "pat smith"'],
         [1, 'a member is already named "DEE  LEE"'],
-        [3, 'an earlier row is also named "lee  ann"'],
-        [5, 'an earlier row is also named "kim lee"'],
+        // §0.337: by the file's row (a header is row 1) — the row that first claimed the name.
+        [3, 'row 4 is also named "lee  ann"'],
+        [5, 'row 6 is also named "kim lee"'],
     ]);
 });
 
@@ -439,7 +440,7 @@ test('the screens: the profile panel sends what changed, shows a refusal and tak
         '    if (rosterNames.has(nameKey(invite.name))) return',
         '    if (seenNames.has(nameKey(invite.name))) return',
         '        if (nameKey(u.name)) rosterNames.add(nameKey(u.name));',
-        '        ctx.seenNames.add(nameKey(invite.name));',
+        '        ctx.seenNames.set(nameKey(invite.name), rowOf(idx));',   // §0.337: the row that claimed it
     ]) assert.ok(ui.includes(line), line);
     assert.ok(!/norm\((invite|u)\.name\)/.test(ui), 'no name compared by the email key');
 });

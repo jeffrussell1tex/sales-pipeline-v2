@@ -767,7 +767,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                 a.accountOwner || a.assignedRep || '',
                 w?.pipeline || 0,
                 w?.activeOpps?.length || 0,
-                w?.lastAct?.date ? relDate(w.lastAct.date) : '',
+                w?.lastAct?.date || '',   // the stored day (state §0.337): "3d ago" was wrong the next day, and no spreadsheet reads it
                 w?.warmth || '',
                 a.phone || '',
                 a.website || '',

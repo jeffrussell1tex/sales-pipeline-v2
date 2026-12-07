@@ -820,7 +820,7 @@ test('S11 (P3, P5, P8, P12, P13) the page holds the member as stored, counts "Sa
     const page = between(code(read(UD)), 'const UserProfilePage = ', 'export const UsersDetail = ');
     // Since §0.222 the page is handed onRemoved too: a removal goes back to the list, saying what it has to say there.
     // Moved (§0.249, review fixes round 4 — U4): handed mfaFailed too, so its Security card names a read that failed.
-    once(page, ind(0, 'const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, mfaFailed }) => {'));
+    once(page, ind(0, 'const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed }) => {'));
     once(page, ind(4, 'const { setSettings, showConfirm, setMyProfile } = useApp();'));
     once(page, ind(4, 'const [user, setUser]     = useState(opened);'));
     once(page, ind(4, 'const [listOwed, setListOwed] = useState(null);'));

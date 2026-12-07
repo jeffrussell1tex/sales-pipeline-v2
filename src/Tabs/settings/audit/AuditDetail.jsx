@@ -22,10 +22,11 @@
 // from a hardcoded array instead of the loaded rows.
 import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
-import { dbFetch } from '../../../utils/storage';
+import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalWords.js';
 import { todayLocal } from '../../../utils/dateLocal';
-import { csvText } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332)
+import { csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
+import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
 import { useApp } from '../../../AppContext';
 import { T } from '../shared/tokens.js';
 import { SecCrumb, SecTitle, SecBtn, DropdownPanel, DropdownOption, PolicySelect } from '../security/shared.jsx';
@@ -87,14 +88,25 @@ const AuditTimeDropdown = ({ value, onChange }) => (
 
 // ── export of the current view ───────────────────────────────────────────────
 
-const EXPORT_COLS = ['when', 'timestamp', 'actor', 'action', 'target', 'cat', 'sev'];
-const downloadEvents = (events, fmt) => {
+// What a file holds of an event (state §0.337; "Found by §0.337's map" (34)-(36)): its instant, never the screen's
+// relative word ("3 hours ago" is wrong the next day, and no spreadsheet reads it); what it was about by type and id;
+// and its detail — the one field that says what changed. The CSV, the JSON and the NDJSON read the same fields.
+const EXPORT_COLS = ['timestamp', 'actor', 'action', 'target', 'detail', 'cat', 'sev'];
+const exportEventOf = (e) => ({ id: e.id, timestamp: e.rawTs, actor: e.actor, userId: e.userId, action: e.action, entityType: e.entityType, entityId: e.entityId, target: e.target, detail: e.detail, cat: e.cat, sev: e.sev });
+// '' when the file was saved, or after an org switch (nothing saved, nothing said — §0.175); else the words to say.
+const downloadEvents = async (events, fmt) => {
+    const askedOrg = requestOrg();
+    // Recorded in the audit log first (state §0.337; Jeff, 7 Dec: "Log every export"): no record, no file.
+    const unrecorded = await recordExport({ kind: 'audit', format: fmt, rows: events.length });
+    if (!stillOrg(askedOrg)) return '';
+    if (unrecorded) return unrecorded;
     let content, mime, ext;
-    if (fmt === 'JSON') { content = JSON.stringify(events.map(e => ({ ...e, rawTs: undefined })), null, 2); mime = 'application/json'; ext = 'json'; }
-    else if (fmt === 'NDJSON') { content = events.map(e => JSON.stringify({ ...e, rawTs: undefined })).join('\n'); mime = 'application/x-ndjson'; ext = 'ndjson'; }
+    if (fmt === 'JSON') { content = JSON.stringify(events.map(exportEventOf), null, 2); mime = 'application/json'; ext = 'json'; }
+    else if (fmt === 'NDJSON') { content = events.map(e => JSON.stringify(exportEventOf(e))).join('\n'); mime = 'application/x-ndjson'; ext = 'ndjson'; }
     else {
-        // Every cell by the one rule (state §0.332): a web-form lead's audit row names the visitor as they typed.
-        content = csvText(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => (c === 'timestamp' ? e.rawTs : e[c]))));
+        // Every cell by the one rule (state §0.332): a web-form lead's audit row names the visitor as they typed. The
+        // file marked UTF-8 for Excel (§0.337).
+        content = csvFile(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => exportEventOf(e)[c])));
         mime = 'text/csv'; ext = 'csv';
     }
     const blob = new Blob([content], { type: mime });
@@ -103,14 +115,15 @@ const downloadEvents = (events, fmt) => {
     a.href = url; a.download = `accelerep-audit-${todayLocal()}.${ext}`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    return '';
 };
 
-const AuditExportDropdown = ({ events, onClose }) => (
+const AuditExportDropdown = ({ events, onExport, onClose }) => (
     <DropdownPanel width={280}>
         <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Download the current view</div>
-        <DropdownOption label="CSV" sub={`${events.length} events · spreadsheet-friendly`} onClick={() => { downloadEvents(events, 'CSV'); onClose(); }}/>
-        <DropdownOption label="JSON" sub="Full event payload" onClick={() => { downloadEvents(events, 'JSON'); onClose(); }}/>
-        <DropdownOption label="NDJSON" sub="One event per line · for log tools" onClick={() => { downloadEvents(events, 'NDJSON'); onClose(); }}/>
+        <DropdownOption label="CSV" sub={`${events.length} events · spreadsheet-friendly`} onClick={() => { onExport('CSV'); onClose(); }}/>
+        <DropdownOption label="JSON" sub="Every field of each event, its time as an instant" onClick={() => { onExport('JSON'); onClose(); }}/>
+        <DropdownOption label="NDJSON" sub="One event per line · for log tools" onClick={() => { onExport('NDJSON'); onClose(); }}/>
     </DropdownPanel>
 );
 
@@ -382,6 +395,9 @@ export const AuditDetail = ({ onBack }) => {
     const [events, setEvents] = React.useState([]);
     const [eventsLoading, setEventsLoading] = React.useState(true);
     const [eventsError, setEventsError] = React.useState(null);
+    // An export not saved, and why (state §0.337): kept until its ✕; a second press while one is out sends nothing.
+    const [exportError, setExportError] = React.useState('');
+    const exportingRef = React.useRef(false);
 
     // Streaming destinations — the endpoint's rows; never a mock.
     const [dests, setDests] = React.useState([]);
@@ -428,6 +444,9 @@ export const AuditDetail = ({ onBack }) => {
                     actor:  e.userName || e.userId || 'System',
                     action: e.action,
                     target: e.entityName || e.entityId || '—',
+                    entityType: e.entityType || null,   // the export's (state §0.337)
+                    entityId:   e.entityId || null,
+                    userId:     e.userId || null,   // the member who acted, as the trail stores them (§0.337's review)
                     detail: e.detail || '',
                     cat:    mapEntityTypeToCat(e.entityType),
                     sev:    mapActionToSev(e.action),
@@ -464,6 +483,16 @@ export const AuditDetail = ({ onBack }) => {
     // after its read failed, Export CSV and ▾ are off and say why — never "0 events", never a file of none.
     const eventsRead = !eventsLoading && !eventsError;
     const exportWhy = eventsError ? 'The audit log did not load — there is nothing to export' : eventsLoading ? 'The audit log is still loading' : undefined;
+    // The view as filtered, recorded then saved (state §0.337).
+    const exportAs = async (fmt) => {
+        if (exportingRef.current) return;
+        exportingRef.current = true;
+        setExportError('');
+        try {
+            const words = await downloadEvents(visible, fmt);
+            if (words) setExportError(words);
+        } finally { exportingRef.current = false; }
+    };
 
     const handleAddFilter = (key, val) => {
         if (key === 'actor')  setActorFilter(val);
@@ -642,7 +671,7 @@ export const AuditDetail = ({ onBack }) => {
                 updatedAt="Events are written by the server as things happen"
                 actions={[
                     <div key="exp" style={{ display:'inline-flex', position:'relative' }}>
-                        <button disabled={!eventsRead} title={exportWhy} onClick={() => { if (eventsRead) downloadEvents(visible, 'CSV'); }}
+                        <button disabled={!eventsRead} title={exportWhy} onClick={() => { if (eventsRead) exportAs('CSV'); }}
                             style={{ padding:'7px 12px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRight:'none', borderRadius:`${T.r}px 0 0 ${T.r}px`, fontSize:12.5, fontWeight:600, color: eventsRead ? T.ink : T.inkMuted, cursor: eventsRead ? 'pointer' : 'not-allowed', fontFamily:T.sans }}>
                             Export CSV
                         </button>
@@ -650,12 +679,19 @@ export const AuditDetail = ({ onBack }) => {
                             style={{ padding:'7px 8px', background: exportOpen ? T.surface2 : T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:`0 ${T.r}px ${T.r}px 0`, fontSize:10, color: eventsRead ? T.inkMid : T.inkMuted, cursor: eventsRead ? 'pointer' : 'not-allowed', display:'inline-flex', alignItems:'center', fontFamily:T.sans }}>▾</button>
                         {exportOpen && eventsRead && (
                             <AuditAnchoredMenu btnRef={exportBtnRef} onClose={() => setExportOpen(false)} alignRight={true}>
-                                <AuditExportDropdown events={visible} onClose={() => setExportOpen(false)}/>
+                                <AuditExportDropdown events={visible} onExport={exportAs} onClose={() => setExportOpen(false)}/>
                             </AuditAnchoredMenu>
                         )}
                     </div>,
                     <span key="add" title={addWhy} style={{ display:'inline-flex' }}><SecBtn label="+ Add destination" primary disabled={destsLoading} onClick={() => { if (!destsLoading) setShowAddDest(true); }}/></span>,
                 ]}/>
+
+            {exportError && (
+                <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:10, padding:'10px 14px', marginBottom:12, background:'rgba(156,58,46,0.08)', border:`1px solid ${T.border}`, borderRadius:T.r, color:T.danger, fontSize:12.5, fontWeight:600 }}>
+                    <span style={{ flex:1 }}>{exportError}</span>
+                    <button onClick={() => setExportError('')} aria-label="Close" style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:13, padding:0, fontFamily:T.sans }}>✕</button>
+                </div>
+            )}
 
             {/* ── Filters ── */}
             <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:'14px 16px', marginBottom:16 }}>

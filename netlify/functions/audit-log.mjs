@@ -6,6 +6,8 @@ import { serverErrorBody, getCallerName } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
 import { clientAuditKind } from './_auditClientEntries.mjs';
+import { exportRecordRefusal, mayExport, exportEntryOf } from './_exportAudit.mjs';
+import { randomUUID } from 'crypto';
 
 export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
@@ -27,6 +29,26 @@ export const handler = async (event) => {
             // A note's words an entry kept until §0.298 are an Admin's: a note to people is not every Manager's (§0.82).
             const shown = userRole === 'Admin' ? entries : entries.map((e) => (e.entityType === 'coaching_note' ? { ...e, detail: null } : e));
             return { statusCode: 200, headers, body: JSON.stringify({ entries: shown }) };
+        }
+        // An export the browser builds, recorded before its file is saved (state §0.337, guide §18b168; _exportAudit.mjs):
+        // the body names a kind, a format and a count of rows, each checked; the entry is built from them alone, by the
+        // server, behind the gate of the screen that makes that export. The screen saves no file unless this answers 201.
+        if (event.httpMethod === 'POST' && event.queryStringParameters?.export === 'true') {
+            let body = null;
+            try { body = JSON.parse(event.body || ''); } catch { /* not JSON — refused below, as any body that is no object */ }
+            const refused = exportRecordRefusal(body);
+            if (refused) return { statusCode: 400, headers, body: JSON.stringify(refused) };
+            if (!mayExport(body.kind, userRole)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) };
+            const callerName = await getCallerName(userId, orgId);
+            const [recorded] = await db.insert(auditLog).values({ orgId,
+                id:        'audit_' + randomUUID(),
+                ...exportEntryOf(body),
+                userId,
+                userName:  callerName || null,
+                timestamp: new Date(),
+            }).returning();
+            await streamAudit(orgId, recorded);
+            return { statusCode: 201, headers, body: JSON.stringify({ entry: recorded }) };
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);

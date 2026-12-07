@@ -3,7 +3,7 @@ import { useDraggable, useResizable } from '../../hooks/useDraggable';
 import ResizeHandles from '../../hooks/ResizeHandles';
 import { autoMapHeaders } from '../../utils/csvAutoMap';
 import { mapCsvRows, describeDropped, filledCells } from '../../utils/csvMapping';
-import { parseCsv } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332)
+import { parseCsv, readCsvFile, NOT_UTF8 } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332)
 import { planAccountImport, planContactImport, planDealImport, describeRefused } from '../../utils/importLinks.js';
 import {
     mergeReceipts, receiptFromPreflight, isClean, isPartial, describeReceipt,
@@ -228,13 +228,15 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         setStep('mapping');
     };
 
-    const handleFileUpload = (file) => {
+    const handleFileUpload = async (file) => {
         if (!file) return;
         setParseError('');
-        const reader = new FileReader();
-        reader.onload = (e) => { parseCSV(e.target.result); };
-        reader.onerror = () => { setParseError('Failed to read file.'); };
-        reader.readAsText(file);
+        // A file not UTF-8 is refused before anything is shown or sent (state §0.337; Jeff, 7 Dec: "Refuse in words"),
+        // decided by its bytes (readCsvFile).
+        let text;
+        try { text = await readCsvFile(file); } catch { setParseError('Failed to read file.'); return; }
+        if (text === null) { setParseError(NOT_UTF8); return; }
+        parseCSV(text);
     };
 
     // ---------------------------------------------------------------------------
@@ -258,7 +260,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
             : importType === 'opportunities' ? planDealImport(mapped.records, mapped.rowNumbers, accounts, opportunities, stages)
             : null;
         if (!plan) return mapped;
-        return { ...mapped, records: plan.records, conflicts: plan.conflicts, refused: plan.refused, mapped: mapped.records };
+        // The plan's rows each with its row in the file (state §0.337): the Preview numbers them as the file does.
+        return { ...mapped, records: plan.records, rowNumbers: plan.rowNumbers, conflicts: plan.conflicts, refused: plan.refused, mapped: mapped.records };
     };
     const getMappedData = () => getMapped().records;
 
@@ -275,7 +278,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         // import always stops at Review, even with nothing to skip: nothing is
         // sent until the Admin has read who gets one and pressed Send (state §0.167).
         if (importType === 'users') {
-            setConflicts(userConflicts(data, { roster: users || [], teams, territories }));
+            setConflicts(userConflicts(data, { roster: users || [], teams, territories, rowNumbers: checked.rowNumbers }));
             setConflictPage(0);
             setStep('conflicts');
             return;
@@ -715,7 +718,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                                 <thead>
                                     <tr>
-                                        <th style={thStyle}>#</th>
+                                        <th style={thStyle}>Row</th>
                                         {appFields.filter(f => fieldMapping[f.key] !== undefined).map(f => (
                                             <th key={f.key} style={thStyle}>{f.label}</th>
                                         ))}
@@ -724,7 +727,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                 <tbody>
                                     {previewData.slice(0, 10).map((row, idx) => (
                                         <tr key={idx}>
-                                            <td style={{ ...tdStyle, color: T.inkMid }}>{idx + 1}</td>
+                                            {/* Its row in the file (state §0.337): a refusal and a conflict name the same row. */}
+                                            <td style={{ ...tdStyle, color: T.inkMid }}>{previewMap.rowNumbers?.[idx] ?? '—'}</td>
                                             {appFields.filter(f => fieldMapping[f.key] !== undefined).map(f => (
                                                 <td key={f.key} style={{ ...tdStyle, whiteSpace: 'nowrap', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                                     {row[f.key] || '—'}
@@ -832,7 +836,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                                     <thead>
                                         <tr>
-                                            <th style={{ ...thStyle, width: '32px' }}>#</th>
+                                            <th style={{ ...thStyle, width: '48px' }}>Row</th>
                                             <th style={thStyle}>From CSV</th>
                                             <th style={thStyle}>Not invited</th>
                                         </tr>
@@ -842,7 +846,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                             const inLabel = recordLabel(c.incoming, importType);
                                             return (
                                                 <tr key={c.incomingIndex}>
-                                                    <td style={{ ...tdStyle, color: T.inkMuted, textAlign: 'center' }}>{conflictPage * CONFLICTS_PER_PAGE + idx + 1}</td>
+                                                    <td style={{ ...tdStyle, color: T.inkMuted, textAlign: 'center' }}>{c.rowNumber ?? '—'}</td>
                                                     <td style={tdStyle}>
                                                         <div style={{ fontWeight: '600', color: T.ink }}>{inLabel.primary}</div>
                                                         {inLabel.secondary && <div style={{ fontSize: '12px', color: T.inkMid }}>{inLabel.secondary}</div>}
@@ -964,7 +968,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                                 <thead>
                                     <tr>
-                                        <th style={{ ...thStyle, width: '32px' }}>#</th>
+                                        <th style={{ ...thStyle, width: '48px' }}>Row</th>
                                         <th style={thStyle}>From CSV</th>
                                         <th style={thStyle}>Matches existing</th>
                                         <th style={{ ...thStyle, width: '110px' }}>Action</th>
@@ -976,7 +980,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                                         const exLabel = recordLabel(c.existing, importType);
                                         return (
                                             <tr key={c.incomingIndex}>
-                                                <td style={{ ...tdStyle, color: T.inkMuted, textAlign: 'center' }}>{conflictPage * CONFLICTS_PER_PAGE + idx + 1}</td>
+                                                <td style={{ ...tdStyle, color: T.inkMuted, textAlign: 'center' }}>{c.rowNumber ?? '—'}</td>
                                                 <td style={tdStyle}>
                                                     <div style={{ fontWeight: '600', color: T.ink }}>{inLabel.primary}</div>
                                                     {inLabel.secondary && <div style={{ fontSize: '12px', color: T.inkMid }}>{inLabel.secondary}</div>}

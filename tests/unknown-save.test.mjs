@@ -243,6 +243,8 @@ const SWEPT = ['src/App.jsx', 'src/components/KanbanView.jsx', 'src/components/l
     'src/hooks/useAccounts.js', 'src/hooks/useActivities.js', 'src/hooks/useCoachingNotes.js', 'src/hooks/useContacts.js', 'src/hooks/useDocuments.js',
     'src/hooks/useMerge.js', 'src/hooks/useOpportunities.js', 'src/hooks/useTasks.js', 'src/hooks/useUserHandlers.js', 'src/utils/bulkClient.js',
     'src/utils/documentsStorage.js', 'src/utils/storage.js', 'src/Tabs/TasksTab.jsx', 'src/Tabs/settings/audit/AuditDetail.jsx',
+    // §0.337: the export record — a 4xx in the server's words "could not be recorded", any other answer "may have been".
+    'src/utils/exportRecord.js',
     // Part 3 (state §0.262): Leads, Quotes (and its hook), Reports, the Sales Manager's three throws.
     'src/Tabs/LeadsTab.jsx', 'src/Tabs/QuotesTab.jsx', 'src/Tabs/ReportsTab.jsx', 'src/Tabs/SalesManagerTab.jsx', 'src/hooks/useQuotes.js',
     // Part 4 (state §0.263): Dispatch.
@@ -707,16 +709,18 @@ test('RUN (Part 5): an ad-hoc export keeps its run\'s id after an answer that pr
             return a;
         };
         const make = new Function('requestOrg', 'stillOrg', 'setAdhocLoading', 'setAdhocError', 'adHocScope', 'adHocFmt', 'heldRunIds', 'dbFetch', 'setRuns',
-            'maybeSaid', 'failureWords', 'landedBefore', 'heardRefusal', 'refusalWords', 'crypto',
+            'maybeSaid', 'failureWords', 'landedBefore', 'heardRefusal', 'refusalWords', 'crypto', 'todayLocal',
             `return (${fnText.trim().replace(/^const handleAdHoc = /, '').replace(/;\s*$/, '')});`);
         await make(() => 'org_a', (o) => o === 'org_a', () => {}, (v) => { if (v) st.said.push(v); }, scope, 'CSV', heldRunIds, dbFetch, st.runs.set,
-            maybeSaid, failureWords, landedBefore, heardRefusal, refusalWords, { randomUUID: () => `R${++minted}` })();
+            maybeSaid, failureWords, landedBefore, heardRefusal, refusalWords, { randomUUID: () => `R${++minted}` }, () => '2026-12-07')();
         return st;
     };
     const first = await run([new TypeError('Failed to fetch')]);
     assert.deepEqual(first.said, ['The export may have been run — reload the page to see whether it was: The server could not be reached.']);
     const id = first.sent[0][2].id;
     assert.equal(id, 'run_R1');
+    // §0.337: the member's day rides beside the press, never in the held key — pressed again it is the same run.
+    assert.equal(first.sent[0][2].today, '2026-12-07', 'the screen sends its day');
     const lost = await run([answerOf(504, {})]);
     assert.equal(lost.sent[0][2].id, id, 'REGRESSION: the same export pressed again after an answer that proved nothing mints a new run');
     assert.deepEqual(lost.said, ['The export may have been run — reload the page to see whether it was: The server returned 504.']);

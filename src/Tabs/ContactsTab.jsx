@@ -797,8 +797,15 @@ export default function ContactsTab() {
     const toggleSelectAll = ()  => setSelectedIds(prev => prev.length === sorted.length ? [] : sorted.map(c => c.id));
 
     const handleExport = () => {
-        const headers = ['First Name', 'Last Name', 'Company', 'Title', 'Email', 'Phone', 'Role'];
-        const csvRows = sorted.map(c => [c.firstName||'', c.lastName||'', c.company||'', c.title||'', c.email||'', c.phone||'', c.role||'']);
+        // Buyer Persona, not Role (state §0.337; Jeff, 7 Dec: "Buyer Persona"): a contact has no role — the column was
+        // empty for every contact. A persona is held by its name or, set from Reports, its id: an id is written as the
+        // persona's name, as Reports reads it; any other value as it stands.
+        const personaNamed = (v) => {
+            const p = (settings?.buyerPersonas || []).find(x => x && typeof x === 'object' && x.id && x.id === v);
+            return p ? (p.name || '') : (v || '');
+        };
+        const headers = ['First Name', 'Last Name', 'Company', 'Title', 'Email', 'Phone', 'Buyer Persona'];
+        const csvRows = sorted.map(c => [c.firstName||'', c.lastName||'', c.company||'', c.title||'', c.email||'', c.phone||'', personaNamed(c.buyerPersona)]);
         exportToCSV(`contacts-${todayLocal()}.csv`, headers, csvRows, 'contacts');
     };
 

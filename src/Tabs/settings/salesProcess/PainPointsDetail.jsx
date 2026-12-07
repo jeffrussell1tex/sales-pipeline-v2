@@ -6,7 +6,8 @@ import { T } from '../shared/tokens.js';
 import { putSettings } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { painPointGroups } from '../../../utils/painPoints.js';
-import { parseCsv } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332)
+import { parseCsv, readCsvFile, NOT_UTF8 } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
+import { planPainPointImport, painPointImportWords } from '../../../utils/painPointImport.js';   // each row by its row in the file (state §0.337)
 import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { SPDrag } from './shared.jsx';
@@ -29,10 +30,6 @@ const MOST_USED_PAIN_POINTS = [
     { k:'Pipeline hygiene is poor',         n:19 },
 ];
 
-// The one CSV parser (state §0.332, src/utils/csvCells.js): each row's cells, trimmed; a quoted line break kept in its
-// cell, and a cell the app's export guarded read back as it was written.
-const parsePainCSV = (text) => parseCsv(text).map(r => r.cells);
-
 export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     // Read through the one rule (state §0.227): the app's default, and an org that never saved here, hold a flat list
     // of names, which this panel read as categories and threw on.
@@ -48,6 +45,7 @@ export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDir
     const [newCat, setNewCat]   = useState('');
     const [addingItem, setAddingItem] = useState(null); // category name
     const [newItem, setNewItem] = useState('');
+    const [importNote, setImportNote] = useState('');   // what the last import added and skipped, or why it was refused (state §0.337)
 
     const handleCancel = () => { setGroups(JSON.parse(JSON.stringify(saved))); setDirty(false); };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
@@ -101,31 +99,22 @@ export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDir
         setDirty(true);
     };
 
-    const importCSV = (e) => {
+    const importCSV = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-            let rows = parsePainCSV(reader.result || '');
-            if (!rows.length) { e.target.value = ''; return; }
-            const h0 = (rows[0][0] || '').toLowerCase(), h1 = (rows[0][1] || '').toLowerCase();
-            if (h0.includes('categ') || h1.includes('pain') || h1.includes('point')) rows = rows.slice(1);
-            setGroups(prev => {
-                const next = JSON.parse(JSON.stringify(prev));
-                const byCat = {}; next.forEach(g => { byCat[g.cat.toLowerCase()] = g; });
-                for (const r of rows) {
-                    const cat = (r[0] || '').trim(), item = (r[1] || '').trim();
-                    if (!cat) continue;
-                    let grp = byCat[cat.toLowerCase()];
-                    if (!grp) { grp = { cat, items: [] }; next.push(grp); byCat[cat.toLowerCase()] = grp; }
-                    if (item && !grp.items.some(x => x.toLowerCase() === item.toLowerCase())) grp.items.push(item);
-                }
-                return next;
-            });
-            setDirty(true);
-        };
-        reader.readAsText(file);
         e.target.value = '';
+        // A file not UTF-8 is refused, nothing taken (state §0.337; Jeff, 7 Dec: "Refuse in words"), decided by its bytes
+        // (readCsvFile). The one CSV parser (state §0.332): each row by its row in the file, a header only when it is one
+        // (src/utils/painPointImport.js), what it added and what it skipped said.
+        let text;
+        try { text = await readCsvFile(file); } catch { setImportNote('The file could not be read.'); return; }
+        if (text === null) { setImportNote(NOT_UTF8); return; }
+        const records = parseCsv(text);
+        if (!records.length) { setImportNote('No rows found in the CSV.'); return; }
+        const plan = planPainPointImport(records, groups);
+        setGroups(plan.groups);
+        setImportNote(painPointImportWords(plan));
+        setDirty(true);
     };
 
     const totalItems = groups.reduce((a,g) => a + g.items.length, 0);
@@ -168,6 +157,13 @@ export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDir
                         <div style={{ flex:1 }}/>
                         <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>Showing {totalItems} of {totalItems} · grouped by category</span>
                     </div>
+
+                    {importNote && (
+                        <div role="status" style={{ display:'flex', alignItems:'flex-start', gap:10, marginBottom:14, padding:'9px 12px', background:'rgba(184,115,51,0.10)', border:`1px solid ${T.border}`, borderRadius:T.r, color:T.ink, fontSize:12.5, fontFamily:T.sans }}>
+                            <span style={{ flex:1 }}>{importNote}</span>
+                            <button onClick={() => setImportNote('')} aria-label="Close" style={{ background:'none', border:'none', color:T.inkMuted, cursor:'pointer', fontSize:13, padding:0 }}>✕</button>
+                        </div>
+                    )}
 
                     {/* New category form */}
                     {addingCat && (
