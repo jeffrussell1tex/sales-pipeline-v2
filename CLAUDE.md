@@ -369,6 +369,7 @@ One commit per verified batch; doc patch in the same commit.
   cell") a formula's start after a `;`, CR or LF inside a cell — past whitespace, apostrophes and double quotes, a
   number too — is guarded right after that mark, and a row's first cell that is a signed number alone too (a
   `;`-splitting Excel reads each as a field's start); `cellOf` takes both off on import.
+- A print copy and a link built from a stored value are each one module's (§0.334, guide §18b165; Jeff, 6 Dec: "Print windows + all links", "Show priced qty + refuse"; THE GUARD, tests/print-links.test.mjs): every print window is `printPage` (a policy that runs no script, first; every value escaped) opened by `openPrint` (no opener, printed from the app) — src/utils/printWindow.js; no other file writes a document or markup or opens a window to write into; every `mailto:`, `tel:` and web link from a stored value is `mailtoHref`, `telHref` or `webHref` (http(s) with a host, else drawn as text) — src/utils/linkHrefs.js; a LinkedIn address named anew that is no web address is a 400 (accounts.mjs, merge.mjs), one held never asked — an Admin's restore keeps it; a quote line's quantity named anew is none or a number above 0, to two places, up to 999,999.99 (`lineQuantityRefusal`), a held line never asked, every document showing `pricedQty`.
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price

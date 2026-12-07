@@ -63,6 +63,7 @@ test('Duplicate lists the real saved reports and copies one; Email to owner mail
     assert.ok(!src.includes("createdAt||'').slice(0,10)"), 'no UTC slice of an instant');
     assert.match(src, /name: r\.src\.name \+ ' \(copy\)'/);
     assert.match(src, /const ownerEmail = \(settings\?\.users\|\|\[\]\)\.find\(u => u\.name === owner\)\?\.email \|\| '';/);
-    assert.match(src, /mailto:\$\{ownerEmail\}/);
+    // Moved (§0.334): the link by linkHrefs.js's mailtoHref, the address encoded.
+    assert.ok(src.includes('window.location.href = mailtoHref(ownerEmail, subject, body);'));
     assert.doesNotMatch(src, /mailto:\$\{owner\}/);
 });

@@ -82,15 +82,7 @@ export function renderTemplate(text, ctx) {
     return String(text ?? '').replace(/\{\{\s*([A-Za-z][A-Za-z0-9]*)\s*\}\}/g, (m, key) => (MERGE_KEYS.includes(key) ? (c[key] ?? '') : m));
 }
 
-/** The mailto: link the rep's client opens. Subject and body are URL-encoded. */
-export function mailtoHref(to, subject, body) {
-    const params = [];
-    if (subject) params.push('subject=' + encodeURIComponent(subject));
-    if (body)    params.push('body='    + encodeURIComponent(body));
-    return `mailto:${String(to || '').trim()}${params.length ? '?' + params.join('&') : ''}`;
-}
-
-/** A rendered template for one contact — what the rail hands to mailtoHref. */
+/** A rendered template for one contact — what the rail hands to mailtoHref (src/utils/linkHrefs.js, state §0.334). */
 export function renderForContact(template, ctx) {
     const t = template || {};
     return { subject: renderTemplate(t.subject, ctx), body: renderTemplate(t.body, ctx) };

@@ -174,7 +174,7 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
         "const landed = data.opportunity || shownRow(updatedOpp);", "if (landed.stage === 'Closed Won') {", 'deps.onDealWon?.({ ...landed, id: editingOpp.id });']) assert.equal(count(h, x), 1, x);
     const r = code('src/Tabs/ReportsTab.jsx');
     assert.equal(count(r, '    }, [settings?.funnelStages]);\n\n    const ActionButtons ='), 1);
-    for (const x of ['<div class="kpi-val">${probabilityText(countedProbability(opp, settings?.funnelStages))}</div>', '{probabilityText(countedProbability(o, settings?.funnelStages))}', "{ label:'Probability', value: probabilityText(countedProbability(selectedOpp, settings?.funnelStages)),"]) assert.equal(count(r, x), 1, x);
+    for (const x of ['<div class="kpi-val">${esc(probabilityText(countedProbability(opp, settings?.funnelStages)))}</div>' /* moved (§0.334): escaped */, '{probabilityText(countedProbability(o, settings?.funnelStages))}', "{ label:'Probability', value: probabilityText(countedProbability(selectedOpp, settings?.funnelStages)),"]) assert.equal(count(r, x), 1, x);
 });
 
 // The deal window's save, cut from the hook and run.

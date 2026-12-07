@@ -11,6 +11,7 @@ import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undo
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
+import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
 
 // ── Notes on atomicity ────────────────────────────────────────────────────────
 // This project runs drizzle-orm/neon-http (@netlify/neon). That driver has NO
@@ -181,6 +182,9 @@ export const handler = async (event) => {
         // Resolve the surviving field values (whitelist only).
         const resolved = {};
         for (const f of ACCOUNT_FIELDS) if (f in resolvedFields) resolved[f] = resolvedFields[f];
+        // A LinkedIn address the merge names anew is a web address — either record's own, as it stands, never asked
+        // again (state §0.334; linkHrefs.js linkedInRefused) — else a 400 naming the field, nothing written.
+        if (linkedInRefused(resolved, surv, arch)) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl' }) };
         // The owner id with the owner name (§0.193), decided before anything is written.
         const owner = 'accountOwner' in resolved ? mergedOwnerId('accountOwner', resolved, surv, arch) : null;
         if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };

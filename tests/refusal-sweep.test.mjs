@@ -84,6 +84,7 @@ import { parse } from '@babel/parser';
 import { quotePdfOf } from '../src/utils/quotePdfAnswer.js';
 import { quoteTotals } from '../src/utils/quoteTotals.js';
 import { quoteMoneyRows } from '../src/utils/quoteMoneyRows.js';
+import { printPage, openPrint, PRINT_POLICY } from '../src/utils/printWindow.js';   // the print copy's window (state §0.334)
 import { fmtMoney, isLiveInvoice } from '../src/utils/invoices.js';
 import { esc, to12h } from '../src/utils/customerNotifications.js';
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobAnswerOf, sentOf, seenOf, listOf, movedWords, jobHolds, JOB_STATUSES } from '../src/utils/jobChanges.js';
@@ -2416,13 +2417,16 @@ let builtPrint;
 const printCopy = () => builtPrint || (builtPrint = (() => {
     const s = quotesSrc();
     const calc = between(s, 'function calcLineTotals(', '\n}\n') + '\n}';
-    const fn = between(s, 'const printQuoteCopy = (', '\n};') + '\n};';
-    return new Function('quoteTotals', 'quoteMoneyRows', 'esc', 'fmtMoney', 'T', 'window', 'setTimeout', `${calc}\n${fn}\nreturn printQuoteCopy;`);
+    // Since §0.334 with its style, and opened by printWindow.js — the real printPage, openPrint on a made-up window.
+    const fn = between(s, 'const QUOTE_PRINT_STYLE = ', '\n};') + '\n};';
+    return new Function('quoteTotals', 'quoteMoneyRows', 'esc', 'fmtMoney', 'T', 'printPage', 'openPrint', `${calc}\n${fn}\nreturn printQuoteCopy;`);
 })());
 const printed = (quote, { blocked = false } = {}) => {
     const did = { html: '', closed: 0, printed: 0, timers: [] };
-    const w = { document: { write: (h) => { did.html += h; }, close: () => { did.closed++; } }, print: () => { did.printed++; } };
-    printCopy()(quoteTotals, quoteMoneyRows, esc, fmtMoney, T, { open: () => (blocked ? null : w) }, (f, ms) => did.timers.push([f, ms]))(
+    const w = { opener: 'the app', document: { open: () => {}, write: (h) => { did.html += h; }, close: () => { did.closed++; } }, focus: () => {}, print: () => { did.printed++; } };
+    const win = { open: () => (blocked ? null : w), setTimeout: (f, ms) => did.timers.push([f, ms]) };
+    did.window = w;
+    printCopy()(quoteTotals, quoteMoneyRows, esc, fmtMoney, T, printPage, (html, features) => openPrint(html, features, { win }))(
         { activeQuote: quote, products: [], orgIdentity: { name: 'Acme & Sons' }, configuratorOpp: { account: 'Beta <Co>' } });
     for (const [f] of did.timers) f();
     return did;
@@ -2436,6 +2440,9 @@ test('Part 7a: the print copy\'s lines are to the cent and add up to its own Sub
     assert.ok(d.html.includes('<p>Subtotal: $60.47</p>') && d.html.includes('<p><strong>Total: $60.47</strong></p>'));
     assert.ok(d.html.includes('Acme &amp; Sons') && d.html.includes('Beta &lt;Co&gt;'), 'the org\'s name and the account, escaped');
     assert.deepEqual([d.closed, d.printed], [1, 1]);
+    // Since §0.334: the page's policy first, no script in it, the window cut off from the app.
+    assert.ok(d.html.startsWith(`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${PRINT_POLICY}">`));
+    assert.ok(!/<script/i.test(d.html) && d.window.opener === null);
     const blocked = printed(quote, { blocked: true });
     assert.deepEqual([blocked.html, blocked.printed], ['', 0], 'a tab the browser blocked writes nothing');
 });
@@ -2454,8 +2461,10 @@ test('Part 7a: WIRING — the PDF\'s words under Download PDF with a Close; the 
     assert.ok(after.includes('if (!stillOrg(askedOrg)) return;') && after.indexOf('if (!stillOrg(askedOrg)) return;') < after.indexOf('setPdf'), 'REGRESSION: a setter before the org check');
     assert.ok(!fn.includes('window.open') && !fn.includes('printQuoteCopy') && !fn.includes('catch'), 'REGRESSION: the print copy opened on a failure, with no word');
     assert.ok(!s.includes("'PDF generation failed'"), 'REGRESSION: the server\'s words dropped');
-    assert.equal(count(s, 'window.open('), 1, 'one tab opened, by the print copy');
-    assert.equal(count(between(s, 'const printQuoteCopy = (', '\n};'), 'window.open('), 1);
+    // Moved (§0.334): the print copy's window is printWindow.js's — none opened here.
+    assert.equal(count(s, 'window.open('), 0, 'one tab opened, by the print copy');
+    assert.equal(count(s, 'openPrint('), 1);
+    assert.equal(count(between(s, 'const printQuoteCopy = (', '\n};'), 'openPrint(printPage({'), 1);
     assert.ok(s.includes('const [pdfBusy,            setPdfBusy]          = useState(false);') && s.includes('const [pdfError,           setPdfError]         = useState(null);'));
     assert.equal(count(s, 'setPdfError('), 3, 'cleared at a press, set on a refusal, the Close — none else');
     assert.ok(!/setTimeout\([^;]*setPdfError/.test(s), 'REGRESSION: the words leave on a timer');

@@ -72,7 +72,7 @@ const CLERK = { rep: 'clerk_itest_save_rep', admin: 'clerk_itest_save_admin', ad
 const USR = { rep: 'usr_itest-save-rep', admin: 'usr_itest-save-admin', adminB: 'usr_itest-save-admin-b' };
 const P = { min: 'p_itest_save_min', plain: 'p_itest_save_plain', b: 'p_itest_save_b' };
 const OPP = { a: 'opp_itest_save_a', b: 'opp_itest_save_b' };
-const Q = { appr: 'q_itest_save_appr', draft: 'q_itest_save_draft', held: 'q_itest_save_held', b: 'q_itest_save_b' };
+const Q = { appr: 'q_itest_save_appr', draft: 'q_itest_save_draft', held: 'q_itest_save_held', b: 'q_itest_save_b', heldQty: 'q_itest_save_hqty' };
 const ES = { a: 'es_itest_save_a', b: 'es_itest_save_b' };
 const DSR = { a: 'dsr_itest_save_a', b: 'dsr_itest_save_b' };
 const SP = { a: 'sp_itest_save_a', held: 'sp_itest_save_held', b: 'sp_itest_save_b' };
@@ -139,6 +139,8 @@ before(async () => {
         // Held before the rule (as a restore could land it): a line at 150% and a deal discount of -5.
         quote(Q.held, A, 'Draft', [line(P.min, 100, { discountPct: 150 })], { dealDiscount: '-5.00' }),
         quote(Q.b, B, 'Draft', [line(P.b, 10)], { createdBy: 'B' }),
+        // Held before §0.334's rule (as a restore could land it): a line whose quantity is markup.
+        quote(Q.heldQty, A, 'Draft', [line(P.min, 100, { quantity: '<b>x</b>' })]),
     ]);
     await db.insert(exportSchedules).values([
         { id: ES.a, orgId: A, name: 'Itest Save weekly', scope: 'accounts', cadence: 'weekly', destination: 'download', createdBy: 'clerk_itest_save_maker' },
@@ -470,6 +472,30 @@ test('PERCENTS: a service plan\'s discount named out of range is refused naming 
     assert.equal((await one(dispatchServicePlans, SP.a)).discountPercent, null);
     assert.equal((await admin(plansFn, 'PUT', { discountPercent: 12.5 }, { id: SP.a })).status, 200);
     assert.equal((await one(dispatchServicePlans, SP.a)).discountPercent, '12.50');
+});
+
+test('QUANTITY (state §0.334): a line\'s quantity named anew is a number above 0 to two places, else refused naming the line, nothing written; one the quote holds stands, priced at 1', async () => {
+    const WORDS = 'Line 2: quantity must be a number above 0, to two places, up to 999,999.99.';
+    const before = await rowText(quotes, Q.draft);
+    for (const bad of ['<img src=x onerror=alert(1)>', 0, -1, 1.005, 1000000, 'abc']) {
+        const res = await rep('PUT', { id: Q.draft, lineItems: [line(P.min, 100), line(P.min, 50, { quantity: bad })] });
+        assert.equal(res.status, 400, `${JSON.stringify(bad)}: ${JSON.stringify(res.body)}`);
+        assert.deepEqual([res.body.field, res.body.error], ['lineItems', WORDS]);
+    }
+    assert.equal(await rowText(quotes, Q.draft), before, 'nothing written');
+    const post = await rep('POST', { id: 'q_itest_save_qty', opportunityId: OPP.a, lineItems: [line(P.min, 100, { quantity: '<b>' })] });
+    assert.deepEqual([post.status, post.body.field], [400, 'lineItems']);
+    assert.equal(await one(quotes, 'q_itest_save_qty'), undefined);
+    // The quote's own line, sent again as it stands: never asked again, priced at 1.
+    const held = await one(quotes, Q.heldQty);
+    const kept = await rep('PUT', { id: Q.heldQty, lineItems: held.lineItems, notes: 're-sent' });
+    assert.equal(kept.status, 200, JSON.stringify(kept.body));
+    const r = await one(quotes, Q.heldQty);
+    assert.deepEqual([r.notes, r.lineItems[0].quantity, r.subtotal], ['re-sent', '<b>x</b>', '100.00']);
+    // A quantity named anew within the rule lands.
+    const ok = await rep('PUT', { id: Q.draft, lineItems: [line(P.min, 100, { quantity: 2.5 })] });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal((await one(quotes, Q.draft)).lineItems[0].quantity, 2.5);
 });
 
 // ── ORG B ────────────────────────────────────────────────────────────────────

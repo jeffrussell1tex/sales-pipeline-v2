@@ -297,9 +297,9 @@ export function buildPDF(quote, opportunity, inputLines, identity, owner = null)
                 doc.fillColor(hex(typeColor)).fontSize(7).font('Helvetica-Bold')
                     .text(typeLabel, cols[1].x + 4, y + 7, { width: cols[1].w - 4 });
 
-                // Qty
+                // Qty — the quantity the line was priced at (state §0.334), so Qty x Unit Price is its Total
                 doc.fillColor(hex(COLOR.nearBlack)).fontSize(8.5).font('Helvetica')
-                    .text(String(item.quantity || 1), cols[2].x, y + 7, { width: cols[2].w - 4, align: 'right' });
+                    .text(String(item.pricedQty), cols[2].x, y + 7, { width: cols[2].w - 4, align: 'right' });
 
                 // Unit price
                 doc.fillColor(hex(COLOR.nearBlack)).fontSize(8.5).font('Helvetica')

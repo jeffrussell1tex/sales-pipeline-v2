@@ -211,7 +211,7 @@ test('the Approvals tab and a quote\'s history read the record; the words say wh
     assert.ok(panel.includes('Waiting for Approval.') && panel.includes('Withdraw to make changes'));
     for (const gone of ['sign-off required before send', 'approval before send.', 'Quote delivered to customer.']) assert.ok(!s.includes(gone), `gone: ${gone}`);
     assert.ok(/\nconst SendBackForm = \(/.test(s), 'the form at module scope (the focus rule)');
-    assert.ok(s.includes("<title>${esc(activeQuote.quoteNumber || 'Quote')}</title>") && s.includes("<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p>") && s.includes('<td>${esc(li.productName)}</td>'), 'the print window escapes what a person typed');
+    assert.ok(s.includes("title: activeQuote.quoteNumber || 'Quote',") /* moved (§0.334): printPage escapes the title */ && s.includes("<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p>") && s.includes('<td>${esc(li.productName)}</td>'), 'the print window escapes what a person typed');
     const tiers = code(read('src/Tabs/settings/quoting/ApprovalTiersDetail.jsx'));
     assert.ok(tiers.includes('u.sentBack > 0') && !tiers.includes('declined') && !tiers.includes('APPROVAL_TIER_USAGE'), 'the tier panel reads the record, and no table of invented usage');
 });

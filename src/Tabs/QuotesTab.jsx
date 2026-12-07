@@ -15,6 +15,7 @@ import { quoteReader } from '../utils/stages.js';
 import { probabilityText, countedProbability } from '../utils/dealProbability.js';
 import { usableQuoteTemplates, templateLineItems, NO_TEMPLATES_NOTE } from '../utils/quoteTemplates';
 import { esc } from '../utils/customerNotifications';
+import { printPage, openPrint } from '../utils/printWindow.js';
 // Quote → job (state §0.149): which quotes can be accepted, which become work.
 import { quoteCanBeAccepted, quoteCanBecomeJob, invoiceStatusLabel, fmtMoney, cleanProductTypes, productTypeLabel, DEFAULT_PRODUCT_TYPES } from '../utils/invoices.js';
 // What may happen to a quote (§0.155): the server's one rule — the buttons, the gauge
@@ -25,8 +26,8 @@ import { quoteDiscountPct, approvalTierFor, tierNeedsApproval, quoteNeedsApprova
 import { approvalSummary, formatHours, sendBackNoteOf } from '../utils/approvalStats.js';
 // A quote's money, one copy (state §0.241, docs/design/sales-tax R1): the server stores it, every screen here reads
 // it — the deal discount and the tax with it; the totals block's rows and the typed rate (R6, R3).
-import { quoteTotals, lineTaxable } from '../utils/quoteTotals.js';
-import { lineDiscountRefusal } from '../utils/quoteTotals.js';
+import { quoteTotals, lineTaxable, pricedQuantity } from '../utils/quoteTotals.js';
+import { lineDiscountRefusal, lineQuantityRefusal } from '../utils/quoteTotals.js';
 import { productForm, productChanges } from '../utils/productChanges.js';
 import { dayOf } from '../utils/reportPeriod';
 import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';
@@ -112,7 +113,7 @@ const approverWordsOf = (tier, approverNames) => tierApproverWords(tier, (id) =>
 function calcLineTotals(lineItems = [], products = [], terms = {}) {
     const catalog = products || [];
     const t = quoteTotals({ lineItems: lineItems || [], products: catalog, dealDiscount: terms?.dealDiscount, taxRate: terms?.taxRate ?? null, taxExempt: terms?.taxExempt });
-    const costTotal = t.lines.reduce((s, li) => s + (Number((catalog.find(p => p.id === li.productId) || {}).cost) || 0) * (Number(li.quantity) || 1), 0);
+    const costTotal = t.lines.reduce((s, li) => s + (Number((catalog.find(p => p.id === li.productId) || {}).cost) || 0) * li.pricedQty, 0);
     const netTotal = t.subtotal;
     const avgDisc  = t.listTotal > 0 ? 1 - netTotal / t.listTotal : 0;
     const margin   = netTotal > 0 ? (netTotal - costTotal) / netTotal : 0;
@@ -124,17 +125,22 @@ const moneyRowsOf = (totals, dealDiscount) => quoteMoneyRows(totals, dealDiscoun
 
 // The quote's print copy (state §0.246, docs/design/refusal-sweep 7a; Jeff's Q14, Q15): opened only by "Print a copy
 // instead" under a PDF not made — a click, so the browser lets the tab open — never on its own. Its lines to the cent,
-// as its totals block is (§18b124 rule 2): whole dollars, its rows did not add up to its own Subtotal.
+// as its totals block is (§18b124 rule 2): whole dollars, its rows did not add up to its own Subtotal. Built and opened
+// by printWindow.js (state §0.334): every value escaped — a line's Qty the quantity its total was priced at, never the
+// stored value, which a save could name as any text — the page holds no script and the window is cut off from the app.
+const QUOTE_PRINT_STYLE = `body{font-family:system-ui,sans-serif;color:#1c1917;padding:2rem}table{width:100%;border-collapse:collapse;margin-top:1.5rem}th,td{padding:0.5rem 0.75rem;border-bottom:1px solid ${T.border};font-size:0.875rem}th{background:${T.surface2};font-weight:700;text-transform:uppercase;font-size:0.75rem}`;
 const printQuoteCopy = ({ activeQuote, products, orgIdentity, configuratorOpp }) => {
     const totals = calcLineTotals(activeQuote.lineItems || [], products || [], activeQuote);
     const { lines } = totals;
     // The print copy's totals block (R6), to the cent; its rows' words escaped as every interpolation is.
     const moneyHtml = quoteMoneyRows(totals, activeQuote.dealDiscount)
         .map(r => r.total ? `<p><strong>${esc(r.label)}: ${esc(r.value)}</strong></p>` : `<p>${esc(r.label)}: ${esc(r.value)}</p>`).join('');
-    const w = window.open('', '_blank');
-    if (!w) return;
-    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(activeQuote.quoteNumber || 'Quote')}</title><style>body{font-family:system-ui,sans-serif;color:#1c1917;padding:2rem}table{width:100%;border-collapse:collapse;margin-top:1.5rem}th,td{padding:0.5rem 0.75rem;border-bottom:1px solid ${T.border};font-size:0.875rem}th{background:${T.surface2};font-weight:700;text-transform:uppercase;font-size:0.75rem}</style></head><body>${orgIdentity?.name ? `<p style="font-size:0.75rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#8a8378;margin:0">${esc(orgIdentity.name)}</p>` : ''}<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Total</th></tr></thead><tbody>${lines.map(li => `<tr><td>${esc(li.productName)}</td><td>${li.quantity || 1}</td><td>${esc(fmtMoney(li.lineTotal))}</td></tr>`).join('')}</tbody></table>${moneyHtml}${activeQuote.paymentTerms ? `<p>Payment terms: ${esc(activeQuote.paymentTerms)}</p>` : ''}${activeQuote.notes?.trim() ? `<h3 style="font-size:0.75rem;text-transform:uppercase;color:#8a8378;margin-top:1.5rem">Notes</h3><p style="white-space:pre-wrap">${esc(activeQuote.notes.trim())}</p>` : ''}</body></html>`);
-    w.document.close(); setTimeout(() => w.print(), 400);
+    const linesHtml = lines.map(li => `<tr><td>${esc(li.productName)}</td><td>${esc(li.pricedQty)}</td><td>${esc(fmtMoney(li.lineTotal))}</td></tr>`).join('');
+    openPrint(printPage({
+        title: activeQuote.quoteNumber || 'Quote',
+        style: QUOTE_PRINT_STYLE,
+        body: `${orgIdentity?.name ? `<p style="font-size:0.75rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#8a8378;margin:0">${esc(orgIdentity.name)}</p>` : ''}<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Total</th></tr></thead><tbody>${linesHtml}</tbody></table>${moneyHtml}${activeQuote.paymentTerms ? `<p>Payment terms: ${esc(activeQuote.paymentTerms)}</p>` : ''}${activeQuote.notes?.trim() ? `<h3 style="font-size:0.75rem;text-transform:uppercase;color:#8a8378;margin-top:1.5rem">Notes</h3><p style="white-space:pre-wrap">${esc(activeQuote.notes.trim())}</p>` : ''}`,
+    }));
 };
 
 // ─── Status colours ───────────────────────────────────────────
@@ -346,7 +352,7 @@ const QuotePDFPreview = ({ quote, opp, products, org }) => {
                             <tr key={i} style={{ borderBottom: `1px solid ${T.border}` }}>
                                 <td style={{ padding: '8px', fontSize: 12.5, color: '#2a2622', fontWeight: 500 }}>{li.productName}</td>
                                 <td style={{ padding: '8px', fontSize: 11 }}><TypeBadge type={li.productType} /></td>
-                                <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', color: T.inkMid }}>{li.quantity || 1}</td>
+                                <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', color: T.inkMid }}>{li.pricedQty}</td>
                                 <td style={{ padding: '8px', fontSize: 12.5, textAlign: 'right', fontFamily: T.sans }}>{fmtFull(li.netPrice)}</td>
                                 <td style={{ padding: '8px', fontSize: 13, textAlign: 'right', fontFamily: T.sans, fontWeight: 600, color: '#2a2622' }}>{fmtFull(li.lineTotal)}</td>
                             </tr>
@@ -528,7 +534,8 @@ const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, o
                     const otherLi   = (otherQuote?.lineItems || []).find(oli => oli.productId === li.productId);
                     const isNew     = otherQuote && !otherIds.has(li.productId);
                     const discChg   = otherLi && (Number(otherLi.discountPct) || 0) !== (Number(li.discountPct) || 0);
-                    const qtyChg    = otherLi && (Number(otherLi.quantity) || 1) !== (Number(li.quantity) || 1);
+                    // Each version's Qty as it was priced (state §0.334), never as stored.
+                    const qtyChg    = otherLi && pricedQuantity(otherLi.quantity) !== li.pricedQty;
                     // A line switched taxable or not between versions is a change too (§0.241).
                     const taxChg    = otherLi && lineTaxable(otherLi) !== li.taxable;
                     const changed   = discChg || qtyChg || taxChg;
@@ -544,8 +551,8 @@ const QuoteColumn = ({ quote, otherQuote, label, readOnly, editable, products, o
                                 <div style={{ fontSize: 9.5, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{p.sku || ''}</div>
                             </div>
                             <div style={{ textAlign: 'center', color: T.inkMid }}>
-                                {li.quantity || 1}
-                                {qtyChg && <div style={{ fontSize: 9, color: T.inkMuted, textDecoration: 'line-through' }}>{otherLi.quantity || 1}</div>}
+                                {li.pricedQty}
+                                {qtyChg && <div style={{ fontSize: 9, color: T.inkMuted, textDecoration: 'line-through' }}>{pricedQuantity(otherLi.quantity)}</div>}
                             </div>
                             <div style={{ textAlign: 'center', color: (Number(li.discountPct) || 0) > 10 ? T.warn : T.inkMid, fontWeight: 500 }}>
                                 {(Number(li.discountPct) || 0) > 0 ? `-${Number(li.discountPct)}%` : '—'}
@@ -669,6 +676,10 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving }) => {
         // as stored is never asked again — the server's rule, one function.
         const lineRefusal = lineDiscountRefusal(lineItems, quote.lineItems);
         if (lineRefusal) { setError(lineRefusal); return; }
+        // A line's quantity likewise (state §0.334; Jeff, 6 Dec: "Show priced qty + refuse"): a number above 0, to two
+        // places, up to 999,999.99 — a cleared box (0) said here, never sent; a held one never asked again.
+        const quantityRefusal = lineQuantityRefusal(lineItems, quote.lineItems);
+        if (quantityRefusal) { setError(quantityRefusal); return; }
         const form = { lineItems: lineItems.map(({ _key, ...li }) => li), paymentTerms, validUntil, notes, taxRate: typedRate.rate, taxExempt };
         // Only what changed from the quote as it opened, with the stamp it was loaded with (state §0.280; Jeff, 21 Nov:
         // "Refuse if changed") — never its copy of the rest, nor its status: a quote changed since is refused as stale,

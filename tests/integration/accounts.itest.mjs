@@ -123,6 +123,48 @@ before(async () => {
 });
 after(cleanup);
 
+test('LINKEDIN (state §0.334): an address named anew that is no web address is refused naming the field, nothing written — the single and bulk create and save; one the row holds, sent again, stands', async () => {
+    const BAD = 'javascript:alert(document.cookie)';
+    const refused = (r) => {
+        assert.equal(r.statusCode, 400, r.body);
+        const b = JSON.parse(r.body);
+        assert.deepEqual([b.field, b.error], ['linkedInUrl', 'The LinkedIn address must be a web address (https://…).']);
+        return b;
+    };
+    const row = async (id) => (await db.select().from(accounts).where(eq(accounts.id, id)))[0];
+    refused(await handler(ev(A, 'POST', { id: 'acc_li_1', name: 'LI One', linkedInUrl: BAD })));
+    assert.equal(await row('acc_li_1'), undefined);
+    const bulk = refused(await handler(ev(A, 'POST', [{ id: 'acc_li_2', name: 'LI Two', linkedInUrl: 'https://linkedin.com/x' },
+        { id: 'acc_li_3', name: 'LI Three', linkedInUrl: ' data:text/html,x' }])));
+    assert.deepEqual(bulk.ids, ['acc_li_3']);
+    assert.equal(await row('acc_li_2'), undefined, 'the batch whole');
+    // A web address lands, typed with no scheme too.
+    const made = await handler(ev(A, 'POST', { id: 'acc_li_4', name: 'LI Four', linkedInUrl: 'linkedin.com/company/four' }));
+    assert.ok(made.statusCode < 300, made.body);
+    refused(await handler(ev(A, 'PUT', { id: 'acc_li_4', linkedInUrl: BAD })));
+    const many = refused(await handler(ev(A, 'PUT', [{ id: 'acc_li_4', linkedInUrl: 'vbscript:x' }])));
+    assert.deepEqual(many.ids, ['acc_li_4']);
+    assert.equal((await row('acc_li_4')).linkedInUrl, 'linkedin.com/company/four', 'nothing written');
+    // A row holding one (a restore, or a write before the rule): sent again as it stands, it stands.
+    await db.update(accounts).set({ linkedInUrl: BAD }).where(eq(accounts.id, 'acc_li_4'));
+    const again = await handler(ev(A, 'PUT', { id: 'acc_li_4', name: 'LI Four renamed', linkedInUrl: BAD }));
+    assert.equal(again.statusCode, 200, again.body);
+    assert.deepEqual([(await row('acc_li_4')).name, (await row('acc_li_4')).linkedInUrl], ['LI Four renamed', BAD]);
+    // An Admin's delete and its Undo — the stored row back, marked a restore: the account comes back holding it, as it
+    // was filed (the review: the Undo was refused and the account stayed deleted).
+    const del = await handler(ev(A, 'DELETE', null, { id: 'acc_li_4' }));
+    assert.equal(del.statusCode, 200, del.body);
+    const stored = JSON.parse(del.body).deleted;
+    assert.equal(stored.linkedInUrl, BAD);
+    assert.equal(await row('acc_li_4'), undefined, 'deleted');
+    const back = await handler(ev(A, 'POST', { ...stored, createdAt: undefined, updatedAt: undefined, restore: true }));
+    assert.equal(back.statusCode, 201, back.body);
+    assert.deepEqual([(await row('acc_li_4')).name, (await row('acc_li_4')).linkedInUrl], ['LI Four renamed', BAD]);
+    // Anyone else's mark is no restore (mayRestore): asked as any create, nothing written.
+    refused(await handler(ev(A, 'POST', { id: 'acc_li_5', name: 'LI Five', linkedInUrl: BAD, restore: true }, undefined, 'Manager')));
+    assert.equal(await row('acc_li_5'), undefined);
+});
+
 test('read isolation — org A cannot see org B accounts', async () => {
     await handler(ev(A, 'POST', { id: 'acc_A1', name: 'A Co' }));
     await handler(ev(B, 'POST', { id: 'acc_B1', name: 'B Co' }));

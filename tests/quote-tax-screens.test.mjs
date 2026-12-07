@@ -215,7 +215,7 @@ test("the tab's calcLineTotals with a quote's terms: the deal discount the serve
 
 test('QuotesTab: every totals block draws the rows (preview, compare columns, builder), the print copy too — to the cent', () => {
     const s = code(read(TAB));
-    assert.ok(s.includes("import { quoteTotals, lineTaxable } from '../utils/quoteTotals.js';"));
+    assert.ok(s.includes("import { quoteTotals, lineTaxable, pricedQuantity } from '../utils/quoteTotals.js';"));   // moved (§0.334)
     assert.ok(s.includes("import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';"));
     assert.ok(s.includes("const moneyRowsOf = (totals, dealDiscount) => quoteMoneyRows(totals, dealDiscount).map(r => ({ l: r.label, v: r.value, bold: !!r.total }));"));
     const preview = between(s, 'const QuotePDFPreview = (', '\n};\n');

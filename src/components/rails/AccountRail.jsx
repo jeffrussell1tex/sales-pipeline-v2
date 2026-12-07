@@ -3,6 +3,7 @@ import { useApp } from '../../AppContext';
 import ActivityRowText from './ActivityRowText';
 import RecordDocuments from '../documents/RecordDocuments';
 import { T } from '../../tokens.js';
+import { webHref } from '../../utils/linkHrefs.js';
 import { matchSearch } from '../../utils/searchMatch.js';
 import { NON_REP_ROLES } from '../../utils/roles.js';
 import DealPrepPicker from './DealPrepPicker';
@@ -780,7 +781,9 @@ export default function AccountRail() {
                                 {account?.website && (
                                     <div style={{ marginBottom: 10 }}>
                                         <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>Website</div>
-                                        <a href={account.website.startsWith('http') ? account.website : 'https://' + account.website} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{account.website}</a>
+                                        {webHref(account.website)
+                                            ? <a href={webHref(account.website)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{account.website}</a>
+                                            : <span style={{ fontSize: 13, color: T.ink }}>{account.website}</span>}
                                     </div>
                                 )}
                                 <ReadRow label="Industry" value={account?.verticalMarket || account?.industry} />
@@ -925,7 +928,9 @@ export default function AccountRail() {
                                 {account?.linkedInUrl && (
                                     <div style={{ gridColumn: '1 / -1', marginBottom: 10 }}>
                                         <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>LinkedIn</div>
-                                        <a href={account.linkedInUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{account.linkedInUrl}</a>
+                                        {webHref(account.linkedInUrl)
+                                            ? <a href={webHref(account.linkedInUrl)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{account.linkedInUrl}</a>
+                                            : <span style={{ fontSize: 13, color: T.ink }}>{account.linkedInUrl}</span>}
                                     </div>
                                 )}
                                 <ReadRow label="Description" value={account?.description} wide />

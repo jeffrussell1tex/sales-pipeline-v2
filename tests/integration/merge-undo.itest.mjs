@@ -1157,6 +1157,20 @@ test("I27 — 3c's review: a SPIFF claim on a deal a merge into a site moved up 
 });
 
 // ── 3d: the merge's place (state §0.219; Jeff, 29 Oct: Q7, Q8; 31 Oct: Q19-Q21): I28 ─────────────────────────────────
+test('I29 — §0.334: an account merge naming a LinkedIn address that is no web address is refused (400, naming the field), nothing written; either record\'s own stands', async () => {
+    const [X, Y] = ['i29_old', 'i29_new'].map(ID);
+    const BAD = 'javascript:alert(1)';
+    await db.insert(accounts).values([acct(X, 'I29 Old', { linkedInUrl: 'data:text/html,held' }), acct(Y, 'I29 New', { linkedInUrl: 'https://linkedin.com/new' })]);
+    const r = await call(A, { entityType: 'account', survivorId: Y, archivedId: X, resolvedFields: { linkedInUrl: BAD } });
+    assert.deepEqual([r.status, r.body.field, r.body.error], [400, 'linkedInUrl', 'The LinkedIn address must be a web address (https://…).']);
+    assert.deepEqual(live(await one(accounts, X)), [false, null, null], 'the record merged away live');
+    assert.equal((await one(accounts, Y)).linkedInUrl, 'https://linkedin.com/new');
+    assert.equal((await db.select().from(mergeLog).where(and(eq(mergeLog.orgId, A), eq(mergeLog.archivedId, X)))).length, 0, 'no log');
+    // The record merged away's own address, kept as it stands: not asked again.
+    await merge(Y, X, { resolvedFields: { linkedInUrl: 'data:text/html,held' } });
+    assert.equal((await one(accounts, Y)).linkedInUrl, 'data:text/html,held');
+});
+
 test("I28 — 3d: a merge that would close a loop, put an account under a site, or change a moved account's tier is refused (409), nothing written, saying what to move first; a merged-away sub-account refuses nothing (Q19); a tier sent is ignored; D22's namesakes are live accounts; and an Undo reads the survivor's deals with no id by its name (OPEN_ITEMS §4.7's first shape) — in this org: org B's same-named deal with no id holds nothing", async () => {
     const bBefore = await bRows();   // org B as it stands now — I23 and I25 seed rows of their own there
     const nothingWritten = async (X, kids, label) => {

@@ -8,6 +8,7 @@ import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { unarchived } from '../utils/pickLink.js';
 import { daysSince, todayLocal } from '../utils/dateLocal';
 import { T } from '../tokens.js';
+import { mailtoHref } from '../utils/linkHrefs.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -268,7 +269,7 @@ function ContactRow({ contact, isEven, anchorId, selectMode, selectedIds, oppCou
             {/* Email */}
             <div style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 8 }}>
                 {contact.email
-                    ? <a href={`mailto:${contact.email}`} onClick={e => e.stopPropagation()}
+                    ? <a href={mailtoHref(contact.email)} onClick={e => e.stopPropagation()}
                         style={{ color: T.info, textDecoration: 'none', fontFamily: T.sans }}
                         onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'}
                         onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}>

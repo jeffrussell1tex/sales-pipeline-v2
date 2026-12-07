@@ -11,6 +11,8 @@ import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange
 import { withOwnPlans } from '../utils/quotaPlan.js';
 import { fiscalStartOf } from '../utils/quarters';
 import { escapeHtml as esc, taskDay, linkedToAccount, linkedToContact, contactTouch, monthsSpanned } from '../utils/historyFeed';
+import { mailtoHref, webHref } from '../utils/linkHrefs.js';
+import { printPage, openPrint } from '../utils/printWindow.js';
 import { productsListOf, contactNamesText } from '../utils/oppText';
 import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, openPipelineByRep, closeDayOf, cycleDaysOf, medianOf, closeDayInRange, lastQuarters } from '../utils/pipelineReport';
 import { probabilityText, countedProbability } from '../utils/dealProbability.js';
@@ -35,6 +37,26 @@ import { useAuth } from '@clerk/clerk-react';
 // A saved report's delivery schedule — the shape the endpoint stores and the
 // hourly job reads (state §0.135) — and the words for it on the card.
 import { DELIVERY_CADENCES, WEEKDAYS, DELIVERY_RUN_EVERY_MIN, cleanDelivery, deliverySummary, deliveryHasChannel, isTimezone, timeLabel } from '../utils/reportDelivery.js';
+
+// The print pages' own CSS (state §0.334): constants, handed to printPage — nothing a member typed is ever in them.
+const REPORT_PRINT_STYLE = `@page{margin:0.625in;size:letter}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;font-size:12px;color:#2a2622}.hdr{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:3px solid #3a5a7a;margin-bottom:20px}.hdr h1{font-size:18px;font-weight:800}.meta{font-size:9px;color:#8a8378}button,select{display:none!important}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#fbf8f3;padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#8a8378;border-bottom:2px solid #e6ddd0}td{padding:6px 10px;border-bottom:1px solid #f5efe3}`;
+const HISTORY_PRINT_STYLE = `@page{margin:0.625in;size:letter}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;font-size:12px;color:#2a2622}.hdr{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:3px solid #7a6a48;margin-bottom:20px}.hdr h1{font-size:18px;font-weight:800}.meta{font-size:9px;color:#8a8378}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#fbf8f3;padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#8a8378;border-bottom:2px solid #e6ddd0;text-align:left}td{padding:6px 10px;border-bottom:1px solid #f5efe3}.footer{margin-top:20px;font-size:9px;color:#8a8378;border-top:1px solid #e6ddd0;padding-top:8px;display:flex;justify-content:space-between}`;
+const DEAL_HISTORY_PRINT_STYLE = `
+@page { margin: 0.625in; size: landscape; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, sans-serif; font-size: 12px; color: #2a2622; }
+.hdr { display: flex; justify-content: space-between; padding-bottom: 12px; border-bottom: 3px solid #7a6a48; margin-bottom: 16px; }
+.hdr h1 { font-size: 16px; font-weight: 800; }
+.meta { font-size: 9px; color: #8a8378; text-align: right; }
+.kpi { display: flex; gap: 16px; margin-bottom: 16px; }
+.kpi-tile { flex: 1; background: #f5efe3; border: 1px solid #e6ddd0; border-radius: 3px; padding: 10px 12px; }
+.kpi-label { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #8a8378; margin-bottom: 4px; }
+.kpi-val { font-size: 18px; font-weight: 700; color: #2a2622; }
+table { width: 100%; border-collapse: collapse; font-size: 11px; }
+th { background: #fbf8f3; padding: 6px 10px; font-size: 9px; font-weight: 700; text-transform: uppercase; color: #8a8378; border-bottom: 2px solid #e6ddd0; text-align: left; }
+td { padding: 6px 10px; border-bottom: 1px solid #f5efe3; }
+.footer { margin-top: 16px; font-size: 9px; color: #8a8378; border-top: 1px solid #e6ddd0; padding-top: 8px; display: flex; justify-content: space-between; }
+`;
 
 // A saved report read again by id (state §0.261, Part 6): a create an earlier press had landed, as stored — null when the
 // read fails or the report is not in the caller's list.
@@ -467,13 +489,13 @@ export default function ReportsTab({ leadsEnabled = true }) {
                               style={{ display:'inline-flex', alignItems:'center', gap:'0.3rem', background:'#fbf8f3', border:'1px solid #e6ddd0', borderRadius:'6px', padding:'0.3rem 0.875rem', fontSize:'0.75rem', fontWeight:'500', color:'#2a2622', cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' }}
                               onClick={()=>{
                                 const lbl={pipeline:'Pipeline & Forecast',performance:'Performance',activity:'Activity',history:'Activity History',leads:'Leads',actions:'Actions',custom:'Saved reports'}[reportSubTab]||'Report';
-                                const win=window.open('','_blank','width=900,height=700');
-                                if(!win){alert('Allow popups to export PDF');return;}
+                                // The report as the screen drew it (React's own text, escaped) on a print page built and opened by printWindow.js
+                                // (state §0.334): no script of its own, a policy that runs none, the window cut off from the app.
                                 const el=document.querySelector('[data-rpt]');
                                 const body=el?el.innerHTML:'<p>Could not capture report.</p>';
                                 const d=new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
-                                win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Accelerep \u2014 '+lbl+'</title><style>@page{margin:0.625in;size:letter}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;font-size:12px;color:#2a2622}.hdr{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:3px solid #3a5a7a;margin-bottom:20px}.hdr h1{font-size:18px;font-weight:800}.meta{font-size:9px;color:#8a8378}button,select{display:none!important}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#fbf8f3;padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#8a8378;border-bottom:2px solid #e6ddd0}td{padding:6px 10px;border-bottom:1px solid #f5efe3}</style></head><body><div class="hdr"><h1>Accelerep \u2014 '+lbl+'</h1><div class="meta">'+d+'</div></div>'+body+'<scr'+'ipt>window.onload=function(){window.print()}<\/script></body></html>');
-                                win.document.close();
+                                const page=printPage({ title:'Accelerep — '+lbl, style:REPORT_PRINT_STYLE, body:'<div class="hdr"><h1>Accelerep — '+esc(lbl)+'</h1><div class="meta">'+esc(d)+'</div></div>'+body });
+                                if(!openPrint(page,'width=900,height=700')) alert('Allow popups to export PDF');
                               }}>
                               ↗ Export PDF
                             </button>
@@ -5839,9 +5861,8 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
     }, [currentUser, clerkUserId, onSaveReport]);
     const closeSaveReportRefusal = () => { setSaveReportError(''); setSaveReportState(s => (s === 'error' ? 'idle' : s)); };
 
+    // An account's or contact's history as a print page (state §0.334): built and opened by printWindow.js.
     const handleExportPDF = React.useCallback((entityName, entityType, events) => {
-        const win = window.open('', '_blank', 'width=900,height=700');
-        if (!win) return;
         const printDate = new Date().toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' });
         const title = entityName ? `${entityType} History — ${entityName}` : `${entityType} History Report`;
         const typeLabelsP = { Call:'CALL', Email:'EMAIL', Meeting:'MEETING', Task:'TASK', 'Task Done':'TASK DONE', Won:'WON', Lost:'LOST', Deal:'DEAL', Note:'NOTE', Activity:'ACTIVITY', Quote:'QUOTE' };
@@ -5850,15 +5871,18 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
             // A day read at local noon, an instant on the local clock (state §0.242): new Date(day) printed the day before west of Greenwich.
             const date = parseLocalDate(e.date)?.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) || '—';
             const amt = e.amount > 0 ? '$' + (e.amount >= 1e6 ? (e.amount/1e6).toFixed(1)+'M' : e.amount >= 1e3 ? Math.round(e.amount/1e3)+'K' : Math.round(e.amount)) : '';
-            return `<tr><td>${date}</td><td><span style="background:#f5efe3;color:#5a544c;font-size:9px;font-weight:700;padding:1px 6px;border-radius:3px;letter-spacing:0.5px">${lbl}</span></td><td>${esc(e.label||'—')}</td><td style="color:#8a8378;font-size:11px">${esc(e.sub||'')}</td><td style="color:#8a8378">${esc(e.rep||'')}</td><td style="text-align:right;font-weight:${e.amount>0?700:400};color:${e.type==='won'?'#4d6b3d':e.type==='lost'?'#9c3a2e':'#2a2622'}">${amt}</td></tr>`;
+            const weight = e.amount > 0 ? 700 : 400;
+            const tone = e.type === 'won' ? '#4d6b3d' : e.type === 'lost' ? '#9c3a2e' : '#2a2622';
+            // Every value escaped (state §0.334): the type too — an activity's stored type is whatever its writer sent,
+            // and `<script>/*` in that cell once ran in this window as the member who printed.
+            return `<tr><td>${esc(date)}</td><td><span style="background:#f5efe3;color:#5a544c;font-size:9px;font-weight:700;padding:1px 6px;border-radius:3px;letter-spacing:0.5px">${esc(lbl)}</span></td><td>${esc(e.label||'—')}</td><td style="color:#8a8378;font-size:11px">${esc(e.sub||'')}</td><td style="color:#8a8378">${esc(e.rep||'')}</td><td style="text-align:right;font-weight:${esc(weight)};color:${esc(tone)}">${esc(amt)}</td></tr>`;
         }).join('');
-        win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(title)}</title><style>@page{margin:0.625in;size:letter}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;font-size:12px;color:#2a2622}.hdr{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:3px solid #7a6a48;margin-bottom:20px}.hdr h1{font-size:18px;font-weight:800}.meta{font-size:9px;color:#8a8378}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#fbf8f3;padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#8a8378;border-bottom:2px solid #e6ddd0;text-align:left}td{padding:6px 10px;border-bottom:1px solid #f5efe3}.footer{margin-top:20px;font-size:9px;color:#8a8378;border-top:1px solid #e6ddd0;padding-top:8px;display:flex;justify-content:space-between}</style></head><body><div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${printDate}<br>Accelerep · Confidential</div></div><table><thead><tr><th>Date</th><th>Type</th><th>Event</th><th>Detail</th><th>Rep</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="footer"><span>Accelerep · Confidential</span><span>Generated ${printDate}</span></div><script>window.onload=function(){window.print()}<\/script></body></html>`);
-        win.document.close();
+        const body = `<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${esc(printDate)}<br>Accelerep · Confidential</div></div><table><thead><tr><th>Date</th><th>Type</th><th>Event</th><th>Detail</th><th>Rep</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="footer"><span>Accelerep · Confidential</span><span>Generated ${esc(printDate)}</span></div>`;
+        openPrint(printPage({ title, style: HISTORY_PRINT_STYLE, body }), 'width=900,height=700');
     }, []);
 
+    // A deal's history as a print page (state §0.334): built and opened by printWindow.js, every value escaped.
     const handleOppExportPDF = React.useCallback((opp, events) => {
-        const win = window.open('', '_blank', 'width=1100,height=800');
-        if (!win) return;
         const printDate = new Date().toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' });
         const title = `Opportunity History — ${opp.account} · ${opp.opportunityName || ''}`;
         const amt = parseFloat(opp.arr||0);
@@ -5867,36 +5891,21 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
         const rowsHtml = events.map(e => {
             const tone = { call:'CALL', email:'EMAIL', meeting:'MEETING', task:'TASK', note:'NOTE', quote:'QUOTE', stage:'STAGE', amount:'AMOUNT', prob:'PROB', slip:'SLIP', open:'CREATED' };
             const lbl = tone[e.type] || (e.type||'').toUpperCase().slice(0,10);
-            return `<tr><td style="white-space:nowrap">${esc(e.ts||'—')}</td><td><span style="background:#f5efe3;color:#5a544c;font-size:9px;font-weight:700;padding:1px 6px;border-radius:3px">${lbl}</span></td><td style="font-weight:600">${esc(e.title||'—')}</td><td style="color:#8a8378;font-size:11px">${esc(e.sub||'')}</td><td style="color:#8a8378">${esc(e.who||'')}</td></tr>`;
+            // The type escaped too (state §0.334): e.type is an activity's stored type, lower-cased.
+            return `<tr><td style="white-space:nowrap">${esc(e.ts||'—')}</td><td><span style="background:#f5efe3;color:#5a544c;font-size:9px;font-weight:700;padding:1px 6px;border-radius:3px">${esc(lbl)}</span></td><td style="font-weight:600">${esc(e.title||'—')}</td><td style="color:#8a8378;font-size:11px">${esc(e.sub||'')}</td><td style="color:#8a8378">${esc(e.who||'')}</td></tr>`;
         }).join('');
-        win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(title)}</title><style>
-@page { margin: 0.625in; size: landscape; }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, sans-serif; font-size: 12px; color: #2a2622; }
-.hdr { display: flex; justify-content: space-between; padding-bottom: 12px; border-bottom: 3px solid #7a6a48; margin-bottom: 16px; }
-.hdr h1 { font-size: 16px; font-weight: 800; }
-.meta { font-size: 9px; color: #8a8378; text-align: right; }
-.kpi { display: flex; gap: 16px; margin-bottom: 16px; }
-.kpi-tile { flex: 1; background: #f5efe3; border: 1px solid #e6ddd0; border-radius: 3px; padding: 10px 12px; }
-.kpi-label { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #8a8378; margin-bottom: 4px; }
-.kpi-val { font-size: 18px; font-weight: 700; color: #2a2622; }
-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-th { background: #fbf8f3; padding: 6px 10px; font-size: 9px; font-weight: 700; text-transform: uppercase; color: #8a8378; border-bottom: 2px solid #e6ddd0; text-align: left; }
-td { padding: 6px 10px; border-bottom: 1px solid #f5efe3; }
-.footer { margin-top: 16px; font-size: 9px; color: #8a8378; border-top: 1px solid #e6ddd0; padding-top: 8px; display: flex; justify-content: space-between; }
-</style></head><body>
-<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${printDate}<br>Accelerep · Confidential</div></div>
+        const body = `
+<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${esc(printDate)}<br>Accelerep · Confidential</div></div>
 <div class="kpi">
-  <div class="kpi-tile"><div class="kpi-label">Amount</div><div class="kpi-val">${amtFmt}</div></div>
+  <div class="kpi-tile"><div class="kpi-label">Amount</div><div class="kpi-val">${esc(amtFmt)}</div></div>
   <div class="kpi-tile"><div class="kpi-label">Stage</div><div class="kpi-val">${esc(opp.stage||'—')}</div></div>
-  <div class="kpi-tile"><div class="kpi-label">Probability</div><div class="kpi-val">${probabilityText(countedProbability(opp, settings?.funnelStages))}</div></div>
-  <div class="kpi-tile"><div class="kpi-label">Close date</div><div class="kpi-val">${closeDate}</div></div>
+  <div class="kpi-tile"><div class="kpi-label">Probability</div><div class="kpi-val">${esc(probabilityText(countedProbability(opp, settings?.funnelStages)))}</div></div>
+  <div class="kpi-tile"><div class="kpi-label">Close date</div><div class="kpi-val">${esc(closeDate)}</div></div>
   <div class="kpi-tile"><div class="kpi-label">Forecast</div><div class="kpi-val">${esc(categoryLabel(opp)||'—')}</div></div>
 </div>
 <table><thead><tr><th>Date</th><th>Type</th><th>Event</th><th>Detail</th><th>Rep</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-<div class="footer"><span>Accelerep · Confidential</span><span>Generated ${printDate}</span></div>
-<script>window.onload=function(){ window.print(); }<\/script></body></html>`);
-        win.document.close();
+<div class="footer"><span>Accelerep · Confidential</span><span>Generated ${esc(printDate)}</span></div>`;
+        openPrint(printPage({ title, style: DEAL_HISTORY_PRINT_STYLE, body }), 'width=1100,height=800');
     }, [settings?.funnelStages]);
 
     const ActionButtons = ({ entityName, entityType, events }) => (
@@ -6260,9 +6269,11 @@ td { padding: 6px 10px; border-bottom: 1px solid #f5efe3; }
                                     // salesRep is a display name; the address is on the roster.
                                     const ownerEmail = (settings?.users||[]).find(u => u.name === owner)?.email || '';
                                     if (!ownerEmail) { alert(`No email on file for ${owner || 'the owner'} — add one under Settings → People.`); return; }
-                                    const subject = encodeURIComponent(`Opportunity history: ${selectedOpp.opportunityName || selectedOpp.account}`);
-                                    const body = encodeURIComponent(`Hi ${owner},\n\nPlease find the opportunity history report for ${selectedOpp.opportunityName || selectedOpp.account} attached.\n\nDeal: ${selectedOpp.opportunityName || ''}\nAccount: ${selectedOpp.account || ''}\nStage: ${selectedOpp.stage || ''}\nAmount: $${(parseFloat(selectedOpp.arr||0)/1000).toFixed(1)}k\nClose date: ${selectedOpp.forecastedCloseDate || selectedOpp.closeDate || '—'}\n`);
-                                    window.location.href = `mailto:${ownerEmail}?subject=${subject}&body=${body}`;
+                                    const subject = `Opportunity history: ${selectedOpp.opportunityName || selectedOpp.account}`;
+                                    const body = `Hi ${owner},\n\nPlease find the opportunity history report for ${selectedOpp.opportunityName || selectedOpp.account} attached.\n\nDeal: ${selectedOpp.opportunityName || ''}\nAccount: ${selectedOpp.account || ''}\nStage: ${selectedOpp.stage || ''}\nAmount: $${(parseFloat(selectedOpp.arr||0)/1000).toFixed(1)}k\nClose date: ${selectedOpp.forecastedCloseDate || selectedOpp.closeDate || '—'}\n`;
+                                    // The owner's address encoded, the subject and body too (state §0.334): a roster email holding a
+                                    // "?bcc=" or a comma is one address, never a second recipient.
+                                    window.location.href = mailtoHref(ownerEmail, subject, body);
                                 }}
                                 style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>
                                 Email to owner
@@ -6299,9 +6310,12 @@ td { padding: 6px 10px; border-bottom: 1px solid #f5efe3; }
                                             <div style={{ fontSize:17, fontWeight:700, color:T.ink }}>{selectedOpp.account}</div>
                                         </div>
                                         <div style={{ display:'flex', alignItems:'center', gap:14, fontSize:11.5, color:T.inkMid }}>
-                                            {selectedAccount?.website && (
+                                            {selectedAccount?.website && !webHref(selectedAccount.website) && (
+                                                <span style={{ fontFamily:'ui-monospace,Menlo,monospace' }}>{selectedAccount.website}</span>
+                                            )}
+                                            {selectedAccount?.website && webHref(selectedAccount.website) && (
                                                 <a
-                                                    href={/^https?:\/\//i.test(selectedAccount.website) ? selectedAccount.website : `https://${selectedAccount.website}`}
+                                                    href={webHref(selectedAccount.website)}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     style={{ fontFamily:'ui-monospace,Menlo,monospace', color:T.info, textDecoration:'none' }}
@@ -6627,7 +6641,7 @@ td { padding: 6px 10px; border-bottom: 1px solid #f5efe3; }
                                                             </td>
                                                             <td style={{ padding:'12px 16px', fontSize:12.5, color:T.inkMid }}>{c.title || '—'}</td>
                                                             <td style={{ padding:'12px 16px', fontSize:12.5 }}>
-                                                                {c.email ? <a href={`mailto:${c.email}`} style={{ color:T.info, fontWeight:500, fontSize:12 }}>{c.email}</a> : <span style={{ color:T.inkMuted }}>—</span>}
+                                                                {c.email ? <a href={mailtoHref(c.email)} style={{ color:T.info, fontWeight:500, fontSize:12 }}>{c.email}</a> : <span style={{ color:T.inkMuted }}>—</span>}
                                                             </td>
                                                             <td style={{ padding:'12px 16px', fontSize:12.5, color:T.inkMid, fontFamily:T.sans }}>{c.phone || '—'}</td>
                                                             <td style={{ padding:'12px 16px' }}>

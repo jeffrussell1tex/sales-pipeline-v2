@@ -938,6 +938,12 @@ const TAG = new RegExp(TAG_SOURCE, 'i');
 // What the HTML pieces interpolate that the scan cannot hold by its own reading: each a name, in its file, how many times
 // it is read there (a new read is a new place to look at), and why it is safe there.
 const NAMED = {
+    // A print page (state §0.334): its caller's constant CSS and the body it built — tests/print-links.test.mjs PRINT holds
+    // every call's, the style a module constant, every value in the body escaped.
+    'src/utils/printWindow.js': {
+        style: [1, "a print page's style: each caller's module constant (tests/print-links.test.mjs PRINT)"],
+        body: [1, "a print page's body: each caller's markup, every value escaped (tests/print-links.test.mjs PRINT)"],
+    },
     'netlify/functions/send-email.mjs': {
         tableHtml: [1, 'deliveryHtmlTable (src/utils/reportDelivery.js) handed in by report-deliveries.mjs — every cell escaped, a piece this scan holds there'],
     },
@@ -1279,6 +1285,7 @@ test('SCAN: every HTML piece the server writes interpolates an escape, a literal
         'src/utils/reportDelivery.js': 8,
         'src/utils/webToLead.js': 1,
         'src/utils/escapeMarkup.js': 1,   // escapeHtmlLines: its <br> onto escaped text
+        'src/utils/printWindow.js': 1,    // printPage: the print page around its caller's style and body (state §0.334)
     };
     for (const [f, floor] of Object.entries(FLOORS)) assert.ok((count[f] || 0) >= floor, `${f} pieces: ${count[f] || 0}, its floor ${floor}`);
     for (const f of Object.keys(count)) assert.ok(Object.prototype.hasOwnProperty.call(FLOORS, f), `${f} writes HTML (${count[f]} pieces) — give it a floor: ${JSON.stringify(count)}`);

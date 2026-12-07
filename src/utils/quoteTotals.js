@@ -73,6 +73,43 @@ export function lineDiscountRefusal(lineItems, storedLines = []) {
     return at < 0 ? null : `Line ${at + 1}: discount must be a number from 0 to 100.`;
 }
 
+// The quantity a line is priced at (state §0.334): a quantity that is not a positive number is 1. What every document
+// shows as a line's Qty (each line's pricedQty) — the print copy, the PDF, the preview and the version column — so a
+// Qty times its Unit Price is its Total; never the stored value, which a save before §0.334 could name as any text.
+export const pricedQuantity = (v) => {
+    const q = Number(v);
+    return Number.isFinite(q) && q > 0 ? q : 1;
+};
+
+// A quote line's quantity as a request names it (state §0.334; Jeff, 6 Dec: "Show priced qty + refuse"): none (null,
+// blank or left out — priced at 1) or a number above 0, to two places — the job's quantity column holds two — and up
+// to 999,999.99, its largest. Anything else — 0, a negative, 1.005, a word, a list — is refused; a quantity sent as
+// text is plain decimal digits (the review: "0x10", "1e2" and "+5" read as numbers and were stored as sent).
+export const QUANTITY_MAX = 999999.99;
+const PLAIN_DECIMAL = /^\s*(\d+(\.\d*)?|\.\d+)\s*$/;
+export const quantityRefused = (v) => v != null && v !== ''
+    && !(rateLike(v) && (typeof v === 'number' || PLAIN_DECIMAL.test(v))
+        && Number(v) > 0 && Number(v) <= QUANTITY_MAX && roundCents(Number(v)) === Number(v));
+// The same quantity by meaning (the stored 2 and a screen's "2.00") when what is sent is a number or plain decimal text
+// (the second review: "0x10" over a stored 16 was held by its number and stored as sent); else the same text, trimmed
+// — as samePercent; else, for a list or an object a line holds (stored before §0.334, or a restore's), the same value as
+// stored (the review: one refused again blocked every save of its quote and every new version of it).
+const plainQuantity = (v) => typeof v === 'number' || (typeof v === 'string' && PLAIN_DECIMAL.test(v));
+const sameQuantity = (v, stored) => (plainQuantity(v) && rateLike(stored) && Number(v) === Number(stored))
+    || (stored != null && stored !== '' && typeof v !== 'object' && typeof stored !== 'object' && String(v).trim() === String(stored).trim())
+    || (v !== null && typeof v === 'object' && stored !== null && typeof stored === 'object' && JSON.stringify(v) === JSON.stringify(stored));
+
+// A quote's lines whose quantity a request names refused (state §0.334): as lineDiscountRefusal — a line the stored
+// lines hold, the same product at the same quantity, is never asked again (one stored before §0.334, a Draft re-sent
+// as it stands, a new version's copied lines). The refusal names the line, counted from 1; null when every line stands.
+export function lineQuantityRefusal(lineItems, storedLines = []) {
+    const lines = Array.isArray(lineItems) ? lineItems : [];
+    const held = Array.isArray(storedLines) ? storedLines : [];
+    const at = lines.findIndex((li) => li && typeof li === 'object' && quantityRefused(li.quantity)
+        && !held.some((s) => s && typeof s === 'object' && s.productId === li.productId && sameQuantity(li.quantity, s.quantity)));
+    return at < 0 ? null : `Line ${at + 1}: quantity must be a number above 0, to two places, up to 999,999.99.`;
+}
+
 // A new version's deal discount as its source holds it (state §0.242, the review; §0.244): `versions` are the stored
 // quotes of the number the new version names (quotes.mjs reads them in the org, on the deal). The value one of them
 // holds — the same percent — is held, never asked again (a restore could land one out of range, and no screen edits
@@ -125,8 +162,7 @@ export function quoteTotals({ lineItems = [], dealDiscount = 0, taxRate = null, 
         // is not a positive number is 1; the net price to the cent, then times the quantity, to the cent (Jeff, 10 Nov:
         // "Round each line") — so a row's Qty x Unit Price is its Total, the rows are the Subtotal, and the job is the
         // quote to the cent.
-        const q = Number(item.quantity);
-        const qty = Number.isFinite(q) && q > 0 ? q : 1;
+        const qty = pricedQuantity(item.quantity);
         const list = Number(item.listPrice ?? p.listPrice ?? p.price) || 0;
         const disc = clamp(Number(item.discountPct) || 0, 0, 100);
         const netPrice = roundCents(list * (1 - disc / 100));

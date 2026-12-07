@@ -225,7 +225,7 @@ test('the builder refuses a line discount outside 0-100 in words naming the line
 
 test('the builder checks the lines at Save, after the rate and before anything is sent — the typed value kept', () => {
     const tab = code(read('src/Tabs/QuotesTab.jsx'));
-    assert.ok(tab.includes("import { lineDiscountRefusal } from '../utils/quoteTotals.js';"));
+    assert.ok(tab.includes("import { lineDiscountRefusal, lineQuantityRefusal } from '../utils/quoteTotals.js';"));   // moved (§0.334)
     const editor = between(tab, 'const LineItemEditor = ({ quote, products, onSave, onClose, saving }) => {', '\n};\n');
     const save = between(editor, '    const handleSave = async () => {', '\n    };');
     order(save,
@@ -233,6 +233,9 @@ test('the builder checks the lines at Save, after the rate and before anything i
         'if (typedRate.error) { setError(typedRate.error); return; }',
         'const lineRefusal = lineDiscountRefusal(lineItems, quote.lineItems);',
         'if (lineRefusal) { setError(lineRefusal); return; }',
+        // Since §0.334 a line's quantity likewise (Jeff, 6 Dec: "Show priced qty + refuse").
+        'const quantityRefusal = lineQuantityRefusal(lineItems, quote.lineItems);',
+        'if (quantityRefusal) { setError(quantityRefusal); return; }',
         // Moved in §0.280: only what changed from the quote as the editor opened, with its stamp.
         'const changed = quoteTermChanges({ ...opened, ...openedForm }, { ...opened, ...form });',   // the review: against the form as it opened
         'const payload = { id: opened.id, ...Object.fromEntries(changed.map(k => [k, form[k]])), ifStamp: opened.stamp };',

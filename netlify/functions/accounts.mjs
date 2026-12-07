@@ -17,6 +17,9 @@ import { checkBulkLinks, clearStrayLinks } from './_links.mjs';
 import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
+// An account's LinkedIn address a write names anew is a web address (state §0.334; Jeff, 6 Dec: "Print windows + all
+// links"): refused naming the field, nothing written, unless the row holds it as sent (linkHrefs.js linkedInRefused).
+import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
 
 // A bulk create's parent: a live account of this org, or one of the batch's own (state §0.199). One merged
 // away is refused, as the single save's placeAccount refuses it (§0.198); then the rest of the single save's
@@ -234,6 +237,9 @@ export const handler = async (event) => {
                 // failed chunk, could land the other — under a site (the review of 3a).
                 const repeated = [...new Set(batchIds.filter((id, k) => batchIds.indexOf(id) !== k))];
                 if (repeated.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.', field: 'id', ids: repeated }) };
+                // A LinkedIn address that is no web address refuses the batch, naming its rows (state §0.334).
+                const badLinks = data.filter(d => linkedInRefused(d, null)).map(d => d.id);
+                if (badLinks.length) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl', ids: badLinks }) };
                 const taken = new Set((await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.orgId, orgId), inArray(accounts.id, batchIds)))).map(r => r.id));
                 const newIds = new Set(batchIds.filter(id => !taken.has(id)));
                 const parents = await checkBulkLinks(PARENT_LINK, data, orgId, { also: { kind: 'account', ids: newIds } });
@@ -270,6 +276,10 @@ export const handler = async (event) => {
             }
             // Single insert
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            // A LinkedIn address that is no web address (state §0.334) — a create holds none, so every one is asked; an
+            // Admin's restore (a delete's Undo, the stored row back) keeps what it files, as a backup restore does (the
+            // review: an account holding one could not come back).
+            if (!(data.restore === true && mayRestore) && linkedInRefused(data, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl' }) };
             // A restore's created date (state §0.316): an Admin's marked restore alone reads one off its body — the text
             // the delete answered (`createdAtText`), as Postgres prints the column; any other shape refused here, before
             // anything is read or written. An ordinary create — a Manager's marked one too — reads none.
@@ -361,6 +371,11 @@ export const handler = async (event) => {
                 const storedName = new Map(stored.filter(r => mayMutate({ ownerId: r.ownerId, callerId, canSeeAll: canSeeAll(userRole) })).map(r => [r.id, r.name || '']));
                 const renaming = data.filter(d => 'name' in d && storedName.has(d.id) && searchKey(d.name) !== searchKey(storedName.get(d.id))).map(d => d.id);
                 if (renaming.length) return { statusCode: 400, headers, body: JSON.stringify({ error: BULK_RENAME, field: 'name', ids: renaming }) };
+                // A LinkedIn address that is no web address (state §0.334), asked as the name is — of a row the caller
+                // may save, one its stored row holds never asked again.
+                const storedLink = new Map(stored.filter(r => storedName.has(r.id)).map(r => [r.id, r]));
+                const badLinks = data.filter(d => storedLink.has(d.id) && linkedInRefused(d, storedLink.get(d.id))).map(d => d.id);
+                if (badLinks.length) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl', ids: badLinks }) };
                 // Once any row sends a name, every row the caller may save carries its own: partialRows writes the union of
                 // the keys sent, and a row without one would be stored 'Unnamed Account' (the review of 3a).
                 const anyName = data.some(d => 'name' in d);
@@ -402,6 +417,9 @@ export const handler = async (event) => {
                 table: accounts, entity: 'account', id: clean.id, orgId, userId, userRole, headers, row: prior,
             });
             if (forbiddenPut) return forbiddenPut;
+            // A LinkedIn address that is no web address (state §0.334), after the ownership check: one the row holds is
+            // never asked again.
+            if (linkedInRefused(data, prior)) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl' }) };
             // A move (state §0.198; D3, D21): a parent this write names that is not the one stored
             // is an account of this org it may stand under, and the tiers are re-fitted — its own
             // stored one if it fits there, else the body's if it fits, else the lowest above the

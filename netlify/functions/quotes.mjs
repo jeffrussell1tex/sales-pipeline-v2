@@ -25,7 +25,7 @@ import { APPROVAL_FLOW_ACTIONS, SENT_BACK_MARK, approvalTierStats } from '../../
 import { checkLinks } from './_links.mjs';
 import { productIdsOf } from '../../src/utils/linkIds.js';
 // A quote's money, one copy (state §0.241): the pre-tax totals as they were always stored, and the tax beside them.
-import { quoteTotals, cleanTaxRate, cleanTaxExempt, defaultTaxRateOf, cleanDealDiscount, percentRefused, lineDiscountRefusal, heldDealDiscount } from '../../src/utils/quoteTotals.js';
+import { quoteTotals, cleanTaxRate, cleanTaxExempt, defaultTaxRateOf, cleanDealDiscount, percentRefused, lineDiscountRefusal, lineQuantityRefusal, heldDealDiscount } from '../../src/utils/quoteTotals.js';
 // A new quote's "Tax exempt" is its deal's dispatch customer's — the customer found by Dispatch's one rule.
 import { customerForDeal } from '../../src/utils/dispatchCustomer.js';
 
@@ -378,6 +378,10 @@ export const handler = async (event) => {
             const heldDeal = heldDealDiscount(data.dealDiscount, versions);
             const lineDiscount = lineDiscountRefusal(data.lineItems, heldLines);
             if (lineDiscount) return { statusCode: 400, headers, body: JSON.stringify({ error: lineDiscount, field: 'lineItems' }) };
+            // A line's quantity (state §0.334): a number above 0, to two places, up to 999,999.99 — a new version's
+            // copied lines held, never asked again.
+            const lineQuantity = lineQuantityRefusal(data.lineItems, heldLines);
+            if (lineQuantity) return { statusCode: 400, headers, body: JSON.stringify({ error: lineQuantity, field: 'lineItems' }) };
 
             const lineItems = Array.isArray(data.lineItems) ? data.lineItems : [];
             if (taxRateRefused(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: TAX_RATE_REFUSED, field: 'taxRate' }) };
@@ -481,6 +485,9 @@ export const handler = async (event) => {
             if (lined.error) return { statusCode: lined.status, headers, body: JSON.stringify({ error: lined.error, field: lined.field }) };
             const lineDiscount = 'lineItems' in data ? lineDiscountRefusal(data.lineItems, existing.lineItems) : null;
             if (lineDiscount) return { statusCode: 400, headers, body: JSON.stringify({ error: lineDiscount, field: 'lineItems' }) };
+            // A line's quantity (state §0.334): one the stored lines hold never asked again.
+            const lineQuantity = 'lineItems' in data ? lineQuantityRefusal(data.lineItems, existing.lineItems) : null;
+            if (lineQuantity) return { statusCode: 400, headers, body: JSON.stringify({ error: lineQuantity, field: 'lineItems' }) };
             if (taxRateRefused(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: TAX_RATE_REFUSED, field: 'taxRate' }) };
             if (dealDiscountRefused(data, existing.dealDiscount)) return { statusCode: 400, headers, body: JSON.stringify({ error: DEAL_DISCOUNT_REFUSED, field: 'dealDiscount' }) };
 

@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MERGE_FIELDS, MERGE_KEYS, LIMITS, cleanEmailTemplates, mergeContext, renderTemplate, mailtoHref, renderForContact } from '../src/utils/emailTemplates.js';
+import { MERGE_FIELDS, MERGE_KEYS, LIMITS, cleanEmailTemplates, mergeContext, renderTemplate, renderForContact } from '../src/utils/emailTemplates.js';
+import { mailtoHref } from '../src/utils/linkHrefs.js';   // moved there (state §0.334)
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
@@ -81,7 +82,8 @@ test('the catalogue lists the panel, the card counts it, AdminView routes it', (
 
 test('the contact rail: a template renders for THAT contact, opens the rep\'s own client, and logs the Email with the template named', () => {
     const rail = code(read('src/components/rails/ContactRail.jsx'));
-    assert.ok(rail.includes("import { cleanEmailTemplates, mergeContext, renderForContact, mailtoHref } from '../../utils/emailTemplates.js';"));
+    assert.ok(rail.includes("import { cleanEmailTemplates, mergeContext, renderForContact } from '../../utils/emailTemplates.js';"));
+    assert.ok(rail.includes("import { mailtoHref, telHref } from '../../utils/linkHrefs.js';"), 'mailtoHref from its one module (state §0.334)');
     assert.ok(rail.includes('const TemplatePicker = ({ contact, templates, ctx, onPick, onBlank }) => {'), 'module scope, data as props');
     assert.ok(rail.includes('    const emailTemplates = cleanEmailTemplates(settings?.emailTemplates);'));
     assert.ok(rail.includes('    const mergeCtx = mergeContext({ contact, rep: myProfile, org: settings });'), 'the rep is the roster profile, the org the settings');

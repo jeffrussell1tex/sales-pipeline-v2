@@ -4,7 +4,8 @@ import ActivityRowText from './ActivityRowText';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import RecordDocuments from '../documents/RecordDocuments';
 import AccountPicker from './AccountPicker';
-import { cleanEmailTemplates, mergeContext, renderForContact, mailtoHref } from '../../utils/emailTemplates.js';
+import { cleanEmailTemplates, mergeContext, renderForContact } from '../../utils/emailTemplates.js';
+import { mailtoHref, telHref } from '../../utils/linkHrefs.js';
 import { T } from '../../tokens.js';
 import { matchSearch } from '../../utils/searchMatch.js';
 import { NON_REP_ROLES } from '../../utils/roles.js';
@@ -149,7 +150,7 @@ const TemplatePicker = ({ contact, templates, ctx, onPick, onBlank }) => {
     const choose = (value) => {
         if (!value) return;
         if (value === BLANK_EMAIL) {
-            window.location.href = `mailto:${contact.email}`;
+            window.location.href = mailtoHref(contact.email);
             onBlank();
             return;
         }
@@ -576,7 +577,7 @@ export default function ContactRail() {
             {!isEditing && contact && (
                 <div style={{ display: 'flex', gap: 8, padding: '10px 16px', background: T.surface2, borderBottom: `1px solid ${T.border}`, flexShrink: 0 }}>
                     {contact.email && emailTemplates.length === 0 && (
-                        <a href={`mailto:${contact.email}`} onClick={() => openCommLog('Email')}
+                        <a href={mailtoHref(contact.email)} onClick={() => openCommLog('Email')}
                            style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 6px', background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600, color: T.inkMid, textDecoration: 'none', cursor: 'pointer' }}>
                             ✉ Email
                         </a>
@@ -588,7 +589,7 @@ export default function ContactRail() {
                         </button>
                     )}
                     {contact.phone && (
-                        <a href={`tel:${contact.phone}`} onClick={() => openCommLog('Call')}
+                        <a href={telHref(contact.phone)} onClick={() => openCommLog('Call')}
                            style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 6px', background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600, color: T.inkMid, textDecoration: 'none' }}>
                             ☎ Call
                         </a>
@@ -789,25 +790,25 @@ export default function ContactRail() {
                                 {formData.email && (
                                     <div style={{ marginBottom: 10 }}>
                                         <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>Work Email</div>
-                                        <a href={`mailto:${formData.email}`} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.email}</a>
+                                        <a href={mailtoHref(formData.email)} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.email}</a>
                                     </div>
                                 )}
                                 {formData.personalEmail && (
                                     <div style={{ marginBottom: 10 }}>
                                         <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>Personal Email</div>
-                                        <a href={`mailto:${formData.personalEmail}`} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.personalEmail}</a>
+                                        <a href={mailtoHref(formData.personalEmail)} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.personalEmail}</a>
                                     </div>
                                 )}
                                 {formData.phone && (
                                     <div style={{ marginBottom: 10 }}>
                                         <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>Work Phone</div>
-                                        <a href={`tel:${formData.phone}`} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.phone}</a>
+                                        <a href={telHref(formData.phone)} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.phone}</a>
                                     </div>
                                 )}
                                 {formData.mobile && (
                                     <div style={{ marginBottom: 10 }}>
                                         <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 2 }}>Mobile</div>
-                                        <a href={`tel:${formData.mobile}`} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.mobile}</a>
+                                        <a href={telHref(formData.mobile)} style={{ fontSize: 13, color: '#3a5a7a', textDecoration: 'none' }}>{formData.mobile}</a>
                                     </div>
                                 )}
                             </div>
