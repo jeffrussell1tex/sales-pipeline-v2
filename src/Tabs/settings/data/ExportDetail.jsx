@@ -6,6 +6,7 @@ import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, ma
 import { T } from '../shared/tokens.js';
 import { todayLocal } from '../../../utils/dateLocal';
 import { runByWords } from '../../../utils/runMaker.js';   // who ran an export, by member name (state §0.337)
+import { slaWordsOf } from '../../../utils/dsrSla.js';   // a GDPR request's days left, counted here (state §0.338)
 import { DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
 
 // A create an earlier press landed (state §0.264, the unknown-save rule, Part 5 — a 409 `code: 'idInUse'`, this org's):
@@ -257,7 +258,8 @@ export const ExportDetail = ({ onBack }) => {
     const saveDsr = async (payload) => {
         if (!payload.id) payload.id = 'dsr_' + crypto.randomUUID();   // the window sends its own, one per opening (state §0.264)
         let res;
-        try { res = await dbFetch('/.netlify/functions/export-dsr', { method:'POST', body: JSON.stringify(payload) }); }
+        // The screen's day beside the press (state §0.338), never in the held id: the audit row names the due day from it.
+        try { res = await dbFetch('/.netlify/functions/export-dsr', { method:'POST', body: JSON.stringify({ ...payload, today: todayLocal() }) }); }
         catch (e) { return maybeSaid('The request', 'saved', failureWords(e)); }
         let row = null;
         if (!res.ok) {
@@ -563,13 +565,13 @@ export const ExportDetail = ({ onBack }) => {
                     <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans }}>
                         <thead><tr style={{ background:T.surface2 }}>{['Ticket','Subject','Type','Submitted','SLA','Status',''].map((h,i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
                         <tbody>
-                            {dsrItems.map((d,i) => (
+                            {dsrItems.map((d,i) => { const sla = slaWordsOf(d.slaDeadline, todayLocal()); return (
                                 <tr key={d.id} style={{ borderBottom: i < dsrItems.length-1 ? `1px solid ${T.border}` : 'none' }}>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{d.id}</td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{d.subject}</td>
                                     <td style={{ padding:'10px 12px' }}><DPill tone={d.type === 'erasure' ? 'danger' : 'neutral'}>{d.type === 'erasure' ? 'Erasure' : 'Access'}</DPill></td>
                                     <td style={{ padding:'10px 12px', color:T.inkMid }}>{fmtTs(d.createdAt)}</td>
-                                    <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11, color: d.slaLabel === 'Overdue' ? T.danger : T.inkMid }}>{d.slaLabel}</td>
+                                    <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11, color: sla.overdue ? T.danger : T.inkMid }} title={sla.due ? `Due ${sla.due}` : undefined}>{sla.text}</td>
                                     <td style={{ padding:'10px 12px' }}><DPill tone={d.status === 'completed' ? 'ok' : 'info'}>{d.status === 'completed' ? 'Completed' : 'In progress'}</DPill></td>
                                     <td style={{ padding:'10px 12px', textAlign:'right' }}>
                                         {d.status !== 'completed' && (
@@ -577,7 +579,7 @@ export const ExportDetail = ({ onBack }) => {
                                         )}
                                     </td>
                                 </tr>
-                            ))}
+                            ); })}
                         </tbody>
                     </table>
                 )}

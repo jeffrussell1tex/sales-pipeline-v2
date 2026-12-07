@@ -58,8 +58,14 @@ export const REPORT_CHARTS = Object.freeze([
 const NONE = 'None';
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const str = (v) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v));
-const monthOf = (day) => { const d = dayOf(day); return d ? d.slice(0, 7) : ''; };
+// A record's day: a day as stored, an instant read in the run's zone when it names one (a scheduled delivery's,
+// state §0.338) — else on the local clock, as the Reports tab reads it.
+const dayIn = (value, ctx) => dayOf(value, ctx?.timezone);
+const monthOf = (day, ctx) => { const d = dayIn(day, ctx); return d ? d.slice(0, 7) : ''; };
 const daysBetween = (a, b) => { const x = parseLocalDate(a), y = parseLocalDate(b); return x && y ? Math.round((y - x) / 86400000) : null; };
+// An age in days — in a stage, since an activity — is never below 0: a day stamped ahead of the run's own (a server's
+// UTC day against a delivery's evening west of it) reads 0, as daysSince does (§0.338).
+const ageDays = (from, ctx) => { const n = daysBetween(dayIn(from, ctx), ctx.today); return n == null ? null : Math.max(0, n); };
 const avg = (nums) => { const s = nums.filter(n => typeof n === 'number' && Number.isFinite(n)); return s.length ? s.reduce((a, b) => a + b, 0) / s.length : null; };
 const sum = (nums) => nums.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
 const isOpenDeal = (o) => !CLOSED_STAGES.includes(o?.stage);
@@ -75,13 +81,13 @@ const OPP_DIMS = [
     D('stage',              'Stage',              'stage', (o) => str(o.stage) || NONE),
     // A closed deal's close DAY (§0.68: wonDate / lostDate, else the stage change); an open
     // deal's forecast. closeDayOf alone would hand an open deal its last stage change.
-    D('close_date',         'Close date',         'month', (o) => monthOf(CLOSED_STAGES.includes(o.stage) ? closeDayOf(o) : o.forecastedCloseDate) || NONE),
+    D('close_date',         'Close date',         'month', (o, ctx) => monthOf(CLOSED_STAGES.includes(o.stage) ? closeDayOf(o) : o.forecastedCloseDate, ctx) || NONE),
     D('industry',           'Industry',           'text',  (o) => str(o.vertical) || NONE),
     D('territory',          'Territory',          'text',  (o) => str(o.territory) || NONE),
     D('forecast_category',  'Forecast category',  'text',  (o) => categoryLabel(o) || NONE, true),
     D('loss_reason',        'Loss reason',        'text',  (o) => (o.stage === 'Closed Lost' ? lossBucketOf(o, 'Unspecified') : 'Not lost'), true),
-    D('created_date',       'Created date',       'month', (o) => monthOf(o.createdDate || o.createdAt) || NONE, true),
-    D('last_activity_date', 'Last activity date', 'month', (o, ctx) => { const last = ctx.lastActivityByOpp.get(o.id); return last ? monthOf(last) : 'No activity'; }, true),
+    D('created_date',       'Created date',       'month', (o, ctx) => monthOf(o.createdDate || o.createdAt, ctx) || NONE, true),
+    D('last_activity_date', 'Last activity date', 'month', (o, ctx) => { const last = ctx.lastActivityByOpp.get(o.id); return last ? monthOf(last, ctx) : 'No activity'; }, true),
     D('product_line',       'Product line',       'text',  (o) => str(o.products) || NONE, true),
 ];
 const OPP_METRICS = [
@@ -89,7 +95,7 @@ const OPP_METRICS = [
     M('deals',         '# of deals',     'count',  () => 1, 'int'),
     M('avg_deal',      'Avg deal size',  'avg',    (o) => num(o.arr), 'money'),
     M('days_to_close', 'Days to close',  'median', (o) => cycleDaysOf(o), 'days', true),
-    M('days_in_stage', 'Days in stage',  'avg',    (o, ctx) => (isOpenDeal(o) ? daysBetween(dayOf(o.stageChangedDate || o.createdDate || o.createdAt), ctx.today) : null), 'days', true),
+    M('days_in_stage', 'Days in stage',  'avg',    (o, ctx) => (isOpenDeal(o) ? ageDays(o.stageChangedDate || o.createdDate || o.createdAt, ctx) : null), 'days', true),
     // A deal's win chance, the server's (AI scoring batch 2B — Q2: reports gain it; 'AI score' stays for Claude's own stored scores).
     M('win_chance',    'Win chance',     'avg',    (o) => (o.dealScore && Number.isFinite(Number(o.dealScore.score)) ? Number(o.dealScore.score) : null), 'percent', true),
     M('ai_score',      'AI score',       'avg',    (o) => (o.aiScore && Number.isFinite(Number(o.aiScore.score)) ? Number(o.aiScore.score) : null), 'score', true),
@@ -103,7 +109,7 @@ const ACCOUNT_DIMS = [
     D('tier',         'Tier',         'text',  (a) => str(a.accountTier) || NONE),
     D('segment',      'Segment',      'text',  (a) => str(a.accountSegment) || NONE, true),
     D('state',        'State',        'text',  (a) => str(a.state) || NONE, true),
-    D('created_date', 'Created date', 'month', (a) => monthOf(a.createdAt) || NONE, true),
+    D('created_date', 'Created date', 'month', (a, ctx) => monthOf(a.createdAt, ctx) || NONE, true),
 ];
 const ACCOUNT_METRICS = [
     M('accounts',      '# of accounts',  'count', () => 1, 'int'),
@@ -117,7 +123,7 @@ const LEAD_DIMS = [
     D('source',       'Lead source',  'text',  (l) => str(l.source) || NONE),
     D('status',       'Status',       'text',  (l) => str(l.status) || NONE),
     D('score_bucket', 'Score bucket', 'text',  (l) => str(l.leadScoreBucket) || 'Unscored', true),
-    D('created_date', 'Created date', 'month', (l) => monthOf(l.createdAt) || NONE, true),
+    D('created_date', 'Created date', 'month', (l, ctx) => monthOf(l.createdAt, ctx) || NONE, true),
 ];
 const LEAD_METRICS = [
     M('leads',     '# of leads',      'count', () => 1, 'int'),
@@ -129,7 +135,7 @@ const LEAD_METRICS = [
 const ACTIVITY_DIMS = [
     D('rep',     'Rep',     'text',  (a) => str(activityRepOf(a)) || 'Unassigned'),
     D('type',    'Type',    'text',  (a) => str(a.type) || NONE),
-    D('date',    'Date',    'month', (a) => monthOf(a.date || a.createdAt) || NONE),
+    D('date',    'Date',    'month', (a, ctx) => monthOf(a.date || a.createdAt, ctx) || NONE),
     D('outcome', 'Outcome', 'text',  (a) => str(a.outcome) || NONE, true),
 ];
 const ACTIVITY_METRICS = [
@@ -189,13 +195,13 @@ const textFilters = (dims) => dims.filter(d => d.kind === 'text' || d.kind === '
 const daysSinceLastActivity = (o, ctx) => {
     const last = ctx.lastActivityByOpp.get(o.id);
     // A deal with no activity at all has been silent since it was created.
-    return daysBetween(dayOf(last || o.createdDate || o.createdAt), ctx.today);
+    return ageDays(last || o.createdDate || o.createdAt, ctx);
 };
 const OPP_FILTERS = [
     F('status', 'Status', 'choice', ['eq'], (o, ctx, op, value) => (value === 'open' ? isOpenDeal(o) : value === 'won' ? o.stage === 'Closed Won' : value === 'lost' ? o.stage === 'Closed Lost' : true),
         { options: Object.freeze([Object.freeze({ value: 'open', label: 'Open deals' }), Object.freeze({ value: 'won', label: 'Closed won' }), Object.freeze({ value: 'lost', label: 'Closed lost' })]) }),
     F('no_activity_days', 'Days since last activity', 'number', ['gte', 'lte'], (o, ctx, op, value) => cmp(op, daysSinceLastActivity(o, ctx), value), { unit: 'days' }),
-    F('days_in_stage',    'Days in current stage',    'number', ['gte', 'lte'], (o, ctx, op, value) => cmp(op, daysBetween(dayOf(o.stageChangedDate || o.createdDate || o.createdAt), ctx.today), value), { unit: 'days' }),
+    F('days_in_stage',    'Days in current stage',    'number', ['gte', 'lte'], (o, ctx, op, value) => cmp(op, ageDays(o.stageChangedDate || o.createdDate || o.createdAt, ctx), value), { unit: 'days' }),
     F('arr',              'Deal size',                'number', ['gte', 'lte'], (o, ctx, op, value) => cmp(op, num(o.arr), value), { unit: 'money' }),
     ...textFilters(OPP_DIMS),
 ];
@@ -279,13 +285,13 @@ export function resolveDefinition(def) {
 
 // ── The run ─────────────────────────────────────────────────────────────────
 const sourceDayOf = {
-    Opportunities: (o) => dayOf(o.forecastedCloseDate || o.createdDate || o.createdAt),
-    Accounts:      (a) => dayOf(a.createdAt),
-    Leads:         (l) => dayOf(l.createdAt),
-    Activity:      (a) => dayOf(a.date || a.createdAt),
+    Opportunities: (o, ctx) => dayIn(o.forecastedCloseDate || o.createdDate || o.createdAt, ctx),
+    Accounts:      (a, ctx) => dayIn(a.createdAt, ctx),
+    Leads:         (l, ctx) => dayIn(l.createdAt, ctx),
+    Activity:      (a, ctx) => dayIn(a.date || a.createdAt, ctx),
 };
 
-const buildContext = (data, today) => {
+const buildContext = (data, today, timezone) => {
     const opps = Array.isArray(data?.opportunities) ? data.opportunities : [];
     const acts = Array.isArray(data?.activities) ? data.activities : [];
     const lastActivityByOpp = new Map();
@@ -293,7 +299,7 @@ const buildContext = (data, today) => {
     for (const a of acts) {
         if (!a?.opportunityId) continue;
         activityCountByOpp.set(a.opportunityId, (activityCountByOpp.get(a.opportunityId) || 0) + 1);
-        const d = dayOf(a.date || a.createdAt);
+        const d = dayOf(a.date || a.createdAt, timezone);
         if (d && (!lastActivityByOpp.has(a.opportunityId) || lastActivityByOpp.get(a.opportunityId) < d)) lastActivityByOpp.set(a.opportunityId, d);
     }
     const oppsByAccount = new Map();
@@ -328,7 +334,7 @@ const buildContext = (data, today) => {
         if (!oppsByAccount.has(id)) oppsByAccount.set(id, []);
         oppsByAccount.get(id).push(o);
     }
-    return { today, lastActivityByOpp, activityCountByOpp, oppsByAccount };
+    return { today, timezone, lastActivityByOpp, activityCountByOpp, oppsByAccount };
 };
 
 const aggregate = (metric, rows, ctx) => {
@@ -349,7 +355,8 @@ const stageRank = (stages) => { const m = new Map(); stages.forEach((s, i) => m.
  * Run a report definition over the datasets.
  *   def:  { source, dims: [ref…], metrics: [ref…], period: 'all'|'FY'|'Q1'..'Q4'|'custom', from, to, where: [{ id, op, value }…], limit }
  *   data: { opportunities, accounts, leads, activities, pipelines, settings }
- *   opts: { today: Date, fiscalStart: number }
+ *   opts: { today: Date, fiscalStart: number, timezone: string }  — timezone: read each record's instant in that zone
+ *         (a scheduled delivery's, whose `today` is its day there — state §0.338); none, the local clock
  * → { source, dims, metrics, rows: [{ keys: [v…], values: { [metric.id]: number|null }, n }], totals, count, scanned, period, dropped, warnings }
  * Rows are sorted by the first dimension when it is a month or a stage (in order), else by the first metric, descending.
  */
@@ -362,11 +369,12 @@ export function runReport(def, data, opts = {}) {
     // A merged-away account is no row of the Accounts source (state §0.210): "# of accounts" counts the live ones.
     const scanned = source === 'Accounts' ? unarchived(rowsAll) : Array.isArray(rowsAll) ? rowsAll.filter(Boolean) : [];
     const range = periodRange(def?.period || 'all', fiscalStart, { today, from: def?.from || '', to: def?.to || '' });
-    const ctx = { ...buildContext(data, todayDay), settings: data?.settings || {} };
+    const timezone = typeof opts.timezone === 'string' && opts.timezone ? opts.timezone : '';
+    const ctx = { ...buildContext(data, todayDay, timezone), settings: data?.settings || {} };
     // The period first, then the row filters (§0.139) — every filter must hold.
     const { where, dropped: droppedWhere } = resolveWhere(source, def?.where);
     const filters = filtersFor(source);
-    const inRangeRows = range ? scanned.filter(r => inRange(sourceDayOf[source](r), range)) : scanned;
+    const inRangeRows = range ? scanned.filter(r => inRange(sourceDayOf[source](r, ctx), range)) : scanned;
     const inPeriod = where.length
         ? inRangeRows.filter(r => where.every(w => filters.find(f => f.id === w.id).test(r, ctx, w.op, w.value)))
         : inRangeRows;

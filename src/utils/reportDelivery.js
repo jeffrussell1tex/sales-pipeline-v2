@@ -20,6 +20,7 @@
 // on purpose). A schedule stored before §0.140 has no minute and reads as :00.
 import { chartData, formatMetric, formatKey, REPORT_PERIODS } from './reportQuery.js';
 import { escapeHtml as escHtml, escapeMrkdwn } from './escapeMarkup.js';
+import { dayInZone, parseLocalDate } from './dateLocal.js';
 
 export const DELIVERY_CADENCES = Object.freeze([
     Object.freeze({ id: 'daily',   label: 'Every day' }),
@@ -88,6 +89,18 @@ export function localClock(now, timezone) {
     const weekday = Math.max(0, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')));
     const day = parseInt(get('day'), 10) || d.getUTCDate();
     return { hour, minute, weekday, day };
+}
+
+/**
+ * The day a delivery runs its report on (state §0.338, guide §18b169; "Found by §0.337's map" (24)): the delivery's own
+ * day in its own zone, as a Date at that day's local noon — so runReport's period ("This fiscal year", Q1-Q4) and its
+ * day counts (Days in stage, days since the last activity) read the day the schedule is due on, as deliveryDue reads
+ * the hour. It was the function's clock: a delivery due on the evening of the fiscal year's last day, west of UTC,
+ * counted the next year. A delivery naming no zone it can read is UTC's, as cleanDelivery stores it.
+ */
+export function deliveryToday(delivery, now = new Date()) {
+    const d = delivery || {};
+    return parseLocalDate(dayInZone(now, d.timezone));
 }
 
 /** "08:30" for a schedule's hour and minute. */

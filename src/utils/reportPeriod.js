@@ -21,15 +21,24 @@
 // `.slice(0, 10)` on an instant is the UTC day, one day late west of Greenwich
 // after ~7pm; dayOf() reads an instant on the local clock instead (18b26).
 import { quarterOf, quarterStartDate, quarterEndDate } from './quarters.js';
-import { isoLocal, parseLocalDate } from './dateLocal.js';
+import { isoLocal, parseLocalDate, dayInZone } from './dateLocal.js';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A yyyy-mm-dd day for a day string or an instant; '' when unreadable. */
-export function dayOf(value) {
+// An instant written as text says its own offset (`…Z`, `…+05:30`); text with none — "9/15/2026", "2026-09-15 00:00:00" —
+// is a wall-clock day as typed or imported, never an instant.
+const INSTANT_TEXT_RE = /\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+/**
+ * A yyyy-mm-dd day for a day string or an instant; '' when unreadable. An instant is read on the local clock — or,
+ * when `timezone` is named, in that zone (dayInZone): a scheduled delivery reads its records in the zone its day is
+ * (state §0.338, guide §18b169). A day string, or text with no offset, is the day written in any zone.
+ */
+export function dayOf(value, timezone) {
     if (value == null) return '';
     const s = String(value).trim();
     if (DAY_RE.test(s)) return s;
+    if (typeof timezone === 'string' && timezone && (value instanceof Date || INSTANT_TEXT_RE.test(s))) return dayInZone(value instanceof Date ? value : s, timezone) || '';
     const d = parseLocalDate(s);
     return d ? isoLocal(d) : '';
 }

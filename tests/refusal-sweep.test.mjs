@@ -1131,10 +1131,10 @@ const exportSaves = ({ answer, list = [SCH_A], listAnswer = null }) => {
         return answer;
     };
     const h = new Function('schedules', 'setSchedules', 'setShowModal', 'setEditingSched', 'setDsrItems', 'setShowDsrModal',
-        'dbFetch', 'readRefusal', 'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'crypto',
+        'dbFetch', 'readRefusal', 'failureWords', 'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'crypto', 'todayLocal',
         `${stored}\n${fns}\nreturn { saveSchedule, saveDsr };`)(
         list, schedules.set, (v) => did.closed.push(v), (v) => did.editing.push(v), dsr.set, (v) => did.dsrClosed.push(v),
-        dbFetch, readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, { randomUUID: () => 'u1' });
+        dbFetch, readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, { randomUUID: () => 'u1' }, () => '2026-12-07');
     return { h, did, schedules, dsr };
 };
 // [answer, the words, the server's own refusal]. Moved in §0.264 (the unknown-save rule, Part 5): only a 4xx in the
@@ -1196,6 +1196,8 @@ test('Part 4b: a landed schedule save or GDPR request answers nothing, shows the
     const dsrWindowed = exportSaves({ answer: answerOf(200, { dsr: { id: 'dsr_w1', status: 'open' } }) });
     assert.equal(await dsrWindowed.h.saveDsr({ id: 'dsr_w1', subject: 'a@x.test', type: 'access', notes: null }), '');
     assert.equal(dsrWindowed.did.sent[0][2].id, 'dsr_w1', 'REGRESSION: a GDPR request sent an id of its own press, not its window\'s');
+    // §0.338: the screen's day beside the press — the audit row names the due day from it.
+    assert.equal(dsrWindowed.did.sent[0][2].today, '2026-12-07');
 });
 
 // Added in §0.264 (the unknown-save rule, Part 5): landed is landed — a 200 whose body cannot be read is saved (it was "not

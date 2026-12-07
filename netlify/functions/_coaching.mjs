@@ -20,9 +20,10 @@
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // The same shape as src/utils/dateLocal.js isoLocal — a wall-calendar day from
-// the process's local clock. Copied rather than imported: the functions tree
-// does not reach into src/, and function-imports.test.mjs only follows edges
-// between function files.
+// the process's local clock: on the server, the function's zone, not the member's
+// (OPEN_ITEMS §4.2; named in tests/date-local.test.mjs's server scan, §0.338).
+// Kept as a copy; the functions tree does import src/utils (export-runs.mjs,
+// report-deliveries.mjs), so it could be imported instead.
 const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /** yyyy-mm-dd of an instant, or '' when there is none. */

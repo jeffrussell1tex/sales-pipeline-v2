@@ -4,6 +4,8 @@ import { eq, and, desc } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { moveDayOf } from './_stage.mjs';
+import { addDaysYmd } from '../../src/utils/invoices.js';
 
 const HEADERS = {
     'Content-Type':                 'application/json',
@@ -14,12 +16,6 @@ const HEADERS = {
 
 // GDPR SLA: 30 days from submission
 const SLA_DAYS = 30;
-
-const addDays = (date, n) => {
-    const d = new Date(date);
-    d.setDate(d.getDate() + n);
-    return d;
-};
 
 // Only Admins may manage the DSR queue
 const requireAdmin = (userRole) =>
@@ -36,16 +32,10 @@ const sanitize = (d) => ({
     createdBy:   d.createdBy || null,
 });
 
-// Compute a human-readable SLA string from the deadline timestamp
-const slaLabel = (deadline) => {
-    if (!deadline) return '—';
-    const now  = new Date();
-    const d    = new Date(deadline);
-    const days = Math.round((d - now) / 86400000);
-    if (days < 0)  return 'Overdue';
-    if (days === 0) return 'Due today';
-    return `${days} day${days === 1 ? '' : 's'} remaining`;
-};
+// The days left are the screen's to count (state §0.338, guide §18b169; "Found by §0.337's map" (38)): each request
+// goes out with its deadline as stored, and Settings → Data counts calendar days from its own day (src/utils/dsrSla.js
+// slaWordsOf). The server's label rounded the milliseconds to the deadline on the function's clock — "Due today" from
+// 12 hours before it to 12 hours after — and the create's audit row read "due 30 days remaining" for ever.
 
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: HEADERS, body: '' };
@@ -69,13 +59,7 @@ export const handler = async (event) => {
                 .where(eq(dsrQueue.orgId, orgId))
                 .orderBy(desc(dsrQueue.createdAt));
 
-            // Annotate with SLA label for the UI
-            const annotated = rows.map(r => ({
-                ...r,
-                slaLabel: slaLabel(r.slaDeadline),
-            }));
-
-            return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ dsrQueue: annotated }) };
+            return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ dsrQueue: rows }) };
         }
 
         // ── POST — create a new DSR request ───────────────────────────────
@@ -87,7 +71,13 @@ export const handler = async (event) => {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'type must be access or erasure' }) };
             }
 
-            const slaDeadline = addDays(new Date(), SLA_DAYS);
+            // The due day: the day the screen sent (the Admin's own) when it is a real day within one of the
+            // server's, else the server's — plus the SLA's 30 calendar days.
+            const dueDay = addDaysYmd(moveDayOf(data.today, new Date().toISOString().slice(0, 10)), SLA_DAYS);
+            // The deadline is that day, stored as its noon in UTC — the day the audit row names and the day the screen
+            // counts to are one value (slaWordsOf reads it back by its UTC day). It had been creation + 30 × 24 hours
+            // on the function's clock, whose UTC day could differ from the audit row's across a clock change.
+            const slaDeadline = new Date(dueDay + 'T12:00:00Z');
 
             const [inserted] = await db
                 .insert(dsrQueue)
@@ -101,14 +91,12 @@ export const handler = async (event) => {
                 .onConflictDoNothing({ target: dsrQueue.id })
                 .returning();
             if (!inserted) return { statusCode: 409, headers: HEADERS, body: JSON.stringify({ error: 'That request id is already in use.', ...(await ownIdTaken(dsrQueue, data.id, orgId) ? { code: 'idInUse' } : {}) }) };
-            await auditAs(orgId, userId, { action: 'dsr.created', entityType: 'dsr', entityId: inserted.id, entityName: inserted.subject, detail: `${inserted.type} · due ${slaLabel(inserted.slaDeadline)}` });
+            await auditAs(orgId, userId, { action: 'dsr.created', entityType: 'dsr', entityId: inserted.id, entityName: inserted.subject, detail: `${inserted.type} · due ${dueDay}` });
 
             return {
                 statusCode: 201,
                 headers: HEADERS,
-                body: JSON.stringify({
-                    dsr: { ...inserted, slaLabel: slaLabel(inserted.slaDeadline) },
-                }),
+                body: JSON.stringify({ dsr: inserted }),
             };
         }
 
@@ -144,9 +132,7 @@ export const handler = async (event) => {
             return {
                 statusCode: 200,
                 headers: HEADERS,
-                body: JSON.stringify({
-                    dsr: { ...updated, slaLabel: slaLabel(updated.slaDeadline) },
-                }),
+                body: JSON.stringify({ dsr: updated }),
             };
         }
 

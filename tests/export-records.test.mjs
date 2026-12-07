@@ -100,11 +100,13 @@ test('RECORD: a body names a kind, a format and a count of rows — anything els
         { error: 'An export record names only its kind, format and rows, so a request may not name "detail".', field: 'detail' }, 'REGRESSION: a body\'s own text stored in the trail');
 });
 
-test('RECORD: each kind behind the gate of the screen that makes it — the CRM lists every role that reads them, the forecast and the trail an Admin or a Manager, the roster an Admin; a role no rule knows none', () => {
+test('RECORD: each kind behind the gate of the screen that makes it — the Accounts and Contacts lists every role that reads them, the Pipeline, the forecast and the trail an Admin or a Manager, the roster an Admin; a role no rule knows none', () => {
     const { mayExport } = exp;
     const ROLES = ['Admin', 'Manager', 'User', 'Dispatcher', 'Technician', 'ReadOnly', 'Nonsense', undefined];
     const may = (kind) => ROLES.map((r) => mayExport(kind, r));
-    for (const kind of ['accounts', 'contacts', 'pipeline']) assert.deepEqual(may(kind), [true, true, true, true, false, true, false, false], kind);
+    for (const kind of ['accounts', 'contacts']) assert.deepEqual(may(kind), [true, true, true, true, false, true, false, false], kind);
+    // Moved pin (§0.338; Left by §0.337 (h) — Jeff, 7 Dec: "Narrow the gate"): the Pipeline tab draws its Export for canSeeAll.
+    assert.deepEqual(may('pipeline'), [true, true, false, false, false, false, false, false]);
     assert.deepEqual(may('forecast'), [true, true, false, false, false, false, false, false]);
     assert.deepEqual(may('audit'), [true, true, false, false, false, false, false, false]);
     assert.deepEqual(may('users'), [true, false, false, false, false, false, false, false]);

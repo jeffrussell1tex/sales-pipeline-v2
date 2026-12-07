@@ -646,10 +646,10 @@ test('RUN (Part 5): a new export schedule and a GDPR request keep their window\'
             return a;
         };
         const make = new Function('dbFetch', 'schedules', 'setSchedules', 'setDsrItems', 'setShowModal', 'setEditingSched', 'setShowDsrModal',
-            'maybeSaid', 'failureWords', 'landedBefore', 'heardRefusal', 'refusalWords', 'crypto',
+            'maybeSaid', 'failureWords', 'landedBefore', 'heardRefusal', 'refusalWords', 'crypto', 'todayLocal',
             `${storedRowOfSrc()}\nreturn (${handler.trim().replace(/^const \w+ = /, '').replace(/;\s*$/, '')});`);
         const h = make(dbFetch, schedules, st.schedules.set, st.dsr.set, () => { st.closed++; }, () => {}, () => { st.closed++; },
-            maybeSaid, failureWords, landedBefore, heardRefusal, refusalWords, { randomUUID: () => 'MINTED' });
+            maybeSaid, failureWords, landedBefore, heardRefusal, refusalWords, { randomUUID: () => 'MINTED' }, () => '2026-12-07');   // the screen's day (§0.338)
         st.why = await h(payload, newId);
         return st;
     };

@@ -37,7 +37,7 @@ import { writeAudit } from './_lib.mjs';
 import { runReport } from '../../src/utils/reportQuery.js';
 import { fiscalStartOf } from '../../src/utils/quarters.js';
 import {
-    cleanDelivery, deliveryDue, deliveryHasChannel, deliveryTable, deliveryHtmlTable, slackBlocksForReport, periodLabel, noAddresses,
+    cleanDelivery, deliveryDue, deliveryHasChannel, deliveryToday, deliveryTable, deliveryHtmlTable, slackBlocksForReport, periodLabel, noAddresses,
 } from '../../src/utils/reportDelivery.js';
 
 import { isPlaceholderEmail } from '../../src/utils/orgIdentity.js';
@@ -97,10 +97,12 @@ export async function deliverReport(row, { now = new Date(), trigger = 'schedule
     const period = row.filters?.period || 'all';
     const from = row.filters?.from || '', to = row.filters?.to || '';
     // The whole saved definition runs — the period, its custom bounds and the
-    // row filters (§0.139) — so the table sent is the picture the builder showed.
+    // row filters (§0.139) — so the table sent is the picture the builder showed —
+    // on the delivery's own day in its own zone (state §0.338), the day it is due on, each record's instant read in
+    // that zone too (a zone no one knows, or none, UTC — on both sides).
     const result = runReport(
         { source: row.source, dims: Array.isArray(row.dims) ? row.dims : [], metrics: Array.isArray(row.metrics) ? row.metrics : [], period, from, to, where: row.filters?.where || [], limit: 200 },
-        data, { fiscalStart: data.fiscalStart, today: now });
+        data, { fiscalStart: data.fiscalStart, today: deliveryToday(d, now), timezone: d.timezone || 'UTC' });
     const table = deliveryTable(result);
     const url = siteUrl();
     const sent = { email: [], slack: false };

@@ -434,7 +434,13 @@ One commit per verified batch; doc patch in the same commit.
   tests/percent-ranges.test.mjs, tests/products-write.test.mjs). A day
   shown for an instant is the member's day (`dayOf`, `parseLocalDate`;
   an export's file name `todayLocal`) — THE GUARD, tests/date-local.test.mjs's
-  three scans.
+  three scans. Since §0.338 the server's too (guide §18b169): a day a function builds is the day in a zone
+  (`dayInZone`), the day a screen sent (`moveDayOf`) or a stored day read at local noon (`parseLocalDate`) — any
+  other is a line the guard names with its why and count (netlify/functions walked, its own shapes added); a
+  scheduled report runs on its delivery's day and reads its records in that zone (`deliveryToday`, runReport's
+  `timezone`); the GDPR queue's deadline is its due day (the screen's day + 30, stored as that day's UTC noon),
+  its days counted by the screen (`slaWordsOf`); a Pipeline export record is an Admin's or a Manager's (Jeff,
+  7 Dec: "Narrow the gate").
 - A deal's pipeline is one of its org's (§0.297, guide §18b140): the list, its default and the one a deal counts in are
   read through src/utils/pipelines.js, the server's too (Settings' cards alone count the stored list); a pipeline named anew that the org lacks is refused, a
   create naming none takes the org's default, a settings save drops none with open deals (THE GUARD,

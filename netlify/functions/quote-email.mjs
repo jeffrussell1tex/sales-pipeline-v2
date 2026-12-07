@@ -43,6 +43,7 @@ import { contactLineOf, emailOrNull } from '../../src/utils/orgIdentity.js';
 import { quoteTotals } from '../../src/utils/quoteTotals.js';
 import { quoteMoneyRows } from '../../src/utils/quoteMoneyRows.js';
 import { fmtMoney } from '../../src/utils/invoices.js';
+import { parseLocalDate } from '../../src/utils/dateLocal.js';
 
 const responseHeaders = {
     'Content-Type': 'application/json',
@@ -176,7 +177,9 @@ export const handler = async (event) => {
             ? `<div style="text-align:right;font-size:16px;font-weight:700;color:#1c1917;padding:8px 12px;border-top:2px solid #1c1917;">${esc(r.label)}: ${esc(r.value)}</div>`
             : `<div style="text-align:right;font-size:13px;color:#57534e;padding:2px 12px;">${esc(r.label)}: ${esc(r.value)}</div>`).join('');
         const quoteNum = quote.quoteNumber || quote.id;
-        const validUntil = quote.validUntil ? new Date(quote.validUntil).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : null;
+        // The stored day as itself (state §0.338): read at local noon, printed on the same clock — `new Date(day)` was UTC
+        // midnight, the evening before wherever the function's clock is west of UTC.
+        const validUntil = parseLocalDate(quote.validUntil)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) || null;
 
         // ── 4b. Sender signature ──────────────────────────────────────────────
         // Read server-side from the sender's own profile rather than accepted from

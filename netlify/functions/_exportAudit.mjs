@@ -20,7 +20,7 @@ import { crmReadScope, isAppRole } from '../../src/utils/roles.js';
 export const EXPORT_KINDS = Object.freeze({
     accounts: Object.freeze({ label: 'Accounts',        formats: Object.freeze(['CSV']),                   gate: 'crm' }),
     contacts: Object.freeze({ label: 'Contacts',        formats: Object.freeze(['CSV']),                   gate: 'crm' }),
-    pipeline: Object.freeze({ label: 'Pipeline',        formats: Object.freeze(['CSV']),                   gate: 'crm' }),
+    pipeline: Object.freeze({ label: 'Pipeline',        formats: Object.freeze(['CSV']),                   gate: Object.freeze(['Admin', 'Manager']) }),   // the Pipeline tab's Export, drawn for canSeeAll (§0.338)
     forecast: Object.freeze({ label: 'Forecast ledger', formats: Object.freeze(['CSV']),                   gate: Object.freeze(['Admin', 'Manager']) }),   // the Sales Manager tab
     users:    Object.freeze({ label: 'Users',           formats: Object.freeze(['CSV']),                   gate: Object.freeze(['Admin']) }),              // Settings, the Admin's
     audit:    Object.freeze({ label: 'Audit log',       formats: Object.freeze(['CSV', 'JSON', 'NDJSON']), gate: Object.freeze(['Admin', 'Manager']) }),   // the audit-log GET's own gate

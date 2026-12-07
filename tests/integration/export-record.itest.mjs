@@ -6,6 +6,9 @@
 //   - Settings → Data's export (export-runs.mjs) names its run and file by the day the screen sends, within one of the
 //     server's; refuses a body naming the run and a format it does not make; writes JSON without the org's id and CSV
 //     behind the byte-order mark; names who ran each run by member name, in this org only.
+//   - §0.338 (batch 4b): a GDPR request's create and list answer its deadline as stored and no words of the server's,
+//     the create's audit row naming the due day — the screen's day, within one of the server's, plus 30; a Pipeline
+//     export record is an Admin's or a Manager's.
 // Org B's rows reach no one in A, and A's export writes nothing in B.
 //
 // The auth mock fakes the SIGN-IN only (in-org.itest.mjs's pattern). Every handler, gate and query is the real one.
@@ -40,9 +43,13 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 
 const auditHandler = (await import('../../netlify/functions/audit-log.mjs')).handler;
 const runsHandler = (await import('../../netlify/functions/export-runs.mjs')).handler;
+const dsrHandler = (await import('../../netlify/functions/export-dsr.mjs')).handler;
+const { addDaysYmd } = await import('../../src/utils/invoices.js');
+const { dayInZone } = await import('../../src/utils/dateLocal.js');
+const { slaWordsOf } = await import('../../src/utils/dsrSla.js');
 const { BYTE_ORDER_MARK } = await import('../../src/utils/csvCells.js');
 const { db } = await import('../../db/index.js');
-const { settings, users, accounts, auditLog, exportRuns } = await import('../../db/schema.js');
+const { settings, users, accounts, auditLog, exportRuns, dsrQueue } = await import('../../db/schema.js');
 const { eq, and, inArray } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
 
@@ -75,7 +82,7 @@ const record = (who, body, org = A) => call(auditHandler, who, 'POST', body, { e
 const rowsIn = (org) => db.select().from(auditLog).where(and(eq(auditLog.orgId, org), eq(auditLog.action, 'export.download')));
 
 const cleanup = async () => {
-    for (const t of [exportRuns, auditLog, accounts, users, settings]) await db.delete(t).where(inArray(t.orgId, ORGS));
+    for (const t of [dsrQueue, exportRuns, auditLog, accounts, users, settings]) await db.delete(t).where(inArray(t.orgId, ORGS));
 };
 
 before(async () => {
@@ -119,7 +126,7 @@ test('§0.337 the record: one row in the caller\'s org, built by the server from
 test('§0.337 the record: each kind behind its screen\'s gate — a refused role writes nothing', async () => {
     const cases = [
         ['accounts', 'CSV', { admin: 201, manager: 201, rep: 201, reader: 201, disp: 201, tech: 403 }],
-        ['pipeline', 'CSV', { admin: 201, rep: 201, tech: 403 }],
+        ['pipeline', 'CSV', { admin: 201, manager: 201, rep: 403, reader: 403, disp: 403, tech: 403 }],   // §0.338: the tab's canSeeAll
         ['forecast', 'CSV', { admin: 201, manager: 201, rep: 403, reader: 403, disp: 403, tech: 403 }],
         ['users',    'CSV', { admin: 201, manager: 403, rep: 403, reader: 403 }],
         ['audit',    'NDJSON', { admin: 201, manager: 201, rep: 403, disp: 403 }],
@@ -219,4 +226,43 @@ test('§0.337 Settings → Data: who ran each run, by member name in this org �
     assert.equal(by.run_itest_exprec_gone, null, 'a maker who is no member of A — named by no one, though B holds them');
     const inB = await call(runsHandler, WHO.admin, 'GET', undefined, undefined, B);
     assert.ok(!inB.body.runs.some((r) => r.id.startsWith('run_itest_exprec_')), 'B lists none of A\'s runs');
+});
+
+// ── §0.338 the GDPR queue: the server sends the deadline, the audit row names the due day ──
+test('§0.338 GDPR request: the create answers its deadline and no words; the audit row names the screen\'s day plus 30, in A only', async () => {
+    const serverDay = new Date().toISOString().slice(0, 10);
+    const screenDay = addDaysYmd(serverDay, -1);   // an evening west of UTC: the screen's day, one behind the server's
+    const made = await call(dsrHandler, WHO.admin, 'POST', { id: 'dsr_itest_exprec_1', subject: 'a@itest-exprec.local', type: 'access', today: screenDay });
+    assert.equal(made.status, 201);
+    assert.ok(made.body.dsr.slaDeadline, 'the deadline as stored');
+    assert.ok(!('slaLabel' in made.body.dsr), 'no words of the server\'s');
+    const far = await call(dsrHandler, WHO.admin, 'POST', { id: 'dsr_itest_exprec_2', subject: 'b@itest-exprec.local', type: 'erasure', today: '2001-01-01' });
+    assert.equal(far.status, 201);
+    const trail = await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.action, 'dsr.created')));
+    const detail = Object.fromEntries(trail.map((r) => [r.entityId, r.detail]));
+    assert.equal(detail.dsr_itest_exprec_1, `access · due ${addDaysYmd(screenDay, 30)}`, 'the screen\'s day + 30');
+    assert.equal(detail.dsr_itest_exprec_2, `erasure · due ${addDaysYmd(serverDay, 30)}`, 'a day further than one from the server\'s: the server\'s');
+    // The deadline is the audit row's day, stored as its noon in UTC: the create's answer and the GET's read back
+    // through the driver both name it, and the screen's words count to it.
+    assert.equal(dayInZone(made.body.dsr.slaDeadline, 'UTC'), addDaysYmd(screenDay, 30), 'the create\'s deadline is the audit row\'s day');
+    assert.equal(dayInZone(far.body.dsr.slaDeadline, 'UTC'), addDaysYmd(serverDay, 30));
+    const listed = await call(dsrHandler, WHO.admin, 'GET');
+    assert.equal(listed.status, 200);
+    const mine = listed.body.dsrQueue.filter((r) => r.id.startsWith('dsr_itest_exprec_'));
+    assert.deepEqual(mine.map((r) => r.id).sort(), ['dsr_itest_exprec_1', 'dsr_itest_exprec_2']);
+    assert.ok(mine.every((r) => r.slaDeadline && !('slaLabel' in r)));
+    const one = mine.find((r) => r.id === 'dsr_itest_exprec_1');
+    assert.equal(dayInZone(one.slaDeadline, 'UTC'), addDaysYmd(screenDay, 30), 'stored and read back as that day');
+    assert.deepEqual(slaWordsOf(one.slaDeadline, screenDay), { text: '30 days remaining', overdue: false, due: addDaysYmd(screenDay, 30) },
+        'the screen that sent its day reads 30 days');
+    const inB = await call(dsrHandler, WHO.admin, 'GET', undefined, undefined, B);
+    assert.ok(!inB.body.dsrQueue.some((r) => r.id.startsWith('dsr_itest_exprec_')), 'B lists none of A\'s requests');
+    assert.equal((await db.select().from(auditLog).where(and(eq(auditLog.orgId, B), eq(auditLog.action, 'dsr.created')))).length, 0, 'nothing written in B');
+});
+
+test('§0.338 the Pipeline export record: an Admin or a Manager, never a Sales Rep', async () => {
+    const before = (await rowsIn(A)).length;
+    assert.equal((await record(WHO.rep, { kind: 'pipeline', format: 'CSV', rows: 3 })).status, 403);
+    assert.equal((await rowsIn(A)).length, before, 'nothing written');
+    assert.equal((await record(WHO.manager, { kind: 'pipeline', format: 'CSV', rows: 3 })).status, 201);
 });

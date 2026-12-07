@@ -45,6 +45,20 @@ export function todayLocal() {
     return isoLocal(new Date());
 }
 
+// The day an instant falls on in a named IANA zone, yyyy-mm-dd (state §0.338, guide §18b169): the day a function
+// builds for a delivery, a member or an org whose zone it knows -- never the function's own clock, which is the
+// server's zone, not theirs. A zone that cannot be read is UTC (as reportDelivery.js cleanDelivery stores one); an
+// instant that cannot be read is null.
+export function dayInZone(at, timezone) {
+    const d = at instanceof Date ? at : (typeof at === 'number' || (typeof at === 'string' && at.trim())) ? new Date(at) : null;
+    if (!d || Number.isNaN(d.getTime())) return null;
+    let tz = 'UTC';
+    if (typeof timezone === 'string' && timezone) {
+        try { new Intl.DateTimeFormat('en-CA', { timeZone: timezone }); tz = timezone; } catch { /* a zone no one knows: UTC */ }
+    }
+    return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
 // ── THE READ SIDE ────────────────────────────────────────────
 // The rule above has a mirror. A yyyy-mm-dd string stands for a day on a wall
 // calendar and must be read at LOCAL noon: `new Date('2026-09-01')` is UTC

@@ -492,7 +492,7 @@ export const ROWS = {
             'Admin: dsrQueue=mine,theirs,none ; from dsr_queue where org_id = \'org_a\' order by created_at desc',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'dsrQueue': 'completedAt createdAt createdBy id notes orgId slaDeadline slaLabel status subject type updatedAt',
+            'dsrQueue': 'completedAt createdAt createdBy id notes orgId slaDeadline status subject type updatedAt',
         }],
     ],
     'export-runs': [
