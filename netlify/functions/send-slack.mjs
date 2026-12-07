@@ -458,8 +458,28 @@ export const slackTemplates = {
 };
 
 // ── HTTP handler — POST /.netlify/functions/send-slack ────────────────────────
-// Allows the frontend to send a test message or trigger ad-hoc Slack posts.
+// The Admin's "Send test message" (Configure Slack): the test template alone, to the Slack URL typed in the dialog or
+// the org's saved one. It posts the app's own words and nothing a request writes (state §0.336; Jeff, 7 Dec: "Refuse in
+// words") — before, the body's `text` and `blocks` went out as given: any mrkdwn, `<!channel>`, a block saying
+// `verbatim: false`. A body naming any of TEST_BODY_FIELDS is refused naming it, and nothing is posted.
 import { verifyAuth, requireRole } from './auth.mjs';
+import { orgIdentityFor } from './_orgIdentity.mjs';
+
+export const TEST_BODY_FIELDS = Object.freeze(['text', 'blocks', 'type']);
+export const testFieldRefused = (field) => `The Slack test posts its own message, so a request may not name "${field}".`;
+export const TEST_BODY_NOT_OBJECT = 'A Slack test takes an object, naming at most a webhook URL.';
+
+// The org's name on the test (Jeff, 7 Dec: "Name the org"): the org-identity rule — the Company profile's name, else the
+// org's own name in Clerk — read by the caller's org, never a body's. A label, so a read that fails posts the test
+// without the name (said in the log), never another org's.
+async function testOrgName(orgId) {
+    try {
+        return (await orgIdentityFor(orgId)).name;
+    } catch (e) {
+        console.warn('send-slack: the test posts without the org name; it could not be read:', e.message);
+        return '';
+    }
+}
 
 const HEADERS = {
     'Content-Type':                 'application/json',
@@ -481,17 +501,24 @@ export const handler = async (event) => {
     if (forbidden) return forbidden;
 
     try {
-        const { type, webhookUrl, text, blocks } = JSON.parse(event.body || '{}');
+        let body = null;
+        try { body = JSON.parse(event.body || '{}'); } catch { /* not JSON — refused below, as any body that is no object */ }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: TEST_BODY_NOT_OBJECT }) };
+        // Refused before anything is read or posted: the test's words are the template's.
+        const named = TEST_BODY_FIELDS.find((field) => Object.hasOwn(body, field));
+        if (named) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: testFieldRefused(named), field: named }) };
 
-        // If explicit webhookUrl provided (e.g. testing a new config), use it directly
-        const url = webhookUrl || null;
+        // A webhook URL typed in the dialog (tested before Save) is used directly — a Slack Incoming Webhook only.
+        const url = body.webhookUrl || null;
         if (url) {
             const checked = validateSlackWebhookUrl(url);
             if (!checked.ok) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: checked.error }) };
-            await sendSlack({ webhookUrl: url, text: text || slackTemplates.test({}).text, blocks });
+            const orgName = await testOrgName(orgId);
+            await sendSlack({ webhookUrl: url, ...slackTemplates.test({ orgName }) });
         } else {
-            // Otherwise look up the org's stored webhook
-            const sent = await sendSlackToOrg(orgId, { text: text || slackTemplates.test({}).text, blocks });
+            // Otherwise the org's stored webhook.
+            const orgName = await testOrgName(orgId);
+            const sent = await sendSlackToOrg(orgId, slackTemplates.test({ orgName }));
             if (!sent) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Slack is not configured for this workspace' }) };
         }
 

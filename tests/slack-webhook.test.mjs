@@ -73,7 +73,67 @@ test('send-slack: the handler is Admin-only, and a typed test URL is checked bef
     assert.ok(s.includes("requireRole(auth, ['Admin'], HEADERS)") && s.indexOf("requireRole(auth, ['Admin'], HEADERS)") < s.indexOf('JSON.parse(event.body'), 'the gate sits before the body is read');
     assert.ok(s.includes('            const checked = validateSlackWebhookUrl(url);'));
     assert.ok(s.includes('            if (!checked.ok) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: checked.error }) };'));
-    assert.ok(s.includes('await sendSlack({ webhookUrl: url, text: text || slackTemplates.test({}).text, blocks });'), 'the org path is untouched');
+    assert.ok(s.includes('            await sendSlack({ webhookUrl: url, ...slackTemplates.test({ orgName }) });'), 'the typed URL gets the test template alone (state §0.336)');
+});
+
+// State §0.336 (Jeff, 7 Dec: "Refuse in words", "Name the org"; OPEN_ITEMS "Left by §0.329" (e), "Left by §0.330" (c)):
+// the test posts the app's own words — a body naming text, blocks or type is refused naming it before anything is read or
+// posted; both paths post slackTemplates.test with the org's name read by the caller's org. The behaviour is run in
+// tests/integration/send-slack.itest.mjs; this holds the shape.
+test('send-slack §0.336: the test posts its template alone — the body\'s own words refused first, the org named by its own read', () => {
+    const s = code(read('netlify/functions/send-slack.mjs'));
+    const h = s.slice(s.indexOf('export const handler = async (event) => {'));
+    assert.ok(s.includes('export const handler = async (event) => {'));
+    assert.ok(s.includes("export const TEST_BODY_FIELDS = Object.freeze(['text', 'blocks', 'type']);"));
+    assert.ok(s.includes("import { orgIdentityFor } from './_orgIdentity.mjs';"));
+    const order = [
+        "const forbidden = requireRole(auth, ['Admin'], HEADERS);",
+        'let body = null;',
+        "try { body = JSON.parse(event.body || '{}'); } catch { /* not JSON — refused below, as any body that is no object */ }",
+        "if (!body || typeof body !== 'object' || Array.isArray(body)) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: TEST_BODY_NOT_OBJECT }) };",
+        'const named = TEST_BODY_FIELDS.find((field) => Object.hasOwn(body, field));',
+        'if (named) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: testFieldRefused(named), field: named }) };',
+        'const url = body.webhookUrl || null;',
+        'if (url) {',
+        'const checked = validateSlackWebhookUrl(url);',
+        'await sendSlack({ webhookUrl: url, ...slackTemplates.test({ orgName }) });',
+        '} else {',
+        'const sent = await sendSlackToOrg(orgId, slackTemplates.test({ orgName }));',
+        "if (!sent) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Slack is not configured for this workspace' }) };",
+    ];
+    for (let i = 0; i < order.length; i++) {
+        assert.ok(h.includes(order[i]), order[i]);
+        if (i) assert.ok(h.includes(order[i - 1]) && h.indexOf(order[i - 1]) < h.indexOf(order[i]), `${order[i - 1]} before ${order[i]}`);
+    }
+    assert.equal(h.split('const orgName = await testOrgName(orgId);').length - 1, 2, 'each path reads the org name, after its URL is settled');
+    assert.ok(h.includes('const checked = validateSlackWebhookUrl(url);') && h.indexOf('const checked = validateSlackWebhookUrl(url);') < h.indexOf('const orgName = await testOrgName(orgId);'), 'a typed URL checked before the read');
+    // Each path's name read inside its own branch, right before its own template (comments are taken out by code()).
+    assert.ok(h.includes([
+        '            if (!checked.ok) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: checked.error }) };',
+        '            const orgName = await testOrgName(orgId);',
+        '            await sendSlack({ webhookUrl: url, ...slackTemplates.test({ orgName }) });',
+        '        } else {',
+        '            const orgName = await testOrgName(orgId);',
+        '            const sent = await sendSlackToOrg(orgId, slackTemplates.test({ orgName }));',
+    ].join('\n')), 'the typed path: checked, named, posted; the saved webhook: named, posted');
+    // Nothing of the body but its webhook URL is read: no `text`, `blocks` or `type` named anywhere in the handler.
+    for (const word of ['body.text', 'body.blocks', 'body.type', '{ type,', ' text ||', ', blocks }']) assert.ok(!h.includes(word), `the handler reads no ${word}`);
+    // The name: the identity rule's, by the caller's org; a failed read posts without it.
+    // Whole, so a failed read can neither throw (the test a 500) nor post another name.
+    assert.ok(s.includes([
+        'async function testOrgName(orgId) {',
+        '    try {',
+        '        return (await orgIdentityFor(orgId)).name;',
+        '    } catch (e) {',
+        "        console.warn('send-slack: the test posts without the org name; it could not be read:', e.message);",
+        "        return '';",
+        '    }',
+        '}',
+    ].join('\n')), "testOrgName whole: the identity rule by the caller's org; a failed read, the test without the name");
+    // The refusals' own words, as the Admin reads them.
+    assert.ok(s.includes('export const testFieldRefused = (field) => `The Slack test posts its own message, so a request may not name "${field}".`;'));
+    assert.ok(s.includes("export const TEST_BODY_NOT_OBJECT = 'A Slack test takes an object, naming at most a webhook URL.';"));
+    assert.ok(s.includes("    test: ({ orgName }) => ({\n        text: `✅ Accelerep is connected to Slack${orgName ? ` for *${m(orgName)}*` : ''}. Pipeline alerts and digests will post here.`,\n    }),"), 'the template: text only, the name escaped');
 });
 
 test('send-slack: sendSlack itself refuses a non-Slack destination, so a stored URL is pinned too', () => {

@@ -351,7 +351,11 @@ One commit per verified batch; doc patch in the same commit.
   (lead-intake `{ outside: true }`, a Convert `{ outside: fromWebForm(lead) }`,
   known by its id, `WEB_LEAD_ID`) are read as written whole; every
   dispatcher and each call's kind named (guide §18b162; THE GUARD,
-  tests/slack-verbatim.test.mjs).
+  tests/slack-verbatim.test.mjs). Since §0.336 the Admin's Slack test
+  posts its template alone: a body naming `text`, `blocks` or `type` is a
+  400 naming it, nothing posted; the org named by the identity rule, read
+  by the caller's org, the test posted without the name when that read
+  fails (guide §18b167; tests/slack-webhook.test.mjs).
 - A merge field is read in once, from the text its author wrote (§0.331,
   guide §18b163; Jeff, 4 Dec: "Fix the {{field}} leak"; THE GUARD,
   tests/merge-once.test.mjs): an automation rule's own subject, body,

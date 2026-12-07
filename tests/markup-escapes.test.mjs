@@ -675,8 +675,9 @@ const slackBuilt = (A, e, seen = new Set()) => {
 const SLACK_NAMED = {
     'netlify/functions/send-slack.mjs': {
         '{ webhookUrl, text, blocks }': [1, "sendSlackToOrg handing on what its own caller built — each caller held here", '62a6b2ad26'],
-        '{ webhookUrl: url, text: text || slackTemplates.test({}).text, blocks }': [1, "the Admin's test post: the body's own text and blocks, Admin only, to their own org (OPEN_ITEMS \"Left by §0.329\" (e))", '0acd7bb006'],
-        '{ text: text || slackTemplates.test({}).text, blocks }': [1, "the Admin's test post to the saved webhook, likewise", '0acd7bb006'],
+        // The Admin's test to a typed Slack URL: the test template alone, spread beside the URL (state §0.336 — the body's
+        // own text and blocks are refused); its other half, to the saved webhook, is a template call the guard reads.
+        '{ webhookUrl: url, ...slackTemplates.test({ orgName }) }': [1, "the Admin's test post to the Slack URL typed in Configure Slack: slackTemplates.test alone, the org's name read by the caller's org (state §0.336)", 'dca2d05aed'],
     },
 };
 // A mail: an emailTemplates.* call (by its name or its key), a const set to one, or an object whose html is a piece SCAN
