@@ -12,6 +12,7 @@ import { SPDrag } from './shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
 import { unarchived } from '../../../utils/pickLink.js';
+import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 
 // The defaults carried a typed `n` per industry (118, 74, 62…) that nothing
 // rendered — the Distribution card counts the org's own accounts — but every
@@ -131,7 +132,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
         setRenamingInd(null); setRenameIndVal(''); setDirty(true);
     };
     const handleDuplicateInd = (ind) => {
-        const clone = { ...ind, k: ind.k + ' (copy)' };
+        const clone = { ...ind, k: fitWithTail(ind.k, ' (copy)', COLUMN_MAX['accounts.industry']) };   // fits the column its copies go to (state §0.335)
         setIndustries(prev => [...prev, clone]); setDirty(true); setOpenIndKebab(null);
     };
     const handleInsertAbove = (i) => {

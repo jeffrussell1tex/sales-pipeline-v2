@@ -1,5 +1,6 @@
 import { db } from '../../db/index.js';
 import { dispatchCustomers, dispatchServiceLocations } from '../../db/schema.js';
+import { fitColumn } from '../../src/utils/columnFit.js';
 import { eq, and, ne, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { dispatchGate } from './_dispatchGate.mjs';
@@ -208,7 +209,7 @@ export const handler = async (event) => {
                     id:            data.id,
                     orgId,
                     customerId:    data.customerId,
-                    name:          data.name,
+                    name:          fitColumn(dispatchServiceLocations.name, data.name),   // the job's address, the app's own copy: cut to its column (state §0.335)
                     address:       data.address,
                     city:          data.city,
                     state:         data.state         ?? null,
@@ -248,6 +249,7 @@ export const handler = async (event) => {
                 ['name','address','city','state','zip','accessNotes','locationType',
                  'squareFeet','floors','isDefault','gateCode','contactOnSite','contactPhone','notes',
                 ].forEach(f => { if (f in data) updates[f] = data[f]; });
+                if ('name' in updates) updates.name = fitColumn(dispatchServiceLocations.name, updates.name);   // as the create's (state §0.335)
                 // Answered from its own write (state §0.268): a read after it could fail with the write landed, a 500 over a save that
                 // took (census-D §2C).
                 const [updated] = await db.update(dispatchServiceLocations).set(updates)

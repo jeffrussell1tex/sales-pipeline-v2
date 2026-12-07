@@ -17,6 +17,7 @@ import { deletionAudit } from './_audit.mjs';
 import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282)
 import { partialRows } from './_sanitize.mjs';
+import { fitColumn } from '../../src/utils/columnFit.js';
 import { checkLinks, checkBulkLinks, clearStrayLinks } from './_links.mjs';
 
 // The links a contact stores, each a live row of this org when a write names it anew (state §0.199):
@@ -74,7 +75,7 @@ export const handler = async (event) => {
         assignedRep:       d.assignedRep       || null,
         assignedTerritory: d.assignedTerritory || null,
         doNotContact:      d.doNotContact === true ? true : false,
-        buyerPersona:      d.buyerPersona      || null,
+        buyerPersona:      fitColumn(contacts.buyerPersona, d.buyerPersona || null),   // a persona's name, cut to its column (§0.335)
     });
 
     try {

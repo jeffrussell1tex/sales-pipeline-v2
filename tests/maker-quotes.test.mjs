@@ -10,6 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fitColumn, COLUMN_MAX } from '../src/utils/columnFit.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const code = (src) => src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
@@ -31,7 +32,8 @@ const STAMP = 'createdBy: (await getCallerName(auth.userId, orgId)) || null,';
 const sanitizeOf = () => {
     const list = between(SRC, 'const ALLOWED_FIELDS = [', '];') + '];';
     const fn = between(SRC, 'function sanitize(data) {', '\n}\n') + '\n}';
-    return new Function(`${list}\n${fn}\nreturn sanitize;`)();
+    // Moved (§0.335): the sanitize cuts a quote's name to its column — it runs with fitColumn and the column's length.
+    return new Function('fitColumn', 'quotes', `${list}\n${fn}\nreturn sanitize;`)(fitColumn, { name: { length: COLUMN_MAX['quotes.name'] } });
 };
 const FORGED = Object.freeze({ id: 'q_1', opportunityId: 'opp_1', name: 'Q v1', createdBy: 'Mallory', notes: 'n' });
 
@@ -42,6 +44,8 @@ test('the allowlist leaves the maker out: sanitize drops a body\'s createdBy and
     const out = sanitize({ ...FORGED });
     assert.ok(!('createdBy' in out), 'REGRESSION: the body names the maker');
     assert.deepEqual(out, { id: 'q_1', opportunityId: 'opp_1', name: 'Q v1', notes: 'n' });
+    assert.equal(sanitize({ name: 'n'.repeat(600) }).name, 'n'.repeat(500), 'a name over its column is cut (§0.335)');
+    assert.ok(!('name' in sanitize({ notes: 'n' })), 'a body naming no name gets none');
     const allowed = code(between(SRC, 'const ALLOWED_FIELDS = [', '];'));
     assert.ok(!allowed.includes("'createdBy'"), 'who made a quote is never the body\'s');
     assert.ok(allowed.includes("'notes', 'approvalNote', 'approvalTier', 'approvalReason',"), 'the line it left');

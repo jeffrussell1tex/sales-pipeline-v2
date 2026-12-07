@@ -44,6 +44,7 @@ import {
     isAutomationTrigger, mergedOr, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
 } from '../../src/utils/automationEvents.js';
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
+import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── Condition evaluation ──────────────────────────────────────────────────────
 // Each condition: { field, operator, value }
@@ -125,7 +126,9 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
                 else if (!data.owner_id) note = gone ? `${gone}, and the record has no owner — task left unassigned` : 'the record has no owner — task left unassigned';
                 else note = gone ? `${gone}, nor is the record's owner — task left unassigned` : 'the record\'s owner is not an active member here — task left unassigned';
             }
-            await db.insert(tasks).values({ ...row, ownerId, orgId, createdAt: new Date(), updatedAt: new Date() });
+            // The title the rule built — its default with the record's own words, or the author's merged — cut to its
+            // column (state §0.335): a longer one failed the insert whole, the run an error.
+            await db.insert(tasks).values({ ...row, title: fitColumn(tasks.title, row.title), assignedTo: fitColumn(tasks.assignedTo, row.assignedTo), ownerId, orgId, createdAt: new Date(), updatedAt: new Date() });
             return { type: 'create_task', status: 'ok', taskId: row.id, note };
         }
 

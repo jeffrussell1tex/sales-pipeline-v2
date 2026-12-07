@@ -8,6 +8,7 @@ import { serverErrorBody, auditAs, resolveCaller } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { claimRefused, rowLock } from './_lib.mjs';   // a batch its claim aborted (22012); the row it holds meanwhile (§0.295)
 import { checkLinks } from './_links.mjs';
+import { fitColumn } from '../../src/utils/columnFit.js';   // a Settings list's name, cut to its column (state §0.335)
 
 // A claim's deal and its SPIFF (state §0.204 — Jeff, 15 Oct: "Any of this org's, refuse"): a deal of this org,
 // an entry of its SPIFF list — any, an inactive one too — when a write names it anew; one the claim holds is
@@ -68,7 +69,7 @@ const headers = {
 const sanitize = (d) => ({
     id:              d.id,
     spiffId:         d.spiffId         || null,
-    spiffName:       d.spiffName       || null,
+    spiffName:       fitColumn(spiffClaims.spiffName, d.spiffName || null),   // the SPIFF list's name (state §0.335)
     opportunityId:   d.opportunityId   || null,
     opportunityName: d.opportunityName || null,
     account:         d.account         || null,

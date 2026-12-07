@@ -38,6 +38,7 @@ import { isoLocal } from './dateLocal.js';
 import { probabilityOf, probabilityOfCell } from './dealProbability.js';
 import { categoryOf, categoryToStore } from './stages.js';
 import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
+import { charCount, COLUMN_MAX } from './columnFit.js';
 
 const str = (v, max = 500) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -386,8 +387,41 @@ export function updateFieldPatch(params) {
         const { value } = categoryToStore(p.value);   // one of the four, as the deal window stores it (state §0.301): any word at all was stored, and counted as Pipeline
         return value === undefined ? { ok: false, reason: `${field} must be commit, best case, pipeline or omit` } : { ok: true, field, value };
     }
-    const value = str(p.value, 500);
+    // The column's own length (state §0.335; Jeff, 7 Dec: "Refuse in words"): Vertical, Territory and Team are varchar(255), and
+    // a longer value failed the deal's update on every firing — the run an error, the deal unchanged. Refused here, so the
+    // rule's Save says it and the engine skips a stored one with this reason; Next steps (text) keeps its cut at 500.
+    const max = STRING_FIELD_MAX[field];
+    const typed = typeof p.value === 'string' ? p.value.trim() : p.value == null ? '' : String(p.value).trim();
+    if (max && charCount(typed) > max) return { ok: false, tooLong: true, reason: `${updatableLabelOf(field)} can be at most ${max} characters` };
+    const value = max ? typed : str(p.value, 500);   // a held-to-column value is written whole, never cut by UTF-16 units
     return { ok: true, field, value: value || null };
+}
+
+// The update_field text fields a varchar holds, by its length (columnFit.js COLUMN_MAX, held to db/schema.ts by THE GUARD).
+export const STRING_FIELD_MAX = Object.freeze({
+    vertical:  COLUMN_MAX['opportunities.vertical'],
+    territory: COLUMN_MAX['opportunities.territory'],
+    team:      COLUMN_MAX['opportunities.team'],
+});
+const updatableLabelOf = (field) => UPDATABLE_FIELD_OPTIONS.find((o) => o.key === field)?.label || field;
+
+/**
+ * A rule's save refused for an update_field value longer than its column (state §0.335), or null: each update_field
+ * action the body sends, unless the stored rule holds an update_field action of that field and that very value — one
+ * stored before this rule is never asked again (the engine skips it on the run, saying why). → { status: 400, error, field }.
+ */
+export function updateFieldsRefused(actions, heldActions) {
+    const held = new Set((Array.isArray(heldActions) ? heldActions : [])
+        .filter((a) => a && a.type === 'update_field' && a.params && typeof a.params === 'object')
+        .map((a) => JSON.stringify([String(a.params.field ?? ''), String(a.params.value ?? '')])));
+    for (const a of Array.isArray(actions) ? actions : []) {
+        if (!a || a.type !== 'update_field') continue;
+        const patch = updateFieldPatch(a.params);
+        if (patch.ok || !patch.tooLong) continue;
+        if (held.has(JSON.stringify([String(a.params?.field ?? ''), String(a.params?.value ?? '')]))) continue;
+        return { status: 400, error: patch.reason + '.', field: 'actions' };
+    }
+    return null;
 }
 
 // What a condition compares for a field: a forecast category in any of its spellings is one (state §0.301) — a rule that sets

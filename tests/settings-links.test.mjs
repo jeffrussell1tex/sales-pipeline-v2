@@ -395,14 +395,14 @@ test('S16 — users.mjs: a team\'s name paired with its id on the PUT (before th
     const order = [
         'const [before] = await db.select({ profile: users.profile, active: users.active, clerkUserId: users.clerkUserId, team: users.team }).from(users)',
         'const pairedTeam = teamPaired(data, { team: before?.team, teamId: before?.profile?.teamId }, await teamNameLookup(data, orgId));',
-        'if (pairedTeam) { clean.team = pairedTeam.team; clean.profile = { ...clean.profile, teamId: pairedTeam.teamId }; }',
+        'if (pairedTeam) { clean.team = fitColumn(users.team, pairedTeam.team); clean.profile = { ...clean.profile, teamId: pairedTeam.teamId }; }',   // cut to its column since §0.335
         'const prevTeam = before?.profile?.teamId || null, nextTeam = clean.profile?.teamId || null;',
         'if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;',
     ].map(at);
     assert.deepEqual(order, [...order].sort((a, b) => a - b), 'REGRESSION: the pairing after the stamp — a name that unlinks the team keeps its join date');
     const create = between(u, "const createRole = data.userType || data.role || 'User';", 'const result = await upsertUser(clean);');
     assert.ok(create.includes('const teamed = await checkLinks(TEAM_LINK, data, null, orgId);') && create.indexOf('const newTeam = teamPaired(data, null, await teamNameLookup(data, orgId));') > create.indexOf('const teamed = await checkLinks(TEAM_LINK, data, null, orgId);'), 'the create pairs after its team check');
-    assert.ok(create.includes('if (newTeam) { clean.team = newTeam.team; clean.profile = { ...clean.profile, teamId: newTeam.teamId }; }'));
+    assert.ok(create.includes('if (newTeam) { clean.team = fitColumn(users.team, newTeam.team); clean.profile = { ...clean.profile, teamId: newTeam.teamId }; }'));   // cut to its column since §0.335
     assert.ok(u.includes('const teamNames = await teamNamesInOrg(orgId);'));
     assert.ok(u.includes("team:      (typeof invite.teamId === 'string' && liveTeams.has(invite.teamId) && teamNames.get(invite.teamId)) || invite.team || null,"), 'an invitation\'s team by the list\'s name');
     // The removals (Q9): the DELETE only for a member of this org, both ids; the revoke the row's; the clear every row's.
@@ -430,7 +430,7 @@ test('S17 — users-sync.mjs writes no team (J2): Clerk\'s user metadata is one 
     const y = code(read('netlify/functions/users-sync.mjs'));
     assert.doesNotMatch(y, /publicMetadata\?\.team/, 'REGRESSION: the sync reads a team from Clerk again');
     assert.doesNotMatch(y, /patch\.team\b/, 'REGRESSION: the sync fills a blank team');
-    assert.ok(y.includes('const territory = cu.publicMetadata?.territory ?? null;'), 'the territory still (filed)');
+    assert.ok(y.includes('const territory = fitColumn(users.territory, cu.publicMetadata?.territory ?? null);'), 'the territory still (filed), cut to its column since §0.335');
     const create = between(y, 'await db.insert(users).values({', '}).onConflictDoNothing();');
     assert.doesNotMatch(create, /\bteam\b/, 'REGRESSION: a new row from Clerk carries a team with no id');
 });

@@ -13,6 +13,7 @@ import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
 import { standsFor } from '../../utils/pickLink.js';
+import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
 
 // A deal's close date as "Nov 30, 2026"; a value that is not a date shows as it is
 // written. The row read closeDate, which a deal does not have — its close date is
@@ -91,7 +92,7 @@ function TextInput({ value, onChange, placeholder, type = 'text' }) {
     );
 }
 
-function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp }) {
+function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp, maxLength }) {
     const [open, setOpen] = useState(false);
     const safeVal = value || '';
     const { shown, more } = open ? matchSearch(suggestions, safeVal) : { shown: [], more: 0 };   // ranked while the list is open, the cut announced (state §0.194)
@@ -100,6 +101,7 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
             <input
                 type="text"
                 value={safeVal}
+                maxLength={maxLength}   // the column's length: a member types no more than it holds (state §0.335)
                 onChange={e => { onChange(e.target.value); setOpen(true); }}
                 onFocus={() => setOpen(true)}
                 onBlur={() => setTimeout(() => setOpen(false), 200)}
@@ -735,13 +737,14 @@ export default function AccountRail() {
                                         suggestions={industryList}
                                         onSelect={v => setVerticalSearch(v)}
                                         placeholder="Type or select…"
+                                        maxLength={COLUMN_MAX['accounts.industry']}
                                     />
                                 </FieldGroup>
                                 <FieldGroup label="Assign Rep">
-                                    <Typeahead value={repSearch} onChange={setRepSearch} suggestions={allRepNames} onSelect={setRepSearch} placeholder="Select rep…" dropUp />
+                                    <Typeahead value={repSearch} onChange={setRepSearch} suggestions={allRepNames} onSelect={setRepSearch} placeholder="Select rep…" dropUp maxLength={COLUMN_MAX['accounts.assigned_rep']} />
                                 </FieldGroup>
                                 <FieldGroup label="Territory">
-                                    <Typeahead value={territorySearch} onChange={setTerritorySearch} suggestions={allTerritories} onSelect={setTerritorySearch} placeholder="Select territory…" dropUp />
+                                    <Typeahead value={territorySearch} onChange={setTerritorySearch} suggestions={allTerritories} onSelect={setTerritorySearch} placeholder="Select territory…" dropUp maxLength={COLUMN_MAX['accounts.assigned_territory']} />
                                 </FieldGroup>
                                 <FieldGroup label="Segment" wide>
                                     <select value={formData.accountSegment || ''} onChange={e => hc('accountSegment', e.target.value)}

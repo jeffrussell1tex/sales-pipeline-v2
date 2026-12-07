@@ -41,6 +41,7 @@ import { eq, and, inArray, desc } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { serverErrorBody, allowOrigin, auditAs, getCallerName, getCallerId } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 import { isAdmin, crmReadScope, dealVisibleTo } from '../../src/utils/roles.js';
 import { dealReadContext } from './_dealAccess.mjs';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
@@ -534,7 +535,9 @@ function linkRowsOf(orgId, documentId, links) {
     .map((l) => ({
       id: 'dlk_' + crypto.randomUUID(), orgId, documentId,
       recordType: l.type, recordId: String(l.recordId || l.id),
-      recordName: l.name || null, recordSub: l.sub || null, createdAt: new Date(),
+      // A record's name as the screen sent it — a deal's or task's up to 500, a contact's first and last — cut to the
+      // link's column (state §0.335): a longer one failed the upload whole.
+      recordName: fitColumn(documentLinks.recordName, l.name || null), recordSub: fitColumn(documentLinks.recordSub, l.sub || null), createdAt: new Date(),
     }));
 }
 const insertLinkRows = (rows) => db.insert(documentLinks).values(rows)

@@ -14,15 +14,19 @@
 // What the tables hold is known only from a read that answered: with no read (a failed load,
 // or one not yet answered) every row would look missing, so the plan is not known and the
 // import refuses (`known: false`). Pure: the screen reads, this decides.
+//
+// Each name, type and plate it copies from the old lists is cut to its column (state §0.335; Jeff, 7 Dec: "Cut it to fit"):
+// the old lists held any length, and a row over a column was a 500 that could never land.
+import { fitText, fitWithTail, COLUMN_MAX } from './columnFit.js';
 
 // The old vehicle list → the vehicle rows it makes (an entry with no name makes none).
 export const plannedVehicleImports = (blob) => (Array.isArray(blob) ? blob : [])
     .filter(v => v && (v.name || '').trim())
     .map(v => ({
         id:           'imp_' + v.id,
-        name:         v.name.trim(),
-        type:         String(v.type || v.kind || 'van').toLowerCase(),
-        licensePlate: v.plate || v.licensePlate || null,
+        name:         fitText(v.name.trim(), COLUMN_MAX['dispatch_vehicles.name']),
+        type:         fitText(String(v.type || v.kind || 'van').toLowerCase(), COLUMN_MAX['dispatch_vehicles.type']),
+        licensePlate: fitText(v.plate || v.licensePlate || null, COLUMN_MAX['dispatch_vehicles.license_plate']),
         notes:        v.notes || null,
     }));
 
@@ -36,8 +40,8 @@ export const plannedEquipmentImports = (blob) => {
         for (let i = 1; i <= units; i++) {
             out.push({
                 id:       'imp_' + e.id + '_u' + i,
-                name:     units > 1 ? `${e.name.trim()} #${i}` : e.name.trim(),
-                category: e.name.trim(),
+                name:     units > 1 ? fitWithTail(e.name.trim(), ` #${i}`, COLUMN_MAX['dispatch_equipment.name']) : fitText(e.name.trim(), COLUMN_MAX['dispatch_equipment.name']),
+                category: fitText(e.name.trim(), COLUMN_MAX['dispatch_equipment.category']),
                 notes:    e.notes || null,
             });
         }

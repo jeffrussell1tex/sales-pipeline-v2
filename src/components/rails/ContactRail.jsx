@@ -17,6 +17,7 @@ import { unreadWords } from '../../utils/listLoads.js';
 import { standsFor } from '../../utils/pickLink.js';
 import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext, outOfList } from '../../utils/railLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
+import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed rep's and persona's lengths (state §0.335)
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -86,7 +87,7 @@ function TextInput({ value, onChange, placeholder, type = 'text' }) {
     );
 }
 
-function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp }) {
+function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp, maxLength }) {
     const [open, setOpen] = useState(false);
     const safeVal = value || '';
     const { shown, more } = open ? matchSearch(suggestions, safeVal) : { shown: [], more: 0 };   // ranked while the list is open, the cut announced (state §0.194)
@@ -95,6 +96,7 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
             <input
                 type="text"
                 value={safeVal}
+                maxLength={maxLength}   // the column's length: a member types no more than it holds (state §0.335)
                 onChange={e => { onChange(e.target.value); setOpen(true); }}
                 onFocus={() => setOpen(true)}
                 onBlur={() => setTimeout(() => setOpen(false), 200)}
@@ -866,6 +868,7 @@ export default function ContactRail() {
                                         onSelect={v => setRepSearch(v)}
                                         placeholder="Type or select rep…"
                                         dropUp
+                                        maxLength={COLUMN_MAX['contacts.assigned_rep']}
                                     />
                                 </FieldGroup>
                                 <FieldGroup label="Buyer Persona">
@@ -876,6 +879,7 @@ export default function ContactRail() {
                                         onSelect={v => { setPersonaSearch(v); hc('buyerPersona', v); }}
                                         placeholder="Type to search…"
                                         dropUp
+                                        maxLength={COLUMN_MAX['contacts.buyer_persona']}
                                     />
                                 </FieldGroup>
                                 {/* Do Not Contact toggle */}

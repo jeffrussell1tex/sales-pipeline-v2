@@ -4,6 +4,7 @@ import { eq, ne, asc, and, desc, sql, inArray, gte, getTableColumns } from 'driz
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, getCallerName, getCallerId, resolveCaller, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { fitColumn } from '../../src/utils/columnFit.js';   // a quote's name cut to its column (state §0.335)
 // A quote belongs to its DEAL (state §0.155, guide §18b48): who may read or change a
 // quote is who may read or change the deal — the deals list's own rule, imported
 // directly so a suite that mocks auth.mjs still runs the real one. What may HAPPEN
@@ -75,9 +76,13 @@ const ALLOWED_FIELDS = [
 ];
 
 function sanitize(data) {
-    return Object.fromEntries(
+    const out = Object.fromEntries(
         Object.entries(data).filter(([k]) => ALLOWED_FIELDS.includes(k))
     );
+    // A quote's name is the app's own ("<deal> v1", "<base> vN" — QuotesTab), never typed: cut to its column at the write
+    // (state §0.335; Jeff, 7 Dec: "Cut it to fit").
+    if ('name' in out) out.name = fitColumn(quotes.name, out.name);
+    return out;
 }
 
 // Human-readable quote number, Q-2026-001. Sequential per org per year.

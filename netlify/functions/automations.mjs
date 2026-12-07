@@ -19,6 +19,8 @@ import { assigneesOf } from '../../src/utils/linkIds.js';
 // A rule's conditions (state §0.327): each on a field its trigger's events carry, with an operator the engine reads — or
 // one the stored rule holds under the same trigger.
 import { conditionsRefused } from '../../src/utils/automationEvents.js';
+// An update_field value fits the deal's column (state §0.335): Vertical, Territory and Team, 255.
+import { updateFieldsRefused } from '../../src/utils/automationEvents.js';
 
 const headers = {
     'Content-Type':                'application/json',
@@ -87,6 +89,10 @@ export const handler = async (event) => {
             const conditions = data.conditions == null ? [] : data.conditions;
             const badConditions = conditionsRefused(conditions, data.triggerEvent.trim());
             if (badConditions) return { statusCode: 400, headers, body: JSON.stringify(badConditions) };
+            // An update_field value longer than the deal's column (state §0.335; Jeff, 7 Dec: "Refuse in words"): refused
+            // naming the field, nothing written — it failed the deal's update on every firing.
+            const tooLong = updateFieldsRefused(data.actions, []);
+            if (tooLong) return { statusCode: tooLong.status, headers, body: JSON.stringify({ error: tooLong.error, field: tooLong.field }) };
             // Each assignee it names is a member of this org (state §0.204): another org's, or an id that names no
             // member, is refused naming the field, and nothing is written.
             const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);
@@ -124,6 +130,10 @@ export const handler = async (event) => {
             if ('actions' in data) {
                 const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, { actions: assigneesOf(held.actions) }, orgId);
                 if (assigned.error) return { statusCode: assigned.status, headers, body: JSON.stringify({ error: assigned.error, field: assigned.field }) };
+                // An update_field value longer than the deal's column, named anew (state §0.335): refused naming the field;
+                // one the stored rule holds stands — the engine skips it on the run, saying why.
+                const tooLong = updateFieldsRefused(data.actions, held.actions);
+                if (tooLong) return { statusCode: tooLong.status, headers, body: JSON.stringify({ error: tooLong.error, field: tooLong.field }) };
             }
             // Its conditions (state §0.327), when the save names them or a trigger: judged under the trigger the rule will
             // have. A field or operator the stored rule holds stands while its trigger does — a rule stored that way before

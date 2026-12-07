@@ -194,7 +194,8 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     assert.ok(s.includes("            if (gone || (!byId && !row.assignedTo)) {\n                row.assignedTo = null;\n                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n                if (member && member.active !== false) {\n                    ownerId = member.id; row.assignedTo = member.name;\n                    if (gone) note = `${gone} — task given to the record's owner`;\n                }"), 'the record\'s owner, by the §0.305 rule');
     assert.ok(s.includes("                else if (!data.owner_id) note = gone ? `${gone}, and the record has no owner — task left unassigned` : 'the record has no owner — task left unassigned';\n                else note = gone ? `${gone}, nor is the record's owner — task left unassigned` : 'the record\\'s owner is not an active member here — task left unassigned';"), 'said on the run');
     assert.ok(s.includes("                    if (!e?.ambiguous) throw e;"), 'an ambiguous name is reported, not guessed');
-    assert.ok(s.includes('            await db.insert(tasks).values({ ...row, ownerId, orgId, createdAt: new Date(), updatedAt: new Date() });'));
+    // Moved in §0.335: the title and assignee cut to their columns at the insert (tests/column-fit.test.mjs).
+    assert.ok(s.includes('            await db.insert(tasks).values({ ...row, title: fitColumn(tasks.title, row.title), assignedTo: fitColumn(tasks.assignedTo, row.assignedTo), ownerId, orgId, createdAt: new Date(), updatedAt: new Date() });'));
     assert.ok(!/account:\s+data\.account/.test(s) && !/notes:\s+p\.notes/.test(s), 'the two keys tasks has no column for are gone');
     // send_email
     // A blank To or Assign-to: the record's owner, by app id, read again in THIS org (§0.305) — never a name.

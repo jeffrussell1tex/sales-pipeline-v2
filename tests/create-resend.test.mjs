@@ -821,6 +821,9 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         ...Object.fromEntries(CREATES.filter((x) => x.list).map((x) => [x.list, x.list])),
         loginAsked, loginDecided, coveredJobTypesOf, coveredToStore, percentRefused, defaultWorkWeek, blockTypeTooLong, blockTypeUnstorable,
         licenseLevelsOf, levelRefused, gate: { extra: {} },   // the org's settings as the gate read them: no list saved, the defaults (state §0.325)
+        // Moved (§0.335): a location's name is cut to its column at the create. This file's tables are names, not columns,
+        // so the cut passes the value through here; the cut itself is held by tests/column-fit.test.mjs (SITES, LOCATIONS).
+        fitColumn: (column, value) => value,
         checkLinks: async (l, d, stored, org) => { log.push(['links', l, stored, org]); return linksAnswer; },
         accountTaken: async (org, acc) => { log.push(['account', acc]); return null; }, takenReply: () => ({ statusCode: 409, taken: true }),
         accountLinkOf, accountTakenAfter: async (err) => { throw err; },   // since §0.318: a blank account is none; the index's refusal (not met here)

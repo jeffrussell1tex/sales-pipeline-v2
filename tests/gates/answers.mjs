@@ -721,6 +721,7 @@ export const ANSWERS = {
             ["a first sign-in whose row is on gets its own profile", "200 200 200 200 200 200 200 out"],
             ["a member saves no other member through ?me", "prof prof prof prof prof prof prof out"],
             ["a member saves their own row through ?me", "200 200 200 200 200 200 200 out"],
+            ["a member's own First + Last over 255 is refused, the stored row read for a name it holds", "400 400 400 400 400 400 400 out"],
             ["the pending invitations are an Admin’s: a Manager refused, the rest answered the name directory (filed, OPEN_ITEMS §4.6)", "200 uinv 200 200 200 200 200 out"],
             ["the membership limit is an Admin’s: a Manager refused, the rest answered the name directory (filed, OPEN_ITEMS §4.6)", "200 useat 200 200 200 200 200 out"],
             ["revoking an invitation is an Admin’s", "200 urev role role role role role out"],

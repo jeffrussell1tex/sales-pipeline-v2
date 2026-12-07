@@ -9,6 +9,8 @@ import { canEditCrm } from '../utils/roles.js';
 import { daysSince } from '../utils/dateLocal';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
+// A converted lead's deal name fits its column (state §0.335): first, last and company together reached 769.
+import { fitText, COLUMN_MAX } from '../utils/columnFit.js';
 
 // ── Design tokens ────────────────────────────────────────────
 
@@ -1360,7 +1362,7 @@ export default function LeadsTab() {
     const convertLead = useCallback((lead) => {
         const normalized = typeof lead.raw === 'object' ? lead : lead;
         const oppSeed = {
-            opportunityName: [normalized.first, normalized.last].filter(Boolean).join(' ') + (normalized.company ? ' — ' + normalized.company : ''),
+            opportunityName: fitText([normalized.first, normalized.last].filter(Boolean).join(' ') + (normalized.company ? ' — ' + normalized.company : ''), COLUMN_MAX['opportunities.opportunity_name']),
             account:         normalized.company || '',
             salesRep:        normalized.assignee || currentUser || '',
             arr:             normalized.rev || 0,

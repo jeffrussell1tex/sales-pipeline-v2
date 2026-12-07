@@ -10,6 +10,7 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T, eb } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 
 // Small status pill (restored — was a dropped local helper during the SettingsTab split).
 const QPill = ({ tone = 'neutral', children }) => {
@@ -158,7 +159,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
     };
 
     const handleDuplicate = (p) => {
-        const clone = { ...p, id: 'p_' + Date.now(), name: p.name + ' (copy)' };
+        const clone = { ...p, id: 'p_' + Date.now(), name: fitWithTail(p.name, ' (copy)', COLUMN_MAX['contacts.buyer_persona']) };   // fits the column its copies go to (state §0.335)
         mutate(list => [...list, clone]);
         setOpenKebab(null);
     };

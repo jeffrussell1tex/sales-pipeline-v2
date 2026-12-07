@@ -26,6 +26,8 @@ import { checkLinks, liveIdsInOrg } from './_links.mjs';
 // A team is one record (state §0.222): its name paired with its id, and a removed member off the org's lists.
 import { teamNamesInOrg, removeWithLists } from './_links.mjs';
 import { teamPaired } from '../../src/utils/teamMembership.js';
+// Text that fits its column (state §0.335): a member's name refused in words, a team's or territory's name cut.
+import { fitColumn, memberNameDecided } from '../../src/utils/columnFit.js';
 import { notInOrg, NOT_AN_ID } from '../../src/utils/linkIds.js';
 // A manager's name and id, '' and none one value (state §0.212): the PUT keeps the two paired.
 import { sameValue } from '../../src/utils/memberSave.js';
@@ -134,8 +136,10 @@ export const handler = async (event) => {
         name:         ((data.firstName || '') + ' ' + (data.lastName || '')).trim() || String(data.name ?? '').trim() || 'Unnamed User',
         // email is notNull + unique in schema — use a unique placeholder if not provided
         email:        (data.email && data.email.trim()) ? data.email.trim() : `${data.id}@placeholder.local`,
-        team:         data.team     || null,
-        territory:    data.territory || null,
+        // A team's or territory's name as a list or a restore gave it, cut to the column (state §0.335): a name the
+        // Settings save never asked (stored before its rule, or filed by a restore) failed every save of the member.
+        team:         fitColumn(users.team, data.team || null),
+        territory:    fitColumn(users.territory, data.territory || null),
         quota:        (data.quota !== null && data.quota !== undefined && data.quota !== '') ? parseFloat(data.quota) : null,
         active:       data.active   ?? true,
         // Store the full profile as jsonb for fields not in dedicated columns
@@ -214,6 +218,20 @@ export const handler = async (event) => {
 
     // The one-name refusal (state §0.196): the screens show `error`; `field` says which.
     const nameTaken = (message) => ({ statusCode: 409, headers, body: JSON.stringify({ error: message, field: 'name', code: 'NAME_TAKEN' }) });
+    // A member's name over its column — First and Last together (state §0.335; Jeff, 7 Dec: "Refuse in words"): a 400
+    // naming the field, nothing written, unless the row as stored already makes that very name — a held name is cut,
+    // never asked again. `clean` takes the name decided. → the refusal, or null.
+    const nameTooLong = async (clean, id) => {
+        let held = null;
+        if (memberNameDecided(clean.name).refused && id) {
+            const [row] = await db.select().from(users).where(and(eq(users.id, id), eq(users.orgId, orgId)));
+            if (row) held = sanitize(flatten(row)).name;
+        }
+        const decided = memberNameDecided(clean.name, held);
+        if (decided.refused) return { statusCode: 400, headers, body: JSON.stringify({ error: decided.refused, field: 'name' }) };
+        clean.name = decided.name;
+        return null;
+    };
 
     // Preserve the stored role when updating an existing row, so an update that
     // does not carry a role cannot blank it (the column is notNull default 'User').
@@ -484,6 +502,8 @@ export const handler = async (event) => {
             }
             // One name per member of an org (state §0.196): a First/Last that spells
             // another member's name is refused — every assignment by it would be a 409.
+            const selfTooLong = await nameTooLong(clean, data.id);
+            if (selfTooLong) return selfTooLong;
             const selfNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);
             if (selfNameTaken) return nameTaken(selfNameTaken);
             const { id, ...updateData } = clean;
@@ -989,6 +1009,8 @@ export const handler = async (event) => {
                 const clean = withRole(sanitize({ ...data, status: null, active: true, id: newUserId(), clerkUserId: null }), createRole);
                 // One name per member of an org (state §0.196): a name another member
                 // holds is refused — the Admin chose it and is told.
+                const newTooLong = await nameTooLong(clean, null);
+                if (newTooLong) return newTooLong;
                 const newNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name);
                 if (newNameTaken) return nameTaken(newNameTaken);
                 // A new member's team is one of this org's teams (state §0.205 — "Any of this org's, refuse"): another
@@ -997,7 +1019,7 @@ export const handler = async (event) => {
                 if (teamed.error) return { statusCode: teamed.status, headers, body: JSON.stringify({ error: teamed.error, field: teamed.field }) };
                 // Its team's name as the org's list gives it (state §0.222 — Q7, the PUT's one rule).
                 const newTeam = teamPaired(data, null, await teamNameLookup(data, orgId));
-                if (newTeam) { clean.team = newTeam.team; clean.profile = { ...clean.profile, teamId: newTeam.teamId }; }
+                if (newTeam) { clean.team = fitColumn(users.team, newTeam.team); clean.profile = { ...clean.profile, teamId: newTeam.teamId }; }
                 // A new member's manager is a member of this org (state §0.212): another org's, or an id no member holds, is
                 // 404 naming the field. The row's own id is the one minted for it — the body's, if it names one, never is.
                 const managed = await checkLinks(MANAGER_LINK, data, { id: clean.id, managerId: null }, orgId);
@@ -1225,7 +1247,7 @@ export const handler = async (event) => {
                 // the org's list gives it; a name sent alone that differs unlinks the id. Before the stamp, so a name that
                 // unlinks the team clears the join date with it.
                 const pairedTeam = teamPaired(data, { team: before?.team, teamId: before?.profile?.teamId }, await teamNameLookup(data, orgId));
-                if (pairedTeam) { clean.team = pairedTeam.team; clean.profile = { ...clean.profile, teamId: pairedTeam.teamId }; }
+                if (pairedTeam) { clean.team = fitColumn(users.team, pairedTeam.team); clean.profile = { ...clean.profile, teamId: pairedTeam.teamId }; }
                 const prevTeam = before?.profile?.teamId || null, nextTeam = clean.profile?.teamId || null;
                 if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;
                 // Pins are the member's own (state §0.205 — Jeff, 15 Oct): written only by their own Pin (?me). An Admin's
@@ -1266,6 +1288,8 @@ export const handler = async (event) => {
                 if ('managerId' in data && !('manager' in data) && !sameValue(data.managerId, before?.profile?.managerId)) clean.profile = { ...clean.profile, manager: null };
                 // One name per member of an org (state §0.196) — after the access
                 // checks, so a Manager's deactivate is still the 403 it was.
+                const putTooLong = await nameTooLong(clean, data.id);
+                if (putTooLong) return putTooLong;
                 const putNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);
                 if (putNameTaken) return nameTaken(putNameTaken);
                 const result = await upsertUser(clean, { updateOnly: true });

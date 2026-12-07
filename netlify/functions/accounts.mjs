@@ -20,6 +20,7 @@ import { restoredCreated } from '../../src/utils/restoredCreated.js';
 // An account's LinkedIn address a write names anew is a web address (state §0.334; Jeff, 6 Dec: "Print windows + all
 // links"): refused naming the field, nothing written, unless the row holds it as sent (linkHrefs.js linkedInRefused).
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
+import { fitColumn } from '../../src/utils/columnFit.js';   // a Settings list's name, cut to its column (state §0.335)
 
 // A bulk create's parent: a live account of this org, or one of the batch's own (state §0.199). One merged
 // away is refused, as the single save's placeAccount refuses it (§0.198); then the rest of the single save's
@@ -76,9 +77,11 @@ function applyTerritoryRules(rules, account) {
         if (!rule.territory || !rule.contains) continue;
         const haystack = (account[rule.field] || '').toLowerCase();
         if (haystack.includes(rule.contains.toLowerCase())) {
+            // The rule's territory and rep as Settings holds them, cut to the account's columns (state §0.335): a longer
+            // one stored before the Settings save asked failed every create its rule matched.
             return {
-                assignedTerritory: rule.territory,
-                assignedRep:       rule.rep || account.assignedRep || null,
+                assignedTerritory: fitColumn(accounts.assignedTerritory, rule.territory),
+                assignedRep:       fitColumn(accounts.assignedRep, rule.rep || account.assignedRep || null),
             };
         }
     }
@@ -167,8 +170,8 @@ export const handler = async (event) => {
     const sanitize = (d) => ({
         id:                d.id,
         name:              d.name              || 'Unnamed Account',
-        verticalMarket:    d.verticalMarket    || null,
-        industry:          d.industry          || null,
+        verticalMarket:    fitColumn(accounts.verticalMarket, d.verticalMarket || null),   // an industry's name, cut to its column (§0.335)
+        industry:          fitColumn(accounts.industry, d.industry || null),
         address:           d.address           || null,
         address2:          d.address2          || null,
         city:              d.city              || null,
@@ -178,14 +181,15 @@ export const handler = async (event) => {
         website:           cleanWebsite(d.website),
         phone:             d.phone             || null,
         accountOwner:      d.accountOwner      || null,
-        assignedRep:       d.assignedRep       || null,
-        assignedTerritory: d.assignedTerritory || null,
+        // A territory's, a rep's and a segment's name as a Settings list gave it, cut to the column (state §0.335).
+        assignedRep:       fitColumn(accounts.assignedRep, d.assignedRep || null),
+        assignedTerritory: fitColumn(accounts.assignedTerritory, d.assignedTerritory || null),
         parentAccountId:   d.parentAccountId   || null,   // no legacy `parentId`: the parent stored is the parent checked (§0.199)
         accountTier:       d.accountTier       || (d.parentAccountId ? 'business_unit' : 'account'),
         notes:             d.notes             || null,
         doNotContact:      d.doNotContact      === true ? true : false,
         customerTypes:     Array.isArray(d.customerTypes) ? d.customerTypes : [],
-        accountSegment:    d.accountSegment     || null,
+        accountSegment:    fitColumn(accounts.accountSegment, d.accountSegment || null),
         // Account Details tab fields
         description:       d.description       || null,
         totalEmployees:    d.totalEmployees     || null,

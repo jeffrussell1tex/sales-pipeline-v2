@@ -63,6 +63,7 @@ test('every sanitize() in users.mjs is one of the four known — each says where
     const calls = u.split('\n').filter((l) => /\bsanitize\b/.test(l)).map((l) => l.trim());
     assert.deepEqual(calls, [
         'const sanitize = (data) => ({',                                                                             // the definition
+        'if (row) held = sanitize(flatten(row)).name;',                                                             // a name over its column: the name the stored row makes (§0.335) — read, never written
         'const clean = withRole(sanitize({ ...(await mergeForUpdate(own)), userType: storedRole }), storedRole);',   // the self PUT: the merge's, then the caller's pinned
         'const row = await upsertUser(withRole(sanitize({',                                                          // an invitation: no body spread, no link
         'const clean = withRole(sanitize({ ...data, status: null, active: true, id: newUserId(), clerkUserId: null }), createRole);',   // a create: none

@@ -28,6 +28,8 @@ import { jobTypeCategoriesRefused } from '../../src/utils/jobTypeCategories.js';
 import { blockTypesOf, blockTypeIdsRefused } from '../../src/utils/blockTypes.js';
 // A team is one record (state §0.222): no new duplicate name; a rename renames every member holding the team.
 import { teamNameRefused, teamRenames } from '../../src/utils/teamMembership.js';
+// A Settings list's names fit the columns they are copied into (state §0.335): a territory, a segment, a SPIFF, a rule's.
+import { listNamesRefused } from '../../src/utils/columnFit.js';
 // The AI models an Admin may choose and who may ask Claude (state §0.238): a value named anew is on the list.
 import { aiSettingsRefused } from '../../src/utils/aiModels.js';
 import { pipelinesRefused, removedPipelines, inUseWords } from '../../src/utils/pipelines.js';
@@ -376,6 +378,11 @@ const handle = async (event, retry) => {
             // anything is read or written.
             const teamNamed = 'teams' in data ? teamNameRefused(data.teams, existingExtra.teams) : null;
             if (teamNamed) return { statusCode: teamNamed.status, headers, body: JSON.stringify({ error: teamNamed.error, field: teamNamed.field }) };
+            // A territory's, an account segment's, a SPIFF's or an assignment rule's name the save names anew that is longer
+            // than the column it is copied into — a member's, an account's, a claim's (state §0.335; Jeff, 7 Dec: "Refuse at
+            // Settings save"): refused naming the list, nothing written; a name the stored list holds stands, its copies cut.
+            const listNamed = listNamesRefused(data, existingExtra);
+            if (listNamed) return { statusCode: listNamed.status, headers, body: JSON.stringify({ error: listNamed.error, field: listNamed.field }) };
             // The AI blob's model, fallback and "Available to" (state §0.238): one the save names anew must be on the list —
             // refused naming the field, nothing written; a value the row already holds is never asked again.
             const aiRefused = 'aiSettings' in data ? aiSettingsRefused(data.aiSettings, existingExtra.aiSettings) : null;

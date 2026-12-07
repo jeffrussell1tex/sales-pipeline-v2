@@ -31,6 +31,8 @@ import { lineDiscountRefusal, lineQuantityRefusal } from '../utils/quoteTotals.j
 import { productForm, productChanges } from '../utils/productChanges.js';
 import { dayOf } from '../utils/reportPeriod';
 import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';
+// A name the app builds fits its column (state §0.335): a deal's 500-character name and " v1" was refused whole.
+import { fitWithTail, COLUMN_MAX } from '../utils/columnFit.js';
 
 // ─── Design tokens ────────────────────────────────────────────
 
@@ -1787,7 +1789,7 @@ export default function QuotesTab() {
                 // No quoteNumber: the server issues it and returns it on the
                 // response, which handleSaveQuote writes into state.
                 version: 1,
-                name: (opp?.opportunityName || opp?.account || 'Quote') + ' v1',
+                name: fitWithTail(opp?.opportunityName || opp?.account || 'Quote', ' v1', COLUMN_MAX['quotes.name']),
                 opportunityId: oppId,
                 lineItems: template ? templateLineItems(template, products) : [],
                 status: 'Draft',
@@ -1823,7 +1825,7 @@ export default function QuotesTab() {
                 // The id is createQuote's (state §0.261).
                 quoteNumber: source.quoteNumber,
                 version: maxV + 1,
-                name: (source.name || '').replace(/\s+v\d+$/, '') + ' v' + (maxV + 1),
+                name: fitWithTail((source.name || '').replace(/\s+v\d+$/, ''), ' v' + (maxV + 1), COLUMN_MAX['quotes.name']),
                 opportunityId: source.opportunityId,
                 validUntil: source.validUntil,
                 paymentTerms: source.paymentTerms,

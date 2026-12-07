@@ -24,6 +24,8 @@ export const REQUESTS = {
             rows: then('users', [], [me('user_first_sign_in')]) },
         { what: 'a member saves no other member through ?me', method: 'PUT', qs: { me: 'true' }, userId: 'user_profile_self', body: { id: 'usr_other', phone: '1' }, rows: { users: [me('user_profile_self')] } },
         { what: 'a member saves their own row through ?me', method: 'PUT', qs: { me: 'true' }, userId: 'user_profile_self', body: { id: 'usr_me', phone: '1' }, rows: { users: [me('user_profile_self')] } },
+        // A name over its column (state §0.335): the row as stored read, in the org, for a name it already makes.
+        { what: 'a member\'s own First + Last over 255 is refused, the stored row read for a name it holds', method: 'PUT', qs: { me: 'true' }, userId: 'user_profile_self', body: { id: 'usr_me', firstName: 'a'.repeat(200), lastName: 'b'.repeat(100) }, rows: { users: [me('user_profile_self')] } },
         { what: 'the pending invitations are an Admin’s: a Manager refused, the rest answered the name directory (filed, OPEN_ITEMS §4.6)', method: 'GET', qs: { invitations: 'pending' } },
         { what: 'the membership limit is an Admin’s: a Manager refused, the rest answered the name directory (filed, OPEN_ITEMS §4.6)', method: 'GET', qs: { seats: 'true' } },
         { what: 'revoking an invitation is an Admin’s', method: 'POST', qs: {}, body: { action: 'revoke-invite', email: 'inv@example.com' }, rows: { users: [invited] } },

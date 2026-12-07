@@ -370,6 +370,19 @@ One commit per verified batch; doc patch in the same commit.
   number too — is guarded right after that mark, and a row's first cell that is a signed number alone too (a
   `;`-splitting Excel reads each as a field's start); `cellOf` takes both off on import.
 - A print copy and a link built from a stored value are each one module's (§0.334, guide §18b165; Jeff, 6 Dec: "Print windows + all links", "Show priced qty + refuse"; THE GUARD, tests/print-links.test.mjs): every print window is `printPage` (a policy that runs no script, first; every value escaped) opened by `openPrint` (no opener, printed from the app) — src/utils/printWindow.js; no other file writes a document or markup or opens a window to write into; every `mailto:`, `tel:` and web link from a stored value is `mailtoHref`, `telHref` or `webHref` (http(s) with a host, else drawn as text) — src/utils/linkHrefs.js; a LinkedIn address named anew that is no web address is a 400 (accounts.mjs, merge.mjs), one held never asked — an Admin's restore keeps it; a quote line's quantity named anew is none or a number above 0, to two places, up to 999,999.99 (`lineQuantityRefusal`), a held line never asked, every document showing `pricedQty`.
+- Text fits its column (§0.335, guide §18b166; Jeff, 7 Dec: "All 19 text cases", "Cut it to fit", "Refuse at
+  Settings save", "Refuse in words"; THE GUARD, tests/column-fit.test.mjs): a `varchar(n)` fails a longer write
+  whole, so text the app builds or copies is cut where it is written, on the server, by the column itself
+  (`fitColumn(table.col, value)`, src/utils/columnFit.js — a rule's task title, a merge log's names, a document
+  link's record name, an inbound author, a quote's and a service location's names, an account's territory, rep,
+  segment, industry and vertical, a contact's persona, a member's team and territory, a SPIFF claim's name);
+  a screen that builds a name cuts it too (`fitWithTail`, `COLUMN_MAX`); a Settings list's name named anew
+  longer than the column it is copied into is a 400 naming the list (`listNamesRefused` over
+  `LIST_NAME_LIMITS`; a held one never asked, a plain-string entry its own name where the screens read one so);
+  a member's First + Last over 255 and an update_field value over 255 for Vertical, Territory or Team are
+  refused in words, a held one never asked; a rail's typed Industry, Assign Rep, Territory and Buyer Persona are
+  held by the input (`maxLength={COLUMN_MAX[…]}`; Jeff, 7 Dec: "maxLength on the inputs, keep the server cut").
+  A character is a code point (`charCount`), never a UTF-16 unit.
 - A quote's money is worked out once, in `src/utils/quoteTotals.js` —
   quotes.mjs's stored totals, the Quotes tab, the PDF, the email, the
   job's discount lines and the QA seed read it; the job's line price

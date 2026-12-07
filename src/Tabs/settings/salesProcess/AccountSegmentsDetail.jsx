@@ -12,6 +12,8 @@ import { SPDrag } from './shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
 import { unarchived } from '../../../utils/pickLink.js';
+// A copy's name fits the account's segment column (state §0.335): the Settings save refuses a longer one named anew.
+import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 
 const DEFAULT_ACCT_SEGMENTS = [
     { tier:'SMB',        hex:'#8a9a7a', range:'< $10M',       sla:'24h', owner:'SMB teams',   count:312 },
@@ -94,7 +96,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
     const [editingTierVal, setEditingTierVal] = useState({}); // { tier, range, sla, owner, hex }
 
     const handleDuplicateTier = (i) => {
-        const clone = { ...tiers[i], tier: tiers[i].tier + ' (copy)', count: 0 };
+        const clone = { ...tiers[i], tier: fitWithTail(tiers[i].tier, ' (copy)', COLUMN_MAX['accounts.account_segment']), count: 0 };
         setTiers(prev => [...prev, clone]); setDirty(true); setOpenTierKebab(null);
     };
     const handleDeleteTier = (i) => {

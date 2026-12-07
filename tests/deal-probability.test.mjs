@@ -163,7 +163,8 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
     assert.equal(count(p, '(countedProbability(o, settings?.funnelStages) ?? 0) / 100)'), 2, 'the header\'s weighted, and the export\'s');
     assert.equal(count(code('netlify/functions/opportunities.mjs'), '    probability:        data.probability         ?? null,'), 1);
     const ad = code('src/Tabs/settings/integrations/AutomationsDetail.jsx');
-    assert.equal(count(ad, "const unset = actions.filter(a => a.type === 'update_field').map(a => updateFieldPatch(a.params)).find(r => !r.ok);"), 1);
+    // Since §0.335 a value over its column is updateFieldsRefused's (a held one stands): every other refusal still the patch's.
+    assert.equal(count(ad, "const unset = actions.filter(a => a.type === 'update_field').map(a => updateFieldPatch(a.params)).find(r => !r.ok && !r.tooLong);"), 1);
     assert.equal(count(ad, 'if (unset) { setError(`Update field: ${unset.reason}`); return; }'), 1);
     assert.ok(!/funnelStages \|\| \[\]\)\.find\(/.test(m), 'no reader of a weight of its own');
     assert.equal(count(h, '                        probability: opp.probability ?? null,'), 1, 'REGRESSION: a deal with none was held as NaN');

@@ -37,6 +37,8 @@ import { useAuth } from '@clerk/clerk-react';
 // A saved report's delivery schedule — the shape the endpoint stores and the
 // hourly job reads (state §0.135) — and the words for it on the card.
 import { DELIVERY_CADENCES, WEEKDAYS, DELIVERY_RUN_EVERY_MIN, cleanDelivery, deliverySummary, deliveryHasChannel, isTimezone, timeLabel } from '../utils/reportDelivery.js';
+// A copy's name fits its column (state §0.335): a 255-character name and " (copy)" was refused whole.
+import { fitWithTail, COLUMN_MAX } from '../utils/columnFit.js';
 
 // The print pages' own CSS (state §0.334): constants, handed to printPage — nothing a member typed is ever in them.
 const REPORT_PRINT_STYLE = `@page{margin:0.625in;size:letter}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;font-size:12px;color:#2a2622}.hdr{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:3px solid #3a5a7a;margin-bottom:20px}.hdr h1{font-size:18px;font-weight:800}.meta{font-size:9px;color:#8a8378}button,select{display:none!important}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#fbf8f3;padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#8a8378;border-bottom:2px solid #e6ddd0}td{padding:6px 10px;border-bottom:1px solid #f5efe3}`;
@@ -4494,7 +4496,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                                     <div style={{ fontSize:12.5, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{r.name}</div>
                                     <div style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>by {r.owner} · updated {r.updated}</div>
                                 </div>
-                                <button onClick={()=>handleSaveReport({ name: r.src.name + ' (copy)', source:r.src.source, dims:r.src.dims||[], metrics:r.src.metrics||[], chartType:r.src.chartType, description:r.src.description, config:r.src.config||null })}
+                                <button onClick={()=>handleSaveReport({ name: fitWithTail(r.src.name, ' (copy)', COLUMN_MAX['saved_reports.name']), source:r.src.source, dims:r.src.dims||[], metrics:r.src.metrics||[], chartType:r.src.chartType, description:r.src.description, config:r.src.config||null })}
                                     disabled={saveState==='saving'}
                                     style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 10px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:11.5, fontWeight:600, color:T.inkMid, cursor:saveState==='saving'?'default':'pointer', opacity:saveState==='saving'?0.6:1, fontFamily:T.sans }}>
                                     Duplicate →

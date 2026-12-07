@@ -12,7 +12,7 @@ import { useApp } from '../../../AppContext';
 import { AUTOMATION_TRIGGERS, TRIGGER_GROUPS, HOURLY_TRIGGERS, UPDATABLE_FIELD_OPTIONS, conditionFields, triggerOf, assigneeOptions, assigneeParams } from '../../../utils/automationEvents.js';
 // The operators the engine reads, and a condition it cannot run as shown (state §0.327): drawn as itself, the save refused.
 import { CONDITION_OPERATORS, TASK_PRIORITIES, heldFieldLabel, conditionRefusal, conditionsRefused } from '../../../utils/automationEvents.js';
-import { updateFieldPatch } from '../../../utils/automationEvents.js';
+import { updateFieldPatch, updateFieldsRefused } from '../../../utils/automationEvents.js';
 
 const ACTION_TYPES = [
     { value:'create_task',  label:'Create task',       icon:'✅' },
@@ -174,8 +174,11 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
         if (badConditions) { setError(badConditions.error); setStep(2); return; }
         if (actions.length === 0) { setError('Add at least one action'); return; }
         if (actions.some(a => a.type === 'update_field' && !a.params?.field)) { setError('Update field: choose the field to set'); return; }
-        const unset = actions.filter(a => a.type === 'update_field').map(a => updateFieldPatch(a.params)).find(r => !r.ok);
+        const unset = actions.filter(a => a.type === 'update_field').map(a => updateFieldPatch(a.params)).find(r => !r.ok && !r.tooLong);
         if (unset) { setError(`Update field: ${unset.reason}`); return; }   // the engine's rule, said before it is saved (state §0.300): it skipped the action at every run
+        // A value longer than the deal's column, the server's rule (state §0.335): one the stored rule holds stands.
+        const tooLong = updateFieldsRefused(actions, editing ? rule?.actions : []);
+        if (tooLong) { setError(`Update field: ${tooLong.error}`); return; }
         if (actions.some(a => a.type === 'webhook' && !a.params?.url?.trim())) { setError('Fire webhook: an endpoint URL is required'); return; }
         if (actions.some(a => a.type === 'send_slack' && !a.params?.message?.trim())) { setError('Post to Slack: a message is required'); return; }
         setSaving(true); setError('');

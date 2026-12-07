@@ -12,6 +12,7 @@ import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
+import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── Notes on atomicity ────────────────────────────────────────────────────────
 // This project runs drizzle-orm/neon-http (@netlify/neon). That driver has NO
@@ -915,7 +916,8 @@ async function mergeContacts({ body, orgId, userId, headers }) {
     const logId = 'mrg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
     ops.push(db.insert(mergeLog).values({
         id: logId, orgId, entityType: 'contact',
-        survivorId, survivorName: survName, archivedId, archivedName: archName,
+        // A contact's name is its first and last together, up to 511 — cut to the log's column (state §0.335).
+        survivorId, survivorName: fitColumn(mergeLog.survivorName, survName), archivedId, archivedName: fitColumn(mergeLog.archivedName, archName),
         rewrites, resolvedFields: resolved,
         survivorSnapshot: surv, archivedSnapshot: arch,
         status: 'merged', performedBy, performedById: userId,

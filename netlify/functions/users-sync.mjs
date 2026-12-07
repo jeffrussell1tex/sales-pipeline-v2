@@ -31,6 +31,7 @@ import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'crypto';
 // One name per member of an org (state §0.196).
 import { firstFreeName, numbered } from '../../src/utils/memberName.js';
+import { fitColumn } from '../../src/utils/columnFit.js';   // a Settings list's name, cut to its column (state §0.335)
 
 const newUserId = () => 'usr_' + randomUUID();
 
@@ -125,7 +126,8 @@ export const handler = async (event) => {
             const role = 'User';
             // No team from Clerk (state §0.222 — J2, Jeff, 2 Nov: "Stop it"): the user's metadata is one value for every org
             // a person is in, and named a team with no id. A member's team is set in this org, with its id.
-            const territory = cu.publicMetadata?.territory ?? null;
+            // Clerk's metadata, set outside the app, cut to the column (state §0.335): a longer one failed the sync.
+            const territory = fitColumn(users.territory, cu.publicMetadata?.territory ?? null);
 
             if (!existing) {
                 // CREATE — new roster row from Clerk. The id is ours; the Clerk

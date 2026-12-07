@@ -5,6 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, resolveCaller } from './_lib.mjs';
 import { normaliseBodyText, htmlToText, attachmentNamesOf, notesOf, envelopeOf } from './_inboundText.mjs';
+import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── BCC email dropbox ────────────────────────────────────────────────────────
 // Each org gets a unique, unguessable BCC address. A rep BCCs it on any email;
@@ -390,7 +391,7 @@ export const handler = async (event) => {
             // roster name so lists read like every other activity. Unowned when
             // neither matched — visible to everyone, attributed to the raw sender.
             ownerId: owner?.id || null,
-            author: owner?.name || fromEmail || null,
+            author: fitColumn(activities.author, owner?.name || fromEmail || null),   // a sender's address, cut to the column (state §0.335)
             emailFrom: envelope.from || null,
             emailTo: envelope.to,
             emailCc: envelope.cc,

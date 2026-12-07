@@ -98,6 +98,7 @@ import { maybeSettingsError, settingsSaid } from '../src/Tabs/settings/shared/sa
 import { pressNoticeOf } from '../src/utils/pressNotice.js';
 import { probabilityAfterMove } from '../src/utils/dealProbability.js';
 import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
+import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an update_field value over its column, refused before a save (state §0.335)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
 import { sentBody, shownRow } from '../src/utils/leaveOut.js';
 import { withTiers } from '../src/utils/accountParent.js';
@@ -2943,19 +2944,20 @@ test('Part 8a review fix: WIRING — the toggle and the menu\'s Pause / Resume a
 // may-have words (a second press could make a second rule); an edit is said as maybe and may be pressed again (it sends
 // the same rule by id). Only the server's own refusal is "not"; a landed answer that cannot be read is landed.
 // Moved in §0.327: the Save refuses a condition the engine cannot run as shown (conditionsRefused — the real one) and
-// opens the Conditions step (setStep).
+// opens the Conditions step (setStep). Moved in §0.335: it refuses an update_field value over its column (updateFieldsRefused —
+// the real one).
 const automationSave = async ({ rule = null, answer, held = '', switchOrg = false, conditions = [] }) => {
     const src = code(read(AUTOMATIONS));
     const modal = src.slice(src.indexOf('const AutomationModal = ('));
     const fn = between(modal, '    const handleSave = async () => {', '\n    };') + '\n    };';
     const did = { sent: [], saving: [], errors: [], held: [], saved: [], closed: 0, panelHeld: [], steps: [] };
     const handleSave = new Function('held', 'name', 'actions', 'editing', 'rule', 'trigger', 'conditions', 'setSaving', 'setError', 'setHeld',
-        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
+        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
         held, ' Stage alert ', [{ type: 'create_task', params: { title: 'Call', dueOffsetDays: 1, priority: 'Medium' } }], !!rule, rule,
         'opportunity.stage_changed', conditions, (v) => did.saving.push(v), (v) => did.errors.push(v), setHeldOf(modal, (v) => did.held.push(v), null, (v) => did.panelHeld.push(v)),
         () => 'org_a', () => !switchOrg,
         async (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; },
-        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), ...U4);
+        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, ...U4);
     await handleSave();
     return did;
 };

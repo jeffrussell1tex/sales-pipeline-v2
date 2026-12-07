@@ -28,6 +28,9 @@ import {
 } from '../src/utils/linkIds.js';
 import { LOGIN_NOT_IN_ORG } from '../src/utils/techLogin.js';
 import { refusalWords } from '../src/utils/refusalWords.js';
+// The claim's sanitize, run here, cuts the SPIFF's name to its column (state §0.335): the column's length, as db/schema.ts has it.
+import { fitColumn, COLUMN_MAX } from '../src/utils/columnFit.js';
+const CLAIM_COLUMNS = { spiffName: { length: COLUMN_MAX['spiff_claims.spiff_name'] } };
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -389,7 +392,7 @@ test("a claim's SPIFF or rep is blank as its write would store it (blankText, ru
     assert.equal(count(s, 'blankText('), 5, "the POST's SPIFF and rep, the PUT's two sides, and the pair's deal (§0.295) — each blank test the claim's");
     assert.ok(!s.includes("String(data.spiffId ?? '')") && !s.includes("String(claim.repName ?? '')") && !s.includes("String(changes[k] ?? '')"), 'REGRESSION: a blank test reads the raw value through String()');
     const blankText = new Function(`${BLANK_TEXT}\nreturn blankText;`)();
-    const sanitize = new Function(`${between(s, 'const sanitize = (d) => ({', '\n});')}\nreturn sanitize;`)();
+    const sanitize = new Function('fitColumn', 'spiffClaims', `${between(s, 'const sanitize = (d) => ({', '\n});')}\nreturn sanitize;`)(fitColumn, CLAIM_COLUMNS);   // the SPIFF's name cut to its column since §0.335
     for (const v of ['', '   ', null, undefined, 0, false]) assert.equal(blankText(v), true, `${JSON.stringify(v)} is blank`);
     for (const v of ['sp_1', ' sp_1 ', 5, true, { toString: 1 }, ['sp_1']]) {
         assert.doesNotThrow(() => blankText(v), `${JSON.stringify(v)}: no throw`);
@@ -438,7 +441,7 @@ test("spiff-claims PUT: an id that is no text is 400; a claim this org does not 
 
 test("(1): a claim save that turns its SPIFF or its rep from set to blank — '', null or spaces — is refused, naming the field, on what the save sends (spiff-claims.mjs's own line, run; each refusal one its own sanitize would have stored blank); a field the save does not name, or one stored blank before, is not this save's to refuse", () => {
     const s = fn('spiff-claims');
-    const sanitize = new Function(`${between(s, 'const sanitize = (d) => ({', '\n});')}\nreturn sanitize;`)();
+    const sanitize = new Function('fitColumn', 'spiffClaims', `${between(s, 'const sanitize = (d) => ({', '\n});')}\nreturn sanitize;`)(fitColumn, CLAIM_COLUMNS);   // the SPIFF's name cut to its column since §0.335
     const blankOf = new Function('changes', 'existing', `${BLANK_TEXT}\n${BLANK.trim()}\nreturn blank;`);
     const stored = { id: 'cl1', spiffId: 'sp_gone', spiffName: 'Q4 push', repName: 'Karen', status: 'pending', claimedAt: '2026-10-01T00:00:00.000Z' };
     const run = (changes, existing = stored) => {
