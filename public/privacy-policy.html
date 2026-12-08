@@ -367,7 +367,7 @@
   <div class="hero">
     <div class="hero-label">Legal</div>
     <h1>Privacy Policy</h1>
-    <div class="hero-date">Effective Date: April 6, 2025</div>
+    <div class="hero-date">Effective Date: December 8, 2026</div>
   </div>
 
   <!-- Body -->
@@ -521,6 +521,10 @@
             <div class="sp-text"><strong>Netlify</strong> — hosts the web application and serverless backend functions.</div>
           </div>
           <div class="sub-processor">
+            <div class="sp-label">Storage</div>
+            <div class="sp-text"><strong>Cloudflare</strong> — R2 object storage that holds the documents you upload and your organization's backups.</div>
+          </div>
+          <div class="sub-processor">
             <div class="sp-label">Email</div>
             <div class="sp-text"><strong>Resend</strong> — delivers transactional emails on your behalf.</div>
           </div>
@@ -553,6 +557,7 @@
         </div>
         <p>We retain your organization's data for as long as your account is active. If you cancel or terminate your account, we will delete your data within 90 days unless we are legally required to retain it longer.</p>
         <p>Usage logs and aggregated analytics may be retained for up to 24 months for security and product improvement purposes.</p>
+        <p>Backups: the Service copies your organization's records into backup snapshots on the schedule your organization's Admin sets. Each snapshot is kept for the retention period the Admin chooses — 7, 14, 30, 60 or 90 days (30 by default) — and is deleted once it is older than that period; the newest snapshot is kept until a newer one replaces it. If the retention period saved is not one of those, no snapshot is deleted until one is chosen. A snapshot contains no passwords, API keys or other credentials.</p>
       </div>
 
       <!-- 7 -->
@@ -581,7 +586,7 @@
         <ul>
           <li><strong>Access:</strong> Request a copy of the personal data we hold about you.</li>
           <li><strong>Correction:</strong> Request that we correct inaccurate data.</li>
-          <li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements.</li>
+          <li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements. Data already copied into a backup snapshot stays in that snapshot until it is deleted under your organization's backup retention period (see Backups in section 6: the newest snapshot is kept until a newer one is stored). Once your organization marks an erasure request completed, a restore leaves out the contacts, leads, field-service customers and members whose email address matches that request; other records that mention you may come back.</li>
           <li><strong>Portability:</strong> Request your data in a machine-readable format.</li>
           <li><strong>Restriction / Objection:</strong> Object to or request restriction of certain processing.</li>
           <li><strong>Withdraw Consent:</strong> Where processing is based on consent, withdraw it at any time without affecting the lawfulness of prior processing.</li>

@@ -357,11 +357,14 @@ test('users-sync.mjs: a new member whose name a member has is numbered — kept 
 
 test('backup.mjs: a member the file brings in under a taken name is restored numbered and said so — only once its row is here; a row it drops is an error; names that cannot be checked restore no member', () => {
     const b = code(read('netlify/functions/backup.mjs'));
-    assert.ok(b.includes("import { serverErrorBody, auditAs, memberNamesOf } from './_lib.mjs';"));
-    assert.ok(b.includes("import { restorableMembers, restoreNotes, droppedErrors } from '../../src/utils/memberName.js';"));
+    assert.ok(b.includes("import { serverErrorBody, auditAs, memberNamesOf, getCallerName } from './_lib.mjs';"));
+    assert.ok(b.includes("import { restoreNotes, droppedErrors } from '../../src/utils/memberName.js';"));
+    // Since §0.340 (revision 1) the rows land through membersLanding, which runs restorableMembers first.
+    const r = code(read('src/utils/backupRestore.js'));
+    assert.ok(r.includes("import { restorableMembers } from './memberName.js';") && r.includes('    const own = restorableMembers(roster, rows);'), 'backupRestore.js membersLanding decides the names');
     order(b,
         '            const errs = [];',
-        '                try { const own = restorableMembers(await memberNamesOf(orgId), ents.users); ents.users = own.rows; renamedMembers = own.renamed; errs.push(...droppedErrors(own.dropped)); }',
+        '                try { const own = membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames }); ents.users = own.rows; renamedMembers = own.renamed; heldByLogin = own.heldByLogin; erasedSkipped += own.erased; errs.push(...droppedErrors(own.dropped)); }',   // §0.340
         '                catch (e) { ents.users = []; ',
         '            for (const { key, table } of crmEntities) {',
         "                try { imported += await upsertChunked(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredHistories) : rows); }",   // a deal's histories kept entry by entry since §0.239
@@ -502,7 +505,9 @@ export const usersWrites = (file, src) => {
 };
 // Each decided through memberName.js (the test below names the decider of each).
 // _links.mjs clearMemberLinks: reads the members a restore landed; its .set names no name (state §0.205)
-const LISTED = ['_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value', 'backup.mjs handler value',
+const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the table (SNAPSHOT_TABLES, state §0.340) — it writes none
+    '_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value',
+    'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, and its landed members read back by the table (restored.get) — since §0.340 in restoreEntities
     'lead-requests.mjs handler value',   // an approve claims its requester's row (ownerClaim — a select for update, it writes nothing; state §0.279)
     'users-sync.mjs handler .set', 'users-sync.mjs handler .values',
     'users.mjs handler .set', 'users.mjs upsertUser .onConflictDoUpdate set',   // the self-save's insert went (state §0.202)
@@ -525,7 +530,7 @@ test('THE GUARD: every write of a name to the users table is a listed site, and 
     const sync = fn('users-sync.mjs');
     assert.ok(sync.includes('firstFreeName(named, numbered(name))'), 'users-sync.mjs: the create');
     assert.ok(!/\bpatch\.name\s*=|patch\[['"]name['"]\]/.test(sync), 'users-sync.mjs: the update takes no name');
-    assert.ok(fn('backup.mjs').includes('restorableMembers(await memberNamesOf(orgId), ents.users)'), 'backup.mjs: the restore');
+    assert.ok(fn('backup.mjs').includes('membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames })'), 'backup.mjs: the restore (membersLanding runs restorableMembers, above)');
     // §0.279: the approve's claim on its requester names no name — the table handed to ownerClaim alone, a select for update.
     assert.ok(fn('lead-requests.mjs').includes('...ownerClaim(users, requester.id, orgId, sql`true`),'), 'lead-requests.mjs: the requester claimed');
     assert.ok(fn('_lib.mjs').includes('export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? [] : [db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${filter} for update) select 1 / count(*) from c`)]);'),

@@ -1,16 +1,69 @@
-// settings/data/BackupDetail.jsx
+// settings/data/BackupDetail.jsx — Settings → Data → Backup & restore.
+//
+// Since §0.340 (batch 4d, "real backups"; Jeff, 7 Dec) the page says only what is true: every workspace is backed up on
+// its schedule (none saved: Daily, 03:00 UTC, kept 30 days); a snapshot is a stored file of the 19 tables a restore
+// takes, with no credential in it; Download asks the server for a short signed link (the server writes the audit row —
+// "Log every export") and follows it; Restore restores a stored snapshot on the server by the Import-from-file rules —
+// it adds back what is missing and never changes or removes a record ("Add back missing"); the restore window's notify
+// box is gone ("Remove it"). Every time is the member's own (backupWhen). The answer shapes are backup.mjs's (the API
+// contract): GET { snapshots, schedule, scheduleNotes }, GET ?id&link=1&zone { url, expiresIn, fileName }, POST the
+// stored row, PUT { ok, schedule }, PATCH (a file) and PATCH ?id= (a stored snapshot) the restore's answer.
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, saidError, thrownSaid, unknownOf } from '../../../utils/refusalWords.js';
+import { FREQUENCIES, WEEKDAYS, RETENTIONS, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, scheduleRefusal, readSchedule, retentionReadable, backupWhen } from '../../../utils/backupSchedule.js';
+import { fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS } from '../../../utils/backupRestore.js';
+import TimeDropdown from '../../../components/ui/TimeDropdown';
 import { T } from '../shared/tokens.js';
 import { LIcon } from '../shared/ui.jsx';
 import { DataStatCard, DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
 
+const BACKUP_FN = '/.netlify/functions/backup';
+
+// The member's own zone, as the browser reads it (every time on this page is shown in it; the download's file name is
+// built by the server in it — revision 15); UTC when the browser cannot say.
+export const browserZone = () => {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+};
+
+// ── A snapshot's row ─────────────────────────────────────────────────────────────────────────────────────────────────
+// A row with a file to download or restore: stored, ready, and a snapshot — never an import row (it records a restore;
+// it has no file) and never a row made before §0.340 (stored false: "No file").
+export const hasFile = (s) => !!s && s.stored === true && s.status === 'ready' && s.type !== 'import';
+export const TYPE_WORDS = { manual: 'Manual', scheduled: 'Scheduled', import: 'Import' };
+export const typeOf = (s) => (s && TYPE_WORDS[s.type]) || String(s?.type || '—');
+// A 'running' row the server reads as failed after 15 minutes (backup.mjs staleSql): the page's own copy ages too, so a
+// row still running past that reads as not finished, never "Running…" for ever.
+export const RUNNING_STALE_MS = 15 * 60e3;
+// An import row's source (the review's #10): a file, the snapshot of its time — or, when that snapshot is not in the list
+// (deleted by retention, or past the list's newest rows), says so, never "the snapshot of —".
+export const importSourceWords = (s, snapshots, whenOf) => {
+    if (!s || s.type !== 'import') return null;
+    if (s.source === 'file') return 'from a file';
+    if (!s.source) return null;
+    const from = (Array.isArray(snapshots) ? snapshots : []).find((x) => x.id === s.source);
+    return from ? `from the snapshot of ${whenOf(from)}` : 'from a snapshot no longer in this list';
+};
+export const statusOf = (s, nowMs) => {
+    if (s.status === 'ready') return { tone: 'ok', words: 'Ready' };
+    if (s.status === 'partial') return { tone: 'warn', words: 'Partial' };
+    if (s.status === 'failed') return { tone: 'danger', words: 'Failed' };
+    if (s.status === 'running') {
+        const at = new Date(s.createdAt).getTime();
+        return Number.isFinite(at) && nowMs - at > RUNNING_STALE_MS ? { tone: 'danger', words: 'Not finished' } : { tone: 'info', words: 'Running…' };
+    }
+    return { tone: 'neutral', words: String(s.status || '—') };
+};
+
+// ── The restore's answer: one reader for the Import window and the Restore window (state §0.205; §0.340) ──────────────
+// What running a restore again is called, by what was restored. Either is safe to run again: the restore leaves a
+// record already here as it is (state §0.205).
+const AGAIN = { file: 'Run the file again', snapshot: 'Restore the snapshot again' };
+const FAILED = { file: 'Import failed', snapshot: 'Restore failed' };
 // No answer, or one that is not the restore's own (state §0.205): the restore writes table by table, so a lost answer
-// may come after records were written — never read as "nothing restored". Running the file again is safe: the restore
-// leaves a record already here as it is.
-const NO_ANSWER = 'No answer from the server — the restore may have written records. Run the file again: a record already here is left as it is, never written twice.';
+// may come after records were written — never read as "nothing restored".
+export const noAnswerWords = (source) => `No answer from the server — the restore may have written records. ${AGAIN[source]}: a record already here is left as it is, never written twice.`;
 // What the server said in words when its answer is not the restore's own — no count, no list of errors (state §0.205):
 // its error, with the ref of its log line when it sent one (serverErrorBody's requestId, as the house says it). An
 // answer with no words, or one that is no object, says nothing.
@@ -18,61 +71,149 @@ const saidBy = (d) => (d && typeof d === 'object' && !('imported' in d) && !('er
     ? `${d.error}${d.requestId ? ` (ref ${d.requestId})` : ''}` : '');
 // A function crash — serverErrorBody's 500, with its requestId — may come after the restore wrote records: its words and
 // ref, then what no answer says (state §0.205).
-const crashedWords = (said) => `${said} — the restore may have written records. Run the file again: a record already here is left as it is, never written twice.`;
-// A snapshot's file (state §0.243; docs/design/save-cleanup 5b): saved only when the server sent it. A refused download
-// was saved anyway — its error body written to disk as `<id>.json`, which reads as a backup — and the table's Download
-// and the run's own download said nothing at all. Answers '' once the file is saved, else why not: the server's words
-// (else its status), for the screen to say until it is closed.
-// `askedOrg` is the org the press asked in (§0.247 review fix): after a switch away from it nothing is saved and nothing
-// said — null — so the old org's snapshot never lands on disk under the new org's screen.
-const saveSnapshotFile = async (id, askedOrg) => {
-    const switched = () => askedOrg !== undefined && !stillOrg(askedOrg);
-    let res;
-    try { res = await dbFetch(`/.netlify/functions/backup?id=${encodeURIComponent(id)}&download=1`); }
-    catch { return switched() ? null : 'The server could not be reached.'; }
-    if (!res.ok) { const why = await readRefusal(res); return switched() ? null : why; }
-    let text;
-    try { text = await res.text(); } catch { return switched() ? null : 'Its file could not be read.'; }
-    if (switched()) return null;
-    // The answer as text, untouched, so the JSON reaches the Blob as the server wrote it.
-    const blob = new Blob([text], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `${id}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    return '';
-};
-// The words of one that was not saved, with no stop of their own (a sentence follows them).
-const unstopped = (why) => String(why).replace(/[.\s]+$/, '');
-// The download banner ({ id, words }) names the snapshot whose file was not saved (§0.243): it clears once THAT file is
-// saved — by the table's Download or the restore window — and stays over another file's save; never on a timer.
-const clearedBy = (banner, id) => (banner && banner.id === id ? null : banner);
-// The schedule's fields a save sends (§0.243's second fix round): only those the Admin changed from the schedule as READ —
-// backup.mjs keeps every field a body leaves out as stored, so a field the Admin never touched is never written. A form
-// that sent the whole working copy wrote every field from it: over a failed read, the client's defaults (Daily, 03:00,
-// 30 days, no failure address) over the real stored schedule.
-const SCHEDULE_FIELDS = ['frequency', 'timeUtc', 'retentionDays', 'notifyOnFailure'];
-const scheduleChanges = (stored, edited) => {
-    const out = {};
-    for (const k of SCHEDULE_FIELDS) if (edited && k in edited && edited[k] !== (stored ? stored[k] : undefined)) out[k] = edited[k];
-    return out;
+const crashedWords = (said, source) => `${said} — the restore may have written records. ${AGAIN[source]}: a record already here is left as it is, never written twice.`;
+
+/**
+ * The one reader of a restore's answer (state §0.205; since §0.340 the stored snapshot's restore reads it too):
+ * { result } the restore's own answer, shown; { error } words the window keeps until it closes; mayHaveWritten when
+ * records may have been written that no count shows — no answer, a crash's, or the restore's own rows not reached,
+ * refused or not — and closing the window then reloads the page. A refusal before the restore ran (Admin only, a file
+ * that is no backup, a snapshot with no file, verifyAuth's 503 or 500) is said in the server's words and wrote nothing.
+ * @param {Response|null} res   null when no answer came
+ * @param {*} data              its body, null when it was no JSON
+ * @param {'file'|'snapshot'} source
+ */
+export const restoreAnswerOf = (res, data, source) => {
+    const said = saidBy(data);
+    if (typeof data?.imported !== 'number' && !said) return { mayHaveWritten: true, error: noAnswerWords(source) };
+    if (said && res.status >= 500 && data.requestId) return { mayHaveWritten: true, error: crashedWords(said, source) };
+    if (said) return { mayHaveWritten: false, error: said };
+    // The restore's own answer counts its rows not reached (backup.mjs's unreached — state §0.205, the re-check): with
+    // any, records may have been written that no count shows, refused (a 500) or not.
+    const mayHaveWritten = data.unreached > 0;
+    // A refused restore shows its errors, one per line as an accepted one does (state §0.205 — Jeff, 16 Oct: "Fold it in").
+    if (!res.ok) return { mayHaveWritten, error: data.error || (Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\n')}` : FAILED[source]) };
+    return { mayHaveWritten, result: data };
 };
 
-const ImportBackupModal = ({ onClose, onSuccess }) => {
+/**
+ * Sends one restore — a file's (PATCH with the file) or a stored snapshot's (PATCH ?id=, no body: the server reads its
+ * own file) — and reads its answer by restoreAnswerOf. null after an org switch: its answer changes nothing (state §0.175).
+ * @param {'file'|'snapshot'} source
+ * @param {{ file?: object, id?: string }} what
+ */
+export const sendRestore = async (source, { file, id } = {}) => {
+    const askedOrg = requestOrg();
+    let res = null, data = null;
+    try {
+        res = source === 'snapshot'
+            ? await dbFetch(`${BACKUP_FN}?id=${encodeURIComponent(id)}`, { method: 'PATCH' })
+            : await dbFetch(BACKUP_FN, { method: 'PATCH', body: JSON.stringify(file) });
+        data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)
+    } catch { /* no answer at all — said by restoreAnswerOf */ }
+    if (!stillOrg(askedOrg)) return null;
+    return restoreAnswerOf(res, data, source);
+};
+
+// While a restore runs its window stays (state §0.205; §0.232's one close, guide §18b127): the backdrop, the ×, Cancel and
+// Escape do nothing until it answers. Once records are restored — or may have been, with no answer to say so — closing
+// reloads the page: the open app still shows what it loaded, and a settings save from it could replace what was
+// restored. With nothing restored, Close just closes.
+export const restoreClose = (loading, result, mayHaveWritten, onClose) => (loading ? () => {} : result?.imported > 0 || mayHaveWritten ? () => window.location.reload() : onClose);
+
+// One restore's run, for either window: sends it, and keeps its answer as restoreAnswerOf reads it. mayHaveWritten is
+// kept once set — a later run cannot unwrite records an earlier one may have written.
+const useRestoreRun = () => {
+    const [loading, setLoading] = useState(false);
+    const [result, setResult] = useState(null);
+    const [error, setError] = useState('');
+    const [mayHaveWritten, setMayHaveWritten] = useState(false);
+    const run = async (source, what) => {
+        setLoading(true);
+        setError('');
+        const answer = await sendRestore(source, what);
+        setLoading(false);
+        if (!answer) return;
+        if (answer.mayHaveWritten) setMayHaveWritten(true);
+        if (answer.error) { setError(answer.error); return; }
+        setResult(answer.result);
+    };
+    const clear = () => { setResult(null); setError(''); };
+    return { loading, result, error, mayHaveWritten, run, clear };
+};
+
+// What a restore does, said before it runs — the file's and the snapshot's alike (state §0.205; §0.340, Jeff 7 Dec: "Add
+// back missing", members back deactivated, Slack back disconnected, "Skip and count"). Slack only where the settings row
+// lands — a workspace that has one keeps it (the review's #9/#24); the erased by email address, while Completed (#8/#20).
+export const RestoreRules = ({ source }) => (
+    <div style={{ padding:'10px 12px', background:'rgba(58,90,122,0.08)', borderLeft:`3px solid ${T.info}`, borderRadius:3, marginBottom:14, fontSize:12, color:T.inkMid, lineHeight:1.5 }}>
+        <b style={{ color:T.info }}>Adds back what is missing — never changes or removes a record.</b>{' '}
+        {source === 'snapshot'
+            ? 'Records this workspace has lost since the snapshot was taken come back; anything made or edited since stays as it is. '
+            : 'Records in the file that this workspace does not have are added. '}
+        A record already here — the same id, or a detail only one record may have, such as a number, an email or a login — is left as it is. Records not in the {source === 'snapshot' ? 'snapshot' : 'file'} are left untouched.
+        <ul style={{ margin:'6px 0 0', paddingLeft:18 }}>
+            <li>A member it brings back comes back deactivated, with no sign-in — turn them on in Settings → Users if they should have access.</li>
+            <li>Settings come back only where this workspace has none — Slack then comes back disconnected; connect it again in Settings → Connected apps. Where this workspace has its settings, Slack stays as it is.</li>
+            <li>A contact, lead, Dispatch customer or member whose email address matches the Subject of a GDPR Erasure request marked Completed in Settings → Data is left out, and counted. A request deleted, or no longer Completed, leaves no one out.</li>
+        </ul>
+    </div>
+);
+
+// A refusal or a lost answer, one error per line (state §0.205), kept while the window is open; and, where records may
+// have been written, that closing the window reloads the page.
+const RestoreError = ({ error, mayHaveWritten }) => (
+    <>
+        {error && (
+            <div role="alert" style={{ fontSize:12.5, color:T.danger, fontWeight:600, marginBottom:8, whiteSpace:'pre-line' }}>
+                ✕ {error}
+            </div>
+        )}
+        {mayHaveWritten && (
+            <div style={{ fontSize:12, color:T.inkMuted, marginBottom:8 }}>
+                The page reloads when this window closes, so every screen shows what the restore wrote.
+            </div>
+        )}
+    </>
+);
+
+// The restore's own answer, as both windows show it (state §0.205): its count, the page reloading on Close where records
+// were restored or may have been, its errors and its notes — each on its own line.
+export const RestoreAnswer = ({ result, mayHaveWritten, done }) => (
+    <div style={{ textAlign:'center', padding:'16px 0' }}>
+        <div style={{ fontSize:32, marginBottom:12 }}>✓</div>
+        <div style={{ fontSize:15, fontWeight:700, color:T.ok, marginBottom:6 }}>
+            {done}
+        </div>
+        <div style={{ fontSize:13, color:T.inkMid }}>
+            {result.imported.toLocaleString()} records restored into this workspace.
+        </div>
+        {(result.imported > 0 || mayHaveWritten) && (
+            <div style={{ fontSize:12, color:T.inkMuted, marginTop:6 }}>
+                The page reloads on Close, so every screen shows what was restored.
+            </div>
+        )}
+        {/* What the restore could not do (state §0.205) — each on its own line, as the notes are. */}
+        {result.errors?.length > 0 && (
+            <div style={{ marginTop:12, fontSize:12, color:T.warn }}>
+                <div>Some entities had errors:</div>
+                {result.errors.map((e, i) => <div key={i}>{e}</div>)}
+            </div>
+        )}
+        {/* What the restore says beside its count — members restored inactive or under another name (§0.196, §0.340), records already here (§0.205), links cleared (§0.199), Slack to connect again, people left out (§0.340) — none an error; each on its own line. */}
+        {result.notes?.length > 0 && (
+            <div style={{ marginTop:12, fontSize:12, color:T.inkMid }}>
+                {result.notes.map((note, i) => <div key={i}>{note}</div>)}
+            </div>
+        )}
+    </div>
+);
+
+const ImportBackupModal = ({ zone, onClose }) => {
     const [file,      setFile]      = useState(null);
     const [parsed,    setParsed]    = useState(null);
     const [parseErr,  setParseErr]  = useState('');
-    const [loading,   setLoading]   = useState(false);
-    const [result,    setResult]    = useState(null);
-    const [error,     setError]     = useState('');
-    // Records may have been written with no answer to say so — none came, a crash's, or the restore's own counting rows
-    // not reached (state §0.205; the re-check): closing the window reloads the page, as after a restore that wrote some.
-    // Kept once set: a later run cannot unwrite them.
-    const [mayHaveWritten, setMayHaveWritten] = useState(false);
+    const { loading, result, error, mayHaveWritten, run, clear } = useRestoreRun();
     const fileRef = useRef();
 
     const handleFile = e => {
@@ -81,8 +222,7 @@ const ImportBackupModal = ({ onClose, onSuccess }) => {
         setFile(f);
         setParsed(null);
         setParseErr('');
-        setResult(null);
-        setError('');
+        clear();
         const reader = new FileReader();
         reader.onload = ev => {
             try {
@@ -100,60 +240,23 @@ const ImportBackupModal = ({ onClose, onSuccess }) => {
     };
 
     const handleImport = async () => {
-        if (!parsed) return;
-        const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
-        setLoading(true);
-        setError('');
-        let res = null, data = null;
-        try {
-            res = await dbFetch('/.netlify/functions/backup', {
-                method: 'PATCH',
-                body: JSON.stringify(parsed),
-            });
-            data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)
-        } catch { /* no answer at all — said below */ }
-        setLoading(false);
-        if (!stillOrg(askedOrg)) return;
-        // The restore's own answer counts what it wrote (backup.mjs). Any other the server gave in words is shown in them,
-        // with its log ref when it sent one (state §0.205): a refusal before the restore ran — Admin only, a file that is
-        // no backup, or verifyAuth's 503 or 500 — wrote nothing; a function crash (serverErrorBody's 500, its requestId)
-        // may have come after records were written. So may no answer, one that is no JSON, or one with no words: where
-        // records may have been written, closing the window reloads the page.
-        const said = saidBy(data);
-        if (typeof data?.imported !== 'number' && !said) { setMayHaveWritten(true); setError(NO_ANSWER); return; }
-        if (said && res.status >= 500 && data.requestId) { setMayHaveWritten(true); setError(crashedWords(said)); return; }
-        if (said) { setError(said); return; }
-        // The restore's own answer counts its rows not reached (backup.mjs's unreached — state §0.205, the re-check):
-        // with any, records may have been written that no count shows — an insert that landed while its answer was
-        // lost — refused (a 500) or not, so closing the window reloads the page, and the window says so.
-        if (data.unreached > 0) setMayHaveWritten(true);
-        // A refused restore shows its errors, one per line as an accepted one does (state §0.205 — Jeff, 16 Oct: "Fold it
-        // in"): the window read only "Import failed".
-        if (!res.ok) { setError(data.error || (Array.isArray(data.errors) && data.errors.length ? `Import failed — ${data.errors.join('\n')}` : 'Import failed')); return; }
-        setResult(data);
-        onSuccess && onSuccess(data);
+        if (!parsed || loading) return;
+        await run('file', { file: parsed });
     };
 
-    // Summary counts from the parsed file
-    const counts = parsed ? Object.entries(parsed.entities)
-        .filter(([, v]) => Array.isArray(v) && v.length > 0)
-        .map(([k, v]) => `${v.length} ${k}`)
-        : [];
+    // What the file holds, as the restore reads it: the CRM tables and Dispatch's, nested (backupRestore.js fileCountsOf);
+    // when it was taken — a 2.0 file's takenAt, a 1.0 file's exportedAt — in the member's own time.
+    const counts = parsed ? fileCountsOf(parsed.entities) : [];
+    const takenAt = parsed ? fileTakenAt(parsed) : null;
+    const takenWhen = takenAt ? backupWhen(takenAt, zone) : null;
 
-    // While the restore runs the window stays (state §0.205): the backdrop, the × and Cancel do nothing until it
-    // answers — closing it lost the answer while the restore ran on. Once records are restored — or may have been,
-    // with no answer to say so (none came, a crash's, or the restore's own counting rows not reached) — closing
-    // reloads the page: the open app still shows what it loaded, and a settings save from it could replace what was
-    // restored (a new org's teams). With nothing restored, Close just closes.
-    // Escape too (state §0.232): never while the restore runs.
-    const close = loading ? () => {} : result?.imported > 0 || mayHaveWritten ? () => window.location.reload() : onClose;
-
+    const close = restoreClose(loading, result, mayHaveWritten, onClose);
     const requestClose = useLocalLayer(true, { onClose: close, busy: loading });
     return (
         <DataModal width={520} onClose={requestClose}>
             <DataModalHead onClose={requestClose}
                 title="Import from backup file"
-                sub="Upload a JSON backup to restore data into this workspace."/>
+                sub="Upload a backup's JSON file — the restore adds back what this workspace is missing."/>
             <div style={{ flex:1, overflowY:'auto', padding:22 }}>
 
                 {/* File picker */}
@@ -172,7 +275,7 @@ const ImportBackupModal = ({ onClose, onSuccess }) => {
                                 {file ? file.name : 'Click to choose a backup file'}
                             </div>
                             <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:4 }}>
-                                {file ? `${(file.size / 1024).toFixed(1)} KB` : 'JSON files only · exported from Accelerep'}
+                                {file ? `${(file.size / 1024).toFixed(1)} KB` : 'JSON files only · downloaded from Accelerep'}
                             </div>
                             <input ref={fileRef} type="file" accept=".json,application/json"
                                 style={{ display:'none' }} onChange={handleFile}/>
@@ -185,74 +288,29 @@ const ImportBackupModal = ({ onClose, onSuccess }) => {
                         )}
 
                         {/* Preview what will be imported */}
-                        {parsed && counts.length > 0 && (
+                        {parsed && (
                             <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:4, padding:'12px 14px', marginBottom:14, fontSize:12 }}>
                                 <div style={{ fontWeight:700, color:T.ink, marginBottom:8 }}>File contents</div>
+                                {counts.length === 0 && <div style={{ color:T.inkMuted }}>No records the restore takes.</div>}
                                 {counts.map(c => (
-                                    <div key={c} style={{ display:'flex', justifyContent:'space-between', marginBottom:4 }}>
-                                        <span style={{ color:T.inkMid }}>{c.split(' ').slice(1).join(' ')}</span>
-                                        <span style={{ fontWeight:600, color:T.ink }}>{c.split(' ')[0]}</span>
+                                    <div key={c.key} style={{ display:'flex', justifyContent:'space-between', marginBottom:4 }}>
+                                        <span style={{ color:T.inkMid }}>{c.dispatch ? `Dispatch ${c.words}` : c.words.charAt(0).toUpperCase() + c.words.slice(1)}</span>
+                                        <span style={{ fontWeight:600, color:T.ink }}>{c.count.toLocaleString()}</span>
                                     </div>
                                 ))}
-                                {parsed.exportedAt && (
-                                    <div style={{ marginTop:8, paddingTop:8, borderTop:`1px solid ${T.border}`, color:T.inkMuted, fontSize:11 }}>
-                                        Exported {new Date(parsed.exportedAt).toLocaleString()}
-                                    </div>
-                                )}
+                                <div style={{ marginTop:8, paddingTop:8, borderTop:`1px solid ${T.border}`, color:T.inkMuted, fontSize:11 }}>
+                                    {takenWhen ? `Taken ${takenWhen}` : 'The file does not say when it was taken.'}
+                                </div>
                             </div>
                         )}
 
-                        {/* What the restore does with a record already here (state §0.205): leaves it as it is — it never updated one */}
-                        <div style={{ padding:'10px 12px', background:'rgba(58,90,122,0.08)', borderLeft:`3px solid ${T.info}`, borderRadius:3, marginBottom:14, fontSize:12, color:T.inkMid }}>
-                            <b style={{ color:T.info }}>Safe to run on empty orgs.</b> A record already here — the same id, or a detail only one record may have, such as a number, an email or a login — is left as it is. Records not in the file are left untouched.
-                        </div>
-
-                        {/* One error per line (state §0.205), as an accepted restore lists them */}
-                        {error && (
-                            <div style={{ fontSize:12.5, color:T.danger, fontWeight:600, marginBottom:8, whiteSpace:'pre-line' }}>
-                                ✕ {error}
-                            </div>
-                        )}
-                        {/* Records may have been written (state §0.205): closing the window reloads the page, as after a restore that wrote some. */}
-                        {mayHaveWritten && (
-                            <div style={{ fontSize:12, color:T.inkMuted, marginBottom:8 }}>
-                                The page reloads when this window closes, so every screen shows what the restore wrote.
-                            </div>
-                        )}
+                        <RestoreRules source="file"/>
+                        <RestoreError error={error} mayHaveWritten={mayHaveWritten}/>
                     </>
                 )}
 
-                {/* Success state */}
-                {result && (
-                    <div style={{ textAlign:'center', padding:'16px 0' }}>
-                        <div style={{ fontSize:32, marginBottom:12 }}>✓</div>
-                        <div style={{ fontSize:15, fontWeight:700, color:T.ok, marginBottom:6 }}>
-                            Import complete
-                        </div>
-                        <div style={{ fontSize:13, color:T.inkMid }}>
-                            {result.imported.toLocaleString()} records restored into this workspace.
-                        </div>
-                        {/* The open app still shows what it loaded (state §0.205): Close reloads the page once records are restored, or may have been — rows this run did not reach, or an earlier run's (the re-check). */}
-                        {(result.imported > 0 || mayHaveWritten) && (
-                            <div style={{ fontSize:12, color:T.inkMuted, marginTop:6 }}>
-                                The page reloads on Close, so every screen shows what was restored.
-                            </div>
-                        )}
-                        {/* What the restore could not do (state §0.205) — each on its own line, as the notes are. */}
-                        {result.errors?.length > 0 && (
-                            <div style={{ marginTop:12, fontSize:12, color:T.warn }}>
-                                <div>Some entities had errors:</div>
-                                {result.errors.map((e, i) => <div key={i}>{e}</div>)}
-                            </div>
-                        )}
-                        {/* What the restore says beside its count — members restored under another name or named by their address (state §0.196), records already here (§0.205), links cleared or left as restored (§0.199, §0.201) — none an error; each on its own line. */}
-                        {result.notes?.length > 0 && (
-                            <div style={{ marginTop:12, fontSize:12, color:T.inkMid }}>
-                                {result.notes.map((note, i) => <div key={i}>{note}</div>)}
-                            </div>
-                        )}
-                    </div>
-                )}
+                {/* The restore's own answer — the window stays open on it until its Close (state §0.205) */}
+                {result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Import complete"/>}
             </div>
             <DataModalFoot>
                 <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>
@@ -268,90 +326,198 @@ const ImportBackupModal = ({ onClose, onSuccess }) => {
     );
 };
 
-const RestoreModal = ({ snap, onClose, onSaved }) => {
+// Restore a stored snapshot (state §0.340; Jeff, 7 Dec: "Add back missing", "Remove it" — the notify box): the server reads
+// the snapshot's own file and restores it by the Import-from-file rules. Armed by typing RESTORE; its button a danger
+// confirm named for what it does — "Restore", never "Delete".
+export const RestoreModal = ({ snap, zone, onClose }) => {
     const [confirm, setConfirm] = useState('');
-    const [notify, setNotify]   = useState(true);
-    const [loading, setLoading] = useState(false);
-    const [error, setError]     = useState('');
+    const { loading, result, error, mayHaveWritten, run } = useRestoreRun();
     const ready = confirm.trim().toUpperCase() === 'RESTORE';
 
-    const handleDownload = async () => {
-        if (!ready) return;
-        const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
-        setLoading(true);
-        setError('');
-        try {
-            // Refused: nothing saved, and the window stays open saying why (§0.243).
-            const why = await saveSnapshotFile(snap.id, askedOrg);
-            if (!stillOrg(askedOrg)) return;
-            if (why) { setError(`The snapshot was not downloaded (${unstopped(why)}). Please try again.`); return; }
-            if (onSaved) onSaved(snap.id);   // its file is saved: a banner saying it was not goes
-            onClose();
-        } catch (e) {
-            setError('Download failed. Please try again.');
-        } finally {
-            setLoading(false);
-        }
+    const handleRestore = async () => {
+        if (!ready || loading) return;
+        await run('snapshot', { id: snap.id });
     };
 
-    // One close for Escape, the backdrop, × and Cancel, never while the snapshot downloads — they were live then (state §0.232).
-    const requestClose = useLocalLayer(true, { onClose, busy: loading });
+    const close = restoreClose(loading, result, mayHaveWritten, onClose);
+    const requestClose = useLocalLayer(true, { onClose: close, busy: loading });
+    const when = backupWhen(snap?.createdAt, zone) || 'an unknown time';
     return (
-        <DataModal width={540} onClose={requestClose}>
+        <DataModal width={560} onClose={requestClose}>
             <DataModalHead onClose={requestClose}
                 title={<span style={{ display:'flex', alignItems:'center', gap:10 }}>
                     <span style={{ width:32, height:32, borderRadius:4, background:'rgba(156,58,46,0.12)', color:T.danger, display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:16, fontWeight:700, flexShrink:0 }}>⚠</span>
-                    Restore from snapshot?
+                    Restore this snapshot?
                 </span>}
-                sub={`Download the complete data export from ${snap?.ts || 'this snapshot'}.`}/>
+                sub={`The snapshot of ${when}, into this workspace.`}/>
             <div style={{ flex:1, overflowY:'auto', padding:22 }}>
-                <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:4, padding:'12px 14px', marginBottom:14, fontSize:12 }}>
-                    {[
-                        { label:'Snapshot',        value: snap?.id || '—',                                         mono:true  },
-                        { label:'Records',         value: snap?.recordCount != null ? snap.recordCount.toLocaleString() : '—', bold:true },
-                        { label:'Size',            value: snap?.sizeLabel || '—'                                              },
-                        { label:'Download format', value: 'JSON · all entities',                                   color:T.ok },
-                    ].map((r,i) => (
-                        <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom: i<3?5:0 }}>
-                            <span style={{ color:T.inkMid }}>{r.label}</span>
-                            <span style={{ fontFamily:r.mono?'ui-monospace,Menlo,monospace':'inherit', fontWeight:r.bold?600:500, color:r.color||T.ink }}>{r.value}</span>
+                {!result && (
+                    <>
+                        <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:4, padding:'12px 14px', marginBottom:14, fontSize:12 }}>
+                            {[
+                                { label:'Taken',   value: when },
+                                { label:'Type',    value: typeOf(snap) },
+                                { label:'Records', value: snap?.recordCount != null ? snap.recordCount.toLocaleString() : '—', bold:true },
+                                { label:'Size',    value: snap?.sizeLabel || '—' },
+                            ].map((r,i) => (
+                                <div key={r.label} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom: i<3?5:0 }}>
+                                    <span style={{ color:T.inkMid }}>{r.label}</span>
+                                    <span style={{ fontWeight:r.bold?600:500, color:T.ink }}>{r.value}</span>
+                                </div>
+                            ))}
                         </div>
-                    ))}
-                </div>
-                <div style={{ padding:'10px 12px', background:'rgba(58,90,122,0.08)', borderLeft:`3px solid ${T.info}`, borderRadius:3, marginBottom:14, fontSize:12, color:T.inkMid }}>
-                    <b style={{ color:T.info }}>How restore works:</b> This downloads the full snapshot as a JSON file. To reimport records use Settings → Data → Import after reviewing the file.
-                </div>
-                <div style={{ marginBottom:12 }}>
-                    <label style={{ display:'block', fontSize:12, fontWeight:600, color:T.inkMid, marginBottom:6 }}>
-                        Type <b style={{ fontFamily:'ui-monospace,Menlo,monospace', color:T.ink }}>RESTORE</b> to confirm download
-                    </label>
-                    <input value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder="RESTORE"
-                        style={{ width:'100%', padding:'8px 10px', border:`1.5px solid ${ready?T.danger:T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', background:T.surface, boxSizing:'border-box' }}/>
-                </div>
-                <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:12.5, cursor:'pointer' }} onClick={()=>setNotify(v=>!v)}>
-                    <span style={{ width:14, height:14, border:`1.5px solid ${notify?T.ok:T.border}`, borderRadius:2, background:notify?T.ok:'transparent', display:'inline-flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
-                        {notify && <span style={{ color:'#fff', fontSize:9 }}>✓</span>}
-                    </span>
-                    Notify workspace admins after download
-                </label>
-                {error && <div style={{ marginTop:10, fontSize:12, color:T.danger, fontWeight:600 }}>{error}</div>}
+                        <RestoreRules source="snapshot"/>
+                        <div style={{ marginBottom:12 }}>
+                            <label style={{ display:'block', fontSize:12, fontWeight:600, color:T.inkMid, marginBottom:6 }}>
+                                Type <b style={{ fontFamily:'ui-monospace,Menlo,monospace', color:T.ink }}>RESTORE</b> to confirm
+                            </label>
+                            <input value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder="RESTORE" disabled={loading}
+                                style={{ width:'100%', padding:'8px 10px', border:`1.5px solid ${ready?T.danger:T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', background:T.surface, boxSizing:'border-box' }}/>
+                        </div>
+                        <RestoreError error={error} mayHaveWritten={mayHaveWritten}/>
+                    </>
+                )}
+                {result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Restore complete"/>}
             </div>
             <DataModalFoot>
-                <DataBtn label="Cancel" onClick={requestClose} disabled={loading}/>
-                <DataBtn label={loading ? 'Downloading…' : 'Download snapshot'} danger disabled={!ready || loading} onClick={handleDownload}/>
+                <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>
+                {!result && <DataBtn label={loading ? 'Restoring…' : 'Restore'} danger disabled={!ready || loading} onClick={handleRestore}/>}
             </DataModalFoot>
         </DataModal>
     );
 };
 
+// A stored snapshot's file (state §0.340; Jeff, 7 Dec: "downloaded by a short signed link", "Log every export"): the
+// server checks the row is this org's, stored and ready, writes the audit row first, and answers a link good for a few
+// minutes and the file's name in the member's own zone; the page then follows the link — no file passes through the app
+// or the function. A link is followed only when it is https (guide §18b165: a link from an answer, under its condition).
+// Answers '' once followed, else why not — the server's words, else its status — for the page to say until it is closed;
+// null after a switch away from `askedOrg` (state §0.175): nothing followed, nothing said.
+export const downloadSnapshot = async (id, askedOrg, zone) => {
+    const switched = () => askedOrg !== undefined && !stillOrg(askedOrg);
+    let res;
+    try { res = await dbFetch(`${BACKUP_FN}?id=${encodeURIComponent(id)}&link=1&zone=${encodeURIComponent(zone || browserZone())}`); }
+    catch { return switched() ? null : 'The server could not be reached.'; }
+    if (!res.ok) { const why = await readRefusal(res); return switched() ? null : why; }
+    const data = await res.json().catch(() => null);
+    if (switched()) return null;
+    if (typeof data?.url === 'string' && data.url.startsWith('https://')) {
+        const a = document.createElement('a');
+        a.href = data.url;
+        if (typeof data.fileName === 'string' && data.fileName) a.download = data.fileName;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return '';
+    }
+    return 'Its download link could not be read.';
+};
+
+// The words of one that was not saved, with no stop of their own (a sentence follows them).
+const unstopped = (why) => String(why).replace(/[.\s]+$/, '');
+// The download banner ({ id, words }) names the snapshot whose file was not downloaded (§0.243): it clears once THAT file
+// is downloaded and stays over another file's; never on a timer.
+const clearedBy = (banner, id) => (banner && banner.id === id ? null : banner);
+
+// ── The schedule ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// The fields a save sends (§0.243's second fix round; since §0.340 the weekday too — backupSchedule.js SCHEDULE_FIELDS):
+// only those the Admin changed from the schedule as READ — backup.mjs keeps every field a body leaves out as stored, so
+// a field never touched, a held odd value included, is never written.
+export const scheduleChanges = (stored, edited) => {
+    const out = {};
+    for (const k of SCHEDULE_FIELDS) if (edited && k in edited && edited[k] !== (stored ? stored[k] : undefined)) out[k] = edited[k];
+    return out;
+};
+// A held value a select's options leave out is drawn as itself, disabled — seen, never picked anew (guide §18b153); its
+// option's value is this, which no option of the list has, so the select shows it and an untouched Save sends nothing.
+const HELD_VALUE = '__held__';
+const heldShown = (v) => (v == null || v === '' ? 'None' : typeof v === 'string' ? `"${v}"` : String(v));
+const isWeekday = (v) => Number.isInteger(v) && v >= 0 && v <= 6;
+const DEFAULT_WORDS = `${DEFAULT_SCHEDULE.frequency} at ${DEFAULT_SCHEDULE.timeUtc} UTC, each snapshot kept ${DEFAULT_SCHEDULE.retentionDays} days`;
+
+const labelSt = { display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 };
+const inpSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' };
+const selSt = { ...inpSt, cursor:'pointer', appearance:'none',
+    backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
+    backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28 };
+
+// A save refused over one field, said beside it and kept until its Close (guide §18b125 rule 5).
+const FieldRefusal = ({ words, onClose }) => (
+    <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:8, marginTop:6, fontSize:12, color:T.danger, fontWeight:600 }}>
+        <span style={{ flex:1, minWidth:0 }}>✕ {words}</span>
+        <button onClick={onClose} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>
+            Close
+        </button>
+    </div>
+);
+
+// The schedule's fields (state §0.340): Frequency, the weekday for Weekly, the time by the house TimeDropdown (never
+// cleared here — the schedule always has a time), Retention and the failure address. A held value the lists lack is
+// drawn as itself, disabled; a held off-grid time is drawn by the TimeDropdown as itself, and sent only when changed.
+// `refusal` is { field, words } for the field a save was refused over.
+export const ScheduleFields = ({ sched, onChange, refusal, onCloseRefusal }) => {
+    const freq = sched.frequency;
+    const freqHeld = !FREQUENCIES.includes(freq);
+    const weekly = freq === 'Weekly';
+    const dayOk = isWeekday(sched.weekday);
+    const retHeld = !retentionReadable(sched.retentionDays);
+    const said = (field) => (refusal && refusal.field === field ? <FieldRefusal words={refusal.words} onClose={onCloseRefusal}/> : null);
+    return (
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:16 }}>
+            <div>
+                <label style={labelSt}>Frequency</label>
+                <select value={freqHeld ? HELD_VALUE : freq} onChange={e => onChange('frequency', e.target.value)} style={selSt}>
+                    {freqHeld && <option value={HELD_VALUE} disabled>{`${heldShown(freq)} (not Daily, Weekly or Every 12 hours)`}</option>}
+                    {FREQUENCIES.map(f => <option key={f} value={f}>{f === 'Weekly' && weekly && !dayOk ? 'Weekly (no day picked)' : f}</option>)}
+                </select>
+                {said('frequency')}
+            </div>
+            {weekly && (
+                <div>
+                    <label style={labelSt}>Day of the week (UTC)</label>
+                    <select value={dayOk ? String(sched.weekday) : HELD_VALUE} onChange={e => onChange('weekday', Number(e.target.value))} style={selSt}>
+                        {!dayOk && <option value={HELD_VALUE} disabled>{sched.weekday == null ? 'No day picked' : `${heldShown(sched.weekday)} (not a day of the week)`}</option>}
+                        {WEEKDAYS.map((d, i) => <option key={d} value={String(i)}>{d}</option>)}
+                    </select>
+                    {said('weekday')}
+                </div>
+            )}
+            <div>
+                <label style={labelSt}>Time of day (UTC)</label>
+                <TimeDropdown value={typeof sched.timeUtc === 'string' ? sched.timeUtc : ''} onChange={v => { if (v) onChange('timeUtc', v); }} clearable={false} ariaLabel="Time of day (UTC)"/>
+                {said('timeUtc')}
+            </div>
+            <div>
+                <label style={labelSt}>Retention</label>
+                <select value={retHeld ? HELD_VALUE : String(sched.retentionDays)} onChange={e => onChange('retentionDays', Number(e.target.value))} style={selSt}>
+                    {retHeld && <option value={HELD_VALUE} disabled>{`${heldShown(sched.retentionDays)} (not 7, 14, 30, 60 or 90 days)`}</option>}
+                    {RETENTIONS.map(n => <option key={n} value={String(n)}>{n} days</option>)}
+                </select>
+                {said('retentionDays')}
+            </div>
+            <div>
+                <label style={labelSt}>Notify on failure (email)</label>
+                <input type="email" value={sched.notifyOnFailure || ''} onChange={e => onChange('notifyOnFailure', e.target.value)}
+                    placeholder="ops@yourcompany.com" style={inpSt}/>
+                {said('notifyOnFailure')}
+            </div>
+        </div>
+    );
+};
+
 export const BackupDetail = ({ onBack }) => {
+    const [zone] = useState(browserZone);
     // ── Data state
     const [snapshots,    setSnapshots]    = useState([]);
-    const [schedule,     setSchedule]     = useState({ frequency:'Daily', timeUtc:'03:00', retentionDays:30, notifyOnFailure:'' });
+    const [schedule,     setSchedule]     = useState({ ...DEFAULT_SCHEDULE, saved: false });
     // The schedule as the server answered it (§0.243's second fix round): until it was READ, `schedule` holds only the
     // client's defaults — the Retention card says no number and the form offers nothing to save, so nothing is ever
     // written from defaults never read (a failed read showed "30 days" and saved Daily · 03:00 over the stored schedule).
     const [scheduleRead, setScheduleRead] = useState(false);
+    // What the job cannot read of the stored schedule, and what it runs on instead (backup.mjs scheduleNotes;
+    // backupSchedule.js readSchedule — read again from the schedule as saved after a save).
+    const [scheduleNotes, setScheduleNotes] = useState([]);
     const [loading,      setLoading]      = useState(true);
     const [loadError,    setLoadError]    = useState('');
 
@@ -361,9 +527,10 @@ export const BackupDetail = ({ onBack }) => {
     const [runningBackup,setRunningBackup]= useState(false);
     const [backupError,  setBackupError]  = useState('');
     const [backupSuccess,setBackupSuccess]= useState('');
-    // A snapshot's file not saved ({ id, words }; §0.243), apart from a refused run: kept until closed or until that file
-    // is saved (clearedBy), and brought into view when said — the table's Download sits far below the banner.
+    // A snapshot's file not downloaded ({ id, words }; §0.243): kept until closed or until that file is downloaded
+    // (clearedBy), and brought into view when said — the table's Download sits far below the banner.
     const [downloadError, setDownloadError] = useState(null);
+    const [downloading,  setDownloading]  = useState(null);
     const downloadBannerRef = useRef(null);
     const fileSaved = (id) => setDownloadError((banner) => clearedBy(banner, id));
     useEffect(() => {
@@ -375,16 +542,21 @@ export const BackupDetail = ({ onBack }) => {
     const [schedDirty,   setSchedDirty]   = useState(false);
     const [schedSaving,  setSchedSaving]  = useState(false);
     const [schedError,   setSchedError]   = useState('');
+    // The field a refusal names (backup.mjs's 400 `field`, or scheduleRefusal's before sending): said beside it.
+    const [schedField,   setSchedField]   = useState(null);
     const [schedSaved,   setSchedSaved]   = useState(false);
     const [editSched,    setEditSched]    = useState(null); // working copy while editing
 
-    // Derived from snapshots
-    const totalSizeBytes = snapshots.reduce((sum, s) => sum + (s.sizeBytes || 0), 0);
+    // Derived from snapshots: the stored ready ones are the backups (an import row records a restore; a failed or
+    // pre-§0.340 row has no file).
+    const stored = snapshots.filter(hasFile);
+    const totalSizeBytes = stored.reduce((sum, s) => sum + (s.sizeBytes || 0), 0);
     const totalSizeLabel = totalSizeBytes === 0 ? '—'
         : totalSizeBytes < 1024 * 1024 ? `${(totalSizeBytes / 1024).toFixed(1)} KB`
         : `${(totalSizeBytes / (1024 * 1024)).toFixed(1)} MB`;
-
-    const lastSnap = snapshots[0] || null;
+    // The newest stored ready snapshot — what "Restore from backup" opens, never an import row (the list is newest first).
+    const lastSnap = stored[0] || null;
+    const whenOf = (s) => backupWhen(s?.createdAt, zone) || '—';
 
     // ── Load on mount
     React.useEffect(() => {
@@ -402,6 +574,7 @@ export const BackupDetail = ({ onBack }) => {
                 if (data.schedule && typeof data.schedule === 'object') {
                     setSchedule(data.schedule);
                     setEditSched(data.schedule);
+                    setScheduleNotes(Array.isArray(data.scheduleNotes) ? data.scheduleNotes.filter((n) => typeof n === 'string') : []);
                     setScheduleRead(true);
                 }
             } catch (e) {
@@ -414,39 +587,19 @@ export const BackupDetail = ({ onBack }) => {
         return () => { cancelled = true; };
     }, []);
 
-    // ── Format helpers (client-side display)
-    const fmtWhen = (isoString) => {
-        if (!isoString) return '—';
-        const d   = new Date(isoString);
-        const now = new Date();
-        const diffMs  = now - d;
-        const diffMin = Math.round(diffMs / 60000);
-        const diffH   = Math.round(diffMs / 3600000);
-        const diffD   = Math.round(diffMs / 86400000);
-        if (diffMin < 2)  return 'just now';
-        if (diffMin < 60) return `${diffMin} minutes ago`;
-        if (diffH < 24)   return `${diffH} hour${diffH===1?'':'s'} ago`;
-        if (diffD === 1)  return 'yesterday, ' + d.toLocaleTimeString('en-US', { hour:'2-digit', minute:'2-digit' });
-        if (diffD < 7)    return `${diffD} days ago`;
-        if (diffD < 14)   return '1 week ago';
-        return d.toLocaleDateString('en-US', { month:'short', day:'numeric' });
-    };
-
     // ── Run backup now
-    // Its snapshot's id is the server's, and a second press makes another snapshot (state §0.264, the unknown-save rule,
+    // A manual snapshot, stored (§0.340): it heads the table, downloaded or restored from there — nothing is saved to disk
+    // at once. Its id is the server's, and a second press makes another snapshot (state §0.264, the unknown-save rule,
     // Part 5): after an answer that proved nothing the button is held until the page is reloaded, the words saying so.
     const [backupHeld, setBackupHeld] = useState(false);
     const handleRunBackup = async () => {
         if (runningBackup || backupHeld) return;
-        // After an org switch the old org's snapshot is never saved to disk on the new org's screen (state §0.175;
-        // §0.247 Part 8): the org is checked before its file is fetched.
+        // After an org switch its answer changes nothing on the new org's screen (state §0.175).
         const askedOrg = requestOrg();
         setRunningBackup(true);
         setBackupError('');
         setBackupSuccess('');
         try {
-            // POST creates the snapshot row and returns metadata (no payload inline
-            // to stay within Netlify's 6MB response limit)
             const res  = await dbFetch('/.netlify/functions/backup', { method: 'POST' });
             // The ok check first (§0.243): a refusal says the server's words, else its status — the body read before it
             // said "Unexpected token '<'" for a page that was not JSON. The backup's own answer is parsed as sent.
@@ -454,29 +607,13 @@ export const BackupDetail = ({ onBack }) => {
             if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
             // Landed is landed (state §0.264): an answer that cannot be read is a backup made, not a maybe.
             const data = await res.json().catch(() => null);
-            if (!data || typeof data !== 'object') throw saidError('The backup was made, but its answer could not be read — reload the page to see it.');
-
-            // Prepend new snapshot to list immediately
-            setSnapshots(prev => [{
-                id:            data.id,
-                createdAt:     data.createdAt,
-                type:          'manual',
-                recordCount:   data.recordCount,
-                sizeBytes:     data.sizeBytes,
-                sizeLabel:     data.sizeLabel,
-                durationMs:    data.durationMs,
-                durationLabel: data.durationLabel,
-                status:        'ready',
-            }, ...prev]);
-
-            setBackupSuccess(`Backup complete · ${data.recordCount?.toLocaleString() || '—'} records · ${data.sizeLabel || '—'} · ${data.id}`);
-
-            // The backup is made; its file is saved only when the server sends it, and a download refused is said —
-            // kept until closed — while the backup stands in the table to download again (§0.243).
+            if (!data || typeof data !== 'object' || typeof data.id !== 'string') throw saidError('The backup was made, but its answer could not be read — reload the page to see it.');
             if (!stillOrg(askedOrg)) return;
-            const why = await saveSnapshotFile(data.id, askedOrg);
-            if (why) setDownloadError({ id: data.id, words: `The backup was made, but its file was not downloaded (${unstopped(why)}). Download it from the table below.` });
+            // The stored row as the server answered it (backup.mjs rowOf), at the head of the table.
+            setSnapshots(prev => [data, ...prev.filter(s => s.id !== data.id)]);
+            setBackupSuccess(`Backup made · ${data.recordCount?.toLocaleString() || '—'} records · ${data.sizeLabel || '—'} — download or restore it from the table below.`);
         } catch (e) {
+            if (!stillOrg(askedOrg)) return;
             // The server's own refusal in its words; anything else — a thrown fetch, a 5xx, a page — may have made a
             // backup: said so, and the button held (state §0.264, the unknown-save rule, Part 5).
             if (!e?.said && unknownOf(e)) setBackupHeld(true);
@@ -486,34 +623,55 @@ export const BackupDetail = ({ onBack }) => {
         }
     };
 
+    // ── Download — a signed link to the stored file (§0.340), one at a time: each asked writes its own audit row.
+    const handleDownload = async (s) => {
+        if (downloading) return;
+        // Asked in this org (§0.247 review fix): after a switch nothing is followed, said or cleared.
+        const askedOrg = requestOrg();
+        setDownloading(s.id);
+        const why = await downloadSnapshot(s.id, askedOrg, zone);
+        setDownloading(null);
+        if (!stillOrg(askedOrg)) return;
+        if (why) setDownloadError({ id: s.id, words: `The snapshot of ${whenOf(s)} was not downloaded (${unstopped(why)}). Please try again.` });
+        else fileSaved(s.id);
+    };
+
     // ── Save schedule
     const handleSaveSchedule = async () => {
         if (schedSaving) return;
         // Never from a schedule not read (§0.243's second fix round): the form offers no Save then; this refuses in words.
-        if (!scheduleRead) { setSchedError('The schedule could not be read, so nothing was saved. Reload the page to try again.'); return; }
+        if (!scheduleRead) { setSchedField(null); setSchedError('The schedule could not be read, so nothing was saved. Reload the page to try again.'); return; }
         // Only the fields the Admin changed; none changed is nothing to send.
         const changes = scheduleChanges(schedule, editSched);
-        if (Object.keys(changes).length === 0) { setEditSched(schedule); setSchedDirty(false); setSchedError(''); return; }
+        if (Object.keys(changes).length === 0) { setEditSched(schedule); setSchedDirty(false); setSchedError(''); setSchedField(null); return; }
+        // The server's own check, asked first (backupSchedule.js scheduleRefusal — the rule the PUT runs, §0.340): a field
+        // it would refuse — Weekly with no day, a time or an address it cannot take — is said beside it, nothing sent.
+        const refused = scheduleRefusal(changes, schedule);
+        if (refused) { setSchedField(refused.field); setSchedError(refused.error); return; }
         setSchedSaving(true);
         setSchedError('');
+        setSchedField(null);
         setSchedSaved(false);
         try {
             const res  = await dbFetch('/.netlify/functions/backup', {
                 method: 'PUT',
                 body: JSON.stringify(changes),
             });
-            // The ok check first (§0.243): the server's words, else its status. The answer's body is not used.
-            // Only the server's own refusal is "not saved"; any other answer may have saved it (state §0.264, Part 5).
-            if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
-            const saved = { ...schedule, ...changes };
+            // The ok check first (§0.243): the server's words, else its status — and the field the server's own 400
+            // names (backup.mjs: { error, field }). Only the server's own refusal is "not saved"; any other answer may
+            // have saved it (state §0.264, Part 5).
+            if (!res.ok) { const r = await writeRefusalOf(res); throw Object.assign(refusalError(r.words, r.heard), { field: r.heard && typeof r.body?.field === 'string' ? r.body.field : null }); }
+            const saved = { ...schedule, ...changes, saved: true };
             setSchedule(saved);
             setEditSched(saved);
+            setScheduleNotes(readSchedule(saved).notes);
             setSchedDirty(false);
             setSchedSaved(true);
             setTimeout(() => setSchedSaved(false), 3000);
         } catch (e) {
             // The edit stays, dirty; a thrown fetch or an answer that proves nothing says it may have been saved (state
             // §0.264, the unknown-save rule, Part 5).
+            setSchedField(e?.field || null);
             setSchedError(thrownSaid(e, 'The schedule', 'saved'));
         } finally {
             setSchedSaving(false);
@@ -525,28 +683,28 @@ export const BackupDetail = ({ onBack }) => {
         setSchedDirty(true);
         setSchedSaved(false);
     };
+    const closeSchedError = () => { setSchedError(''); setSchedField(null); };
 
     const th = { padding:'9px 12px', fontSize:10, fontWeight:700, letterSpacing:0.6, textTransform:'uppercase', color:T.inkMuted, fontFamily:T.sans, textAlign:'left' };
-    const inpSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' };
-    const selSt = { ...inpSt, cursor:'pointer', appearance:'none',
-        backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-        backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28 };
+    const linkBtn = { fontSize:11, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans };
 
     const curSched = editSched || schedule;
+    // A refusal naming a field the form draws is said beside it; any other above the form.
+    const besideField = !!schedError && SCHEDULE_FIELDS.includes(schedField) && (schedField !== 'weekday' || curSched.frequency === 'Weekly');
+    const keptWords = !scheduleRead ? '' : retentionReadable(schedule.retentionDays) ? `, each kept ${schedule.retentionDays} days` : ', kept until a retention is picked';
+    const nowMs = Date.now();
 
     return (
         <div style={{ fontFamily:T.sans }}>
-            {restoreSnap && <RestoreModal snap={restoreSnap} onSaved={fileSaved} onClose={()=>setRestoreSnap(null)}/>}
+            {restoreSnap && <RestoreModal snap={restoreSnap} zone={zone} onClose={()=>setRestoreSnap(null)}/>}
             {/* The import window stays open on its answer until its Close (state §0.205 — Jeff, 16 Oct: "Fold it in"): it closed in the render that set the result, so no count, error or note was ever seen */}
-            {showImport  && <ImportBackupModal onClose={()=>setShowImport(false)}/>}
+            {showImport  && <ImportBackupModal zone={zone} onClose={()=>setShowImport(false)}/>}
 
             <DataCrumb page="Backup & restore" onBack={onBack}/>
             <DataTitle
                 title="Backup & restore"
-                sub="Automated daily snapshots and point-in-time restore"
-                badge={lastSnap ? `Daily · last: ${fmtWhen(lastSnap.createdAt)} · ${lastSnap.sizeLabel || '—'}` : undefined}
-                updatedBy="System"
-                updatedAt={lastSnap ? fmtWhen(lastSnap.createdAt) : '—'}
+                sub={`Scheduled snapshots of this workspace's records${keptWords}. A restore adds back what is missing — it never changes or removes a record.`}
+                badge={lastSnap ? `last: ${whenOf(lastSnap)} · ${lastSnap.sizeLabel || '—'}` : undefined}
                 actions={[
                     <DataBtn key="imp"
                         label="Import from file"
@@ -568,7 +726,7 @@ export const BackupDetail = ({ onBack }) => {
                     ✓ {backupSuccess}
                 </div>
             )}
-            {/* Kept until closed (§18b123 rule 4): a refused backup or download, never on a timer. */}
+            {/* Kept until closed (§18b123 rule 4): a refused backup, never on a timer. */}
             {backupError && (
                 <div style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 16px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, marginBottom:16, fontSize:12.5, color:T.danger, fontWeight:600 }}>
                     <span style={{ flex:1, minWidth:0 }}>✕ {backupError}</span>
@@ -578,7 +736,7 @@ export const BackupDetail = ({ onBack }) => {
                     </button>
                 </div>
             )}
-            {/* A snapshot's file not saved (§0.243): kept until closed or until that file is saved, and scrolled into view when said. */}
+            {/* A snapshot's file not downloaded (§0.243): kept until closed or until that file is downloaded, and scrolled into view when said. */}
             {downloadError && (
                 <div ref={downloadBannerRef} role="alert" style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 16px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, marginBottom:16, fontSize:12.5, color:T.danger, fontWeight:600 }}>
                     <span style={{ flex:1, minWidth:0 }}>✕ {downloadError.words}</span>
@@ -598,31 +756,40 @@ export const BackupDetail = ({ onBack }) => {
             <div style={{ display:'grid', gridTemplateColumns:'repeat(4, 1fr)', gap:12, marginBottom:16 }}>
                 {/* A failed read is no count (§0.243, §18b123 rule 4): "Never" and 0 said it had none. */}
                 <DataStatCard label="Last backup"
-                    value={loading ? '…' : loadError ? '—' : lastSnap ? fmtWhen(lastSnap.createdAt) : 'Never'} mono/>
+                    value={loading ? '…' : loadError ? '—' : lastSnap ? whenOf(lastSnap) : 'Never'} mono/>
                 <DataStatCard label="Backups stored"
-                    value={loading ? '…' : loadError ? '—' : snapshots.length}/>
+                    value={loading ? '…' : loadError ? '—' : stored.length}/>
                 <DataStatCard label="Total size"
                     value={loading ? '…' : loadError ? '—' : totalSizeLabel}/>
-                {/* The client's default is no retention (§0.243's second fix round): a schedule not read says no number. */}
+                {/* The client's default is no retention (§0.243's second fix round): a schedule not read says no number;
+                    a held retention the job cannot read deletes nothing (backupSchedule.js readSchedule) — "Not set". */}
                 <DataStatCard label="Retention"
-                    value={loading ? '…' : !scheduleRead ? '—' : `${schedule.retentionDays} days`}/>
+                    value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : 'Not set'}/>
+            </div>
+
+            {/* What a snapshot holds (§0.340): the 19 tables a restore takes, what it leaves out, and no credential. */}
+            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:'14px 20px', marginBottom:16, fontSize:12.5, color:T.inkMid, lineHeight:1.55 }}>
+                <div><b style={{ color:T.ink }}>Holds:</b> {HOLDS_WORDS}.</div>
+                <div style={{ marginTop:4 }}><b style={{ color:T.ink }}>Not in a snapshot:</b> {NOT_HELD_WORDS}.</div>
+                <div style={{ marginTop:4 }}><b style={{ color:T.ink }}>Never in a snapshot:</b> {NO_CREDENTIAL_WORDS}.</div>
             </div>
 
             {/* Schedule form */}
             <DataCard title="Schedule"
-                desc="Backups are automated; you can also run a snapshot at any time."
+                desc="When this workspace is backed up. Every workspace is; you can also run a snapshot at any time."
                 headAction={
                     scheduleRead && schedDirty ? (
                         <div style={{ display:'flex', gap:8, alignItems:'center' }}>
                             {schedSaved && <span style={{ fontSize:12, color:T.ok, fontWeight:600 }}>✓ Saved</span>}
-                            {schedError && <span style={{ fontSize:12, color:T.danger, fontWeight:600 }}>{schedError}</span>}
-                            <DataBtn label="Cancel" onClick={() => { setEditSched(schedule); setSchedDirty(false); setSchedError(''); }}/>
+                            <DataBtn label="Cancel" onClick={() => { setEditSched(schedule); setSchedDirty(false); closeSchedError(); }}/>
                             <DataBtn label={schedSaving ? 'Saving…' : 'Save schedule'} primary disabled={schedSaving} onClick={handleSaveSchedule}/>
                         </div>
                     ) : schedSaved ? (
                         <span style={{ fontSize:12, color:T.ok, fontWeight:600 }}>✓ Saved</span>
                     ) : null
                 }>
+                {/* A refusal that names no field the form draws: above the form, kept until its Close. */}
+                {schedError && !besideField && <div style={{ marginBottom:12 }}><FieldRefusal words={schedError} onClose={closeSchedError}/></div>}
                 {/* Drawn only once the schedule is read (§0.243's second fix round): the defaults were drawn as stored, and saved. */}
                 {loading ? (
                     <div style={{ padding:'12px 0', color:T.inkMuted, fontSize:13 }}>Loading the schedule…</div>
@@ -631,59 +798,26 @@ export const BackupDetail = ({ onBack }) => {
                         The schedule couldn't be read, so it can't be changed here. Reload the page to try again.
                     </div>
                 ) : (
-                <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:16 }}>
-                    {/* Frequency */}
-                    <div>
-                        <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Frequency</label>
-                        <select value={curSched.frequency || 'Daily'} onChange={e => updateSched('frequency', e.target.value)} style={selSt}>
-                            <option>Daily</option>
-                            <option>Weekly</option>
-                            <option>Every 12 hours</option>
-                        </select>
-                    </div>
-                    {/* Time of day */}
-                    <div>
-                        <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Time of day (UTC)</label>
-                        <input type="text" value={curSched.timeUtc || '03:00'} onChange={e => updateSched('timeUtc', e.target.value)}
-                            placeholder="03:00" style={{ ...inpSt, fontFamily:'ui-monospace,Menlo,monospace' }}/>
-                    </div>
-                    {/* Retention */}
-                    <div>
-                        <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Retention</label>
-                        <select value={String(curSched.retentionDays || 30)} onChange={e => updateSched('retentionDays', Number(e.target.value))} style={selSt}>
-                            <option value="7">7 days</option>
-                            <option value="14">14 days</option>
-                            <option value="30">30 days</option>
-                            <option value="60">60 days</option>
-                            <option value="90">90 days</option>
-                        </select>
-                    </div>
-                    {/* Region — read-only (infra-level) */}
-                    <div>
-                        <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Region</label>
-                        <input readOnly value="us-east-1 (primary) · eu-west-1 (replica)"
-                            style={{ ...inpSt, color:T.inkMuted, cursor:'default' }}/>
-                    </div>
-                    {/* Encryption — read-only */}
-                    <div>
-                        <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Encryption</label>
-                        <input readOnly value="AES-256 · workspace key"
-                            style={{ ...inpSt, color:T.inkMuted, cursor:'default' }}/>
-                    </div>
-                    {/* Notify on failure */}
-                    <div>
-                        <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Notify on failure</label>
-                        <input type="text" value={curSched.notifyOnFailure || ''} onChange={e => updateSched('notifyOnFailure', e.target.value)}
-                            placeholder="email or Slack handle" style={inpSt}/>
-                    </div>
-                </div>
+                    <>
+                        <ScheduleFields sched={curSched} onChange={updateSched}
+                            refusal={besideField ? { field: schedField, words: schedError } : null} onCloseRefusal={closeSchedError}/>
+                        {/* No schedule saved (§0.340, Jeff 7 Dec: every org is backed up): the default runs, said. */}
+                        {schedule.saved === false && (
+                            <div style={{ marginTop:12, fontSize:12, color:T.inkMid }}>
+                                No schedule has been saved, so the default applies: {DEFAULT_WORDS}.
+                            </div>
+                        )}
+                        {/* A stored value the job cannot read, and what it runs on instead (readSchedule's notes). */}
+                        {scheduleNotes.map((note) => (
+                            <div key={note} style={{ marginTop:8, fontSize:12, color:T.warn, fontWeight:600 }}>⚠ {note}</div>
+                        ))}
+                    </>
                 )}
             </DataCard>
 
             {/* Snapshots table */}
-            <DataCard title="Recent snapshots"
-                desc="Each snapshot is a complete point-in-time copy of all CRM data and settings."
-                headAction={<span style={{ fontSize:11.5, color:T.inkMuted, fontStyle:'italic' }}>Storage: Neon PostgreSQL</span>}>
+            <DataCard title="Snapshots"
+                desc={`Newest first, in your time (${zone}). A stored snapshot can be downloaded or restored.`}>
                 {loading ? (
                     <div style={{ padding:'2rem', textAlign:'center', color:T.inkMuted, fontSize:13 }}>Loading snapshots…</div>
                 ) : snapshots.length === 0 && loadError ? (
@@ -696,58 +830,54 @@ export const BackupDetail = ({ onBack }) => {
                     </div>
                 ) : (
                     <div style={{ overflowX:'auto' }}>
-                        <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans, minWidth:700 }}>
+                        <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans, minWidth:760 }}>
                             <thead>
                                 <tr style={{ background:T.surface2 }}>
-                                    {['Snapshot ID','When','Type','Size','Records','Duration','Status',''].map((h,i) =>
+                                    {['When','Type','Size','Records','Duration','Status','By',''].map((h,i) =>
                                         <th key={i} style={th}>{h}</th>)}
                                 </tr>
                             </thead>
                             <tbody>
-                                {snapshots.map((s, i) => (
-                                    <tr key={s.id} style={{ borderBottom: i < snapshots.length - 1 ? `1px solid ${T.border}` : 'none' }}>
-                                        <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{s.id}</td>
-                                        <td style={{ padding:'10px 12px', color:T.inkMid }}>{fmtWhen(s.createdAt)}</td>
-                                        <td style={{ padding:'10px 12px' }}>
-                                            <DPill tone={s.type === 'manual' ? 'info' : 'neutral'}>
-                                                {s.type === 'manual' ? 'Manual' : 'Automated'}
-                                            </DPill>
-                                        </td>
-                                        <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>
-                                            {s.sizeLabel || '—'}
-                                        </td>
-                                        <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>
-                                            {s.recordCount != null ? s.recordCount.toLocaleString() : '—'}
-                                        </td>
-                                        <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>
-                                            {s.durationLabel || '—'}
-                                        </td>
-                                        <td style={{ padding:'10px 12px' }}>
-                                            <DPill tone={s.status === 'ready' ? 'ok' : s.status === 'running' ? 'info' : 'danger'}>
-                                                {s.status === 'ready' ? 'Ready' : s.status === 'running' ? 'Running…' : 'Failed'}
-                                            </DPill>
-                                        </td>
-                                        <td style={{ padding:'10px 12px', textAlign:'right' }}>
-                                            <span style={{ display:'flex', gap:12, justifyContent:'flex-end' }}>
-                                                <button onClick={() => setRestoreSnap(s)}
-                                                    style={{ fontSize:11, color:T.info, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans }}>
-                                                    Restore
-                                                </button>
-                                                <button onClick={async () => {
-                                                    // Refused: nothing saved, said until closed (§0.243) — it was silent, and saved the refusal.
-                                                    // Asked in this org (§0.247 review fix): after a switch nothing is saved or said.
-                                                    const askedOrg = requestOrg();
-                                                    const why = await saveSnapshotFile(s.id, askedOrg);
-                                                    if (!stillOrg(askedOrg)) return;
-                                                    if (why) setDownloadError({ id: s.id, words: `Backup ${s.id} was not downloaded (${unstopped(why)}). Please try again.` });
-                                                    else fileSaved(s.id);
-                                                }} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans }}>
-                                                    Download
-                                                </button>
-                                            </span>
-                                        </td>
-                                    </tr>
-                                ))}
+                                {snapshots.map((s, i) => {
+                                    const status = statusOf(s, nowMs);
+                                    const source = importSourceWords(s, snapshots, whenOf);
+                                    return (
+                                        <tr key={s.id} style={{ borderBottom: i < snapshots.length - 1 ? `1px solid ${T.border}` : 'none' }}>
+                                            <td style={{ padding:'10px 12px', color:T.inkMid, whiteSpace:'nowrap' }}>{whenOf(s)}</td>
+                                            <td style={{ padding:'10px 12px' }}>
+                                                <DPill tone={s.type === 'manual' ? 'info' : s.type === 'import' ? 'warn' : 'neutral'}>{typeOf(s)}</DPill>
+                                                {source && <div style={{ fontSize:11, color:T.inkMuted, marginTop:3 }}>{source}</div>}
+                                            </td>
+                                            <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>
+                                                {s.sizeLabel || '—'}
+                                            </td>
+                                            <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>
+                                                {s.recordCount != null ? s.recordCount.toLocaleString() : '—'}
+                                            </td>
+                                            <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>
+                                                {s.durationLabel || '—'}
+                                            </td>
+                                            <td style={{ padding:'10px 12px' }}>
+                                                <DPill tone={status.tone}>{status.words}</DPill>
+                                            </td>
+                                            <td style={{ padding:'10px 12px', color:T.inkMid }}>{s.by || '—'}</td>
+                                            <td style={{ padding:'10px 12px', textAlign:'right' }}>
+                                                {hasFile(s) ? (
+                                                    <span style={{ display:'flex', gap:12, justifyContent:'flex-end' }}>
+                                                        <button onClick={() => setRestoreSnap(s)} style={{ ...linkBtn, color:T.info }}>
+                                                            Restore
+                                                        </button>
+                                                        <button onClick={() => handleDownload(s)} disabled={!!downloading} style={{ ...linkBtn, color:T.inkMid, opacity: downloading ? 0.6 : 1 }}>
+                                                            {downloading === s.id ? 'Downloading…' : 'Download'}
+                                                        </button>
+                                                    </span>
+                                                ) : s.type !== 'import' && s.stored !== true ? (
+                                                    <span style={{ fontSize:11, color:T.inkMuted }} title="Made before backups were stored — this row has no file.">No file</span>
+                                                ) : null}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>

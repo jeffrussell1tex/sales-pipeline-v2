@@ -97,6 +97,11 @@ const HELD = [
     'src/Tabs/settings/integrations/AutomationsDetail.jsx <option value={action.params.priority} disabled>',
     'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx <option value={value} disabled>',
     'src/Tabs/settings/dispatch/DispatchJobTypesDetail.jsx <option value={t.categoryId} disabled>',
+    // §0.340: the backup schedule's three selects — a frequency, a weekday and a retention the lists lack, drawn as
+    // themselves and never sent unless changed (tests/backup-screen.test.mjs SCHEDULE renders each)
+    'src/Tabs/settings/data/BackupDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/BackupDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/BackupDetail.jsx <option value={HELD_VALUE} disabled>',
 ];
 
 const MAPPED = /(=>|\breturn)\s*\(?\s*$/;

@@ -45,8 +45,8 @@
 //     start of the reading function (or, `outer`, of the function holding it: App.jsx's `.then(checkOk)` chain until §0.294 — none is named so now) and
 //     the read; a named read with no `check` (a helper that reads at any status, a per-invite list read by design)
 //     stands on its text alone, so a change to its caller's check is the caller's own pins' to catch.
-// RUN: the words (src/utils/refusalWords.js: refusalWords, readRefusal, failureWords), BackupDetail's saveSnapshotFile,
-// handleRunBackup, handleSaveSchedule and the download banner's clear (5b), the create paths' ok-first lines (5a),
+// RUN: the words (src/utils/refusalWords.js: refusalWords, readRefusal, failureWords), BackupDetail's downloadSnapshot (§0.340),
+// handleDownload, handleRunBackup, handleSaveSchedule and the download banner's clear (5b), the create paths' ok-first lines (5a),
 // ExportDetail's Pause / Enable and Mark complete refusals; WIRING for 5c and 5d.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,6 +55,8 @@ import { parse } from '@babel/parser';
 import { refusalWords, readRefusal, failureWords } from '../src/utils/refusalWords.js';
 // Since §0.264 (the unknown-save rule, Part 5): the Settings handlers run here read the rule's helpers — the real ones.
 import { maybeSaid, writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
+// §0.340: the backup schedule's own rule, run by 5b's schedule save.
+import { SCHEDULE_FIELDS, scheduleRefusal, readSchedule } from '../src/utils/backupSchedule.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -622,7 +624,7 @@ const BODY_FIRST = [
     { file: 'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', text: 'const [pJson, cJson] = await Promise.all([pRes.json(), cRes.json()]);',
         why: 'the service plans load: plans and customers checked first through `bad` (a `.filter` of the answers not ok), each refusal in the server\'s words', check: PLANS_CHECK },
     { file: 'src/Tabs/settings/data/BackupDetail.jsx', text: 'data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)',
-        why: 'the restore\'s answer is read at any status: a refused restore\'s errors and counts are its words, read before res.ok is (§0.205)' },
+        why: 'the restore\'s answer, a file\'s or a stored snapshot\'s by id (sendRestore, §0.340), is read at any status: a refused restore\'s errors and counts are its words, read before res.ok is (§0.205)' },
     { file: 'src/hooks/useOpportunities.js', text: 'try { body = await res.json(); } catch { body = null; }',
         why: 'saveDealNote: a refused note\'s answer carries the notes as stored (§0.236) — the list takes them on a refusal too; its words fall back to the status' },
     // Since §0.249 (docs/design/refusal-sweep Part 12) every source under src/ — the rest, each with its reason.
@@ -1126,49 +1128,69 @@ test('5a: a create refused says the server\'s words and parses no body; an org s
 });
 
 // ── 5b BackupDetail's downloads — RUN ───────────────────────────────────────────────────────────────────────────
-test('5b: a snapshot\'s file is saved only when the server sent it; a refusal saves nothing and says why', async () => {
+// Moved in §0.340 (real backups; Jeff, 7 Dec: "downloaded by a short signed link", "Log every export"): the page no longer
+// fetches a snapshot's JSON and saves it — saveSnapshotFile, its Blob and its object URL are gone. It asks backup.mjs
+// `?id&link=1&zone` for a short signed link and follows it only when it is https; the server writes the audit row. The
+// same answers are run (ok, refused, crashed, offline) and three more (no https link, a stored-file refusal, a switch).
+test('5b: a snapshot\'s file is followed only from an https link the server sent; a refusal follows nothing and says why', async () => {
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
-    // Moved pin (§0.247 review fix): it takes the org the press asked in — `askedOrg`, unpassed here, saves as before
-    // (tests/refusal-sweep.test.mjs Part 8 runs it across an org switch).
-    const fnText = between(bd, 'const saveSnapshotFile = async (id, askedOrg) => {', '\n};') + '\n};';
+    const fnText = between(bd, 'const downloadSnapshot = async (id, askedOrg, zone) => {', '\n};') + '\n};';
     const unstoppedText = bd.split('\n').find((l) => l.startsWith('const unstopped = '));
     assert.ok(unstoppedText, 'the words helper');
-    const run = async (got) => {
+    const run = async (got, { switched = false, zone = 'America/Chicago' } = {}) => {
         const did = [];
-        const dbFetch = async (url) => { did.push(['fetch', url]); if (got instanceof Error) throw got; return got; };
+        let org = 'org_a';
+        const dbFetch = async (url) => { did.push(['fetch', url]); if (switched) org = 'org_b'; if (got instanceof Error) throw got; return got; };
         const document = {
-            createElement: () => { const a = { click: () => did.push(['saved', a.download]) }; return a; },
-            body: { appendChild: () => {}, removeChild: () => {} },
+            createElement: (tag) => { const a = { tag, click: () => did.push(['followed', a.tag, a.href, a.download, a.rel]), remove: () => did.push(['removed']) }; return a; },
+            body: { appendChild: () => did.push(['appended']) },
         };
-        const URL = { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} };
-        class Blob { constructor(parts) { did.push(['blob', parts.join('')]); } }
-        const save = new Function('dbFetch', 'readRefusal', 'stillOrg', 'document', 'URL', 'Blob', `${fnText}\nreturn saveSnapshotFile;`)(dbFetch, readRefusal, () => false, document, URL, Blob);
-        const why = await save('bk_1');
+        const follow = new Function('dbFetch', 'readRefusal', 'stillOrg', 'document', 'BACKUP_FN', 'browserZone', `${fnText}\nreturn downloadSnapshot;`)(
+            dbFetch, readRefusal, (o) => o === org, document, '/.netlify/functions/backup', () => 'UTC');
+        const why = await follow('bk_1', 'org_a', zone);
         return { why, did };
     };
-    const ok = await run({ ok: true, status: 200, text: async () => '{"entities":{}}' });
+    const link = (data) => ({ ok: true, status: 200, json: async () => data });
+    const ok = await run(link({ url: 'https://r2.example/bk_1?sig=x', expiresIn: 300, fileName: 'backup-2026-12-07-0300.json' }));
     assert.equal(ok.why, '');
-    assert.deepEqual(ok.did, [['fetch', '/.netlify/functions/backup?id=bk_1&download=1'], ['blob', '{"entities":{}}'], ['saved', 'bk_1.json']]);
-    const refused = await run({ ok: false, status: 403, json: async () => ({ error: 'Admin only' }), text: async () => '{"error":"Admin only"}' });
+    assert.deepEqual(ok.did, [['fetch', '/.netlify/functions/backup?id=bk_1&link=1&zone=America%2FChicago'], ['appended'],
+        ['followed', 'a', 'https://r2.example/bk_1?sig=x', 'backup-2026-12-07-0300.json', 'noopener'], ['removed']]);
+    // No zone handed in: the browser's own.
+    const noZone = await run(link({ url: 'https://r2.example/bk_1', fileName: 'f.json' }), { zone: '' });
+    assert.equal(noZone.did[0][1], '/.netlify/functions/backup?id=bk_1&link=1&zone=UTC');
+    const refused = await run({ ok: false, status: 403, json: async () => ({ error: 'Admin only' }) });
     assert.equal(refused.why, 'Admin only');
-    assert.ok(!refused.did.some(([k]) => k === 'saved' || k === 'blob'), 'REGRESSION: the refusal\'s body saved to disk as bk_1.json — it reads as a backup');
+    assert.ok(!refused.did.some(([k]) => k === 'followed'), 'REGRESSION: a refusal followed as a file');
+    const noFile = await run({ ok: false, status: 409, json: async () => ({ error: 'This snapshot has no stored file.', code: 'noFile' }) });
+    assert.equal(noFile.why, 'This snapshot has no stored file.');
     const crashed = await run({ ok: false, status: 502, json: async () => { throw new SyntaxError('<html>'); } });
     assert.equal(crashed.why, 'The server returned 502.');
     const offline = await run(new TypeError('Failed to fetch'));
     assert.equal(offline.why, 'The server could not be reached.');
-    assert.ok(!offline.did.some(([k]) => k === 'saved'));
+    assert.ok(!offline.did.some(([k]) => k === 'followed'));
+    // A link that is not https — or none, or an answer that is no JSON — is never followed (guide §18b165).
+    for (const bad of [link({ url: 'http://r2.example/bk_1' }), link({ url: 'javascript:alert(1)' }), link({ fileName: 'f.json' }), link(null),
+        { ok: true, status: 200, json: async () => { throw new SyntaxError('<html>'); } }]) {
+        const r = await run(bad);
+        assert.equal(r.why, 'Its download link could not be read.');
+        assert.ok(!r.did.some(([k]) => k === 'followed' || k === 'appended'), 'REGRESSION: a link that is not https followed');
+    }
+    // An org switch while it was out (state §0.175): nothing followed, nothing said.
+    const switched = await run(link({ url: 'https://r2.example/bk_1', fileName: 'f.json' }), { switched: true });
+    assert.equal(switched.why, null);
+    assert.ok(!switched.did.some(([k]) => k === 'followed'), 'REGRESSION: the old org\'s file followed on the new org\'s screen');
+    const switchedRefused = await run({ ok: false, status: 403, json: async () => ({ error: 'Admin only' }) }, { switched: true });
+    assert.equal(switchedRefused.why, null);
     const unstopped = new Function(`${unstoppedText}\nreturn unstopped;`)();
     assert.equal(unstopped('The server returned 502.'), 'The server returned 502');
     assert.equal(unstopped('Admin only'), 'Admin only');
 
-    // Every download goes through it, and each refusal is said — the run's, the table's, the restore window's.
+    // Every download goes through it — the table's, its one caller now (the run stores its snapshot and saves nothing;
+    // a restore by id needs no file) — and each refusal is said.
     assert.ok(!bd.includes('dlRes'), 'REGRESSION: a download of its own that saves whatever came back');
-    assert.equal(bd.split('await saveSnapshotFile(').length - 1, 3, 'the restore window, the run, the table');
-    assert.ok(bd.includes("if (why) { setError(`The snapshot was not downloaded (${unstopped(why)}). Please try again.`); return; }"), 'the restore window stays open saying why');
-    // Moved pins (§0.243's re-check): the two download refusals are said in their own banner, naming the file —
-    // setBackupError(`The backup was made, …`) and setBackupError(`Backup ${s.id} …`) became setDownloadError({ id, words }).
-    assert.ok(bd.includes('if (why) setDownloadError({ id: data.id, words: `The backup was made, but its file was not downloaded (${unstopped(why)}). Download it from the table below.` });'), 'the run: the backup stands, its file not saved, said');
-    assert.ok(bd.includes('if (why) setDownloadError({ id: s.id, words: `Backup ${s.id} was not downloaded (${unstopped(why)}). Please try again.` });\n                                                    else fileSaved(s.id);'), 'the table\'s Download: said, or its banner cleared');
+    assert.ok(!bd.includes('saveSnapshotFile') && !bd.includes('createObjectURL') && !bd.includes('new Blob('), 'REGRESSION: the file fetched through the function and saved by the page');
+    assert.equal(bd.split('await downloadSnapshot(').length - 1, 1, 'the table\'s Download');
+    assert.ok(bd.includes('if (why) setDownloadError({ id: s.id, words: `The snapshot of ${whenOf(s)} was not downloaded (${unstopped(why)}). Please try again.` });\n        else fileSaved(s.id);'), 'the table\'s Download: said, or its banner cleared');
     assert.ok(!bd.includes('/* silent */'), 'REGRESSION: the table\'s Download silent on a refusal');
     // Kept until closed (§18b123 rule 4): each banner closes by its own Close, never on a timer.
     order(between(bd, '{backupError && (', '\n            )}'), '✕ {backupError}', "<button onClick={() => setBackupError('')}", 'Close');
@@ -1178,22 +1200,42 @@ test('5b: a snapshot\'s file is saved only when the server sent it; a refusal sa
 
 // The download banner clears once the file it names is saved — not on another file's save, and never a refused run's
 // banner (§0.243's re-check: it stayed after the table's Download of the same file succeeded) — RUN and WIRING.
-test('5b: the download banner clears when the file it names is saved; an unrelated error stays', () => {
+test('5b: the download banner clears when the file it names is saved; an unrelated error stays', async () => {
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
     const clearedBy = new Function(`${bd.split('\n').find((l) => l.startsWith('const clearedBy = '))}\nreturn clearedBy;`)();
-    const banner = { id: 'bk_1', words: 'Backup bk_1 was not downloaded (Admin only). Please try again.' };
+    const unstopped = new Function(`${bd.split('\n').find((l) => l.startsWith('const unstopped = '))}\nreturn unstopped;`)();
+    const banner = { id: 'bk_1', words: 'The snapshot of 7 Dec 2026, 03:00 was not downloaded (Admin only). Please try again.' };
     assert.equal(clearedBy(banner, 'bk_1'), null, 'its file saved: cleared');
     assert.equal(clearedBy(banner, 'bk_2'), banner, 'another file saved: the banner still true, kept');
     assert.equal(clearedBy(null, 'bk_1'), null);
-    // Each save of a file clears through it: the table's Download and the restore window (the run saves a new file).
+    // Each save of a file clears through it — the table's Download (since §0.340 the one file saved here).
     assert.ok(bd.includes('const fileSaved = (id) => setDownloadError((banner) => clearedBy(banner, id));'));
     assert.ok(!between(bd, 'const fileSaved = ', '\n').includes('setBackupError'), 'REGRESSION: a file saved clears a refused run\'s banner');
-    // ...checked for the org first (§0.175, tests/late-answers.test.mjs): an answer after a switch clears nothing.
-    // Moved pin (§0.247 review fix): the file is saved only in the org that asked — `saveSnapshotFile(snap.id)` gained it.
-    order(between(bd, '    const handleDownload = async () => {', '\n    };'), 'const askedOrg = requestOrg();', 'const why = await saveSnapshotFile(snap.id, askedOrg);',
-        'if (!stillOrg(askedOrg)) return;', 'return; }', 'if (onSaved) onSaved(snap.id);', 'onClose();');
-    assert.ok(bd.includes('<RestoreModal snap={restoreSnap} onSaved={fileSaved} onClose={()=>setRestoreSnap(null)}/>'));
-    assert.ok(bd.includes('const RestoreModal = ({ snap, onClose, onSaved }) => {'));
+    // Moved in §0.340: the Download moved from the restore window (it saved the file before a restore) to the table —
+    // handleDownload(s) now, RUN: checked for the org first (§0.175, tests/late-answers.test.mjs), one at a time.
+    const fnText = between(bd, '    const handleDownload = async (s) => {', '\n    };') + '\n    };';
+    order(fnText, 'if (downloading) return;', 'const askedOrg = requestOrg();', 'const why = await downloadSnapshot(s.id, askedOrg, zone);',
+        'if (!stillOrg(askedOrg)) return;', 'if (why) setDownloadError(', 'else fileSaved(s.id);');
+    const runDownload = async (why, { switched = false, downloading = null } = {}) => {
+        const did = { asked: [], banner: [], saved: [], busy: [] };
+        let org = 'org_a';
+        const go = new Function('downloading', 'requestOrg', 'setDownloading', 'downloadSnapshot', 'zone', 'stillOrg', 'setDownloadError', 'whenOf',
+            'unstopped', 'fileSaved', `${fnText}\nreturn handleDownload;`)(downloading, () => 'org_a', (v) => did.busy.push(v),
+            async (id, askedOrg, zone) => { did.asked.push([id, askedOrg, zone]); if (switched) org = 'org_b'; return why; }, 'Europe/London',
+            (o) => o === org, (v) => did.banner.push(v), () => '7 Dec 2026, 03:00', unstopped, (id) => did.saved.push(id));
+        await go({ id: 'bk_1' });
+        return did;
+    };
+    const saved = await runDownload('');
+    assert.deepEqual([saved.asked, saved.banner, saved.saved, saved.busy], [[['bk_1', 'org_a', 'Europe/London']], [], ['bk_1'], ['bk_1', null]]);
+    const refused = await runDownload('Admin only.');
+    assert.deepEqual([refused.banner, refused.saved], [[banner], []]);
+    const gone = await runDownload('Admin only', { switched: true });
+    assert.deepEqual([gone.banner, gone.saved], [[], []], 'REGRESSION: an answer after an org switch said or cleared on the new org\'s screen');
+    const busy = await runDownload('', { downloading: 'bk_2' });
+    assert.deepEqual(busy.asked, [], 'one at a time: a second press asks nothing');
+    assert.ok(bd.includes('<RestoreModal snap={restoreSnap} zone={zone} onClose={()=>setRestoreSnap(null)}/>'));
+    assert.ok(bd.includes('export const RestoreModal = ({ snap, zone, onClose }) => {'));
     // Brought into view when said (the table's Download sits far below the banner): the smaller honest change, a ref
     // and scrollIntoView({ block: 'nearest' }) — the words stay in the one banner.
     order(bd, 'const downloadBannerRef = useRef(null);', 'useEffect(() => {', 'const el = downloadBannerRef.current;',
@@ -1201,24 +1243,26 @@ test('5b: the download banner clears when the file it names is saved; an unrelat
 });
 
 // handleRunBackup, extracted and run (§0.243's re-check): the ok check first — a refusal's words, never the parse
-// error of a page that was not JSON; nothing listed and no download tried for a refused run.
-test('5b: Run backup now — a refusal says the server\'s words, lists nothing, downloads nothing — RUN', async () => {
+// error of a page that was not JSON; nothing listed for a refused run.
+test('5b: Run backup now — a refusal says the server\'s words and lists nothing — RUN', async () => {
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
     const fnText = between(bd, '    const handleRunBackup = async () => {', '\n    };') + '\n    };';
-    const unstopped = new Function(`${bd.split('\n').find((l) => l.startsWith('const unstopped = '))}\nreturn unstopped;`)();
     // Moved (§0.247, docs/design/refusal-sweep Part 8): it asks the org first and says failureWords(e) — its scope gains
     // requestOrg, stillOrg and failureWords; `switched` is an org switch while the POST is out.
     // Moved in §0.264 (the unknown-save rule, Part 5): it reads the rule's helpers (the real ones) and holds the button
     // (`backupHeld`, `setBackupHeld`) after an answer that proved nothing — a second press would make a second snapshot.
-    const run = async (posted, saved = '', switched = false, backupHeld = false) => {
-        const did = { backupError: [], downloadError: [], listed: 0, saves: [], held: [], sent: 0 };
+    // Moved in §0.340 (real backups): the snapshot is stored, so the run saves no file — saveSnapshotFile, setDownloadError
+    // and unstopped leave its scope; the stored row heads the table (`listed` is now that row) and its success is said.
+    const run = async (posted, switched = false, backupHeld = false) => {
+        const did = { backupError: [], listed: [], success: [], held: [], sent: 0 };
         let org = 'org_a';
-        const make = new Function('runningBackup', 'setRunningBackup', 'setBackupError', 'setBackupSuccess', 'setSnapshots', 'setDownloadError',
-            'dbFetch', 'readRefusal', 'failureWords', 'requestOrg', 'stillOrg', 'saveSnapshotFile', 'unstopped',
+        const make = new Function('runningBackup', 'setRunningBackup', 'setBackupError', 'setBackupSuccess', 'setSnapshots',
+            'dbFetch', 'readRefusal', 'failureWords', 'requestOrg', 'stillOrg',
             'backupHeld', 'setBackupHeld', 'writeRefusalOf', 'refusalError', 'saidError', 'unknownOf', 'thrownSaid', `${fnText}\nreturn handleRunBackup;`);
-        const go = make(false, () => {}, (v) => did.backupError.push(v), () => {}, () => { did.listed++; }, (v) => did.downloadError.push(v),
+        const go = make(false, () => {}, (v) => did.backupError.push(v), (v) => did.success.push(v),
+            (f) => { did.listed.push(f([{ id: 'bk_old' }, { id: 'bk_9' }])); },
             async () => { did.sent++; if (switched) org = 'org_b'; if (posted instanceof Error) throw posted; return posted; }, readRefusal, failureWords,
-            () => 'org_a', (o) => o === org, async (id) => { did.saves.push(id); return saved; }, unstopped,
+            () => 'org_a', (o) => o === org,
             backupHeld, (v) => did.held.push(v), writeRefusalOf, refusalError, saidError, unknownOf, thrownSaid);
         await go();
         return did;
@@ -1227,32 +1271,36 @@ test('5b: Run backup now — a refusal says the server\'s words, lists nothing, 
     const r1 = await run(html);
     // Moved in §0.264: a page proves nothing — a backup may have been started; said so, the button held.
     assert.deepEqual(r1.backupError, ['', 'The backup may have been started — reload the page to see whether it was: The server returned 502.'], 'REGRESSION: the parse error said, not the status');
-    assert.equal(r1.listed, 0); assert.deepEqual(r1.saves, []);
+    assert.deepEqual(r1.listed, []);
     assert.deepEqual(r1.held, [true], 'held after an answer that proved nothing (state §0.264)');
     const r2 = await run({ ok: false, status: 403, json: async () => ({ error: 'Admin only' }) });
     assert.deepEqual(r2.backupError, ['', 'Admin only']);
     assert.deepEqual(r2.held, [], 'the server\'s own refusal: no backup, nothing held');
     // A held button sends nothing (state §0.264).
-    const rHeld = await run(html, '', false, true);
+    const rHeld = await run(html, false, true);
     assert.deepEqual([rHeld.sent, rHeld.backupError, rHeld.held], [0, [], []], 'REGRESSION: a held Run backup now sends a second POST');
-    const made = { ok: true, status: 200, json: async () => ({ id: 'bk_9', recordCount: 3, sizeLabel: '1 KB' }) };
+    const row = { id: 'bk_9', recordCount: 3, sizeLabel: '1 KB', stored: true, status: 'ready', type: 'manual' };
+    const made = { ok: true, status: 200, json: async () => row };
     const r3 = await run(made);
-    assert.deepEqual([r3.backupError, r3.listed, r3.saves, r3.downloadError], [[''], 1, ['bk_9'], []], 'made and saved: nothing said');
-    const r4 = await run(made, 'Admin only');
-    assert.deepEqual(r4.backupError, [''], 'its download refused is not a refused run');
-    assert.deepEqual(r4.downloadError, [{ id: 'bk_9', words: 'The backup was made, but its file was not downloaded (Admin only). Download it from the table below.' }]);
+    assert.deepEqual([r3.backupError, r3.listed, r3.sent], [[''], [[row, { id: 'bk_old' }]], 1], 'made: the stored row heads the table, once, and nothing else is asked');
+    assert.deepEqual(r3.success, ['', 'Backup made · 3 records · 1 KB — download or restore it from the table below.']);
     // Offline, and a 200 whose body is not JSON (§0.247 Part 8): plain words — never "Failed to fetch" or "Unexpected token".
     // Moved in §0.264 (the unknown-save rule, Part 5): no answer may have made a backup — said so, held; a 200 that cannot
     // be read is a backup made (landed is landed), said so, not held.
     const r5 = await run(new TypeError('Failed to fetch'));
-    assert.deepEqual([r5.backupError, r5.listed, r5.saves, r5.held], [['', 'The backup may have been started — reload the page to see whether it was: The server could not be reached.'], 0, [], [true]], 'REGRESSION: "Failed to fetch" said');
+    assert.deepEqual([r5.backupError, r5.listed, r5.held], [['', 'The backup may have been started — reload the page to see whether it was: The server could not be reached.'], [], [true]], 'REGRESSION: "Failed to fetch" said');
     const r6 = await run({ ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token '<'"); } });
     assert.deepEqual(r6.backupError, ['', 'The backup was made, but its answer could not be read — reload the page to see it.'], 'REGRESSION: a parse error\'s words said');
-    assert.deepEqual([r6.listed, r6.saves, r6.held], [0, [], []], 'landed: nothing listed from an unread answer, nothing held');
-    // An org switch while the POST was out: the old org's file is never fetched or saved (state §0.175).
-    const r7 = await run(made, '', true);
-    assert.deepEqual(r7.saves, [], 'REGRESSION: the old org\'s snapshot saved to disk on the new org\'s screen');
-    assert.deepEqual(r7.downloadError, []);
+    assert.deepEqual([r6.listed, r6.held], [[], []], 'landed: nothing listed from an unread answer, nothing held');
+    // Since §0.340 a 200 naming no snapshot id is the same: nothing listed that the table cannot key.
+    const r6b = await run({ ok: true, status: 200, json: async () => ({ recordCount: 3 }) });
+    assert.deepEqual([r6b.backupError, r6b.listed, r6b.held], [['', 'The backup was made, but its answer could not be read — reload the page to see it.'], [], []]);
+    // An org switch while the POST was out (state §0.175): nothing listed or said on the new org's screen — since §0.340
+    // a failure's words too (the catch asks the org first).
+    const r7 = await run(made, true);
+    assert.deepEqual([r7.listed, r7.success, r7.backupError], [[], [''], ['']], 'REGRESSION: the old org\'s snapshot listed on the new org\'s screen');
+    const r8 = await run(new TypeError('Failed to fetch'), true);
+    assert.deepEqual([r8.backupError, r8.held], [[''], []], 'REGRESSION: the old org\'s failure said on the new org\'s screen');
 });
 
 // The backups' load and the schedule's save (§0.243's re-check; scan (iii) holds the order): a failed read is no count.
@@ -1268,8 +1316,10 @@ test('5b: a backups read that failed says so — never "No backups yet", "Never"
     // Moved pin (§0.243's second fix round): the save sends `changes`, and the schedule saved is the read one with them
     // (was `setSchedule(editSched)`).
     // Moved in §0.264 (the unknown-save rule, Part 5): thrown with whether it is the server's own refusal.
+    // Moved in §0.340: the refusal carries the field the server's 400 names, and the schedule saved is marked saved.
     order(between(bd, '    const handleSaveSchedule = async () => {', '\n    };'), "method: 'PUT',", 'body: JSON.stringify(changes),',
-        'if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }', 'const saved = { ...schedule, ...changes };', 'setSchedule(saved);');
+        'if (!res.ok) { const r = await writeRefusalOf(res); throw Object.assign(refusalError(r.words, r.heard), { field: r.heard && typeof r.body?.field === \'string\' ? r.body.field : null }); }',
+        'const saved = { ...schedule, ...changes, saved: true };', 'setSchedule(saved);');
 });
 
 // The schedule (§0.243's second fix round): until it was READ nothing shows it as stored and nothing saves it — a failed
@@ -1278,27 +1328,32 @@ test('5b: a backups read that failed says so — never "No backups yet", "Never"
 // scheduleChanges extracted and run; WIRING: the card, the form and its Save.
 test('5b: the backup schedule is never saved from defaults never read; a save sends only what changed — RUN', async () => {
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
-    const helpers = between(bd, 'const SCHEDULE_FIELDS = ', '\n};') + '\n};';
-    const scheduleChanges = new Function(`${helpers}\nreturn scheduleChanges;`)();
-    const stored = { id: 'sched_org_a', orgId: 'org_a', frequency: 'Weekly', timeUtc: '05:00', retentionDays: 14, notifyOnFailure: 'ops@x.test', updatedAt: '2026-11-01' };
+    // Moved in §0.340: SCHEDULE_FIELDS is the shared rule's (backupSchedule.js — the weekday added), handed in here.
+    const helpers = between(bd, 'const scheduleChanges = ', '\n};') + '\n};';
+    const scheduleChanges = new Function('SCHEDULE_FIELDS', `${helpers}\nreturn scheduleChanges;`)(SCHEDULE_FIELDS);
+    const stored = { id: 'sched_org_a', orgId: 'org_a', frequency: 'Weekly', weekday: 2, timeUtc: '05:00', retentionDays: 14, notifyOnFailure: 'ops@x.test', updatedAt: '2026-11-01', saved: true };
     assert.deepEqual(scheduleChanges(stored, { ...stored }), {}, 'nothing changed');
     assert.deepEqual(scheduleChanges(stored, { ...stored, retentionDays: 30 }), { retentionDays: 30 }, 'only the field changed');
-    assert.deepEqual(scheduleChanges(stored, { ...stored, id: 'x', orgId: 'org_b', updatedAt: 'y' }), {}, 'never a field the schedule form does not own');
+    assert.deepEqual(scheduleChanges(stored, { ...stored, weekday: 4 }), { weekday: 4 }, 'the weekday is a field the form owns (§0.340)');
+    assert.deepEqual(scheduleChanges(stored, { ...stored, id: 'x', orgId: 'org_b', updatedAt: 'y', saved: false }), {}, 'never a field the schedule form does not own');
     assert.deepEqual(scheduleChanges({ ...stored, notifyOnFailure: null }, { ...stored, notifyOnFailure: '' }), { notifyOnFailure: '' }, 'a cleared address is a change');
 
     const fnText = between(bd, '    const handleSaveSchedule = async () => {', '\n    };') + '\n    };';
     const run = async ({ read: wasRead, edited, answer }) => {
-        const did = { sent: [], schedError: [], schedule: [], editSched: [], dirty: [] };
+        const did = { sent: [], schedError: [], schedField: [], schedule: [], editSched: [], dirty: [], notes: [] };
         // Moved in §0.264 (the unknown-save rule, Part 5): it reads the rule's helpers — the real ones.
+        // Moved in §0.340: and the schedule's own rule (scheduleRefusal, readSchedule — the real ones), the field said
+        // beside (setSchedField) and the notes read again from the schedule saved (setScheduleNotes).
         const make = new Function('schedSaving', 'scheduleRead', 'schedule', 'editSched', 'setSchedSaving', 'setSchedError', 'setSchedSaved',
             'setSchedule', 'setEditSched', 'setSchedDirty', 'dbFetch', 'readRefusal', 'failureWords', 'scheduleChanges', 'setTimeout',
-            'writeRefusalOf', 'refusalError', 'thrownSaid',
+            'writeRefusalOf', 'refusalError', 'thrownSaid', 'setSchedField', 'scheduleRefusal', 'setScheduleNotes', 'readSchedule',
             `${fnText}\nreturn handleSaveSchedule;`);
-        const defaults = { frequency: 'Daily', timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '' };
+        const defaults = { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '', saved: false };
         const go = make(false, wasRead, wasRead ? stored : defaults, edited, () => {}, (v) => did.schedError.push(v), () => {},
             (v) => did.schedule.push(v), (v) => did.editSched.push(v), (v) => did.dirty.push(v),
             async (url, opts) => { did.sent.push([url, opts.method, opts.body]); if (answer instanceof Error) throw answer; return answer; },
-            readRefusal, failureWords, scheduleChanges, () => {}, writeRefusalOf, refusalError, thrownSaid);
+            readRefusal, failureWords, scheduleChanges, () => {}, writeRefusalOf, refusalError, thrownSaid,
+            (v) => did.schedField.push(v), scheduleRefusal, (v) => did.notes.push(v), readSchedule);
         await go();
         return did;
     };
@@ -1308,33 +1363,43 @@ test('5b: the backup schedule is never saved from defaults never read; a save se
     assert.deepEqual(unread.sent, [], 'REGRESSION: a schedule never read was saved over the stored one');
     assert.deepEqual(unread.schedError, ['The schedule could not be read, so nothing was saved. Reload the page to try again.']);
     assert.deepEqual(unread.schedule, []);
-    // Read, one field changed: only it is sent; the schedule saved is the read one with it.
+    // Read, one field changed: only it is sent; the schedule saved is the read one with it, its notes read again.
     const one = await run({ read: true, edited: { ...stored, retentionDays: 30 }, answer: ok });
     assert.deepEqual(one.sent, [['/.netlify/functions/backup', 'PUT', '{"retentionDays":30}']], 'REGRESSION: the whole working copy sent');
-    assert.deepEqual(one.schedule, [{ ...stored, retentionDays: 30 }]);
+    assert.deepEqual(one.schedule, [{ ...stored, retentionDays: 30, saved: true }]);
     assert.deepEqual(one.dirty, [false]);
+    assert.deepEqual(one.notes, [[]], 'a schedule the job reads whole has no notes');
     // Nothing changed: nothing sent, the form clean.
     const none = await run({ read: true, edited: { ...stored }, answer: ok });
     assert.deepEqual([none.sent, none.dirty, none.schedule], [[], [false], []]);
-    // Refused or unreached: said, nothing kept as saved.
+    // A field the server would refuse is said beside it, nothing sent (scheduleRefusal, the PUT's own rule).
+    const noDay = await run({ read: true, edited: { ...stored, weekday: null }, answer: ok });
+    assert.deepEqual([noDay.sent, noDay.schedField, noDay.schedError], [[], ['weekday'], ['Weekly needs a day of the week — pick one.']], 'REGRESSION: Weekly with no day sent');
+    // Refused or unreached: said, nothing kept as saved; the server's 400 names its field, said beside it.
     const refused = await run({ read: true, edited: { ...stored, timeUtc: '06:00' }, answer: { ok: false, status: 403, json: async () => ({ error: 'Admin only' }) } });
-    assert.deepEqual([refused.schedError, refused.schedule], [['', 'Admin only'], []]);
+    assert.deepEqual([refused.schedError, refused.schedule, refused.schedField], [['', 'Admin only'], [], [null, null]]);
+    const field = await run({ read: true, edited: { ...stored, timeUtc: '06:00' }, answer: { ok: false, status: 400, json: async () => ({ error: 'Time of day: "6" (not a time from 00:00 to 23:59).', field: 'timeUtc' }) } });
+    assert.deepEqual([field.schedError, field.schedField], [['', 'Time of day: "6" (not a time from 00:00 to 23:59).'], [null, 'timeUtc']]);
     // Moved in §0.264 (the unknown-save rule, Part 5): no answer, or a 5xx, may have saved it — said so, the edit kept
     // (nothing set as saved, the form still dirty for Save again).
     const offline = await run({ read: true, edited: { ...stored, timeUtc: '06:00' }, answer: new TypeError('Failed to fetch') });
     assert.deepEqual(offline.schedError, ['', 'The schedule may have been saved — reload the page to see whether it was: The server could not be reached.']);
-    assert.deepEqual([offline.schedule, offline.dirty], [[], []]);
-    const crashed = await run({ read: true, edited: { ...stored, timeUtc: '06:00' }, answer: { ok: false, status: 500, json: async () => ({ error: 'Internal server error', requestId: 'req_1' }) } });
+    assert.deepEqual([offline.schedule, offline.dirty, offline.schedField], [[], [], [null, null]]);
+    const crashed = await run({ read: true, edited: { ...stored, timeUtc: '06:00' }, answer: { ok: false, status: 500, json: async () => ({ error: 'Internal server error', requestId: 'req_1', field: 'timeUtc' }) } });
     assert.deepEqual(crashed.schedError, ['', 'The schedule may have been saved — reload the page to see whether it was: Internal server error (ref req_1)']);
+    assert.deepEqual(crashed.schedField, [null, null], 'a field named by an answer that is no refusal of the server\'s own is said beside nothing');
 
     // WIRING: read only from an answer that had one; the card and the form wait for it; Save offered only then.
     assert.ok(bd.includes('const [scheduleRead, setScheduleRead] = useState(false);'));
     order(between(bd, "const res  = await dbFetch('/.netlify/functions/backup');", '} catch (e) {'),
         "if (data.schedule && typeof data.schedule === 'object') {", 'setSchedule(data.schedule);', 'setEditSched(data.schedule);', 'setScheduleRead(true);');
     assert.equal(bd.split('setScheduleRead(').length - 1, 1, 'set once, by the read');
-    assert.ok(bd.includes("value={loading ? '…' : !scheduleRead ? '—' : `${schedule.retentionDays} days`}/>"), 'REGRESSION: the Retention card reads the client\'s default');
+    // Moved in §0.340: a retention the job cannot read says "Not set", never a number it does not keep.
+    assert.ok(bd.includes("value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : 'Not set'}/>"), 'REGRESSION: the Retention card reads the client\'s default');
+    // Moved in §0.340: the fields are ScheduleFields', handed the working copy and updateSched.
     order(between(bd, '<DataCard title="Schedule"', '</DataCard>'), 'scheduleRead && schedDirty ? (', "label={schedSaving ? 'Saving…' : 'Save schedule'}",
-        '{loading ? (', ') : !scheduleRead ? (', "The schedule couldn't be read, so it can't be changed here.", ') : (', "onChange={e => updateSched('frequency', e.target.value)}");
+        '{loading ? (', ') : !scheduleRead ? (', "The schedule couldn't be read, so it can't be changed here.", ') : (', '<ScheduleFields sched={curSched} onChange={updateSched}');
+    assert.ok(bd.includes("<select value={freqHeld ? HELD_VALUE : freq} onChange={e => onChange('frequency', e.target.value)} style={selSt}>"));
 });
 
 // ── 5c a new quote that was refused opens no builder ────────────────────────────────────────────────────────────

@@ -556,7 +556,7 @@ export const ExportDetail = ({ onBack }) => {
             {/* ── GDPR / DSR queue ── */}
             <DataCard
                 title={`GDPR / DSR queue (${openDsr} open)`}
-                desc="Data Subject Requests — respond within 30 days per GDPR Art. 15–17."
+                desc={`Data Subject Requests — respond within 30 days per GDPR Art. 15–17. Erasure: ${ERASURE_BACKUP_WORDS}`}
                 headAction={<DataBtn label="+ New DSR" onClick={() => setShowDsrModal(true)}/>}
             >
                 {dsrItems.length === 0 ? (
@@ -588,6 +588,11 @@ export const ExportDetail = ({ onBack }) => {
     );
 };
 
+// What an erasure means for the backups (state §0.340; Jeff, 7 Dec: "Age out + policy"): a snapshot already taken keeps
+// the person until the backup retention deletes it, and a restore never brings an erased person back once the request
+// is marked complete (backup.mjs skips and counts them).
+export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days. The newest stored snapshot is kept until a newer one is stored, and while the saved retention is not one of those, no backup is deleted). While this request is marked Completed, a restore leaves out every contact, lead, Dispatch customer and member whose email address matches its Subject — so log the person\'s email address as the Subject: a Subject that is not an email address matches no one. If the request is deleted or no longer marked Completed, a restore no longer leaves them out.';
+
 const NewDsrModal = ({ onClose, onSave }) => {
     const [subject, setSubject] = React.useState('');
     const [type,    setType]    = React.useState('access');
@@ -618,6 +623,7 @@ const NewDsrModal = ({ onClose, onSave }) => {
                         <option value="access">Access — provide a copy of their data</option>
                         <option value="erasure">Erasure — delete all their data (Right to be forgotten)</option>
                     </select>
+                    {type === 'erasure' && <div style={{ marginTop:6, fontSize:12, color:T.inkMid }}>{ERASURE_BACKUP_WORDS}</div>}
                 </FLm>
                 <FLm label="Notes (optional)"><textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} placeholder="Any context…" style={{ ...inpStyle, resize:'vertical' }}/></FLm>
             </div>

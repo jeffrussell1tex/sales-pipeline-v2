@@ -359,10 +359,17 @@ test('EXPORTS: a GDPR request\'s save keeps the rest; its completed time follows
 // ── BACKUP ───────────────────────────────────────────────────────────────────
 
 test('BACKUP: the schedule save keeps each field the body leaves out — the failure address above all; an explicit blank clears it', async () => {
-    const res = await admin(backupFn, 'PUT', { frequency: 'Weekly' });
+    // Since §0.340 Weekly needs its day (scheduleRefusal, on the merged schedule): a save naming Weekly with no day
+    // stored or sent is a 400 naming the weekday, nothing written.
+    const before = await rowText(backupSchedule, `sched_${A}`);
+    const noDay = await admin(backupFn, 'PUT', { frequency: 'Weekly' });
+    assert.deepEqual([noDay.status, noDay.body.field], [400, 'weekday'], JSON.stringify(noDay.body));
+    assert.equal(await rowText(backupSchedule, `sched_${A}`), before, 'nothing written');
+    const res = await admin(backupFn, 'PUT', { frequency: 'Weekly', weekday: 1 });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     let r = await one(backupSchedule, `sched_${A}`);
     assert.equal(r.frequency, 'Weekly');
+    assert.equal(r.weekday, 1);
     assert.equal(r.notifyOnFailure, 'ops-a@itest.local', 'REGRESSION: a save without the address blanked it');
     assert.equal(r.timeUtc, '04:00');
     assert.equal(r.retentionDays, 14);

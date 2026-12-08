@@ -1,19 +1,31 @@
 import { db } from '../../db/index.js';
 import {
-    backups, backupSchedule,
+    backups, backupSchedule, auditLog, dsrQueue,
     opportunities, accounts, contacts, leads, tasks, activities,
     users, settings as settingsTable, quotes, products, pipelines,
     dispatchTechnicians, dispatchVehicles, dispatchEquipment,
     dispatchCustomers, dispatchServiceLocations,
     dispatchJobs, dispatchJobLineItems, dispatchJobStatusHistory,
 } from '../../db/schema.js';
-import { eq, and, desc, getTableColumns, inArray } from 'drizzle-orm';
-import { randomBytes } from 'crypto';
+import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
 import { verifyAuth } from './auth.mjs';
-import { serverErrorBody, auditAs, memberNamesOf } from './_lib.mjs';
+import { serverErrorBody, auditAs, memberNamesOf, getCallerName } from './_lib.mjs';
+import { streamAudit } from './_auditStream.mjs';
 // One name per member of an org (state §0.196).
-import { restorableMembers, restoreNotes, droppedErrors } from '../../src/utils/memberName.js';
-import { clearStrayLinks } from './_links.mjs';
+import { restoreNotes, droppedErrors } from '../../src/utils/memberName.js';
+import { clearStrayLinks, funnelInOrg, pipelinesInOrg } from './_links.mjs';
+// Backups stored, scheduled and restored (state §0.340, batch 4d): the store and the snapshot, the schedule's one rule,
+// and what a restore lands.
+import { takeSnapshot, newBackupId, storeGet, storeHead, storeLink, keyOf, JOB_MAKER, LINK_TTL_S } from './_backupStore.mjs';
+import { scheduleRefusal, scheduleMerged, readSchedule, backupFileName, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, WEEKDAYS } from '../../src/utils/backupSchedule.js';
+import {
+    keysOff, withoutSlack, fileHadSlack, SLACK_NOTE, restoredDateOf, instantOfText,
+    erasedEmailsOf, erasedSkip, erasedWords, membersLanding, membersOffWords,
+    datesFellBackWords, stagesOffWords, pipelinesOffWords, ownersOffWords, ownersOff, OWNED_KEYS, withoutJobTokens,
+} from '../../src/utils/backupRestore.js';
+import { teamNamesOf } from '../../src/utils/teamMembership.js';
+import { orgStages, stageNamed } from '../../src/utils/stages.js';
 import { restoredCustomerLinks, restoredUnlinkedWords } from '../../src/utils/dispatchCustomer.js';
 import { invalidateRoster } from './_lib.mjs';
 // A restored settings row's revision tokens are its own (state §0.224 — batch 4b-3, step B).
@@ -28,7 +40,7 @@ import { licenseLevelsOf, restoredLevelsOff, restoredLevelsWords, restoredLevels
 const headers = {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
@@ -77,235 +89,96 @@ function formatSize(bytes) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// A snapshot's id (state §0.205 — Jeff, 16 Oct: "Fix now"): the minute it was taken, then 12 random hex characters.
-// The id is the backups table's GLOBAL primary key (db/schema.ts), and it was the minute alone: a second backup in
-// the same minute — by any org — answered 500, and an import's snapshot row was lost, its audit entry and its answer
-// naming an id another org may hold. Nothing reads the date back out of an id: the list is ordered by createdAt.
-function generateSnapId() {
-    const now = new Date();
-    const y  = now.getUTCFullYear();
-    const mo = String(now.getUTCMonth() + 1).padStart(2, '0');
-    const d  = String(now.getUTCDate()).padStart(2, '0');
-    const h  = String(now.getUTCHours()).padStart(2, '0');
-    const mi = String(now.getUTCMinutes()).padStart(2, '0');
-    return `bk_snap_${y}_${mo}_${d}_${h}${mi}_${randomBytes(6).toString('hex')}`;
-}
-
-// A settings row's extra with no AI key in it (state §0.298): not the stored one, encrypted, nor one an earlier AI panel kept
-// as typed inside aiSettings. A backup's file carries none; a restored file's is not this org's (§0.161).
-const keysOff = (extra) => {
-    const { anthropicApiKey: _stored, ...rest } = extra;
-    if (!rest.aiSettings || typeof rest.aiSettings !== 'object') return rest;
-    const { byokKey: _k, apiKey: _a, anthropicApiKey: _t, ...ai } = rest.aiSettings;
-    if (/^\s*sk-/.test(ai.byokProvider || '')) ai.byokProvider = 'Anthropic';
-    return { ...rest, aiSettings: ai };
+// A row of the list (state §0.340 — the API contract): its time as an instant with Z, built from the stored text (the
+// database's clock is UTC; never a Date the driver read in the process's zone), its type as the screen names it (a stored
+// 'automated', before §0.340, is 'scheduled'), 'failed' for a 'running' row older than 15 minutes (the database's own
+// clock says so: `stale`), `stored` when it has a file, its maker by member name — never a Clerk id — or the job, and an
+// import's source: 'file' or the snapshot's id, as its audit row records it.
+const staleSql = sql`(${backups.status} = 'running' and ${backups.createdAt} < localtimestamp - interval '15 minutes')`;
+const SNAP_FIELDS = {
+    id: backups.id, type: backups.type, status: backups.status, recordCount: backups.recordCount, sizeBytes: backups.sizeBytes,
+    durationMs: backups.durationMs, triggeredBy: backups.triggeredBy, objectKey: backups.objectKey,
+    createdAt: sql`${backups.createdAt}::text`, stale: staleSql,
 };
+const TYPE_SHOWN = { manual: 'manual', scheduled: 'scheduled', automated: 'scheduled', import: 'import' };
+const LIST_LIMIT = 500;   // 90 days at two a day, and their restores, fit
 
-// Collect all org data and return as a serialised JSON string + stats.
-// Called for both POST (record metrics) and GET ?download=1 (serve the file).
-async function collectOrgData(orgId) {
-    const [opps, accs, conts, lds, tsks, acts, usrs, sets, qts, prods, pipes] = await Promise.all([
-        db.select().from(opportunities).where(eq(opportunities.orgId, orgId)),
-        db.select().from(accounts).where(eq(accounts.orgId, orgId)),
-        db.select().from(contacts).where(eq(contacts.orgId, orgId)),
-        db.select().from(leads).where(eq(leads.orgId, orgId)),
-        db.select().from(tasks).where(eq(tasks.orgId, orgId)),
-        db.select().from(activities).where(eq(activities.orgId, orgId)),
-        db.select().from(users).where(eq(users.orgId, orgId)),
-        db.select().from(settingsTable).where(eq(settingsTable.orgId, orgId)),
-        db.select().from(quotes).where(eq(quotes.orgId, orgId)),
-        db.select().from(products).where(eq(products.orgId, orgId)),
-        db.select().from(pipelines).where(eq(pipelines.orgId, orgId)),
-    ]);
-
-    const payload = {
-        exportedAt: new Date().toISOString(),
-        orgId,
-        schema: '1.0',
-        entities: {
-            opportunities: opps,
-            accounts:      accs,
-            contacts:      conts,
-            leads:         lds,
-            tasks:         tsks,
-            activities:    acts,
-            users:         usrs,
-            settings:      sets.map((s) => (s.extra && typeof s.extra === 'object' ? { ...s, extra: keysOff(s.extra) } : s)),
-            quotes:        qts,
-            products:      prods,
-            pipelines:     pipes,
-        },
-    };
-
-    const json = JSON.stringify(payload, null, 2);
-    const recordCount = opps.length + accs.length + conts.length + lds.length +
-                        tsks.length + acts.length + usrs.length + qts.length + prods.length;
-    const sizeBytes = Buffer.byteLength(json, 'utf8');
-
-    return { json, recordCount, sizeBytes };
-}
-
-// Normalise a Drizzle row — neon-http may return camelCase or snake_case
-function normaliseRow(r) {
-    const recordCount   = r.recordCount   ?? r.record_count   ?? 0;
-    const sizeBytes     = r.sizeBytes     ?? r.size_bytes     ?? 0;
-    const durationMs    = r.durationMs    ?? r.duration_ms    ?? 0;
-    const triggeredBy   = r.triggeredBy   ?? r.triggered_by   ?? null;
-    const createdAt     = r.createdAt     ?? r.created_at     ?? null;
+function rowOf(r, { names = new Map(), sources = new Map(), by } = {}) {
+    const type = TYPE_SHOWN[r.type] || r.type;
+    const recordCount = r.recordCount ?? 0;
+    const sizeBytes = r.sizeBytes ?? 0;
+    const durationMs = r.durationMs ?? 0;
     return {
         id:            r.id,
-        createdAt,
-        type:          r.type,
+        createdAt:     instantOfText(r.createdAt),
+        type,
+        status:        r.stale ? 'failed' : r.status,
+        stored:        type !== 'import' && !!r.objectKey,
         recordCount,
         sizeBytes,
         sizeLabel:     formatSize(sizeBytes),
         durationMs,
         durationLabel: formatDuration(durationMs),
-        status:        r.status,
-        triggeredBy,
+        by:            by !== undefined ? by : (type === 'scheduled' || r.triggeredBy === JOB_MAKER ? 'Backup job' : (names.get(r.triggeredBy) ?? null)),
+        source:        type === 'import' ? (sources.get(r.id) ?? null) : null,
     };
 }
 
-export const handler = async (event) => {
-    if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
+// What a restore's audit row names as its source (restoreEntities): the file, or the stored snapshot by its id.
+const FROM_FILE = 'Restore from file';
+const fromSnapshot = (id) => `Restore of snapshot ${id}`;
+const sourceOfName = (name) => (name === FROM_FILE ? 'file' : (/^Restore of snapshot (bk_[0-9a-f]{24})$/.exec(name || '') || [])[1] || null);
 
-    const auth = await verifyAuth(event);
-    if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
-    const { orgId, userId, userRole } = auth;
+// A row that has no file to hand out or restore: a 409 `noFile`, saying why (the API contract).
+const NO_FILE = {
+    before: 'This snapshot was made before backups were stored — it has no file.',
+    restore: 'This row records a restore — it has no file.',
+    notReady: 'This snapshot is not ready — it has no stored file.',
+    gone: 'This snapshot\'s file is no longer stored.',
+    notOwn: 'This snapshot\'s stored key is not its own — its file is not read.',
+};
+const noFile = (error) => ({ statusCode: 409, headers, body: JSON.stringify({ code: 'noFile', error }) });
+const notFound = () => ({ statusCode: 404, headers, body: JSON.stringify({ error: 'Snapshot not found' }) });
+const keyOrNull = (orgId, id) => { try { return keyOf(orgId, id); } catch { return null; } };
+function noFileOf(snap, orgId) {
+    if (snap.type === 'import') return noFile(NO_FILE.restore);
+    if (!snap.objectKey) return noFile(NO_FILE.before);
+    if (snap.status !== 'ready' || snap.stale) return noFile(NO_FILE.notReady);
+    if (snap.objectKey !== keyOrNull(orgId, snap.id)) return noFile(NO_FILE.notOwn);
+    return null;
+}
 
-    if (userRole !== 'Admin') {
-        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
+// A zone the member's screen names is one Intl reads (revision 15): asked of the file name's own rule, on a fixed instant.
+const zoneReadable = (zone) => backupFileName('1970-01-01T00:00:00Z', zone) !== null;
+const zoneShown = (zone) => JSON.stringify(String(zone ?? '').slice(0, 60));
+
+// The schedule in the audit row's words.
+const scheduleWords = (s) => `${s.frequency}${s.frequency === 'Weekly' && Number.isInteger(s.weekday) ? ` on ${WEEKDAYS[s.weekday] || `day ${s.weekday}`}` : ''} at ${s.timeUtc} UTC · keep ${s.retentionDays} days${s.notifyOnFailure ? ' · failures mailed' : ''}`;
+
+// ── The restore (state §0.340: one pipeline for a file and for a stored snapshot) ─────────────────────────────────────
+// PATCH /backup with a file, and PATCH /backup?id= with a stored snapshot's file the server reads, land through it alike —
+// the Import-from-file rules: add back what is missing, never overwrite or remove. Its body keeps the indent it had
+// inside the handler, so the lines the harness quotes still match (revision 19). Recorded BEFORE its first insert
+// (revision 7): an import row 'running', settled at the end — ready, partial (some rows written, errors), or failed.
+// `source`: null for a file, else { id, createdAt } of the snapshot; `sizeBytes`: the file's.
+async function restoreEntities(orgId, userId, payload, { source = null, sizeBytes = 0 } = {}) {
+    const ents = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.entities : null;
+    if (!ents || typeof ents !== 'object') {
+        return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing entities key' }) };
     }
+    // An erased person never comes back (Jeff, 7 Dec: "Skip and count"): the org's COMPLETED erasure requests, read before
+    // anything is written — a read that fails throws, to the handler's 500, never a list of none erased (state §0.292).
+    const erased = erasedEmailsOf(await db.select({ subject: dsrQueue.subject, type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue)
+        .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed'))));
+    let erasedSkipped = 0;    // the people left out for it
+    let heldByLogin = 0;      // member rows whose login a member here holds: already here (revision 1)
+    let datesFellBack = 0;    // dates the file held that could not be read (revision 5)
+    let slackInFile = false;  // the file's settings held a Slack connection (revision 9)
 
+    const snapId = newBackupId();
+    const startMs = Date.now();
+    await db.insert(backups).values({ id: snapId, orgId, type: 'import', status: 'running', recordCount: 0, sizeBytes, durationMs: 0, triggeredBy: userId });
     try {
-        // ── GET ───────────────────────────────────────────────────────────────
-        if (event.httpMethod === 'GET') {
-            const params = event.queryStringParameters || {};
-
-            // ?id=xxx&download=1  →  regenerate export fresh and stream as a file download
-            // We do NOT store the payload in the DB. We regenerate it on demand.
-            // This avoids Netlify's 6 MB response body limit for the POST and keeps
-            // the backups table lean (metadata only).
-            if (params.id && params.download === '1') {
-                // Verify this snapshot belongs to the org
-                const [snap] = await db.select().from(backups)
-                    .where(and(eq(backups.id, params.id), eq(backups.orgId, orgId)));
-                if (!snap) {
-                    return { statusCode: 404, headers, body: JSON.stringify({ error: 'Snapshot not found' }) };
-                }
-
-                const { json } = await collectOrgData(orgId);
-
-                // Return as a plain JSON file — Content-Disposition tells the browser to download it.
-                // NOTE: this endpoint is called directly via window.fetch (not dbFetch) on the
-                // frontend so the raw text body reaches the Blob constructor untouched.
-                return {
-                    statusCode: 200,
-                    headers: {
-                        ...headers,
-                        'Content-Type': 'application/json',
-                        'Content-Disposition': `attachment; filename="${snap.id}.json"`,
-                    },
-                    body: json,
-                };
-            }
-
-            // Normal GET — list snapshots + schedule config
-            const [rows, schedRows] = await Promise.all([
-                db.select().from(backups).where(eq(backups.orgId, orgId)).orderBy(desc(backups.createdAt)).limit(30),
-                db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1),
-            ]);
-
-            const schedule = schedRows[0] || {
-                frequency: 'Daily', timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '',
-            };
-
-            return {
-                statusCode: 200,
-                headers,
-                body: JSON.stringify({ snapshots: rows.map(normaliseRow), schedule }),
-            };
-        }
-
-        // ── POST: create snapshot row (metadata only) ─────────────────────────
-        if (event.httpMethod === 'POST') {
-            const snapId  = generateSnapId();
-            const startMs = Date.now();
-
-            // Collect data to measure real record count and size
-            const { recordCount, sizeBytes } = await collectOrgData(orgId);
-            const durationMs = Date.now() - startMs;
-
-            await db.insert(backups).values({
-                id:          snapId,
-                orgId,
-                type:        'manual',
-                status:      'ready',
-                recordCount,
-                sizeBytes,
-                durationMs,
-                triggeredBy: userId,
-                createdAt:   new Date(),
-            });
-            await auditAs(orgId, userId, { action: 'backup.created', entityType: 'backup', entityId: snapId, entityName: 'Manual snapshot', detail: `${recordCount} records · ${formatSize(sizeBytes)}` });
-
-            return {
-                statusCode: 200,
-                headers,
-                body: JSON.stringify({
-                    id:            snapId,
-                    recordCount,
-                    sizeBytes,
-                    sizeLabel:     formatSize(sizeBytes),
-                    durationMs,
-                    durationLabel: formatDuration(durationMs),
-                    status:        'ready',
-                    type:          'manual',
-                    createdAt:     new Date().toISOString(),
-                }),
-            };
-        }
-
-        // ── PUT: save schedule config ─────────────────────────────────────────
-        if (event.httpMethod === 'PUT') {
-            const body = JSON.parse(event.body || '{}');
-            const schedId = `sched_${orgId}`;
-
-            // The org's one schedule row (sched_<org>) stays an upsert — the first save makes it — but each field is the
-            // body's when it names it, else the stored one, else the default (state §0.242, guide §18b125 rule 1). A save
-            // that left a field out wrote its default: a body without notifyOnFailure blanked the failure address. An
-            // explicit '' still clears it.
-            const [stored] = await db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1);
-            const pick = (k, clean, dflt) => (k in body ? clean(body[k]) : stored?.[k] ?? dflt);
-            const frequency       = pick('frequency',       (v) => v || 'Daily', 'Daily');
-            const timeUtc         = pick('timeUtc',         (v) => v || '03:00', '03:00');
-            const retentionDays   = pick('retentionDays',   (v) => (v != null ? Number(v) : 30), 30);
-            const notifyOnFailure = pick('notifyOnFailure', (v) => v || '', '');
-            const schedule = { frequency, timeUtc, retentionDays, notifyOnFailure, updatedAt: new Date() };
-
-            await db.insert(backupSchedule).values({ id: schedId, orgId, ...schedule }).onConflictDoUpdate({
-                target: backupSchedule.id, setWhere: eq(backupSchedule.orgId, orgId),
-                set: schedule,
-            });
-            await auditAs(orgId, userId, { action: 'backup.schedule_set', entityType: 'backup', entityId: schedId, entityName: 'Backup schedule', detail: `${frequency} at ${timeUtc} UTC · keep ${retentionDays} days` });
-
-            return { statusCode: 200, headers, body: JSON.stringify({ ok: true }) };
-        }
-
-        // ── PATCH: import / restore from an uploaded JSON backup file ─────────
-        if (event.httpMethod === 'PATCH') {
-            let payload;
-            try {
-                payload = JSON.parse(event.body || '{}');
-            } catch {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON body' }) };
-            }
-
-            const ents = payload.entities;
-            if (!ents || typeof ents !== 'object') {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing entities key' }) };
-            }
-
             // JSONB columns that must be stringified when coming in as arrays/objects
             const JSONB_KEYS = new Set([
                 'serviceZones','skills','certifications','workingHours',
@@ -317,15 +190,18 @@ export const handler = async (event) => {
             // string read back to its list.
             const ID_LISTS = new Set(['coTechIds', 'assignedEquipmentIds', 'co_tech_ids', 'assigned_equipment_ids']);
 
-            // Stamp orgId, make each date column's text a Date (state §0.205: the table's own date columns), stringify JSONB arrays/objects
+            // Stamp orgId, write each date column's value by restoredDateOf (state §0.340, revision 5: the table's own date
+            // columns, §0.205), stringify JSONB arrays/objects. A date as Postgres prints it — a 2.0 file's — or a 1.0 file's
+            // ISO instant with Z, read as UTC, is written as that text, never later than now; never a Date (the driver reads a
+            // `timestamp without time zone` in the process's own zone, state §0.91). Anything else takes the column's
+            // default — the time of the restore, or none — and is counted (datesFellBack); null stays null.
             const stamp = (table, rows) => (rows || []).map(r => {
                 const out = { ...r, orgId };
                 dateKeysOf(table).forEach(k => {
-                    if (typeof out[k] === 'string') {
-                        const d = new Date(out[k]);
-                        out[k] = isNaN(d.getTime()) ? undefined : d;
-                    }
-                    // null stays null, Date stays Date; '' or text that is no date is left to the column — its default, or none (state §0.205); a number is left — refused, and said
+                    if (!(k in out) || out[k] === undefined) return;
+                    const d = restoredDateOf(out[k]);
+                    if (d.text) out[k] = sql`least(${d.text}::timestamp, localtimestamp)`;
+                    else if (d.fellBack) { out[k] = undefined; datesFellBack++; }
                 });
                 JSONB_KEYS.forEach(k => {
                     if (k in out && (Array.isArray(out[k]) || (out[k] !== null && typeof out[k] === 'object'))) {
@@ -402,10 +278,15 @@ export const handler = async (event) => {
             // on org_id, a restore fills an org that has no settings row, and changes
             // nothing for one that has.
             const ownSettings = (rows) => rows.map(r => {
-                const extra = r?.extra && typeof r.extra === 'object' && !Array.isArray(r.extra) ? keysOff(r.extra) : {};
+                // Nor a Slack webhook — the address is the credential — and Slack reads disconnected, said once the row
+                // has landed (state §0.340, revision 9).
+                if (fileHadSlack(r?.extra)) slackInFile = true;
+                const extra = r?.extra && typeof r.extra === 'object' && !Array.isArray(r.extra) ? withoutSlack(keysOff(r.extra)) : {};
                 if (extra.webToLead && typeof extra.webToLead === 'object') extra.webToLead = { ...extra.webToLead, token: null, enabled: false };
                 // The deal model is the server's (AI scoring batch 2A): trained from the org's own deals, never a file's.
                 delete extra.dealModel;
+                // Nor the integration requests — the server's own key (settingsRevs.js SERVER_KEYS; revision 9).
+                delete extra.integrationRequests;
                 delete extra.anthropicApiKey;
                 // Every key a new revision token, never the file's (state §0.224 — J-B13): a tab of this org that loaded
                 // before the restore landed holds none, and its next save is refused once, shown what landed.
@@ -423,8 +304,22 @@ export const handler = async (event) => {
             // that cannot be checked restore no member.
             const notes = [];
             let renamedMembers = [];
+            // Since §0.340 (revision 1) each lands inactive, with no login link, its profile 'Deactivated' — a first
+            // sign-in by its address keeps it off (users.mjs) — named below once landed; a row whose login a member here
+            // holds is already here; an erased person is left out (membersLanding). Its team name is the one the org's
+            // teams list gives its team id (revision 8): the list as the restore leaves it — this org's row, else the
+            // file's, which then lands. A list that cannot be read pairs none, and is said.
             if (Array.isArray(ents.users) && ents.users.length) {
-                try { const own = restorableMembers(await memberNamesOf(orgId), ents.users); ents.users = own.rows; renamedMembers = own.renamed; errs.push(...droppedErrors(own.dropped)); }
+                let teamNames = null;
+                try {
+                    const [held] = await db.select({ teams: sql`${settingsTable.extra}->'teams'` }).from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
+                    const filed = Array.isArray(ents.settings) ? ents.settings.find((s) => s && typeof s === 'object') : null;
+                    teamNames = teamNamesOf(held ? held.teams : filed?.extra?.teams);
+                } catch (e) {
+                    console.warn('backup: the teams list could not be read:', e?.cause?.message || e?.message);
+                    errs.push('users: their team names were not checked against the teams list — each as the file had it.');
+                }
+                try { const own = membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames }); ents.users = own.rows; renamedMembers = own.renamed; heldByLogin = own.heldByLogin; erasedSkipped += own.erased; errs.push(...droppedErrors(own.dropped)); }
                 catch (e) { ents.users = []; console.warn('backup: the names of the members could not be read:', e.message); errs.push('users: not restored — the names of the members could not be checked. Try again.'); }
             }
 
@@ -459,8 +354,11 @@ export const handler = async (event) => {
             ];
 
             for (const { key, table } of crmEntities) {
-                const rows = ents[key];
+                let rows = ents[key];
                 if (!Array.isArray(rows) || rows.length === 0) continue;
+                // An erased person never lands (Jeff, 7 Dec: "Skip and count"): a contact or lead by its address. Members
+                // were decided above (membersLanding).
+                if (key !== 'users') { const kept = erasedSkip(key, rows, erased); rows = kept.rows; erasedSkipped += kept.skipped; }
                 // A deal's histories land only as entries in the shape the server writes (state §0.239; Jeff's Q4): a
                 // file's junk or a bare entry never lands — the shape is checked, not who made it.
                 try { imported += await upsertChunked(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredHistories) : rows); }
@@ -497,6 +395,11 @@ export const handler = async (event) => {
                 for (const { key, table } of dispatchEntities) {
                     let rows = dispatch[key];
                     if (!Array.isArray(rows) || rows.length === 0) continue;
+                    // An erased person never lands: a customer by its contact address (Jeff, 7 Dec: "Skip and count").
+                    { const kept = erasedSkip(key, rows, erased); rows = kept.rows; erasedSkipped += kept.skipped; }
+                    // A job lands with no status token (the review's #1/#3/#15/#19): the customer's link, from a file or a
+                    // stored snapshot alike — the one rule the snapshot's file is built by (withoutJobTokens).
+                    if (key === 'jobs') rows = withoutJobTokens(rows);
                     // One customer for one CRM account (state §0.318): a file customer on an account of this org another
                     // customer stands for — or an earlier one of the file — lands with no account, and the restore says so
                     // once the insert wrote it (the review: said before, a row the insert skipped was said twice).
@@ -533,7 +436,7 @@ export const handler = async (event) => {
             // The file's rows already here — the same id (any org's), a number, an email, a login or a link token a row holds,
             // or a settings row where this org has one; the insert leaves each as it is — are said apart, never counted as
             // restored (state §0.205 — Jeff, 16 Oct: "Fix both"): the rows sent, less those written, refused or not reached.
-            const already = [...tally.values()].reduce((n, t) => n + t.sent - t.written - t.refused - t.unreached, 0);
+            const already = [...tally.values()].reduce((n, t) => n + t.sent - t.written - t.refused - t.unreached, 0) + heldByLogin;
             if (already) notes.push(alreadyWords(already));
 
             // On the rows it restored, every link that names no row of this org is cleared, and the answer says
@@ -577,27 +480,59 @@ export const handler = async (event) => {
                 }
             }
 
+            // What landed that the org no longer has (state §0.340, revision 8), counted against the org as the restore leaves
+            // it and said, as the licence levels above: a deal in a stage or a pipeline the org lacks, a record whose owner
+            // is no member here. A read that fails is said, never a count of none (§0.292).
+            const landedOf = (key, table) => { const ids = new Set(restored.get(table) || []); return (Array.isArray(ents[key]) ? ents[key] : []).filter((r) => r && ids.has(r.id)); };
+            const landed = new Map(crmEntities.filter(({ key }) => OWNED_KEYS.includes(key)).map(({ key, table }) => [key, landedOf(key, table)]));
+            let stagesOff = 0, pipelinesOff = 0, ownersOffCount = 0;
+            const dealsLanded = landed.get('opportunities') || [];
+            if (dealsLanded.length) {
+                try {
+                    const stages = orgStages({ funnelStages: await funnelInOrg(orgId) });
+                    const pipelineIds = new Set((await pipelinesInOrg(orgId)).map((p) => p.id));
+                    for (const d of dealsLanded) {
+                        if (typeof d.stage === 'string' && d.stage && !stageNamed(stages, d.stage)) stagesOff++;
+                        if (d.pipelineId && !pipelineIds.has(d.pipelineId)) pipelinesOff++;
+                    }
+                    if (stagesOff) notes.push(stagesOffWords(stagesOff));
+                    if (pipelinesOff) notes.push(pipelinesOffWords(pipelinesOff));
+                } catch (e) {
+                    console.warn('backup: the restored deals\' stages could not be checked:', e?.cause?.message || e?.message);
+                    errs.push('deals: their stages and pipelines were not checked — the restore stands, each as the file had it.');
+                }
+            }
+            if ([...landed.values()].some((l) => l.length)) {
+                try {
+                    ownersOffCount = ownersOff(landed, new Set((await memberNamesOf(orgId)).map((u) => u.id)));
+                    if (ownersOffCount) notes.push(ownersOffWords(ownersOffCount));
+                } catch (e) {
+                    console.warn('backup: the restored records\' owners could not be checked:', e?.cause?.message || e?.message);
+                    errs.push('owners: not checked — the restore stands, each owner as the file had it.');
+                }
+            }
+            // The members it brought back, by name: each inactive, with no sign-in (revision 1).
+            const membersBack = (Array.isArray(ents.users) ? ents.users : []).filter((u) => u && (restored.get(users) || []).includes(u.id));
+            if (membersBack.length) notes.push(membersOffWords(membersBack.map((u) => u.name || u.email || u.id)));
+            // Slack, only when the settings row landed and the file held a connection (revision 9).
+            if (slackInFile && (restored.get(settingsTable) || []).length) notes.push(SLACK_NOTE);
+            if (erasedSkipped) notes.push(erasedWords(erasedSkipped));
+            if (datesFellBack) notes.push(datesFellBackWords(datesFellBack));
+
             // Each deal scored by the server, never the file (AI scoring batch 2A): the restored deals land with none
             // (restoredHistories), and the org's deals are scored on its model as stored. A failure leaves them for the
             // nightly pass and says so.
             try { await scoreOrgDeals(orgId, { train: false }); }
             catch (e) { errs.push(`deal scores: not worked out — ${e?.cause?.message || e?.message}; the nightly pass will.`); }
 
-            // Record a synthetic snapshot entry
-            const snapId = generateSnapId() + '_import';
+            // Settle the restore's own row, written 'running' before its first insert (state §0.340, revision 7): ready, or
+            // partial — some rows written, errors — or failed, nothing written. A settle that fails leaves it 'running',
+            // which the list reads as failed after 15 minutes; the restore itself stands.
             try {
-                await db.insert(backups).values({
-                    id:          snapId,
-                    orgId,
-                    type:        'import',
-                    status:      errs.length ? 'partial' : 'ready',
-                    recordCount: imported,
-                    sizeBytes:   Buffer.byteLength(event.body || '', 'utf8'),
-                    durationMs:  0,
-                    triggeredBy: userId,
-                    createdAt:   new Date(),
-                });
-            } catch { /* non-fatal */ }
+                await db.update(backups)
+                    .set({ status: errs.length ? (imported === 0 ? 'failed' : 'partial') : 'ready', recordCount: imported, durationMs: Date.now() - startMs })
+                    .where(and(eq(backups.id, snapId), eq(backups.orgId, orgId)));
+            } catch (e) { console.warn('backup: the restore\'s row could not be settled:', e?.cause?.message || e?.message); }
             // A restore writes rows into every table it names — the most consequential
             // write an Admin can make, and the one the log must carry (§0.143).
             // The links it cleared and the rows it left are the log's too (§0.143), not only the answer's.
@@ -614,7 +549,19 @@ export const handler = async (event) => {
             const rowsBy = (k) => notWritten.filter((t) => t[k]).map((t) => `${t.label} ${t[k]}`).join(', ');
             const levelDetail = restoredLevelsDetail(levelsOff);   // the levels off the list, counted (state §0.326)
             const rowDetail = [rowsBy('refused') && `refused: ${rowsBy('refused')}`, rowsBy('unreached') && `not reached: ${rowsBy('unreached')}`].filter(Boolean).join(' · ');
-            await auditAs(orgId, userId, { action: 'backup.restored', entityType: 'backup', entityId: snapId, entityName: 'Restore from file', detail: `${imported} records imported${linkDetail ? ` · ${linkDetail}` : ''}${levelDetail ? ` · ${levelDetail}` : ''}${already ? ` · ${already} already here` : ''}${errs.length ? ` · ${errs.length} error${errs.length === 1 ? '' : 's'}` : ''}${rowDetail ? ` · ${rowDetail}` : ''}` });
+            // Since §0.340 its source (a file, or the snapshot by id and time) and what the restore left or brought back
+            // inactive (revisions 1, 5, 8; "Skip and count").
+            const keptDetail = [
+                membersBack.length ? `${membersBack.length} member${membersBack.length === 1 ? '' : 's'} restored inactive: ${membersBack.map((u) => u.name || u.email || u.id).join(', ')}` : '',
+                erasedSkipped ? `${erasedSkipped} erased left out` : '',
+                stagesOff ? `${stagesOff} deal${stagesOff === 1 ? '' : 's'} on a stage not in this org` : '',
+                pipelinesOff ? `${pipelinesOff} deal${pipelinesOff === 1 ? '' : 's'} on a pipeline not in this org` : '',
+                ownersOffCount ? `${ownersOffCount} record${ownersOffCount === 1 ? '' : 's'} with an owner not in this org` : '',
+                datesFellBack ? `${datesFellBack} date${datesFellBack === 1 ? '' : 's'} unread` : '',
+                slackInFile && (restored.get(settingsTable) || []).length ? 'Slack disconnected' : '',
+            ].filter(Boolean).join(' · ');
+            const sourceDetail = source ? ` · snapshot of ${source.createdAt || 'an unknown time'}` : '';
+            await auditAs(orgId, userId, { action: 'backup.restored', entityType: 'backup', entityId: snapId, entityName: source ? fromSnapshot(source.id) : FROM_FILE, detail: `${imported} records imported${sourceDetail}${linkDetail ? ` · ${linkDetail}` : ''}${levelDetail ? ` · ${levelDetail}` : ''}${keptDetail ? ` · ${keptDetail}` : ''}${already ? ` · ${already} already here` : ''}${errs.length ? ` · ${errs.length} error${errs.length === 1 ? '' : 's'}` : ''}${rowDetail ? ` · ${rowDetail}` : ''}` });
 
             // The answer counts the rows not reached (state §0.205 — the re-check): with any, the restore may have
             // written records no count shows, so the window reloads the page on Close — on a 500 as on a 200.
@@ -623,6 +570,154 @@ export const handler = async (event) => {
                 headers,
                 body: JSON.stringify({ ok: imported > 0, imported, unreached: missed, errors: errs, notes, snapId }),
             };
+    } catch (e) {
+        // A restore that threw is settled 'failed', never left 'running' (which the list reads as failed after 15 minutes).
+        try { await db.update(backups).set({ status: 'failed', durationMs: Date.now() - startMs }).where(and(eq(backups.id, snapId), eq(backups.orgId, orgId))); }
+        catch (f) { console.warn('backup: the restore\'s row could not be marked failed:', f?.message); }
+        throw e;
+    }
+}
+
+export const handler = async (event) => {
+    if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
+
+    const auth = await verifyAuth(event);
+    if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
+    const { orgId, userId, userRole } = auth;
+
+    if (userRole !== 'Admin') {
+        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admin only' }) };
+    }
+
+    try {
+        // ── GET ───────────────────────────────────────────────────────────────
+        if (event.httpMethod === 'GET') {
+            const params = event.queryStringParameters || {};
+
+            // ?id=&link=1&zone=  →  a short signed link to the stored file (state §0.340; Jeff, 7 Dec: downloaded by a short
+            // signed link, Admin only, the Download writes an org-scoped audit row). The row must be this org's, stored and
+            // ready, its file there (HeadObject); the audit row is written by a throwing insert BEFORE the link is made — no
+            // link without its record. No file passes through the function. The name is built here in the member's zone.
+            if (params.id && params.link === '1') {
+                if (!zoneReadable(params.zone)) {
+                    return { statusCode: 400, headers, body: JSON.stringify({ error: `The time zone ${zoneShown(params.zone)} could not be read — reload the page and try again.`, field: 'zone' }) };
+                }
+                const [snap] = await db.select(SNAP_FIELDS).from(backups)
+                    .where(and(eq(backups.id, String(params.id)), eq(backups.orgId, orgId))).limit(1);
+                if (!snap) return notFound();
+                const refused = noFileOf(snap, orgId);
+                if (refused) return refused;
+                if (!(await storeHead(orgId, snap.id, snap.objectKey))) return noFile(NO_FILE.gone);
+                const takenAt = instantOfText(snap.createdAt);
+                const fileName = backupFileName(takenAt, params.zone);
+                if (!fileName) throw new Error('backup: the snapshot\'s time could not be read.');
+                const callerName = await getCallerName(userId, orgId);
+                const [recorded] = await db.insert(auditLog).values({ orgId,
+                    id:         'audit_' + randomUUID(),
+                    action:     'backup.downloaded',
+                    entityType: 'backup',
+                    entityId:   snap.id,
+                    entityName: fileName,
+                    detail:     `${TYPE_SHOWN[snap.type] === 'scheduled' ? 'Scheduled' : 'Manual'} snapshot of ${takenAt} · ${snap.recordCount ?? 0} records · ${formatSize(snap.sizeBytes)}`,
+                    userId,
+                    userName:   callerName || null,
+                    timestamp:  new Date(),
+                }).returning();
+                await streamAudit(orgId, recorded);
+                const url = await storeLink(orgId, snap.id, snap.objectKey, fileName);
+                return { statusCode: 200, headers, body: JSON.stringify({ url, expiresIn: LINK_TTL_S, fileName }) };
+            }
+
+            // The list — newest first — and the schedule as stored, else the default (`saved: false`), with what the job
+            // cannot read of it said (readSchedule's notes: the fallback it runs on).
+            const [rows, schedRows] = await Promise.all([
+                db.select(SNAP_FIELDS).from(backups).where(eq(backups.orgId, orgId)).orderBy(desc(backups.createdAt)).limit(LIST_LIMIT),
+                db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1),
+            ]);
+            // Labels only (a failed read names no one — never a refusal of the list): each maker by member name, and each
+            // restore's source by its own audit row.
+            let names = new Map();
+            try {
+                for (const m of await memberNamesOf(orgId)) { if (m.clerkUserId) names.set(m.clerkUserId, m.name); names.set(m.id, m.name); }
+            } catch (e) { names = new Map(); console.warn('backup: the makers\' names could not be read:', e?.message); }
+            const sources = new Map();
+            const importIds = rows.filter((r) => r.type === 'import').map((r) => r.id);
+            if (importIds.length) {
+                try {
+                    const said = await db.select({ entityId: auditLog.entityId, entityName: auditLog.entityName }).from(auditLog)
+                        .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'backup.restored'), inArray(auditLog.entityId, importIds)));
+                    for (const a of said) sources.set(a.entityId, sourceOfName(a.entityName));
+                } catch (e) { console.warn('backup: the restores\' sources could not be read:', e?.message); }
+            }
+            const stored = schedRows[0] || null;
+            const shown = stored ? Object.fromEntries(SCHEDULE_FIELDS.map((k) => [k, stored[k] ?? null])) : { ...DEFAULT_SCHEDULE };
+
+            return {
+                statusCode: 200,
+                headers,
+                body: JSON.stringify({
+                    snapshots: rows.map((r) => rowOf(r, { names, sources })),
+                    schedule: { ...shown, saved: !!stored },
+                    scheduleNotes: readSchedule(stored).notes,
+                }),
+            };
+        }
+
+        // ── POST: Run backup now — a manual snapshot, stored ──────────────────
+        // takeSnapshot leaves the row 'failed' on any failure and throws: the 500 below (serverErrorBody).
+        if (event.httpMethod === 'POST') {
+            const row = await takeSnapshot(orgId, { type: 'manual', by: userId });
+            await auditAs(orgId, userId, { action: 'backup.created', entityType: 'backup', entityId: row.id, entityName: 'Manual snapshot', detail: `${row.recordCount} records · ${formatSize(row.sizeBytes)}` });
+            const by = await getCallerName(userId, orgId);
+            return { statusCode: 200, headers, body: JSON.stringify(rowOf(row, { by: by || null })) };
+        }
+
+        // ── PUT: save schedule config ─────────────────────────────────────────
+        if (event.httpMethod === 'PUT') {
+            let body = null;
+            try { body = JSON.parse(event.body || ''); } catch { /* not JSON: refused below, as a body that is no schedule */ }
+            const schedId = `sched_${orgId}`;
+
+            // The org's one schedule row (sched_<org>) stays an upsert — the first save makes it. Each field the body names
+            // anew is checked (scheduleRefusal — a 400 naming the field, nothing written); a field it does not name keeps
+            // the stored value, never asked again, else the default (scheduleMerged; state §0.242, §0.340).
+            const [stored] = await db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1);
+            const refused = scheduleRefusal(body, stored || null);
+            if (refused) return { statusCode: 400, headers, body: JSON.stringify({ error: refused.error, field: refused.field }) };
+            const merged = scheduleMerged(body, stored || null);
+            const schedule = { ...merged, updatedAt: new Date() };
+
+            await db.insert(backupSchedule).values({ id: schedId, orgId, ...schedule }).onConflictDoUpdate({
+                target: backupSchedule.id, setWhere: eq(backupSchedule.orgId, orgId),
+                set: schedule,
+            });
+            await auditAs(orgId, userId, { action: 'backup.schedule_set', entityType: 'backup', entityId: schedId, entityName: 'Backup schedule', detail: scheduleWords(merged) });
+
+            return { statusCode: 200, headers, body: JSON.stringify({ ok: true, schedule: { ...merged, saved: true } }) };
+        }
+
+        // ── PATCH: restore — from an uploaded file, or (?id=) a stored snapshot ──
+        if (event.httpMethod === 'PATCH') {
+            const params = event.queryStringParameters || {};
+            if (params.id) {
+                // The row by its id AND the caller's org; its key the one keyOf builds for them (revision 2).
+                const [snap] = await db.select(SNAP_FIELDS).from(backups)
+                    .where(and(eq(backups.id, String(params.id)), eq(backups.orgId, orgId))).limit(1);
+                if (!snap) return notFound();
+                const refused = noFileOf(snap, orgId);
+                if (refused) return refused;
+                const text = await storeGet(orgId, snap.id, snap.objectKey);
+                if (text === null) return noFile(NO_FILE.gone);
+                const stored = JSON.parse(text);   // the server's own file: one it cannot read is its 500
+                return restoreEntities(orgId, userId, stored, { source: { id: snap.id, createdAt: instantOfText(snap.createdAt) }, sizeBytes: Buffer.byteLength(text, 'utf8') });
+            }
+            let payload;
+            try {
+                payload = JSON.parse(event.body || '{}');
+            } catch {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON body' }) };
+            }
+            return restoreEntities(orgId, userId, payload, { sizeBytes: Buffer.byteLength(event.body || '', 'utf8') });
         }
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

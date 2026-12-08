@@ -145,7 +145,12 @@ export const ANSWERS = {
         aimed: [
             ["a restore of a dispatch customer reads the org's customers first", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.318
             ["a restore of a technician and a job reads their licence levels against the org's list", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.326
+            ["a restore of a member reads the teams list to pair their team", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.340
+            ["a restore whose chunk is not answered goes row by row", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.340
         ],
+    },
+    'netlify/functions/backup-runs.mjs': {   // §0.340: scheduled, no caller — off on a site whose JOBS_ENABLED is not "true"
+        plain: { GET: ". . . . . . . .", POST: ". . . . . . . .", PUT: ". . . . . . . .", PATCH: ". . . . . . . .", DELETE: ". . . . . . . .", HEAD: ". . . . . . . ." },
     },
     'netlify/functions/calendar-add-event.mjs': {
         plain: { GET: "x x x x x x x x", POST: ". . . . . . . out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },

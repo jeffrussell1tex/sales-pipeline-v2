@@ -186,7 +186,11 @@ test('WIRING: every sender hands its record\'s org — the deal emails\' helper,
     const se = code(read('netlify/functions/send-email.mjs'));
     // Moved pin (§0.329): the link escaped into its href, as every value the templates write.
     assert.ok(se.includes("<p><a href=\"${escHtml(appLink(appUrl, { kind: 'notifications', org }))}\">Manage notification preferences</a></p>"), 'the members\' footer opens the Notifications tab');
-    assert.ok(se.includes('function layout(title, bodyHtml, { org = null } = {}) {'));
+    // Moved pin (§0.340): a notice — why an address that may be no member's gets the mail (the backup failure contact) —
+    // stands in the footer for the members' lines; every other mail keeps them.
+    assert.ok(se.includes('function layout(title, bodyHtml, { org = null, notice = null } = {}) {'));
+    assert.ok(se.includes('${notice ? `<p>${escHtml(notice)}</p>` : `<p>You\'re receiving this because you have an account on'), 'the notice escaped, else the members\' lines');
+    assert.equal((se.match(/notice: "/g) || []).length, 1, 'one template hands a notice: backupFailed');
 });
 
 test('the suites: this file is graded by the harness', () => {

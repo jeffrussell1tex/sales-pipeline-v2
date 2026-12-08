@@ -23,6 +23,7 @@ import { mfaCardOf } from './fetchStatus.js';
 import { jobHealth, jobsCheck } from './jobHealth.js';
 import { APP_ROLES } from './roles.js';
 import { painPointCount } from './painPoints.js';
+import { backupsHealthy } from './backupSchedule.js';
 
 // ── counting helpers (state §0.88) ───────────────────────────────────────────
 // Every count below reads the key the card's OWN panel saves. The catalogue
@@ -286,7 +287,13 @@ export async function liveCountsOf([keysRes, webhooksRes, autosRes, auditRes, ba
     if (d) counts.auditEvents = (d.entries || []).length;
     d = await answerOf(backupRes);
     if (d) counts.backupChecked = true;   // an answer, even "no snapshots"
-    const last = d ? (d.snapshots || [])[0] : null;
+    // A backup is a stored ready snapshot (state §0.340): never an import row (a restore's record), a failed one or one
+    // made before backups were stored. The check is the org's own cadence (backupSchedule.js backupsHealthy: the
+    // newest covers the latest slot whose 2 h grace has passed — 26 h Daily, 14 h Every 12 hours, 7 days + 2 h Weekly),
+    // measured on the schedule as the server answered it, the default when none is saved.
+    const last = d && Array.isArray(d.snapshots)
+        ? d.snapshots.find((s) => s && s.stored === true && s.status === 'ready' && s.type !== 'import') || null : null;
+    if (d) counts.backupHealthy = backupsHealthy(d.schedule && typeof d.schedule === 'object' ? d.schedule : null, last ? last.createdAt : null, new Date());
     if (last) {
         const diffH = Math.round((Date.now() - new Date(last.createdAt)) / 3600000);
         counts.backupLastLabel = diffH < 1 ? 'just now' : diffH < 24 ? diffH + 'h ago' : Math.round(diffH/24) + 'd ago';
@@ -333,8 +340,9 @@ export function healthChecksOf(settings, liveCounts = {}, isHidden = () => false
         checks.push({ id: 'webhooks', label: 'Webhooks all healthy', ok: (liveCounts.webhooksFailing || 0) === 0 });
     }
     if (liveCounts.backupChecked) {
-        // Daily schedule: a snapshot older than two days, or none at all, is not "running".
-        checks.push({ id: 'backup', label: 'Backups running', ok: typeof liveCounts.backupLastHours === 'number' && liveCounts.backupLastHours <= 48 });
+        // By the org's own cadence (state §0.340; liveCountsOf's backupHealthy): none stored, or the newest older than its
+        // slot allows, is not "running".
+        checks.push({ id: 'backup', label: 'Backups running', ok: liveCounts.backupHealthy === true });
     }
     if (liveCounts.jobs && !isHidden('jobs')) {
         // The four scheduled jobs' heartbeats (§0.98): ok only when every one ran on time and cleanly.

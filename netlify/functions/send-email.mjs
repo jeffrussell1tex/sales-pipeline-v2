@@ -40,9 +40,12 @@ import { appLink } from '../../src/utils/appLinks.js';
  * a quote, the org's support email for a visit. Each is used only when it is well formed (src/utils/orgIdentity.js);
  * otherwise the email goes out as before rather than not at all.
  *
- * @param {{ to: string|string[], subject: string, html: string, text?: string, fromName?: string, replyTo?: string|null }} opts
+ * `signal` (state §0.340): an AbortSignal bounding the send — a scheduled job's (backup-runs.mjs) mail never outlasts its
+ * time budget. None: unbounded, as before.
+ *
+ * @param {{ to: string|string[], subject: string, html: string, text?: string, fromName?: string, replyTo?: string|null, signal?: AbortSignal }} opts
  */
-export async function sendEmail({ to, subject, html, text, fromName = '', replyTo = null }) {
+export async function sendEmail({ to, subject, html, text, fromName = '', replyTo = null, signal = undefined }) {
     const apiKey = process.env.RESEND_API_KEY;
     const from   = mailFromAs(process.env.MAIL_FROM || 'Sales Pipeline <noreply@salespipeline.app>', fromName);
     const reply  = emailOrNull(replyTo);
@@ -68,6 +71,7 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
             'Content-Type':  'application/json',
         },
         body: JSON.stringify(payload),
+        ...(signal ? { signal } : {}),
     });
 
     if (!res.ok) {
@@ -87,7 +91,9 @@ const appUrl = process.env.APP_URL || 'https://salespipelinetracker.com';
 
 // `org`: the org whose event this is — its preferences link opens the Notifications tab there (state §0.237).
 // `title` arrives as text (the subject) and is escaped here; `bodyHtml` arrives escaped.
-function layout(title, bodyHtml, { org = null } = {}) {
+// `notice` (state §0.340): why an address that may be no member's gets this mail, as text (escaped here) — it then stands
+// in the footer for "an account on" the app and the preferences link (the backup failure address is any one address).
+function layout(title, bodyHtml, { org = null, notice = null } = {}) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -136,8 +142,8 @@ function layout(title, bodyHtml, { org = null } = {}) {
       ${bodyHtml}
     </div>
     <div class="footer">
-      <p>You're receiving this because you have an account on <a href="${escHtml(appUrl)}">Accelerep</a>.</p>
-      <p><a href="${escHtml(appLink(appUrl, { kind: 'notifications', org }))}">Manage notification preferences</a></p>
+      ${notice ? `<p>${escHtml(notice)}</p>` : `<p>You're receiving this because you have an account on <a href="${escHtml(appUrl)}">Accelerep</a>.</p>
+      <p><a href="${escHtml(appLink(appUrl, { kind: 'notifications', org }))}">Manage notification preferences</a></p>`}
     </div>
   </div>
 </body>
@@ -677,6 +683,35 @@ export const emailTemplates = {
             </p>
             <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'deal', id: opportunityId, org: orgId }))}">View Deal →</a>
         `, { org: orgId });
+        return { subject, html };
+    },
+
+    /**
+     * A workspace's scheduled backup did not finish (state §0.340, revision 16) — to the one failure address its Admin
+     * saved, who may be no member: the org by its identity, the slot in UTC, no error text (the audit row is the record).
+     * The app's home by appLink: no link kind opens Settings → Data, so the words name the way there.
+     * @param {{ orgName: string, slotWhen: string, orgId: string }} data
+     */
+    // The slot it was due at, in UTC (backup-runs.mjs slotOfRow: a swept row's found by its id) — else when the try
+    // started, its schedule changed since; whether it is tried again by its try against the cap (the review's #7/#22).
+    backupFailed({ orgName, slotWhen, startedWhen, attempt, maxAttempts, orgId }) {
+        const org = String(orgName || '').trim() || 'your workspace';
+        const subject = `Backup failed — ${org}`;
+        const counted = Number.isInteger(attempt) && attempt > 0 && Number.isInteger(maxAttempts) && maxAttempts > 0;
+        const what = slotWhen
+            ? `The backup of <strong>${escHtml(org)}</strong> due at <strong>${escHtml(slotWhen)}</strong> did not finish.`
+            : `The scheduled backup of <strong>${escHtml(org)}</strong> that started at <strong>${escHtml(startedWhen || 'an unknown time')}</strong> did not finish.`;
+        const next = !slotWhen
+            ? 'The schedule has changed since it was due, so it is not tried again — the next backup follows the schedule as saved now.'
+            : counted && attempt >= maxAttempts
+                ? `That was its last try (${attempt} of ${maxAttempts}) — it is not tried again; the next backup is at the next scheduled time.`
+                : counted ? `It is tried again on a later run (this was try ${attempt} of ${maxAttempts}).` : 'It is tried again on a later run.';
+        const html = layout(subject, `
+            <h2>A scheduled backup did not finish</h2>
+            <p>${what} ${escHtml(next)}</p>
+            <p>See Settings → Data → Backup &amp; restore for the backups taken, or run one there by hand.</p>
+            <a class="btn" href="${escHtml(appLink(appUrl, { org: orgId }))}">Open Accelerep →</a>
+        `, { org: orgId, notice: "You're receiving this because this address is the backup failure contact of a workspace on Accelerep." });
         return { subject, html };
     },
 };

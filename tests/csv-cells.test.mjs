@@ -386,7 +386,9 @@ const NAMES_ONE = {
     'netlify/functions/_exportAudit.mjs': [["'csv'"], 'an export record\'s format, checked — it records a file the browser makes, and makes none (state §0.337)'],
     'src/Tabs/settings/data/ExportDetail.jsx': [["'csv'", 'makes a file'], 'Settings → Data: the format picked; it saves the file the server built (rowsToCsv) as handed back'],
     'netlify/functions/export-schedules.mjs': [["'csv'"], 'an export schedule\'s stored format — nothing runs one (OPEN_ITEMS "Left by §0.332")'],
-    'src/Tabs/settings/data/BackupDetail.jsx': [['makes a file', 'reads a file', 'takes a file'], 'a JSON backup saved as the server wrote it, and one read back (JSON.parse) — no CSV'],
+    // Re-marked in §0.340 (real backups): the page no longer writes the file — it follows the short signed link the server
+    // made for a stored JSON snapshot (a.download names it); a backup's JSON file is still read back by the import.
+    'src/Tabs/settings/data/BackupDetail.jsx': [['makes a file', 'reads a file', 'takes a file'], 'a stored JSON snapshot followed by the signed link backup.mjs made (its name the server\'s), and a JSON backup file read back (JSON.parse) — no CSV'],
     'src/Tabs/QuotesTab.jsx': [['makes a file'], 'a quote\'s PDF, as the server made it'],
     'src/Tabs/settings/data/FeaturesDetail.jsx': [['makes a file'], 'the feature settings as JSON'],
     'src/Tabs/settings/salesProcess/PipelinesDetail.jsx': [['makes a file'], 'the pipelines as JSON'],

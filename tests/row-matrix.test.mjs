@@ -94,6 +94,13 @@ EXTRA.documents.push({ label: 'a version of a document', qs: { action: 'download
 EXTRA['dispatch-jobs'].push(...['mine', 'theirs'].map((w) => ({ label: `the job ${w}`, qs: { id: `dispatch_jobs:${w}` }, rows: { ...SEED, dispatch_jobs: SEED.dispatch_jobs.filter((j) => j.id === `dispatch_jobs:${w}`) } })));
 EXTRA.documents.push(...['download', 'versions'].flatMap((action) => ['theirs', 'none'].map((w) => ({ label: `${action} of the document ${w}`, qs: { action, id: `documents:${w}` }, rows: { ...SEED, documents: SEED.documents.filter((d) => d.id === `documents:${w}`) } }))), { label: 'a kind of record and its id', qs: { linkedTo: 'accounts:mine', type: 'account' } });
 EXTRA.invoices.push({ label: 'of a job', qs: { jobId: 'dispatch_jobs:mine' } });
+// A stored snapshot's download link, and the list beside a restore's own row (state §0.340): the row read by its id in the
+// org, the Download's audit row, the restores' sources read from their audit rows.
+const STORED = { ...SEED.backups[0], id: 'bk_0123456789abcdef01234567', type: 'manual', status: 'ready', objectKey: 'backups/org_a/bk_0123456789abcdef01234567.json', createdAt: '2026-11-01 12:00:00', recordCount: 3, sizeBytes: 10 };
+EXTRA.backup = [
+    { label: "a stored snapshot's link", qs: { id: STORED.id, link: '1', zone: 'UTC' }, rows: { ...SEED, backups: [STORED] } },
+    { label: "a restore's row in the list", rows: { ...SEED, backups: [{ ...STORED, id: 'bk_00000000000000000000000f', type: 'import', objectKey: null }], audit_log: [{ ...SEED.audit_log[0], action: 'backup.restored', entityId: 'bk_00000000000000000000000f', entityName: 'Snapshot bk_0123456789abcdef01234567' }] } },
+];
 EXTRA['dispatch-customers'].push({ label: 'a customer\'s locations', qs: { resource: 'locations', customerId: 'dispatch_customers:mine' } });
 EXTRA.duplicates = [{ label: 'a contact typed', qs: { mode: 'create', entityType: 'contact', email: 'theirs@itest.invalid' } }, { label: 'an account typed', qs: { mode: 'create', entityType: 'account', name: 'accounts theirs' } }, { label: 'a lead typed', qs: { mode: 'create', entityType: 'lead', email: 'theirs@itest.invalid' } }];
 // A key's answers and the customer's status page, which no role asks.
@@ -441,8 +448,19 @@ test('a write hands back, and keeps beside it, only what its caller may read: a 
     const [put, { report: after }] = await body('saved-reports', { method: 'PUT', body: { id: report.id, name: 'Renamed' }, rows: (op) => (op.table === 'saved_reports' ? [{ ...report, ...op.given }] : SEED[op.table] || []) }, 'User');
     assert.deepEqual([put, after?.name, !!after?.config?.delivery?.lastError], [200, 'Renamed', true]);
     assert.ok(!JSON.stringify(after).includes('@'), 'REGRESSION: a rename answers, and keeps, the addresses');
-    // A backup's file carries no AI key — stored, or kept as typed by an earlier panel — and the rest of the settings.
-    const file = async (extra) => (await body('backup', { method: 'GET', qs: { id: 'backups:mine', download: '1' }, rows: { ...SEED, settings: [{ ...SEED.settings[0], extra }] } }, 'Admin'))[1].entities.settings[0].extra;
+    // A backup's file carries no AI key — stored, or kept as typed by an earlier panel — and the rest of the settings. Since
+    // §0.340 the file is the snapshot the server stores (no download passes through the function): read from the store.
+    const { backupStoreSeam } = await import(new URL('netlify/functions/_backupStore.mjs', ROOT).href);
+    const file = async (extra) => {
+        let json = null;
+        backupStoreSeam.client = { send: async (cmd) => { if (cmd.constructor.name === 'PutObjectCommand') json = cmd.input.Body; return {}; } };
+        const settled = { ...SEED.backups[0], id: 'bk_0123456789abcdef01234567', status: 'ready', createdAt: '2026-11-01 12:00:00' };
+        try {
+            const [status] = await body('backup', { method: 'POST', qs: {}, rows: (op) => (op.table === 'settings' ? [{ ...SEED.settings[0], extra }] : op.table === 'backups' ? [settled] : SEED[op.table] || []) }, 'Admin');
+            assert.equal(status, 200);
+        } finally { backupStoreSeam.client = null; }
+        return JSON.parse(json).entities.settings[0].extra;
+    };
     assert.deepEqual(await file({ anthropicApiKey: 'cipher', stages: ['A'], aiSettings: { model: 'm', byokKey: 'k', apiKey: 'k', anthropicApiKey: 'k', byokProvider: 'sk-ant-k' } }), { stages: ['A'], aiSettings: { model: 'm', byokProvider: 'Anthropic' } }, 'REGRESSION: an AI key in a downloaded file');
     assert.deepEqual([await file({ aiSettings: { byokProvider: 'OpenAI' } }), await file({ aiSettings: 'x' }), await file(null)], [{ aiSettings: { byokProvider: 'OpenAI' } }, { aiSettings: 'x' }, null]);
     // A quote's job: what its card draws.

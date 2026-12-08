@@ -8,7 +8,7 @@
 // database and a real receiver is tests/integration/audit-stream.itest.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import {
     validateDestination, isPrivateHost, newSecret, SECRET_RE, secretHintOf,
@@ -150,9 +150,27 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(al.includes('}).returning();\n            await streamAudit(orgId, recorded);'), 'audit-log POST ?export=true');
     const sync = code(read('netlify/functions/users-sync.mjs'));
     assert.ok(sync.includes('await streamAudit(orgId, row);'), 'users-sync');
-    // Every audit_log insert in the functions directory is one of these six.
-    const inserts = [['netlify/functions/_lib.mjs', 1], ['netlify/functions/users.mjs', 2], ['netlify/functions/audit-log.mjs', 2], ['netlify/functions/users-sync.mjs', 1]];
-    for (const [f, n] of inserts) assert.equal((code(read(f)).match(/db\.insert\(auditLog\)/g) || []).length, n, f);
+    // The backups' own writers (state §0.340; review5 #4): a job's record and a failure's row, each streamed as returned;
+    // a download's record.
+    const runs = code(read('netlify/functions/backup-runs.mjs'));
+    assert.ok(runs.includes("import { streamAudit } from './_auditStream.mjs';"));
+    // Its one insert (review6 #1, #2): recordAudit, the failure batch and retention's batch each write through it.
+    assert.ok(runs.includes('const auditInsert = (values) => db.insert(auditLog).values(values).returning();'), 'backup-runs.mjs auditInsert');
+    assert.ok(runs.includes('const [row] = await auditInsert(auditRow(orgId, fields));\n    await streamAudit(orgId, row);'), 'backup-runs.mjs recordAudit');
+    assert.ok(runs.includes('for (const [row] of results.slice(2)) if (row) await streamAudit(orgId, row);'), 'backup-runs.mjs failWithRecords');
+    assert.ok(runs.includes('auditInsert(auditRow(orgId, { action: \'backup.expired\'') && runs.includes(']);\n        } catch (e) {') && runs.includes('        await streamAudit(orgId, said);'), 'backup-runs.mjs retention\'s record');
+    const bk = code(read('netlify/functions/backup.mjs'));
+    assert.ok(bk.includes('}).returning();\n                await streamAudit(orgId, recorded);'), 'backup.mjs download');
+    // Every audit_log insert in the functions directory, walked (review5 #4): each file named here with its count — a
+    // new one fails until it is named, and its row streamed above.
+    const inserts = { '_lib.mjs': 1, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1 };
+    const found = {};
+    for (const f of readdirSync(new URL('../netlify/functions/', import.meta.url), { recursive: true }).map((x) => String(x).replace(/\\/g, '/'))) {
+        if (!/\.m?[jt]s$/.test(f)) continue;
+        const n = (code(read('netlify/functions/' + f)).match(/\.insert\(auditLog\)/g) || []).length;
+        if (n) found[f] = n;
+    }
+    assert.deepEqual(found, inserts, 'REGRESSION: an audit_log insert not named here — name it with its count, and pin its stream');
 });
 
 test('the delivery module never throws, filters paused destinations, times each attempt, and does not import _lib', () => {

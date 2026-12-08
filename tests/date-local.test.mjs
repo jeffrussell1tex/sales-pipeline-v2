@@ -762,7 +762,6 @@ const isServerClock = (line, rest = line, names = new Set()) => {
     return false;
 };
 const SERVER_CLOCK = [
-    { file: /[\\/]backup\.mjs$/,          line: /= (?:String\()?now\.getUTC(?:FullYear|Month|Date)\(\)/, count: 3, why: "a snapshot id's stamp: nothing reads a day back out of an id (backup.mjs)" },
     { file: /[\\/]calendar-events\.mjs$/, line: /defaultEnd\.setDate\(defaultStart\.getDate\(\) \+ 7\);/, count: 1, why: "the calendar read's default window of instants, a week from the function's midnight — no day shown" },
     { file: /[\\/]calendar-events\.mjs$/, line: /const defaultStart = new Date\(now\); defaultStart\.setHours\(0, 0, 0, 0\);/, count: 1, why: "that window's start, the function's midnight — no day shown" },
     { file: /[\\/]digest\.mjs$/,          line: /const isMonday = now\.getUTCDay\(\) === 1;/, count: 1, why: SERVER_4_2 + ' (the Monday check, "Found by §0.337\'s map" (25))' },

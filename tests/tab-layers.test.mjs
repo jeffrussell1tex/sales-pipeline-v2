@@ -350,7 +350,10 @@ test('Settings\' layers each take their Escape, and do what their own close does
     has(S + 'security/shared.jsx', 'PolicySelect', '    useLocalLayer(open, { onClose: () => setOpen(false) });');
     has(S + 'audit/AuditDetail.jsx', 'AuditAnchoredMenu', '    useLocalLayer(true, { onClose });');
     has(S + 'audit/AuditDetail.jsx', 'AddDestinationModal', "    const requestClose = useLocalLayer(true, { onClose, dirty: !!(dest.trim() || url.trim()) || fmt !== 'JSON', busy: saving });", 'typed work asks; its × held mid-save, as its backdrop and Cancel were');
-    has(S + 'data/BackupDetail.jsx', 'RestoreModal', "                <DataBtn label=\"Cancel\" onClick={requestClose} disabled={loading}/>", 'the restore\'s Cancel held while the snapshot downloads');
+    // Moved in §0.340 (real backups): the Restore window restores the stored snapshot by id (no download first) — its
+    // Cancel is held while the restore runs, and reads Close on its answer, as the import window's; its order holds it.
+    has(S + 'data/BackupDetail.jsx', 'RestoreModal', "                <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>", 'the restore\'s Cancel held while the restore runs');
+    has(S + 'data/BackupDetail.jsx', 'RestoreModal', '    const requestClose = useLocalLayer(true, { onClose: close, busy: loading });', 'the backdrop, the × and Escape held while the restore runs');
     has(S + 'data/ExportDetail.jsx', 'NewExportModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([nameNow, scope, fmt, cadence, dest]) !== opened, busy: saving });');
     has(S + 'data/ExportDetail.jsx', 'NewDsrModal', "    const requestClose = useLocalLayer(true, { onClose, dirty: !!(subject.trim() || notes.trim()) || type !== 'access', busy: saving });");
     // The Reset AI training data dialog came out with the mock AI controls (state §0.238 — Q4): its facts were invented.

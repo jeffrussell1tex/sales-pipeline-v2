@@ -526,6 +526,27 @@ One commit per verified batch; doc patch in the same commit.
   Since §0.220 its words read two records of one name apart — the two
   merged by their cards' tags (survivor, archive), any other by its level,
   else its place (`namesApart`, guide §18b110).
+- A backup is a stored file of the org's 19 tables (§0.340, guide §18b171;
+  Jeff, 7 Dec: "The document store", "Build it now", "Add back missing";
+  THE GUARD, tests/backup-store.test.mjs, tests/backup-tables.test.mjs,
+  tests/backup-screen.test.mjs): the restore's own list (`CRM_TABLES`,
+  `DISPATCH_TABLES`, src/utils/backupRestore.js), every other org table
+  named left out with its reason (`LEFT_OUT`); no credential in a file and
+  none landed by a restore (`CREDENTIALS_OFF` — the AI keys, the Slack
+  webhook, the web form token, a job's `publicToken`); kept in R2 under
+  `keyOf(orgId, id)` alone (netlify/functions/_backupStore.mjs), every store
+  call re-checking it and bounded, a row read by its id AND the org. The
+  Download is a 300-second signed link, Admin only, its `backup.downloaded`
+  row written by a throwing insert before the link. A restore, by id or
+  from a file, adds back what is missing — never overwrites or removes —
+  its `import` row written first, each date as text (`restoredDateOf`), a
+  member it brings back inactive with no login, an erased person (a
+  completed Erasure's email) left out and counted. Every org is backed up
+  by backup-runs.mjs (every 15 min; none saved: Daily, 03:00 UTC, kept 30
+  days), its schedule one rule (src/utils/backupSchedule.js — the PUT, the
+  job, the health check, the page), a slot claimed by its own id, a failure
+  set failed in the batch that records it, retention never the newest
+  stored ready snapshot, every step inside 25 s of the handler's entry.
 
 ## Frontend conventions
 

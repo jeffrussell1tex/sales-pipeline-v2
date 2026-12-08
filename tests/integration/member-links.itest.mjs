@@ -54,7 +54,7 @@ import assert from 'node:assert/strict';
 // ORG NAMESPACE: this file owns 'itest_mlinks_*' — its two orgs, every row id it seeds or names ('itest_mlinks_…';
 // a member's 'usr_itest_mlinks_…'), its members' Clerk ids ('clerk_itest_mlinks_…') and emails ('…@itest-mlinks.local')
 // — and ONLY this file writes to it (guide §18b25). Ids the handlers mint (a created or invited member's 'usr_…',
-// a snapshot's 'bk_snap_…', an audit row's) are cleaned by org.
+// a snapshot's 'bk_…', an audit row's) are cleaned by org.
 const A = 'itest_mlinks_A', B = 'itest_mlinks_B';
 const ORGS = [A, B];
 const ID = (s) => 'itest_mlinks_' + s;
@@ -88,6 +88,21 @@ mock.module(new URL('../../netlify/functions/send-email.mjs', import.meta.url).h
     namedExports: { sendEmail: async () => ({ success: true }), emailTemplates: anyTemplate },
 });
 
+// The file store a manual snapshot is written to (state §0.340): a Map — no network, no bucket.
+const { backupStoreSeam } = await import('../../netlify/functions/_backupStore.mjs');
+const stored = new Map();
+backupStoreSeam.client = {
+    async send(cmd) {
+        const kind = cmd.constructor.name, key = cmd.input.Key;
+        if (kind === 'PutObjectCommand') { stored.set(key, cmd.input.Body); return {}; }
+        if (kind === 'DeleteObjectCommand') { stored.delete(key); return {}; }
+        if (!stored.has(key)) throw Object.assign(new Error('NotFound'), { name: kind === 'GetObjectCommand' ? 'NoSuchKey' : 'NotFound', $metadata: { httpStatusCode: 404 } });
+        if (kind === 'GetObjectCommand') { const body = stored.get(key); return { Body: { transformToString: async () => body } }; }
+        return {};
+    },
+};
+backupStoreSeam.sign = async () => { throw new Error('no link is made in this suite'); };
+
 const FN = {};
 for (const name of ['users', 'backup', 'saved-reports']) {
     FN[name] = (await import(`../../netlify/functions/${name}.mjs`)).handler;
@@ -108,6 +123,12 @@ const REFUSED_PRODUCT = 'products: 1 record could not be restored — it has a v
 const ALREADY_2 = '2 records in the file were already here — for each, a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and were left as they are.';
 const ALREADY_13 = '13 records in the file were already here — for each, a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and were left as they are.';
 const CLEARED_6 = '6 links that named no record of this organization were cleared.';
+// Since §0.340: a member a restore brings back lands inactive, with no sign-in, named (revision 1); a date the file holds
+// that is no date — '' included — takes its column's default and is counted (revision 5).
+const MEMBERS_4 = '4 members were restored inactive, with no sign-in — turn each on in Settings → Users if they should have access: "Mona Restored", "Milo Restored", "Rhea Restored", "Nell Restored".';
+const CLEARED_2 = '2 links that named no record of this organization were cleared.';
+const MEMBER_TEX = '1 member was restored inactive, with no sign-in — turn them on in Settings → Users if they should have access: "Tex Restored".';
+const DATES_2 = "2 dates in the file could not be read — each took its field's default (the time of the restore, or none).";
 
 // Who signs in: a Clerk id, in an org — the role is the roster row's.
 const WHO = {
@@ -421,8 +442,9 @@ const FILE = { entities: {
         jobs: [{ id: R('j1'), customerId: R('cu1'), title: 'Paid job', invoicePaidAt: '2026-10-01' }],   // a text column holding a date
     },
 } };
-const SNAP = /^bk_snap_\d{4}_\d{2}_\d{2}_\d{4}_[0-9a-f]{12}$/;
-const IMPORT_SNAP = /^bk_snap_\d{4}_\d{2}_\d{2}_\d{4}_[0-9a-f]{12}_import$/;
+// A snapshot's id and a restore's alike since §0.340 (_backupStore.mjs newBackupId): 'bk_' and 24 random hex; the row's type tells them apart.
+const SNAP = /^bk_[0-9a-f]{24}$/;
+const IMPORT_SNAP = SNAP;
 const snapOf = async (id) => (await db.select().from(backups).where(eq(backups.id, id))).map((s) => [s.orgId, s.type, s.status, s.recordCount]);
 const restoreLog = async (snapId) => (await db.select().from(auditLog)
     .where(and(eq(auditLog.orgId, A), eq(auditLog.action, 'backup.restored'), eq(auditLog.entityId, snapId)))).map((l) => l.detail);
@@ -440,10 +462,10 @@ test("RESTORE (Admin): every date column lands, a row the database refuses is sa
     assert.deepEqual(r.body.errors, [REFUSED_PRODUCT], 'the product with no price, said by its table — REGRESSION if not: a not-null refusal (23502, class 23) said as not reached, "restore the file again", for good');
     // already here: the settings row (A has one) and the row whose id org B holds; cleared: m1's team and two pins,
     // m3's pin, q1's org-B product and its refused product's
-    assert.deepEqual(r.body.notes, [ALREADY_2, CLEARED_6]);
+    assert.deepEqual(r.body.notes, [ALREADY_2, CLEARED_6, MEMBERS_4, DATES_2], "m4's two '' dates counted (§0.340)");
     assert.match(r.body.snapId, IMPORT_SNAP);
     assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'partial', 11]], 'the snapshot row, written and counted as the rows written');
-    assert.deepEqual(await restoreLog(r.body.snapId), ['11 records imported · 6 links cleared · 2 already here · 1 error · refused: products 1']);
+    assert.deepEqual(await restoreLog(r.body.snapId), ['11 records imported · 6 links cleared · 4 members restored inactive: Mona Restored, Milo Restored, Rhea Restored, Nell Restored · 2 dates unread · 2 already here · 1 error · refused: products 1']);
 
     const m1 = await one(users, R('m1'));
     assert.deepEqual([m1.orgId, m1.team, m1.profile.teamId, m1.profile.pinnedReports], [A, 'B Team', null, [REP_RAVI, '']],
@@ -489,39 +511,40 @@ test('RESTORE again — the same file: 200, not 500 — every row already here: 
     assert.deepEqual(r.body.errors, [REFUSED_PRODUCT]);
     // settings 1, members 5 (m1-m4 and the row whose id org B holds), the quote, p_ok, the account, the contact, the
     // lead, the customer and the job; no rename note — a member's own row passes as it is
-    assert.deepEqual(r.body.notes, [ALREADY_13]);
+    assert.deepEqual(r.body.notes, [ALREADY_13, DATES_2], "m4's two '' dates are read again, before its row is found here");
     assert.match(r.body.snapId, IMPORT_SNAP);
     assert.notEqual(r.body.snapId, firstSnap, 'two imports, two snapshot ids — in the same minute too');
-    assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'partial', 0]]);
-    assert.deepEqual(await restoreLog(r.body.snapId), ['0 records imported · 13 already here · 1 error · refused: products 1']);
+    assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'failed', 0]], "nothing written, an error: failed since §0.340 (revision 7) — partial is some rows written");
+    assert.deepEqual(await restoreLog(r.body.snapId), ['0 records imported · 2 dates unread · 13 already here · 1 error · refused: products 1']);
 });
 
-test('RESTORE — a file whose only row is refused: 500, its error said, nothing written; its snapshot partial, 0 records; the audit row names the table', async () => {
+test('RESTORE — a file whose only row is refused: 500, its error said, nothing written; its snapshot failed (§0.340), 0 records; the audit row names the table', async () => {
     const r = await call('backup', WHO.admin, 'PATCH', { entities: { products: [{ id: R('p_bad2'), name: 'No price either' }] } });
     assert.equal(r.status, 500, JSON.stringify(r.body));
     assert.deepEqual([r.body.ok, r.body.imported, r.body.unreached, r.body.errors, r.body.notes], [false, 0, 0, [REFUSED_PRODUCT], []],
         'refused, never not reached: the answer counts no row not reached — the window does not take it as one that may have written records');
     assert.equal(await one(products, R('p_bad2')), undefined);
     assert.match(r.body.snapId, IMPORT_SNAP);
-    assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'partial', 0]]);
+    assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'failed', 0]]);
     assert.deepEqual(await restoreLog(r.body.snapId), ['0 records imported · 1 error · refused: products 1'], "the window's answer is never stored: the audit row names the table and its count");
 });
 
-test("RESTORE — a member whose profile the file gives as JSON text: stored as a jsonb string, which the clean-up does not write — so nothing is counted cleared (the review: it said \"2 links … were cleared\", and nothing was); the row lands, its team and pin as the file had them", async () => {
+test("RESTORE — a member whose profile the file gives as JSON text: since §0.340 read back to its object, so it lands Deactivated (a string has no status: a first sign-in would switch it on) — and the clean-up reads it: org B's team and pin cleared, and counted as cleared because they were (the review: a count with nothing written)", async () => {
     const r = await call('backup', WHO.admin, 'PATCH', { entities: { users: [
         { id: R('m_text'), email: E('m_text'), name: 'Tex Restored', role: 'User', profile: JSON.stringify({ teamId: TEAM_B, pinnedReports: [REP_B] }) },
     ] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual([r.body.imported, r.body.errors, r.body.notes], [1, [], []], 'REGRESSION: links counted as cleared that the write never reached');
+    assert.deepEqual([r.body.imported, r.body.errors, r.body.notes], [1, [], [CLEARED_2, MEMBER_TEX]], 'REGRESSION: links counted as cleared that the write never reached, or the member landed inactive not said');
     const [stored] = await db.select({ kind: sql`jsonb_typeof(${users.profile})` }).from(users).where(eq(users.id, R('m_text')));
-    assert.equal(stored?.kind, 'string', 'stored as the file gave it: a jsonb string');
-    assert.deepEqual((await one(users, R('m_text'))).profile, { teamId: TEAM_B, pinnedReports: [REP_B] },
-        "read back parsed — an object naming org B's team and report, left as the file had them (a text profile is never cleaned: filed)");
+    assert.equal(stored?.kind, 'object', 'stored as an object: the clean-up and the sign-in read it');
+    const tex = await one(users, R('m_text'));
+    assert.deepEqual([tex.active, tex.clerkUserId, tex.profile.status, tex.profile.teamId ?? null, tex.profile.pinnedReports], [false, null, 'Deactivated', null, []],
+        "inactive, no sign-in, Deactivated; org B's team and report cleared — written, and so counted");
     assert.deepEqual(await snapOf(r.body.snapId), [[A, 'import', 'ready', 1]]);
-    assert.deepEqual(await restoreLog(r.body.snapId), ['1 records imported']);
+    assert.deepEqual(await restoreLog(r.body.snapId), ['1 records imported · 2 links cleared · 1 member restored inactive: Tex Restored']);
 });
 
-test("BACKUP (Admin) twice, back to back: two snapshots, two ids — the minute and a random suffix, never the minute alone, a key every org shares (Jeff, 16 Oct: \"Fix now\")", async () => {
+test("BACKUP (Admin) twice, back to back: two snapshots, two ids — random, never the minute alone, a key every org shares (Jeff, 16 Oct: \"Fix now\"; since §0.340 'bk_' and 24 random hex) — each file stored under this org", async () => {
     const s1 = await call('backup', WHO.admin, 'POST', {});
     const s2 = await call('backup', WHO.admin, 'POST', {});
     assert.equal(s1.status, 200, JSON.stringify(s1.body));
@@ -529,6 +552,7 @@ test("BACKUP (Admin) twice, back to back: two snapshots, two ids — the minute 
     assert.match(s1.body.id, SNAP);
     assert.match(s2.body.id, SNAP);
     assert.notEqual(s1.body.id, s2.body.id);
+    assert.ok(stored.has(`backups/${A}/${s1.body.id}.json`) && stored.has(`backups/${A}/${s2.body.id}.json`), "each snapshot's file, stored under this org");
     assert.deepEqual([...await snapOf(s1.body.id), ...await snapOf(s2.body.id)], [[A, 'manual', 'ready', s1.body.recordCount], [A, 'manual', 'ready', s2.body.recordCount]]);
 });
 

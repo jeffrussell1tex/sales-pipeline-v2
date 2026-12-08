@@ -330,6 +330,8 @@ test('RESTORE: a member the file brings under a taken name is restored numbered,
         '2 members were restored under another name — a member of this workspace already has theirs: "Max Manager" as "Max Manager (2)", "Max Manager" as "Max Manager (4)".',
         `1 member was restored with no name in the file — named by their address: "${E('noname')}".`,
         '1 record in the file was already here — a record holds the same id, or a detail only one record may have, such as a number, an email or a login — and was left as it is.',
+        // Since §0.340 every member a restore brings back lands inactive, with no sign-in, named as stored (revision 1).
+        `4 members were restored inactive, with no sign-in — turn each on in Settings → Users if they should have access: "Max Manager (2)", "Max Manager (4)", "${E('noname')}", "Rest Ored".`,
     ]);
     assert.ok(!r.body.notes[0].includes('(3)'), 'the row whose id org B holds never landed — its only mention the "already here" count');
     assert.equal((await rowOf(ID('rest'), ORG_A)).name, 'Rest Ored', 'org B\'s "Rest Ored" does not count here');

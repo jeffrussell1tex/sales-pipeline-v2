@@ -62,7 +62,7 @@ export function withHeartbeat(job, run) {
         const startedAt = new Date();
         try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, e.message); }
         let res, thrown = null;
-        try { res = await run(event, context); }
+        try { res = await run(event, context, { startedAt }); }   // a job may count its time from here (backup-runs)
         catch (err) { thrown = err; }
         const fin = finishValues(res, thrown);
         try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, e.message); }

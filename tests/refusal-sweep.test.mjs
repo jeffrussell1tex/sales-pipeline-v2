@@ -3524,77 +3524,83 @@ test('Part 8d (§0.264): the ad-hoc export keeps its id after an answer that pro
 
 // Review fix 2 (§0.247's review): a snapshot's file asked for in one org was saved to disk after a switch to another —
 // the table's Download asked no org at all, and Run backup's and the restore window's checks came before the file's own
-// request. saveSnapshotFile(id, askedOrg), extracted from BackupDetail.jsx: after a switch it saves nothing and says
-// nothing (null); the table's Download takes the org at its press and says its refusal only while that org is on screen.
+// request. Moved in §0.340 (real backups): the page no longer fetches and saves the file — downloadSnapshot(id, askedOrg,
+// zone), extracted from BackupDetail.jsx, asks backup.mjs for a short signed link and follows it; after a switch it
+// follows nothing and says nothing (null); the table's Download (its one caller now: the run stores its snapshot, a
+// restore by id needs no file) takes the org at its press and says its refusal only while that org is on screen.
 const BACKUP = 'src/Tabs/settings/data/BackupDetail.jsx';
-const snapshotSave = async ({ answer, text = '{"entities":{}}', switchAt = null, noOrg = false }) => {
+const LINKED = () => answerOf(200, { url: 'https://r2.example/bk_1?sig=x', expiresIn: 300, fileName: 'backup-2026-12-07.json' });
+const snapshotSave = async ({ answer, switchAt = null, noOrg = false }) => {
     const askedOrg = noOrg ? undefined : 'org_a';
-    const fn = between(code(read(BACKUP)), 'const saveSnapshotFile = async (id, askedOrg) => {', '\n};') + '\n};';
+    const fn = between(code(read(BACKUP)), 'const downloadSnapshot = async (id, askedOrg, zone) => {', '\n};') + '\n};';
     let org = 'org_a';
-    const did = { saved: [], blobs: 0 };
+    const did = { saved: [], asked: [] };
     const document = {
-        createElement: () => { const a = { click: () => did.saved.push(a.download) }; return a; },
-        body: { appendChild: () => {}, removeChild: () => {} },
+        createElement: () => { const a = { click: () => did.saved.push(a.download), remove: () => {} }; return a; },
+        body: { appendChild: () => {} },
     };
-    const URL = { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} };
-    class Blob { constructor() { did.blobs++; } }
-    const save = new Function('dbFetch', 'readRefusal', 'stillOrg', 'document', 'URL', 'Blob', `${fn}\nreturn saveSnapshotFile;`)(
-        async () => {
+    const save = new Function('dbFetch', 'readRefusal', 'stillOrg', 'document', 'BACKUP_FN', 'browserZone', `${fn}\nreturn downloadSnapshot;`)(
+        async (url) => {
+            did.asked.push(url);
             if (switchAt === 'fetch') org = 'org_b';
             if (answer instanceof Error) throw answer;
-            return { ...answer, text: async () => { if (switchAt === 'text') org = 'org_b'; if (text instanceof Error) throw text; return text; } };
+            return { ...answer, json: async () => { if (switchAt === 'json') org = 'org_b'; return answer.json(); } };
         },
-        readRefusal, (o) => !!o && o === org, document, URL, Blob);
-    const why = await save('bk_1', askedOrg);
+        readRefusal, (o) => !!o && o === org, document, '/.netlify/functions/backup', () => 'UTC');
+    const why = await save('bk_1', askedOrg, 'UTC');
     return { why, ...did };
 };
 
-test('Part 8 review fix: a snapshot\'s file answered after an org switch saves nothing and says nothing; in the org that asked, the file — RUN', async () => {
-    const landed = await snapshotSave({ answer: answerOf(200, {}) });
-    assert.deepEqual([landed.why, landed.saved], ['', ['bk_1.json']]);
-    for (const switchAt of ['fetch', 'text']) {
-        const r = await snapshotSave({ answer: answerOf(200, {}), switchAt });
-        assert.deepEqual([r.why, r.saved, r.blobs], [null, [], 0], `REGRESSION (state §0.175): the old org's snapshot saved on the new org's screen (switch at ${switchAt})`);
+test('Part 8 review fix: a snapshot\'s file answered after an org switch is followed nowhere and says nothing; in the org that asked, the file — RUN', async () => {
+    const landed = await snapshotSave({ answer: LINKED() });
+    assert.deepEqual([landed.why, landed.saved, landed.asked], ['', ['backup-2026-12-07.json'], ['/.netlify/functions/backup?id=bk_1&link=1&zone=UTC']]);
+    for (const switchAt of ['fetch', 'json']) {
+        const r = await snapshotSave({ answer: LINKED(), switchAt });
+        assert.deepEqual([r.why, r.saved], [null, []], `REGRESSION (state §0.175): the old org's snapshot followed on the new org's screen (switch at ${switchAt})`);
     }
-    for (const [answer, text, why] of [
-        [answerOf(403, { error: 'Admin only' }), undefined, 'Admin only'],
-        [PAGE_502(), undefined, 'The server returned 502.'],
-        [UNSENT(), undefined, 'The server could not be reached.'],
-        [answerOf(200, {}), new TypeError('network error'), 'Its file could not be read.'],
+    for (const [answer, why] of [
+        [answerOf(403, { error: 'Admin only' }), 'Admin only'],
+        [answerOf(409, { error: 'This snapshot has no stored file.', code: 'noFile' }), 'This snapshot has no stored file.'],
+        [PAGE_502(), 'The server returned 502.'],
+        [UNSENT(), 'The server could not be reached.'],
+        [answerOf(200, new SyntaxError('<html>')), 'Its download link could not be read.'],
+        [answerOf(200, { url: 'http://r2.example/bk_1' }), 'Its download link could not be read.'],
     ]) {
-        const here = await snapshotSave({ answer, text });
+        const here = await snapshotSave({ answer });
         assert.deepEqual([here.why, here.saved], [why, []], `in the org that asked: said (${why})`);
-        const gone = await snapshotSave({ answer, text, switchAt: 'fetch' });
+        const gone = await snapshotSave({ answer, switchAt: 'fetch' });
         assert.deepEqual([gone.why, gone.saved], [null, []], `REGRESSION: words for an org switched away from (${why})`);
     }
-    const unasked = await snapshotSave({ answer: answerOf(200, {}), switchAt: 'fetch', noOrg: true });
-    assert.deepEqual([unasked.why, unasked.saved], ['', ['bk_1.json']], 'no org named: saved as before');
+    const unasked = await snapshotSave({ answer: LINKED(), switchAt: 'fetch', noOrg: true });
+    assert.deepEqual([unasked.why, unasked.saved], ['', ['backup-2026-12-07.json']], 'no org named: followed as before');
 });
 
 test('Part 8 review fix: the table\'s Download asks the org at its press — after a switch nothing said, nothing cleared — RUN and WIRING', async () => {
     const bd = code(read(BACKUP));
-    const body = between(bd, '<button onClick={async () => {', '}} style=').slice('<button onClick={async () => {'.length);
+    // Moved in §0.340: the press is the screen's handleDownload(s) (it was an inline onClick), one at a time.
+    const fnText = between(bd, '    const handleDownload = async (s) => {', '\n    };') + '\n    };';
     const run = async (why, switched) => {
         let org = 'org_a';
         const did = { asked: [], said: [], cleared: [] };
-        const press = new Function('requestOrg', 'stillOrg', 'saveSnapshotFile', 'setDownloadError', 'fileSaved', 'unstopped', 's', `return async () => {${body}};`)(
-            () => org, (o) => o === org, async (id, asked) => { did.asked.push([id, asked]); if (switched) org = 'org_b'; return why; },
-            (v) => did.said.push(v), (id) => did.cleared.push(id), (w) => String(w).replace(/[.\s]+$/, ''), { id: 'bk_7' });
-        await press();
+        const press = new Function('downloading', 'requestOrg', 'setDownloading', 'downloadSnapshot', 'zone', 'stillOrg', 'setDownloadError', 'whenOf',
+            'unstopped', 'fileSaved', `${fnText}\nreturn handleDownload;`)(null, () => org, () => {},
+            async (id, asked) => { did.asked.push([id, asked]); if (switched) org = 'org_b'; return why; }, 'UTC',
+            (o) => o === org, (v) => did.said.push(v), () => '7 Dec 2026, 03:00', (w) => String(w).replace(/[.\s]+$/, ''), (id) => did.cleared.push(id));
+        await press({ id: 'bk_7' });
         return did;
     };
     const refused = await run('Admin only', false);
-    assert.deepEqual([refused.asked, refused.said, refused.cleared], [[['bk_7', 'org_a']], [{ id: 'bk_7', words: 'Backup bk_7 was not downloaded (Admin only). Please try again.' }], []]);
+    assert.deepEqual([refused.asked, refused.said, refused.cleared], [[['bk_7', 'org_a']], [{ id: 'bk_7', words: 'The snapshot of 7 Dec 2026, 03:00 was not downloaded (Admin only). Please try again.' }], []]);
     const saved = await run('', false);
     assert.deepEqual([saved.said, saved.cleared], [[], ['bk_7']]);
     for (const why of ['Admin only', '', null]) {
         const gone = await run(why, true);
         assert.deepEqual([gone.said, gone.cleared], [[], []], `REGRESSION: the table's Download said or cleared on the new org's screen (${why})`);
     }
-    for (const call of ['await saveSnapshotFile(snap.id, askedOrg);', 'await saveSnapshotFile(data.id, askedOrg);', 'await saveSnapshotFile(s.id, askedOrg);']) {
-        assert.equal(count(bd, call), 1, `every save names its org: ${call}`);
-    }
-    assert.equal(count(bd, 'await saveSnapshotFile('), 3);
+    // Every download names its org — since §0.340 the table's alone.
+    assert.equal(count(bd, 'await downloadSnapshot(s.id, askedOrg, zone);'), 1, 'the download names its org');
+    assert.equal(count(bd, 'await downloadSnapshot('), 1);
+    assert.equal(count(bd, 'saveSnapshotFile'), 0, 'REGRESSION: a file fetched and saved by the page');
 });
 
 test('Part 8: WIRING — every listed site says failureWords; Export\'s load in its own words; the page banners kept until their Close; no "HTTP N"', () => {
@@ -3631,11 +3637,14 @@ test('Part 8: WIRING — every listed site says failureWords; Export\'s load in 
     const bd = code(read(S + 'data/BackupDetail.jsx'));
     // Moved in §0.264 (the unknown-save rule, Part 5): only the server's own refusal is no backup — any other answer may
     // have made one: said so and the button held; a landed answer that cannot be read is a backup made.
+    // Moved in §0.340 (real backups): the answer is the stored row — one naming no id is unread; the row heads the table
+    // and no file is saved (was saveSnapshotFile(data.id, askedOrg)); the catch asks the org first too.
     order(between(bd, '    const handleRunBackup = async () => {', '\n    };'), 'if (runningBackup || backupHeld) return;', 'const askedOrg = requestOrg();',
         'if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }', 'const data = await res.json().catch(() => null);',
-        "if (!data || typeof data !== 'object') throw saidError('The backup was made, but its answer could not be read — reload the page to see it.');",
-        'if (!stillOrg(askedOrg)) return;', 'const why = await saveSnapshotFile(data.id, askedOrg);', '} catch (e) {',
+        "if (!data || typeof data !== 'object' || typeof data.id !== 'string') throw saidError('The backup was made, but its answer could not be read — reload the page to see it.');",
+        'if (!stillOrg(askedOrg)) return;', 'setSnapshots(prev => [data, ...prev.filter(s => s.id !== data.id)]);', '} catch (e) {', 'if (!stillOrg(askedOrg)) return;',
         'if (!e?.said && unknownOf(e)) setBackupHeld(true);', "setBackupError(thrownSaid(e, 'The backup', 'started'));");
+    assert.equal(count(bd, 'saveSnapshotFile'), 0, 'REGRESSION: Run backup saves a file of its own');
     order(bd, 'const [backupHeld, setBackupHeld] = useState(false);', 'disabled={runningBackup || backupHeld}');
     // Dispatch's fleet: a 403 the role's sentence (Q13), else the server's words; never "HTTP N".
     const veh = code(read(VEHICLES));
@@ -3676,7 +3685,10 @@ const SEVEN_LANDED = () => [
     answerOf(200, { webhooks: [{ active: true, lastStatus: 500 }, { active: true, lastStatus: 200 }] }),
     answerOf(200, { automations: [{ active: true }, { active: false }] }),
     answerOf(200, { entries: [{}, {}, {}] }),
-    answerOf(200, { snapshots: [{ createdAt: new Date(Date.now() - 3 * 3600000).toISOString() }], schedule: { frequency: 'Weekly' } }),
+    // Moved in §0.340 (real backups): a backup is a stored ready snapshot, measured by the org's own schedule — a Weekly
+    // one whose day was two days ago (UTC), so the snapshot 3 h old covers its latest slot at any hour the suite runs.
+    answerOf(200, { snapshots: [{ createdAt: new Date(Date.now() - 3 * 3600000).toISOString(), stored: true, status: 'ready', type: 'manual' }],
+        schedule: { frequency: 'Weekly', weekday: (new Date().getUTCDay() + 5) % 7, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '', saved: true } }),
     // Moved (§0.249, review fixes round 2 — M2): the server's whole answer (clerk-mfa-status.mjs), its two lists too —
     // the tile reads the MFA page's rule (settingsCards.js mfaAnswerRead), and an answer of the numbers alone is unread.
     answerOf(200, { enrolled: 2, total: 3, notEnrolled: [{ userId: 'u3', email: 'c@x.co', name: 'C', role: 'User' }],
@@ -3699,6 +3711,9 @@ test('Part 9a: liveCountsOf — a read that failed leaves its count out: no "No 
     assert.deepEqual([landed.apiKeysActive, landed.apiKeysTotal, landed.webhooksTotal, landed.webhooksActive, landed.webhooksFailing, landed.autosTotal, landed.autosActive, landed.auditEvents],
         [1, 2, 2, 2, 1, 2, 1, 3]);
     assert.deepEqual([landed.backupChecked, landed.backupFreq, landed.backupLastHours, landed.backupLastLabel], [true, 'Weekly', 3, '3h ago']);
+    // Since §0.340 the check is backupsHealthy's verdict over the stored ready snapshot (settingsCards.js liveCountsOf).
+    assert.equal(landed.backupHealthy, true);
+    assert.deepEqual(healthChecksOf({}, landed).find((c) => c.id === 'backup'), { id: 'backup', label: 'Backups running', ok: true });
     assert.deepEqual(landed.mfa, { enrolled: 2, total: 3 });
     assert.ok(landed.jobs, 'the jobs\' verdict');
     for (const failed of [answerOf(500, { error: 'Database error', requestId: 'r1' }), answerOf(403, { error: 'Admin only' }), PAGE_502(), UNSENT(),
@@ -3725,6 +3740,13 @@ test('Part 9a: liveCountsOf — a read that failed leaves its count out: no "No 
     assert.equal(noSnaps.backupChecked, true, 'an answer, even "no snapshots"');
     assert.equal(noSnaps.backupLastHours, undefined);
     assert.deepEqual(healthChecksOf({}, noSnaps).find((c) => c.id === 'backup'), { id: 'backup', label: 'Backups running', ok: false });
+    // Since §0.340: an import row, a failed run or a snapshot with no stored file is no backup — the check fails honestly.
+    for (const row of [{ type: 'import', stored: false, status: 'ready' }, { type: 'manual', stored: false, status: 'failed' }, { type: 'scheduled', stored: false, status: 'ready' }]) {
+        const notOne = SEVEN_LANDED();
+        notOne[4] = answerOf(200, { snapshots: [{ createdAt: new Date(Date.now() - 3600000).toISOString(), ...row }] });
+        const c = await liveCountsOf(notOne.map(settledOf));
+        assert.deepEqual([c.backupChecked, c.backupHealthy, c.backupLastHours], [true, false, undefined], `REGRESSION: ${JSON.stringify(row)} counted as a backup`);
+    }
     assert.deepEqual(await liveCountsOf(), { unread: ['mfa', 'webhooks', 'backup', 'jobs'] }, 'no answers: no counts (moved pin, §0.247: each check named unread)');
 });
 
@@ -13635,11 +13657,11 @@ const P12FXG5_FLOORS = [
     ['tests/forecast-call.test.mjs', 'assert.ok(tags.length >= ', [24], 'the Sales Manager tab\'s 24 buttons'],
     ['tests/invoices.test.mjs', 'assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= ', [10], 'the 10 invoice statements by org'],   // 9 -> 10, §0.287
     ['tests/itest-targets-test-db.test.mjs', 'assert.ok(suites.length >= ', [65], 'the 65 integration suites'],
-    ['tests/job-roster.test.mjs', 'assert.ok(SCHEDULED_JOBS.length >= ', [7], 'the 7 scheduled jobs'],   // 6 -> 7, §0.287
+    ['tests/job-roster.test.mjs', 'assert.ok(SCHEDULED_JOBS.length >= ', [8], 'the 8 scheduled jobs'],   // 6 -> 7, §0.287; 7 -> 8, §0.340
     ['tests/merge-undo.test.mjs', 'assert.ok(at.length >= ', [26], 'the Undo\'s and Past merges\' 26 statements'],
     ['tests/merge-undo.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/merged-away-lists.test.mjs', 'assert.ok(g.files.length >= ', [58], 'the 58 files that import useApp'],
-    ['tests/merged-away-lists.test.mjs', 'assert.ok(Object.keys(found).length >= ', [16], 'the 16 functions that read accounts or contacts'],
+    ['tests/merged-away-lists.test.mjs', 'assert.ok(Object.keys(found).length >= ', [17], 'the 17 functions that read accounts or contacts'],   // 16 -> 17, §0.340
     ['tests/open-states.test.mjs', 'assert.ok(states.length >= ', [26], 'the 26 open-states'],
     ['tests/open-states.test.mjs', 'assert.ok(files.length > ', [241, 241], 'the 242 sources under src/, both walks'],
     ['tests/org-roles.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under netlify/functions/ and src/'],

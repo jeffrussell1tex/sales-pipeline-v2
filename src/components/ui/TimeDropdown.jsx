@@ -109,12 +109,14 @@ function resolveTypeahead(buf, options) {
  * time-of-day is picked.
  *
  * Value contract: 24h 'HH:mm' string for storage; '' (empty string) = unset.
+ *  draws no clear (×): a field that always holds a time (the backup
+ * schedule's, state §0.340).
  * Display formatting (h:mm AM/PM) happens only inside this component.
  *
  * The menu portals to document.body with fixed positioning (viewport-aware
  * up/down flip) so it can never be clipped by a rail/panel scroll container.
  */
-export default function TimeDropdown({ value, onChange, stepMinutes = 30, disabled = false, ariaLabel = 'Time' }) {
+export default function TimeDropdown({ value, onChange, stepMinutes = 30, disabled = false, ariaLabel = 'Time', clearable = true }) {
     const [open, setOpen] = useState(false);
     const [highlight, setHighlight] = useState(-1);
     const [pos, setPos] = useState(null); // { top, left, width, dropUp }
@@ -295,7 +297,7 @@ export default function TimeDropdown({ value, onChange, stepMinutes = 30, disabl
                     {hasValue ? toLabel(value) : 'Select time'}
                 </span>
                 <span style={{ flex: 1 }}/>
-                {hasValue && !disabled && (
+                {hasValue && !disabled && clearable && (
                     <span
                         role="button"
                         aria-label="Clear time"

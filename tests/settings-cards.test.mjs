@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cardStateOf, healthChecksOf, healthSummaryOf } from '../src/utils/settingsCards.js';
+import { cardStateOf, healthChecksOf, healthSummaryOf, liveCountsOf } from '../src/utils/settingsCards.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const item = (id, extra = {}) => ({ id, scope: 'workspace', category: 'x', name: id, desc: '', status: 'ok', statusDetail: 'typed', ...extra });
@@ -57,7 +57,9 @@ test('before any live fetch answers, only the settings-readable checks are count
 });
 
 test('live checks join the denominator once known, and read what they claim', () => {
-    const live = { mfa: { enrolled: 2, total: 4 }, webhooksTotal: 3, webhooksFailing: 0, backupChecked: true, backupLastHours: 5 };
+    // Moved in §0.340 (real backups): the backup check reads liveCountsOf's backupHealthy (the org's own cadence), never
+    // a flat age in hours.
+    const live = { mfa: { enrolled: 2, total: 4 }, webhooksTotal: 3, webhooksFailing: 0, backupChecked: true, backupLastHours: 5, backupHealthy: true };
     const checks = healthChecksOf(SETTINGS, live);
     assert.deepEqual(checks.map(c => [c.id, c.ok]), [['mfa', false], ['webhooks', true], ['backup', true], ['pipelines', true], ['teams', true], ['quote-brand', true]]);
     assert.equal(checks.find(c => c.id === 'mfa').label, 'MFA fully enrolled', 'enrolment, not a policy the app cannot read');
@@ -65,11 +67,32 @@ test('live checks join the denominator once known, and read what they claim', ()
     assert.equal(healthChecksOf(SETTINGS, { ...live, webhooksFailing: 1 }).find(c => c.id === 'webhooks').ok, false);
 });
 
-test('backups: an answered fetch with no snapshot, or a stale one, is a failing check — an unanswered fetch is no check', () => {
+// Moved in §0.340 (real backups; revision 14): "two days" became the org's own cadence — backupSchedule.js backupsHealthy
+// over the newest STORED READY snapshot (never an import row, a failed run or a pre-§0.340 row with no file): 26 h Daily,
+// 14 h Every 12 hours, 7 days + 2 h Weekly. The 48/49-hour pins measured the old flat rule; RUN through liveCountsOf
+// with answers whose ages are past or inside every possible slot, so the hour the suite runs at never decides.
+test('backups: an answered fetch with no snapshot, or a stale one, is a failing check — an unanswered fetch is no check', async () => {
     assert.equal(healthChecksOf(SETTINGS, { backupChecked: true }).find(c => c.id === 'backup').ok, false, 'no snapshot at all');
-    assert.equal(healthChecksOf(SETTINGS, { backupChecked: true, backupLastHours: 49 }).find(c => c.id === 'backup').ok, false, 'older than two days');
-    assert.equal(healthChecksOf(SETTINGS, { backupChecked: true, backupLastHours: 48 }).find(c => c.id === 'backup').ok, true);
+    assert.equal(healthChecksOf(SETTINGS, { backupChecked: true, backupHealthy: false, backupLastHours: 5 }).find(c => c.id === 'backup').ok, false, 'late by its cadence, however few hours');
+    assert.equal(healthChecksOf(SETTINGS, { backupChecked: true, backupHealthy: true, backupLastHours: 49 }).find(c => c.id === 'backup').ok, true, 'on time by its cadence (a Weekly one)');
     assert.equal(healthChecksOf(SETTINGS, { backupLastHours: 5 }).find(c => c.id === 'backup'), undefined, 'hours without an answer flag is not trusted');
+    assert.equal(healthChecksOf(SETTINGS, { backupHealthy: true }).find(c => c.id === 'backup'), undefined, 'a verdict without an answer flag is not trusted');
+    const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+    const counted = async (backup) => liveCountsOf([undefined, undefined, undefined, undefined,
+        { status: 'fulfilled', value: { ok: true, status: 200, json: async () => backup } }, undefined, undefined]);
+    const stored = (h, more = {}) => ({ createdAt: ago(h), stored: true, status: 'ready', type: 'scheduled', ...more });
+    const daily = { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '', saved: true };
+    assert.equal((await counted({ snapshots: [stored(0.1)], schedule: daily })).backupHealthy, true, 'Daily: made minutes ago');
+    assert.equal((await counted({ snapshots: [stored(27)], schedule: daily })).backupHealthy, false, 'Daily: 27 h old is past any Daily slot');
+    assert.equal((await counted({ snapshots: [stored(27)], schedule: { saved: false } })).backupHealthy, false, 'no schedule saved: the default, Daily');
+    const weekly = { ...daily, frequency: 'Weekly', weekday: (new Date().getUTCDay() + 2) % 7 };   // its day five days ago (UTC)
+    assert.equal((await counted({ snapshots: [stored(27)], schedule: weekly })).backupHealthy, true, 'Weekly: a snapshot after its latest slot');
+    assert.equal((await counted({ snapshots: [stored(8 * 24)], schedule: weekly })).backupHealthy, false, 'Weekly: older than any Weekly slot');
+    // Only a stored ready snapshot is a backup: a newer import row, failed run or row with no file never counts.
+    for (const notOne of [{ type: 'import' }, { status: 'failed' }, { stored: false }, { status: 'running' }]) {
+        const c = await counted({ snapshots: [stored(0.1, notOne), stored(27)], schedule: daily });
+        assert.deepEqual([c.backupChecked, c.backupHealthy, c.backupLastHours], [true, false, 27], `REGRESSION: ${JSON.stringify(notOne)} read as the newest backup`);
+    }
 });
 
 test('a snoozed or dismissed attention item leaves the denominator, as before', () => {
@@ -124,6 +147,8 @@ test('AdminView reads card state, attention and health from the module; the foot
     const sc = read('src/utils/settingsCards.js');
     assert.ok(av.includes('const counts = await liveCountsOf(results);'), 'AdminView counts through the one reader');
     assert.ok(sc.includes('    if (!res.ok) return null;') && sc.includes('if (d) counts.backupChecked = true;') && sc.includes('counts.backupLastHours = diffH;'), 'backup answers reach the checks');
+    // §0.340: and the check is the cadence's verdict.
+    assert.ok(sc.includes('if (d) counts.backupHealthy = backupsHealthy(') && sc.includes("checks.push({ id: 'backup', label: 'Backups running', ok: liveCounts.backupHealthy === true });"), 'the check reads backupsHealthy');
 });
 
 test('the shared panel headers show "Last edited" only when both values are given, and no panel types its own', () => {

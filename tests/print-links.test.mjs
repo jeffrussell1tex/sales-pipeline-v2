@@ -853,6 +853,11 @@ const LINKS_NAMED = {
         'data.url': [1, 'the calendar provider\'s consent page the server built — taken only when it starts https://', underHttps('src/utils/calendarConnect.js')],
         'calendarReturnUrl(window.location.origin, { status: \'error\', provider, scope, from, reason })': [1, 'the app\'s own return page on its own origin', ownReturn('src/utils/calendarConnect.js')],
     },
+    // §0.340 (real backups): the table's Download follows the short signed link backup.mjs ?link answers for this org's
+    // stored snapshot — taken only when it starts https:// (downloadSnapshot).
+    'src/Tabs/settings/data/BackupDetail.jsx': {
+        'data.url': [1, 'a stored snapshot\'s signed link from backup.mjs ?link, for this org\'s file — taken only when it starts https://', underHttps('src/Tabs/settings/data/BackupDetail.jsx')],
+    },
 };
 // The names a page reads a URL by, any case (the second review: <a HREF>, <button formaction> and { HREF: } are live
 // links React 18 draws as given): on any element, and on a DOM element's own (a component's `action` is its prop).

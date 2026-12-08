@@ -90,6 +90,8 @@ const MORE = {
     // Which claims a rep is answered turns on who they are (state §0.298).
     'spiff-claims': [{ method: 'GET', what: 'claims', qs: {}, rows: { spiff_claims: [{ id: 'c1', orgId: 'org_a', opportunityId: 'd1', spiffId: 'sp', repName: ME.name }], opportunities: [DEAL], users: [ME] } }],
     'email-inbound': [{ method: 'GET', what: 'my address', env: { BCC_SECRET: 'test', INBOUND_DOMAIN: 'in.test' }, rows: { users: [ME] } }],
+    // A manual snapshot stored and settled (state §0.340): the maker's name is read after, for its row's label alone.
+    backup: [{ method: 'POST', what: 'a snapshot stored', rows: { backups: [{ id: 'bk_0123456789abcdef01234567', orgId: 'org_a', type: 'manual', status: 'ready', recordCount: 0, sizeBytes: 10, createdAt: '2026-12-08 12:00:00', createdBy: 'user_me', objectKey: 'backups/org_a/bk_0123456789abcdef01234567.json' }] } }],
 };
 // Every function, as every role, with every request the gate matrix knows: where the caller's read fails the request is
 // refused whole — or that read was for a name alone, and the answer and the writes are as with it.
@@ -305,6 +307,36 @@ test('the hourly quote reminders: an org that cannot be read is counted and left
     // Every count, as the run kept it (the engine sends no email: each send refused, none counted).
     assert.deepEqual(good.body, { orgs: 2, waiting: 3, reminded: 2, emails: 0, notDue: 1, orgsFailed: 0 });
     assert.deepEqual(good.recorded, ['q1', 'q2']);
+});
+
+test('the backups: an org whose schedule cannot be read is counted and left, the other backed up, the run a 500 (state §0.340; the review\'s #16)', async () => {
+    const handler = await load('backup-runs');
+    // Two orgs holding data, each on a Daily 03:00 schedule with no snapshot yet — both due on any run.
+    const rowsWith = (failAt) => { let n = 0; return (op) => {
+        if (op.kind === 'select' && op.table === 'backup_schedule') { n++; if (failAt === 'all' || n === failAt) down(); }
+        if (op.table === 'backup_schedule') return [{ orgId: 'org_x', frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '' }];
+        if (op.table !== 'backups') return [];
+        if (op.kind === 'insert') return [{ id: 'bk_claimed', attempts: 1 }];
+        if (op.kind === 'update') return [{ id: 'bk_claimed', type: 'scheduled', status: 'ready', recordCount: 0, sizeBytes: 2, durationMs: 1, objectKey: 'k', createdAt: '2026-12-08 03:00:00' }];
+        return [];
+    }; };
+    const run = async (failAt) => {
+        let res;
+        await ask(async (e, c) => (res = await handler(e, c)), 'backup-runs', { method: 'POST', env: { JOBS_ENABLED: 'true' }, rows: rowsWith(failAt),
+            execute: () => [{ org_id: 'org_1', data: true }, { org_id: 'org_2', data: true }] }, 'Admin');
+        const claimed = G.ops.filter((o) => o.kind === 'insert' && o.table === 'backups').map((o) => o.given?.orgId);
+        return { status: res?.statusCode, body: JSON.parse(res?.body || '{}'), claimed };
+    };
+    const first = await run(1);
+    assert.equal(first.status, 500, JSON.stringify(first.body));
+    assert.deepEqual([first.body.orgs, first.body.orgsFailed, first.body.taken, first.claimed], [2, 1, 1, ['org_2']], 'the first org\'s schedule unread — the second backed up');
+    assert.equal(first.body.error, '1 org(s) failed — each is tried again on the next run');
+    const second = await run(2);
+    assert.deepEqual([second.status, second.body.orgsFailed, second.body.taken, second.claimed], [500, 1, 1, ['org_1']], 'the second org\'s unread — the first backed up');
+    const neither = await run('all');
+    assert.deepEqual([neither.status, neither.body.orgsFailed, neither.body.taken, neither.claimed], [500, 2, 0, []], 'both unread — each counted, nothing claimed');
+    const good = await run(0);
+    assert.deepEqual([good.status, good.body.orgsFailed, good.body.taken, good.claimed], [200, 0, 2, ['org_1', 'org_2']], JSON.stringify(good.body));
 });
 
 test('the report deliveries: a report that cannot be run is counted, the reports after it sent, the run a 500; one its own setup refuses is its error, the run a 200 (state §0.309)', async () => {

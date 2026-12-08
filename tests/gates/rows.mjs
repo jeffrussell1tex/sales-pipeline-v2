@@ -79,29 +79,27 @@ export const ROWS = {
         }],
     ],
     'backup': [
-        ['GET no query', [
-            'Admin: snapshots=mine,theirs,none schedule=mine ; from backups where org_id = \'org_a\' order by created_at desc limit 30 ; from backup_schedule where org_id = \'org_a\' limit 1',
+        ['GET no query', [   // §0.340: the schedule an answer of its own (saved or the default, with what the job cannot read of it); each snapshot its maker by member name, its source, stored; up to 500
+            'Admin: snapshots=mine,theirs,none {schedule,scheduleNotes} ; from backups where org_id = \'org_a\' order by created_at desc limit 500 ; from backup_schedule where org_id = \'org_a\' limit 1 ; from users where org_id = \'org_a\'',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'snapshots': 'createdAt durationLabel durationMs id recordCount sizeBytes sizeLabel status triggeredBy type',
-            'schedule': 'frequency id notifyOnFailure orgId retentionDays timeUtc updatedAt',
+            'snapshots': 'by createdAt durationLabel durationMs id recordCount sizeBytes sizeLabel source status stored type',
         }],
-        ['GET ?download=1', [
-            'Admin: entities.opportunities=mine,theirs,none entities.accounts=mine,theirs,none entities.contacts=mine,theirs,none entities.leads=mine,theirs,none entities.tasks=mine,theirs,none entities.activities=mine,theirs,none entities.users=mine,theirs,none entities.settings=org_a entities.quotes=mine,theirs,none entities.products=mine,theirs,none entities.pipelines=mine,theirs,none {exportedAt,orgId,schema} ; from backups where (id = \'x1\' and org_id = \'org_a\') ; from opportunities where org_id = \'org_a\' ; from accounts where org_id = \'org_a\' ; from contacts where org_id = \'org_a\' ; from leads where org_id = \'org_a\' ; from tasks where org_id = \'org_a\' ; from activities where org_id = \'org_a\' ; from users where org_id = \'org_a\' ; from quotes where org_id = \'org_a\' ; from products where org_id = \'org_a\' ; from pipelines where org_id = \'org_a\'',
+        ['a stored snapshot\'s link', [   // §0.340: a short signed link to the stored file — no row's data passes through the function; the Download's audit row streamed
+            'Admin: {url,expiresIn,fileName} ; from backups where (id = \'bk_0123456789abcdef01234567\' and org_id = \'org_a\') limit 1 ; from audit_stream_destinations where org_id = \'org_a\'',
+            'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
+        ], {}],
+        ['a restore\'s row in the list', [   // §0.340: a restore's source, read from its own audit row in the org
+            'Admin: snapshots=bk_00000000000000000000000f {schedule,scheduleNotes} ; from backups where org_id = \'org_a\' order by created_at desc limit 500 ; from backup_schedule where org_id = \'org_a\' limit 1 ; from users where org_id = \'org_a\' ; from audit_log where (org_id = \'org_a\' and action = \'backup.restored\' and entity_id in (\'bk_00000000000000000000000f\'))',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'entities.opportunities': 'account accountId aiScore arr closeDateHistory closeQuarter comments contactIds contacts createdAt createdBy createdDate dealScore forecastCategory forecastedCloseDate id implementationCost lostCategory lostDate lostReason nextSteps notes opportunityName orgId ownerId painPoints pipelineId probability products salesRep site stage stageChangedDate stageHistory team territory unionized updatedAt vertical wonDate',
-            'entities.accounts': 'accountOwner accountSegment accountTier address address2 annualRevenue archivedAt assignedRep assignedTerritory city country createdAt customerTypes description doNotContact fiscalYearEnd foundedYear id industry linkedInUrl mergeArchived mergedIntoId naicsCode name notes orgId ownerId parentAccountId phone sicCode state totalEmployees updatedAt verticalMarket website zip',
-            'entities.contacts': 'accountId address address2 archivedAt assignedRep assignedTerritory assistantName buyerPersona city company country createdAt department directReports doNotContact email firstName homeAddress id lastName managers mergeArchived mergedIntoId middleName mobile nickName notes orgId ownerId personalEmail phone prefix state suffix title updatedAt workLocation zip',
-            'entities.leads': 'assignedTo company convertedAt createdAt email estimatedARR firstName firstTouchDate id lastName leadScoreBucket leadScoreEngagement leadScoreFit notes orgId ownerId phone score scoreBreakdown scoreUpdatedAt source status title updatedAt',
-            'entities.tasks': 'accountId assignedTo completed completedDate contactId contacts createdAt description dueDate dueTime id opportunityId orgId ownerId priority relatedTo reminderDate reminderTime status title type updatedAt',
-            'entities.activities': 'accountId author contactId contactIds createdAt date duration emailCc emailFrom emailMessageId emailTo id leadId notes opportunityId orgId outcome ownerId subject type updatedAt',
-            'entities.users': 'active clerkUserId createdAt email id name orgId profile quota role team teamJoinedAt territory updatedAt',
-            'entities.settings': 'companyName extra fiscalYearStart id orgId quotaData updatedAt verticals',
-            'entities.quotes': 'acceptedAt approvalNote approvalReason approvalTier approvedAt approvedBy billingContact createdAt createdBy dealDiscount id lineItems name notes oneTimeValue opportunityId orgId paymentTerms quoteNumber recurringValue sentAt status subtotal syncedToOpp taxAmount taxExempt taxRate totalValue updatedAt validUntil version',
-            'entities.products': 'active category createdAt createdBy customPrice description id listPrice minPrice name orgId productType sku sortOrder taxable unit updatedAt',
-            'entities.pipelines': 'createdAt id isDefault name orgId updatedAt',
+            'snapshots': 'by createdAt durationLabel durationMs id recordCount sizeBytes sizeLabel source status stored type',
         }],
+    ],
+    'backup-runs': [
+        ['GET no query', [   // §0.340: a scheduled job — off on a site whose JOBS_ENABLED is not "true"
+            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: {skipped,reason}',
+        ]],
     ],
     'calendar-connections': [
         ['GET no query', [
@@ -879,13 +877,14 @@ export const UNREACHED = {
     '_dealScore.mjs': 1,
     '_heartbeat.mjs': 2,
     '_lib.mjs': 4,
-    '_links.mjs': 10,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more
+    '_links.mjs': 9,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more
     'accounts.mjs': 6,
     'ai-score.mjs': 4,
     'api-keys.mjs': 1,
     'audit-stream.mjs': 1,
     'automations.mjs': 1,
-    'backup.mjs': 1,   // §0.318: a restore of a dispatch customer reached
+    'backup-runs.mjs': 14,   // §0.340: a scheduled job past its off switch — each statement read as SQL, held to its org, by tests/backup-store.test.mjs BS13; its one read across orgs named in BS14. 8 -> 9 (the review's #4, #6/#23): the stale sweep reads its rows first, as many as the run's time can say. 9 -> 11 (the second review's #1, #2): the failures an earlier run did not mail, read by org (BS23), and the newest 'backup.retention_failed' row, read by org (BS22). 11 -> 12 (the third review's #3): a failure's row and a mail's mark written by recordAudit's own insert, which throws (BS23, BS28). 12 -> 14 (the fourth review's #2): a failed row set failed by this file's own update in one db.batch with its audit row's insert (failWithRecords) — the claim's too, which _backupStore.mjs takeSnapshot no longer sets failed for it (settleFailed false) (BS28)
+    'backup.mjs': 1,   // §0.318: a restore of a dispatch customer reached; §0.340: a restore that throws, settled 'failed' in its catch (no request makes one throw past its own catches)
     'calendar-add-event.mjs': 2,
     'coaching-notes.mjs': 1,
     'dashboard-configs.mjs': 1,

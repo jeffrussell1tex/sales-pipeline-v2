@@ -52,6 +52,11 @@ schedule = "*/5 * * * *"
 [functions."quote-reminders"]
 schedule = "0 * * * *"
 
+# Backups (state §0.340): every 15 minutes, each org's snapshot taken at its saved time (Daily, Weekly or every 12 hours,
+# UTC), retention swept after it, a failure mailed; the heartbeat gate decides which site runs it.
+[functions."backup-runs"]
+schedule = "*/15 * * * *"
+
 # Security headers — served on every response. These improve the domain's
 # standing with corporate proxy / reputation engines (Zscaler, Netskope, etc.)
 # and are good practice regardless. Deliberately NO Content-Security-Policy yet:

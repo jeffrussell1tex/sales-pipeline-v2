@@ -47,7 +47,7 @@ const ALL = METHODS;
 const PUBLIC = {
     'calendar-oauth-callback': [ALL, 'the calendar service sends the browser back: a state signed here, in this browser'],
     'calendar-oauth-start': [['GET'], 'an old Connect link: a fixed redirect home that says it failed'],
-    digest: [ALL, 'scheduled'], 'pipeline-alerts': [ALL, 'scheduled'], 'quote-reminders': [ALL, 'scheduled'], 'report-deliveries': [ALL, 'scheduled'],
+    'backup-runs': [ALL, 'scheduled'], digest: [ALL, 'scheduled'], 'pipeline-alerts': [ALL, 'scheduled'], 'quote-reminders': [ALL, 'scheduled'], 'report-deliveries': [ALL, 'scheduled'],
     'score-deals-batch': [ALL, 'scheduled'], 'score-leads-batch': [ALL, 'scheduled'], 'task-reminders': [ALL, 'scheduled'],
     'dispatch-status': [ALL, "the customer's status page: the job's own token"],
     'email-inbound': [['POST'], "the mail service's webhook: its signature, or the shared secret"],

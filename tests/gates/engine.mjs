@@ -42,11 +42,21 @@ const chain = (op) => { const p = new Proxy(function () {}, { get: (_, k) => {
 const start = (kind, on = () => REAL) => (t) => { const op = read({ kind, table: kind === 'select' ? '' : nameOf(t), fields: kind === 'select' ? t : null }); also(op, () => (t === undefined ? on()[kind]() : on()[kind](t))); G.ops.push(op); return chain(op); };
 export const db = {
     select: start('select'), selectDistinct: start('select'), insert: start('insert'), update: start('update'), delete: start('delete'),
-    execute: (q) => { here(); const op = { kind: 'execute', table: '', sql: () => { const x = REAL.dialect.sqlToQuery(q); return { text: x.sql, params: x.params }; } }; G.ops.push(op); return Promise.resolve({ rows: [] }); },
+    execute: (q) => { here(); const op = { kind: 'execute', table: '', sql: () => { const x = REAL.dialect.sqlToQuery(q); return { text: x.sql, params: x.params }; } }; G.ops.push(op); return Promise.resolve().then(() => ({ rows: typeof G.execute === 'function' ? G.execute(op) : [] })); },   // a raw statement's rows: what a test hands in as its execute, else none
     batch: async (list) => { G.ops.push({ kind: 'batch', table: '' }); return Promise.all(list); },
     transaction: async (f) => { G.ops.push({ kind: 'batch', table: '' }); return f(db); },
     $with: (n) => ({ as: (x) => (G.sql ? REAL.$with(n).as(realOf(x)) : x) }),
     with: (...c) => (G.sql ? { ...db, ...Object.fromEntries(['select', 'insert', 'update', 'delete'].map((k) => [k, start(k, () => REAL.with(...c))])) } : db),
+    // The neon client's own transaction (_backupStore.mjs readOrgTables, state §0.340): each statement drizzle built is a
+    // select on the table it reads from, recorded with the options it ran under and answered the request's rows for it.
+    $client: {
+        query: (text, params) => ({ text, params }),
+        transaction: async (list, opts) => { here(); return list.map((q) => {
+            const op = { kind: 'select', table: (/\\bfrom "([^"]+)"/.exec(q.text) || [])[1] || '', opts, sql: () => ({ text: q.text, params: q.params }) };
+            G.ops.push(op);
+            return ((typeof G.rows === 'function' ? G.rows(op) : G.rows[op.table]) || []).map((r) => (r && typeof r === 'object' && !Array.isArray(r) ? { ...r } : r));
+        }); },
+    },
 };
 `);
 const AUTH = dataUrl(`
@@ -73,7 +83,8 @@ export const verifyToken = async () => ({});
 const S3 = dataUrl(`
 const G = globalThis.__gates;
 export class S3Client { async send() { G.ops.push({ kind: 'store', table: '' }); return {}; } }
-export class PutObjectCommand {} export class GetObjectCommand {} export class DeleteObjectCommand {} export class DeleteObjectsCommand {} export class HeadObjectCommand {} export class CopyObjectCommand {} export class ListObjectsV2Command {}
+class Command { constructor(input) { this.input = input; } }   // what was asked, as the SDK's own keep it
+export class PutObjectCommand extends Command {} export class GetObjectCommand extends Command {} export class DeleteObjectCommand extends Command {} export class DeleteObjectsCommand extends Command {} export class HeadObjectCommand extends Command {} export class CopyObjectCommand extends Command {} export class ListObjectsV2Command extends Command {}
 `);
 const SIGNED = dataUrl("export const getSignedUrl = async () => 'https://store.test/signed';");
 const cuts = new Map();   // the URL of a copy → the range of its source left out
@@ -127,6 +138,7 @@ export async function ask(handler, f, r, role) {
     G.ops = [];
     G.rows = r.rows || PLAIN_ROWS;
     G.clerk = r.clerk || {};
+    G.execute = r.execute || null;
     G.auth = role === null ? { error: 'Unauthorized: no token', status: 401 }
         : role === TURNED_OFF ? { error: 'Your access to this organization has been turned off.', status: 403, code: 'deactivated' }
         : { userId: r.userId || 'user_me', orgId: 'org_a', userRole: role, managedReps: r.managedReps || [], orgRole: null, error: null };

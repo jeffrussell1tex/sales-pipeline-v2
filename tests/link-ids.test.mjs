@@ -385,16 +385,18 @@ test('THE GUARD: each single create answers 409 for an id another org holds — 
 
 test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link that names no row of this org, and says how many — in the answer and the log (E4)", () => {
     const b = fn('backup');
-    assert.ok(b.includes("import { clearStrayLinks } from './_links.mjs';"));
+    assert.ok(b.includes("import { clearStrayLinks, funnelInOrg, pipelinesInOrg } from './_links.mjs';"));   // the readers beside it since §0.340
     assert.equal(count(b, 'keepRestored(table, await db.insert(table).values('), 2, "a chunk and a row alike — the ids it inserted, not the file's");
     assert.equal(count(b, '.onConflictDoNothing().returning({ id: table.id })'), 2);
     assert.ok(b.includes('for (const r of rows || []) if (r && r.id) ids.push(r.id);'), 'the ids each insert answered — the rows it restored');
     assert.ok(after(b, "{ key: 'jobStatusHistory', table: dispatchJobStatusHistory },", 'swept = await clearStrayLinks(orgId, restored);'), 'after every table is in');
-    assert.ok(after(b, 'swept = await clearStrayLinks(orgId, restored);', "const snapId = generateSnapId() + '_import';"), 'before the snapshot');
+    // Moved in §0.340 (revision 7): the restore's own row is written 'running' before its first insert, and settled after.
+    assert.ok(after(b, 'const snapId = newBackupId();', 'swept = await clearStrayLinks(orgId, restored);'), 'the row first');
+    assert.ok(after(b, 'swept = await clearStrayLinks(orgId, restored);', ".set({ status: errs.length ? (imported === 0 ? 'failed' : 'partial') : 'ready', recordCount: imported, durationMs: Date.now() - startMs })"), 'before the row is settled');
     const raw = read('netlify/functions/backup.mjs');
     assert.ok(raw.includes('\n            let swept = null;\n            try {\n                swept = await clearStrayLinks(orgId, restored);\n'),
         "at the restore's own level, outside the dispatch block: a file with no dispatch section is cleaned too (the review, tests S5)");
-    assert.ok(after(raw, 'swept = await clearStrayLinks(orgId, restored);', '// Record a synthetic snapshot entry'), 'the snapshot comment stays on the snapshot');
+    assert.ok(after(raw, 'swept = await clearStrayLinks(orgId, restored);', "// Settle the restore's own row"), 'the settle comment stays on the settle');
     assert.ok(b.includes('} catch (e) { errs.push(`links: not checked — ${e?.cause?.message || e?.message}`); }'), 'a clean-up that throws is said in its cause, and the restore stands');
     assert.ok(b.includes("if (swept.failed.length) errs.push(`links: not checked on ${swept.failed.join(', ')} — the restore stands, those links as the file had them.`);"), 'a field it could not check is named (the review, restore S2)');
     // Moved in §0.318: a restored customer's link to no account of this org is cleared before its insert (the index would
@@ -403,7 +405,7 @@ test("THE GUARD: an Admin's restore clears, on the rows it inserted, every link 
     assert.ok(b.includes("(swept.cleared + customerStrays) ? `${swept.cleared + customerStrays} link${swept.cleared + customerStrays === 1 ? '' : 's'} cleared` : '',"), 'and the log');
     assert.ok(b.includes("if (swept.jobsWithoutCustomer) notes.push(`${swept.jobsWithoutCustomer} job${swept.jobsWithoutCustomer === 1 ? ' names' : 's name'} a customer that is not in this organization — a job's customer can't be cleared, so ${swept.jobsWithoutCustomer === 1 ? 'it was' : 'they were'} left as restored.`);"), "and the jobs whose customer it can't clear");
     assert.ok(b.includes("if (swept.quotesWithoutDeal) notes.push(`${swept.quotesWithoutDeal} quote${swept.quotesWithoutDeal === 1 ? ' names' : 's name'} a deal that is not in this organization — a quote's deal can't be cleared, so ${swept.quotesWithoutDeal === 1 ? 'it was' : 'they were'} left as restored.`);"), "and the quotes whose deal it can't clear (the review, restore S1)");
-    assert.ok(b.includes("detail: `${imported} records imported${linkDetail ? ` · ${linkDetail}` : ''}"), 'the log carries the counts, not only the answer (the review, restore S5; §0.143)');
+    assert.ok(b.includes("detail: `${imported} records imported${sourceDetail}${linkDetail ? ` · ${linkDetail}` : ''}"), 'the log carries the counts, not only the answer (the review, restore S5; §0.143)');
     assert.ok(b.includes("(swept.cleared + customerStrays) ? `${swept.cleared + customerStrays} link${swept.cleared + customerStrays === 1 ? '' : 's'} cleared` : '',"));   // moved in §0.318: the customers' strays counted too
     const l = fn('_links');
     const sweep = l.slice(l.indexOf('const RESTORE_LINKS = ['));

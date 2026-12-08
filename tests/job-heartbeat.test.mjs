@@ -24,9 +24,9 @@ const at = (msAgo) => new Date(NOW - msAgo).toISOString();
 
 // ── the pure module ──────────────────────────────────────────────────────────
 
-test('the seven scheduled jobs are the seven in netlify.toml, with the same crons (the approval reminders since §0.158; deal scoring since AI scoring batch 2A)', () => {
+test('the eight scheduled jobs are the eight in netlify.toml, with the same crons (the approval reminders since §0.158; deal scoring since AI scoring batch 2A; backups since §0.340)', () => {
     const toml = read('netlify.toml');
-    assert.equal(SCHEDULED_JOBS.length, 7);
+    assert.equal(SCHEDULED_JOBS.length, 8);
     for (const j of SCHEDULED_JOBS) {
         assert.match(toml, new RegExp(`\\[functions\\."${j.job}"\\]\\r?\\nschedule = "${j.cron.replace(/\*/g, '\\*')}"`), `${j.job} is scheduled ${j.cron} in netlify.toml`);
         assert.ok(existsSync(new URL(`../netlify/functions/${j.job}.mjs`, import.meta.url)), `${j.job}.mjs exists`);
@@ -37,7 +37,7 @@ test('the seven scheduled jobs are the seven in netlify.toml, with the same cron
 
 test('jobHealth: never / ok / stalled / error, per job, against the given clock', () => {
     const none = jobHealth([], NOW);
-    assert.deepEqual(none.map(j => [j.job, j.status, j.ok]), [['pipeline-alerts', 'never', false], ['digest', 'never', false], ['task-reminders', 'never', false], ['score-leads-batch', 'never', false], ['report-deliveries', 'never', false], ['quote-reminders', 'never', false], ['score-deals-batch', 'never', false]]);
+    assert.deepEqual(none.map(j => [j.job, j.status, j.ok]), [['pipeline-alerts', 'never', false], ['digest', 'never', false], ['task-reminders', 'never', false], ['score-leads-batch', 'never', false], ['report-deliveries', 'never', false], ['quote-reminders', 'never', false], ['score-deals-batch', 'never', false], ['backup-runs', 'never', false]]);
     const rows = [
         { job: 'pipeline-alerts',   lastStartedAt: at(5 * MIN), lastFinishedAt: at(4 * MIN), lastStatus: 'ok', okCount: 3, errorCount: 0 },
         { job: 'digest',            lastStartedAt: at(3 * H),   lastFinishedAt: at(3 * H),   lastStatus: 'ok', okCount: '7', errorCount: 1 },
@@ -54,7 +54,7 @@ test('jobHealth: never / ok / stalled / error, per job, against the given clock'
     assert.equal(by['task-reminders'].status, 'error');
     assert.equal(by['task-reminders'].lastError, 'boom');
     assert.equal(by['score-leads-batch'].status, 'ok', 'a daily job 20h old is on time');
-    assert.equal(h.length, 7, 'an unknown row is ignored');
+    assert.equal(h.length, 8, 'an unknown row is ignored');
     assert.equal(by['pipeline-alerts'].ageMs, 4 * MIN);
     // Boundaries for the hourly window: 2h10m.
     assert.equal(jobHealth([{ job: 'digest', lastFinishedAt: at(2 * H + 9 * MIN), lastStatus: 'ok' }], NOW)[1].status, 'ok');
@@ -62,7 +62,7 @@ test('jobHealth: never / ok / stalled / error, per job, against the given clock'
     // Started and never finished: recent is "never" (still running or died mid-run once), old is stalled.
     assert.equal(jobHealth([{ job: 'pipeline-alerts', lastStartedAt: at(2 * MIN), lastStatus: 'running' }], NOW)[0].status, 'never');
     assert.equal(jobHealth([{ job: 'pipeline-alerts', lastStartedAt: at(5 * H), lastStatus: 'running' }], NOW)[0].status, 'stalled');
-    assert.equal(jobHealth(null, NOW).length, 7, 'garbage rows: seven verdicts, all never');
+    assert.equal(jobHealth(null, NOW).length, 8, 'garbage rows: eight verdicts, all never');
     assert.equal(jobHealth([{ job: 'digest', lastFinishedAt: 'not a date', lastStatus: 'ok' }], NOW)[1].status, 'never', 'an unreadable date is no finish');
 });
 
@@ -117,7 +117,7 @@ test('jobHealth with enabled:false is "disabled" for every job whatever the rows
         { job: 'task-reminders',    lastStartedAt: at(MIN),     lastFinishedAt: at(MIN),     lastStatus: 'ok', okCount: 9, errorCount: 0 },
     ];
     const h = jobHealth(fresh, NOW, { enabled: false });
-    assert.equal(h.length, 7);
+    assert.equal(h.length, 8);
     assert.ok(h.every(j => j.status === 'disabled' && j.ok === false), 'REGRESSION (item 36): old rows would otherwise read ok or stalled on a site that no longer runs anything');
     assert.equal(h[0].okCount, 3, 'the row\'s counts still ride along');
     assert.deepEqual(jobsCheck(h), { id: 'jobs', label: 'Scheduled jobs not enabled on this site (JOBS_ENABLED)', ok: false }, 'REGRESSION: a forgotten flag on prod must never read as healthy');
@@ -145,7 +145,8 @@ test('every scheduled function runs through withHeartbeat, exported as `handler`
     for (const j of SCHEDULED_JOBS) {
         const s = code(read(`netlify/functions/${j.job}.mjs`));
         assert.ok(s.includes("import { withHeartbeat } from './_heartbeat.mjs';") || s.includes("import { withHeartbeat }                              from './_heartbeat.mjs';"), `${j.job} imports the wrapper`);
-        assert.ok(s.includes('const run = async () => {'), `${j.job}: the run is a plain function`);
+        // backup-runs alone takes the handler's entry the wrapper hands it (its deadline counts from it — backup-runs.mjs, review3 #6).
+        assert.ok(s.includes('const run = async () => {') || (j.job === 'backup-runs' && s.includes('const run = async (_event, _context, { startedAt } = {}) => {')), `${j.job}: the run is a plain function`);
         assert.ok(s.includes(`export const handler = withHeartbeat('${j.job}', run);`), `${j.job}: handler is the wrapped run`);
         assert.ok(!s.includes('export const handler = async'), `${j.job}: no unwrapped handler export`);
     }
@@ -158,7 +159,7 @@ test('the wrapper stamps start and finish, never breaks the job, and returns or 
     assert.ok(s.includes('        if (!jobsEnabled(process.env)) {'), 'REGRESSION (item 36): the wrapper gates on JOBS_ENABLED, or both sites run every job against the one database');
     assert.ok(s.includes("            return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'JOBS_ENABLED is not \"true\" on this site' }) };"), 'a disabled site answers 200 and says why');
     assert.ok(s.includes('if (!jobsEnabled(process.env))') && s.indexOf('if (!jobsEnabled(process.env))') < s.indexOf('const startedAt = new Date();'), 'the gate is before the start stamp — a disabled site leaves no row');
-    assert.ok(s.includes('if (!jobsEnabled(process.env))') && s.indexOf('if (!jobsEnabled(process.env))') < s.indexOf('await run(event, context)'), 'and before the run');
+    assert.ok(s.includes('if (!jobsEnabled(process.env))') && s.indexOf('if (!jobsEnabled(process.env))') < s.indexOf('await run(event, context, { startedAt })'), 'and before the run');
     // The org-scoping scan exempts this file (tests/org-scoping.test.mjs SKIP) because
     // it writes only the site-scoped site_job_heartbeats table. Keep that true.
     assert.ok(s.includes("import { siteJobHeartbeats } from '../../db/schema.js';"), 'the one table it may touch');
@@ -169,7 +170,8 @@ test('the wrapper stamps start and finish, never breaks the job, and returns or 
     assert.ok(scan.includes("'_heartbeat.mjs']"), 'the exemption is declared beside its reason');
     assert.ok(s.includes('        const site = siteKey(process.env);'), 'the site is read per run, from the env the process runs in');
     assert.ok(s.includes("try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, e.message); }"), 'a failed start stamp is logged, not thrown');
-    assert.ok(s.includes('        try { res = await run(event, context); }'));
+    assert.ok(s.includes('        try { res = await run(event, context, { startedAt }); }'), 'the run is handed when the handler began — before its start stamp (backup-runs counts its deadline from it)');
+    assert.ok(s.includes('const startedAt = new Date();') && s.indexOf('const startedAt = new Date();') < s.indexOf('await stampStart(site, job, startedAt)'), 'startedAt is taken before the start stamp');
     assert.ok(s.includes('        catch (err) { thrown = err; }'));
     assert.ok(s.includes('        const fin = finishValues(res, thrown);'));
     assert.ok(s.includes("try { await stampFinish(site, job, new Date(), fin); } catch (e) { console.error(`heartbeat(${job}@${site}): finish stamp failed:`, e.message); }"));

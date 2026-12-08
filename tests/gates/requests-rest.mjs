@@ -196,15 +196,24 @@ const merge = [
         body: { entityType: 'account', survivorId: 'x1', archivedId: 'x2', performedBy: 'Me' },
         rows: { accounts: mergeAccounts, dispatch_customers: [{ id: 'dc1', name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'dc2', name: 'Acme Co', customerNumber: 'CUST-0002' }] } },
 ];
-// A restore of a dispatch customer: this org's customers read first, a held account left to its customer.
+// A restore of a dispatch customer: this org's customers read first, a held account left to its customer. A restore from a
+// file names no id (state §0.340: `?id=` restores a stored snapshot), so each asks with no query.
 const backup = [
-    { what: 'a restore of a dispatch customer reads the org\'s customers first', method: 'PATCH',
+    { what: 'a restore of a dispatch customer reads the org\'s customers first', method: 'PATCH', qs: {},
         body: { entities: { dispatch: { customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }] } } },
         rows: { dispatch_customers: [{ id: 'dc1', accountId: 'x1' }] } },
     // A restore of a technician and a job: the org's licence list and their levels read once they land (state §0.326).
-    { what: 'a restore of a technician and a job reads their licence levels against the org\'s list', method: 'PATCH',
+    { what: 'a restore of a technician and a job reads their licence levels against the org\'s list', method: 'PATCH', qs: {},
         body: { entities: { dispatch: { technicians: [{ id: 'dt9', firstName: 'Ann', lastName: 'Lee', licenseLevel: 'Senior' }], jobs: [{ id: 'dj9', customerId: 'dc1', title: 'Fix', minLicense: 'Senior', status: 'scheduled' }] } } },
         rows: { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true, dispatchLicenses: ['Apprentice'] } }], dispatch_technicians: [{ id: 'dt9', licenseLevel: 'Senior' }], dispatch_jobs: [{ id: 'dj9', minLicense: 'Senior', status: 'scheduled' }], dispatch_customers: [{ id: 'dc1' }] } },
+    // A restore of a member: the org's teams list read to pair their team, each landing inactive (state §0.340, revision 1, 8).
+    { what: 'a restore of a member reads the teams list to pair their team', method: 'PATCH', qs: {},
+        body: { entities: { users: [{ id: 'usr_back', name: 'Back Member', email: 'back@itest.invalid', role: 'User', clerkUserId: 'user_back', team: 'Old', profile: { teamId: 't1' } }] } },
+        rows: { settings: [{ orgId: 'org_a', extra: { teams: [{ id: 't1', name: 'East' }] } }], users: [{ id: 'usr_back', orgId: 'org_a', name: 'Back Member' }] } },
+    // A chunk the database did not answer: the restore goes row by row (state §0.205), each row's own insert.
+    { what: 'a restore whose chunk is not answered goes row by row', method: 'PATCH', qs: {},
+        body: { entities: { products: [{ id: 'p9', name: 'Widget', listPrice: '10.00' }] } },
+        rows: (op) => { if (op.kind === 'insert' && op.table === 'products' && Array.isArray(op.given)) throw new Error('TEST the chunk not answered'); return op.table === 'products' && op.kind === 'insert' ? [{ id: 'p9' }] : op.table === 'settings' ? [{ orgId: 'org_a', extra: {} }] : []; } },
 ];
 
 export const REQUESTS = {

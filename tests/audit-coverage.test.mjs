@@ -82,7 +82,8 @@ const ACTIONS = {
     'spiff-claims.mjs':             ['spiff_claim.submitted', 'spiff_claim.updated', 'spiff_claim.approved', 'spiff_claim.rejected', 'spiff_claim.paid', 'spiff_claim.deleted'],
     'calendar-connections.mjs':     ['calendar.disconnected'],
     'recommendation-log.mjs':       ['recommendation.dismissed'],
-    'backup.mjs':                   ['backup.created', 'backup.schedule_set', 'backup.restored'],
+    'backup.mjs':                   ['backup.created', 'backup.schedule_set', 'backup.restored', 'backup.downloaded'],   // §0.340: a stored snapshot's Download, written before its link
+    'backup-runs.mjs':              ['backup.failed', 'backup.expired', 'backup.retention_skipped', 'backup.retention_failed', 'backup.failure_mailed'],   // §0.340: the scheduled job's own record, by org (the last two: the second review's #1, #2)
     'merge.mjs':                    ['account.merged', 'contact.merged', 'account.merge_undone', 'contact.merge_undone'],
     'lead-intake.mjs':              ['lead.received'],
     'train-lead-model.mjs':         ['lead_model.trained'],

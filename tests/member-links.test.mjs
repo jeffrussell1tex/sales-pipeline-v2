@@ -54,7 +54,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { pgTable, text, varchar, timestamp, date, jsonb } from 'drizzle-orm/pg-core';
-import { getTableColumns } from 'drizzle-orm';
+import { getTableColumns, sql } from 'drizzle-orm';
 // drizzle's own neon-http driver, on a made-up fetch (T13 — no network, no database): the errors a restore's row
 // fallback reads are the driver's own.
 import { drizzle } from 'drizzle-orm/neon-http';
@@ -62,6 +62,7 @@ import { neon, neonConfig } from '@neondatabase/serverless';
 import { NOUNS, MERGES, notInOrg, NOT_AN_ID, linksAsked, linksDecided, productIdsOf, lineProductsCleared, memberLinksCleared } from '../src/utils/linkIds.js';
 import { PAGE_FIELDS } from '../src/utils/memberSave.js';
 import { refusalWords, heardRefusal, maybeSaid } from '../src/utils/refusalWords.js';
+import { restoredDateOf } from '../src/utils/backupRestore.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -245,53 +246,71 @@ test("T6 — the screens (state §0.205): a forecast call sends only its figure 
     assert.ok(!PAGE_FIELDS.includes('pinnedReports'), "REGRESSION: an Admin's save re-sends the member's pins as loaded (memberSave.js PAGE_FIELDS)");
 
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
-    once(bd, ind(12, '{showImport  && <ImportBackupModal onClose={()=>setShowImport(false)}/>}'));
+    // Moved in §0.340 (real backups): the import window takes the member's zone (its preview says when the file was taken).
+    once(bd, ind(12, '{showImport  && <ImportBackupModal zone={zone} onClose={()=>setShowImport(false)}/>}'));
     assert.ok(!bd.includes('setShowImport(false); }}'), 'REGRESSION: the window closes on its answer — nothing the restore says is read');
-    // Nor from inside (the review): its answer is set, and nothing closes the window after it.
+    // Nor from inside (the review): its answer is set, and nothing closes the window after it. Moved in §0.340: the run is
+    // the one both windows share (useRestoreRun's run) — neither it nor either window's press names onClose.
     assert.ok(!between(bd, '    const handleImport = async () => {', '\n    };').includes('onClose'), 'REGRESSION: the window closes on its answer from inside — nothing the restore says is read');
+    assert.ok(!between(bd, '    const handleRestore = async () => {', '\n    };').includes('onClose'), 'REGRESSION: the Restore window closes on its answer from inside');
+    assert.ok(!between(bd, '    const run = async (source, what) => {', '\n    };').includes('onClose'), 'REGRESSION: a restore\'s run closes its window');
     // No answer, or one that is not the restore's own and has no words, is no answer: the restore may have written
     // records (the review). Any other the server gave in words is said in them, with its log ref; a function crash's
     // also says the restore may have written records; so does the restore's own answer counting rows not reached,
     // refused or not (the re-check); where records may have been written, closing the window reloads the page — kept
     // once set, and said (the second fix round; T15 runs each).
-    once(bd, "const NO_ANSWER = 'No answer from the server — the restore may have written records. Run the file again: a record already here is left as it is, never written twice.';");
+    // Moved in §0.340: one reader for both windows (restoreAnswerOf) — the words name what runs again by what was
+    // restored (`NO_ANSWER` became noAnswerWords(source), crashedWords takes the source; AGAIN and FAILED by source).
+    once(bd, "const AGAIN = { file: 'Run the file again', snapshot: 'Restore the snapshot again' };");
+    once(bd, "const FAILED = { file: 'Import failed', snapshot: 'Restore failed' };");
+    once(bd, 'export const noAnswerWords = (source) => `No answer from the server — the restore may have written records. ${AGAIN[source]}: a record already here is left as it is, never written twice.`;');
     order(bd, "const saidBy = (d) => (d && typeof d === 'object' && !('imported' in d) && !('errors' in d) && typeof d.error === 'string' && d.error",
         ind(4, "? `${d.error}${d.requestId ? ` (ref ${d.requestId})` : ''}` : '');"),
-        "const crashedWords = (said) => `${said} — the restore may have written records. Run the file again: a record already here is left as it is, never written twice.`;",
-        'const ImportBackupModal = ({ onClose, onSuccess }) => {', ind(4, 'const [mayHaveWritten, setMayHaveWritten] = useState(false);'));
+        'const crashedWords = (said, source) => `${said} — the restore may have written records. ${AGAIN[source]}: a record already here is left as it is, never written twice.`;',
+        'export const restoreAnswerOf = (res, data, source) => {', 'const useRestoreRun = () => {', ind(4, 'const [mayHaveWritten, setMayHaveWritten] = useState(false);'),
+        'const ImportBackupModal = ({ zone, onClose }) => {', ind(4, 'const { loading, result, error, mayHaveWritten, run, clear } = useRestoreRun();'),
+        'export const RestoreModal = ({ snap, zone, onClose }) => {', ind(4, 'const { loading, result, error, mayHaveWritten, run } = useRestoreRun();'));
     assert.ok(!bd.includes('setMayHaveWritten(false)'), 'REGRESSION: a later run unsets it — Close after it leaves the page stale, records an earlier run may have written unseen');
-    once(bd, ind(12, 'data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)'));
-    order(between(bd, '    const handleImport = async () => {', '\n    };'), ind(8, 'const said = saidBy(data);'),
-        ind(8, "if (typeof data?.imported !== 'number' && !said) { setMayHaveWritten(true); setError(NO_ANSWER); return; }"),
-        ind(8, 'if (said && res.status >= 500 && data.requestId) { setMayHaveWritten(true); setError(crashedWords(said)); return; }'),
-        ind(8, 'if (said) { setError(said); return; }'),
-        ind(8, 'if (data.unreached > 0) setMayHaveWritten(true);'),
-        ind(8, "if (!res.ok) { setError(data.error || (Array.isArray(data.errors) && data.errors.length ? `Import failed — ${data.errors.join('\\n')}` : 'Import failed')); return; }"));
+    once(bd, ind(8, 'data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)'));
+    order(between(bd, 'export const restoreAnswerOf = (res, data, source) => {', '\n};'), ind(4, 'const said = saidBy(data);'),
+        ind(4, "if (typeof data?.imported !== 'number' && !said) return { mayHaveWritten: true, error: noAnswerWords(source) };"),
+        ind(4, 'if (said && res.status >= 500 && data.requestId) return { mayHaveWritten: true, error: crashedWords(said, source) };'),
+        ind(4, 'if (said) return { mayHaveWritten: false, error: said };'),
+        ind(4, 'const mayHaveWritten = data.unreached > 0;'),
+        ind(4, "if (!res.ok) return { mayHaveWritten, error: data.error || (Array.isArray(data.errors) && data.errors.length ? `${FAILED[source]} — ${data.errors.join('\\n')}` : FAILED[source]) };"),
+        ind(4, 'return { mayHaveWritten, result: data };'));
+    order(between(bd, '    const run = async (source, what) => {', '\n    };'), ind(8, 'const answer = await sendRestore(source, what);'), ind(8, 'if (!answer) return;'),
+        ind(8, 'if (answer.mayHaveWritten) setMayHaveWritten(true);'), ind(8, 'if (answer.error) { setError(answer.error); return; }'), ind(8, 'setResult(answer.result);'));
     assert.ok(!bd.includes('res.status < 500'), 'REGRESSION: any answer of 500 or more read as no answer — verifyAuth\'s 503 or 500 said "may have written records", its words lost');
     // A refused restore's errors, one per line as an accepted one's (the review: they ran together on one line).
-    once(bd, ind(8, "if (!res.ok) { setError(data.error || (Array.isArray(data.errors) && data.errors.length ? `Import failed — ${data.errors.join('\\n')}` : 'Import failed')); return; }"));
-    once(bd, ind(28, "<div style={{ fontSize:12.5, color:T.danger, fontWeight:600, marginBottom:8, whiteSpace:'pre-line' }}>"));
+    once(bd, ind(12, "<div role=\"alert\" style={{ fontSize:12.5, color:T.danger, fontWeight:600, marginBottom:8, whiteSpace:'pre-line' }}>"));
     // Inert while the restore runs; once records are restored — or may have been: no answer, a crash's, or rows not
     // reached — Close reloads the page (the review; the second fix round; the re-check), and the window says so.
-    once(bd, ind(4, 'const close = loading ? () => {} : result?.imported > 0 || mayHaveWritten ? () => window.location.reload() : onClose;'));
-    order(bd, ind(24, '{mayHaveWritten && ('), ind(32, 'The page reloads when this window closes, so every screen shows what the restore wrote.'));
-    order(bd, ind(24, '{(result.imported > 0 || mayHaveWritten) && ('), ind(32, 'The page reloads on Close, so every screen shows what was restored.'));
+    // Moved in §0.340: the one close, restoreClose, both windows' — its words drawn once, by RestoreError and RestoreAnswer.
+    once(bd, 'export const restoreClose = (loading, result, mayHaveWritten, onClose) => (loading ? () => {} : result?.imported > 0 || mayHaveWritten ? () => window.location.reload() : onClose);');
+    order(bd, ind(8, '{mayHaveWritten && ('), ind(16, 'The page reloads when this window closes, so every screen shows what the restore wrote.'));
+    order(bd, ind(8, '{(result.imported > 0 || mayHaveWritten) && ('), ind(16, 'The page reloads on Close, so every screen shows what was restored.'));
     // Since §0.232 the window's controls and its Escape share one close through the one order, which takes `close` and
-    // holds while the restore runs (tests/tab-layers.test.mjs).
-    const imp = between(bd, 'const ImportBackupModal = ', 'const RestoreModal = ');   // the Restore window shares the shape
-    once(imp, ind(4, 'const requestClose = useLocalLayer(true, { onClose: close, busy: loading });'));
-    once(imp, ind(8, '<DataModal width={520} onClose={requestClose}>'));
-    once(imp, ind(12, '<DataModalHead onClose={requestClose}'));
-    once(imp, ind(16, "<DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>"));
-    assert.ok(!/=\{onClose\}/.test(between(bd, 'const ImportBackupModal = ', 'const RestoreModal = ')), 'REGRESSION: a close control of the import window calls onClose itself — live while the restore runs, and no reload after it');
-    once(bd, ind(32, 'The page reloads on Close, so every screen shows what was restored.'));
+    // holds while the restore runs (tests/tab-layers.test.mjs). Since §0.340 the Restore window holds the same shape.
+    for (const [name, win, width] of [['import', between(bd, 'const ImportBackupModal = ', '\nexport const RestoreModal = '), 520],
+        ['Restore', between(bd, 'export const RestoreModal = ', '\nexport const downloadSnapshot = '), 560]]) {
+        once(win, ind(4, 'const close = restoreClose(loading, result, mayHaveWritten, onClose);'), `${name}: the one close`);
+        once(win, ind(4, 'const requestClose = useLocalLayer(true, { onClose: close, busy: loading });'), `${name}: the one order`);
+        once(win, ind(8, `<DataModal width={${width}} onClose={requestClose}>`), `${name}: the backdrop`);
+        once(win, ind(12, '<DataModalHead onClose={requestClose}'), `${name}: the ×`);
+        once(win, ind(16, "<DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>"), `${name}: Cancel`);
+        once(win, ind(24, '<RestoreError error={error} mayHaveWritten={mayHaveWritten}/>'), `${name}: the one refusal reader`);
+        assert.ok(!/=\{onClose\}/.test(win), `REGRESSION: a close control of the ${name} window calls onClose itself — live while the restore runs, and no reload after it`);
+    }
+    once(bd, ind(16, '{result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Import complete"/>}'));
+    once(bd, ind(16, '{result && <RestoreAnswer result={result} mayHaveWritten={mayHaveWritten} done="Restore complete"/>}'));
+    once(bd, ind(16, 'The page reloads on Close, so every screen shows what was restored.'));
     assert.ok(bd.includes('A record already here — the same id, or a detail only one record may have, such as a number, an email or a login — is left as it is.') && !bd.includes('will be updated'));
-    once(bd, ind(32, '{result.errors.map((e, i) => <div key={i}>{e}</div>)}'));
+    once(bd, ind(16, '{result.errors.map((e, i) => <div key={i}>{e}</div>)}'));
 });
-
 // ── backup.mjs: the restore — run as written, and pinned ────────────────────
 
-test("T7 — the restore's dates, by the table's own columns, run against drizzle's own column classes (state §0.205 — B15, B22): a mode-less timestamp and a date({ mode: 'date' }) are made Dates; a text column holding a date, a string-mode timestamp and a plain date() stay text; '' or text that is no date is left to the column — its default, or none; a number is left (refused, and said)", () => {
+test("T7 — the restore's dates, by the table's own columns, run against drizzle's own column classes (state §0.205 — B15, B22; since §0.340, revision 5): a mode-less timestamp's and a date({ mode: 'date' })'s value is written as text — Postgres's own print, or a strict ISO instant with Z read as UTC — never later than now (`least(text::timestamp, localtimestamp)`), never a Date; a text column holding a date, a string-mode timestamp and a plain date() stay as the file has them; null stays null; anything else — '', text that is no date, a number — is left to the column (its default, or none) and counted", () => {
     const b = fn('backup');
     const DK = b.split('\n').find((l) => l.startsWith('const dateKeysOf = '));
     assert.equal(DK, "const dateKeysOf = (table) => Object.entries(getTableColumns(table)).filter(([, c]) => c.dataType === 'date').map(([k]) => k);");
@@ -304,16 +323,22 @@ test("T7 — the restore's dates, by the table's own columns, run against drizzl
     assert.deepEqual(dateKeysOf(T), ['joinedAt', 'createdAt', 'dayAsDate'],
         "exactly the columns whose write calls toISOString — a text column holding a date (a job's invoice paid date), a string-mode timestamp and a plain date() are text to the driver");
     assert.ok(!b.includes('TIMESTAMP_KEYS'), 'no list of names');
-    once(b, "import { eq, and, desc, getTableColumns, inArray } from 'drizzle-orm';");   // inArray: the restored levels' read (state §0.326)
+    once(b, "import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';");   // inArray: the restored levels' read (state §0.326); sql: the dates' least() (§0.340)
     const src = between(b, '            const JSONB_KEYS = new Set([', '\n            });');
-    const stamp = new Function('orgId', 'dateKeysOf', `${src}\nreturn stamp;`)('org_A', dateKeysOf);
-    const [r1, r2, r3] = stamp(T, [
+    // sql as a made-up tag: what the insert is handed, its text and its one value.
+    const tag = (strings, ...values) => ({ least: strings.join('?'), values });
+    const run = new Function('orgId', 'dateKeysOf', 'restoredDateOf', 'sql', `let datesFellBack = 0;\n${src}\nreturn { stamp, fell: () => datesFellBack };`)('org_A', dateKeysOf, restoredDateOf, tag);
+    const [r1, r2, r3, r4] = run.stamp(T, [
         { id: 'r1', orgId: 'org_B', joinedAt: '2026-08-15T00:00:00.000Z', createdAt: '', invoicePaidAt: '2026-10-01', stampText: '2026-10-01 10:00:00', day: '2026-10-01', dayAsDate: 'not a date', notes: 'x' },
         { id: 'r2', joinedAt: null, createdAt: 1696118400000 },
         { id: 'r3', joinedAt: '' },
+        { id: 'r4', createdAt: '2026-10-01 10:00:00.123456', joinedAt: '2026-02-30T00:00:00Z' },
     ]);
     assert.equal(r1.orgId, 'org_A', "the file's org is never kept");
-    assert.ok(r1.joinedAt instanceof Date && r1.joinedAt.toISOString() === '2026-08-15T00:00:00.000Z', "a date column's text is a Date");
+    assert.equal(r1.joinedAt.least, 'least(?::timestamp, localtimestamp)', 'never later than now, read as a timestamp — never a Date');
+    assert.deepEqual(r1.joinedAt.values, ['2026-08-15 00:00:00'], "a 1.0 file's ISO instant with Z: its UTC text");
+    assert.ok(!(r1.joinedAt instanceof Date), 'REGRESSION (revision 5): a Date is read in the process\'s own zone (state §0.91)');
+    assert.deepEqual(r4.createdAt.values, ['2026-10-01 10:00:00.123456'], "a 2.0 file's print, as Postgres gives it: kept to the microsecond");
     assert.equal(r1.createdAt, undefined, "'' is left to the column: a NOT NULL one with a default takes it — drizzle writes `default` only for undefined; an explicit null is refused (L1)");
     assert.equal(r3.joinedAt, undefined, "'' in a nullable column: none");
     assert.equal(r1.invoicePaidAt, '2026-10-01', 'a text column holding a date stays text');
@@ -321,11 +346,17 @@ test("T7 — the restore's dates, by the table's own columns, run against drizzl
     assert.equal(r1.day, '2026-10-01');
     assert.equal(r1.dayAsDate, undefined, 'text that is no date is left to the column');
     assert.equal(r2.joinedAt, null, 'null stays null');
-    assert.equal(r2.createdAt, 1696118400000, 'a number is left — the insert refuses it, and it is counted and said');
+    assert.equal(r2.createdAt, undefined, 'a number is left to the column (revision 5) — counted, never refused');
+    assert.equal(r4.joinedAt, undefined, 'a day that is no day (30 February) is never rolled over');
+    assert.ok(!('joinedAt' in r2) || r2.joinedAt === null, 'a key the file holds stays');
+    assert.ok(!('createdAt' in r3), 'a key the file leaves out is not made');
+    assert.equal(run.fell(), 5, "each value it could not read is counted: '' twice, text that is no date, a number, 30 February");
     once(b, ind(12, 'const stamp = (table, rows) => (rows || []).map(r => {'));
     once(b, ind(16, 'dateKeysOf(table).forEach(k => {'));
-    once(b, ind(20, "if (typeof out[k] === 'string') {"));
-    once(b, ind(24, 'out[k] = isNaN(d.getTime()) ? undefined : d;'));
+    once(b, ind(20, 'const d = restoredDateOf(out[k]);'));
+    once(b, ind(20, 'if (d.text) out[k] = sql`least(${d.text}::timestamp, localtimestamp)`;'));
+    once(b, ind(20, 'else if (d.fellBack) { out[k] = undefined; datesFellBack++; }'));
+    assert.ok(!b.includes('out[k] = isNaN(d.getTime()) ? undefined : d;'), 'REGRESSION (revision 5): a restored date made a Date');
     once(b, ind(16, 'const stamped = stamp(table, rows);'));
 });
 
@@ -356,7 +387,7 @@ test("T8 — the restore says what it did not write (state §0.205 — Jeff, 15 
     order(b, ind(16, 'errs.push(refusedWords(label, n));'), ind(16, 'sayRefused(key, table);'), ind(12, 'if (Array.isArray(ents.users) && ents.users.length) invalidateRoster(orgId);'),
         ind(20, 'sayRefused(`dispatch.${key}`, table);'), ind(12, 'const missed = [...tally.values()].reduce((n, t) => n + t.unreached, 0);'),
         ind(12, 'if (missed) errs.push(unreachedWords(missed));'),
-        ind(12, 'const already = [...tally.values()].reduce((n, t) => n + t.sent - t.written - t.refused - t.unreached, 0);'),
+        ind(12, 'const already = [...tally.values()].reduce((n, t) => n + t.sent - t.written - t.refused - t.unreached, 0) + heldByLogin;'),   // + the members a login here holds (§0.340, revision 1)
         ind(12, 'if (already) notes.push(alreadyWords(already));'), ind(12, 'let swept = null;'));
     once(b, "import { invalidateRoster } from './_lib.mjs';");
     once(b, ind(16, 'statusCode: errs.length && imported === 0 && !already ? 500 : 200,'));
@@ -524,17 +555,18 @@ test("T11 — the restore's clean-up, run on made-up rows (_links.mjs's own clea
 
 // ── backup.mjs: a snapshot's id — minted ────────────────────────────────────
 
-test("T12 — a backup snapshot's id is its own (state §0.205 — Jeff, 16 Oct: \"Fix now\"): the minute it was taken and a random suffix, so two taken in the same minute — by any two orgs — never share the global key", () => {
-    const b = fn('backup');
-    once(b, "import { randomBytes } from 'crypto';");
-    once(b, ind(4, "return `bk_snap_${y}_${mo}_${d}_${h}${mi}_${randomBytes(6).toString('hex')}`;"));
-    const src = between(b, 'function generateSnapId() {', '\n}\n');
-    const generateSnapId = new Function('randomBytes', `${src}\nreturn generateSnapId;`)(randomBytes);
-    const minted = Array.from({ length: 50 }, () => generateSnapId());
-    for (const id of minted) assert.match(id, /^bk_snap_\d{4}_\d{2}_\d{2}_\d{4}_[0-9a-f]{12}$/, 'the minute, then twelve random hex characters');
+test("T12 — a backup snapshot's id is its own (state §0.205 — Jeff, 16 Oct: \"Fix now\"; since §0.340 minted by _backupStore.mjs): 'bk_' and 24 random hex characters, so two taken at once — by any two orgs — never share the global key; a scheduled slot's id is its claim, one per org and slot", () => {
+    const s = fn('_backupStore');
+    once(s, "import { randomBytes, createHash } from 'crypto';");
+    once(s, "export const newBackupId = () => `bk_${randomBytes(12).toString('hex')}`;");
+    const newBackupId = new Function('randomBytes', `${s.split('\n').find((l) => l.startsWith('export const newBackupId = ')).replace('export ', '')}\nreturn newBackupId;`)(randomBytes);
+    const minted = Array.from({ length: 50 }, () => newBackupId());
+    for (const id of minted) assert.match(id, /^bk_[0-9a-f]{24}$/, "'bk_', then twenty-four random hex characters");
     assert.equal(new Set(minted).size, 50, 'fifty minted at once are fifty ids');
-    assert.ok(b.includes('const snapId  = generateSnapId();'), 'a manual backup mints its id here');
-    assert.ok(b.includes("const snapId = generateSnapId() + '_import';"), "an import's id is minted the same way, marked");
+    assert.ok(s.includes("export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual', by = null, claimed = false, cleanupBy = Infinity, clock = Date.now, settleFailed = true } = {}) {"), 'a manual backup mints its id there');
+    const b = fn('backup');
+    once(b, ind(4, 'const snapId = newBackupId();'), "an import's id is minted the same way, its type 'import'");
+    assert.ok(!b.includes('generateSnapId') && !b.includes('bk_snap_'), 'REGRESSION: the old minute-stamped id');
 });
 
 // ── backup.mjs: the rows the database never answered for — run on the driver's own answers ──
@@ -615,14 +647,17 @@ test("T13 — the restore's rows not reached — the database did not answer for
 
     // backup.mjs's own stamp, keepRestored and upsertChunked, as written, on the driver's answers
     const dateKeysOf = new Function('getTableColumns', `${lineOf('const dateKeysOf = ')}\nreturn dateKeysOf;`)(getTableColumns);
-    const restoreOf = () => new Function('orgId', 'dateKeysOf', 'isRefusal', 'db',
-        `${between(b, '            const JSONB_KEYS = new Set([', '\n                return count;\n            }\n')}\nreturn { upsertChunked, tally, restored, firstCause, firstMiss };`)('org_A', dateKeysOf, isRefusal, db);
+    const restoreOf = () => new Function('orgId', 'dateKeysOf', 'isRefusal', 'db', 'restoredDateOf', 'sql',
+        `let datesFellBack = 0;\n${between(b, '            const JSONB_KEYS = new Set([', '\n                return count;\n            }\n')}\nreturn { upsertChunked, tally, restored, firstCause, firstMiss, fell: () => datesFellBack };`)('org_A', dateKeysOf, isRefusal, db, restoredDateOf, sql);
     const [TA, TB, TC, TD] = ['made_a', 'made_b', 'made_c', 'made_d'].map(made);
     const r1 = restoreOf();
     answers.push('fetch', '400', 'fetch', 'ok');   // the chunk not answered; then, row by row: refused, not answered, written
     assert.equal(await r1.upsertChunked(TA, [{ id: 'r_1' }, { id: 'r_2' }, { id: 'r_3' }]), 1, 'only the row written counts');
-    answers.push('ok');   // a number in a date column: the chunk and its row fail as the query is built — refused; the other written
+    // A number in a date column is left to the column and counted (§0.340, revision 5) — it no longer fails as the query
+    // is built; the chunk refused, then row by row: refused, written.
+    answers.push('400', '400', 'ok');
     assert.equal(await r1.upsertChunked(TB, [{ id: 'r_4', at: 1696118400000 }, { id: 'r_5' }]), 1);
+    assert.equal(r1.fell(), 1, 'the number, counted once — the chunk and its row are stamped once');
     assert.deepEqual([r1.tally.get(TA), r1.tally.get(TB)], [{ sent: 3, written: 1, refused: 1, unreached: 1 }, { sent: 2, written: 1, refused: 1, unreached: 0 }],
         'REGRESSION: a row the database never answered for counted refused, or left uncounted (said as already here)');
     assert.deepEqual([r1.restored.get(TA), r1.restored.get(TB)], [['r_3'], ['r_5']], 'the rows written are the rows restored');
@@ -653,7 +688,7 @@ test("T13 — the restore's rows not reached — the database did not answer for
     const part = (l, from, to) => between(l, from, to).slice(from.length, -to.length);
     const STATUS = part(lineOf(ind(16, 'statusCode: errs.length')), 'statusCode: ', ',');
     const ANSWER = part(lineOf(ind(16, 'body: JSON.stringify({ ok: imported > 0')), 'body: JSON.stringify(', '),');
-    const SNAP = part(lineOf(ind(20, 'status:      errs.length')), 'status:      ', ',');
+    const SNAP = part(lineOf(ind(20, ".set({ status: errs.length")), '.set({ status: ', ', recordCount');   // the restore's own row, settled (§0.340, revision 7)
     const ROWS = [lineOf(ind(12, 'const rowsBy = ')), lineOf(ind(12, 'const rowDetail = '))].join('\n');
     const DETAIL = part(lineOf("            await auditAs(orgId, userId, { action: 'backup.restored'"), 'detail: ', ' });');
     const says = (tally, tables, imported) => {
@@ -661,13 +696,14 @@ test("T13 — the restore's rows not reached — the database did not answer for
         const sayRefused = new Function('tally', 'firstCause', 'firstMiss', 'errs', 'refusedWords', 'notWritten', 'console', `${SR}\nreturn sayRefused;`)(
             tally, new Map(), new Map(), errs, refusedWords, notWritten, { warn: (...a) => warned.push(a.slice(0, 3)) });
         for (const [label, table] of tables) sayRefused(label, table);
-        const { missed, already } = new Function('tally', 'errs', 'unreachedWords', `${MISSED}\n${ALREADY}\nreturn { missed, already };`)(tally, errs, unreachedWords);
+        const { missed, already } = new Function('tally', 'errs', 'unreachedWords', 'heldByLogin', `${MISSED}\n${ALREADY}\nreturn { missed, already };`)(tally, errs, unreachedWords, 0);
         const status = new Function('errs', 'imported', 'already', `return ${STATUS};`)(errs, imported, already);
-        const answer = new Function('imported', 'missed', 'errs', 'notes', 'snapId', `return ${ANSWER};`)(imported, missed, errs, [], 'bk_snap_x_import');
-        const snapshot = new Function('errs', `return ${SNAP};`)(errs);
+        const answer = new Function('imported', 'missed', 'errs', 'notes', 'snapId', `return ${ANSWER};`)(imported, missed, errs, [], 'bk_x');
+        const snapshot = new Function('errs', 'imported', `return ${SNAP};`)(errs, imported);
         const rowDetail = new Function('notWritten', `${ROWS}\nreturn rowDetail;`)(notWritten);
         // levelDetail: the restored licence levels off the list (state §0.326) — none here.
-        const detail = new Function('imported', 'linkDetail', 'levelDetail', 'already', 'errs', 'rowDetail', `return ${DETAIL};`)(imported, '', '', already, errs, rowDetail);
+        // sourceDetail and keptDetail (§0.340): a file's restore, nothing left out — none here.
+        const detail = new Function('imported', 'sourceDetail', 'linkDetail', 'levelDetail', 'keptDetail', 'already', 'errs', 'rowDetail', `return ${DETAIL};`)(imported, '', '', '', '', already, errs, rowDetail);
         return { errs, warned, already, status, unreached: answer.unreached, snapshot, detail };
     };
     assert.deepEqual(says(new Map([[TA, r1.tally.get(TA)], [TB, r1.tally.get(TB)]]), [['products', TA], ['dispatch.jobs', TB]], 2), {
@@ -677,11 +713,11 @@ test("T13 — the restore's rows not reached — the database did not answer for
         detail: '2 records imported · 3 errors · refused: products 1, dispatch.jobs 1 · not reached: products 1',
     }, 'a row refused and a row not reached: each said in its own words — the row not reached never "already here", and counted in the answer; the audit row names each table');
     assert.deepEqual(says(new Map([[TC, r2.tally.get(TC)]]), [['opportunities', TC]], 0), {
-        errs: [unreachedWords(2)], warned: [['backup: rows not reached', 'opportunities', 2]], already: 0, status: 500, unreached: 2, snapshot: 'partial',
+        errs: [unreachedWords(2)], warned: [['backup: rows not reached', 'opportunities', 2]], already: 0, status: 500, unreached: 2, snapshot: 'failed',
         detail: '0 records imported · 1 error · not reached: opportunities 2',
     }, 'REGRESSION: a restore the database never answered — a 500 whose answer counts no row not reached: the window cannot tell records may have been written, and Close leaves the page stale');
     assert.deepEqual(says(new Map([[TD, r3.tally.get(TD)]]), [['products', TD]], 0), {
-        errs: [refusedWords('products', 1)], warned: [['backup: rows refused', 'products', 1]], already: 1, status: 200, unreached: 0, snapshot: 'partial',
+        errs: [refusedWords('products', 1)], warned: [['backup: rows refused', 'products', 1]], already: 1, status: 200, unreached: 0, snapshot: 'failed',
         detail: '0 records imported · 1 already here · 1 error · refused: products 1',
     }, 'a re-run: a row already here and a row refused — a 200 (B23), no row not reached');
     const quiet = says(new Map([[TA, { sent: 2, written: 2, refused: 0, unreached: 0 }]]), [['products', TA]], 2);
@@ -776,35 +812,42 @@ test("T14 — a Pin from a window holding a stale pin list (ReportsTab.jsx's tog
 
 // ── BackupDetail.jsx: the import window — run ───────────────────────────────
 
-test("T15 — the import window, run as written (BackupDetail.jsx's saidBy, crashedWords, handleImport and close — state §0.205, the review, the second fix round and the re-check): the restore's own answer is shown, the window never closed from inside; a refused restore's errors one per line; any other answer the server gave in words — a refusal before the restore ran: Admin only, a file that is no backup, verifyAuth's 503 or 500 — in those words, with its log ref when it sent one; a function crash's words and ref, and the restore may have written records; no answer — a network failure, an answer that is no JSON, one with no words, one not the restore's — says the restore may have written records; so does the restore's own answer counting rows not reached, refused (a 500) or not (a 200), and only then; where records may have been written, Close reloads the page; after an org switch nothing is set; while the restore runs the backdrop, the × and Cancel do nothing, and once records are restored Close reloads the page", async () => {
+// Moved in §0.340 (real backups): handleImport's reading moved into the one reader both windows share — sendRestore and
+// restoreAnswerOf, then useRestoreRun's run — each extracted and run here over the same answers, for a file and, since
+// §0.340, a stored snapshot by id (`PATCH ?id=`, no body) whose words name the snapshot. The import window's unused
+// onSuccess prop is gone (the page never passed one): an accepted answer is shown, and nothing else is called.
+test("T15 — the import window, run as written (BackupDetail.jsx's saidBy, crashedWords, restoreAnswerOf, sendRestore, the run and restoreClose — state §0.205, the review, the second fix round, the re-check and §0.340's Restore window): the restore's own answer is shown, the window never closed from inside; a refused restore's errors one per line; any other answer the server gave in words — a refusal before the restore ran: Admin only, a file that is no backup, verifyAuth's 503 or 500 — in those words, with its log ref when it sent one; a function crash's words and ref, and the restore may have written records; no answer — a network failure, an answer that is no JSON, one with no words, one not the restore's — says the restore may have written records; so does the restore's own answer counting rows not reached, refused (a 500) or not (a 200), and only then; where records may have been written, Close reloads the page; after an org switch nothing is set; while the restore runs the backdrop, the × and Cancel do nothing, and once records are restored Close reloads the page; a stored snapshot's restore is read the same, in its own words", async () => {
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
-    const NO_ANSWER = new Function(`${bd.split('\n').find((l) => l.startsWith('const NO_ANSWER = '))}\nreturn NO_ANSWER;`)();
+    const READER = between(bd, 'const AGAIN = ', '\nexport const restoreClose = ').slice(0, -'\nexport const restoreClose = '.length).replace(/^export /gm, '');
+    const words = new Function('dbFetch', 'requestOrg', 'stillOrg', 'BACKUP_FN', `${READER}\nreturn { noAnswerWords, saidBy, crashedWords };`)();
+    const NO_ANSWER = words.noAnswerWords('file');
     assert.equal(NO_ANSWER, 'No answer from the server — the restore may have written records. Run the file again: a record already here is left as it is, never written twice.');
-    const saidBy = new Function(`${between(bd, 'const saidBy = ', "` : '');")}\nreturn saidBy;`)();
-    const crashedWords = new Function(`${bd.split('\n').find((l) => l.startsWith('const crashedWords = '))}\nreturn crashedWords;`)();
-    const HI = between(bd, '    const handleImport = async () => {', '\n    };');
+    assert.equal(words.noAnswerWords('snapshot'), 'No answer from the server — the restore may have written records. Restore the snapshot again: a record already here is left as it is, never written twice.');
+    const { saidBy, crashedWords } = words;
+    const RUN = between(bd, '    const run = async (source, what) => {', '\n    };');
     const answer = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => { if (body instanceof Error) throw body; return body; } });
-    const run = async (got, { switched = false } = {}) => {
+    const run = async (got, { switched = false, source = 'file' } = {}) => {
         const did = [];
         let org = 'org_A';
         const dbFetch = async (url, init) => {
-            assert.deepEqual([url, init.method], ['/.netlify/functions/backup', 'PATCH']);
+            if (source === 'snapshot') assert.deepEqual([url, init.method, 'body' in init], ['/.netlify/functions/backup?id=bk_snap%201', 'PATCH', false]);
+            else assert.deepEqual([url, init.method, init.body], ['/.netlify/functions/backup', 'PATCH', JSON.stringify({ entities: { products: [{ id: 'p1' }] } })]);
             if (switched) org = 'org_B';
             if (got instanceof Error) throw got;
             return got;
         };
-        const handleImport = new Function('parsed', 'requestOrg', 'stillOrg', 'dbFetch', 'setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'onSuccess', 'onClose', 'NO_ANSWER', 'saidBy', 'crashedWords', `${HI}\nreturn handleImport;`)(
-            { entities: { products: [{ id: 'p1' }] } }, () => org, (asked) => asked === org, dbFetch,
-            (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['mayHaveWritten', v]), (v) => did.push(['success', v]), () => did.push(['close']),
-            NO_ANSWER, saidBy, crashedWords);
-        await handleImport();
+        const { sendRestore } = new Function('dbFetch', 'requestOrg', 'stillOrg', 'BACKUP_FN', `${READER}\nreturn { sendRestore };`)(
+            dbFetch, () => org, (asked) => asked === org, '/.netlify/functions/backup');
+        const press = new Function('sendRestore', 'setLoading', 'setError', 'setResult', 'setMayHaveWritten', 'onClose', `${RUN}\nreturn run;`)(
+            sendRestore, (v) => did.push(['loading', v]), (v) => did.push(['error', v]), (v) => did.push(['result', v]), (v) => did.push(['mayHaveWritten', v]), () => did.push(['close']));
+        await press(source, source === 'snapshot' ? { id: 'bk_snap 1' } : { file: { entities: { products: [{ id: 'p1' }] } } });
         return did;
     };
     const asked = [['loading', true], ['error', ''], ['loading', false]];
     const own = { ok: true, imported: 7, unreached: 0, errors: [], notes: ['2 records in the file were already here — …'], snapId: 'bk_snap_x_import' };
-    assert.deepEqual(await run(answer(200, own)), [...asked, ['result', own], ['success', own]], "the restore's own answer: shown — never closed from inside");
+    assert.deepEqual(await run(answer(200, own)), [...asked, ['result', own]], "the restore's own answer: shown — never closed from inside");
     const partial = { ok: true, imported: 3, errors: ['products: 1 record could not be restored — …'], notes: [] };
-    assert.deepEqual(await run(answer(200, partial)), [...asked, ['result', partial], ['success', partial]], 'accepted, with an error: shown, its errors listed one per line');
+    assert.deepEqual(await run(answer(200, partial)), [...asked, ['result', partial]], 'accepted, with an error: shown, its errors listed one per line');
     assert.deepEqual(await run(answer(500, { ok: false, imported: 0, errors: ['users: 1 member row was not restored — …: "Pat Lee"', 'users: 1 record could not be restored — …'], notes: [] })),
         [...asked, ['error', 'Import failed — users: 1 member row was not restored — …: "Pat Lee"\nusers: 1 record could not be restored — …']],
         'REGRESSION: a refused restore\'s errors run together on one line — "Pat Lee users" read as a name');
@@ -815,21 +858,21 @@ test("T15 — the import window, run as written (BackupDetail.jsx's saidBy, cras
         [...asked, ['mayHaveWritten', true], ['error', 'Import failed — 2 records may not have been written — …']],
         "REGRESSION: a restore whose rows went unanswered — a 500, nothing counted written — shows its errors but never says the page reloads: the page left stale on Close, records it may have written unseen");
     const rerun = { ok: false, imported: 0, unreached: 2, errors: ['2 records may not have been written — …'], notes: ['3 records in the file were already here — …'], snapId: 'bk_snap_x_import' };
-    assert.deepEqual(await run(answer(200, rerun)), [...asked, ['mayHaveWritten', true], ['result', rerun], ['success', rerun]],
+    assert.deepEqual(await run(answer(200, rerun)), [...asked, ['mayHaveWritten', true], ['result', rerun]],
         "REGRESSION: a re-run whose rows went unanswered — a 200, records already here — shows its errors but never says the page reloads: the page left stale on Close, records it may have written unseen");
     // A refusal before the restore ran — nothing written, no reload: the server's words, with its log ref when it sent
     // one (the second fix round: verifyAuth's 503 and 500 read "may have written records", their words lost).
-    for (const [status, body, words] of [
+    for (const [status, body, said] of [
         [400, { error: 'Missing entities key' }, 'Missing entities key'],
         [403, { error: 'Admin only' }, 'Admin only'],
         [401, { error: 'Unauthorized: no token' }, 'Unauthorized: no token'],
         [503, { error: 'The service is unavailable — try again shortly.' }, 'The service is unavailable — try again shortly.'],
         [500, { error: 'Server configuration error' }, 'Server configuration error'],
         [404, { error: 'Snapshot not found', requestId: 'r9' }, 'Snapshot not found (ref r9)'],
-    ]) assert.deepEqual(await run(answer(status, body)), [...asked, ['error', words]], `REGRESSION: a refusal before the restore ran (${status}) reads "may have written records" — its words or its ref lost, the page reloaded on Close`);
+    ]) assert.deepEqual(await run(answer(status, body)), [...asked, ['error', said]], `REGRESSION: a refusal before the restore ran (${status}) reads "may have written records" — its words or its ref lost, the page reloaded on Close`);
     // A function crash (serverErrorBody's 500, its requestId) may come after records were written: its words and ref, and so.
     const CRASH = 'Internal server error (ref r1) — the restore may have written records. Run the file again: a record already here is left as it is, never written twice.';
-    assert.equal(crashedWords(saidBy({ error: 'Internal server error', requestId: 'r1' })), CRASH);
+    assert.equal(crashedWords(saidBy({ error: 'Internal server error', requestId: 'r1' }), 'file'), CRASH);
     assert.deepEqual(await run(answer(500, { error: 'Internal server error', requestId: 'r1' })), [...asked, ['mayHaveWritten', true], ['error', CRASH]],
         "REGRESSION: a function crash mid-restore reads as a refusal — never 'the restore may have written records', its ref lost, the page left stale on Close");
     for (const [why, got] of [
@@ -843,11 +886,22 @@ test("T15 — the import window, run as written (BackupDetail.jsx's saidBy, cras
     ]) assert.deepEqual(await run(got), [...asked, ['mayHaveWritten', true], ['error', NO_ANSWER]], `${why}: the restore may have written records — never "nothing restored" — and Close reloads the page`);
     assert.deepEqual(await run(answer(200, own), { switched: true }), asked, 'after an org switch its answer sets nothing');
     assert.deepEqual(await run(answer(500, { error: 'Internal server error', requestId: 'r1' }), { switched: true }), asked, 'nor a crash after an org switch');
+    // Since §0.340 a stored snapshot's restore, by id with no body: read by the same reader, in its own words.
+    const snap = { source: 'snapshot' };
+    assert.deepEqual(await run(answer(200, own), snap), [...asked, ['result', own]], 'a snapshot restored: shown');
+    assert.deepEqual(await run(answer(500, { ok: false, imported: 0, unreached: 0, errors: ['users: 1 record could not be restored — …', 'products: 2 records could not be restored — …'], notes: [] }), snap),
+        [...asked, ['error', 'Restore failed — users: 1 record could not be restored — …\nproducts: 2 records could not be restored — …']], 'refused: its errors one per line, named a restore');
+    assert.deepEqual(await run(answer(409, { error: 'This snapshot has no stored file.', code: 'noFile' }), snap), [...asked, ['error', 'This snapshot has no stored file.']], 'a snapshot with no file: the server\'s words, nothing written');
+    assert.deepEqual(await run(new TypeError('Failed to fetch'), snap), [...asked, ['mayHaveWritten', true], ['error', words.noAnswerWords('snapshot')]], 'no answer: the snapshot may have written records');
+    assert.deepEqual(await run(answer(500, { error: 'Internal server error', requestId: 'r2' }), snap),
+        [...asked, ['mayHaveWritten', true], ['error', 'Internal server error (ref r2) — the restore may have written records. Restore the snapshot again: a record already here is left as it is, never written twice.']]);
+    assert.deepEqual(await run(answer(200, own), { ...snap, switched: true }), asked, 'after an org switch a snapshot\'s answer sets nothing');
 
-    const CL = bd.split('\n').find((l) => l.trim().startsWith('const close = ')).trim();
+    // Moved in §0.340: the close is restoreClose, both windows'.
+    const CL = between(bd, 'export const restoreClose = ', ';').replace(/^export /, '');
     const pressed = (loading, result, mayHaveWritten = false) => {
         const did = [];
-        const close = new Function('loading', 'result', 'mayHaveWritten', 'onClose', 'window', `${CL}\nreturn close;`)(loading, result, mayHaveWritten, () => did.push('closed'), { location: { reload: () => did.push('reloaded') } });
+        const close = new Function('window', `${CL}\nreturn restoreClose;`)({ location: { reload: () => did.push('reloaded') } })(loading, result, mayHaveWritten, () => did.push('closed'));
         close();
         return did;
     };

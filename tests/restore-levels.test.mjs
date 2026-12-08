@@ -96,7 +96,7 @@ test("RL3 a restore's clean-up that clears a territory's owner clears the owner 
 test("RL4 the restore: the levels read after its rows land, in the org, and said; a failed read said, never none", () => {
     const s = code('netlify/functions/backup.mjs');
     for (const x of ["import { licenseLevelsOf, restoredLevelsOff, restoredLevelsWords, restoredLevelsDetail } from '../../src/utils/licenseRank.js';",
-        "import { eq, and, desc, getTableColumns, inArray } from 'drizzle-orm';"]) assert.ok(s.includes(x), x);
+        "import { eq, and, desc, getTableColumns, inArray, sql } from 'drizzle-orm';"]) assert.ok(s.includes(x), x);   // sql since §0.340
     const lines = [
         'swept = await clearStrayLinks(orgId, restored);',
         'const techIds = restored.get(dispatchTechnicians) || [], jobIds = restored.get(dispatchJobs) || [], settingsIds = restored.get(settingsTable) || [];',

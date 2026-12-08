@@ -721,28 +721,34 @@ export const invoices = pgTable('invoices', {
 ]);
 
 // ── BACKUPS ───────────────────────────────────────────────────────────────────
-// One row per snapshot. payload stores the full JSON export for download.
+// One row per snapshot, and one per restore (state §0.340). The row holds no payload: a snapshot's file — the org's
+// tables as JSON, no credential in it — is stored in the R2 bucket Documents uses, under object_key. A row with no
+// object_key has no file: a snapshot made before §0.340 (its Download read the org afresh), or a restore's own row.
 export const backups = pgTable('backups', {
-    id:           text('id').primaryKey(),                         // e.g. bk_snap_2026_05_01_0314_3f9a1c0b7e2d — the minute, then a random suffix (state §0.205): by the minute alone, two snapshots in one minute, any orgs', shared an id
+    id:           text('id').primaryKey(),                         // before §0.340 bk_snap_<UTC minute>_<random> (state §0.205: by the minute alone, two snapshots in one minute, any orgs', shared an id); since, opaque — 'bk_' + 24 hex, random, or for a scheduled snapshot the sha256 of its org and slot (the slot's claim)
     orgId:        text('org_id').notNull(),
-    type:         varchar('type', { length: 20 }).notNull().default('manual'),  // 'manual' | 'automated'
-    status:       varchar('status', { length: 20 }).notNull().default('ready'), // 'ready' | 'running' | 'failed'
+    type:         varchar('type', { length: 20 }).notNull().default('manual'),  // 'manual' | 'scheduled' | 'import' (a restore's row); a stored 'automated' (before §0.340) reads as 'scheduled'
+    status:       varchar('status', { length: 20 }).notNull().default('ready'), // 'running' | 'ready' | 'failed' | 'partial' (a restore that wrote some rows and hit errors); a 'running' row older than 15 min reads as 'failed'
     recordCount:  integer('record_count').default(0),
     sizeBytes:    integer('size_bytes').default(0),
     durationMs:   integer('duration_ms').default(0),
-    triggeredBy:  varchar('triggered_by', { length: 255 }),        // userId or 'system'
-    // payload intentionally not stored — export is regenerated fresh on each download request
+    triggeredBy:  varchar('triggered_by', { length: 255 }),        // who made it: the caller's Clerk user id (auth's userId), or the job's; the list names the maker by member name, never by this value
+    objectKey:    varchar('object_key', { length: 300 }),          // the stored file's key, backups/<orgId>/<id>.json — built only from the row's own org and id (§0.340); null = no file
+    attempts:     integer('attempts'),                             // a scheduled slot's tries (§0.340): a failed slot is claimed again while under 3; null on a manual snapshot, a restore and every row before §0.340
     createdAt:    timestamp('created_at').notNull().defaultNow(),
 }, (t) => [
     index('backups_org_id_idx').on(t.orgId),
 ]);
 
 // ── BACKUP SCHEDULE ───────────────────────────────────────────────────────────
-// One row per org — stores schedule configuration
+// One row per org that saved a schedule. An org with none is backed up on the default — Daily, 03:00 UTC, kept 30 days
+// (src/utils/backupSchedule.js DEFAULT_SCHEDULE). A save names only the fields it changes, each checked there
+// (scheduleRefusal); the job reads a stored value it cannot read by its fallback, said (readSchedule; state §0.340).
 export const backupSchedule = pgTable('backup_schedule', {
     id:               text('id').primaryKey(),                      // `sched_${orgId}`
     orgId:            text('org_id').notNull().unique(),
-    frequency:        varchar('frequency', { length: 50 }).default('Daily'),
+    frequency:        varchar('frequency', { length: 50 }).default('Daily'),     // 'Daily' | 'Weekly' | 'Every 12 hours' (the time and the time + 12 h)
+    weekday:          integer('weekday'),                           // Weekly's day, 0 (Sunday) .. 6 (Saturday) (§0.340); null on another cadence, and on a Weekly saved before the column — backed up daily until a day is picked
     timeUtc:          varchar('time_utc', { length: 10 }).default('03:00'),
     retentionDays:    integer('retention_days').default(30),
     notifyOnFailure:  varchar('notify_on_failure', { length: 500 }).default(''),

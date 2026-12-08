@@ -118,7 +118,6 @@ const PUT_WRITES = {
     'backup.mjs PUT onConflictDoUpdate': [1, "the org's one backup schedule (sched_<org>): each field the body's, else the stored, else the default (state §0.242)"],
     'dashboard-configs.mjs PUT insert': [1, "a member's own dashboard (one row per member per org): the widgets list is the whole of what it stores"],
     'dashboard-configs.mjs PUT onConflictDoUpdate': [1, "a member's own dashboard (one row per member per org): the widgets list is the whole of what it stores"],
-    'backup.mjs PATCH insert': [3, "the restore: a row already here is kept (onConflictDoNothing), never written over; and the import's snapshot row"],
     'users.mjs PUT insert': [1, "the quota writer's audit rows (audit_log) — a member's save is update-only (upsertUser's updateOnly, state §0.202)"],
 };
 // The designed create-upserts (§0.201: "The create is an upsert") — a re-POST overwrote with defaults.
@@ -139,6 +138,7 @@ const DISPATCH_CREATES = [
 const HELPER_UPSERTS = {
     '_bulk.mjs helper upsert': [1, "bulkUpsert: the bulk PUTs' rows, each over its stored row read whole in the org (partialRows, guide §18b106 rule 8)"],
     '_heartbeat.mjs helper upsert': [1, "a scheduled job's heartbeat, one row per site and job — no member's save"],
+    'backup-runs.mjs helper upsert': [1, "a scheduled slot's claim (state §0.340): its id the slot's own (slotBackupId); a second claim writes nothing unless the slot's row failed, in this org, under 3 attempts — the job's own row, no member's save"],
     'digest.mjs helper upsert': [1, "the digest's record of what it sent: one row per member and digest, the day it went for — no member's save (§0.310)"],
     'users.mjs helper upsert': [1, "upsertUser: the create's path; a PUT passes updateOnly — an update (state §0.202)"],
 };
@@ -230,16 +230,35 @@ test('the three PUTs this batch made updates: the stored row read in the org, a 
     assert.ok(!/slaDeadline:|addDays|SLA_DAYS/.test(dPut), 'the SLA is the create\'s — never counted again on a save');
 });
 
-test('backup.mjs: the schedule save keeps each field the body leaves out — the failure address above all', () => {
+test('backup.mjs: the schedule save keeps each field the body leaves out — the failure address above all', async () => {
     const s = code(read('netlify/functions/backup.mjs'));
     const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'PATCH') {");
+    // Since §0.340 each field named anew is checked first, then merged over the stored row by the one rule (backupSchedule.js).
     order(put,
         'const [stored] = await db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1);',
-        'const pick = (k, clean, dflt) => (k in body ? clean(body[k]) : stored?.[k] ?? dflt);',
-        "const notifyOnFailure = pick('notifyOnFailure', (v) => v || '', '');",
+        'const refused = scheduleRefusal(body, stored || null);',
+        'const merged = scheduleMerged(body, stored || null);',
         'await db.insert(backupSchedule).values({ id: schedId, orgId, ...schedule }).onConflictDoUpdate({',
         'set: schedule,');
     assert.ok(!/notifyOnFailure:\s*notifyOnFailure \|\| ''/.test(put), 'REGRESSION: a save without the address blanks it');
+    const { scheduleMerged } = await import(new URL('../src/utils/backupSchedule.js', import.meta.url).href);
+    const stored = { frequency: 'Daily', timeUtc: '03:00', retentionDays: 30, notifyOnFailure: 'ops@example.test', weekday: null };
+    assert.equal(scheduleMerged({ timeUtc: '04:00' }, stored).notifyOnFailure, 'ops@example.test', 'REGRESSION: a save without the address blanks it — run');
+    assert.equal(scheduleMerged({ notifyOnFailure: '' }, stored).notifyOnFailure, '', 'one the body names empty is taken off');
+});
+
+// The restore's inserts (PATCH, and since §0.340 a stored snapshot's too) stand in restoreEntities, outside the method block
+// the scan above reads: held here at the three they are — none writes over a row.
+test("backup.mjs: the restore's inserts are its own row and the file's rows, each kept off a row already here (onConflictDoNothing) — no upsert", () => {
+    const s = code(read('netlify/functions/backup.mjs'));
+    const restore = between(s, 'async function restoreEntities(orgId, userId, payload, { source = null, sizeBytes = 0 } = {}) {', '\nexport const handler = ');
+    assert.equal(restore.split('db.insert(').length - 1, 3, "the import's own row, a chunk and a row");
+    assert.ok(restore.includes("await db.insert(backups).values({ id: snapId, orgId, type: 'import', status: 'running', recordCount: 0, sizeBytes, durationMs: 0, triggeredBy: userId });"), "the restore's own row, a new id each");
+    assert.equal(restore.split('.onConflictDoNothing().returning({ id: table.id })').length - 1, 2, "the file's rows: a row already here is kept, never written over");
+    assert.ok(!restore.includes('onConflictDoUpdate'), 'REGRESSION: a restore that writes over a row');
+    const patch = between(s, "if (event.httpMethod === 'PATCH') {", "return { statusCode: 405");
+    assert.equal(patch.split('db.insert(').length - 1, 0, 'the PATCH block itself inserts nothing — it hands the file to restoreEntities');
+    assert.equal(patch.split('return restoreEntities(orgId, userId, ').length - 1, 2, 'a stored snapshot and a file, one pipeline');
 });
 
 // ── the scan's own shape (self-tests) ────────────────────────────────────────
