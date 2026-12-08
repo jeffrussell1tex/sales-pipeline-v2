@@ -884,7 +884,7 @@ fixed · 5. Design questions · 6. Tooling and housekeeping
   forty-fourth ship 4 Nov on `80b21fb`, 4,183/4,183 caught (state §0.229),
   and for the forty-fifth 5–6 Nov on `b5880ec`, 4,301/4,301 caught (state
   §0.233), and for the forty-sixth 15–16 Nov on `fba41c1`, 6,104/6,104
-  caught (state §0.251; only docs since), and for the forty-eighth 2 Dec on `c42c5ac`, 8,145/8,145 caught (state header; only docs since); each later ship needs its own on the tree that ships** (guide §18b23 part 4; Jeff, 27 Oct: "the full
+  caught (state §0.251; only docs since), and for the forty-eighth 2 Dec on `c42c5ac`, 8,145/8,145 caught (state header; only docs since), and on `27a0dd6` 8 Dec (§0.334-§0.339, on neither dev nor prod yet), 9,067/9,067 caught (state header) — §0.340 (`af9790a`) came after it; each later ship needs its own on the tree that ships** (guide §18b23 part 4; Jeff, 27 Oct: "the full
   run before each prod ship"): since §0.212 a batch runs its scope (`node
   scripts/mutate-scope.mjs`), and every entry (`node
   scripts/mutate-import.mjs`, 4 h 06 min on 27 Oct, 8 h 01 min on 4 Nov, 8 h
