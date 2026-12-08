@@ -563,7 +563,7 @@ test("T12 — a backup snapshot's id is its own (state §0.205 — Jeff, 16 Oct:
     const minted = Array.from({ length: 50 }, () => newBackupId());
     for (const id of minted) assert.match(id, /^bk_[0-9a-f]{24}$/, "'bk_', then twenty-four random hex characters");
     assert.equal(new Set(minted).size, 50, 'fifty minted at once are fifty ids');
-    assert.ok(s.includes("export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual', by = null, claimed = false, cleanupBy = Infinity, clock = Date.now, settleFailed = true } = {}) {"), 'a manual backup mints its id there');
+    assert.ok(s.includes("export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual', by = null, claimed = false, cleanupBy = Infinity, clock = Date.now, settleFailed = true, putTimeoutMs = STORE_TIMEOUT_MS } = {}) {"), 'a manual backup mints its id there (since §0.341 its put bound too)');
     const b = fn('backup');
     once(b, ind(4, 'const snapId = newBackupId();'), "an import's id is minted the same way, its type 'import'");
     assert.ok(!b.includes('generateSnapId') && !b.includes('bk_snap_'), 'REGRESSION: the old minute-stamped id');

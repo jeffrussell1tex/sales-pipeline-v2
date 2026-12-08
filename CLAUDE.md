@@ -546,7 +546,13 @@ One commit per verified batch; doc patch in the same commit.
   days), its schedule one rule (src/utils/backupSchedule.js — the PUT, the
   job, the health check, the page), a slot claimed by its own id, a failure
   set failed in the batch that records it, retention never the newest
-  stored ready snapshot, every step inside 25 s of the handler's entry.
+  stored ready snapshot younger than 90 days, every step inside its run's time. Since §0.341 (Jeff, 8 Dec: "Backup ceiling now",
+  "Leave them out", "Say it in words", "Refuse it", "raise the time limit"; guide §18b171 rules 5, 7, 9-11): no snapshot
+  outlives 90 days (`RETENTION_CEILING_DAYS`; an unreadable retention read as 90); what a completed erasure leaves
+  out of every new snapshot and every restore is one plan (`erasedPlan`; one reader, src/utils/emailAddresses.js),
+  a restore counting what it wrote (`erasedLanded`) and refusing another workspace's file; a completed erasure stays
+  as it is (export-dsr.mjs, src/utils/dsrRules.js); the scheduled function signs its tick and the job runs in
+  backup-runs-background.mjs under a site lease, 12 minutes from the tick (THE GUARD, BS38-BS54, K11-K14).
 
 ## Frontend conventions
 

@@ -22,10 +22,66 @@
 // meant two of every alert and digest).
 import { db } from '../../db/index.js';
 import { siteJobHeartbeats } from '../../db/schema.js';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, or, lt, lte, ne, isNull } from 'drizzle-orm';
 import { SCHEDULED_JOBS, finishValues, jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
 
 const cronOf = (job) => SCHEDULED_JOBS.find(j => j.job === job)?.cron || null;
+
+// ── A job run in the background (state §0.341 D) ──────────────────────────────
+// Its scheduled function signs the tick and hands it on (_jobTrigger.mjs); the background run holds a lease — a row of
+// its own, `<job>.lease`, never the heartbeat's (the tile ignores a job it does not list) — so one tick runs once and
+// two runs never overlap. Every compare is a drizzle operator on the column with a Date built here, so each instant is
+// written as every stamp writes it (D-c).
+export const LEASE_DEAD_MS = 17 * 60_000;   // a holder is dead by then: its tick's 2-minute window + Netlify's 15-minute limit
+export const leaseJob = (job) => `${job}.lease`;
+
+/**
+ * Takes the lease for the tick `at` (a Date): one upsert, taken only where no run holds it — the last one released it
+ * and started before this tick (a retry or a replay of the same tick is refused), or it is still marked running and
+ * started LEASE_DEAD_MS or more before this tick (its holder is dead). Answers whether it was taken.
+ */
+export async function takeLease(site, job, at) {
+    const now = new Date();
+    const row = siteJobHeartbeats;
+    const taken = await db.insert(siteJobHeartbeats)
+        .values({ site, job: leaseJob(job), lastStartedAt: at, lastStatus: 'running', updatedAt: now })
+        .onConflictDoUpdate({
+            target: [siteJobHeartbeats.site, siteJobHeartbeats.job],
+            set: { lastStartedAt: at, lastStatus: 'running', lastFinishedAt: null, updatedAt: now },
+            setWhere: or(
+                and(or(isNull(row.lastStatus), ne(row.lastStatus, 'running')), lt(row.lastStartedAt, at)),
+                and(eq(row.lastStatus, 'running'), lte(row.lastStartedAt, new Date(at.getTime() - LEASE_DEAD_MS))),
+            ),
+        })
+        .returning({ job: siteJobHeartbeats.job });
+    return taken.length > 0;
+}
+
+/** Gives the lease back: this tick's own lease only (its start is this tick's). Answers whether it was released. */
+export async function releaseLease(site, job, at) {
+    const now = new Date();
+    const done = await db.update(siteJobHeartbeats)
+        .set({ lastStatus: 'done', lastFinishedAt: now, updatedAt: now })
+        .where(and(eq(siteJobHeartbeats.site, site), eq(siteJobHeartbeats.job, leaseJob(job)), eq(siteJobHeartbeats.lastStartedAt, at)))
+        .returning({ job: siteJobHeartbeats.job });
+    return done.length > 0;
+}
+
+/**
+ * The scheduled function could not hand its tick on (`at`, a Date): the job's heartbeat row says so — an error, its
+ * words, one more error — but never over a run that started after the tick (lastStartedAt at or past it). It touches no
+ * lease. Throws as its statement does; its caller logs it.
+ */
+export async function stampTriggerError(site, job, at, words) {
+    const now = new Date();
+    await db.insert(siteJobHeartbeats)
+        .values({ site, job, schedule: cronOf(job), lastFinishedAt: at, lastStatus: 'error', lastError: words, errorCount: 1, updatedAt: now })
+        .onConflictDoUpdate({
+            target: [siteJobHeartbeats.site, siteJobHeartbeats.job],
+            set: { lastFinishedAt: at, lastStatus: 'error', lastError: words, errorCount: sql`${siteJobHeartbeats.errorCount} + 1`, updatedAt: now },
+            setWhere: or(isNull(siteJobHeartbeats.lastStartedAt), lt(siteJobHeartbeats.lastStartedAt, at)),
+        });
+}
 
 async function stampStart(site, job, at) {
     await db.insert(siteJobHeartbeats)

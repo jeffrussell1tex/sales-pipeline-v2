@@ -372,7 +372,7 @@ test('I5f (P14) one manager, their name and their id: a save that changes the na
 
 test("I5g (P14) an Admin's restore clears a manager naming no member here, or the member themselves — the name kept — keeps this org's, and counts it; B's Admin reads none of A's members, and every B row is as seeded", async () => {
     const R = (w) => U(A, `rst_${w}`);
-    const restore = await call(admin, 'PATCH', { entities: { users: [
+    const restore = await call(admin, 'PATCH', { orgId: A, entities: { users: [
         { id: R('b'), email: E(A, 'rst_b'), name: 'Rob Restored', role: 'User', profile: { manager: 'Bob Elsewhere', managerId: U(B, 'bob') } },
         { id: R('self'), email: E(A, 'rst_self'), name: 'Sal Restored', role: 'User', profile: { manager: 'Sal Restored', managerId: R('self') } },
         { id: R('ok'), email: E(A, 'rst_ok'), name: 'Oki Restored', role: 'User', profile: { manager: 'Bob Mprofile', managerId: U(A, 'bob') } },

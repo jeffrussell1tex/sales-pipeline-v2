@@ -54,6 +54,9 @@ const NAMED = [
     { file: 'tests/customer-account.test.mjs',
       text: 'globalThis.setTimeout',
       why: "the real timer saved, never called: a fake installed over it runs withNumberRetry's jittered backoff at once (a setImmediate turn), and the real one is put back after (state §0.318)" },
+    { file: 'tests/backup-store.test.mjs',
+      text: 'AbortSignal.timeout',
+      why: "the real one saved to be put back: BS52's spy records the bound each store call asks for (60 s for the background's put, the store's own for the rest); the signals it hands the fake store never fire and nothing waits on them (state §0.341)" },
 ];
 
 const CLOCK = new Set(['setTimeout', 'setInterval']);

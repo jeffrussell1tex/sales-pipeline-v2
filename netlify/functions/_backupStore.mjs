@@ -11,7 +11,7 @@
 // tests/integration/backups.itest.mjs hand in their own, so no test calls R2.
 import { db } from '../../db/index.js';
 import {
-    backups,
+    backups, dsrQueue,
     opportunities, accounts, contacts, leads, tasks, activities,
     users, settings as settingsTable, quotes, products, pipelines,
     dispatchTechnicians, dispatchVehicles, dispatchEquipment,
@@ -23,7 +23,7 @@ import { QueryBuilder } from 'drizzle-orm/pg-core';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomBytes, createHash } from 'crypto';
-import { CRM_TABLES, DISPATCH_TABLES, SNAPSHOT_SCHEMA, snapshotRows } from '../../src/utils/backupRestore.js';
+import { CRM_TABLES, DISPATCH_TABLES, SNAPSHOT_SCHEMA, snapshotRows, erasedEmailsOf, erasedPlan, activeAddressesOf } from '../../src/utils/backupRestore.js';
 
 // The schema's tables by their export name: CRM_TABLES and DISPATCH_TABLES name them (tests/backup-tables.test.mjs walks it).
 const TABLES = {
@@ -63,7 +63,7 @@ function r2() {
     return _r2;
 }
 const BUCKET = () => process.env.R2_BUCKET;
-const send = (command) => r2().send(command, { abortSignal: AbortSignal.timeout(STORE_TIMEOUT_MS) });
+const send = (command, timeoutMs = STORE_TIMEOUT_MS) => r2().send(command, { abortSignal: AbortSignal.timeout(timeoutMs) });
 
 const ORG_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const ID_RE = /^bk_[0-9a-f]{24}$/;
@@ -95,9 +95,9 @@ function checkedKey(orgId, id, storedKey) {
 
 const isMissing = (e) => e?.name === 'NotFound' || e?.name === 'NoSuchKey' || e?.Code === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
 
-/** Stores a snapshot's file (application/json). */
-export async function storePut(orgId, id, json) {
-    await send(new PutObjectCommand({ Bucket: BUCKET(), Key: keyOf(orgId, id), Body: json, ContentType: 'application/json' }));
+/** Stores a snapshot's file (application/json), bounded by `timeoutMs` — the background job's put waits longer (§0.341 D4). */
+export async function storePut(orgId, id, json, { timeoutMs = STORE_TIMEOUT_MS } = {}) {
+    await send(new PutObjectCommand({ Bucket: BUCKET(), Key: keyOf(orgId, id), Body: json, ContentType: 'application/json' }), timeoutMs);
 }
 
 /** Whether the file is stored: true / false (no such object); any other failure throws. */
@@ -154,36 +154,50 @@ const fieldsOf = (table) => Object.fromEntries(Object.entries(getTableColumns(ta
 /**
  * The org's 19 tables, read in ONE read-only RepeatableRead transaction (revision 6): every table as of one moment, so a
  * deal and the account it names agree. Drizzle builds each statement (no database), the neon client sends them together.
- * @returns {Promise<Map<string, object[]>>}  the file's entity key → rows
+ * Since §0.341 (C4) a 20th statement after them, in the same read: the org's COMPLETED erasures, under ERASURES — never
+ * a table of the file.
+ * @returns {Promise<Map<string, object[]>>}  the file's entity key → rows; ERASURES → { subject, type, status }
  */
+export const ERASURES = 'erasures';
 export async function readOrgTables(orgId) {
     if (typeof orgId !== 'string' || !orgId) throw new Error('_backupStore.readOrgTables: orgId is required.');
     const qb = new QueryBuilder();
     const queries = SNAPSHOT_TABLES.map(({ table }) => qb.select(fieldsOf(table)).from(table).where(eq(table.orgId, orgId)).toSQL());
+    queries.push(qb.select({ subject: dsrQueue.subject, type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue)
+        .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed'))).toSQL());
     const results = await db.$client.transaction(
         queries.map((q) => db.$client.query(q.sql, q.params)),
         { isolationLevel: 'RepeatableRead', readOnly: true },
     );
+    // Every statement answered, or the read failed — never a list of none erased (state §0.292).
+    if (!Array.isArray(results) || results.length !== queries.length) throw new Error('_backupStore.readOrgTables: the read did not answer every statement.');
+    const rowsAt = (i) => { const r = results[i]; return Array.isArray(r) ? r : Array.isArray(r?.rows) ? r.rows : []; };
     const out = new Map();
-    SNAPSHOT_TABLES.forEach(({ key }, i) => {
-        const r = results[i];
-        out.set(key, Array.isArray(r) ? r : Array.isArray(r?.rows) ? r.rows : []);
-    });
+    SNAPSHOT_TABLES.forEach(({ key }, i) => out.set(key, rowsAt(i)));
+    out.set(ERASURES, rowsAt(SNAPSHOT_TABLES.length));
     return out;
 }
 
-/** The file a snapshot stores: { json, recordCount } — every row of the 19 tables, credentials stripped, compact JSON. */
+/**
+ * The file a snapshot stores: { json, recordCount, erasedLeftOut } — every row of the 19 tables, credentials stripped,
+ * compact JSON. An erased person is left out, with what is theirs (state §0.341 C4; Jeff, 8 Dec: "Leave them out"): the
+ * restore's one rule (erasedPlan) over the org's completed erasures (ERASURES), an address the file's own ACTIVE members
+ * hold never left out; held none — every parent in the file is live. The file and the answer carry its counts.
+ */
 export function snapshotFile(orgId, id, tables, takenAt) {
-    const entities = { dispatch: {} };
-    let recordCount = 0;
+    const read = { dispatch: {} };
     for (const { key, dispatch } of SNAPSHOT_TABLES) {
         const rows = snapshotRows(key, tables.get(key));
-        recordCount += rows.length;
-        if (dispatch) entities.dispatch[key] = rows;
-        else entities[key] = rows;
+        if (dispatch) read.dispatch[key] = rows;
+        else read[key] = rows;
     }
-    const json = JSON.stringify({ schema: SNAPSHOT_SCHEMA, snapshotId: id, takenAt, orgId, entities });
-    return { json, recordCount };
+    const plan = erasedPlan(read, erasedEmailsOf(tables.get(ERASURES)), { active: activeAddressesOf(read.users) });
+    const entities = plan.entities;
+    let recordCount = 0;
+    for (const { key, dispatch } of SNAPSHOT_TABLES) recordCount += (dispatch ? entities.dispatch[key] : entities[key]).length;
+    const erasedLeftOut = plan.counts;
+    const json = JSON.stringify({ schema: SNAPSHOT_SCHEMA, snapshotId: id, takenAt, orgId, erasedLeftOut, entities });
+    return { json, recordCount, erasedLeftOut };
 }
 
 const ROW_ANSWER = {
@@ -201,10 +215,10 @@ const ROW_ANSWER = {
  * (the sixth review's #1: the file is left; the failed write takes only a row still running); the error is thrown. `settleFailed` false (the job's claim):
  * the row is left for the caller to set failed, in one batch with its audit row (backup-runs.mjs; the fourth review's #2).
  * @param {string} orgId
- * @param {{ id?: string, type?: 'manual'|'scheduled', by?: string|null, claimed?: boolean, cleanupBy?: number, clock?: () => number, settleFailed?: boolean }} opts
+ * @param {{ id?: string, type?: 'manual'|'scheduled', by?: string|null, claimed?: boolean, cleanupBy?: number, clock?: () => number, settleFailed?: boolean, putTimeoutMs?: number }} opts  putTimeoutMs: the put's bound (the job's background run: STORE_PUT_TIMEOUT_MS)
  * @returns {Promise<object>}  the row as stored (ROW_ANSWER's fields; createdAt as the database prints it)
  */
-export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual', by = null, claimed = false, cleanupBy = Infinity, clock = Date.now, settleFailed = true } = {}) {
+export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual', by = null, claimed = false, cleanupBy = Infinity, clock = Date.now, settleFailed = true, putTimeoutMs = STORE_TIMEOUT_MS } = {}) {
     const objectKey = keyOf(orgId, id);
     const startMs = Date.now();
     if (!claimed) {
@@ -214,8 +228,8 @@ export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual',
     let settleUnknown = false;   // the 'ready' write threw: it may have landed (the sixth review's #1)
     try {
         const tables = await readOrgTables(orgId);
-        const { json, recordCount } = snapshotFile(orgId, id, tables, new Date().toISOString());
-        await storePut(orgId, id, json);
+        const { json, recordCount, erasedLeftOut } = snapshotFile(orgId, id, tables, new Date().toISOString());
+        await storePut(orgId, id, json, { timeoutMs: putTimeoutMs });
         stored = true;
         let row;
         try {
@@ -225,7 +239,7 @@ export async function takeSnapshot(orgId, { id = newBackupId(), type = 'manual',
                 .returning(ROW_ANSWER);
         } catch (e) { settleUnknown = true; throw e; }
         if (!row) throw new Error('_backupStore.takeSnapshot: the snapshot\'s row is gone.');
-        return row;
+        return { ...row, erasedLeftOut };   // what the erasures left out (§0.341 C4): said by its caller, never a column
     } catch (e) {
         // settleFailed false (the job's claim): the caller sets the row failed in one batch with its failure's audit row —
         // left 'running' when that batch fails, for the stale sweep (backup-runs.mjs; the fourth review's #2).

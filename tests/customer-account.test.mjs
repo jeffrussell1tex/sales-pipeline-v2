@@ -193,7 +193,7 @@ test('§0.318 a merge whose batch meets the index (a customer linked since its r
 
 // ── a backup restore ──
 test('§0.318 a backup restore\'s customers: this org\'s read first; one on an account another stands for inserted with none, and said — RUN', async () => {
-    const r = await run('backup', { method: 'PATCH', qs: {}, body: { entities: { dispatch: { customers: [
+    const r = await run('backup', { method: 'PATCH', qs: {}, body: { orgId: 'org_a', entities: { dispatch: { customers: [
         { id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] },
         { id: 'dc8', name: 'Free', accountId: 'x5', customerNumber: 'CUST-0008', customerType: 'commercial', tags: [] },
     ] } } }, rows: (op) => (op.table === 'dispatch_customers' && op.kind === 'select' ? [{ id: 'dc1', accountId: 'x1' }] : op.table === 'accounts' && op.kind === 'select' ? [{ id: 'x1' }, { id: 'x5' }]
@@ -216,7 +216,7 @@ test('§0.318 a restore says only what its insert wrote: a customer unlinked but
         { id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] },   // unlinked (x1 held) — but the insert skips it
         { id: 'dc7', name: 'Stray', accountId: 'other_org_acc', customerNumber: 'CUST-0007', customerType: 'commercial', tags: [] },   // a stray: none, counted
     ];
-    const r = await run('backup', { method: 'PATCH', qs: {}, body: { entities: { dispatch: { customers } } }, rows: (op) => (op.table === 'dispatch_customers' && op.kind === 'select' ? [{ id: 'dc1', accountId: 'x1' }]
+    const r = await run('backup', { method: 'PATCH', qs: {}, body: { orgId: 'org_a', entities: { dispatch: { customers } } }, rows: (op) => (op.table === 'dispatch_customers' && op.kind === 'select' ? [{ id: 'dc1', accountId: 'x1' }]
         : op.table === 'accounts' && op.kind === 'select' ? [{ id: 'x1' }] : op.kind === 'insert' && op.table === 'dispatch_customers' ? [{ id: 'dc7' }] : []) });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.ok(!(r.body.notes || []).some((n) => /restored without/.test(n)), 'the unlinked one the insert skipped is not said restored');
@@ -226,7 +226,7 @@ test('§0.318 a restore says only what its insert wrote: a customer unlinked but
 });
 
 test('§0.318 a restore whose read of this org\'s customers fails restores none of them, said; the rest of Dispatch goes on — RUN', async () => {
-    const r = await run('backup', { method: 'PATCH', qs: {}, body: { entities: { dispatch: {
+    const r = await run('backup', { method: 'PATCH', qs: {}, body: { orgId: 'org_a', entities: { dispatch: {
         customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }],
         vehicles: [{ id: 'dv1', name: 'Van 1' }],
     } } }, rows: (op) => { if (op.table === 'dispatch_customers' && op.kind === 'select') throw Object.assign(new Error('read failed'), { code: '57014' }); return []; } });

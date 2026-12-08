@@ -32,6 +32,12 @@ export const SAID = {
     mrg: "403 Only admins and managers can merge records.",
     secret: "403 Forbidden: use INTERNAL_API_SECRET",
     sig: "401 Invalid webhook signature",
+    tkey: "403 Forbidden: not a tick this site signed (no key)",   // §0.341 D: the backup job's background run
+    tnosig: "403 Forbidden: not a tick this site signed (no signature)",
+    tsig: "403 Forbidden: not a tick this site signed (bad signature)",
+    tbody: "403 Forbidden: not a tick this site signed (bad body)",
+    tsite: "403 Forbidden: not a tick this site signed (wrong site)",
+    tstale: "403 Forbidden: not a tick this site signed (stale)",
     no: "403 Forbidden",
     own: "403 Forbidden: you can only modify your own or unassigned records",
     roster: "403 Your account is not in this organization's roster.",
@@ -147,10 +153,33 @@ export const ANSWERS = {
             ["a restore of a technician and a job reads their licence levels against the org's list", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.326
             ["a restore of a member reads the teams list to pair their team", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.340
             ["a restore whose chunk is not answered goes row by row", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.340
+            ["a restore under a completed erasure reads what it leaves out first", "200 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.341
+            ["a restore of another workspace's file is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],   // §0.341 C5
+            ["a restore of a file naming no workspace is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
+            ["a restore of a file that is null is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
+            ["a restore of a file that is a list is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
+            ["a restore of a file that is text is refused", "400 adm3 adm3 adm3 adm3 adm3 adm3 out"],
         ],
     },
     'netlify/functions/backup-runs.mjs': {   // §0.340: scheduled, no caller — off on a site whose JOBS_ENABLED is not "true"
         plain: { GET: ". . . . . . . .", POST: ". . . . . . . .", PUT: ". . . . . . . .", PATCH: ". . . . . . . .", DELETE: ". . . . . . . .", HEAD: ". . . . . . . ." },
+        aimed: [
+            ["the jobs on and no URL to call: the run was not started, stamped", "500 500 500 500 500 500 500 500"],   // §0.341 D: it signs a tick for its background run
+        ],
+    },
+    'netlify/functions/backup-runs-background.mjs': {   // §0.341 D: no caller but its own trigger — a tick this site signed, else a 403 naming why
+        plain: { GET: "tkey tkey tkey tkey tkey tkey tkey tkey", POST: "tkey tkey tkey tkey tkey tkey tkey tkey", PUT: "tkey tkey tkey tkey tkey tkey tkey tkey", PATCH: "tkey tkey tkey tkey tkey tkey tkey tkey", DELETE: "tkey tkey tkey tkey tkey tkey tkey tkey", HEAD: "tkey tkey tkey tkey tkey tkey tkey tkey" },
+        aimed: [
+            ["a tick this site signed runs, the lease taken and given back", "200 200 200 200 200 200 200 200"],
+            ["a tick whose lease another run holds is skipped", "200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran"],
+            ["a signed tick on a site whose jobs are off is skipped", "200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site"],
+            ["no signature", "tnosig tnosig tnosig tnosig tnosig tnosig tnosig tnosig"],
+            ["a signature over other bytes", "tsig tsig tsig tsig tsig tsig tsig tsig"],
+            ["a signed body that is not a tick", "tbody tbody tbody tbody tbody tbody tbody tbody"],
+            ["a signed tick of another site", "tsite tsite tsite tsite tsite tsite tsite tsite"],
+            ["a signed tick ten minutes old", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+            ["a signed tick ten minutes ahead", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+        ],
     },
     'netlify/functions/calendar-add-event.mjs': {
         plain: { GET: "x x x x x x x x", POST: ". . . . . . . out", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
@@ -433,6 +462,10 @@ export const ANSWERS = {
     },
     'netlify/functions/export-dsr.mjs': {
         plain: { GET: ". adm1 adm1 adm1 adm1 adm1 adm1 out", POST: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PUT: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PATCH: "x adm1 adm1 adm1 adm1 adm1 adm1 out", DELETE: ". adm1 adm1 adm1 adm1 adm1 adm1 out", HEAD: "x adm1 adm1 adm1 adm1 adm1 adm1 out" },
+        aimed: [   // §0.341 C6
+            ['an erasure marked completed reads who holds its address, and a missed save reads the request again', '409 adm1 adm1 adm1 adm1 adm1 adm1 out'],
+            ['a completed erasure is not deleted, said', '409 adm1 adm1 adm1 adm1 adm1 adm1 out'],
+        ],
     },
     'netlify/functions/export-runs.mjs': {
         plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: "x role role role role role role out", PATCH: "x role role role role role role out", DELETE: "x role role role role role role out", HEAD: "x role role role role role role out" },

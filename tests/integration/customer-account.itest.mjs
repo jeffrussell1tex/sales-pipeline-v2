@@ -197,7 +197,7 @@ test('C5 — CONTROL: a merge where only the account merged away has a customer 
 });
 
 test('C6 (red first) — a backup restore: a file customer on an account another customer holds lands with no account, and the restore says so; of two file customers on one free account, the first keeps it', async () => {
-    const FILE = { entities: { dispatch: { customers: [
+    const FILE = { orgId: A, entities: { dispatch: { customers: [
         { id: ID('r_held'), name: 'Cacct Restored Held', accountId: HELD, customerNumber: 'CUST-0960', customerType: 'commercial', tags: [] },
         { id: ID('r_free1'), name: 'Cacct Restored Free 1', accountId: FREE, customerNumber: 'CUST-0961', customerType: 'commercial', tags: [] },
         { id: ID('r_free2'), name: 'Cacct Restored Free 2', accountId: FREE, customerNumber: 'CUST-0962', customerType: 'commercial', tags: [] },

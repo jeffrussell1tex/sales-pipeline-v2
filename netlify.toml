@@ -53,7 +53,9 @@ schedule = "*/5 * * * *"
 schedule = "0 * * * *"
 
 # Backups (state §0.340): every 15 minutes, each org's snapshot taken at its saved time (Daily, Weekly or every 12 hours,
-# UTC), retention swept after it, a failure mailed; the heartbeat gate decides which site runs it.
+# UTC), retention swept after it, a failure mailed; the heartbeat gate decides which site runs it. Since §0.341 the
+# scheduled function only signs its tick and hands it to backup-runs-background (a background function: 15 minutes,
+# no schedule of its own — its name's "-background" is what makes it one), which runs the job.
 [functions."backup-runs"]
 schedule = "*/15 * * * *"
 

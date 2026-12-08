@@ -117,6 +117,12 @@ const OTHERWISE = [
     ['email-inbound', 'users', '"users"."id" = $1', "a member's own signed address names them, and their org"],
     ['lead-intake', 'settings', "->'webToLead'->>'token' = $1", "the company's web form: its own token names the org"],
     ['public-api', 'api_keys', '"key_hash" = $1', 'an API key names its org'],
+    // §0.341 D: the backup job's background run, reached by a signed tick — its one read across orgs (orgsToVisit): which
+    // orgs there are and whether each is due, nothing of theirs; each org then backed up by its own id (BS13, BS14).
+    ...['opportunities', 'accounts', 'contacts', 'leads', 'tasks', 'activities', 'users', 'settings', 'quotes', 'products', 'pipelines', 'dispatch_technicians',
+        'dispatch_vehicles', 'dispatch_equipment', 'dispatch_customers', 'dispatch_service_locations', 'dispatch_jobs', 'dispatch_job_line_items',
+        'dispatch_job_status_history', 'backup_schedule', 'backups', 'audit_log']
+        .map((t) => ['backup-runs-background', t, 'select org_id, bool_or(data) as data, max(last_at)::text as last_at', "a scheduled job's one read across orgs: which orgs there are and whether each is due (BS14)"]),
 ];
 const everyRequest = (f) => [...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({ method })), ...(REQUESTS[f] || []), ...shapesOf(sourceOf(f)), ...(EXTRA[f] || []).map((r) => ({ method: 'GET', ...r }))];
 
@@ -188,7 +194,7 @@ const NO_ORG_IN_TEXT = [
     ...[['digest.mjs', 'from(users)'], ['pipeline-alerts.mjs', 'from(users)'], ['pipeline-alerts.mjs', 'from(opportunities)'], ['pipeline-alerts.mjs', 'from(activities)'], ['pipeline-alerts.mjs', 'from(dispatchCustomers)'], ['pipeline-alerts.mjs', 'from(dispatchServicePlans)'], ['report-deliveries.mjs', 'from(savedReports)'], ['task-reminders.mjs', 'from(users)'], ['task-reminders.mjs', 'from(tasks)']]
         .map(([f, x]) => [f, `db.select().${x}`, "a scheduled job: every org's rows in one read, each handled by its own org (scheduled-job-orgs)"]),
     ...[['score-deals-batch.mjs', 'db.selectDistinct({ orgId: opportunities.orgId })'], ['score-leads-batch.mjs', 'db.selectDistinct({ orgId: leads.orgId })'], ['pipeline-alerts.mjs', "db.select({ orgId: automations.orgId }).from(automations).where(and(eq(automations.triggerEvent, 'task.overdue')"]].map(([f, x]) => [f, x, 'a scheduled job: which orgs there are, nothing of theirs']),
-    ['_heartbeat.mjs', 'db.update(siteJobHeartbeats)', 'the site, no org'], ['email-inbound.mjs', 'from(users).where(eq(users.id, userId))', "a member's own signed address"],
+    ['_heartbeat.mjs', 'db.update(siteJobHeartbeats)', 'the site, no org'], ['_heartbeat.mjs', 'db.update(siteJobHeartbeats)', 'the site, no org — the lease row of a job the site runs (§0.341)'], ['email-inbound.mjs', 'from(users).where(eq(users.id, userId))', "a member's own signed address"],
     ['spiff-claims.mjs', 'where(pairOf(auth.orgId, opportunityId, spiffId, id))', "pairOf's first condition (sales-links pins it)"],
     ['dispatch-status.mjs', 'eq(dispatchJobs.publicToken, token)', "the job's own token"], ['lead-intake.mjs', "'webToLead'->>'token'", "the form's own token"], ['public-api.mjs', 'eq(apiKeys.keyHash, keyHash)', "the key's own hash"], ['job-status.mjs', 'eq(siteJobHeartbeats.site, site)', 'the site, no org'],
     ['documents.mjs', 'where(eq(documents.id, documentId))', 'a new id held by any org'], ['documents.mjs', 'where(eq(documents.id, row.id))', 'a new id held by any org'],

@@ -91,7 +91,10 @@ test('HOLDS: the page says what is true — its title, what a snapshot holds and
         assert.ok(!html.includes(old) && !BD.includes(old), `REGRESSION: the page claims "${old}"`);
     }
     // The sub-line names the retention once the schedule is read.
-    assert.ok(BD.includes("const keptWords = !scheduleRead ? '' : retentionReadable(schedule.retentionDays) ? `, each kept ${schedule.retentionDays} days` : ', kept until a retention is picked';"));
+    // §0.341 (B-10): the ceiling said — the newest kept until a newer one is stored or it is 90 days old; a held retention
+    // the job cannot read runs at 90.
+    assert.ok(BD.includes("const keptWords = !scheduleRead ? '' : retentionReadable(schedule.retentionDays) ? `, each kept ${schedule.retentionDays} days (the newest until a newer one is stored or it is ${RETENTION_CEILING_DAYS} days old)` : `, kept ${RETENTION_CEILING_DAYS} days until a retention is picked`;"));
+    assert.ok(!BD.includes("', kept until a retention is picked'"), 'REGRESSION (§0.341): "kept until a retention is picked" — the job deletes at 90');
     assert.ok(BD.includes('sub={`Scheduled snapshots of this workspace\'s records${keptWords}. A restore adds back what is missing — it never changes or removes a record.`}'));
     assert.ok(!BD.includes('updatedBy='), 'REGRESSION: "Last: … by System"');
 });
@@ -387,8 +390,11 @@ test('WINDOWS: the Restore window restores the snapshot — says what it does, a
     assert.ok(html.includes('Settings come back only where this workspace has none — Slack then comes back disconnected; connect it again in Settings → Connected apps. Where this workspace has its settings, Slack stays as it is.'),
         'REGRESSION: the window says Slack comes back disconnected — only true where the settings row lands (the review\'s #9/#24)');
     assert.ok(!html.includes('<li>Slack comes back disconnected'));
-    assert.ok(html.includes('A contact, lead, Dispatch customer or member whose email address matches the Subject of a GDPR Erasure request marked Completed in Settings → Data is left out, and counted. A request deleted, or no longer Completed, leaves no one out.'),
-        'the erased rule as it runs: by email address, those four, while Completed (the review\'s #8/#20)');
+    // Since §0.341 (C7; Jeff, 8 Dec: "skipping a wider set of erased people", "Refuse it"): the rule as erasedPlan runs it.
+    assert.ok(html.includes('A person a GDPR Erasure request marked Completed in Settings → Data names by email address — a contact, lead, Dispatch customer, technician or member — is left out, with the logged emails, activities and tasks that are theirs alone and a Dispatch customer\'s locations and jobs; a link or address naming them on a record that stays is cleared. Each is counted. An address an active member here holds is never left out.'),
+        'the erased rule as it runs: by email address, while Completed (§0.341)');
+    assert.ok(html.includes('A file from another workspace is refused — a restore takes only this workspace\'s own backups.'), 'another workspace\'s file (§0.341 C5)');
+    assert.ok(!html.includes('leaves no one out'), 'REGRESSION (§0.341): a completed erasure can no longer be deleted or reopened');
     assert.ok(html.includes('2,394') && html.includes('2.1 MB') && html.includes('Scheduled'));
     assert.ok(html.includes('to confirm') && html.includes('placeholder="RESTORE"'));
     assert.ok(/<button[^>]*disabled=""[^>]*>Restore<\/button>/.test(html), 'unarmed: disabled until RESTORE is typed');
@@ -439,17 +445,77 @@ test('HEALTH: "Backups running" reads the newest stored ready snapshot by the or
 });
 
 // ── GDPR ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('GDPR: an Erasure says backups keep the person until their retention deletes them — the newest kept, none while no retention is read — and what a restore leaves out: by email address, while Completed', () => {
+test('GDPR: an Erasure says backups keep the person until their retention deletes them — on a pass of the job once older than it — and what every new backup and every restore leave out once Completed, by one email address; a completed erasure stays as it is (§0.341 C7)', () => {
     const ex = read('src/Tabs/settings/data/ExportDetail.jsx');
     const words = ex.match(/^export const ERASURE_BACKUP_WORDS = '((?:[^'\\]|\\.)*)';$/m)?.[1].replace(/\\'/g, "'");
-    assert.equal(words, 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days. '
-        + 'The newest stored snapshot is kept until a newer one is stored, and while the saved retention is not one of those, no backup is deleted). '
-        + 'While this request is marked Completed, a restore leaves out every contact, lead, Dispatch customer and member whose email address matches its Subject — '
-        + 'so log the person\'s email address as the Subject: a Subject that is not an email address matches no one. '
-        + 'If the request is deleted or no longer marked Completed, a restore no longer leaves them out.');
+    assert.equal(words, 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). '
+        + 'Once this request is marked Completed, every new backup and every restore leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — '
+        + 'with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; '
+        + 'while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. '
+        + 'A completed erasure stays as it is: it cannot be deleted or reopened.');
+    for (const old of ['no backup is deleted', 'no longer leaves them out']) assert.ok(!ex.includes(old), `REGRESSION (§0.341): "${old}"`);
+    // F1 (§0.341 C6): Mark complete deletes nothing — said on the queue and on the press.
+    assert.ok(ex.includes("title={d.type === 'erasure' ? COMPLETE_DELETES_NOTHING : undefined}"));
     for (const old of ['7 to 90 days', 'never brings them back']) assert.ok(!ex.includes(old), `REGRESSION: "${old}" (the review's #8/#20, #21)`);
     assert.ok(ex.includes("{type === 'erasure' && <div style={{ marginTop:6, fontSize:12, color:T.inkMid }}>{ERASURE_BACKUP_WORDS}</div>}"), 'the new request\'s window, for an Erasure');
-    assert.ok(ex.includes('desc={`Data Subject Requests — respond within 30 days per GDPR Art. 15–17. Erasure: ${ERASURE_BACKUP_WORDS}`}'), 'the queue');
+    assert.ok(ex.includes('desc={`Data Subject Requests — respond within 30 days per GDPR Art. 15–17. Erasure: ${ERASURE_BACKUP_WORDS} ${COMPLETE_DELETES_NOTHING}`}'), 'the queue');
+    // The Backup page's Snapshots card: a snapshot taken before the erasure still holds them (Jeff, 8 Dec: "Say it in words").
+    const bd = read('src/Tabs/settings/data/BackupDetail.jsx');
+    assert.ok(bd.includes("export const SNAPSHOT_ERASURE_WORDS = 'A snapshot taken before a GDPR erasure was marked Completed still holds that person — its Download is the file as it was taken; a restore of it leaves them out.';"));
+    assert.ok(bd.includes('desc={`Newest first, in your time (${zone}). A stored snapshot can be downloaded or restored. ${SNAPSHOT_ERASURE_WORDS}`}>'));
+});
+
+// The GDPR queue's press and window (§0.341 C6; the grading's survivors): Mark complete shows a request the server hands
+// back as stored — "already" said as nothing, any other refusal said and never put back over it; a landed completion
+// says the records still holding the address; a new erasure whose Subject names no single address is refused in words,
+// nothing sent. RUN: each handler extracted from the screen and run.
+test('GDPR: Mark complete adopts the request the server hands back — "already" said as nothing, a completed erasure or a stale row said and shown as stored; the records still holding the address said; a new erasure naming no single address refused before it is sent — RUN (§0.341 C6)', async () => {
+    const ex = read('src/Tabs/settings/data/ExportDetail.jsx');
+    const D = await import(new URL('src/utils/dsrRules.js', ROOT).href);
+    const press = between(ex, '    const handleDsrStatus = async (dsr, newStatus) => {', '\n    };') + '\n    };';
+    const answerOf = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+    const run = async (answer) => {
+        const st = { dsr: [{ id: 'dsr_1', type: 'erasure', subject: 'gone@example.com', status: 'in-progress', notes: null }], said: [], notices: [] };
+        const h = new Function('setDsrItems', 'dbFetch', 'setDsrNotice', 'setActionError', 'errorSched', 'writeRefusalOf', 'refusalError', 'unknownOf', 'maybeSaid', 'failureWords',
+            `${press}\nreturn handleDsrStatus;`)(
+            (f) => { st.dsr = f(st.dsr); }, async () => answer, (v) => st.notices.push(v),
+            (v) => { if (typeof v !== 'function') st.said.push(v); }, { current: null },
+            W.writeRefusalOf, W.refusalError, W.unknownOf, W.maybeSaid, W.failureWords);
+        await h(st.dsr[0], 'completed');
+        return st;
+    };
+    const STORED = { id: 'dsr_1', type: 'erasure', subject: 'gone@example.com', status: 'completed', notes: 'done by Kai' };
+    // "already": an earlier press landed — the request as stored, nothing said.
+    const already = await run(answerOf(409, { error: D.ALREADY_WORDS, code: 'already', dsr: STORED }));
+    assert.deepEqual(already.dsr, [STORED], 'REGRESSION: an earlier press that landed not shown as stored');
+    assert.deepEqual(already.said, [], 'REGRESSION: "already" said as a refusal');
+    // A completed erasure (or a row changed since): shown as stored, its words said — never put back over it.
+    const done = await run(answerOf(409, { error: D.ERASURE_DONE_WORDS, code: 'completedErasure', dsr: STORED }));
+    assert.deepEqual(done.dsr, [STORED], 'REGRESSION: the request as stored not shown, or put back over it');
+    assert.deepEqual(done.said, [`Request dsr_1 was not marked complete — ${D.ERASURE_DONE_WORDS}`]);
+    // A body naming another request is not this row: refused, put back, said.
+    const other = await run(answerOf(409, { error: D.STALE_WORDS, code: 'stale', dsr: { ...STORED, id: 'dsr_9' } }));
+    assert.deepEqual(other.dsr.map((d) => d.status), ['in-progress'], 'put back');
+    assert.deepEqual(other.said, [`Request dsr_1 was not marked complete — ${D.STALE_WORDS}`]);
+    // Landed with the records here still holding the address: said, kept until closed.
+    const held = await run(answerOf(200, { dsr: STORED, notice: D.stillHeldWords(3) }));
+    assert.deepEqual(held.dsr, [STORED]);
+    assert.deepEqual(held.notices, [`Request dsr_1: ${D.stillHeldWords(3)}`], 'REGRESSION: the records still holding the address unsaid');
+    assert.deepEqual((await run(answerOf(200, { dsr: STORED, notice: '' }))).notices, [], 'no records still holding it: nothing said');
+    // The new request's window: an erasure whose Subject names no single address is refused here, in the server's words.
+    const save = between(ex, '    const handleSave = async () => {\n        if (!subject.trim()) return;', '\n    };') + '\n    };';
+    const saveRun = async (subject, type) => {
+        const st = { errors: [], sent: [] };
+        const h = new Function('subject', 'type', 'notes', 'newId', 'setSaveError', 'setSaving', 'onSave', 'erasureSubjectRefusal', `${save}\nreturn handleSave;`)(
+            subject, type, '', 'dsr_new', (v) => st.errors.push(v), () => {}, async (body) => { st.sent.push(body); return null; }, D.erasureSubjectRefusal);
+        await h();
+        return st;
+    };
+    const refused = await saveRun('Jane Doe', 'erasure');
+    assert.deepEqual(refused.sent, [], 'REGRESSION: an erasure naming no address sent');
+    assert.deepEqual(refused.errors, [D.erasureSubjectRefusal('Jane Doe')]);
+    assert.deepEqual((await saveRun('Jane <jane@example.com>', 'erasure')).sent, [{ id: 'dsr_new', subject: 'Jane <jane@example.com>', type: 'erasure', notes: null }], 'one address: sent');
+    assert.deepEqual((await saveRun('Jane Doe', 'access')).sent.length, 1, 'an access request names any subject');
 });
 
 // ── POLICY (for Jeff's review) ─────────────────────────────────────────────────────────────────────────────────────────
@@ -460,10 +526,18 @@ test('POLICY: the privacy policy names Cloudflare R2 among the sub-processors, t
     assert.ok(subs.includes('<strong>Cloudflare</strong> — R2 object storage that holds the documents you upload and your organization\'s backups.'));
     const s6 = between(p, '<div class="section" id="s6">', '<!-- 7 -->');
     assert.ok(s6.includes('7, 14, 30, 60 or 90 days (30 by default)') && s6.includes('A snapshot contains no passwords, API keys or other credentials.'));
-    assert.ok(s6.includes('If the retention period saved is not one of those, no snapshot is deleted until one is chosen.'), 'an unreadable retention deletes nothing (the review\'s #21)');
-    assert.ok(p.includes('<li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements. Data already copied into a backup snapshot stays in that snapshot until it is deleted under your organization\'s backup retention period (see Backups in section 6: the newest snapshot is kept until a newer one is stored). '
-        + 'Once your organization marks an erasure request completed, a restore leaves out the contacts, leads, field-service customers and members whose email address matches that request; other records that mention you may come back.</li>'));
-    for (const old of ['(at most 90 days)', 'a restore never brings that data back']) assert.ok(!p.includes(old), `REGRESSION: the policy says "${old}" (the review's #8/#20, #21)`);
+    // §0.341 (Jeff, 8 Dec: "stay with 90 day deletion policy", "Backup ceiling now"; B-1): the mechanism as the job runs it.
+    assert.ok(s6.includes('Each snapshot is deleted by the backup job, which runs every 15 minutes, on a pass after the snapshot is older than the retention period your organization\'s Admin chooses — 7, 14, 30, 60 or 90 days (30 by default). '
+        + 'The newest snapshot is kept until a newer one is stored, and is deleted the same way once it is older than 90 days. '
+        + 'If the retention period saved is not one of those, snapshots are deleted once they are older than 90 days. '
+        + 'A deletion that fails is tried again on every pass and recorded in your organization\'s audit log.'), 'the ceiling in §6 (§0.341)');
+    for (const old of ['no snapshot is deleted until one is chosen', 'the newest snapshot is kept until a newer one replaces it']) assert.ok(!s6.includes(old), `REGRESSION (§0.341): §6 says "${old}"`);
+    // Since §0.341 (C7): every new backup and every restore, by the wider rule; the 90-day ceiling.
+    assert.ok(p.includes('<li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements. Data already copied into a backup snapshot stays in that snapshot until it is deleted under your organization\'s backup retention period (see Backups in section 6: each snapshot is deleted on a pass of the backup job after it is older than that period — the newest kept until a newer one is stored or it is 90 days old — and a deletion that fails is tried again on every pass). '
+        + 'Once your organization marks an erasure request completed, every new backup and every restore leave out the contacts, leads, field-service customers and technicians, and members whose email address is that request\'s subject (unless an active member of your organization holds that address, when nothing holding it is left out), with the logged emails, activities and tasks that are theirs alone, and clear a link naming you on a record that stays. '
+        + 'Other records that mention you by name or in free text remain until your organization deletes them.</li>'));
+    assert.ok(!p.includes('other records that mention you may come back'), 'REGRESSION (§0.341): the restore-only words');
+    for (const old of ['(at most 90 days)', 'a restore never brings that data back', 'no snapshot is kept more than 90 days', 'none is kept past 90 days']) assert.ok(!p.includes(old), `REGRESSION: the policy says "${old}" (the review's #8/#20, #21)`);
     assert.ok(p.includes('If you cancel or terminate your account, we will delete your data within 90 days unless we are legally required to retain it longer.'), 'the cancellation promise as it stood — not changed here');
 });
 

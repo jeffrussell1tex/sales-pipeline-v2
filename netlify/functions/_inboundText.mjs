@@ -6,6 +6,8 @@
 // into one space before storing the body, so the viewer built to show an email
 // with its line breaks kept had nothing to keep. Attachments were not looked at.
 // Reachable by `node --test` without a database, like _slackWebhook.mjs.
+// emailAddressesIn's one copy is src/utils/emailAddresses.js since §0.341 (the erasure rule reads the form it cuts).
+import { emailAddressesIn } from '../../src/utils/emailAddresses.js';
 
 /**
  * Body text as it will be stored: CRLF → LF; runs of spaces and tabs → one
@@ -71,8 +73,7 @@ export function notesOf({ subject, body, attachmentNames = [] }, max) {
 // ── The envelope (state §0.105, handoff item 27) ─────────────────────────────
 
 /** Every email address in a raw header value — display names, angle brackets and commas tolerated — lower-cased. */
-export const emailAddressesIn = (s) =>
-    (String(s || '').match(/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/gi) || []).map(a => a.toLowerCase());
+export { emailAddressesIn };
 
 /**
  * Resend's parsed `headers` as one lower-cased map, whichever of its two shapes

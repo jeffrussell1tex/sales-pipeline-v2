@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { ROOT, ROLES, ask, functionFiles, load, shapesOf, sourceOf } from './gates/engine.mjs';
+import { signTrigger } from '../netlify/functions/_jobTrigger.mjs';   // the backup job's signed tick (state §0.341 D)
 import { mailsOwner } from '../netlify/functions/_dealMail.mjs';
 
 const REQUESTS = {};
@@ -310,9 +311,12 @@ test('the hourly quote reminders: an org that cannot be read is counted and left
 });
 
 test('the backups: an org whose schedule cannot be read is counted and left, the other backed up, the run a 500 (state §0.340; the review\'s #16)', async () => {
-    const handler = await load('backup-runs');
+    // Since §0.341 (D) the job runs in its background function, on a tick this site signed, holding the lease.
+    const handler = await load('backup-runs-background');
+    const KEY = { SETTINGS_ENCRYPTION_KEY: 'failed-reads-only' };
     // Two orgs holding data, each on a Daily 03:00 schedule with no snapshot yet — both due on any run.
     const rowsWith = (failAt) => { let n = 0; return (op) => {
+        if (op.table === 'site_job_heartbeats') return [{ job: 'backup-runs.lease' }];   // the lease taken, released
         if (op.kind === 'select' && op.table === 'backup_schedule') { n++; if (failAt === 'all' || n === failAt) down(); }
         if (op.table === 'backup_schedule') return [{ orgId: 'org_x', frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '' }];
         if (op.table !== 'backups') return [];
@@ -322,7 +326,9 @@ test('the backups: an org whose schedule cannot be read is counted and left, the
     }; };
     const run = async (failAt) => {
         let res;
-        await ask(async (e, c) => (res = await handler(e, c)), 'backup-runs', { method: 'POST', env: { JOBS_ENABLED: 'true' }, rows: rowsWith(failAt),
+        const tick = signTrigger({ at: new Date().toISOString(), site: 'local' }, KEY);
+        await ask(async (e, c) => (res = await handler(e, c)), 'backup-runs-background', { method: 'POST', env: { JOBS_ENABLED: 'true', ...KEY }, rows: rowsWith(failAt),
+            body: tick.body, headers: { 'x-backup-run': tick.signature },
             execute: () => [{ org_id: 'org_1', data: true }, { org_id: 'org_2', data: true }] }, 'Admin');
         const claimed = G.ops.filter((o) => o.kind === 'insert' && o.table === 'backups').map((o) => o.given?.orgId);
         return { status: res?.statusCode, body: JSON.parse(res?.body || '{}'), claimed };

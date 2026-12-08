@@ -1,7 +1,7 @@
 // backup-runs.mjs — every org's scheduled snapshot (state §0.340, batch 4d; Jeff, 7 Dec: a scheduled function takes each
 // org's snapshot at its saved time, deletes past retention, mails its failure address, each org settled on its own;
 // every org is backed up — no saved schedule is Daily, 03:00 UTC, kept 30 days). Every 15 minutes (netlify.toml), on the
-// one site whose JOBS_ENABLED is "true" (withHeartbeat).
+// one site whose JOBS_ENABLED is "true" — since §0.341 D its background run (below), stamped by withHeartbeat there.
 //
 // The orgs: one cross-tenant statement — the distinct org ids of the 19 tables a snapshot holds, of backups and of
 // backup_schedule (revision 3), with each org's schedule, its newest scheduled snapshot that did not fail and its oldest
@@ -40,11 +40,11 @@
 // its slot. Any org that failed makes the run a 500 (state §0.292); the claims keep Netlify's retry from taking a slot
 // twice.
 //
-// The run's time (revision 12; the review's #4; the third review's #1, #6). Netlify ends a scheduled function at 30 s.
-// The deadline is BUDGET_MS (25 s) from the handler's entry — withHeartbeat's startedAt, taken before its start stamp, so
-// that statement is spent inside the budget. After the deadline only the finish stamp runs (HEARTBEAT_MS, 2 s): 25 + 2 =
-// 27 s, 3 s to spare; with no startedAt the run's own start is used, and a start stamp of DB_STEP_MS before it still ends
-// by 1 + 25 + 2 = 28 s. The allowances: a statement DB_STEP_MS (no statement has a timeout of its own, so this is an
+// The run's time (revision 12; the review's #4; the third review's #1, #6), as first written for a scheduled function,
+// which Netlify ends at 30 s. The deadline is `budgetMs` from `started` — BUDGET_MS (25 s) from the run's own start when
+// none is given; since §0.341 D the background run hands it the signed tick and BACKGROUND_BUDGET_MS (below). After the
+// deadline only the finish stamp runs (HEARTBEAT_MS, 2 s): in 30 s, 25 + 2 = 27 s, 3 s to spare, and a start stamp of
+// DB_STEP_MS before the run's start still ends by 1 + 25 + 2 = 28 s. The allowances: a statement DB_STEP_MS (no statement has a timeout of its own, so this is an
 // allowance, not a bound), an audit row RECORD_MS (its insert, the destinations' read, their delivery bounded by
 // DELIVERY_TIMEOUT_MS, its record), a mail MAIL_MS (the org's name, then the send, each bounded), a snapshot SNAPSHOT_MS,
 // a retention row RETENTION_ROW_MS (two store calls, each bounded by STORE_TIMEOUT_MS, and the row's delete). An org is
@@ -57,7 +57,7 @@
 //
 // The arithmetic. A claim needs SNAPSHOT_MS + RECORD_MS = 10 s + 7 s = 17 s left — the snapshot's worst case (the claim,
 // the read, a put that times out at 6 s, the failed settle) and the audit row its failure owes — so every claim starts in
-// the first 25 - 17 = 8 s after the handler's entry. At about 2 s an org with a snapshot (K6's 2,400 rows, UKG's size,
+// the first 25 - 17 = 8 s after the run's start. At about 2 s an org with a snapshot (K6's 2,400 rows, UKG's size,
 // took 1.3-1.4 s on the test database, 8 Dec) that is about 4 snapshots a run, 16 an hour: orgs sharing one slot are all
 // taken inside the health check's 2 h grace (backupSchedule.js HEALTH_GRACE_MS) up to about 2 x 16 = 32 of them; past that
 // the last read as not running until their turn — a slot left is first in the next run, never lost. The failure mail is
@@ -65,10 +65,23 @@
 // has no time to mail is mailed first on the org's next visit. A retention row needs RETENTION_ROW_MS + RECORD_MS = 20 s
 // left, so retention starts in a run's first 5 s: the visit order above hands those seconds to the orgs with rows past
 // retention, oldest first, each leaving the order once its rows are gone (tests/backup-store.test.mjs BS29, 40 orgs).
+//
+// The background run (state §0.341 D; Jeff, 8 Dec: "raise the time limit"). The arithmetic above is the run's within a
+// scheduled function's 30 s; the job now runs in a background function, 15 minutes. This file's handler is the trigger:
+// on the site whose JOBS_ENABLED is "true" it signs the tick (_jobTrigger.mjs) and POSTs it to
+// backup-runs-background.mjs, which checks it, takes the lease (_heartbeat.mjs takeLease — one run a tick, never two at
+// once) and runs runBackups with BACKGROUND_BUDGET_MS counted from the signed tick, its snapshots' puts bounded by
+// STORE_PUT_TIMEOUT_MS. Netlify's 202 says only that it took the call. A call that was refused or answered nothing else
+// is stamped on the job's heartbeat (stampTriggerError) — "was not started" and a 500, which Netlify retries with a new
+// tick; one that went unanswered "may not have started" and a 200, never a retry that could start a second run beside
+// it. The same arithmetic holds with the larger numbers: a claim needs snapshotMs(STORE_PUT_TIMEOUT_MS) + RECORD_MS
+// = 71 s left, so claims start through the run's first 12 min - 71 s.
 import { db } from '../../db/index.js';
 import { backups, backupSchedule, auditLog } from '../../db/schema.js';
 import { and, eq, inArray, asc, desc, ne, like, or, sql } from 'drizzle-orm';
-import { withHeartbeat } from './_heartbeat.mjs';
+import { stampTriggerError } from './_heartbeat.mjs';
+import { signTrigger, TRIGGER_HEADER } from './_jobTrigger.mjs';
+import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
 import { writeAudit } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'node:crypto';
@@ -76,13 +89,13 @@ import { DELIVERY_TIMEOUT_MS } from './_auditPayload.mjs';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { orgIdentityFor } from './_orgIdentity.mjs';
 import { takeSnapshot, slotBackupId, keyOf, storeRemove, SNAPSHOT_TABLES, JOB_MAKER, STORE_TIMEOUT_MS } from './_backupStore.mjs';
-import { readSchedule, dueSlot, slotIsDue, notifyAddressOk } from '../../src/utils/backupSchedule.js';
+import { readSchedule, dueSlot, slotIsDue, notifyAddressOk, RETENTION_CEILING_DAYS, retentionHeldWords } from '../../src/utils/backupSchedule.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
 
 export const HARD_LIMIT_MS = 30_000;    // Netlify ends a scheduled function at 30 s
 export const HEARTBEAT_MS = 2_000;      // the heartbeat's finish stamp, after the run (_heartbeat.mjs stampFinish)
-export const BUDGET_MS = 25_000;        // from the handler's entry (withHeartbeat's startedAt, before its start stamp)
+export const BUDGET_MS = 25_000;        // from the run's start (`started`) in a 30 s function; the background's is BACKGROUND_BUDGET_MS
 export const ORG_CEILING_MS = 10_000;   // an org is started only with this much left: its schedule, the sweep's read, the due read
 export const MAIL_TIMEOUT_MS = 5_000;
 export const IDENTITY_TIMEOUT_MS = 2_000;   // the mail's org name (orgIdentityFor — Clerk unbounded): none after this
@@ -91,7 +104,16 @@ export const MAX_ATTEMPTS = 3;
 export const DB_STEP_MS = 1_000;
 export const RECORD_MS = 3 * DB_STEP_MS + DELIVERY_TIMEOUT_MS;          // writeAudit: its insert, the destinations' read, their delivery and its record
 export const MAIL_MS = IDENTITY_TIMEOUT_MS + MAIL_TIMEOUT_MS;           // the org's name, then the send
-export const SNAPSHOT_MS = 4 * DB_STEP_MS + STORE_TIMEOUT_MS;           // the claim, the read, the put, the settle (or the failed one)
+export const snapshotMs = (putMs) => 4 * DB_STEP_MS + putMs;           // the claim, the read, the put, the settle (or the failed one)
+export const SNAPSHOT_MS = snapshotMs(STORE_TIMEOUT_MS);
+// The background run (§0.341 D4): its budget counted from the signed tick, settled before the next */15 tick; a
+// snapshot's put waits up to a minute there; Netlify ends a background function 15 minutes after its entry, and the
+// entry is at most the trigger's window (2 minutes) after the tick.
+export const BACKGROUND_BUDGET_MS = 720_000;
+export const BACKGROUND_HARD_LIMIT_MS = 900_000;
+export const STORE_PUT_TIMEOUT_MS = 60_000;
+export const DISPATCH_TIMEOUT_MS = 8_000;   // the trigger's call to the background function: Netlify answers 202 at once
+export const BACKGROUND_PATH = '/.netlify/functions/backup-runs-background';
 export const RETENTION_ROW_MS = 2 * STORE_TIMEOUT_MS + DB_STEP_MS;     // storeRemove's delete and its check, then the row's delete
 export const SWEEP_CAP = 5;             // stale rows set failed a pass
 export const RETENTION_CAP = 25;        // retention rows a pass
@@ -107,6 +129,8 @@ const QUEUED = ' · failure mail queued';
 const MAILED_LATER = 'backup.failure_mailed';
 const FAILED_FIELDS = { id: backups.id, type: backups.type, attempts: backups.attempts, createdAt: sql`${backups.createdAt}::text` };
 const STALE = () => sql`${backups.createdAt} < localtimestamp - interval '15 minutes'`;
+// The ceiling (§0.341): the newest stored snapshot is spared only while younger than this — no parameter (BS14's stand).
+const YOUNG = () => sql`${backups.createdAt} >= localtimestamp - ${sql.raw(`interval '${RETENTION_CEILING_DAYS} days'`)}`;
 
 /**
  * The orgs to visit: one statement across tenants (revision 3) — the distinct org ids of the 19 tables, of backup_schedule
@@ -118,7 +142,8 @@ const STALE = () => sql`${backups.createdAt} < localtimestamp - interval '15 min
  * org with data whose slot is due and not taken, or with work a run left — a stale row or a queued mail its schedule can
  * send (the fifth review's #1) — first (the second review's #3); then an org whose oldest such row is past its own
  * retention, the oldest first (the fourth review's #1); then the oldest newest snapshot, none first (the review's #5);
- * then by id. Within the first, the oldest newest snapshot first too.
+ * then by id. Within the first, the oldest newest snapshot first too — after the orgs whose own scheduled claim hung, each
+ * of those last (§0.341 D5).
  * @param {string[]|null} orgIds  limit to these (a test, or a hand run on Jeff's go); null is every org
  * @param {Date} now  the run's instant, for the slots and the retention
  * @returns {Promise<{ orgId: string, data: boolean, due: boolean, pending: boolean, overdue: boolean }[]>}  pending: a
@@ -126,16 +151,16 @@ const STALE = () => sql`${backups.createdAt} < localtimestamp - interval '15 min
  */
 export async function orgsToVisit(orgIds = null, now = new Date()) {
     if (Array.isArray(orgIds) && !orgIds.length) return [];
-    const NO_TIMES = sql`null::timestamp as last_at, null::timestamp as oldest_at, false as stale, false as queued`;
+    const NO_TIMES = sql`null::timestamp as last_at, null::timestamp as oldest_at, false as stale, false as queued, false as hung`;
     const NO_SCHEDULE = sql`null::varchar as frequency, null::integer as weekday, null::varchar as time_utc, null::integer as retention_days, null::varchar as notify`;
     const parts = [
         ...SNAPSHOT_TABLES.map(({ table }) => sql`select distinct ${table.orgId} as org_id, true as data, ${NO_TIMES}, ${NO_SCHEDULE} from ${table}`),
         sql`select ${backupSchedule.orgId} as org_id, true as data, ${NO_TIMES}, ${backupSchedule.frequency} as frequency, ${backupSchedule.weekday} as weekday, ${backupSchedule.timeUtc} as time_utc, ${backupSchedule.retentionDays} as retention_days, ${backupSchedule.notifyOnFailure} as notify from ${backupSchedule}`,
-        sql`select ${backups.orgId} as org_id, false as data, max(${backups.createdAt}) filter (where ${backups.type} in ('scheduled', 'automated') and (${backups.status} <> 'failed' or coalesce(${backups.attempts}, 0) >= ${sql.raw(String(MAX_ATTEMPTS))})) as last_at, min(${backups.createdAt}) filter (where ${backups.status} <> 'running' and ${backups.id} is distinct from "kept"."id") as oldest_at, bool_or(${backups.status} = 'running' and ${STALE()}) as stale, false as queued, ${NO_SCHEDULE} from ${backups} left join (select distinct on (${backups.orgId}) ${backups.orgId} as org_id, ${backups.id} as id from ${backups} where ${backups.status} = 'ready' and ${backups.type} <> 'import' and ${backups.objectKey} is not null order by ${backups.orgId}, ${backups.createdAt} desc) as "kept" on "kept"."org_id" = ${backups.orgId} group by ${backups.orgId}`,
-        sql`select distinct ${auditLog.orgId} as org_id, false as data, null::timestamp as last_at, null::timestamp as oldest_at, false as stale, true as queued, ${NO_SCHEDULE} from ${auditLog} where ${auditLog.action} = ${'backup.failed'} and ${auditLog.detail} like ${`%${QUEUED}`} and not exists (select 1 from ${auditLog} as "mailed" where "mailed"."org_id" = ${auditLog.orgId} and "mailed"."action" = ${MAILED_LATER} and "mailed"."entity_id" = ${auditLog.id})`,
+        sql`select ${backups.orgId} as org_id, false as data, max(${backups.createdAt}) filter (where ${backups.type} in ('scheduled', 'automated') and (${backups.status} <> 'failed' or coalesce(${backups.attempts}, 0) >= ${sql.raw(String(MAX_ATTEMPTS))})) as last_at, min(${backups.createdAt}) filter (where ${backups.status} <> 'running' and ${backups.id} is distinct from "kept"."id") as oldest_at, bool_or(${backups.status} = 'running' and ${STALE()}) as stale, false as queued, bool_or(${backups.type} in ('scheduled', 'automated') and ${backups.status} = 'running' and ${STALE()}) as hung, ${NO_SCHEDULE} from ${backups} left join (select distinct on (${backups.orgId}) ${backups.orgId} as org_id, ${backups.id} as id from ${backups} where ${backups.status} = 'ready' and ${backups.type} <> 'import' and ${backups.objectKey} is not null and ${YOUNG()} order by ${backups.orgId}, ${backups.createdAt} desc) as "kept" on "kept"."org_id" = ${backups.orgId} group by ${backups.orgId}`,
+        sql`select distinct ${auditLog.orgId} as org_id, false as data, null::timestamp as last_at, null::timestamp as oldest_at, false as stale, true as queued, false as hung, ${NO_SCHEDULE} from ${auditLog} where ${auditLog.action} = ${'backup.failed'} and ${auditLog.detail} like ${`%${QUEUED}`} and not exists (select 1 from ${auditLog} as "mailed" where "mailed"."org_id" = ${auditLog.orgId} and "mailed"."action" = ${MAILED_LATER} and "mailed"."entity_id" = ${auditLog.id})`,
     ];
     const only = Array.isArray(orgIds) ? sql` where org_id in (${sql.join(orgIds.map((id) => sql`${String(id)}`), sql`, `)})` : sql``;
-    const res = await db.execute(sql`select org_id, bool_or(data) as data, max(last_at)::text as last_at, min(oldest_at)::text as oldest_at, bool_or(stale) as stale, bool_or(queued) as queued, max(frequency) as frequency, max(weekday) as weekday, max(time_utc) as time_utc, max(retention_days) as retention_days, max(notify) as notify from (${sql.join(parts, sql` union all `)}) as visited${only} group by org_id order by org_id`);
+    const res = await db.execute(sql`select org_id, bool_or(data) as data, max(last_at)::text as last_at, min(oldest_at)::text as oldest_at, bool_or(stale) as stale, bool_or(queued) as queued, bool_or(hung) as hung, max(frequency) as frequency, max(weekday) as weekday, max(time_utc) as time_utc, max(retention_days) as retention_days, max(notify) as notify from (${sql.join(parts, sql` union all `)}) as visited${only} group by org_id order by org_id`);
     const rows = Array.isArray(res) ? res : res?.rows || [];
     const at = now instanceof Date ? now : new Date(now);
     const msOf = (text) => { const iso = instantOfText(text); const v = iso ? Date.parse(iso) : NaN; return Number.isFinite(v) ? v : null; };
@@ -150,16 +175,21 @@ export async function orgsToVisit(orgIds = null, now = new Date()) {
         const due = !!slot && slotIsDue(slot, lastMs == null ? null : new Date(lastMs).toISOString());
         // Work a run left (the fifth review's #1): a row the stale sweep fails, a queued mail step 0 can send.
         const pending = flag(r.stale) || (flag(r.queued) && !!schedule.notifyOnFailure && notifyAddressOk(schedule.notifyOnFailure));
-        // Past retention by the schedule as read (none for a retention it cannot read: nothing is deleted then).
+        // Past retention by the schedule as read (a retention it cannot read runs at the 90-day ceiling — §0.341).
         const days = schedule.retentionDays;
         const oldestMs = msOf(r.oldest_at);
-        const pastMs = days != null && oldestMs != null && oldestMs < at.getTime() - days * DAY_MS ? oldestMs : null;
+        const pastMs = oldestMs != null && oldestMs < at.getTime() - days * DAY_MS ? oldestMs : null;
         const overdue = pastMs != null && pastMs < at.getTime() - (days + 1) * DAY_MS;
-        return { orgId: r.org_id, data, due, pending, overdue, lastMs, pastMs };
+        // A scheduled claim of its own still running past 15 minutes: an earlier attempt that hung (§0.341 D5).
+        const hung = flag(r.hung);
+        return { orgId: r.org_id, data, due, pending, overdue, lastMs, pastMs, hung };
     });
     const rank = (v) => (v.due || v.pending ? 0 : v.pastMs != null ? 1 : 2);
     const nullsFirst = (x, y) => (x === y ? 0 : x == null ? -1 : y == null ? 1 : x - y);
+    // Within the first rank, an org whose own scheduled claim hung goes after the orgs with none (§0.341 D5): a snapshot
+    // that hangs again holds the run until its end, so the others are taken first.
     visits.sort((a, b) => (rank(a) - rank(b))
+        || (rank(a) === 0 ? Number(a.hung) - Number(b.hung) : 0)
         || (rank(a) === 1 ? a.pastMs - b.pastMs : nullsFirst(a.lastMs, b.lastMs))
         || (a.orgId < b.orgId ? -1 : a.orgId > b.orgId ? 1 : 0));
     return visits.map(({ orgId, data, due, pending, overdue }) => ({ orgId, data, due, pending, overdue }));
@@ -322,7 +352,8 @@ async function failWithRecords(orgId, records, setFailed, { schedule, stored, le
 
 /**
  * Retention (design "Scheduled job"; Jeff: "Age out too" — a restore's row ages out with the rest): this org's rows older
- * than retentionDays on the database's clock, oldest first, but the newest stored ready snapshot and any row still
+ * than retentionDays on the database's clock, oldest first, but the newest stored ready snapshot — while it is younger than
+ * the 90-day ceiling, or on a due visit whose snapshot was deferred (`keepNewest`; §0.341 B1, B4) — and any row still
  * running; each file removed first (a file that would not go keeps its row for the next pass), then the row by id AND
  * org. Bounded (the review's #4): a row starts only while the time left covers its worst case and the audit row then
  * owed, at most RETENTION_CAP a pass — the rest wait for the next. One 'backup.expired' row for the pass names each
@@ -331,24 +362,29 @@ async function failWithRecords(orgId, records, setFailed, { schedule, stored, le
  * nothing writes 'backup.retention_failed' naming every file past retention still stored (the second review's #1) —
  * one row a UTC day: none when the newest such row is today's (the third review's #2). A pass that started no row for
  * lack of time is `deferred`.
- * @param {{ left?: () => number, sayUnread?: boolean, today?: string }} opts  the time left in the run; whether an
- *   unreadable retention is said; the run's UTC day (YYYY-MM-DD)
- * @returns {Promise<{ expired: number, kept: number, waiting: number, skipped: boolean, deferred: boolean }>}
+ * A held retention the job cannot read (`unread`: { held }) runs at the ceiling and is said first, before the time gate
+ * (B-13), when `sayUnread` and the record's time is left — its action 'backup.retention_skipped' kept (audit-coverage).
+ * @param {number} retentionDays  a whole number of days, 1 to 90 — anything else throws (fail closed; §0.341 B-2)
+ * @param {{ left?: () => number, sayUnread?: boolean, today?: string, unread?: { held: unknown }|null, keepNewest?: boolean }} opts
+ *   the time left in the run; whether an unreadable retention is said; the run's UTC day (YYYY-MM-DD); the held
+ *   retention it could not read; whether the newest stored is kept whatever its age (a deferred due snapshot)
+ * @returns {Promise<{ expired: number, kept: number, waiting: number, deferred: boolean }>}
  */
-export async function sweepRetention(orgId, retentionDays, { left = () => Infinity, sayUnread = true, today = dayInZone(new Date(), 'UTC') } = {}) {
-    if (retentionDays == null) {
-        if (sayUnread && left() >= RECORD_MS) {
-            await writeAudit(orgId, {
-                action: 'backup.retention_skipped', entityType: 'backup', entityId: `sched_${orgId}`, entityName: 'Backup schedule',
-                detail: 'The retention saved is not 7, 14, 30, 60 or 90 days — no backup was deleted. Pick one in Settings → Data → Backup & restore.',
-                userId: null, userName: JOB_NAME,
-            });
-        }
-        return { expired: 0, kept: 0, waiting: 0, skipped: true, deferred: false };
+export async function sweepRetention(orgId, retentionDays, { left = () => Infinity, sayUnread = true, today = dayInZone(new Date(), 'UTC'), unread = null, keepNewest = false } = {}) {
+    if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > RETENTION_CEILING_DAYS) {
+        throw new Error(`retention: ${String(retentionDays)} days is not a whole number from 1 to ${RETENTION_CEILING_DAYS}`);
     }
-    if (left() < 2 * DB_STEP_MS) return { expired: 0, kept: 0, waiting: 0, skipped: false, deferred: true };
+    if (unread && sayUnread && left() >= RECORD_MS) {
+        await writeAudit(orgId, {
+            action: 'backup.retention_skipped', entityType: 'backup', entityId: `sched_${orgId}`, entityName: 'Backup schedule',
+            detail: `${retentionHeldWords(unread.held)} — backups older than ${RETENTION_CEILING_DAYS} days are deleted until one is picked. Pick one in Settings → Data → Backup & restore.`,
+            userId: null, userName: JOB_NAME,
+        });
+    }
+    if (left() < 2 * DB_STEP_MS) return { expired: 0, kept: 0, waiting: 0, deferred: true };
     const [newest] = await db.select({ id: backups.id }).from(backups)
-        .where(and(eq(backups.orgId, orgId), eq(backups.status, 'ready'), ne(backups.type, 'import'), sql`${backups.objectKey} is not null`))
+        .where(and(eq(backups.orgId, orgId), eq(backups.status, 'ready'), ne(backups.type, 'import'), sql`${backups.objectKey} is not null`,
+            keepNewest ? undefined : YOUNG()))
         .orderBy(desc(backups.createdAt)).limit(1);
     const old = (await db.select({ id: backups.id, objectKey: backups.objectKey, createdAt: sql`${backups.createdAt}::text` }).from(backups)
         .where(and(eq(backups.orgId, orgId), ne(backups.status, 'running'),
@@ -375,6 +411,8 @@ export async function sweepRetention(orgId, retentionDays, { left = () => Infini
             `${plural(gone.length, 'backup', 'backups')} older than ${retentionDays} days deleted — taken ${taken}`,
             kept ? `${plural(kept, 'file', 'files')} not removed — kept for the next run` : '',
             waiting ? `${waiting} more wait${waiting === 1 ? 's' : ''} for the next pass` : '',
+            // The ceiling took the newest stored file (§0.341 B-9): said, so the record shows none was kept.
+            !newest && gone.some((r) => r.objectKey) ? `no snapshot younger than ${RETENTION_CEILING_DAYS} days is stored — none was kept` : '',
         ].filter(Boolean).join(' · ');
         // The rows and their one record in one batch — one transaction (the sixth review's #2): a batch that fails deletes
         // no row, so none goes unsaid; each, its file already gone, is deleted with its record on the next pass (storeRemove
@@ -405,7 +443,7 @@ export async function sweepRetention(orgId, retentionDays, { left = () => Infini
         }
     }
     // Rows past retention and none started for lack of time: deferred, not a pass that ran (the third review's #2).
-    return { expired: gone.length, kept, waiting, skipped: false, deferred: done === 0 && old.length > 0 };
+    return { expired: gone.length, kept, waiting, deferred: done === 0 && old.length > 0 };
 }
 
 export const COUNT_KEYS = Object.freeze(['swept', 'sweepDeferred', 'due', 'snapshotDeferred', 'taken', 'failed', 'expired', 'kept', 'retentionWaiting', 'retentionDeferred', 'mailed', 'notMailed', 'mailedLater', 'retentionSkipped']);
@@ -414,15 +452,15 @@ export const COUNT_KEYS = Object.freeze(['swept', 'sweepDeferred', 'due', 'snaps
  * One org's pass. A read or write that fails throws (the org failed); a snapshot that failed is answered as `failure`,
  * after its retention ran — the org failed too; so is a retention pass whose files would not go and that deleted none,
  * and a retention deferred while a row is more than a day past it (`overdue`, from orgsToVisit; the fourth review's #1).
- * @param {{ now?: Date, data?: boolean, overdue?: boolean, deadline?: number, clock?: () => number }} opts  deadline: the
- *   run's end, on `clock`
+ * @param {{ now?: Date, data?: boolean, overdue?: boolean, deadline?: number, clock?: () => number, putTimeoutMs?: number }} opts
+ *   deadline: the run's end, on `clock`; putTimeoutMs: its snapshot's put bound (the background's STORE_PUT_TIMEOUT_MS)
  * @returns {Promise<{ counts: object, failure: Error|null }>}
  */
-export async function backUpOrg(orgId, { now = new Date(), data = true, overdue = false, deadline = Infinity, clock = Date.now } = {}) {
+export async function backUpOrg(orgId, { now = new Date(), data = true, overdue = false, deadline = Infinity, clock = Date.now, putTimeoutMs = STORE_TIMEOUT_MS } = {}) {
     const left = () => deadline - clock();
     const counts = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0]));
     const [stored] = await db.select().from(backupSchedule).where(eq(backupSchedule.orgId, orgId)).limit(1);
-    const { schedule, notes } = readSchedule(stored || null);
+    const { schedule, notes, fallbacks } = readSchedule(stored || null);
     const mailable = !!schedule.notifyOnFailure && notifyAddressOk(schedule.notifyOnFailure);
     // The steps before the due read keep its statement's time (the third review's #1): they see the time left less it.
     const beforeDue = () => left() - (data ? DB_STEP_MS : 0);
@@ -458,13 +496,19 @@ export async function backUpOrg(orgId, { now = new Date(), data = true, overdue 
             .orderBy(desc(backups.createdAt)).limit(1);
         if (slot && slotIsDue(slot, newest ? instantOfText(newest.createdAt) : null)) {
             counts.due = 1;
-            if (left() < SNAPSHOT_MS + RECORD_MS) counts.snapshotDeferred = 1;   // unclaimed: the next run takes it, first
-            else failure = await claimAndTake(orgId, { slot, schedule, stored, notes, left, deadline, clock, counts, mailable });
+            if (left() < snapshotMs(putTimeoutMs) + RECORD_MS) counts.snapshotDeferred = 1;   // unclaimed: the next run takes it, first
+            else failure = await claimAndTake(orgId, { slot, schedule, stored, notes, left, deadline, clock, counts, mailable, putTimeoutMs });
         }
     }
-    // Nothing of the org's own left to back up, or its pass done: its backups age out. An unreadable retention is said
-    // on a visit whose slot is due (an org with no data of its own: each visit, as before) — not on every visit.
-    const r = await sweepRetention(orgId, schedule.retentionDays, { left, sayUnread: !data || counts.due === 1, today: dayInZone(now, 'UTC') });
+    // Nothing of the org's own left to back up, or its pass done: its backups age out. An unreadable retention runs at
+    // the 90-day ceiling (§0.341) and is said on a visit whose slot is due (an org with no data of its own: each visit,
+    // as before) — not on every visit. A due visit whose snapshot was deferred keeps the newest stored, whatever its age,
+    // until the next visit takes the slot (B4).
+    const unreadable = fallbacks.includes('retentionDays');
+    const r = await sweepRetention(orgId, schedule.retentionDays, {
+        left, sayUnread: !data || counts.due === 1, today: dayInZone(now, 'UTC'),
+        unread: unreadable ? { held: stored?.retentionDays ?? null } : null, keepNewest: counts.snapshotDeferred === 1,
+    });
     counts.expired = r.expired;
     counts.kept = r.kept;
     // Files that would not go and none deleted: retention has stopped — the org failed, so the heartbeat shows it.
@@ -473,7 +517,7 @@ export async function backUpOrg(orgId, { now = new Date(), data = true, overdue 
     if (!failure && r.deferred && overdue) failure = new Error('retention: a backup more than a day past retention waits — this run had no time for it');
     counts.retentionWaiting = r.waiting;
     counts.retentionDeferred = r.deferred ? 1 : 0;
-    counts.retentionSkipped = r.skipped ? 1 : 0;
+    counts.retentionSkipped = unreadable ? 1 : 0;
     return { counts, failure };
 }
 
@@ -481,7 +525,7 @@ export async function backUpOrg(orgId, { now = new Date(), data = true, overdue 
 // claimed again while under MAX_ATTEMPTS, by this org alone. Then the snapshot; a failure set failed in one batch with its
 // audit row (the fourth review's #2 — a batch that fails leaves the row 'running', said by a later sweep). Answers the
 // failure.
-async function claimAndTake(orgId, { slot, schedule, stored, notes, left, deadline, clock, counts, mailable }) {
+async function claimAndTake(orgId, { slot, schedule, stored, notes, left, deadline, clock, counts, mailable, putTimeoutMs }) {
     const id = slotBackupId(orgId, slot);
     const claimed = await db.insert(backups)
         .values({ id, orgId, type: 'scheduled', status: 'running', recordCount: 0, sizeBytes: 0, durationMs: 0, triggeredBy: JOB_MAKER, objectKey: keyOf(orgId, id), attempts: 1 })
@@ -494,7 +538,7 @@ async function claimAndTake(orgId, { slot, schedule, stored, notes, left, deadli
     if (!claimed.length) return null;
     try {
         // A failed snapshot's stored file is removed only while the time left still covers its audit row after it.
-        await takeSnapshot(orgId, { id, type: 'scheduled', by: JOB_MAKER, claimed: true, cleanupBy: deadline - RECORD_MS, clock, settleFailed: false });
+        await takeSnapshot(orgId, { id, type: 'scheduled', by: JOB_MAKER, claimed: true, cleanupBy: deadline - RECORD_MS, clock, settleFailed: false, putTimeoutMs });
         counts.taken = 1;
         return null;
     } catch (e) {
@@ -512,13 +556,16 @@ async function claimAndTake(orgId, { slot, schedule, stored, notes, left, deadli
 }
 
 /**
- * One run over every org (or `orgIds`), each settled on its own, inside BUDGET_MS of `started`.
- * @param {{ now?: Date, orgIds?: string[]|null, clock?: () => number, started?: number }} opts  started: the handler's
- *   entry on `clock` (withHeartbeat's startedAt) — the run's own start when none is given
+ * One run over every org (or `orgIds`), each settled on its own, inside `budgetMs` of `started`.
+ * @param {{ now?: Date, orgIds?: string[]|null, clock?: () => number, started?: number, budgetMs?: number, putTimeoutMs?: number }} opts
+ *   started: when the run's time counts from, on `clock` — the signed tick in the background run (§0.341 D-4), the run's
+ *   own start when none is given; budgetMs: BUDGET_MS, or BACKGROUND_BUDGET_MS there; putTimeoutMs: a snapshot's put bound.
+ *   A `started` or `budgetMs` that is no finite number throws (D-a): no run without a deadline.
  * @returns {Promise<{ statusCode: number, body: string }>}  500 when any org failed
  */
-export async function runBackups({ now = new Date(), orgIds = null, clock = Date.now, started = clock() } = {}) {
-    const deadline = started + BUDGET_MS;
+export async function runBackups({ now = new Date(), orgIds = null, clock = Date.now, started = clock(), budgetMs = BUDGET_MS, putTimeoutMs = STORE_TIMEOUT_MS } = {}) {
+    if (!Number.isFinite(started) || !Number.isFinite(budgetMs)) throw new Error('backup-runs: the run has no deadline — started and budgetMs must be numbers.');
+    const deadline = started + budgetMs;
     const orgs = await orgsToVisit(orgIds, now);
     const total = { orgs: orgs.length, visited: 0, deferred: 0, ...Object.fromEntries(COUNT_KEYS.map((k) => [k, 0])), orgsFailed: 0 };
     for (const { orgId, data, overdue } of orgs) {
@@ -530,7 +577,7 @@ export async function runBackups({ now = new Date(), orgIds = null, clock = Date
         }
         total.visited++;
         try {
-            const { counts, failure } = await backUpOrg(orgId, { now, data, overdue, deadline, clock });
+            const { counts, failure } = await backUpOrg(orgId, { now, data, overdue, deadline, clock, putTimeoutMs });
             for (const k of COUNT_KEYS) total[k] += counts[k];
             if (failure) { total.orgsFailed++; console.error(`backup-runs: org ${orgId}: failed —`, failure?.message); }
         } catch (e) {
@@ -542,8 +589,53 @@ export async function runBackups({ now = new Date(), orgIds = null, clock = Date
     return { statusCode: 200, body: JSON.stringify(total) };
 }
 
-// The deadline counts from the handler's entry: withHeartbeat's startedAt, before its start stamp (the third review's #6).
-const run = async (_event, _context, { startedAt } = {}) => {
-    return runBackups(startedAt instanceof Date && Number.isFinite(startedAt.getTime()) ? { started: startedAt.getTime() } : {});
-};
-export const handler = withHeartbeat('backup-runs', run);
+/**
+ * The trigger (§0.341 D1): the scheduled function hands its tick to the background run. Off where JOBS_ENABLED is not
+ * "true" — the wrapper's own words, no stamp. Else ONE instant: signed as its ISO, handed to the stamp as a Date.
+ * Exactly 202 is Netlify taking the call (not that the run started or passed its check) — 200 `{ dispatched: true }`.
+ * Any other answer, a redirect, no URL or no key: nothing started — stamped "was not started" and a 500 (Netlify retries
+ * with a new tick). No answer (the timeout, a throw): stamped "may not have started" and a 200 `{ dispatched: 'unknown' }`
+ * — a 500 would buy a retry that signs a new tick and may start a second run (D-d). A stamp that fails is logged.
+ * @param {{ env?: object, fetchFn?: typeof fetch, now?: Date }} opts
+ */
+export async function dispatchRun({ env = process.env, fetchFn = fetch, now = new Date() } = {}) {
+    if (!jobsEnabled(env)) {
+        console.log('backup-runs: skipped — JOBS_ENABLED is not "true" on this site');
+        return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' }) };
+    }
+    const site = siteKey(env);
+    const stamp = async (words) => {
+        try { await stampTriggerError(site, 'backup-runs', now, words); }
+        catch (e) { console.error(`backup-runs@${site}: the trigger's error stamp failed —`, e?.message); }
+    };
+    const notStarted = async (why) => {
+        const error = `The background run was not started: ${why}`;
+        await stamp(error);
+        return { statusCode: 500, body: JSON.stringify({ dispatched: false, error }) };
+    };
+    const base = typeof env.URL === 'string' ? env.URL.trim().replace(/\/+$/, '') : '';
+    if (!base) return notStarted('the site has no URL (URL is not set)');
+    let signed;
+    try { signed = signTrigger({ at: now.toISOString(), site }, env); }
+    catch { return notStarted('no signing key (SETTINGS_ENCRYPTION_KEY is not set)'); }
+    let res;
+    try {
+        res = await fetchFn(base + BACKGROUND_PATH, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', [TRIGGER_HEADER]: signed.signature },
+            body: signed.body,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
+        });
+    } catch (e) {
+        const why = e?.name === 'TimeoutError' || e?.name === 'AbortError' ? `no answer within ${DISPATCH_TIMEOUT_MS / 1000} s` : `the call failed (${e?.message || 'no reason given'})`;
+        const error = `The background run may not have started: ${why}`;
+        await stamp(error);
+        return { statusCode: 200, body: JSON.stringify({ dispatched: 'unknown', error }) };
+    }
+    if (res.status === 202) return { statusCode: 200, body: JSON.stringify({ dispatched: true }) };
+    const redirected = res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400);
+    return notStarted(redirected ? `the call was redirected (status ${res.status})` : `the call was answered ${res.status}`);
+}
+
+export const handler = async () => dispatchRun();

@@ -507,6 +507,7 @@ export const usersWrites = (file, src) => {
 // _links.mjs clearMemberLinks: reads the members a restore landed; its .set names no name (state §0.205)
 const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the table (SNAPSHOT_TABLES, state §0.340) — it writes none
     '_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value',
+    'backup.mjs (top) value',   // the tables an erasure's plan touches (TOUCHED_TABLES, review §0.341 #2): asked which rows this org holds, and read back by the table (restored.get) — it writes none
     'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, and its landed members read back by the table (restored.get) — since §0.340 in restoreEntities
     'lead-requests.mjs handler value',   // an approve claims its requester's row (ownerClaim — a select for update, it writes nothing; state §0.279)
     'users-sync.mjs handler .set', 'users-sync.mjs handler .values',

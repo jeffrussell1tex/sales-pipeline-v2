@@ -18,10 +18,10 @@ import { clearStrayLinks, funnelInOrg, pipelinesInOrg } from './_links.mjs';
 // Backups stored, scheduled and restored (state §0.340, batch 4d): the store and the snapshot, the schedule's one rule,
 // and what a restore lands.
 import { takeSnapshot, newBackupId, storeGet, storeHead, storeLink, keyOf, JOB_MAKER, LINK_TTL_S } from './_backupStore.mjs';
-import { scheduleRefusal, scheduleMerged, readSchedule, backupFileName, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, WEEKDAYS } from '../../src/utils/backupSchedule.js';
+import { scheduleRefusal, scheduleMerged, readSchedule, scheduleWords, backupFileName, DEFAULT_SCHEDULE, SCHEDULE_FIELDS } from '../../src/utils/backupSchedule.js';
 import {
     keysOff, withoutSlack, fileHadSlack, SLACK_NOTE, restoredDateOf, instantOfText,
-    erasedEmailsOf, erasedSkip, erasedWords, membersLanding, membersOffWords,
+    erasedEmailsOf, erasedUnreadOf, erasedUnreadWords, erasedPlan, erasedPlanNotes, erasedLanded, activeAddressesOf, cutFormsOf, membersLanding, membersOffWords,
     datesFellBackWords, stagesOffWords, pipelinesOffWords, ownersOffWords, ownersOff, OWNED_KEYS, withoutJobTokens,
 } from '../../src/utils/backupRestore.js';
 import { teamNamesOf } from '../../src/utils/teamMembership.js';
@@ -50,6 +50,14 @@ const headers = {
 // merged account's and contact's archive date, a lead's score date — so the app's own backup dropped every row holding
 // one, silently; and it made a Date of a job's invoice paid date, a text column, which then could not be stored.
 const dateKeysOf = (table) => Object.entries(getTableColumns(table)).filter(([, c]) => c.dataType === 'date').map(([k]) => k);
+
+// The table of each file entity an erasure's plan touches (erasedPlan's `touched`, by key): asked which of its rows this
+// org holds before the import row, and what the insert wrote after it (review §0.341 #2).
+const TOUCHED_TABLES = Object.freeze({
+    contacts, leads, users, technicians: dispatchTechnicians, customers: dispatchCustomers,
+    activities, tasks, opportunities, quotes,
+    serviceLocations: dispatchServiceLocations, jobs: dispatchJobs, jobLineItems: dispatchJobLineItems, jobStatusHistory: dispatchJobStatusHistory,
+});
 
 // What a restore says of a table's rows the database would not take, of the rows it never answered for, and of the
 // file's rows already here (state §0.205 — 15 Oct "Fix both in 4b-2", 16 Oct "Fix both"; the review). Never which
@@ -136,6 +144,20 @@ const NO_FILE = {
     notReady: 'This snapshot is not ready — it has no stored file.',
     gone: 'This snapshot\'s file is no longer stored.',
     notOwn: 'This snapshot\'s stored key is not its own — its file is not read.',
+    otherOrg: 'This snapshot\'s file names another workspace — it is not read.',
+};
+// A file the restore is handed names its workspace (state §0.341 C5; Jeff, 8 Dec: "Refuse it"): every backup this app
+// made does — a 1.0 file's export and a stored snapshot's alike. A check against picking the wrong file, not proof of
+// where a file came from (signing the files is filed).
+const FILE_ORG_WORDS = Object.freeze({
+    other: 'This file is from another workspace — a restore takes only this workspace\'s own backups.',
+    none: 'This file is not a backup this app made — every backup names its workspace.',
+});
+const fileOrgRefusal = (payload, orgId) => {
+    const fileOrg = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.orgId : undefined;
+    if (typeof fileOrg !== 'string') return { statusCode: 400, headers, body: JSON.stringify({ code: 'notABackup', error: FILE_ORG_WORDS.none }) };
+    if (fileOrg !== orgId) return { statusCode: 400, headers, body: JSON.stringify({ code: 'otherWorkspace', error: FILE_ORG_WORDS.other }) };
+    return null;
 };
 const noFile = (error) => ({ statusCode: 409, headers, body: JSON.stringify({ code: 'noFile', error }) });
 const notFound = () => ({ statusCode: 404, headers, body: JSON.stringify({ error: 'Snapshot not found' }) });
@@ -152,9 +174,6 @@ function noFileOf(snap, orgId) {
 const zoneReadable = (zone) => backupFileName('1970-01-01T00:00:00Z', zone) !== null;
 const zoneShown = (zone) => JSON.stringify(String(zone ?? '').slice(0, 60));
 
-// The schedule in the audit row's words.
-const scheduleWords = (s) => `${s.frequency}${s.frequency === 'Weekly' && Number.isInteger(s.weekday) ? ` on ${WEEKDAYS[s.weekday] || `day ${s.weekday}`}` : ''} at ${s.timeUtc} UTC · keep ${s.retentionDays} days${s.notifyOnFailure ? ' · failures mailed' : ''}`;
-
 // ── The restore (state §0.340: one pipeline for a file and for a stored snapshot) ─────────────────────────────────────
 // PATCH /backup with a file, and PATCH /backup?id= with a stored snapshot's file the server reads, land through it alike —
 // the Import-from-file rules: add back what is missing, never overwrite or remove. Its body keeps the indent it had
@@ -162,15 +181,77 @@ const scheduleWords = (s) => `${s.frequency}${s.frequency === 'Weekly' && Number
 // (revision 7): an import row 'running', settled at the end — ready, partial (some rows written, errors), or failed.
 // `source`: null for a file, else { id, createdAt } of the snapshot; `sizeBytes`: the file's.
 async function restoreEntities(orgId, userId, payload, { source = null, sizeBytes = 0 } = {}) {
-    const ents = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.entities : null;
-    if (!ents || typeof ents !== 'object') {
+    const given = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload.entities : null;
+    if (!given || typeof given !== 'object') {
         return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing entities key' }) };
     }
-    // An erased person never comes back (Jeff, 7 Dec: "Skip and count"): the org's COMPLETED erasure requests, read before
-    // anything is written — a read that fails throws, to the handler's 500, never a list of none erased (state §0.292).
-    const erased = erasedEmailsOf(await db.select({ subject: dsrQueue.subject, type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue)
-        .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed'))));
-    let erasedSkipped = 0;    // the people left out for it
+    // An erased person never comes back (Jeff, 7 Dec: "Skip and count"; 8 Dec: "skipping a wider set of erased people"):
+    // the org's COMPLETED erasure requests, read before anything is written — a read that fails throws, to the handler's
+    // 500, never a list of none erased (state §0.292). One naming no single address leaves no one out, and is said (C1).
+    const dsr = await db.select({ subject: dsrQueue.subject, type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue)
+        .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed')));
+    const erasedAll = erasedEmailsOf(dsr);
+    const erasedUnread = erasedUnreadOf(dsr);
+    // What an erasure leaves out is one rule (state §0.341 C2-C3, erasedPlan): the person, what is theirs alone, and every
+    // link or address naming them on a record that stays. Read first — still before the import row, each read thrown on a
+    // failure: the addresses this org's ACTIVE members hold (never left out — C6-5); which of the records the plan would
+    // leave out this org still holds (those take nothing with them: they are still here); and this org's own people the
+    // plan counts as kept — a contact whose full name a left-out person's matches, and any person holding the form inbound
+    // cuts an erased address to (C2-1).
+    let erased = new Set();   // the addresses left out: the erased, less an active member's
+    let plan = null;
+    const heldTouched = {};   // the ids of the rows the plan touched that this org holds, by entity key
+    if (erasedAll.size) {
+        const active = activeAddressesOf(await db.select({ email: users.email, profile: users.profile, active: users.active }).from(users)
+            .where(and(eq(users.orgId, orgId), eq(users.active, true))));
+        erased = new Set([...erasedAll].filter((a) => !active.has(a)));
+        const pre = erasedPlan(given, erasedAll, { active });
+        const idsHeld = async (table, ids) => {
+            const list = [...new Set(ids.map(String))];
+            if (!list.length) return new Set();
+            return new Set((await db.select({ id: table.id }).from(table).where(and(eq(table.orgId, orgId), inArray(table.id, list)))).map((r) => r.id));
+        };
+        const held = {
+            contacts: await idsHeld(contacts, pre.left.contacts),
+            leads: await idsHeld(leads, pre.left.leads),
+            customers: await idsHeld(dispatchCustomers, pre.left.customers),
+            jobs: await idsHeld(dispatchJobs, pre.left.jobs),
+        };
+        const names = new Set();
+        if (pre.outNames.length) {
+            const wanted = new Set(pre.outNames);
+            for (const c of await db.select({ firstName: contacts.firstName, lastName: contacts.lastName }).from(contacts).where(eq(contacts.orgId, orgId))) {
+                const n = `${c.firstName || ''} ${c.lastName || ''}`.trim().toLowerCase();
+                if (wanted.has(n)) names.add(n);
+            }
+        }
+        const addresses = new Set();
+        const cuts = [...cutFormsOf(erased)];
+        if (cuts.length) {
+            const lowered = (col) => sql`lower(btrim(${col}))`;
+            const reads = [
+                db.select({ a: lowered(contacts.email) }).from(contacts).where(and(eq(contacts.orgId, orgId), inArray(lowered(contacts.email), cuts))),
+                db.select({ a: lowered(contacts.personalEmail) }).from(contacts).where(and(eq(contacts.orgId, orgId), inArray(lowered(contacts.personalEmail), cuts))),
+                db.select({ a: lowered(leads.email) }).from(leads).where(and(eq(leads.orgId, orgId), inArray(lowered(leads.email), cuts))),
+                db.select({ a: lowered(users.email) }).from(users).where(and(eq(users.orgId, orgId), inArray(lowered(users.email), cuts))),
+                db.select({ a: lowered(sql`${users.profile}->>'personalEmail'`) }).from(users).where(and(eq(users.orgId, orgId), inArray(lowered(sql`${users.profile}->>'personalEmail'`), cuts))),
+                db.select({ a: lowered(dispatchTechnicians.email) }).from(dispatchTechnicians).where(and(eq(dispatchTechnicians.orgId, orgId), inArray(lowered(dispatchTechnicians.email), cuts))),
+                db.select({ a: lowered(dispatchCustomers.contactEmail) }).from(dispatchCustomers).where(and(eq(dispatchCustomers.orgId, orgId), inArray(lowered(dispatchCustomers.contactEmail), cuts))),
+            ];
+            for (const read of reads) for (const r of await read) if (r.a) addresses.add(r.a);
+        }
+        plan = erasedPlan(given, erasedAll, { held, active, kept: { addresses, names } });
+        // Which rows the plan left out or changed this org already holds (review §0.341 #2): a restore adds only what is
+        // missing, so those are not written — never said left out or cleared, but counted as still here (erasedLanded).
+        const touchedIds = new Map();
+        const want = (key, id) => { if (id != null) (touchedIds.get(key) || touchedIds.set(key, []).get(key)).push(id); };
+        for (const kind of ['people', 'records']) for (const [key, ids] of Object.entries(plan.touched[kind])) for (const id of ids) want(key, id);
+        for (const [key, rows] of Object.entries(plan.touched.fields)) for (const [id] of rows) want(key, id);
+        for (const [key, ids] of Object.entries(plan.touched.unread)) for (const id of ids) want(key, id);
+        for (const [key, ids] of touchedIds) heldTouched[key] = await idsHeld(TOUCHED_TABLES[key], ids);
+    }
+    const ents = plan ? plan.entities : given;
+    let erasedSkipped = plan ? erasedLanded(plan.touched, { held: heldTouched }).people : 0;    // the people left out for it — not one still here
     let heldByLogin = 0;      // member rows whose login a member here holds: already here (revision 1)
     let datesFellBack = 0;    // dates the file held that could not be read (revision 5)
     let slackInFile = false;  // the file's settings held a Slack connection (revision 9)
@@ -356,9 +437,7 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             for (const { key, table } of crmEntities) {
                 let rows = ents[key];
                 if (!Array.isArray(rows) || rows.length === 0) continue;
-                // An erased person never lands (Jeff, 7 Dec: "Skip and count"): a contact or lead by its address. Members
-                // were decided above (membersLanding).
-                if (key !== 'users') { const kept = erasedSkip(key, rows, erased); rows = kept.rows; erasedSkipped += kept.skipped; }
+                // An erased person never lands — the plan above left them out, with what was theirs (state §0.341).
                 // A deal's histories land only as entries in the shape the server writes (state §0.239; Jeff's Q4): a
                 // file's junk or a bare entry never lands — the shape is checked, not who made it.
                 try { imported += await upsertChunked(table, key === 'settings' ? ownSettings(rows) : key === 'opportunities' ? rows.map(restoredHistories) : rows); }
@@ -395,8 +474,6 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 for (const { key, table } of dispatchEntities) {
                     let rows = dispatch[key];
                     if (!Array.isArray(rows) || rows.length === 0) continue;
-                    // An erased person never lands: a customer by its contact address (Jeff, 7 Dec: "Skip and count").
-                    { const kept = erasedSkip(key, rows, erased); rows = kept.rows; erasedSkipped += kept.skipped; }
                     // A job lands with no status token (the review's #1/#3/#15/#19): the customer's link, from a file or a
                     // stored snapshot alike — the one rule the snapshot's file is built by (withoutJobTokens).
                     if (key === 'jobs') rows = withoutJobTokens(rows);
@@ -516,7 +593,11 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             if (membersBack.length) notes.push(membersOffWords(membersBack.map((u) => u.name || u.email || u.id)));
             // Slack, only when the settings row landed and the file held a connection (revision 9).
             if (slackInFile && (restored.get(settingsTable) || []).length) notes.push(SLACK_NOTE);
-            if (erasedSkipped) notes.push(erasedWords(erasedSkipped));
+            // What the erasure left out, cleared and kept (state §0.341 C7) — counted by what the insert wrote, a row this org
+            // already holds said as still here (review §0.341 #2); and the requests it could not read.
+            const planDone = plan ? erasedLanded(plan.touched, { held: heldTouched, landed: Object.fromEntries(Object.entries(TOUCHED_TABLES).map(([key, table]) => [key, new Set((restored.get(table) || []).map(String))])) }) : null;
+            notes.push(...erasedPlanNotes({ ...(plan ? plan.counts : {}), ...(planDone ? { records: planDone.records, fields: planDone.fields, stayed: planDone.stayed, unread: planDone.unread } : {}), people: erasedSkipped }));
+            if (erasedUnread) notes.push(erasedUnreadWords(erasedUnread));
             if (datesFellBack) notes.push(datesFellBackWords(datesFellBack));
 
             // Each deal scored by the server, never the file (AI scoring batch 2A): the restored deals land with none
@@ -554,6 +635,10 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
             const keptDetail = [
                 membersBack.length ? `${membersBack.length} member${membersBack.length === 1 ? '' : 's'} restored inactive: ${membersBack.map((u) => u.name || u.email || u.id).join(', ')}` : '',
                 erasedSkipped ? `${erasedSkipped} erased left out` : '',
+                planDone?.records ? `${planDone.records} record${planDone.records === 1 ? '' : 's'} naming them left out` : '',
+                planDone?.fields ? `${planDone.fields} link${planDone.fields === 1 ? '' : 's'} to them cleared` : '',
+                planDone?.stayed ? `${planDone.stayed} already here by id` : '',
+                erasedUnread ? `${erasedUnread} erasure request${erasedUnread === 1 ? '' : 's'} naming no single address` : '',
                 stagesOff ? `${stagesOff} deal${stagesOff === 1 ? '' : 's'} on a stage not in this org` : '',
                 pipelinesOff ? `${pipelinesOff} deal${pipelinesOff === 1 ? '' : 's'} on a pipeline not in this org` : '',
                 ownersOffCount ? `${ownersOffCount} record${ownersOffCount === 1 ? '' : 's'} with an owner not in this org` : '',
@@ -667,7 +752,14 @@ export const handler = async (event) => {
         // takeSnapshot leaves the row 'failed' on any failure and throws: the 500 below (serverErrorBody).
         if (event.httpMethod === 'POST') {
             const row = await takeSnapshot(orgId, { type: 'manual', by: userId });
-            await auditAs(orgId, userId, { action: 'backup.created', entityType: 'backup', entityId: row.id, entityName: 'Manual snapshot', detail: `${row.recordCount} records · ${formatSize(row.sizeBytes)}` });
+            // What the org's completed erasures left out of it, when any (§0.341 C4).
+            const left = row.erasedLeftOut || {};
+            const leftDetail = [
+                left.people ? `${left.people} erased left out` : '',
+                left.records ? `${left.records} record${left.records === 1 ? '' : 's'} naming them left out` : '',
+                left.fields ? `${left.fields} link${left.fields === 1 ? '' : 's'} to them cleared` : '',
+            ].filter(Boolean).join(' · ');
+            await auditAs(orgId, userId, { action: 'backup.created', entityType: 'backup', entityId: row.id, entityName: 'Manual snapshot', detail: `${row.recordCount} records · ${formatSize(row.sizeBytes)}${leftDetail ? ` · ${leftDetail}` : ''}` });
             const by = await getCallerName(userId, orgId);
             return { statusCode: 200, headers, body: JSON.stringify(rowOf(row, { by: by || null })) };
         }
@@ -709,7 +801,9 @@ export const handler = async (event) => {
                 const text = await storeGet(orgId, snap.id, snap.objectKey);
                 if (text === null) return noFile(NO_FILE.gone);
                 const stored = JSON.parse(text);   // the server's own file: one it cannot read is its 500
-                return restoreEntities(orgId, userId, stored, { source: { id: snap.id, createdAt: instantOfText(snap.createdAt) }, sizeBytes: Buffer.byteLength(text, 'utf8') });
+                // A stored file that names another workspace is not read (state §0.341 C5): its row and key are this org's.
+                if (!stored || typeof stored !== 'object' || stored.orgId !== orgId) return noFile(NO_FILE.otherOrg);
+                return await restoreEntities(orgId, userId, stored, { source: { id: snap.id, createdAt: instantOfText(snap.createdAt) }, sizeBytes: Buffer.byteLength(text, 'utf8') });
             }
             let payload;
             try {
@@ -717,7 +811,10 @@ export const handler = async (event) => {
             } catch {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON body' }) };
             }
-            return restoreEntities(orgId, userId, payload, { sizeBytes: Buffer.byteLength(event.body || '', 'utf8') });
+            // Before anything is read or written: another workspace's file, or one naming none, is a 400 (§0.341 C5).
+            const otherFile = fileOrgRefusal(payload, orgId);
+            if (otherFile) return otherFile;
+            return await restoreEntities(orgId, userId, payload, { sizeBytes: Buffer.byteLength(event.body || '', 'utf8') });
         }
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

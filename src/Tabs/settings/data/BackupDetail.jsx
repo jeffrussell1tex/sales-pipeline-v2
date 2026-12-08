@@ -12,7 +12,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, saidError, thrownSaid, unknownOf } from '../../../utils/refusalWords.js';
-import { FREQUENCIES, WEEKDAYS, RETENTIONS, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, scheduleRefusal, readSchedule, retentionReadable, backupWhen } from '../../../utils/backupSchedule.js';
+import { FREQUENCIES, WEEKDAYS, RETENTIONS, RETENTION_CEILING_DAYS, DEFAULT_SCHEDULE, SCHEDULE_FIELDS, scheduleRefusal, readSchedule, retentionReadable, backupWhen } from '../../../utils/backupSchedule.js';
 import { fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS } from '../../../utils/backupRestore.js';
 import TimeDropdown from '../../../components/ui/TimeDropdown';
 import { T } from '../shared/tokens.js';
@@ -144,7 +144,11 @@ const useRestoreRun = () => {
 
 // What a restore does, said before it runs — the file's and the snapshot's alike (state §0.205; §0.340, Jeff 7 Dec: "Add
 // back missing", members back deactivated, Slack back disconnected, "Skip and count"). Slack only where the settings row
-// lands — a workspace that has one keeps it (the review's #9/#24); the erased by email address, while Completed (#8/#20).
+// lands — a workspace that has one keeps it (the review's #9/#24); the erased by email address, while Completed (#8/#20) —
+// since §0.341 by erasedPlan's rule, and another workspace's file refused (C5, C7).
+// A snapshot taken before an erasure was completed still holds that person (§0.341 C7; Jeff, 8 Dec: "Say it in words").
+export const SNAPSHOT_ERASURE_WORDS = 'A snapshot taken before a GDPR erasure was marked Completed still holds that person — its Download is the file as it was taken; a restore of it leaves them out.';
+
 export const RestoreRules = ({ source }) => (
     <div style={{ padding:'10px 12px', background:'rgba(58,90,122,0.08)', borderLeft:`3px solid ${T.info}`, borderRadius:3, marginBottom:14, fontSize:12, color:T.inkMid, lineHeight:1.5 }}>
         <b style={{ color:T.info }}>Adds back what is missing — never changes or removes a record.</b>{' '}
@@ -155,7 +159,8 @@ export const RestoreRules = ({ source }) => (
         <ul style={{ margin:'6px 0 0', paddingLeft:18 }}>
             <li>A member it brings back comes back deactivated, with no sign-in — turn them on in Settings → Users if they should have access.</li>
             <li>Settings come back only where this workspace has none — Slack then comes back disconnected; connect it again in Settings → Connected apps. Where this workspace has its settings, Slack stays as it is.</li>
-            <li>A contact, lead, Dispatch customer or member whose email address matches the Subject of a GDPR Erasure request marked Completed in Settings → Data is left out, and counted. A request deleted, or no longer Completed, leaves no one out.</li>
+            <li>A person a GDPR Erasure request marked Completed in Settings → Data names by email address — a contact, lead, Dispatch customer, technician or member — is left out, with the logged emails, activities and tasks that are theirs alone and a Dispatch customer's locations and jobs; a link or address naming them on a record that stays is cleared. Each is counted. An address an active member here holds is never left out.</li>
+            <li>A file from another workspace is refused — a restore takes only this workspace's own backups.</li>
         </ul>
     </div>
 );
@@ -691,7 +696,9 @@ export const BackupDetail = ({ onBack }) => {
     const curSched = editSched || schedule;
     // A refusal naming a field the form draws is said beside it; any other above the form.
     const besideField = !!schedError && SCHEDULE_FIELDS.includes(schedField) && (schedField !== 'weekday' || curSched.frequency === 'Weekly');
-    const keptWords = !scheduleRead ? '' : retentionReadable(schedule.retentionDays) ? `, each kept ${schedule.retentionDays} days` : ', kept until a retention is picked';
+    // §0.341 (Jeff: "Backup ceiling now"): the newest is kept until a newer one is stored or it is 90 days old; a held
+    // retention the job cannot read runs at 90 (backupSchedule.js readSchedule).
+    const keptWords = !scheduleRead ? '' : retentionReadable(schedule.retentionDays) ? `, each kept ${schedule.retentionDays} days (the newest until a newer one is stored or it is ${RETENTION_CEILING_DAYS} days old)` : `, kept ${RETENTION_CEILING_DAYS} days until a retention is picked`;
     const nowMs = Date.now();
 
     return (
@@ -762,9 +769,9 @@ export const BackupDetail = ({ onBack }) => {
                 <DataStatCard label="Total size"
                     value={loading ? '…' : loadError ? '—' : totalSizeLabel}/>
                 {/* The client's default is no retention (§0.243's second fix round): a schedule not read says no number;
-                    a held retention the job cannot read deletes nothing (backupSchedule.js readSchedule) — "Not set". */}
+                    a held retention the job cannot read runs at the 90-day ceiling (§0.341; backupSchedule.js readSchedule). */}
                 <DataStatCard label="Retention"
-                    value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : 'Not set'}/>
+                    value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : schedule.retentionDays == null || schedule.retentionDays === '' ? `${RETENTION_CEILING_DAYS} days (none picked)` : `${RETENTION_CEILING_DAYS} days (${heldShown(schedule.retentionDays)} saved is not 7, 14, 30, 60 or 90 days)`}/>
             </div>
 
             {/* What a snapshot holds (§0.340): the 19 tables a restore takes, what it leaves out, and no credential. */}
@@ -817,7 +824,7 @@ export const BackupDetail = ({ onBack }) => {
 
             {/* Snapshots table */}
             <DataCard title="Snapshots"
-                desc={`Newest first, in your time (${zone}). A stored snapshot can be downloaded or restored.`}>
+                desc={`Newest first, in your time (${zone}). A stored snapshot can be downloaded or restored. ${SNAPSHOT_ERASURE_WORDS}`}>
                 {loading ? (
                     <div style={{ padding:'2rem', textAlign:'center', color:T.inkMuted, fontSize:13 }}>Loading snapshots…</div>
                 ) : snapshots.length === 0 && loadError ? (

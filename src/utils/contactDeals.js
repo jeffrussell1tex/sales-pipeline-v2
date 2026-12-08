@@ -26,14 +26,26 @@ export const isOpenDeal = (o) => !CLOSED.has(String(o?.stage || '').trim().toLow
 
 const fullName = (c) => `${c?.firstName || ''} ${c?.lastName || ''}`.trim().toLowerCase();
 
+/** A deal's legacy contacts text, entry by entry as written — trimmed, none empty: the one split of it. */
+export const legacyContactNames = (o) => (typeof o?.contacts === 'string' ? o.contacts.split(',').map((s) => s.trim()).filter(Boolean) : []);
+
+/**
+ * Whether one legacy entry names the person whose full name, lower case, is `name`: the name, or the name and a
+ * "(role)" after it, in any case — never a prefix. Also the erasure plan's reading (backupRestore.js erasedPlan, §0.341).
+ */
+export const legacyEntryNames = (entry, name) => {
+    if (!name) return false;
+    const n = String(entry ?? '').trim().toLowerCase();
+    return n === name || n.startsWith(name + ' (');
+};
+
 /** Whether a deal names the contact — by id, or by name in its legacy text. Never by a prefix. */
 export const dealNamesContact = (o, contact) => {
     if (!o || !contact) return false;
     if (contact.id && Array.isArray(o.contactIds) && o.contactIds.includes(contact.id)) return true;
     const name = fullName(contact);
     if (!name || typeof o.contacts !== 'string') return false;
-    return o.contacts.split(',').map((s) => s.trim().toLowerCase())
-        .some((n) => n === name || n.startsWith(name + ' ('));
+    return legacyContactNames(o).some((n) => legacyEntryNames(n, name));
 };
 
 /** The contact's open deals, each once. */

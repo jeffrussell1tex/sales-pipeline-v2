@@ -143,7 +143,7 @@ export async function ask(handler, f, r, role) {
         : role === TURNED_OFF ? { error: 'Your access to this organization has been turned off.', status: 403, code: 'deactivated' }
         : { userId: r.userId || 'user_me', orgId: 'org_a', userRole: role, managedReps: r.managedReps || [], orgRole: null, error: null };
     const event = { httpMethod: r.method, headers: made(r.headers) || {}, queryStringParameters: made(r.qs) || { id: 'x1' }, path: `/.netlify/functions/${f}`,
-        body: r.method === 'GET' ? null : typeof r.body === 'string' ? r.body : JSON.stringify(r.body || { id: 'x1' }) };
+        body: r.method === 'GET' ? null : typeof made(r.body) === 'string' ? made(r.body) : JSON.stringify(made(r.body) || { id: 'x1' }) };   // made after the headers: a signed tick's body is the one its header signed (§0.341)
     const env = Object.entries(r.env || {}), before = env.map(([k]) => [k, process.env[k]]);
     for (const [k, v] of env) process.env[k] = v;
     let res;

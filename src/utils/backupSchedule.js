@@ -1,7 +1,8 @@
 // backupSchedule.js — a workspace's backup schedule, one rule for the server and the screen (state §0.340, batch 4d;
 // Jeff, 7 Dec: every org is backed up — no saved schedule is Daily, 03:00 UTC, kept 30 days; Daily, Weekly on a picked
 // weekday, or Every 12 hours (the time and the time + 12 h); only 7/14/30/60/90 days kept, an unreadable retention
-// deletes nothing and says so; a snapshot's time is shown in the member's own zone).
+// deletes at 90 days and says so — §0.341, Jeff, 8 Dec: "stay with 90 day deletion policy", "Backup ceiling now"; a
+// snapshot's time is shown in the member's own zone).
 //
 // Pure: no React, no db, no fetch, and no clock of its own — every instant is handed in (`now`), so the browser's clock
 // and the function's are never the rule's. Read by:
@@ -24,6 +25,9 @@ export const FREQUENCIES = Object.freeze(['Daily', 'Weekly', 'Every 12 hours']);
 // The days of the week, 0 = Sunday .. 6 = Saturday — a stored weekday is its index (JavaScript's and Postgres's dow).
 export { WEEKDAYS };
 export const RETENTIONS = Object.freeze([7, 14, 30, 60, 90]);
+// The ceiling (§0.341): no snapshot outlives it — the newest stored one is kept until a newer one is stored only while it
+// is younger than this, and a retention the job cannot read runs at it. The longest retention offered (a test holds it).
+export const RETENTION_CEILING_DAYS = 90;
 export const DEFAULT_SCHEDULE = Object.freeze({ frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '' });
 // The fields a schedule holds, in the order they are checked and said: the screen sends only those it changed.
 export const SCHEDULE_FIELDS = Object.freeze(['frequency', 'weekday', 'timeUtc', 'retentionDays', 'notifyOnFailure']);
@@ -133,7 +137,7 @@ export function scheduleRefusal(body, stored) {
  *   frequency unreadable              → Daily, at its own time
  *   Weekly with no or an invalid day  → Daily, at its own time
  *   time not HH:MM 00:00-23:59        → 03:00 (any HH:MM is honoured, not only the picker's steps)
- *   retention not one of the five     → null: delete nothing
+ *   retention not one of the five     → RETENTION_CEILING_DAYS: deleted at 90 days (§0.341; never null, never kept for ever)
  *   notify not one reachable address  → '' : no failure email
  * A weekday is kept only on a Weekly schedule. No saved schedule (null) is the default, with no note: it is no fallback.
  * @param {object|null} stored  the org's backup_schedule row (drizzle's camelCase), or null
@@ -170,8 +174,8 @@ export function readSchedule(stored) {
 
     let retentionDays = stored.retentionDays;
     if (!retentionReadable(retentionDays)) {
-        fell('retentionDays', `Retention: ${shown(retentionDays)} (${RETENTION_WORDS}) — no backup is deleted until one is picked.`);
-        retentionDays = null;
+        fell('retentionDays', `Retention: ${shown(retentionDays)} (${RETENTION_WORDS}) — backups older than ${RETENTION_CEILING_DAYS} days are deleted until one is picked.`);
+        retentionDays = RETENTION_CEILING_DAYS;
     }
 
     let notifyOnFailure = stored.notifyOnFailure ?? '';
@@ -181,6 +185,28 @@ export function readSchedule(stored) {
     }
 
     return { schedule: { frequency, weekday, timeUtc, retentionDays, notifyOnFailure }, notes, fallbacks };
+}
+
+/** The retention job's words for a held retention it cannot read (§0.341): the value as saved, never a number it keeps. */
+export const retentionHeldWords = (held) => `The retention saved (${shown(held)}) is ${RETENTION_WORDS}`;
+
+/**
+ * A schedule as the audit row says it (§0.341, B-3): the schedule the job runs (readSchedule), each held value it falls
+ * back on named beside what runs — never "keep 365 days" for a job that deletes at 90, nor "keep null days".
+ * @param {object|null} stored  the schedule as saved (scheduleMerged's), or null
+ */
+export function scheduleWords(stored) {
+    const { schedule: s, fallbacks } = readSchedule(stored);
+    const fell = (f) => fallbacks.includes(f);
+    const held = (k) => shown(stored?.[k]);
+    const freq = fell('frequency') ? ` (${held('frequency')} saved is ${FREQUENCY_WORDS})`
+        : fell('weekday') ? ` (Weekly saved with ${stored.weekday == null ? 'no day' : `day ${held('weekday')}`})` : '';
+    const day = s.frequency === 'Weekly' && Number.isInteger(s.weekday) ? ` on ${WEEKDAYS[s.weekday]}` : '';
+    const time = fell('timeUtc') ? ` (${held('timeUtc')} saved is not a time from 00:00 to 23:59)` : '';
+    const keep = fell('retentionDays') ? ` (${held('retentionDays')} saved is not 7, 14, 30, 60 or 90)` : '';
+    const mail = fell('notifyOnFailure') ? ' · failures not mailed (the address saved is not one that reaches someone)'
+        : s.notifyOnFailure ? ' · failures mailed' : '';
+    return `${s.frequency}${day}${freq} at ${s.timeUtc} UTC${time} · keep ${s.retentionDays} days${keep}${mail}`;
 }
 
 // An instant handed in: a valid Date, or text naming its zone (Z or an offset). Anything else is null.

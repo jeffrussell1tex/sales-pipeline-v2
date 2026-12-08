@@ -579,7 +579,7 @@ test("dispatch: a job's customer, location, account and deal are this org's — 
 
 test("a restore clears, on the rows it restored, every link that names no row of this org, and says how many — in the answer and the log; a job's customer and a quote's deal counted; rows it did not restore untouched", async () => {
     const R = (s) => ID('r_' + s);
-    const r = await call('backup', WHO.admin, 'PATCH', { entities: {
+    const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: {
         contacts: [
             { id: R('c1'), firstName: 'Rae', accountId: B_ACCT, managers: [{ id: C_B, name: 'Bo B' }, { id: C1, name: 'Cy One' }, { name: 'No id' }], directReports: [GONE, C2] },
             { id: C_B, firstName: 'Taken by B', accountId: GONE },          // org B holds the id: skipped — never swept
@@ -649,14 +649,14 @@ test("a restore clears, on the rows it restored, every link that names no row of
 });
 
 test("a restore with no dispatch section is cleaned too — the app's own backup file has none (the review, tests S5)", async () => {
-    const r = await call('backup', WHO.admin, 'PATCH', { entities: { contacts: [{ id: ID('r_crm'), firstName: 'Crm', accountId: B_ACCT }] } });
+    const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: { contacts: [{ id: ID('r_crm'), firstName: 'Crm', accountId: B_ACCT }] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual([r.body.errors, r.body.notes], [[], ['1 link that named no record of this organization was cleared.']]);
     assert.equal((await one(contacts, ID('r_crm'))).accountId, null);
 });
 
 test('a restore with no stray link says nothing of links', async () => {
-    const r = await call('backup', WHO.admin, 'PATCH', { entities: { contacts: [{ id: ID('r_clean'), firstName: 'Clean', accountId: ACCT, managers: [{ id: C1, name: 'Cy One' }] }] } });
+    const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: { contacts: [{ id: ID('r_clean'), firstName: 'Clean', accountId: ACCT, managers: [{ id: C1, name: 'Cy One' }] }] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual([r.body.errors, r.body.notes], [[], []]);
     const row = await one(contacts, ID('r_clean'));

@@ -123,7 +123,7 @@ test("SAVE: an Admin who saves another org's token is given their own; the owner
 });
 
 test("RESTORE: a settings row from a file is the restoring org's — never another org's id, token or key; an org that has its row is unchanged", async () => {
-    const file = { entities: { settings: [{ id: A, orgId: A, companyName: 'Restored Co', extra: { webToLead: { enabled: true, token: TA }, anthropicApiKey: 'aa:bb:cc', companyDisplayName: 'Restored Company' } }] } };
+    const file = { orgId: C, entities: { settings: [{ id: A, orgId: A, companyName: 'Restored Co', extra: { webToLead: { enabled: true, token: TA }, anthropicApiKey: 'aa:bb:cc', companyDisplayName: 'Restored Company' } }] } };
     const r = await backupFn(ev(C, 'PATCH', file));
     assert.equal(r.statusCode, 200, r.body);
     const c = await rowOf(C);
@@ -135,7 +135,12 @@ test("RESTORE: a settings row from a file is the restoring org's — never anoth
     const a = await rowOf(A);
     assert.deepEqual([a.id, a.extra.webToLead.token, a.companyName], [A, TA, 'Alpha Co'], "the owner's row untouched");
     const bBefore = await rowOf(B);
-    const r2 = await backupFn(ev(B, 'PATCH', file));
+    // Since §0.341 (C5): another workspace's file is refused whole, nothing written; B's own file leaves its row as it is.
+    const other = await backupFn(ev(B, 'PATCH', file));
+    assert.equal(other.statusCode, 400, other.body);
+    assert.equal(JSON.parse(other.body).error, 'This file is from another workspace — a restore takes only this workspace\'s own backups.');
+    assert.deepEqual(await rowOf(B), bBefore, 'refused: nothing written');
+    const r2 = await backupFn(ev(B, 'PATCH', { ...file, orgId: B }));
     assert.notEqual(r2.statusCode, 403, r2.body);
     assert.deepEqual(await rowOf(B), bBefore, 'an org that has its row: unchanged');
     assert.equal((await submit(TA)).statusCode, 201, "the owner's form still answers");

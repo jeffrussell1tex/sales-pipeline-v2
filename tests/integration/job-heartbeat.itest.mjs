@@ -6,7 +6,9 @@
 // design, so this suite owns its own job names (itest_hb_*) instead of an org
 // namespace (guide §18b25's intent) and deletes them before and after. The
 // site is what the process's URL says, so the suite names two sites of its
-// own and proves one never reads the other's row.
+// own and proves one never reads the other's row. Since §0.341 (K13) the
+// backup job's lease row (`backup-runs.lease`, one per site) and its
+// background function too, on SITE_A — the lease deleted after.
 //
 // 1) Point the db client at the test branch BEFORE anything imports db/index.ts.
 // This suite was the ONE of nineteen without these lines (§0.145, 15 Sep): on
@@ -38,7 +40,9 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     },
 });
 
-const { withHeartbeat } = await import('../../netlify/functions/_heartbeat.mjs');
+const { withHeartbeat, takeLease, releaseLease, stampTriggerError, LEASE_DEAD_MS } = await import('../../netlify/functions/_heartbeat.mjs');
+const { handler: backgroundRun } = await import('../../netlify/functions/backup-runs-background.mjs');
+const { signTrigger, TRIGGER_HEADER } = await import('../../netlify/functions/_jobTrigger.mjs');
 const { handler: jobStatus } = await import('../../netlify/functions/job-status.mjs');
 const { db } = await import('../../db/index.js');
 const { siteJobHeartbeats } = await import('../../db/schema.js');
@@ -174,4 +178,90 @@ test('job-status: an Admin reads every row OF THIS SITE and none of another\'s; 
     assert.equal((await onSite(SITE_A_URL, () => status('itest_hb_org', 'User'))).statusCode, 403);
     assert.equal((await onSite(SITE_A_URL, () => status('itest_hb_org', 'Manager'))).statusCode, 403);
     assert.equal((await onSite(SITE_A_URL, () => status(null))).statusCode, 401);
+});
+
+// ── K13 (state §0.341 D): the backup job's background run holds a lease ─────────────
+// A row of its own, `<job>.lease`, taken by one upsert on the real database: two runs of one tick, one taken; the same
+// tick again after it was given back, refused (Netlify's retry, a replay); a later tick, taken; a lease still running,
+// refused until it is LEASE_DEAD_MS old; the release only by its own tick. And the trigger's error stamp never writes
+// over a run that started after its tick. The suite's own job names (itest_hb_*), its own sites.
+const LEASED = 'itest_hb_lease';
+const T0 = new Date('2026-12-08T10:00:00.000Z');
+const plus = (d, ms) => new Date(d.getTime() + ms);
+const leaseText = async (site) => {
+    const r = await db.execute(sql`select last_status as s, last_started_at::text as t from site_job_heartbeats where site = ${site} and job = ${LEASED + '.lease'}`);
+    return (r.rows || r)[0] || null;
+};
+
+test('K13 the lease: one of two runs of a tick takes it; the same tick again is refused after the release; a later tick takes it; a running lease is refused until it is 17 minutes old; the release is the tick\'s own', async () => {
+    const both = await Promise.all([takeLease(SITE_A, LEASED, T0), takeLease(SITE_A, LEASED, T0)]);
+    assert.deepEqual(both.sort(), [false, true], 'two runs of one tick at once: one lease');
+    assert.deepEqual(await leaseText(SITE_A), { s: 'running', t: '2026-12-08 10:00:00' }, 'the row holds the tick as written');
+    assert.equal(await takeLease(SITE_B, LEASED, T0), true, 'another site\'s lease is its own row');
+    assert.equal(await releaseLease(SITE_A, LEASED, plus(T0, 1)), false, 'a release naming another tick gives back nothing');
+    assert.equal((await leaseText(SITE_A)).s, 'running');
+    assert.equal(await releaseLease(SITE_A, LEASED, T0), true, 'its own tick gives it back');
+    assert.equal((await leaseText(SITE_A)).s, 'done');
+    assert.equal(await takeLease(SITE_A, LEASED, T0), false, 'REGRESSION: the same tick again (a retry, a replay) runs no second time');
+    assert.equal(await takeLease(SITE_A, LEASED, plus(T0, -60_000)), false, 'nor an older one');
+    const T1 = plus(T0, 15 * 60_000);
+    assert.equal(await takeLease(SITE_A, LEASED, T1), true, 'the next tick takes it');
+    const T2 = plus(T1, 15 * 60_000);
+    assert.equal(await takeLease(SITE_A, LEASED, T2), false, 'REGRESSION: a run still holding it 15 minutes on is not overlapped');
+    assert.equal(await takeLease(SITE_A, LEASED, plus(T1, LEASE_DEAD_MS - 1)), false, 'one millisecond short of dead: still held');
+    assert.equal(await takeLease(SITE_A, LEASED, plus(T1, LEASE_DEAD_MS)), true, 'a holder 17 minutes old is dead: taken');
+    assert.equal(await releaseLease(SITE_A, LEASED, T1), false, 'the dead holder\'s late release gives back nothing of the new run\'s');
+    assert.equal((await leaseText(SITE_A)).s, 'running');
+    assert.equal((await leaseText(SITE_B)).s, 'running', 'site B untouched by all of it');
+});
+
+test('K13 the trigger\'s error stamp: a row made where none was; one more error on an older run; never over a run that started at or after its tick; never the lease', async () => {
+    const JOB = 'itest_hb_trigger';
+    await stampTriggerError(SITE_A, JOB, T0, 'The background run was not started: test');
+    let row = await rowOf(SITE_A, JOB);
+    assert.equal(row.lastStatus, 'error');
+    assert.equal(row.lastError, 'The background run was not started: test');
+    assert.equal(row.errorCount, 1);
+    const wrapped = withHeartbeat(JOB, async () => ({ statusCode: 200, body: JSON.stringify({ ran: 1 }) }));
+    await onSite(SITE_A_URL, () => wrapped({}, {}));   // a run that started now — after T0
+    row = await rowOf(SITE_A, JOB);
+    assert.equal(row.lastStatus, 'ok');
+    await stampTriggerError(SITE_A, JOB, T0, 'late words');
+    row = await rowOf(SITE_A, JOB);
+    assert.equal(row.lastStatus, 'ok', 'REGRESSION: a late stamp of an older tick never writes over a run that started after it');
+    assert.equal(row.errorCount, 1);
+    await stampTriggerError(SITE_A, JOB, plus(new Date(), 60_000), 'The background run may not have started: test');
+    row = await rowOf(SITE_A, JOB);
+    assert.equal(row.lastStatus, 'error', 'a tick after the run: stamped');
+    assert.equal(row.errorCount, 2);
+    assert.equal(row.okCount, 1, 'the run\'s count kept');
+    assert.equal(await rowOf(SITE_A, JOB + '.lease'), undefined, 'no lease row');
+});
+
+test('K13 the background function on the real database: an unsigned call is a 403 with no statement; a signed tick whose lease is held is skipped, the lease as it was; a signed tick on a site whose jobs are off is skipped before the lease', async () => {
+    const KEY = 'itest-hb-trigger-key';
+    const call = async (headers, body) => backgroundRun({ httpMethod: 'POST', headers, body }, {});
+    const prevKey = process.env.SETTINGS_ENCRYPTION_KEY;
+    process.env.SETTINGS_ENCRYPTION_KEY = KEY;
+    try {
+        const at = new Date(Math.floor(Date.now() / 1000) * 1000);
+        const signed = signTrigger({ at: at.toISOString(), site: SITE_A }, { SETTINGS_ENCRYPTION_KEY: KEY });
+        const before0 = await rowOf(SITE_A, 'backup-runs.lease');
+        const unsigned = await onSite(SITE_A_URL, () => call({}, signed.body));
+        assert.equal(unsigned.statusCode, 403);
+        assert.equal(JSON.parse(unsigned.body).code, 'no signature');
+        assert.deepEqual(await rowOf(SITE_A, 'backup-runs.lease'), before0, 'nothing written');
+        // Held: this suite takes the site's lease for the tick first, so the function finds it held and runs nothing.
+        assert.equal(await takeLease(SITE_A, 'backup-runs', at), true);
+        const held = await onSite(SITE_A_URL, () => call({ [TRIGGER_HEADER]: signed.signature }, signed.body));
+        assert.equal(held.statusCode, 200);
+        assert.deepEqual(JSON.parse(held.body), { skipped: true, reason: 'another run holds the lease, or this tick ran' });
+        assert.equal((await rowOf(SITE_A, 'backup-runs')), undefined, 'no run: no heartbeat stamp on this suite\'s site');
+        const off = await onSite(SITE_A_URL, () => call({ [TRIGGER_HEADER]: signed.signature }, signed.body), { enabled: false });
+        assert.deepEqual(JSON.parse(off.body), { skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' });
+        assert.equal(await releaseLease(SITE_A, 'backup-runs', at), true, 'the lease this suite took is still its own — nothing took it');
+    } finally {
+        if (prevKey === undefined) delete process.env.SETTINGS_ENCRYPTION_KEY; else process.env.SETTINGS_ENCRYPTION_KEY = prevKey;
+        await db.delete(siteJobHeartbeats).where(and(eq(siteJobHeartbeats.site, SITE_A), eq(siteJobHeartbeats.job, 'backup-runs.lease')));
+    }
 });

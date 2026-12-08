@@ -137,7 +137,9 @@ const DISPATCH_CREATES = [
 // Upserts outside any method block, each with its reason.
 const HELPER_UPSERTS = {
     '_bulk.mjs helper upsert': [1, "bulkUpsert: the bulk PUTs' rows, each over its stored row read whole in the org (partialRows, guide §18b106 rule 8)"],
-    '_heartbeat.mjs helper upsert': [1, "a scheduled job's heartbeat, one row per site and job — no member's save"],
+    // Since §0.341 (D7): three — the start stamp, the background run's lease (its own row, `<job>.lease`) and the trigger's
+    // error stamp (never over a run started after its tick); each one row per site and job.
+    '_heartbeat.mjs helper upsert': [3, "a scheduled job's heartbeat, its background run's lease and its trigger's error stamp, one row per site and job — no member's save"],
     'backup-runs.mjs helper upsert': [1, "a scheduled slot's claim (state §0.340): its id the slot's own (slotBackupId); a second claim writes nothing unless the slot's row failed, in this org, under 3 attempts — the job's own row, no member's save"],
     'digest.mjs helper upsert': [1, "the digest's record of what it sent: one row per member and digest, the day it went for — no member's save (§0.310)"],
     'users.mjs helper upsert': [1, "upsertUser: the create's path; a PUT passes updateOnly — an update (state §0.202)"],
@@ -224,9 +226,12 @@ test('the three PUTs this batch made updates: the stored row read in the org, a 
         '.where(and(eq(dsrQueue.id, String(data.id)), eq(dsrQueue.orgId, orgId))).limit(1);',
         "if (!existing) return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ error: 'Request not found' }) };",
         'sanitize({ ...existing, ...data, createdBy: existing.createdBy })',
+        // Since §0.341 (C6) only the keys it names, and a save naming subject, type or status holds what it read.
+        "const updateFields = Object.fromEntries(['subject', 'type', 'status', 'notes'].filter((k) => k in data).map((k) => [k, merged[k]]));",
         "const completed = isDone && !wasDone ? { completedAt: new Date() } : wasDone && !isDone ? { completedAt: null } : {};",
         'db.update(dsrQueue)',
-        '.where(and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId)))');
+        '? and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, existing.type), eq(dsrQueue.status, existing.status), eq(dsrQueue.subject, existing.subject), NOT_A_COMPLETED_ERASURE())',
+        ': and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId)))');
     assert.ok(!/slaDeadline:|addDays|SLA_DAYS/.test(dPut), 'the SLA is the create\'s — never counted again on a save');
 });
 
@@ -258,7 +263,7 @@ test("backup.mjs: the restore's inserts are its own row and the file's rows, eac
     assert.ok(!restore.includes('onConflictDoUpdate'), 'REGRESSION: a restore that writes over a row');
     const patch = between(s, "if (event.httpMethod === 'PATCH') {", "return { statusCode: 405");
     assert.equal(patch.split('db.insert(').length - 1, 0, 'the PATCH block itself inserts nothing — it hands the file to restoreEntities');
-    assert.equal(patch.split('return restoreEntities(orgId, userId, ').length - 1, 2, 'a stored snapshot and a file, one pipeline');
+    assert.equal(patch.split('return await restoreEntities(orgId, userId, ').length - 1, 2, 'a stored snapshot and a file, one pipeline — awaited, so a restore that throws is the handler\'s 500 (§0.341)');
 });
 
 // ── the scan's own shape (self-tests) ────────────────────────────────────────

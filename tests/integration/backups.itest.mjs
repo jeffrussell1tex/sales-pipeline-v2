@@ -16,6 +16,11 @@
 //       files; a failed snapshot mailed once to the failure address, the run a 500; org B touches nothing of A; a failure
 //       an earlier run did not mail is mailed on the next, once; a file that will not go is said once a day, the run a 500
 //   K6  a UKG-size org (~2,400 rows): snapshot and restore by id timed
+//   K11 a restore by the wider rule (§0.341 C3): the person, a customer's locations and jobs, the logs and tasks theirs
+//       alone left out, a shared one trimmed; a held customer keeps its job; an active member's address never; each said
+//   K12 a snapshot after an erasure is completed holds no one it names (§0.341 C4); another org's request leaves none out
+//   K14 the 90-day ceiling (§0.341): an only snapshot 91 days old is past retention, overdue and deleted, said; one at
+//       89 days is kept — two orgs, one row each
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
 if (!process.env.DATABASE_URL_TEST) {
@@ -72,7 +77,9 @@ const { assertTestSchema } = await import('./_schema-guard.mjs');
 // ORG NAMESPACE: this file owns 'itest_backups_*' — its orgs and every row id it writes (ids are global keys) — and ONLY
 // this file writes to it (guide §18b25). Ids the handler and the job mint (snapshots', audit rows') are cleaned by org.
 const A = 'itest_backups_A', B = 'itest_backups_B', C = 'itest_backups_C', U = 'itest_backups_U';
-const ORGS = [A, B, C, U];
+const V = 'itest_backups_V', W = 'itest_backups_W';   // K14's: one snapshot each (§0.341)
+const X = 'itest_backups_X', Y = 'itest_backups_Y';   // K11's restore, K12's snapshot (§0.341)
+const ORGS = [A, B, C, U, V, W, X, Y];
 const ID = (s) => 'itest_backups_' + s;
 
 // ── the file store: a Map, every call recorded; a key can be made to fail ─────
@@ -268,7 +275,7 @@ test('K3 restore by id adds back a deleted record, its created date as the snaps
 test('K4 a restore lands a member inactive with no login and names them; leaves out a login a member here holds and an erased person; never lands a Slack webhook', async () => {
     await db.insert(T.dsrQueue).values({ id: ID('dsr_c'), orgId: C, subject: 'Erased@Itest.local', type: 'erasure', status: 'completed', slaDeadline: new Date('2027-01-01T12:00:00Z') });
     await db.insert(T.users).values({ id: ID('u_admin_c'), orgId: C, clerkUserId: 'clerk_itest_backups_' + C, name: 'Backups Admin C', email: 'backups-c@itest.local', role: 'Admin', active: true });
-    const r = await call(C, 'PATCH', { body: { schema: '1.0', exportedAt: '2026-12-01T00:00:00.000Z', entities: {
+    const r = await call(C, 'PATCH', { body: { schema: '1.0', orgId: C, exportedAt: '2026-12-01T00:00:00.000Z', entities: {
         settings: [{ id: 'whatever', orgId: 'org_someone_else', extra: { slackConfig: { webhookUrl: 'https://hooks.slack.com/services/ITEST', channel: '#c' }, connectedApps: { slack: true }, teams: [{ id: 'team_west', name: 'West' }] } }],
         users: [
             { id: ID('u_back_c'), name: 'Back Member', email: 'back@itest.local', clerkUserId: 'clerk_itest_backups_back', role: 'User', active: true, team: 'Old West', profile: { userType: 'User', teamId: 'team_west', status: 'Active' }, createdAt: '2026-11-01T10:00:00.000Z' },
@@ -593,4 +600,142 @@ test('K10 a sweep says and mails only the rows its update set (the sixth review\
     assert.deepEqual(await statusOf(), { [S3]: 'failed', [S4]: 'ready' });
     assert.deepEqual((await audits(C, 'backup.failed')).filter((r) => r.entityId === S3 || r.entityId === S4).map((r) => r.entityId), [S3]);
     assert.deepEqual(sent.map((m) => m.to), ['ops-c@example.com']);
+});
+
+test('K11 a restore by the wider rule on Postgres (§0.341 C3; Jeff, 8 Dec: "skipping a wider set of erased people", "Leave them out"): the erased contact, lead, technician and Dispatch customers left out — a customer held here keeps its job, one not held takes its location and job; the logs and tasks theirs alone left out, a shared one trimmed; an address an active member holds never left out; an erasure naming no single address said; each counted in the answer and the audit row', async () => {
+    const R = (s) => ID('x_' + s);
+    await db.insert(T.users).values([
+        { id: R('u_admin'), orgId: X, clerkUserId: 'clerk_itest_backups_' + X, name: 'Backups Admin X', email: 'backups-x@itest.local', role: 'Admin', active: true },
+        { id: R('u_staff'), orgId: X, clerkUserId: 'clerk_itest_backups_staff_x', name: 'Staff Here', email: 'staff-x@itest.local', role: 'User', active: true },
+    ]);
+    await db.insert(T.dsrQueue).values([
+        { id: R('dsr_gone'), orgId: X, subject: 'Gone-X@Itest.local', type: 'erasure', status: 'completed', slaDeadline: new Date('2027-01-01T12:00:00Z') },
+        { id: R('dsr_staff'), orgId: X, subject: 'staff-x@itest.local', type: 'erasure', status: 'completed', slaDeadline: new Date('2027-01-01T12:00:00Z') },
+        { id: R('dsr_unread'), orgId: X, subject: 'Jane Doe', type: 'erasure', status: 'completed', slaDeadline: new Date('2027-01-01T12:00:00Z') },
+        { id: R('dsr_open'), orgId: X, subject: 'open-x@itest.local', type: 'erasure', status: 'in-progress', slaDeadline: new Date('2027-01-01T12:00:00Z') },
+    ]);
+    // A customer already here whose address is the erased one: held — the file's copy is left out, its job is not.
+    await db.insert(T.dispatchCustomers).values({ id: R('cu_held'), orgId: X, name: 'Held Customer X', contactEmail: 'gone-x@itest.local' });
+    const r = await call(X, 'PATCH', { body: { schema: '2.0', orgId: X, entities: {
+        contacts: [
+            { id: R('c_gone'), firstName: 'Gone', lastName: 'Person', email: 'gone-x@itest.local' },
+            { id: R('c_kept'), firstName: 'Kept', lastName: 'Person', email: 'kept-x@itest.local' },
+            { id: R('c_staff'), firstName: 'Staff', lastName: 'Contact', email: 'STAFF-X@itest.local' },
+            { id: R('c_open'), firstName: 'Open', lastName: 'Request', email: 'open-x@itest.local' },
+        ],
+        leads: [{ id: R('l_gone'), firstName: 'Lead', lastName: 'Gone', email: 'gone-x@itest.local' }],
+        activities: [
+            { id: R('a_theirs'), type: 'Email', subject: 'To them', emailFrom: 'backups-x@itest.local', emailTo: ['Gone-X@itest.local'] },
+            { id: R('a_alone'), type: 'Call', subject: 'Their call', contactId: R('c_gone') },
+            { id: R('a_shared'), type: 'Meeting', subject: 'Both', contactIds: [R('c_gone'), R('c_kept')] },
+        ],
+        tasks: [
+            { id: R('t_gone'), title: 'Call them', contactId: R('c_gone') },
+            { id: R('t_both'), title: 'Call both', contacts: [{ id: R('c_gone'), name: 'Gone Person' }, { id: R('c_kept'), name: 'Kept Person' }] },
+        ],
+        dispatch: {
+            technicians: [{ id: R('tech_gone'), firstName: 'Tech', lastName: 'Gone', email: 'gone-x@itest.local' }],
+            customers: [
+                { id: R('cu_gone'), name: 'Gone Customer X', contactEmail: 'gone-x@itest.local' },
+                { id: R('cu_held'), name: 'Held Customer X', contactEmail: 'gone-x@itest.local' },
+            ],
+            serviceLocations: [{ id: R('loc_gone'), customerId: R('cu_gone'), name: 'Their site', address: '1 Main St', city: 'Town' }],
+            jobs: [
+                { id: R('job_gone'), customerId: R('cu_gone'), title: 'Their job' },
+                { id: R('job_held'), customerId: R('cu_held'), title: 'The held customer\'s job' },
+            ],
+        },
+    } } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const ids = async (table, list) => (await db.select({ id: table.id }).from(table).where(inArray(table.id, list.map(R)))).map((x) => x.id).sort();
+    assert.deepEqual(await ids(T.contacts, ['c_gone', 'c_kept', 'c_staff', 'c_open']), [R('c_kept'), R('c_open'), R('c_staff')].sort(),
+        'the erased contact left out; an active member\'s address and a request not completed leave no one out');
+    assert.deepEqual(await ids(T.leads, ['l_gone']), []);
+    assert.deepEqual(await ids(T.dispatchTechnicians, ['tech_gone']), [], 'a technician by the wider rule');
+    assert.deepEqual(await ids(T.dispatchCustomers, ['cu_gone', 'cu_held']), [R('cu_held')], 'the held customer is the one stored');
+    const [held] = await db.select().from(T.dispatchCustomers).where(eq(T.dispatchCustomers.id, R('cu_held')));
+    assert.equal(held.orgId, X);
+    assert.deepEqual(await ids(T.dispatchServiceLocations, ['loc_gone']), []);
+    assert.deepEqual(await ids(T.dispatchJobs, ['job_gone', 'job_held']), [R('job_held')], 'REGRESSION: a held customer\'s job taken with the file\'s copy');
+    assert.deepEqual(await ids(T.activities, ['a_theirs', 'a_alone', 'a_shared']), [R('a_shared')]);
+    const [shared] = await db.select().from(T.activities).where(eq(T.activities.id, R('a_shared')));
+    assert.deepEqual(shared.contactIds, [R('c_kept')], 'the shared log trimmed to the kept contact');
+    assert.deepEqual(await ids(T.tasks, ['t_gone', 't_both']), [R('t_both')]);
+    const [both] = await db.select().from(T.tasks).where(eq(T.tasks.id, R('t_both')));
+    assert.deepEqual(both.contacts, [{ id: R('c_kept'), name: 'Kept Person' }]);
+    const notes = r.body.notes;
+    for (const w of [
+        // The held customer is still here — never said left out, said still here (review §0.341 #2).
+        '4 people were left out — each one\'s email address matches the subject of a completed erasure request in Settings → Data.',
+        "1 record in this backup that named an erased person is already here by its id — a restore only adds what is missing, so it was left as it is; if it still names them, delete it yourself.",
+        '5 records that named them were left out with them — logged emails and activities, tasks, and a Dispatch customer\'s locations and jobs.',
+        '2 links or addresses naming them were cleared on a record that stays.',
+        '1 erased address belongs to an active member here — not left out.',
+        '1 completed erasure request names no single email address — it leaves no one out. An erasure\'s Subject is one address, like jane@example.com.',
+    ]) assert.ok(notes.includes(w), `said: ${w} — ${JSON.stringify(notes)}`);
+    const [rec] = await audits(X, 'backup.restored');
+    for (const w of ['4 erased left out', '5 records naming them left out', '2 links to them cleared', '1 already here by id', '1 erasure request naming no single address']) {
+        assert.ok(rec.detail.includes(w), `the audit row: ${w} — ${rec.detail}`);
+    }
+});
+
+test('K12 a snapshot after an erasure is completed holds no one it names (§0.341 C4; Jeff, 8 Dec: "Leave them out"): the person, a Dispatch customer and its job, and the logs theirs alone are not in the file — a shared task trimmed; the file, the answer\'s count and the audit row say how many; org B\'s request leaves nothing of A out', async () => {
+    const R = (s) => ID('y_' + s);
+    await db.insert(T.users).values({ id: R('u_admin'), orgId: Y, clerkUserId: 'clerk_itest_backups_' + Y, name: 'Backups Admin Y', email: 'backups-y@itest.local', role: 'Admin', active: true });
+    await db.insert(T.dsrQueue).values([
+        { id: R('dsr_gone'), orgId: Y, subject: 'gone-y@itest.local', type: 'erasure', status: 'completed', slaDeadline: new Date('2027-01-01T12:00:00Z') },
+        // Another org's completed erasure naming Y's kept contact: Y's file keeps them.
+        { id: R('dsr_b'), orgId: B, subject: 'kept-y@itest.local', type: 'erasure', status: 'completed', slaDeadline: new Date('2027-01-01T12:00:00Z') },
+    ]);
+    await db.insert(T.contacts).values([
+        { id: R('c_gone'), orgId: Y, firstName: 'Gone', lastName: 'Why', email: 'Gone-Y@itest.local' },
+        { id: R('c_kept'), orgId: Y, firstName: 'Kept', lastName: 'Why', email: 'kept-y@itest.local' },
+    ]);
+    await db.insert(T.activities).values({ id: R('a_gone'), orgId: Y, type: 'Call', subject: 'Their call', contactId: R('c_gone') });
+    await db.insert(T.tasks).values({ id: R('t_both'), orgId: Y, title: 'Call both', contacts: [{ id: R('c_gone'), name: 'Gone Why' }, { id: R('c_kept'), name: 'Kept Why' }] });
+    await db.insert(T.dispatchCustomers).values({ id: R('cu_gone'), orgId: Y, name: 'Gone Customer Y', contactEmail: 'gone-y@itest.local' });
+    await db.insert(T.dispatchJobs).values({ id: R('job_gone'), orgId: Y, customerId: R('cu_gone'), title: 'Their job' });
+    const snap = await call(Y, 'POST');
+    assert.equal(snap.status, 200, JSON.stringify(snap.body));
+    const json = objects.get(keyOf(Y, snap.body.id));
+    assert.ok(json, 'stored');
+    for (const s of [R('c_gone'), R('a_gone'), R('cu_gone'), R('job_gone'), 'gone-y@itest.local', 'Gone-Y@itest.local']) {
+        assert.ok(!json.includes(s), `REGRESSION: the snapshot holds ${s}`);
+    }
+    const file = JSON.parse(json);
+    assert.deepEqual(file.erasedLeftOut, { people: 2, records: 2, fields: 1, unread: 0, activeKept: 0 }, 'the contact and the customer; the log and the job; the task\'s chip');
+    assert.deepEqual(file.entities.contacts.map((c) => c.id), [R('c_kept')], 'B\'s request leaves nothing of Y out');
+    assert.deepEqual(file.entities.tasks[0].contacts, [{ id: R('c_kept'), name: 'Kept Why' }]);
+    const [row] = await backupRows(Y);
+    assert.equal(row.recordCount, 3, 'its admin, its kept contact and the trimmed task — nothing else');
+    const [rec] = await audits(Y, 'backup.created');
+    assert.ok(rec.detail.endsWith(' · 2 erased left out · 2 records naming them left out · 1 link to them cleared'), rec.detail);
+});
+
+test('K14 the 90-day ceiling on Postgres (§0.341; Jeff: "stay with 90 day deletion policy", "Backup ceiling now"): an org whose only stored snapshot is 91 days old is past retention and overdue, and its pass deletes it and says none was kept; one at 89 days keeps it', async () => {
+    const { orgsToVisit, backUpOrg } = await import('../../netlify/functions/backup-runs.mjs');
+    // Two orgs, one row each — never one org holding both (the critique's B-7): V's only stored snapshot 91 days old, W's 89.
+    const SNAP_V = 'bk_0000000000000000000000f1', SNAP_W = 'bk_0000000000000000000000f2';
+    for (const [org, id, days] of [[V, SNAP_V, 91], [W, SNAP_W, 89]]) {
+        await db.insert(T.backups).values({ id, orgId: org, type: 'manual', status: 'ready', objectKey: keyOf(org, id), recordCount: 0 });
+        await db.execute(sql`update ${T.backups} set created_at = localtimestamp - make_interval(days => ${days}::int) where ${T.backups.id} = ${id}`);
+        objects.set(keyOf(org, id), '{}');
+    }
+    const visits = Object.fromEntries((await orgsToVisit([V, W])).map((o) => [o.orgId, o]));
+    assert.equal(visits[V].overdue, true, 'REGRESSION (B-7): an only snapshot 91 days old read as kept — the ceiling not in the visit read');
+    assert.equal(visits[W].overdue, false, 'an only snapshot 89 days old is the one retention keeps');
+    assert.equal(visits[V].data, false, 'only backup rows: no data of its own');
+
+    const v = await backUpOrg(V, { now: new Date(), data: false });
+    assert.equal(v.failure, null);
+    assert.equal(v.counts.expired, 1, 'REGRESSION (B1): the newest stored snapshot kept past 90 days');
+    assert.deepEqual(await backupRows(V), [], 'its row deleted');
+    assert.equal(objects.has(keyOf(V, SNAP_V)), false, 'its file removed');
+    const [said] = await audits(V, 'backup.expired');
+    assert.ok(said?.detail.endsWith(' · no snapshot younger than 90 days is stored — none was kept'), said?.detail);
+
+    const w = await backUpOrg(W, { now: new Date(), data: false });
+    assert.equal(w.counts.expired, 0, 'the 89-day snapshot is the newest: kept');
+    assert.deepEqual((await backupRows(W)).map((r) => r.id), [SNAP_W]);
+    assert.equal(objects.has(keyOf(W, SNAP_W)), true);
 });

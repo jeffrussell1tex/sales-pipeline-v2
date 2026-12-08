@@ -96,6 +96,7 @@ import { withIfRevs, staleOf, STALE_ERROR } from '../src/utils/settingsRevs.js';
 import { refusalOf, NETWORK_ERROR } from '../src/utils/storage.js';
 import { maybeSettingsError, settingsSaid } from '../src/Tabs/settings/shared/saveSettings.js';
 import { pressNoticeOf } from '../src/utils/pressNotice.js';
+import { erasureSubjectRefusal } from '../src/utils/dsrRules.js';   // an erasure's Subject, refused before it is sent (state §0.341)
 import { probabilityAfterMove } from '../src/utils/dealProbability.js';
 import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
 import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an update_field value over its column, refused before a save (state §0.335)
@@ -1283,7 +1284,9 @@ const windowSaves = () => {
     };
     return {
         schedule: run(exportSave, ['nameRef', 'existing', 'scope', 'fmt', 'cadence', 'dest', 'newId'], [{ current: { value: ' Weekly contacts ' } }, null, 'contacts', 'CSV', 'Daily · 02:00 UTC', 'download', 'sch_w1']),
-        dsr: run(dsrSave, ['subject', 'type', 'notes', 'newId'], [' a@x.test ', 'erasure', '', 'dsr_w1']),
+        dsr: run(dsrSave, ['subject', 'type', 'notes', 'newId', 'erasureSubjectRefusal'], [' a@x.test ', 'erasure', '', 'dsr_w1', erasureSubjectRefusal]),
+        // Since §0.341 (C6): an erasure whose Subject names no single email address.
+        dsrUnread: run(dsrSave, ['subject', 'type', 'notes', 'newId', 'erasureSubjectRefusal'], [' Jane Doe ', 'erasure', '', 'dsr_w2', erasureSubjectRefusal]),
     };
 };
 
@@ -1307,6 +1310,9 @@ test('Part 4b: each window says its save\'s words above its buttons, cleared at 
     const landed = await w.schedule(async () => '');
     assert.deepEqual(landed.said, [''], 'REGRESSION: a landed retry left the last refusal\'s words in the window');
     assert.deepEqual(landed.saving, [true, false]);
+    // Since §0.341 (C6): an erasure's Subject that names no single email address is said in the server's words, nothing sent.
+    const unread = await w.dsrUnread(async () => { throw new Error('REGRESSION: sent'); });
+    assert.deepEqual([unread.said, unread.payloads, unread.saving], [['Subject: "Jane Doe" — an erasure names one email address, like jane@example.com.'], [], []]);
     const dsrLanded = await w.dsr(async () => '');
     assert.deepEqual(dsrLanded.said, [''], 'REGRESSION: a landed retry left the last refusal\'s words in the window');
     // Added in §0.264: the id is one per opening of the window — taken once, never at the press.
@@ -1329,7 +1335,8 @@ test('Part 4a/4b: WIRING — no window.alert; each window draws its words above 
     for (const m of [exportModal, dsrModal]) {
         order(m, "const [saveError, setSaveError] = React.useState('');", "setSaveError('');", 'setSaving(true);', 'const why = await onSave(',
             'if (why) setSaveError(why);', '{saveError && <div role="alert"', '✕ {saveError}</div>}', '<DataModalFoot>');
-        assert.equal(count(m, 'setSaveError('), 2, 'cleared at each attempt, set from the answer — none else');
+        // Since §0.341 the request window says an erasure's unreadable Subject before it sends — a third, before the clear.
+        assert.equal(count(m, 'setSaveError('), m === dsrModal ? 3 : 2, 'cleared at each attempt, set from the answer — none else');
         assert.ok(!/setTimeout\([^;]*setSaveError/.test(m), 'REGRESSION: the words closed on a timer');
     }
     assert.ok(ex.includes('existing={editingSched} onSave={saveSchedule}/>}'), 'the schedule window answered by saveSchedule');

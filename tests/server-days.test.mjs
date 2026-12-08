@@ -232,7 +232,7 @@ test('GDPR: the server sends the deadline and no words of its own; the create\'s
     assert.ok(s.includes("import { addDaysYmd } from '../../src/utils/invoices.js';"));
     assert.ok(s.includes("            return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ dsrQueue: rows }) };"), 'the rows as stored');
     assert.ok(s.includes('body: JSON.stringify({ dsr: inserted }),'), 'the create answers its row');
-    assert.ok(s.includes('body: JSON.stringify({ dsr: updated }),'), 'the save answers its row');
+    assert.ok(s.includes('body: JSON.stringify({ dsr: updated, ...(stillHeld ? { stillHeld, notice: stillHeldWords(stillHeld) } : {}) }),'), 'the save answers its row (since §0.341 with the records an erasure leaves here)');
 });
 
 test('GDPR: the screen sends its day with the create and draws the words it counts', () => {

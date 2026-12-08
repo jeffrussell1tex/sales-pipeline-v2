@@ -481,7 +481,7 @@ test("a time-off block's type is one of this org's (state §0.322): none is a 40
 test("a restore clears Dispatch's strays on the rows it restored — a login no member of the org has too — returns a unit it unheld to the shelf, reads a list a file carries as a string, and counts a location's customer and a line item's and a history entry's job", async () => {
     const R = (s) => ID('r_' + s);
     const at = '2026-10-01T10:00:00.000Z';
-    const r = await call('backup', ADMIN, 'PATCH', { entities: { dispatch: {
+    const r = await call('backup', ADMIN, 'PATCH', { orgId: A, entities: { dispatch: {
         technicians: [
             { id: R('t1'), firstName: 'Rae', lastName: 'One', assignedVehicleId: V_B, userId: CLERK_B },           // both cleared
             { id: R('t2'), firstName: 'Rae', lastName: 'Two', assignedVehicleId: R('v2'), userId: CLERK_ADMIN },   // the file's vehicle, a member's login: kept

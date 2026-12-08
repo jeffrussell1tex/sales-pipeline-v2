@@ -402,6 +402,7 @@ const NOT_CSV = {
     'src/Tabs/settings/salesProcess/shared.jsx': [["joins on ','"], 'an SVG point'],
     'src/components/layout/MeetingPrepPanel.jsx': [["splits on ','"], 'a meeting title\'s words'],
     'src/utils/contactDeals.js': [["splits on ','"], 'a deal\'s typed list of contact names'],
+    'src/utils/emailAddresses.js': [["splits on ','"], 'a logged email\'s To or Cc, split on its separators — a comma among them — to read the addresses it names (§0.341); no file'],
     'src/utils/oppText.js': [["splits on ','"], 'a typed list'],
     'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx': [["splits on ','"], 'a template\'s typed equipment list'],
     'src/Tabs/settings/salesProcess/BuyerPersonasDetail.jsx': [["splits on ','"], 'a persona\'s typed lists'],

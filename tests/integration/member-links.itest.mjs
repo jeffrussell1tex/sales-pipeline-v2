@@ -415,7 +415,7 @@ const CUSTOM_LINE = { description: 'Custom line', unitPrice: 5, quantity: 1 };
 const PLANS = { 2026: { annual: 1200, quarters: [300, 300, 300, 300], months: null } };
 // A file as an Admin might restore it: its members, quote, products, a merged-away account and contact, a scored
 // lead, and Dispatch's customer and job; org B's settings row and a row whose id org B holds — already here.
-const FILE = { entities: {
+const FILE = { orgId: A, entities: {
     settings: [{ id: 'any', orgId: B, extra: { teams: [{ id: TEAM_B, name: 'B Team' }] } }],   // A has its row: already here
     users: [
         // B's team and pins, one of A's (Ravi's private report), one naming nothing, an empty one; a quota plan
@@ -519,7 +519,7 @@ test('RESTORE again — the same file: 200, not 500 — every row already here: 
 });
 
 test('RESTORE — a file whose only row is refused: 500, its error said, nothing written; its snapshot failed (§0.340), 0 records; the audit row names the table', async () => {
-    const r = await call('backup', WHO.admin, 'PATCH', { entities: { products: [{ id: R('p_bad2'), name: 'No price either' }] } });
+    const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: { products: [{ id: R('p_bad2'), name: 'No price either' }] } });
     assert.equal(r.status, 500, JSON.stringify(r.body));
     assert.deepEqual([r.body.ok, r.body.imported, r.body.unreached, r.body.errors, r.body.notes], [false, 0, 0, [REFUSED_PRODUCT], []],
         'refused, never not reached: the answer counts no row not reached — the window does not take it as one that may have written records');
@@ -530,7 +530,7 @@ test('RESTORE — a file whose only row is refused: 500, its error said, nothing
 });
 
 test("RESTORE — a member whose profile the file gives as JSON text: since §0.340 read back to its object, so it lands Deactivated (a string has no status: a first sign-in would switch it on) — and the clean-up reads it: org B's team and pin cleared, and counted as cleared because they were (the review: a count with nothing written)", async () => {
-    const r = await call('backup', WHO.admin, 'PATCH', { entities: { users: [
+    const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: { users: [
         { id: R('m_text'), email: E('m_text'), name: 'Tex Restored', role: 'User', profile: JSON.stringify({ teamId: TEAM_B, pinnedReports: [REP_B] }) },
     ] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));

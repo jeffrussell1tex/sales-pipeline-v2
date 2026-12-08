@@ -303,7 +303,7 @@ test('SYNC: a new member whose name a member here has is numbered, in the dry ru
 });
 
 test('RESTORE: a member the file brings under a taken name is restored numbered, said once its row has landed; a row whose id another org holds is kept out — counted only among the records already here (§0.205) — and excuses no later row of its address; a blank address is not restored and is an error; a member with no name is said on its own line; the member\'s next save is not refused', async () => {
-    const r = parse(await backupHandler(ev(as(ADMIN_A), 'PATCH', { entities: { users: [
+    const r = parse(await backupHandler(ev(as(ADMIN_A), 'PATCH', { orgId: ORG_A, entities: { users: [
         { id: ID('restored'), email: E('restored'), name: 'Max Manager', role: 'User', active: true, profile: { status: 'Active', firstName: 'Max', lastName: 'Manager', title: 'AE' } },
         { id: ID('admin_b'), email: E('elsewhere'), name: 'Max Manager', role: 'User', active: true, profile: { status: 'Active' } },
         { id: ID('after_phantom'), email: E('elsewhere'), name: 'Max Manager', role: 'User', active: true, profile: { status: 'Active' } },

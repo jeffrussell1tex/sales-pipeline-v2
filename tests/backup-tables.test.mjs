@@ -73,7 +73,7 @@ const EXTRA_FULL = () => ({ anthropicApiKey: 'enc:stored', logoUrl: 'https://cdn
     slackConfig: { webhookUrl: 'https://hooks.slack.com/services/T/B/X', channel: '#c' }, connectedApps: { slack: true },
     webToLead: { enabled: true, token: 'tok_from_file_0123456789abcdef', thankYouUrl: 'https://t.example/thanks' },
     aiSettings: { byokKey: 'sk-ant-1', apiKey: 'sk-ant-2', anthropicApiKey: 'sk-ant-3', byokProvider: 'sk-ant-4', model: 'm' } });
-const FILE = () => ({ schema: '2.0', takenAt: '2026-12-07T03:00:00.000Z', entities: {
+const FILE = () => ({ schema: '2.0', takenAt: '2026-12-07T03:00:00.000Z', orgId: ORG, entities: {
     settings: [{ id: ORG, orgId: ORG, extra: EXTRA_FULL() }],
     dispatch: { jobs: [{ id: 'job_1', orgId: ORG, customerId: 'cust_1', title: 'A job', publicToken: 'status_token_from_file' }] },
 } });

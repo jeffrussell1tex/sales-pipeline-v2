@@ -143,10 +143,20 @@ test('finishValues: a throw or a 400+ is an error, the body is the summary, pars
 
 test('every scheduled function runs through withHeartbeat, exported as `handler`', () => {
     for (const j of SCHEDULED_JOBS) {
+        // Since §0.341 (D3) backup-runs runs in its background function: its scheduled file signs the tick and hands it on.
+        if (j.job === 'backup-runs') {
+            const trigger = code(read('netlify/functions/backup-runs.mjs'));
+            assert.ok(trigger.includes('export const handler = async () => dispatchRun();'), 'backup-runs: the scheduled handler is the trigger');
+            assert.ok(!/import \{[^}]*withHeartbeat/.test(trigger) && !trigger.includes('withHeartbeat('), 'backup-runs: the trigger stamps no run of its own');
+            const bg = code(read('netlify/functions/backup-runs-background.mjs'));
+            assert.ok(bg.includes("import { withHeartbeat, takeLease, releaseLease } from './_heartbeat.mjs';"), 'backup-runs: the background imports the wrapper');
+            assert.ok(bg.includes("const JOB = 'backup-runs';") && bg.includes('        return await withHeartbeat(JOB, run)(event, context);'), 'backup-runs: stamped as the job, by the background');
+            assert.ok(bg.includes('const run = async () => runBackups({'), 'backup-runs: the run is a plain function');
+            continue;
+        }
         const s = code(read(`netlify/functions/${j.job}.mjs`));
         assert.ok(s.includes("import { withHeartbeat } from './_heartbeat.mjs';") || s.includes("import { withHeartbeat }                              from './_heartbeat.mjs';"), `${j.job} imports the wrapper`);
-        // backup-runs alone takes the handler's entry the wrapper hands it (its deadline counts from it — backup-runs.mjs, review3 #6).
-        assert.ok(s.includes('const run = async () => {') || (j.job === 'backup-runs' && s.includes('const run = async (_event, _context, { startedAt } = {}) => {')), `${j.job}: the run is a plain function`);
+        assert.ok(s.includes('const run = async () => {'), `${j.job}: the run is a plain function`);
         assert.ok(s.includes(`export const handler = withHeartbeat('${j.job}', run);`), `${j.job}: handler is the wrapped run`);
         assert.ok(!s.includes('export const handler = async'), `${j.job}: no unwrapped handler export`);
     }
@@ -170,7 +180,7 @@ test('the wrapper stamps start and finish, never breaks the job, and returns or 
     assert.ok(scan.includes("'_heartbeat.mjs']"), 'the exemption is declared beside its reason');
     assert.ok(s.includes('        const site = siteKey(process.env);'), 'the site is read per run, from the env the process runs in');
     assert.ok(s.includes("try { await stampStart(site, job, startedAt); } catch (e) { console.error(`heartbeat(${job}@${site}): start stamp failed:`, e.message); }"), 'a failed start stamp is logged, not thrown');
-    assert.ok(s.includes('        try { res = await run(event, context, { startedAt }); }'), 'the run is handed when the handler began — before its start stamp (backup-runs counts its deadline from it)');
+    assert.ok(s.includes('        try { res = await run(event, context, { startedAt }); }'), 'the run is handed when the handler began — before its start stamp');
     assert.ok(s.includes('const startedAt = new Date();') && s.indexOf('const startedAt = new Date();') < s.indexOf('await stampStart(site, job, startedAt)'), 'startedAt is taken before the start stamp');
     assert.ok(s.includes('        catch (err) { thrown = err; }'));
     assert.ok(s.includes('        const fin = finishValues(res, thrown);'));

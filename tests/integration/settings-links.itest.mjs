@@ -307,14 +307,14 @@ test("COACHING: a team note naming org B's team, or a team naming nothing, is 40
 // ── RESTORE ───────────────────────────────────────────────────────────────────
 
 test('RESTORE: a file with no settings row writes none — org C still has no settings row', async () => {
-    const r = await call('backup', WHO.adminC, 'PATCH', { entities: { users: [{ id: ID('c_m0'), email: E('c_m0'), name: 'Nia Restored', role: 'User' }] } });
+    const r = await call('backup', WHO.adminC, 'PATCH', { orgId: C, entities: { users: [{ id: ID('c_m0'), email: E('c_m0'), name: 'Nia Restored', role: 'User' }] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(await extraText(C), null, 'no settings row');
 });
 
 test("RESTORE: where the restore lands the org's settings row, what its lists name that is no row of this org is cleared — '' for one id, dropped from a list, the rest in order — and counted; what names this org's stands", async () => {
     const M1 = ID('c_m1');
-    const FILE = { entities: {
+    const FILE = { orgId: C, entities: {
         settings: [{ id: 'any', orgId: B, extra: {
             teams: [{ id: ID('c_team'), name: 'C Team', managerId: USR.adminB, repIds: [M1, NOTHING, CLERKISH], color: '#3a5a7a' }, { id: ID('c_west'), name: 'C West', managerId: '', repIds: [] }],
             territories: [{ id: ID('c_terr'), name: 'C North', ownerId: M1, repIds: [USR.repB] },
@@ -351,7 +351,7 @@ test("RESTORE: where the restore lands the org's settings row, what its lists na
 
 test("RESTORE: a settings row the org already had is left byte for byte — its held strays too — and nothing of it is counted", async () => {
     const before = await extraText(A);
-    const r = await call('backup', WHO.admin, 'PATCH', { entities: { settings: [{ id: 'any', orgId: A, extra: {
+    const r = await call('backup', WHO.admin, 'PATCH', { orgId: A, entities: { settings: [{ id: 'any', orgId: A, extra: {
         teams: [{ id: ID('x'), name: 'X', managerId: USR.adminB, repIds: [NOTHING] }],
     } }] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));

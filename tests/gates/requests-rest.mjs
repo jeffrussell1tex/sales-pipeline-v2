@@ -3,6 +3,7 @@
 // of the operation; env: process.env for that request alone.
 import { createHmac } from 'node:crypto';
 import { signState, NONCE_COOKIE } from '../../netlify/functions/_oauthState.mjs';
+import { signTrigger } from '../../netlify/functions/_jobTrigger.mjs';
 
 const member = (userId, id, name) => ({ id, clerkUserId: userId, orgId: 'org_a', name, email: id + '@example.test', role: 'User', active: true });
 
@@ -200,25 +201,84 @@ const merge = [
 // file names no id (state §0.340: `?id=` restores a stored snapshot), so each asks with no query.
 const backup = [
     { what: 'a restore of a dispatch customer reads the org\'s customers first', method: 'PATCH', qs: {},
-        body: { entities: { dispatch: { customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }] } } },
+        body: { orgId: 'org_a', entities: { dispatch: { customers: [{ id: 'dc9', name: 'Acme', accountId: 'x1', customerNumber: 'CUST-0009', customerType: 'commercial', tags: [] }] } } },
         rows: { dispatch_customers: [{ id: 'dc1', accountId: 'x1' }] } },
     // A restore of a technician and a job: the org's licence list and their levels read once they land (state §0.326).
     { what: 'a restore of a technician and a job reads their licence levels against the org\'s list', method: 'PATCH', qs: {},
-        body: { entities: { dispatch: { technicians: [{ id: 'dt9', firstName: 'Ann', lastName: 'Lee', licenseLevel: 'Senior' }], jobs: [{ id: 'dj9', customerId: 'dc1', title: 'Fix', minLicense: 'Senior', status: 'scheduled' }] } } },
+        body: { orgId: 'org_a', entities: { dispatch: { technicians: [{ id: 'dt9', firstName: 'Ann', lastName: 'Lee', licenseLevel: 'Senior' }], jobs: [{ id: 'dj9', customerId: 'dc1', title: 'Fix', minLicense: 'Senior', status: 'scheduled' }] } } },
         rows: { settings: [{ orgId: 'org_a', extra: { dispatchEnabled: true, dispatchLicenses: ['Apprentice'] } }], dispatch_technicians: [{ id: 'dt9', licenseLevel: 'Senior' }], dispatch_jobs: [{ id: 'dj9', minLicense: 'Senior', status: 'scheduled' }], dispatch_customers: [{ id: 'dc1' }] } },
     // A restore of a member: the org's teams list read to pair their team, each landing inactive (state §0.340, revision 1, 8).
     { what: 'a restore of a member reads the teams list to pair their team', method: 'PATCH', qs: {},
-        body: { entities: { users: [{ id: 'usr_back', name: 'Back Member', email: 'back@itest.invalid', role: 'User', clerkUserId: 'user_back', team: 'Old', profile: { teamId: 't1' } }] } },
+        body: { orgId: 'org_a', entities: { users: [{ id: 'usr_back', name: 'Back Member', email: 'back@itest.invalid', role: 'User', clerkUserId: 'user_back', team: 'Old', profile: { teamId: 't1' } }] } },
         rows: { settings: [{ orgId: 'org_a', extra: { teams: [{ id: 't1', name: 'East' }] } }], users: [{ id: 'usr_back', orgId: 'org_a', name: 'Back Member' }] } },
     // A chunk the database did not answer: the restore goes row by row (state §0.205), each row's own insert.
     { what: 'a restore whose chunk is not answered goes row by row', method: 'PATCH', qs: {},
-        body: { entities: { products: [{ id: 'p9', name: 'Widget', listPrice: '10.00' }] } },
+        body: { orgId: 'org_a', entities: { products: [{ id: 'p9', name: 'Widget', listPrice: '10.00' }] } },
         rows: (op) => { if (op.kind === 'insert' && op.table === 'products' && Array.isArray(op.given)) throw new Error('TEST the chunk not answered'); return op.table === 'products' && op.kind === 'insert' ? [{ id: 'p9' }] : op.table === 'settings' ? [{ orgId: 'org_a', extra: {} }] : []; } },
+    // A restore under a completed erasure (state §0.341 C2-C3): the active members, the records it leaves out that this org
+    // still holds, the names and cut addresses of its own people — each read before the import row.
+    { what: 'a restore under a completed erasure reads what it leaves out first', method: 'PATCH', qs: {},
+        body: { orgId: 'org_a', entities: { contacts: [{ id: 'c_g', firstName: 'Gail', lastName: 'Gone', email: "o'brien@x.com" }], activities: [{ id: 'a_g', contactId: 'c_g' }] } },
+        rows: { dsr_queue: [{ subject: "o'brien@x.com", type: 'erasure', status: 'completed' }] } },
+    // A file from another workspace, or one naming none, is refused before anything is read (state §0.341 C5; Jeff, 8 Dec:
+    // "Refuse it"): each a 400, no import row, no erasure read.
+    { what: 'a restore of another workspace\'s file is refused', method: 'PATCH', qs: {}, body: { orgId: 'org_b', entities: { products: [{ id: 'p9', name: 'Widget' }] } } },
+    { what: 'a restore of a file naming no workspace is refused', method: 'PATCH', qs: {}, body: { entities: { products: [{ id: 'p9', name: 'Widget' }] } } },
+    { what: 'a restore of a file that is null is refused', method: 'PATCH', qs: {}, body: 'null' },
+    { what: 'a restore of a file that is a list is refused', method: 'PATCH', qs: {}, body: '[]' },
+    { what: 'a restore of a file that is text is refused', method: 'PATCH', qs: {}, body: '"x"' },
+];
+
+// A GDPR erasure marked completed (state §0.341 C6): the records here that hold its address read first — every person table
+// of this org — and a save that missed reads the request again; a completed erasure's delete reads why it was kept.
+const DSR_ROW = { id: 'x1', orgId: 'org_a', subject: 'gone@itest.invalid', type: 'erasure', status: 'in-progress', notes: null, slaDeadline: '2026-12-30 12:00:00', createdBy: 'user_me' };
+const dsr = [
+    { what: 'an erasure marked completed reads who holds its address, and a missed save reads the request again', method: 'PUT',
+        body: { id: 'x1', status: 'completed' }, rows: (op) => (op.kind === 'update' ? [] : op.table === 'dsr_queue' ? [DSR_ROW] : []) },
+    { what: 'a completed erasure is not deleted, said', method: 'DELETE', qs: { id: 'x1' },
+        rows: (op) => (op.kind === 'delete' ? [] : op.table === 'dsr_queue' ? [{ ...DSR_ROW, status: 'completed' }] : []) },
+];
+
+// ── the backup job's background run: a tick this site signed (state §0.341 D) ─────────────────────
+// The scheduled trigger, with the jobs on and no URL to call, stamps that the run was not started. The background, with
+// the site's key, runs only a tick signed by it, for this site, within 2 minutes of now — each refusal its own 403, no
+// statement; a signed tick with the jobs on takes the lease, runs (no org here) and gives the lease back. The tick is
+// made as it is asked — headers first, the body they signed after (engine.mjs) — so `at` is the ask's own now.
+const KEYED = { SETTINGS_ENCRYPTION_KEY: 'gate-test-key', JOBS_ENABLED: 'true' };
+const ticked = (what, { shift = 0, site = 'local', raw = null, header = 'sign', env = KEYED, rows } = {}) => {
+    let body = '';
+    return {
+        what, method: 'POST', env, rows,
+        headers: () => {
+            body = raw ?? JSON.stringify({ at: new Date(Date.now() + shift).toISOString(), site });
+            if (header === 'none') return {};
+            const signed = header === 'other' ? signTrigger({ at: new Date().toISOString(), site: 'other' }, env) : null;
+            return { 'x-backup-run': signed ? signed.signature : createHmac('sha256', createHmac('sha256', env.SETTINGS_ENCRYPTION_KEY).update('accelerep:backup-runs-trigger:v1').digest()).update(body, 'utf8').digest('base64url') };
+        },
+        body: () => body,
+    };
+};
+const LEASED = (op) => (op.table === 'site_job_heartbeats' && (op.kind === 'insert' || op.kind === 'update') ? [{ job: 'backup-runs.lease' }] : []);
+const backupRunsBackground = [
+    ticked('a tick this site signed runs, the lease taken and given back', { rows: LEASED }),
+    ticked('a tick whose lease another run holds is skipped', { rows: () => [] }),
+    ticked('a signed tick on a site whose jobs are off is skipped', { env: { SETTINGS_ENCRYPTION_KEY: 'gate-test-key' }, rows: LEASED }),
+    ticked('no signature', { header: 'none' }),
+    ticked('a signature over other bytes', { header: 'other' }),
+    ticked('a signed body that is not a tick', { raw: 'not json' }),
+    ticked("a signed tick of another site", { site: 'elsewhere' }),
+    ticked('a signed tick ten minutes old', { shift: -600_000 }),
+    ticked('a signed tick ten minutes ahead', { shift: 600_000 }),
+];
+const backupRuns = [
+    { what: 'the jobs on and no URL to call: the run was not started, stamped', method: 'POST', env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key' } },
 ];
 
 export const REQUESTS = {
+    'backup-runs': backupRuns, 'backup-runs-background': backupRunsBackground,   // §0.341
     'report-prompt': reportPrompt, settings: settingsSaves,
     documents, 'calendar-connections': calendarConnections, 'calendar-oauth-start': calendarOauthStart, 'calendar-oauth-callback': calendarOauthCallback,
     'ai-score': aiScore, 'email-inbound': emailInbound, 'send-email': sendEmail, 'send-sms': sendSms, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,
     merge, backup,   // §0.318
+    'export-dsr': dsr,   // §0.341
 };

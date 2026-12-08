@@ -1,11 +1,16 @@
 import { db }         from '../../db/index.js';
-import { dsrQueue }   from '../../db/schema.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { dsrQueue, users, contacts, leads, dispatchTechnicians, dispatchCustomers } from '../../db/schema.js';
+import { eq, and, desc, not } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { moveDayOf } from './_stage.mjs';
 import { addDaysYmd } from '../../src/utils/invoices.js';
+import { subjectAddress } from '../../src/utils/emailAddresses.js';
+import { erasedPlan, activeAddressesOf } from '../../src/utils/backupRestore.js';
+import {
+    dsrFieldRefusal, isCompletedErasure, ERASURE_DONE_WORDS, ALREADY_WORDS, STALE_WORDS, memberHoldsWords, stillHeldWords,
+} from '../../src/utils/dsrRules.js';
 
 const HEADERS = {
     'Content-Type':                 'application/json',
@@ -31,6 +36,28 @@ const sanitize = (d) => ({
     notes:       d.notes    || null,
     createdBy:   d.createdBy || null,
 });
+
+const answer = (statusCode, body) => ({ statusCode, headers: HEADERS, body: JSON.stringify(body) });
+// A completed erasure is what a restore and every new backup leave its person out by (state §0.341 C6): it stays as it is.
+const NOT_A_COMPLETED_ERASURE = () => not(and(eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed')));
+
+// How many records here hold an erasure's address, as it is marked completed (state §0.341 C6-6): each of the five person
+// tables, every stored row of this org (merged-away kept — a snapshot keeps them), matched by the backups' own person rule
+// (erasedPlan's (1)). An ACTIVE member holding it refuses the move: { member: true }. A read that fails throws (§0.292).
+async function erasureHolders(orgId, address) {
+    const members = await db.select({ email: users.email, profile: users.profile, active: users.active }).from(users).where(eq(users.orgId, orgId));
+    if (activeAddressesOf(members).has(address)) return { member: true, people: 0 };
+    const entities = {
+        users: members,
+        contacts: await db.select({ id: contacts.id, email: contacts.email, personalEmail: contacts.personalEmail }).from(contacts).where(eq(contacts.orgId, orgId)),
+        leads: await db.select({ id: leads.id, email: leads.email }).from(leads).where(eq(leads.orgId, orgId)),
+        dispatch: {
+            technicians: await db.select({ id: dispatchTechnicians.id, email: dispatchTechnicians.email }).from(dispatchTechnicians).where(eq(dispatchTechnicians.orgId, orgId)),
+            customers: await db.select({ id: dispatchCustomers.id, contactEmail: dispatchCustomers.contactEmail }).from(dispatchCustomers).where(eq(dispatchCustomers.orgId, orgId)),
+        },
+    };
+    return { member: false, people: erasedPlan(entities, new Set([address])).counts.people };
+}
 
 // The days left are the screen's to count (state §0.338, guide §18b169; "Found by §0.337's map" (38)): each request
 // goes out with its deadline as stored, and Settings → Data counts calendar days from its own day (src/utils/dsrSla.js
@@ -70,6 +97,10 @@ export const handler = async (event) => {
             if (!['access', 'erasure'].includes(data.type)) {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'type must be access or erasure' }) };
             }
+            // A new request starts in progress; an erasure's Subject is one email address; a subject fits its column — each
+            // refused in words, naming the field (state §0.341 C6).
+            const createRefused = dsrFieldRefusal(data, null);
+            if (createRefused) return answer(400, createRefused);
 
             // The due day: the day the screen sent (the Admin's own) when it is a real day within one of the
             // server's, else the server's — plus the SLA's 30 calendar days.
@@ -103,7 +134,7 @@ export const handler = async (event) => {
         // ── PUT — update DSR status (e.g. mark completed) ─────────────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
-            if (!data.id) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
+            if (!data || typeof data !== 'object' || !data.id) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'id is required' }) };
 
             // The request as stored, in this org (state §0.242, guide §18b125 rule 1): a save names what it changes, and
             // a field it leaves out keeps its value — merged over the stored row, written as an update. It was an upsert
@@ -114,25 +145,62 @@ export const handler = async (event) => {
             const [existing] = await db.select().from(dsrQueue)
                 .where(and(eq(dsrQueue.id, String(data.id)), eq(dsrQueue.orgId, orgId))).limit(1);
             if (!existing) return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ error: 'Request not found' }) };
-            const { id: _id, ...updateFields } = sanitize({ ...existing, ...data, createdBy: existing.createdBy });
+            // Since §0.341 (C6-3, C6-4) each field it names is asked — the type fixed at create, a status of the two, a subject
+            // that fits, an erasure's Subject one email address — and it writes only the keys it names (subject, type,
+            // status, notes): a field it leaves out is never written, not even as the stored value.
+            const refused = dsrFieldRefusal(data, existing);
+            if (refused) return answer(400, refused);
+            const { id: _id, ...merged } = sanitize({ ...existing, ...data, createdBy: existing.createdBy });
+            const updateFields = Object.fromEntries(['subject', 'type', 'status', 'notes'].filter((k) => k in data).map((k) => [k, merged[k]]));
+            // A completed erasure stays as it is — its notes alone may change (C6); and a save that changes nothing it names
+            // is an earlier press that landed (C6-1, the §0.271 rule): nothing written, the request as stored handed back.
+            // "Already" first (review §0.341 #4): a completed erasure marked completed again is an earlier press that landed
+            // — it writes nothing either way, and was said "not marked complete" over a completed row.
+            const guarded = ['subject', 'type', 'status'].some((k) => k in updateFields);
+            const holds = (row) => Object.entries(updateFields).every(([k, v]) => v === row[k]);
+            if (holds(existing)) return answer(409, { code: 'already', error: ALREADY_WORDS, dsr: existing });
+            if (guarded && isCompletedErasure(existing)) return answer(409, { code: 'completedErasure', error: ERASURE_DONE_WORDS, dsr: existing });
 
             // When it was completed: stamped as the request moves into 'completed', cleared as it moves out of it, and
             // otherwise the stored one.
             const wasDone = existing.status === 'completed';
-            const isDone = updateFields.status === 'completed';
+            const isDone = ('status' in updateFields ? updateFields.status : existing.status) === 'completed';
+            // An erasure moving into completed (C6-6): an active member holding its address refuses it; else the records here
+            // that still hold it are counted, and said.
+            let stillHeld = 0;
+            if (isCompletedErasure({ ...existing, ...updateFields }) && !isCompletedErasure(existing)) {
+                const address = subjectAddress('subject' in updateFields ? updateFields.subject : existing.subject);   // refused above when none
+                const holders = await erasureHolders(orgId, address);
+                if (holders.member) return answer(409, { code: 'member', error: memberHoldsWords(address), field: 'subject' });
+                stillHeld = holders.people;
+            }
             const completed = isDone && !wasDone ? { completedAt: new Date() } : wasDone && !isDone ? { completedAt: null } : {};
 
+            // A save naming its subject, type or status holds the type, status and subject it read — the subject the
+            // active-member check and the count above were made on (the second review's A1: a subject changed between
+            // them and the write is never completed) — and is never over a completed erasure (C6, C6-3); a notes-only
+            // save holds the row alone.
             const [updated] = await db.update(dsrQueue)
                 .set({ ...updateFields, ...completed, updatedAt: new Date() })
-                .where(and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId)))
+                .where(guarded
+                    ? and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, existing.type), eq(dsrQueue.status, existing.status), eq(dsrQueue.subject, existing.subject), NOT_A_COMPLETED_ERASURE())
+                    : and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId)))
                 .returning();
-            if (!updated) return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ error: 'Request not found' }) };
-            await auditAs(orgId, userId, { action: 'dsr.updated', entityType: 'dsr', entityId: updated.id, entityName: updated.subject, detail: `${updated.type} · ${updated.status || 'open'}` });
+            if (!updated) {
+                // Missed: read again, by id AND org (C6-2) — gone, a completed erasure, or changed since it was read.
+                const [now] = await db.select().from(dsrQueue).where(and(eq(dsrQueue.id, existing.id), eq(dsrQueue.orgId, orgId))).limit(1);
+                if (!now) return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ error: 'Request not found' }) };
+                // Read again holding all it named: another press landed it first — "already", as above (review §0.341 #4).
+                if (holds(now)) return answer(409, { code: 'already', error: ALREADY_WORDS, dsr: now });
+                if (isCompletedErasure(now)) return answer(409, { code: 'completedErasure', error: ERASURE_DONE_WORDS, dsr: now });
+                return answer(409, { code: 'stale', error: STALE_WORDS, dsr: now });
+            }
+            await auditAs(orgId, userId, { action: 'dsr.updated', entityType: 'dsr', entityId: updated.id, entityName: updated.subject, detail: `${updated.type} · ${updated.status || 'open'}${stillHeld ? ` · ${stillHeld} record${stillHeld === 1 ? '' : 's'} here still hold${stillHeld === 1 ? 's' : ''} the address` : ''}` });
 
             return {
                 statusCode: 200,
                 headers: HEADERS,
-                body: JSON.stringify({ dsr: updated }),
+                body: JSON.stringify({ dsr: updated, ...(stillHeld ? { stillHeld, notice: stillHeldWords(stillHeld) } : {}) }),
             };
         }
 
@@ -143,8 +211,12 @@ export const handler = async (event) => {
 
             const [gone] = await db
                 .delete(dsrQueue)
-                .where(and(eq(dsrQueue.id, id), eq(dsrQueue.orgId, orgId)))
+                .where(and(eq(dsrQueue.id, id), eq(dsrQueue.orgId, orgId), NOT_A_COMPLETED_ERASURE()))   // never a completed erasure (§0.341 C6)
                 .returning({ id: dsrQueue.id, subject: dsrQueue.subject, type: dsrQueue.type });
+            if (!gone) {
+                const [held] = await db.select({ type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue).where(and(eq(dsrQueue.id, id), eq(dsrQueue.orgId, orgId))).limit(1);
+                if (isCompletedErasure(held)) return answer(409, { code: 'completedErasure', error: ERASURE_DONE_WORDS });
+            }
             if (gone) await auditAs(orgId, userId, { action: 'dsr.deleted', entityType: 'dsr', entityId: gone.id, entityName: gone.subject, detail: gone.type });
 
             return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ success: true }) };

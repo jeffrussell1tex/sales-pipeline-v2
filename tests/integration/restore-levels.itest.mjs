@@ -71,7 +71,7 @@ const call = async (body, org) => {
     const res = await backupFn({
         httpMethod: 'PATCH',
         headers: { 'x-test-org': org, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ orgId: org, ...body }),   // every backup names its workspace (state §0.341 C5)
         queryStringParameters: {},
     });
     let parsed = {};

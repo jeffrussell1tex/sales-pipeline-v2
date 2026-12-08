@@ -117,7 +117,7 @@ const ROWS = (orgId) => ({
     dispatch_jobs: [{ id: 'j1', orgId, publicToken: 'status_tok', jobNumber: 'J-1' }],
 });
 
-test('BS5 takeSnapshot: the 19 tables read in ONE read-only RepeatableRead transaction, by this org alone, every date as text; the file stored compact, no credential; the row ready', async () => {
+test('BS5 takeSnapshot: the 19 tables and the org\'s completed erasures (§0.341 C4) read in ONE read-only RepeatableRead transaction, by this org alone, every date as text; the file stored compact, no credential; the row ready', async () => {
     const st = fakeStore();
     useStore(st);
     G.ops = [];
@@ -127,9 +127,15 @@ test('BS5 takeSnapshot: the 19 tables read in ONE read-only RepeatableRead trans
     const row = await S.takeSnapshot('org_a', { id: ID, type: 'manual', by: 'user_admin' });
     G.sql = false;
     assert.equal(row.id, ID);
-    const reads = G.ops.filter((o) => o.opts);
-    assert.equal(reads.length, 19, 'the 19 tables');
-    assert.ok(reads.every((o) => o.opts.isolationLevel === 'RepeatableRead' && o.opts.readOnly === true), 'one read-only RepeatableRead transaction');
+    const all = G.ops.filter((o) => o.opts);
+    assert.equal(all.length, 20, 'the 19 tables and the erasures');
+    assert.ok(all.every((o) => o.opts.isolationLevel === 'RepeatableRead' && o.opts.readOnly === true), 'one read-only RepeatableRead transaction');
+    // The 20th, after the 19 (§0.341 C4): the org's COMPLETED erasures — the subject, type and status alone.
+    const dsr = all[19].sql();
+    assert.equal(dsr.text, 'select "subject", "type", "status" from "dsr_queue" where ("dsr_queue"."org_id" = $1 and "dsr_queue"."type" = $2 and "dsr_queue"."status" = $3)');
+    assert.deepEqual(dsr.params, ['org_a', 'erasure', 'completed']);
+    const reads = all.slice(0, 19);
+    assert.deepEqual(reads.map((o) => o.table), S.SNAPSHOT_TABLES.map(({ table }) => table[Symbol.for('drizzle:Name')]));
     for (const o of reads) {
         const q = o.sql();
         assert.match(q.text, new RegExp(`where "${o.table}"\\."org_id" = \\$1$`), `${o.table}: by org`);
@@ -248,13 +254,249 @@ test('BS10 an erased person: a COMPLETED erasure request\'s address, any case; a
         null,
     ]);
     assert.deepEqual([...erased], ['gone@example.com']);
-    assert.deepEqual(R.erasedSkip('contacts', [{ id: 1, email: 'GONE@example.com' }, { id: 2, personalEmail: 'gone@example.com' }, { id: 3, email: 'kept@example.com' }], erased), { rows: [{ id: 3, email: 'kept@example.com' }], skipped: 2 });
-    assert.deepEqual(R.erasedSkip('leads', [{ id: 1, email: 'gone@example.com' }], erased).skipped, 1);
-    assert.deepEqual(R.erasedSkip('customers', [{ id: 1, contactEmail: 'gone@example.com' }, { id: 2, email: 'gone@example.com' }], erased).skipped, 1, 'a customer by its contact address');
-    assert.equal(R.erasedSkip('accounts', [{ id: 1, email: 'gone@example.com' }], erased).skipped, 0, 'an account is no person');
-    assert.equal(R.erasedSkip('contacts', [{ id: 1, email: 'gone@example.com' }], new Set()).skipped, 0);
+    // Since §0.341 by isErased (erasedPlan's person rule): a row by any of its entity's address columns, read whole.
+    const isOut = (key, rows) => rows.filter((r) => R.isErased(key, r, erased)).map((r) => r.id);
+    assert.deepEqual(isOut('contacts', [{ id: 1, email: 'GONE@example.com' }, { id: 2, personalEmail: 'gone@example.com' }, { id: 3, email: 'kept@example.com' }, { id: 4, email: 'notgone@example.com' }]), [1, 2]);
+    assert.deepEqual(isOut('leads', [{ id: 1, email: 'gone@example.com' }]), [1]);
+    assert.deepEqual(isOut('customers', [{ id: 1, contactEmail: 'gone@example.com' }, { id: 2, email: 'gone@example.com' }]), [1], 'a customer by its contact address');
+    assert.deepEqual(isOut('technicians', [{ id: 1, email: 'gone@example.com' }]), [1], 'a technician by its address');
+    assert.deepEqual(isOut('users', [{ id: 1, email: 'x@y.co', profile: { personalEmail: 'gone@example.com' } }, { id: 2, email: 'x@y.co', profile: '{"personalEmail":"Gone@example.com"}' }]), [1, 2], 'a member by its personal email, its profile an object or JSON text');
+    assert.deepEqual(isOut('accounts', [{ id: 1, email: 'gone@example.com' }]), [], 'an account is no person');
+    // A person column read by the erasure rule's field reader, as a logged email's are (review §0.341 #1): a display name
+    // around it, a list of two — each whole token, never a substring.
+    assert.deepEqual(isOut('contacts', [{ id: 1, email: 'Jane Doe <gone@example.com>' }, { id: 2, email: 'notgone@example.com, kept@example.com' }]), [1], 'a contact whose address sits after a display name');
+    assert.deepEqual(isOut('customers', [{ id: 1, contactEmail: 'gone@example.com, billing@example.com' }, { id: 2, contactEmail: 'billing@example.com; ap@example.com' }]), [1], 'a customer whose contact addresses are a list naming it — out whole');
+    assert.deepEqual([...R.activeAddressesOf([{ active: true, email: 'Ann <a@b.co>' }])], ['a@b.co'], 'an active member\'s address read the same way');
+    assert.deepEqual([{ id: 1, email: 'gone@example.com' }].filter((r) => R.isErased('contacts', r, new Set())).map((r) => r.id), [], 'none erased');
     assert.match(R.erasedWords(2), /^2 people were left out/);
     assert.match(R.erasedWords(1), /^1 person was left out/);
+});
+
+// ── §0.341: the erased skip, wider (Jeff, 8 Dec: "skipping a wider set of erased people (I will take your
+// recomendation)", "Leave them out") ──────────────────────────────────────────────────────────────────────────────────
+const EA = await import(new URL('src/utils/emailAddresses.js', ROOT).href);
+
+test('BS38 the erasure reader (§0.341 C1): a Subject is one address — the whole of it, or the inside of <…> after a display name alone; lowercased; mailto: off in any case; never emailAddressesIn (it cuts o\'brien@, drops josé@ and jane@intranet)', async () => {
+    for (const [s, want] of [
+        ['jane@example.com', 'jane@example.com'], ['  Jane@Example.COM ', 'jane@example.com'], ["o'brien@x.com", "o'brien@x.com"],
+        ['josé@x.com', 'josé@x.com'], ['jane@intranet', 'jane@intranet'], ['Jane <A@B.co>', 'a@b.co'], ['"Doe, Jane" <a@b.co>', 'a@b.co'],
+        ['<a@b.co>', 'a@b.co'], ['mailto:a@b.co', 'a@b.co'], ['MAILTO:a@b.co', 'a@b.co'], ['Jane <mailto:a@b.co>', 'a@b.co'],
+        ['a@b.co.', null], ['a@b.co, c@d.co', null], ['a@b.co, Jane <c@d.co>', null], ['a@b.co <c@d.co>', null], ['Ja"ne <a@b.co>', null],
+        ['Jane Doe', null], ['', null], [null, null], [42, null], ['email:a@b.co', null], ['a@@b.co', null], ['a b@c.co', null],
+    ]) assert.equal(EA.subjectAddress(s), want, JSON.stringify(s));
+    const set = (v) => [...EA.fieldAddresses(v)].sort();
+    assert.deepEqual(set('Carl <Carl@Client.test>, "Dora" <dora@other.test>; mailto:Eve@x.co'), ['carl@client.test', 'dora@other.test', 'eve@x.co']);
+    assert.deepEqual(set(['a@b.co', { address: 'C@d.co' }, 5, null]), ['a@b.co', 'c@d.co'], 'a list, an entry an object read by its text fields');
+    assert.deepEqual(set('["a@b.co","c@d.co"]'), ['a@b.co', 'c@d.co'], 'a list as JSON text');
+    assert.deepEqual(set('billing GONE@example.com'), ['gone@example.com']);
+    assert.deepEqual(set('no address here'), []);
+    assert.deepEqual(set(null), []);
+    // The inbound reader lives here now (one copy): it cuts o'brien@ — read by the plan's cut-form rule alone.
+    assert.deepEqual(EA.emailAddressesIn("O'Brien@X.com"), ['brien@x.com']);
+    const IN = await import(new URL('netlify/functions/_inboundText.mjs', ROOT).href);
+    assert.equal(IN.emailAddressesIn, EA.emailAddressesIn, 'inbound re-exports the one reader');
+    // A completed erasure is read by the reader; one it cannot read is counted, never matched.
+    const rows = [
+        { type: 'erasure', status: 'completed', subject: '  Gone@Example.com ' },
+        { type: 'erasure', status: 'completed', subject: 'Gail <Gail@Example.com>' },
+        { type: 'erasure', status: 'in-progress', subject: 'pending@example.com' },
+        { type: 'access', status: 'completed', subject: 'access@example.com' },
+        { type: 'erasure', status: 'completed', subject: 'Jane Doe' },
+        { type: 'erasure', status: 'completed', subject: 'a@b.co, c@d.co' },
+        null,
+    ];
+    assert.deepEqual([...R.erasedEmailsOf(rows)].sort(), ['gail@example.com', 'gone@example.com']);
+    assert.equal(R.erasedUnreadOf(rows), 2);
+    assert.equal(R.erasedUnreadWords(2), '2 completed erasure requests name no single email address — they leave no one out. An erasure\'s Subject is one address, like jane@example.com.');
+    assert.equal(R.erasedUnreadWords(1), '1 completed erasure request names no single email address — it leaves no one out. An erasure\'s Subject is one address, like jane@example.com.');
+});
+
+const ERASED = new Set(['gone@example.com']);
+const planFile = () => ({
+    contacts: [{ id: 'c_gone', firstName: 'Gail', lastName: 'Gone', email: 'GONE@example.com' }, { id: 'c_kept', firstName: 'Kim', lastName: 'Kept', email: 'kim@example.com' },
+        { id: 'c_pers', firstName: 'Pat', lastName: 'Pers', personalEmail: 'gone@example.com' }],
+    leads: [{ id: 'l_gone', firstName: 'Lee', lastName: 'Gone', email: 'gone@example.com' }, { id: 'l_kept', firstName: 'Lou', lastName: 'Kept', email: 'lou@example.com' }],
+    users: [{ id: 'u_gone', name: 'Uma Gone', email: 'gone@example.com', active: false },
+        { id: 'u_pers', name: 'Pia', email: 'pia@example.com', profile: JSON.stringify({ personalEmail: 'Gone@example.com' }), active: false },
+        { id: 'u_kept', name: 'Kai', email: 'kai@example.com', active: true }],
+    activities: [
+        { id: 'a_from', emailFrom: 'Gone@Example.com', contactId: 'c_kept', contactIds: ['c_kept'] },
+        { id: 'a_to', emailTo: ['x@y.co', 'gone@example.com'] },
+        { id: 'a_author', author: 'gone@example.com' },
+        { id: 'a_only', contactId: 'c_gone', contactIds: ['c_gone'] },
+        { id: 'a_lead', leadId: 'l_gone' },
+        { id: 'a_both', contactId: 'c_gone', contactIds: ['c_gone', 'c_kept'] },
+        { id: 'a_plain', subject: 'Call gone@example.com', notes: 'gone@example.com' },
+    ],
+    tasks: [{ id: 't_only', contactId: 'c_gone', contacts: [{ id: 'c_gone', name: 'Gail Gone' }] },
+        { id: 't_both', contactId: 'c_gone', contacts: [{ id: 'c_gone', name: 'Gail Gone' }, { id: 'c_kept', name: 'Kim Kept' }] },
+        { id: 't_noid', contacts: [{ name: 'Gail Gone' }] }],
+    opportunities: [{ id: 'o1', contactIds: ['c_gone', 'c_kept'], contacts: 'Gail Gone (CEO), Kim Kept' }],
+    quotes: [{ id: 'q1', billingContact: 'Gail Gone' }, { id: 'q2', billingContact: 'billing GONE@example.com' }, { id: 'q3', billingContact: 'Kim Kept' }, { id: 'q4', billingContact: 'Uma Gone' }],
+    accounts: [{ id: 'acc1', name: 'Gone Co', email: 'gone@example.com' }],
+    dispatch: {
+        technicians: [{ id: 'tech_gone', email: 'gone@example.com' }, { id: 'tech_kept', email: 't@example.com' }],
+        customers: [{ id: 'cu_gone', contactEmail: 'gone@example.com' }, { id: 'cu_kept', contactEmail: 'k@example.com' }],
+        serviceLocations: [{ id: 'sl_gone', customerId: 'cu_gone' }, { id: 'sl_kept', customerId: 'cu_kept', onSiteContact: 'gone@example.com' }],
+        jobs: [{ id: 'j_gone', customerId: 'cu_gone' },
+            { id: 'j_kept', customerId: 'cu_kept', customerNotifications: [{ type: 'scheduled', channel: 'email', to: 'gone@example.com', ok: true }, { type: 'scheduled', channel: 'sms', to: '+15550100', ok: true }] },
+            { id: 'j_text', customerId: 'cu_kept', customerNotifications: JSON.stringify([{ channel: 'email', to: 'GONE@example.com' }]) }],
+        jobLineItems: [{ id: 'li_gone', jobId: 'j_gone' }, { id: 'li_kept', jobId: 'j_kept' }],
+        jobStatusHistory: [{ id: 'h_gone', jobId: 'j_gone' }],
+    },
+});
+const idsOf = (rows) => (rows || []).map((r) => r.id);
+
+test('BS39 erasedPlan (§0.341 C2): the person out whole — contact, lead, member, technician, Dispatch customer, by every address column; what hangs on a customer by its id; an interaction that is theirs alone; a link or address naming them cleared on a record that stays; free text, phones, member names untouched — counted', () => {
+    const file = planFile();
+    const before = JSON.stringify(file);
+    const { entities: e, counts } = R.erasedPlan(file, ERASED);
+    assert.equal(JSON.stringify(file), before, 'the file handed in is not changed');
+    // (1) the person
+    assert.deepEqual(idsOf(e.contacts), ['c_kept'], 'a contact by its email or personal email');
+    assert.deepEqual(idsOf(e.leads), ['l_kept']);
+    assert.deepEqual(idsOf(e.users), ['u_kept'], 'a member by email or profile.personalEmail (JSON text)');
+    assert.deepEqual(idsOf(e.dispatch.technicians), ['tech_kept']);
+    assert.deepEqual(idsOf(e.dispatch.customers), ['cu_kept']);
+    assert.deepEqual(idsOf(e.accounts), ['acc1'], 'an account is no person');
+    // (2) by the id it hangs on
+    assert.deepEqual(idsOf(e.dispatch.serviceLocations), ['sl_kept']);
+    assert.deepEqual(idsOf(e.dispatch.jobs), ['j_kept', 'j_text']);
+    assert.deepEqual(idsOf(e.dispatch.jobLineItems), ['li_kept']);
+    assert.deepEqual(idsOf(e.dispatch.jobStatusHistory), []);
+    // (3) interactions theirs alone
+    assert.deepEqual(idsOf(e.activities), ['a_both', 'a_plain'], 'from, to, author, only the contact, only the lead: out');
+    assert.deepEqual(idsOf(e.tasks), ['t_both', 't_noid']);
+    // (4) cleared on records that stay
+    const act = e.activities.find((a) => a.id === 'a_both');
+    assert.deepEqual([act.contactId, act.contactIds], [null, ['c_kept']], 'C-8: the contactId with its contactIds entry');
+    const t = e.tasks.find((x) => x.id === 't_both');
+    assert.deepEqual([t.contactId, t.contacts], [null, [{ id: 'c_kept', name: 'Kim Kept' }]]);
+    assert.deepEqual(e.opportunities[0], { id: 'o1', contactIds: ['c_kept'], contacts: 'Kim Kept' }, 'the deal\'s id entry and its name in the text');
+    assert.deepEqual(e.quotes.map((q) => q.billingContact), [null, null, 'Kim Kept', 'Uma Gone'], 'a billing contact by an erased address or an erased contact\'s full name — never a member\'s');
+    assert.deepEqual(e.dispatch.jobs.find((j) => j.id === 'j_kept').customerNotifications.map((n) => n.to), [null, '+15550100'], 'an email entry\'s address cleared, an SMS phone kept');
+    const jt = e.dispatch.jobs.find((j) => j.id === 'j_text').customerNotifications;
+    assert.equal(typeof jt, 'string', 'a trail stored as text written back as text');
+    assert.equal(JSON.parse(jt)[0].to, null);
+    // (5) untouched
+    assert.deepEqual(e.activities.find((a) => a.id === 'a_plain'), file.activities.find((a) => a.id === 'a_plain'));
+    assert.deepEqual(e.tasks.find((x) => x.id === 't_noid'), file.tasks.find((x) => x.id === 't_noid'), 'a chip with no id');
+    assert.equal(e.dispatch.serviceLocations[0].onSiteContact, 'gone@example.com', 'a location\'s on-site contact is free text');
+    assert.deepEqual(counts, { people: 7, records: 10, fields: 10, unread: 0, activeKept: 0 });
+    // Each row it left out or changed, by its entity and id — what the restore counts once it knows what landed (review
+    // §0.341 #2): a change's fields by row.
+    assert.deepEqual(R.erasedPlan(planFile(), ERASED).touched, {
+        people: { contacts: ['c_gone', 'c_pers'], leads: ['l_gone'], users: ['u_gone', 'u_pers'], technicians: ['tech_gone'], customers: ['cu_gone'] },
+        records: { serviceLocations: ['sl_gone'], jobs: ['j_gone'], jobLineItems: ['li_gone'], jobStatusHistory: ['h_gone'], activities: ['a_from', 'a_to', 'a_author', 'a_only', 'a_lead'], tasks: ['t_only'] },
+        fields: { activities: [['a_both', 2]], tasks: [['t_both', 2]], opportunities: [['o1', 2]], quotes: [['q1', 1], ['q2', 1]], jobs: [['j_kept', 1], ['j_text', 1]] },
+        unread: {},
+    });
+    // Nothing erased: the file as it is, nothing counted.
+    const none = R.erasedPlan(planFile(), new Set());
+    assert.deepEqual(none.entities, planFile());
+    assert.deepEqual(none.counts, { people: 0, records: 0, fields: 0, unread: 0, activeKept: 0 });
+    assert.deepEqual(none.touched, { people: {}, records: {}, fields: {}, unread: {} });
+    // A kept activity naming a left-out lead and a kept contact (the §0.341 grading's survivor): the lead's id cleared,
+    // the contact's kept, one field counted on that row — the record stays, never left out for the lead.
+    const lk = R.erasedPlan({ contacts: planFile().contacts, leads: planFile().leads, activities: [{ id: 'a_lk', leadId: 'l_gone', contactId: 'c_kept' }] }, ERASED);
+    assert.deepEqual(lk.entities.activities, [{ id: 'a_lk', leadId: null, contactId: 'c_kept' }]);
+    assert.deepEqual(lk.touched.fields, { activities: [['a_lk', 1]] });
+    assert.equal(lk.counts.fields, 1);
+    // A record kept by its own kept link while every other link names the left-out person: an activity on a kept
+    // contact whose list names only the left-out one, an activity on a kept lead and the left-out contact, a task on a
+    // kept contact whose only chip is the left-out one — each stays, the left-out link cleared, never left out whole.
+    const own = R.erasedPlan({
+        contacts: planFile().contacts, leads: planFile().leads,
+        activities: [{ id: 'a_ck', contactId: 'c_kept', contactIds: ['c_gone'] }, { id: 'a_lkept', leadId: 'l_kept', contactId: 'c_gone' }],
+        tasks: [{ id: 't_ck', contactId: 'c_kept', contacts: [{ id: 'c_gone', name: 'Gail Gone' }] }],
+    }, ERASED);
+    assert.deepEqual(own.entities.activities, [{ id: 'a_ck', contactId: 'c_kept', contactIds: [] }, { id: 'a_lkept', leadId: 'l_kept', contactId: null }]);
+    assert.deepEqual(own.entities.tasks, [{ id: 't_ck', contactId: 'c_kept', contacts: [] }]);
+    assert.deepEqual(own.touched.records, {}, 'none left out');
+    assert.deepEqual(own.touched.fields, { activities: [['a_ck', 1], ['a_lkept', 1]], tasks: [['t_ck', 1]] });
+});
+
+test('BS54 erasedLanded (review §0.341 #2): a restore counts what it did — a person or record left out only where this org does not hold it, a link cleared only on a row the insert wrote; a row this org already holds is counted as still here, said in words', () => {
+    const touched = R.erasedPlan(planFile(), ERASED).touched;
+    // Nothing held, everything written: the plan's own counts.
+    const allLanded = { activities: new Set(['a_both']), tasks: new Set(['t_both']), opportunities: new Set(['o1']), quotes: new Set(['q1', 'q2']), jobs: new Set(['j_kept', 'j_text']) };
+    assert.deepEqual(R.erasedLanded(touched, { held: {}, landed: allLanded }), { people: 7, records: 10, fields: 10, stayed: 0, unread: 0 });
+    // Held here: the contact, an activity left out, a deal changed (so not written) — each still here, none counted done.
+    const held = { contacts: new Set(['c_gone']), activities: new Set(['a_lead']), opportunities: new Set(['o1']) };
+    const landed = { ...allLanded, opportunities: new Set() };
+    assert.deepEqual(R.erasedLanded(touched, { held, landed }), { people: 6, records: 9, fields: 8, stayed: 3, unread: 0 });
+    // A changed row neither written nor held (refused, not reached): nothing counted either way.
+    assert.deepEqual(R.erasedLanded(touched, { held: {}, landed: {} }), { people: 7, records: 10, fields: 0, stayed: 0, unread: 0 });
+    // An id read as text: held and landed by the id's string.
+    assert.deepEqual(R.erasedLanded({ people: { contacts: [7] }, records: {}, fields: { quotes: [[8, 1]] } }, { held: { contacts: new Set(['7']) }, landed: { quotes: new Set(['8']) } }), { people: 0, records: 0, fields: 1, stayed: 1, unread: 0 });
+    // A row with no id is never held, and never known written.
+    assert.deepEqual(R.erasedLanded({ people: {}, records: { activities: [null] }, fields: { quotes: [[null, 1]] } }, { held: {}, landed: {} }), { people: 0, records: 1, fields: 0, stayed: 0, unread: 0 });
+    assert.deepEqual(R.erasedLanded(null), { people: 0, records: 0, fields: 0, stayed: 0, unread: 0 });
+    // A logged email kept for its cut address (the second review's #2): counted where it landed or is already here —
+    // never one the insert refused or did not reach.
+    assert.deepEqual(R.erasedLanded({ people: {}, records: {}, fields: {}, unread: { activities: ['a1', 'a2', 'a3', null] } }, { held: { activities: new Set(['a2']) }, landed: { activities: new Set(['a1']) } }),
+        { people: 0, records: 0, fields: 0, stayed: 0, unread: 2 });
+    // The words claim only what is known (the second review's #3): the id is here; its content was not read.
+    assert.equal(R.erasedStayedWords(1), "1 record in this backup that named an erased person is already here by its id — a restore only adds what is missing, so it was left as it is; if it still names them, delete it yourself.");
+    assert.equal(R.erasedStayedWords(3), "3 records in this backup that named an erased person are already here by their ids — a restore only adds what is missing, so they were left as they are; if they still name them, delete them yourself.");
+    assert.deepEqual(R.erasedPlanNotes({ stayed: 2 }), [R.erasedStayedWords(2)]);
+});
+
+test('BS40 erasedPlan held (§0.341 C3): a left-out record whose id this org still holds takes nothing with it — its interactions, links and Dispatch rows stay; an active member\'s address is never left out (C6-5)', () => {
+    const { entities: e, counts } = R.erasedPlan(planFile(), ERASED, { held: { contacts: new Set(['c_gone']), customers: new Set(['cu_gone']) } });
+    assert.deepEqual(idsOf(e.contacts), ['c_kept'], 'the person row itself is still left out');
+    assert.deepEqual(idsOf(e.activities), ['a_only', 'a_both', 'a_plain'], 'the held contact\'s own activity stays; the lead (not held) still takes its own');
+    assert.deepEqual(e.activities.find((a) => a.id === 'a_both').contactIds, ['c_gone', 'c_kept'], 'nothing cleared for a held contact');
+    assert.deepEqual(idsOf(e.tasks), ['t_only', 't_both', 't_noid']);
+    assert.deepEqual(e.opportunities[0].contacts, 'Gail Gone (CEO), Kim Kept');
+    assert.equal(e.quotes[0].billingContact, 'Gail Gone', 'a held contact\'s name stays');
+    assert.equal(e.quotes[1].billingContact, null, 'an erased address is cleared whoever holds what');
+    assert.deepEqual(idsOf(e.dispatch.serviceLocations), ['sl_gone', 'sl_kept']);
+    assert.deepEqual(idsOf(e.dispatch.jobs), ['j_gone', 'j_kept', 'j_text']);
+    assert.deepEqual(idsOf(e.dispatch.jobLineItems), ['li_gone', 'li_kept']);
+    assert.equal(counts.people, 7);
+
+    // C6-5: an address an active member holds is taken out of the erased set first — counted, nothing left out for it.
+    assert.deepEqual([...R.activeAddressesOf([{ active: true, email: 'A@b.co', profile: { personalEmail: 'P@q.co' } }, { active: true, email: 'c@d.co', profile: '{"personalEmail":"e@f.co"}' }, { active: false, email: 'x@y.co' }])].sort(),
+        ['a@b.co', 'c@d.co', 'e@f.co', 'p@q.co']);
+    const act = R.erasedPlan(planFile(), ERASED, { active: new Set(['gone@example.com']) });
+    assert.deepEqual(act.entities, planFile());
+    assert.deepEqual(act.counts, { people: 0, records: 0, fields: 0, unread: 0, activeKept: 1 });
+});
+
+test('BS41 erasedPlan\'s cut form (§0.341 C2-1): an address inbound stored cut (o\'brien@ as brien@) is matched on To and Cc alone, exactly, and only when no kept person holds the cut address — else the email stays, counted unread; never on From or author', () => {
+    const erased = new Set(["o'brien@x.com"]);
+    const file = (extra = {}) => ({
+        contacts: [{ id: 'c_ob', email: "o'brien@x.com" }, ...(extra.contacts || [])],
+        activities: [{ id: 'a_to', emailTo: ['brien@x.com'] }, { id: 'a_cc', emailCc: ['z@z.co', 'brien@x.com'] }, { id: 'a_from', emailFrom: 'brien@x.com' }, { id: 'a_part', emailTo: ['obrien@x.com'] }],
+    });
+    let p = R.erasedPlan(file(), erased);
+    assert.deepEqual(idsOf(p.entities.activities), ['a_from', 'a_part'], 'the cut form on To and Cc; never From; never a near match');
+    assert.equal(p.counts.unread, 0);
+    // Each left out by its cut address recorded by id, for the restore to count only what it did (review §0.341 #2).
+    assert.deepEqual(p.touched.records, { activities: ['a_to', 'a_cc'] }, 'REGRESSION: an email left out for its cut address not recorded by id');
+    p = R.erasedPlan(file({ contacts: [{ id: 'c_brien', email: 'brien@x.com' }] }), erased);
+    assert.deepEqual(idsOf(p.entities.activities), ['a_to', 'a_cc', 'a_from', 'a_part'], 'a kept person holds the cut address: the emails stay');
+    assert.equal(p.counts.unread, 2, 'and are counted unread');
+    assert.deepEqual(p.touched.unread, { activities: ['a_to', 'a_cc'] }, 'by id, for the restore to count what it wrote');
+    assert.match(R.erasedPlanNotes(p.counts).join(' '), /2 logged emails name an address that was cut short when received/);
+    // Left out for its contact, it is not also said kept (the second review's #1).
+    p = R.erasedPlan({ contacts: [{ id: 'c_ob', email: "o'brien@x.com" }, { id: 'c_brien', email: 'brien@x.com' }], activities: [{ id: 'a_only', emailTo: ['brien@x.com'], contactId: 'c_ob' }] }, erased);
+    assert.deepEqual([idsOf(p.entities.activities), p.counts.records, p.counts.unread, p.touched.unread], [[], 1, 0, {}]);
+    // Kept, its link to the left-out contact cleared: counted unread once.
+    p = R.erasedPlan({ contacts: [{ id: 'c_ob', email: "o'brien@x.com" }, { id: 'c_brien', email: 'brien@x.com' }], activities: [{ id: 'a_two', emailTo: ['brien@x.com'], contactId: 'c_ob', contactIds: ['c_ob', 'c_brien'] }] }, erased);
+    assert.deepEqual([idsOf(p.entities.activities), p.counts.unread, p.touched.unread], [['a_two'], 1, { activities: ['a_two'] }]);
+});
+
+test('BS42 erasedPlanNotes (§0.341 C7): what the plan left out, cleared and kept, in words — none when nothing', () => {
+    assert.deepEqual(R.erasedPlanNotes({ people: 0, records: 0, fields: 0, unread: 0, activeKept: 0 }), []);
+    assert.deepEqual(R.erasedPlanNotes({ people: 7, records: 10, fields: 1, unread: 1, activeKept: 1 }), [
+        R.erasedWords(7),
+        '10 records that named them were left out with them — logged emails and activities, tasks, and a Dispatch customer\'s locations and jobs.',
+        '1 link or address naming them was cleared on a record that stays.',
+        '1 logged email names an address that was cut short when received, and that a kept record also holds — it was kept.',
+        '1 erased address belongs to an active member here — not left out.',
+    ]);
 });
 
 // ── members (revision 1) ──────────────────────────────────────────────────────
@@ -338,7 +580,7 @@ test("BS13 THE GUARD: one org's scheduled pass — schedule, stale sweep, due ch
     assert.equal(failure, null);
     assert.deepEqual([counts.swept, counts.due, counts.taken, counts.expired], [1, 1, 1, 1], 'every step reached');
     const read = G.ops.filter((o) => o.sql);
-    assert.equal(read.length, 31, `the statements read (${read.length}): the schedule, the sweep's read, its update, its every-set guard and its audit row (one batch; review6 #1), the due read, the claim, the 19 reads, the settle, retention's two reads, its delete and its audit row (one batch; review6 #2)`);
+    assert.equal(read.length, 32, `the statements read (${read.length}): the schedule, the sweep's read, its update, its every-set guard and its audit row (one batch; review6 #1), the due read, the claim, the 19 reads and the erasures' (§0.341 C4), the settle, retention's two reads, its delete and its audit row (one batch; review6 #2)`);
     const gaps = [];
     for (const o of read) {
         const q = o.sql();
@@ -364,20 +606,20 @@ test("BS14 the job's one read across orgs (orgsToVisit), named: the distinct org
     await B.orgsToVisit(['org_a', 'org_b']);
     G.sql = false;
     const [all, two] = G.ops.filter((o) => o.kind === 'execute').map((o) => o.sql());
-    const PRE = 'select org_id, bool_or(data) as data, max(last_at)::text as last_at, min(oldest_at)::text as oldest_at, bool_or(stale) as stale, bool_or(queued) as queued, max(frequency) as frequency, max(weekday) as weekday, max(time_utc) as time_utc, max(retention_days) as retention_days, max(notify) as notify from (';
+    const PRE = 'select org_id, bool_or(data) as data, max(last_at)::text as last_at, min(oldest_at)::text as oldest_at, bool_or(stale) as stale, bool_or(queued) as queued, bool_or(hung) as hung, max(frequency) as frequency, max(weekday) as weekday, max(time_utc) as time_utc, max(retention_days) as retention_days, max(notify) as notify from (';
     const ORDER = 'group by org_id order by org_id';
     assert.ok(all.text.startsWith(PRE) && all.text.endsWith(`) as visited ${ORDER}`), all.text.slice(-120));
     const parts = all.text.slice(PRE.length, -(` as visited ${ORDER}`.length + 1)).split(' union all ');
     assert.equal(parts.length, 22, 'the 19 tables, backup_schedule, backups, audit_log');
-    const TIMES = 'null::timestamp as last_at, null::timestamp as oldest_at, false as stale, false as queued';
+    const TIMES = 'null::timestamp as last_at, null::timestamp as oldest_at, false as stale, false as queued, false as hung';
     const NONE = 'null::varchar as frequency, null::integer as weekday, null::varchar as time_utc, null::integer as retention_days, null::varchar as notify';
     const tables = parts.slice(0, 19).map((p) => new RegExp(`^select distinct "([a-z_]+)"\\."org_id" as org_id, true as data, ${`${TIMES}, ${NONE}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} from "([a-z_]+)"$`).exec(p));
     assert.ok(tables.every((m) => m && m[1] === m[2]), 'each part: its own org ids, that it holds data, no time, no schedule — nothing else');
     assert.deepEqual(tables.map((m) => m[1]), S.SNAPSHOT_TABLES.map(({ table }) => table[NAME]));
     assert.equal(parts[19], `select "backup_schedule"."org_id" as org_id, true as data, ${TIMES}, "backup_schedule"."frequency" as frequency, "backup_schedule"."weekday" as weekday, "backup_schedule"."time_utc" as time_utc, "backup_schedule"."retention_days" as retention_days, "backup_schedule"."notify_on_failure" as notify from "backup_schedule"`,
         'the schedule: its org holds data; its frequency, weekday and time — the slot dueSlot reads — its retention and its failure address, and nothing else of the row');
-    assert.equal(parts[20], `select "backups"."org_id" as org_id, false as data, max("backups"."created_at") filter (where "backups"."type" in ('scheduled', 'automated') and ("backups"."status" <> 'failed' or coalesce("backups"."attempts", 0) >= ${B.MAX_ATTEMPTS})) as last_at, min("backups"."created_at") filter (where "backups"."status" <> 'running' and "backups"."id" is distinct from "kept"."id") as oldest_at, bool_or("backups"."status" = 'running' and "backups"."created_at" < localtimestamp - interval '15 minutes') as stale, false as queued, ${NONE} from "backups" left join (select distinct on ("backups"."org_id") "backups"."org_id" as org_id, "backups"."id" as id from "backups" where "backups"."status" = 'ready' and "backups"."type" <> 'import' and "backups"."object_key" is not null order by "backups"."org_id", "backups"."created_at" desc) as "kept" on "kept"."org_id" = "backups"."org_id" group by "backups"."org_id"`,
-        'the backups: an org holding only these holds no data of its own; its newest scheduled snapshot that did not fail, or that used its last try (review5 #2) — the time slotIsDue reads, as backUpOrg reads it — orders the visit; its oldest row not running and not the newest stored ready snapshot — the rows sweepRetention reads, less the one it keeps — puts an org past retention ahead of the rest (review4 #1); a row running past 15 minutes — the stale sweep\'s — puts it first (review5 #1)');
+    assert.equal(parts[20], `select "backups"."org_id" as org_id, false as data, max("backups"."created_at") filter (where "backups"."type" in ('scheduled', 'automated') and ("backups"."status" <> 'failed' or coalesce("backups"."attempts", 0) >= ${B.MAX_ATTEMPTS})) as last_at, min("backups"."created_at") filter (where "backups"."status" <> 'running' and "backups"."id" is distinct from "kept"."id") as oldest_at, bool_or("backups"."status" = 'running' and "backups"."created_at" < localtimestamp - interval '15 minutes') as stale, false as queued, bool_or("backups"."type" in ('scheduled', 'automated') and "backups"."status" = 'running' and "backups"."created_at" < localtimestamp - interval '15 minutes') as hung, ${NONE} from "backups" left join (select distinct on ("backups"."org_id") "backups"."org_id" as org_id, "backups"."id" as id from "backups" where "backups"."status" = 'ready' and "backups"."type" <> 'import' and "backups"."object_key" is not null and "backups"."created_at" >= localtimestamp - interval '90 days' order by "backups"."org_id", "backups"."created_at" desc) as "kept" on "kept"."org_id" = "backups"."org_id" group by "backups"."org_id"`,
+        'the backups: an org holding only these holds no data of its own; its newest scheduled snapshot that did not fail, or that used its last try (review5 #2) — the time slotIsDue reads, as backUpOrg reads it — orders the visit; its oldest row not running and not the newest stored ready snapshot younger than 90 days (§0.341, the ceiling) — the rows sweepRetention reads, less the one it keeps — puts an org past retention ahead of the rest (review4 #1); a row running past 15 minutes — the stale sweep\'s — puts it first (review5 #1)');
     assert.equal(parts[21], `select distinct "audit_log"."org_id" as org_id, false as data, ${TIMES.replace('false as queued', 'true as queued')}, ${NONE} from "audit_log" where "audit_log"."action" = $1 and "audit_log"."detail" like $2 and not exists (select 1 from "audit_log" as "mailed" where "mailed"."org_id" = "audit_log"."org_id" and "mailed"."action" = $3 and "mailed"."entity_id" = "audit_log"."id")`,
         'the audit log: an org with a failure whose mail is queued and that no mark of its own org names — step 0\'s read, across orgs — and nothing else of any row (review5 #1)');
     assert.deepEqual(all.params, ['backup.failed', '% · failure mail queued', 'backup.failure_mailed']);
@@ -394,7 +636,7 @@ const sentTo = (table) => G.ops.filter((o) => o.kind === 'insert' && o.table ===
 test('BS15 a restore leaves out every erased person — a contact, a lead and a Dispatch customer at a completed erasure\'s address — none sent to the database, the three counted; the erasures read are this org\'s completed ones — RUN', async () => {
     let res;
     G.sql = true;
-    await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: {}, body: { schema: '2.0', takenAt: '2026-12-07T03:00:00.000Z', entities: {
+    await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: {}, body: { schema: '2.0', takenAt: '2026-12-07T03:00:00.000Z', orgId: 'org_a', entities: {
         contacts: [{ id: 'c_gone', firstName: 'G', email: 'Gone@Example.com' }, { id: 'c_kept', firstName: 'K', email: 'kept@example.com' }],
         leads: [{ id: 'l_gone', name: 'L', email: ' gone@example.com ' }, { id: 'l_kept', name: 'M', email: 'other@example.com' }],
         dispatch: { customers: [{ id: 'cu_gone', name: 'Cu', contactEmail: 'GONE@example.com' }, { id: 'cu_kept', name: 'Ck', contactEmail: 'x@example.com' }] },
@@ -410,6 +652,297 @@ test('BS15 a restore leaves out every erased person — a contact, a lead and a 
     assert.deepEqual(dsr.params, ['org_a', 'erasure', 'completed']);
     const audit = G.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log' && o.given?.action === 'backup.restored');
     assert.match(audit.given.detail, /3 erased left out/);
+});
+
+test('BS43 a restore applies erasedPlan (§0.341 C2-C3): every read it decides on — the erasures, the active members, the records this org still holds, the names and cut addresses of its own people — is this org\'s and made before the import row; a held record takes nothing with it, an active member\'s address leaves no one out, an erasure naming no single address is said; a failed read is a 500 with no import row — RUN', async () => {
+    const file = () => ({ schema: '2.0', takenAt: '2026-12-07T03:00:00.000Z', orgId: 'org_a', entities: {
+        contacts: [{ id: 'c_gone', firstName: 'Gail', lastName: 'Gone', email: 'gone@example.com' }, { id: 'c_held', firstName: 'Hal', lastName: 'Held', email: 'gone2@example.com' },
+            { id: 'c_act', firstName: 'Ava', lastName: 'Act', email: 'active@example.com' }, { id: 'c_kept', firstName: 'Kim', lastName: 'Kept', email: 'kim@example.com' }],
+        activities: [{ id: 'a_gone', contactId: 'c_gone', contactIds: ['c_gone'] }, { id: 'a_held', contactId: 'c_held', contactIds: ['c_held'] },
+            { id: 'a_cut', emailTo: ['brien@x.com'] }],
+        opportunities: [{ id: 'o1', name: 'Deal', contactIds: ['c_gone', 'c_kept'], contacts: 'Gail Gone, Kim Kept' }],
+    } });
+    // An insert answers the ids it was given (the database's returning), less those this org already holds (`here`).
+    const rows = (fail, here = []) => (op) => {
+        const { text } = op.sql();
+        if (op.kind === 'insert') return [].concat(op.given || []).filter((r) => r && r.id && !here.includes(r.id)).map((r) => ({ id: r.id }));
+        if (op.table === 'dsr_queue') return [{ subject: 'gone@example.com', type: 'erasure', status: 'completed' }, { subject: 'gone2@example.com', type: 'erasure', status: 'completed' },
+            { subject: 'Active <active@example.com>', type: 'erasure', status: 'completed' }, { subject: "o'brien@x.com", type: 'erasure', status: 'completed' },
+            { subject: 'Jane Doe', type: 'erasure', status: 'completed' }];
+        if (op.kind !== 'select') return [];
+        if (op.table === 'users' && /"users"\."active" = /.test(text)) return [{ email: 'Active@example.com', profile: {}, active: true }];
+        if (op.table === 'contacts' && / in \(/.test(text) && /lower\(btrim/.test(text)) return /"email"\)\)/.test(text) ? [{ a: 'brien@x.com' }] : [];
+        if (op.table === 'contacts' && /"contacts"\."id" in /.test(text)) { if (fail) throw new Error('the read failed'); return [{ id: 'c_held' }]; }
+        if (op.table === 'contacts' && /"first_name"/.test(text)) return [{ firstName: 'Gail', lastName: 'Gone' }];
+        // What the plan touched that this org holds (review §0.341 #2): by id, this org's.
+        if (/"id" in \(/.test(text)) return here.filter((id) => op.sql().params.includes(id)).map((id) => ({ id }));
+        return [];
+    };
+    let res;
+    G.sql = true;
+    await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: {}, body: file(), rows: rows(false) }, 'Admin');
+    G.sql = false;
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual(sentTo('contacts'), ['c_act', 'c_kept'], 'the erased contacts left out (the held one is still here); an active member\'s address leaves no one out');
+    assert.deepEqual(sentTo('activities'), ['a_held', 'a_cut'], 'the left-out contact\'s own activity with it; the held one\'s stays; a cut To a person here holds stays');
+    const deal = G.ops.find((o) => o.kind === 'insert' && o.table === 'opportunities').given[0];
+    assert.deepEqual([deal.contactIds, deal.contacts], [['c_kept'], 'Gail Gone, Kim Kept'], 'the id entry cleared; the name kept — a contact here has it');
+    const notes = JSON.parse(res.body).notes;
+    // c_held is still here: one person left out, one record still here (review §0.341 #2).
+    for (const w of [R.erasedWords(1), R.erasedUnreadWords(1), R.erasedStayedWords(1)]) assert.ok(notes.includes(w), `${w} — ${res.body}`);
+    assert.ok(notes.some((n) => /^1 erased address belongs to an active member here/.test(n)), res.body);
+    assert.ok(notes.some((n) => /^1 logged email names an address that was cut short/.test(n)), res.body);
+    // Every read it decides on is this org's, and made before the import row.
+    const importAt = G.ops.findIndex((o) => o.kind === 'insert' && o.table === 'backups');
+    const reads = G.ops.map((o, i) => [o, i]).filter(([o]) => o.kind === 'select' && ['dsr_queue', 'users', 'contacts', 'leads', 'dispatch_customers', 'dispatch_jobs', 'dispatch_technicians'].includes(o.table) && G.ops.indexOf(o) < importAt);
+    assert.ok(reads.length >= 11, `the erasures, the active members, the held contacts, the names, seven cut-address reads: ${reads.length}`);
+    for (const [o] of reads) assert.equal(o.sql().params[0], 'org_a', `${o.table}: ${o.sql().text}`);
+    const held = reads.map(([o]) => o.sql()).find((q) => /"contacts"\."id" in /.test(q.text));
+    assert.match(held.text, /where \("contacts"\."org_id" = \$1 and "contacts"\."id" in \(\$2, \$3\)\)$/);
+    assert.deepEqual(held.params, ['org_a', 'c_gone', 'c_held']);
+    const audit = G.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log' && o.given?.action === 'backup.restored');
+    assert.match(audit.given.detail, /1 erased left out · 1 record naming them left out · 1 link to them cleared · 1 already here by id · 1 erasure request naming no single address/);
+    // Every row the plan touched is asked whether this org holds it, before the import row.
+    // The activities: the one left out, and the one kept for its cut address (the second review's #2 — counted kept only
+    // where written or here).
+    for (const [table, ids] of [['activities', ['a_gone', 'a_cut']], ['opportunities', ['o1']]]) {
+        const q = G.ops.slice(0, importAt).filter((o) => o.kind === 'select' && o.table === table).map((o) => o.sql());
+        assert.equal(q.length, 1, table);
+        const marks = ids.map((_, i) => `\\$${i + 2}`).join(', ');
+        assert.match(q[0].text, new RegExp(`where \\("${table}"\\."org_id" = \\$1 and "${table}"\\."id" in \\(${marks}\\)\\)$`), q[0].text);
+        assert.deepEqual(q[0].params, ['org_a', ...ids]);
+    }
+
+    // The org already holds the activity it left out and the deal it changed: the insert skips the deal, so neither is
+    // said done — each said still here.
+    G.sql = true;
+    await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: {}, body: file(), rows: rows(false, ['a_gone', 'o1']) }, 'Admin');
+    G.sql = false;
+    assert.equal(res.statusCode, 200, res.body);
+    const notes2 = JSON.parse(res.body).notes;
+    assert.ok(notes2.includes(R.erasedStayedWords(3)), res.body);
+    assert.ok(!notes2.some((n) => /that named them|cleared on a record/.test(n)), `REGRESSION: said done where nothing was written — ${res.body}`);
+    const audit2 = G.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log' && o.given?.action === 'backup.restored');
+    assert.match(audit2.given.detail, /1 erased left out · 3 already here by id/);
+    assert.ok(!/naming them left out|to them cleared/.test(audit2.given.detail), audit2.given.detail);
+
+    // A held read that fails: the handler's 500, nothing written — not even the import row.
+    G.sql = true;
+    const failed = await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: {}, body: file(), rows: rows(true) }, 'Admin');
+    G.sql = false;
+    assert.equal(failed.status, 500, res.body);
+    assert.equal(G.ops.filter((o) => ['insert', 'update', 'delete', 'batch', 'execute'].includes(o.kind)).length, 0, 'REGRESSION: a restore wrote with a held read that failed');
+});
+
+test('BS44 a file from another workspace is refused (§0.341 C5; Jeff: "Refuse it"): a body naming another org, none, or no object is a 400 in words before anything is read or written — no erasure read, no import row; a stored snapshot whose file names another org is a 409 noFile, nothing written; this org\'s file restores — RUN', async () => {
+    const other = 'This file is from another workspace — a restore takes only this workspace\'s own backups.';
+    const none = 'This file is not a backup this app made — every backup names its workspace.';
+    for (const [body, words, code] of [
+        [{ schema: '2.0', orgId: 'org_b', entities: { products: [{ id: 'p9', name: 'W' }] } }, other, 'otherWorkspace'],
+        [{ schema: '1.0', orgId: 'ORG_A', entities: {} }, other, 'otherWorkspace'],
+        [{ schema: '2.0', entities: { products: [{ id: 'p9', name: 'W' }] } }, none, 'notABackup'],
+        [{ schema: '2.0', orgId: 7, entities: {} }, none, 'notABackup'],
+        ['null', none, 'notABackup'], ['[]', none, 'notABackup'], ['"x"', none, 'notABackup'], ['{}', none, 'notABackup'],
+    ]) {
+        let res;
+        const r = await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: {}, body, rows: () => [] }, 'Admin');
+        assert.equal(r.status, 400, JSON.stringify(body));
+        assert.deepEqual(JSON.parse(res.body), { code, error: words }, JSON.stringify(body));
+        assert.ok(!G.ops.some((o) => o.table === 'dsr_queue' || o.table === 'backups' || ['insert', 'update', 'delete', 'batch', 'execute'].includes(o.kind)), `REGRESSION: read or wrote for ${JSON.stringify(body)}`);
+    }
+    // A stored snapshot's file that names another workspace: not read, nothing written.
+    const row = { id: ID, orgId: 'org_a', type: 'manual', status: 'ready', objectKey: KEY, createdAt: '2026-12-07 03:00:00', stale: false, recordCount: 1, sizeBytes: 10 };
+    for (const [fileOrg, want] of [['org_b', 409], [undefined, 409], ['org_a', 200]]) {
+        const store = fakeStore();
+        store.objects.set(KEY, JSON.stringify({ schema: '2.0', snapshotId: ID, ...(fileOrg ? { orgId: fileOrg } : {}), entities: { products: [{ id: 'p9', name: 'W' }] } }));
+        useStore(store);
+        let res;
+        try {
+            await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PATCH', qs: { id: ID }, rows: (op) => (op.table === 'backups' && op.kind === 'select' ? [row] : []) }, 'Admin');
+        } finally { S.backupStoreSeam.client = null; S.backupStoreSeam.sign = null; }
+        assert.equal(res.statusCode, want, `${fileOrg}: ${res.body}`);
+        if (want === 409) {
+            assert.deepEqual(JSON.parse(res.body), { code: 'noFile', error: 'This snapshot\'s file names another workspace — it is not read.' });
+            assert.ok(!G.ops.some((o) => o.table === 'dsr_queue' || ['insert', 'update', 'delete', 'batch', 'execute'].includes(o.kind)), `REGRESSION: a file naming ${fileOrg} was restored`);
+        }
+    }
+});
+
+test('BS45 every new snapshot leaves an erased person out (§0.341 C4; Jeff: "Leave them out"): the org\'s completed erasures, read in the same transaction, run the restore\'s rule over the file — the person and what is theirs out, a link to them cleared, an active member kept — its counts in the file, the row and a manual snapshot\'s audit row; recordCount after it; a read that does not answer every statement throws; the job\'s scan across orgs never reads the GDPR queue — RUN', async () => {
+    const st = fakeStore();
+    useStore(st);
+    const rows = {
+        users: [{ id: 'usr_1', orgId: 'org_a', email: 'pat@x.test', name: 'Pat', active: true }, { id: 'usr_2', orgId: 'org_a', email: 'Kept@x.test', name: 'Kept', active: true }],
+        contacts: [{ id: 'c_gone', orgId: 'org_a', firstName: 'Gail', lastName: 'Gone', email: 'gone@x.test' }, { id: 'c_kept', orgId: 'org_a', firstName: 'Kim', lastName: 'K', email: 'kim@x.test' }],
+        activities: [{ id: 'a_gone', orgId: 'org_a', contactId: 'c_gone', contactIds: ['c_gone'] }, { id: 'a_both', orgId: 'org_a', contactId: 'c_kept', contactIds: ['c_gone', 'c_kept'] }],
+        dsr_queue: [{ subject: 'gone@x.test', type: 'erasure', status: 'completed' }, { subject: 'kept@x.test', type: 'erasure', status: 'completed' }],
+        backups: [{ id: ID, type: 'manual', status: 'ready', recordCount: 5, sizeBytes: 9, durationMs: 1, objectKey: KEY, createdAt: '2026-12-08 03:00:00' }],
+        audit_log: [{ id: 'audit_1', orgId: 'org_a' }],
+    };
+    let res;
+    G.sql = true;
+    await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'POST', qs: {}, body: {}, rows: (op) => rows[op.table] || [] }, 'Admin');
+    G.sql = false;
+    assert.equal(res.statusCode, 200, res.body);
+    const file = JSON.parse(st.calls.find((c) => c.kind === 'PutObjectCommand').input.Body);
+    assert.deepEqual(file.entities.contacts.map((c) => c.id), ['c_kept'], 'REGRESSION: an erased contact in a new snapshot');
+    assert.deepEqual(file.entities.activities.map((a) => [a.id, a.contactIds]), [['a_both', ['c_kept']]], 'their own activity out; a shared one kept, their link cleared');
+    assert.deepEqual(file.entities.users.map((u) => u.id), ['usr_1', 'usr_2'], 'an active member\'s address leaves no one out');
+    assert.deepEqual(file.erasedLeftOut, { people: 1, records: 1, fields: 1, unread: 0, activeKept: 1 });
+    const ready = G.ops.find((o) => o.kind === 'update' && o.table === 'backups');
+    assert.equal(ready.given.recordCount, 4, 'counted after the plan: two members, one contact, one activity');
+    const audit = G.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log' && o.given?.action === 'backup.created');
+    assert.match(audit.given.detail, / · 1 erased left out · 1 record naming them left out · 1 link to them cleared$/);
+    // Nothing erased: the file as read, its counts all none, the audit row as before.
+    const plain = S.snapshotFile('org_a', ID, new Map([['contacts', rows.contacts]]), '2026-12-08T03:00:00.000Z');
+    assert.deepEqual(JSON.parse(plain.json).entities.contacts.map((c) => c.id), ['c_gone', 'c_kept']);
+    assert.deepEqual(plain.erasedLeftOut, { people: 0, records: 0, fields: 0, unread: 0, activeKept: 0 });
+    // A read that does not answer every statement is a failed read — never none erased (state §0.292).
+    const real = G.rows;
+    G.ops = [];
+    G.rows = () => [];
+    const was = FAKE_DB.$client.transaction;
+    FAKE_DB.$client.transaction = async (list, opts) => (await was(list, opts)).slice(0, 19);
+    try { await assert.rejects(S.readOrgTables('org_a'), /did not answer every statement/); }
+    finally { FAKE_DB.$client.transaction = was; G.rows = real; }
+    // The job's scan across orgs reads no GDPR row: an org with only erasure requests is not visited.
+    G.ops = [];
+    G.sql = true;
+    await B.orgsToVisit(['org_a']);
+    G.sql = false;
+    assert.ok(G.ops.length > 0 && G.ops.every((o) => !/dsr_queue/.test(o.sql?.()?.text || '')), 'REGRESSION: the visit scan reads the GDPR queue');
+});
+
+// ── §0.341 C6: what a GDPR request may be saved as (export-dsr.mjs over src/utils/dsrRules.js) ──────────────────────────
+const DR = await import(new URL('src/utils/dsrRules.js', ROOT).href);
+const dsrHandler = await load('export-dsr');
+const DSR = (over = {}) => ({ id: 'dsr_1', orgId: 'org_a', subject: 'gone@x.test', type: 'erasure', status: 'in-progress', notes: null, slaDeadline: '2026-12-30 12:00:00', completedAt: null, createdBy: 'user_me', ...over });
+
+test('BS46 a GDPR request\'s fields (§0.341 C6, C6-3): a new one starts in progress; an erasure\'s Subject is one email address, as made and as marked completed; the type is fixed at create; a status of the two; a subject that fits — each refused in words naming the field, a field not named never asked — RUN', async () => {
+    const R6 = DR.dsrFieldRefusal;
+    assert.equal(R6({ type: 'access', subject: 'Jane Doe' }, null), null, 'an access request\'s Subject is any identifier');
+    assert.equal(R6({ type: 'erasure', subject: 'Jane <Gone@x.test>' }, null), null);
+    assert.deepEqual(R6({ type: 'erasure', subject: 'Jane Doe' }, null), { field: 'subject', error: 'Subject: "Jane Doe" — an erasure names one email address, like jane@example.com.' });
+    assert.deepEqual(R6({ type: 'erasure', subject: 'a@x.test, b@x.test' }, null).field, 'subject');
+    assert.deepEqual(R6({ type: 'access', subject: 'a@x.test', status: 'completed' }, null), { field: 'status', error: DR.NEW_STATUS_WORDS });
+    assert.equal(R6({ type: 'access', subject: 'a@x.test', status: 'in-progress' }, null), null);
+    assert.deepEqual(R6({ type: 'access', subject: 'x'.repeat(256) }, null).field, 'subject');
+    assert.equal(R6({ type: 'access', subject: 'é'.repeat(255) }, null), null, 'a character is a code point');
+    // A save: only what it names.
+    assert.equal(R6({ id: 'dsr_1', notes: 'n' }, DSR({ subject: 'Jane Doe' })), null, 'a notes-only save never asks a held Subject');
+    assert.deepEqual(R6({ id: 'dsr_1', type: 'access' }, DSR()), { field: 'type', error: DR.TYPE_FIXED_WORDS });
+    assert.equal(R6({ id: 'dsr_1', type: 'erasure' }, DSR()), null, 'the same type taken');
+    assert.deepEqual(R6({ id: 'dsr_1', status: 'open' }, DSR()).field, 'status');
+    assert.deepEqual(R6({ id: 'dsr_1', status: 'completed' }, DSR({ subject: 'Jane Doe' })).field, 'subject', 'a held unreadable Subject refused as it is marked completed');
+    assert.equal(R6({ id: 'dsr_1', status: 'completed' }, DSR({ type: 'access', subject: 'Jane Doe' })), null);
+    assert.deepEqual(R6({ id: 'dsr_1', subject: '' }, DSR()), { field: 'subject', error: 'subject is required' });
+    assert.equal(DR.stillHeldWords(1), '1 record here still holds this address — every new backup leaves it out; delete it yourself.');
+    assert.equal(DR.stillHeldWords(3), '3 records here still hold this address — every new backup leaves them out; delete them yourself.');
+    // The create on the engine: refused before anything is written.
+    for (const [body, field] of [[{ id: 'dsr_9', type: 'erasure', subject: 'Jane Doe' }, 'subject'], [{ id: 'dsr_9', type: 'access', subject: 'a@x.test', status: 'completed' }, 'status']]) {
+        let res;
+        const r = await ask(async (e, c) => (res = await dsrHandler(e, c)), 'export-dsr', { method: 'POST', body, rows: () => [] }, 'Admin');
+        assert.equal(r.status, 400, JSON.stringify(body));
+        assert.equal(JSON.parse(res.body).field, field);
+        assert.equal(r.wrote, false, 'REGRESSION: a refused create wrote');
+    }
+});
+
+test('BS47 a GDPR request\'s save (§0.341 C6): a completed erasure stays as it is — its notes alone change, never deleted; a save naming what is stored is "already" with the request; an erasure marked completed refuses an active member\'s address and counts the records here holding it; the write holds the type and status it read; a missed one reads again — RUN', async () => {
+    const put = async (body, rows) => {
+        let res;
+        G.sql = true;
+        const r = await ask(async (e, c) => (res = await dsrHandler(e, c)), 'export-dsr', { method: 'PUT', body, rows }, 'Admin');
+        G.sql = false;
+        return { r, res, body: JSON.parse(res.body), ops: G.ops };
+    };
+    const stored = (row) => (op) => (op.table === 'dsr_queue' ? [row] : []);
+    // A completed erasure: its notes alone.
+    const done = DSR({ status: 'completed', completedAt: '2026-12-08 10:00:00' });
+    let x = await put({ id: 'dsr_1', notes: 'Confirmed by phone' }, stored(done));
+    assert.equal(x.r.status, 200, x.res.body);
+    const set = x.ops.find((o) => o.kind === 'update').given;
+    assert.deepEqual(Object.keys(set).sort(), ['notes', 'updatedAt'], 'C6-4: a notes-only save writes its notes alone — type, status, subject and completedAt kept');
+    for (const body of [{ id: 'dsr_1', status: 'in-progress' }, { id: 'dsr_1', subject: 'other@x.test' }]) {
+        x = await put(body, stored(done));
+        assert.deepEqual([x.r.status, x.body.code, x.body.error, x.r.wrote], [409, 'completedErasure', DR.ERASURE_DONE_WORDS, false], JSON.stringify(body));
+    }
+    // Nothing it names changes: an earlier press that landed — a completed erasure marked completed again too (review
+    // §0.341 #4: it was completedErasure, and the screen said "was not marked complete" over a completed row).
+    x = await put({ id: 'dsr_1', status: 'completed' }, stored(done));
+    assert.deepEqual([x.r.status, x.body.code, x.body.error, x.body.dsr.id, x.r.wrote], [409, 'already', DR.ALREADY_WORDS, 'dsr_1', false]);
+    x = await put({ id: 'dsr_1', status: 'completed', notes: done.notes }, stored(done));
+    assert.equal(x.body.code, 'already', 'its notes as stored too');
+    x = await put({ id: 'dsr_1', status: 'in-progress' }, stored(DSR()));
+    assert.deepEqual([x.r.status, x.body.code, x.body.dsr.status, x.r.wrote], [409, 'already', 'in-progress', false]);
+    // A completed erasure stored before §0.341 with a Subject that is no single address: its own status again is
+    // "already", never a 400 asking for an address the completed erasure would then refuse (the second review's A3).
+    x = await put({ id: 'dsr_1', status: 'completed' }, stored(DSR({ status: 'completed', subject: 'Jane Doe' })));
+    assert.deepEqual([x.r.status, x.body.code, x.r.wrote], [409, 'already', false]);
+    x = await put({ id: 'dsr_1', status: 'completed' }, stored(DSR({ subject: 'Jane Doe' })));
+    assert.deepEqual([x.r.status, x.body.field, x.r.wrote], [400, 'subject', false], 'moving into completed still asks it');
+    // Marked completed: an active member holding the address refuses it, nothing written.
+    const people = (extra) => (op) => {
+        if (op.table === 'dsr_queue') return op.kind === 'update' ? [DSR({ status: 'completed' })] : [DSR()];
+        return extra[op.table] || [];
+    };
+    x = await put({ id: 'dsr_1', status: 'completed' }, people({ users: [{ email: 'Gone@x.test', profile: {}, active: true }] }));
+    assert.deepEqual([x.r.status, x.body.code, x.body.error, x.r.wrote], [409, 'member', DR.memberHoldsWords('gone@x.test'), false]);
+    x = await put({ id: 'dsr_1', status: 'completed' }, people({ users: [{ email: 'x@y.co', profile: '{"personalEmail":"gone@x.test"}', active: true }] }));
+    assert.equal(x.body.code, 'member', 'by a personal email too');
+    // Else it lands, and the records here holding it are counted — each of the five person tables, this org's.
+    x = await put({ id: 'dsr_1', status: 'completed' }, people({
+        users: [{ email: 'gone@x.test', profile: {}, active: false }], contacts: [{ id: 'c1', email: 'x@y.co', personalEmail: 'GONE@x.test' }, { id: 'c2', email: 'k@y.co' }],
+        leads: [{ id: 'l1', email: 'gone@x.test' }], dispatch_technicians: [{ id: 't1', email: 'gone@x.test' }], dispatch_customers: [{ id: 'cu1', contactEmail: 'gone@x.test' }],
+    }));
+    assert.equal(x.r.status, 200, x.res.body);
+    assert.deepEqual([x.body.stillHeld, x.body.notice], [5, DR.stillHeldWords(5)]);
+    const updAt = x.ops.findIndex((o) => o.kind === 'update');
+    const reads = x.ops.slice(0, updAt).filter((o) => o.kind === 'select' && o.table !== 'dsr_queue');   // before the write (the audit row reads its maker after)
+    assert.deepEqual(reads.map((o) => o.table).sort(), ['contacts', 'dispatch_customers', 'dispatch_technicians', 'leads', 'users']);
+    for (const o of reads) assert.deepEqual(o.sql().params, ['org_a'], o.table);
+    const upd = x.ops.find((o) => o.kind === 'update').sql();
+    assert.match(upd.text, /where \("dsr_queue"\."id" = \$\d+ and "dsr_queue"\."org_id" = \$\d+ and "dsr_queue"\."type" = \$\d+ and "dsr_queue"\."status" = \$\d+ and "dsr_queue"\."subject" = \$\d+ and not \("dsr_queue"\."type" = \$\d+ and "dsr_queue"\."status" = \$\d+\)\)/, upd.text);
+    assert.ok(upd.params.includes('gone@x.test'), 'the subject it read and checked (the second review: a subject changed between the check and the write is never completed)');
+    assert.ok(upd.params.includes('in-progress') && upd.params.includes('erasure'), 'the type and status as read');
+    const audit = x.ops.find((o) => o.kind === 'insert' && o.table === 'audit_log');
+    assert.match(audit.given.detail, /^erasure · completed · 5 records here still hold the address$/);
+    // A missed write reads again: changed since — 409 stale with the request; gone — 404.
+    let n = 0;
+    x = await put({ id: 'dsr_1', notes: 'x' }, (op) => (op.table !== 'dsr_queue' ? [] : op.kind === 'update' ? [] : (n++ ? [DSR({ notes: 'other' , status: 'in-progress' })] : [DSR()])));
+    assert.deepEqual([x.r.status, x.body.code, x.body.dsr.notes], [409, 'stale', 'other']);
+    n = 0;
+    x = await put({ id: 'dsr_1', notes: 'x' }, (op) => (op.table !== 'dsr_queue' ? [] : op.kind === 'update' ? [] : (n++ ? [] : [DSR()])));
+    assert.equal(x.r.status, 404);
+    // Missed, and read again holding all it named — two presses at once, the other landed first: "already" with the request,
+    // an erasure's or any other's (review §0.341 #4).
+    for (const now of [DSR({ status: 'completed', completedAt: '2026-12-08 10:00:00' }), DSR({ type: 'access', status: 'completed' })]) {
+        n = 0;
+        x = await put({ id: 'dsr_1', status: 'completed' }, (op) => (op.table !== 'dsr_queue' ? [] : op.kind === 'update' ? [] : (n++ ? [now] : [DSR({ type: now.type })])));
+        assert.deepEqual([x.r.status, x.body.code, x.body.error, x.body.dsr.status], [409, 'already', DR.ALREADY_WORDS, 'completed'], now.type);
+        assert.ok(!x.ops.some((o) => o.kind === 'insert' && o.table === 'audit_log'), 'the guarded update matched nothing: no audit row');
+    }
+    // Missed, a completed erasure now that the press did not make: still completedErasure.
+    n = 0;
+    x = await put({ id: 'dsr_1', subject: 'new@x.test' }, (op) => (op.table !== 'dsr_queue' ? [] : op.kind === 'update' ? [] : (n++ ? [DSR({ status: 'completed' })] : [DSR()])));
+    assert.deepEqual([x.r.status, x.body.code], [409, 'completedErasure']);
+    // The records holding it read by the field reader (review §0.341 #1): a display name around it, a list naming it.
+    x = await put({ id: 'dsr_1', status: 'completed' }, people({ contacts: [{ id: 'c1', email: 'Jane Doe <gone@x.test>' }], dispatch_customers: [{ id: 'cu1', contactEmail: 'ap@y.co, gone@x.test' }] }));
+    assert.deepEqual([x.r.status, x.body.stillHeld], [200, 2]);
+    x = await put({ id: 'dsr_1', status: 'completed' }, people({ users: [{ email: 'Gone <gone@x.test>', profile: {}, active: true }] }));
+    assert.equal(x.body.code, 'member', "an active member's address read the same way");
+    // The type is fixed at create.
+    x = await put({ id: 'dsr_1', type: 'access' }, stored(DSR()));
+    assert.deepEqual([x.r.status, x.body.field, x.r.wrote], [400, 'type', false]);
+    // DELETE: never a completed erasure — one statement, its guard in its own WHERE; said when it kept the row.
+    let res;
+    G.sql = true;
+    let r = await ask(async (e, c) => (res = await dsrHandler(e, c)), 'export-dsr', { method: 'DELETE', qs: { id: 'dsr_1' }, rows: (op) => (op.kind === 'delete' ? [] : op.table === 'dsr_queue' ? [done] : []) }, 'Admin');
+    G.sql = false;
+    assert.deepEqual([r.status, JSON.parse(res.body).error], [409, DR.ERASURE_DONE_WORDS]);
+    assert.match(G.ops.find((o) => o.kind === 'delete').sql().text, /and not \("dsr_queue"\."type" = \$\d+ and "dsr_queue"\."status" = \$\d+\)\)/);
+    r = await ask(async (e, c) => (res = await dsrHandler(e, c)), 'export-dsr', { method: 'DELETE', qs: { id: 'dsr_2' }, rows: (op) => (op.table === 'dsr_queue' ? [{ id: 'dsr_2', subject: 'a@x.test', type: 'access' }] : []) }, 'Admin');
+    assert.equal(r.status, 200, 'any other request is deleted');
 });
 
 test('BS16 a download\'s audit row is written before its link is signed: a signing that fails answers 500 and leaves the record — RUN', async () => {
@@ -924,7 +1457,7 @@ test('BS26 "the newest stored ready snapshot" retention keeps: ready, not a rest
     assert.equal(st.objects.has(MANUAL.objectKey), true, 'REGRESSION: the org\'s only stored snapshot deleted — an import row read as the newest');
     assert.equal(r.expired, 1, 'the import row ages out');
     const newest = G.ops.find((o) => o.kind === 'select' && o.table === 'backups').sql();
-    assert.match(newest.text, /where \("backups"\."org_id" = \$1 and "backups"\."status" = \$2 and "backups"\."type" <> \$3 and "backups"\."object_key" is not null\) order by "backups"\."created_at" desc limit \$4$/);
+    assert.match(newest.text, /where \("backups"\."org_id" = \$1 and "backups"\."status" = \$2 and "backups"\."type" <> \$3 and "backups"\."object_key" is not null and "backups"\."created_at" >= localtimestamp - interval '90 days'\) order by "backups"\."created_at" desc limit \$4$/, 'the newest kept only while younger than 90 days (§0.341)');
     assert.deepEqual(newest.params, ['org_a', 'ready', 'import', 1]);
 });
 
@@ -1050,13 +1583,13 @@ test('BS27 the run\'s time (review3 #1, #6): the budget, the finish stamp and a 
         assert.equal(G.ops.filter((op) => op.kind === 'insert' && op.table === 'backups').length, claims, `REGRESSION (review4 #3): with ${deadline} ms left the slot is ${claims ? 'not ' : ''}claimed`);
         assert.equal(out.counts.snapshotDeferred, 1 - claims);
     }
-    // A run: counted from \`started\` (the handler's entry); the orgs' read, then org_a's pass; org_b is reached with less
+    // A run: counted from \`started\` (the caller's — since §0.341 the signed tick); the orgs' read, then org_a's pass; org_b is reached with less
     // than its ceiling left — deferred, not one statement of its own.
     const o = slowOrg({ pending: 1 });
     G.ops = [];
     G.rows = o.rows;
     const started = 0;
-    o.tick(B.DB_STEP_MS);   // the start stamp, after the handler's entry (withHeartbeat's startedAt)
+    o.tick(B.DB_STEP_MS);   // a statement after the run's start, before runBackups is reached
     let read = 0;
     G.execute = () => { read++; o.tick(B.DB_STEP_MS); return [{ org_id: 'org_a', data: true, last_at: null }, { org_id: 'org_b', data: true, last_at: null }]; };
     let res;
@@ -1076,11 +1609,11 @@ test('BS27 the run\'s time (review3 #1, #6): the budget, the finish stamp and a 
     let lateRes;
     try { lateRes = await late.run(() => B.runBackups({ now, orgIds: null, clock: late.clock, started: 0 })); } finally { G.execute = null; }
     const lateBody = JSON.parse(lateRes.body);
-    assert.deepEqual([lateBody.visited, lateBody.deferred], [0, 2], `REGRESSION (review4 #4): the run's deadline counts from the call, not from the handler's entry — ${lateRes.body}`);
+    assert.deepEqual([lateBody.visited, lateBody.deferred], [0, 2], `REGRESSION (review4 #4): the run's deadline counts from the call, not from \`started\` — ${lateRes.body}`);
     assert.equal(G.ops.filter((op) => op.table === 'backup_schedule').length, 0);
-    // The handler hands the run its entry: withHeartbeat's startedAt, taken before its start stamp.
-    const src = readFileSync(new URL('netlify/functions/backup-runs.mjs', ROOT), 'utf8');
-    assert.ok(src.includes('const run = async (_event, _context, { startedAt } = {}) => {') && src.includes('runBackups(startedAt instanceof Date && Number.isFinite(startedAt.getTime()) ? { started: startedAt.getTime() } : {})'), 'REGRESSION (review3 #6): the deadline counts from after the start stamp');
+    // Since §0.341 (D-4) the background hands the run the signed tick: its time counts from the tick (BS51 pins the line).
+    const src = readFileSync(new URL('netlify/functions/backup-runs-background.mjs', ROOT), 'utf8');
+    assert.ok(src.includes('const run = async () => runBackups({ started: tick.atMs, budgetMs: BACKGROUND_BUDGET_MS, putTimeoutMs: STORE_PUT_TIMEOUT_MS });'), 'REGRESSION (review3 #6): the deadline counts from after the start stamp');
 });
 
 test('BS28 a failure\'s row and a mail\'s mark are written by an insert that throws (review3 #3): a mark not written sends no mail and fails the org; a failure\'s row not written fails the org and the run — RUN', async () => {
@@ -1225,14 +1758,15 @@ test('BS29 retention reaches every org over successive runs (review4 #1): orgsTo
         row('org_q', '2026-12-08 03:00:01', '2026-10-01 03:00:00'),          // past it by two months: overdue
         row('org_d', '2026-12-07 03:00:00', '2026-10-01 03:00:00'),          // due — first, whatever it holds
         row('org_k', null, '2026-11-20 03:00:00', 7, false),                // only backups rows, kept 7 days: overdue
-        row('org_s', '2026-12-08 03:00:02', '2026-10-01 03:00:00', 45),      // a retention it cannot read: nothing deleted, nothing past
+        row('org_s', '2026-12-08 03:00:02', '2026-10-01 03:00:00', 45),      // a retention it cannot read: 90 days (§0.341) — not past
+        row('org_u', '2026-12-08 03:00:04', '2026-08-01 03:00:00', 45),      // a retention it cannot read, a row past 90 days: past, overdue
         row('org_t', '2026-12-08 03:00:03', '2026-11-20 03:00:00'),          // inside its 30 days
     ];
     try {
         const order = await B.orgsToVisit(null, now);
         assert.deepEqual(order.map((o) => [o.orgId, o.due, o.overdue]), [
-            ['org_d', true, true], ['org_q', false, true], ['org_p', false, false], ['org_k', false, true], ['org_s', false, false], ['org_t', false, false], ['org_r', false, false],
-        ], 'REGRESSION (review4 #1): an org with a row past retention waits behind orgs with nothing to delete');
+            ['org_d', true, true], ['org_u', false, true], ['org_q', false, true], ['org_p', false, false], ['org_k', false, true], ['org_s', false, false], ['org_t', false, false], ['org_r', false, false],
+        ], 'REGRESSION (review4 #1; §0.341 B-7): an org with a row past retention — at 90 days when its retention cannot be read — waits behind orgs with nothing to delete');
     } finally { G.execute = null; }
 
     // Many runs over 40 orgs, each statement 80 ms, each audit row 200 ms, each store call 100 ms (review4's probe2); none
@@ -1499,7 +2033,336 @@ test('BS35 a retention that cannot be read is said on a visit whose slot is due,
         assert.equal(counts.due, data && !newest.length ? 1 : 0, what);
         const rows = said('backup.retention_skipped');
         assert.equal(rows.length, n, `REGRESSION (review6 #3): ${what} — ${rows.length} retention_skipped rows`);
-        if (n) assert.ok(rows[0].orgId === 'org_a' && rows[0].detail.startsWith('The retention saved is not 7, 14, 30, 60 or 90 days — no backup was deleted.'), JSON.stringify(rows[0]));
+        if (n) assert.ok(rows[0].orgId === 'org_a' && rows[0].detail === 'The retention saved (45) is not 7, 14, 30, 60 or 90 days — backups older than 90 days are deleted until one is picked. Pick one in Settings → Data → Backup & restore.', JSON.stringify(rows[0]));
         assert.equal(G.ops.filter((o) => o.kind === 'delete').length, 0, 'nothing deleted');
     }
+});
+
+test('BS37 the schedule\'s audit row says the schedule the job runs (§0.341, B-3): a save keeping a held retention of 365 says "keep 90 days (365 saved …)", never "keep 365 days" — RUN', async () => {
+    let res;
+    G.ops = [];
+    await ask(async (e, c) => (res = await backupHandler(e, c)), 'backup', { method: 'PUT', qs: {}, body: { timeUtc: '04:00' },
+        rows: (op) => (op.table === 'backup_schedule' && op.kind === 'select'
+            ? [{ id: 'sched_org_a', orgId: 'org_a', frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 365, notifyOnFailure: '' }] : []) }, 'Admin');
+    assert.equal(res.statusCode, 200, res.body);
+    const [row] = said('backup.schedule_set');
+    assert.equal(row?.detail, 'Daily at 04:00 UTC · keep 90 days (365 saved is not 7, 14, 30, 60 or 90)', 'REGRESSION (B-3): the audit row says a retention the job does not keep');
+});
+
+test('BS36 the 90-day ceiling (§0.341; Jeff: "stay with 90 day deletion policy", "Backup ceiling now"): the newest stored snapshot is kept only while younger than 90 days — older, it is deleted with the rest and the record says none was kept; a due visit whose snapshot was deferred keeps it that visit; a retention the job cannot read deletes at 90 and is said first; a retention that is not a whole 1-90 throws — RUN', async () => {
+    const OLD = { id: 'bk_0000000000000000000000a1', objectKey: 'backups/org_a/bk_0000000000000000000000a1.json', createdAt: '2026-08-01 03:00:00' };
+    const answer = (op) => {
+        if (op.table !== 'backups') return [];
+        if (op.kind === 'delete') return [{ id: sqlOf(op).params[0] }];
+        const q = sqlOf(op);
+        if (q.text.includes('make_interval')) return [OLD];
+        // The newest read: OLD is the org's newest stored — but 129 days old: only a read with no ceiling finds it.
+        return q.text.includes("interval '90 days'") ? [] : [{ id: OLD.id }];
+    };
+    const run = async (days, opts = {}) => {
+        const st = fakeStore();
+        useStore(st);
+        st.objects.set(OLD.objectKey, '{}');
+        G.ops = [];
+        G.sql = true;
+        G.rows = answer;
+        try { return { r: await B.sweepRetention('org_a', days, opts), st }; } finally { G.sql = false; }
+    };
+
+    let { r, st } = await run(30);
+    assert.equal(r.expired, 1, 'REGRESSION (§0.341 B1): the newest stored snapshot kept for ever — 129 days old');
+    assert.equal(st.objects.has(OLD.objectKey), false, 'its file removed');
+    let rec = said('backup.expired');
+    assert.equal(rec.length, 1);
+    assert.equal(rec[0].detail, '1 backup older than 30 days deleted — taken 2026-08-01 03:00 UTC · no snapshot younger than 90 days is stored — none was kept', 'B-9: the record says the ceiling took the last one');
+
+    ({ r, st } = await run(30, { keepNewest: true }));
+    assert.equal(r.expired, 0, 'B4: a due visit whose snapshot was deferred keeps the newest that visit');
+    assert.equal(st.objects.has(OLD.objectKey), true);
+
+    // An unreadable retention (45 held): 90 days, said before the sweep — and the same pass deletes past 90 (B-13).
+    ({ r, st } = await run(90, { unread: { held: 45 } }));
+    rec = said('backup.retention_skipped');
+    assert.equal(rec.length, 1);
+    assert.equal(rec[0].detail, 'The retention saved (45) is not 7, 14, 30, 60 or 90 days — backups older than 90 days are deleted until one is picked. Pick one in Settings → Data → Backup & restore.');
+    assert.equal(r.expired, 1, 'an unreadable retention deletes at 90 days');
+    assert.ok(G.ops.findIndex((o) => o.kind === 'insert' && o.table === 'audit_log') >= 0 && G.ops.findIndex((o) => o.kind === 'insert' && o.table === 'audit_log') < G.ops.findIndex((o) => o.kind === 'delete'), 'said first');
+    ({ r } = await run(90, { unread: { held: 45 }, sayUnread: false }));
+    assert.equal(said('backup.retention_skipped').length, 0, 'not said on a visit that does not say it — still deleted at 90');
+    assert.equal(r.expired, 1);
+
+    // Fail closed: a retention that is not a whole number of days from 1 to 90 is no retention the job runs.
+    for (const bad of [null, undefined, 0, -1, 91, 365, 30.5, '30', NaN]) {
+        await assert.rejects(B.sweepRetention('org_a', bad), /retention: /, String(bad));
+    }
+});
+
+// ── the background run (§0.341 D; Jeff, 8 Dec: "raise the time limit") ───────────────────────────────────────────────────
+const TRIG = await import(new URL('netlify/functions/_jobTrigger.mjs', ROOT).href);
+const HB = await import(new URL('netlify/functions/_heartbeat.mjs', ROOT).href);
+const { createHmac } = await import('node:crypto');
+const KEY_ENV = { SETTINGS_ENCRYPTION_KEY: 'itest-only-key' };
+const signRaw = (raw, env = KEY_ENV) => createHmac('sha256', TRIG.triggerKey(env)).update(raw, 'utf8').digest('base64url');
+const tickEvent = (raw, sig, extra = {}) => ({ httpMethod: 'POST', headers: sig === undefined ? {} : { 'x-backup-run': sig }, body: raw, ...extra });
+const NOW = Date.parse('2026-12-08T03:00:00.000Z');
+
+test('BS48 the trigger (§0.341 D1, D-b, D-d): off where JOBS_ENABLED is not "true"; else one tick signed and POSTed — exactly 202 is dispatched; any other answer, a redirect, no URL or no key "was not started", stamped, a 500; no answer "may not have started", stamped, a 200 — RUN', async () => {
+    const now = new Date(NOW);
+    const ENV = { JOBS_ENABLED: 'true', URL: 'https://salespipelinetracker.com/', ...KEY_ENV };
+    const SITE = 'salespipelinetracker.com';
+    const go = async (env, fetchFn) => {
+        G.ops = [];
+        G.rows = () => [];
+        G.sql = true;
+        const calls = [];
+        const res = await B.dispatchRun({ env, now, fetchFn: async (url, init) => { calls.push({ url, init }); return fetchFn(url, init); } });
+        G.sql = false;
+        const stamps = G.ops.filter((o) => o.table === 'site_job_heartbeats');
+        return { status: res.statusCode, body: JSON.parse(res.body), calls, stamps, ops: G.ops };
+    };
+    // Off: the wrapper's words, nothing read, written or called.
+    let x = await go({ ...ENV, JOBS_ENABLED: 'false' }, async () => ({ status: 202 }));
+    assert.deepEqual([x.status, x.body, x.calls.length, x.ops.length], [200, { skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' }, 0, 0]);
+    // Dispatched: the request named exactly (D-b), its tick one this site verifies; no stamp.
+    x = await go(ENV, async () => ({ status: 202 }));
+    assert.deepEqual([x.status, x.body, x.stamps.length], [200, { dispatched: true }, 0]);
+    const [{ url, init }] = x.calls;
+    assert.equal(url, 'https://salespipelinetracker.com/.netlify/functions/backup-runs-background', 'the site\'s own URL, its trailing slash taken off');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.redirect, 'manual', 'a redirect is never followed');
+    assert.ok(init.signal instanceof AbortSignal, 'bounded');
+    assert.deepEqual(Object.keys(init.headers).sort(), ['Content-Type', 'x-backup-run']);
+    assert.equal(init.headers['Content-Type'], 'application/json');
+    assert.equal(init.body, JSON.stringify({ at: now.toISOString(), site: SITE }), 'the body as signed, built once');
+    const v = TRIG.verifyTrigger(tickEvent(init.body, init.headers['x-backup-run']), ENV, NOW + 5_000);
+    assert.deepEqual([v.ok, v.atMs, v.site], [true, NOW, SITE], 'the background verifies the tick as sent');
+    // Not started: stamped with its words, a 500 — Netlify retries with a new tick.
+    const notStarted = [
+        [{ ...ENV, URL: '' }, null, 'the site has no URL (URL is not set)'],
+        [{ ...ENV, SETTINGS_ENCRYPTION_KEY: '' }, null, 'no signing key (SETTINGS_ENCRYPTION_KEY is not set)'],
+        [ENV, { status: 500 }, 'the call was answered 500'],
+        [ENV, { status: 200 }, 'the call was answered 200'],
+        [ENV, { status: 302 }, 'the call was redirected (status 302)'],
+        [ENV, { status: 0, type: 'opaqueredirect' }, 'the call was redirected (status 0)'],
+    ];
+    for (const [env, answer, why] of notStarted) {
+        x = await go(env, async () => answer);
+        const error = 'The background run was not started: ' + why;
+        assert.deepEqual([x.status, x.body], [500, { dispatched: false, error }], why);
+        assert.equal(x.calls.length, answer ? 1 : 0, why + ': called only with a URL and a key');
+        assert.equal(x.stamps.length, 1, why);
+        const st = x.stamps[0];
+        assert.equal(st.kind, 'insert');
+        assert.deepEqual([st.given.site, st.given.job, st.given.lastStatus, st.given.lastError, st.given.errorCount, st.given.lastFinishedAt?.toISOString()],
+            [env.URL ? SITE : 'local', 'backup-runs', 'error', error, 1, now.toISOString()], why);
+        const q = st.sql();
+        assert.match(q.text, /on conflict \("site","job"\) do update set .*"error_count" = "site_job_heartbeats"\."error_count" \+ 1.* where \("site_job_heartbeats"\."last_started_at" is null or "site_job_heartbeats"\."last_started_at" < \$\d+\)$/, q.text);
+        assert.ok(q.params.includes(now.toISOString()) && now.toISOString().endsWith('Z'), 'D-c: the tick as ISO text, ending in Z');
+    }
+    // No answer: "may not have started", a 200 — a retry would sign a new tick and may start a second run (D-d).
+    for (const [thrown, why] of [[Object.assign(new Error('timed out'), { name: 'TimeoutError' }), 'no answer within 8 s'], [Object.assign(new Error('aborted'), { name: 'AbortError' }), 'no answer within 8 s'], [new Error('socket hang up'), 'the call failed (socket hang up)']]) {
+        x = await go(ENV, async () => { throw thrown; });
+        const error = 'The background run may not have started: ' + why;
+        assert.deepEqual([x.status, x.body, x.stamps.length, x.stamps[0].given.lastError], [200, { dispatched: 'unknown', error }, 1, error], why);
+    }
+    // A stamp that fails is logged: the answer stands.
+    G.ops = [];
+    G.rows = (op) => { if (op.table === 'site_job_heartbeats') throw new Error('db down'); return []; };
+    const r = await B.dispatchRun({ env: ENV, now, fetchFn: async () => ({ status: 503 }) });
+    assert.deepEqual([r.statusCode, JSON.parse(r.body).error], [500, 'The background run was not started: the call was answered 503']);
+    // The scheduled handler is the trigger: no run of its own, no heartbeat of its own.
+    const src = readFileSync(new URL('netlify/functions/backup-runs.mjs', ROOT), 'utf8');
+    assert.ok(src.includes('export const handler = async () => dispatchRun();'));
+    assert.ok(!/import \{[^}]*withHeartbeat/.test(src) && !src.includes('withHeartbeat('), 'REGRESSION (§0.341): the trigger stamped a run of its own over the background\'s');
+    assert.equal(B.DISPATCH_TIMEOUT_MS, 8_000);
+});
+
+test('BS49 verifyTrigger (§0.341 D3, D-a, D-b): each check with its own code — no key, no signature, a bad signature, a body that is no tick, another site\'s, a tick outside 2 minutes either way; a base64 body as sent passes; the key derived, never the site\'s own', () => {
+    const V = TRIG.verifyTrigger;
+    const C = TRIG.TRIGGER_REFUSED;
+    const at = new Date(NOW).toISOString();
+    const good = JSON.stringify({ at, site: 'local' });
+    assert.deepEqual(V(tickEvent(good, signRaw(good)), KEY_ENV, NOW), { ok: true, atMs: NOW, atDate: new Date(NOW), site: 'local' });
+    assert.deepEqual(V(tickEvent(good, signRaw(good)), {}, NOW), { ok: false, code: C.noKey }, 'a site with no key runs no tick');
+    assert.deepEqual(V(tickEvent(good, signRaw(good)), { SETTINGS_ENCRYPTION_KEY: '' }, NOW), { ok: false, code: C.noKey });
+    assert.deepEqual(V(tickEvent(good, undefined), KEY_ENV, NOW), { ok: false, code: C.noSignature });
+    assert.deepEqual(V(tickEvent(good, ''), KEY_ENV, NOW), { ok: false, code: C.noSignature });
+    assert.deepEqual(V({ httpMethod: 'POST', body: good }, KEY_ENV, NOW), { ok: false, code: C.noSignature }, 'no headers at all');
+    assert.deepEqual(V(tickEvent(good, signRaw(good, { SETTINGS_ENCRYPTION_KEY: 'another' })), KEY_ENV, NOW), { ok: false, code: C.badSignature }, 'another site\'s key');
+    assert.deepEqual(V(tickEvent(good, signRaw(good) + 'x'), KEY_ENV, NOW), { ok: false, code: C.badSignature }, 'a length that differs');
+    assert.deepEqual(V(tickEvent(good + ' ', signRaw(good)), KEY_ENV, NOW), { ok: false, code: C.badSignature }, 'the bytes as sent, not as parsed');
+    const raw = createHmac('sha256', 'itest-only-key').update(good, 'utf8').digest('base64url');
+    assert.deepEqual(V(tickEvent(good, raw), KEY_ENV, NOW), { ok: false, code: C.badSignature }, 'the site\'s key as it stands signs nothing: the key is derived');
+    assert.deepEqual(V({ ...tickEvent(good, undefined), headers: { 'X-Backup-Run': signRaw(good) } }, KEY_ENV, NOW).ok, true, 'a header in any case');
+    for (const [body, why] of [['not json', 'not JSON'], ['[]', 'a list'], ['null', 'null'], [JSON.stringify({ site: 'local' }), 'no at'],
+        [JSON.stringify({ at: NOW, site: 'local' }), 'at a number'], [JSON.stringify({ at: 'soon', site: 'local' }), 'at no time'],
+        [JSON.stringify({ at: '2026-12-08T03:00:00Z', site: 'local' }), 'a second spelling of the tick'], [JSON.stringify({ at: '2026-12-08T03:00:00.000+00:00', site: 'local' }), 'an offset'],
+        [JSON.stringify({ at: '2026-02-31T03:00:00.000Z', site: 'local' }), 'no such day']]) {
+        assert.deepEqual(V(tickEvent(body, signRaw(body)), KEY_ENV, NOW), { ok: false, code: C.badBody }, why);
+    }
+    for (const site of ['salespipelinetracker.com', '', undefined]) {
+        const body = JSON.stringify({ at, site });
+        assert.deepEqual(V(tickEvent(body, signRaw(body)), KEY_ENV, NOW), { ok: false, code: C.wrongSite }, String(site));
+    }
+    const prod = JSON.stringify({ at, site: 'salespipelinetracker.com' });
+    assert.equal(V(tickEvent(prod, signRaw(prod)), { ...KEY_ENV, URL: 'https://salespipelinetracker.com' }, NOW).ok, true, 'the site is the URL\'s host');
+    for (const [skew, ok] of [[-120_000, true], [120_000, true], [-120_001, false], [120_001, false], [-3600_000, false]]) {
+        assert.deepEqual(V(tickEvent(good, signRaw(good)), KEY_ENV, NOW - skew).ok, ok, 'now ' + skew + ' ms from the tick');
+        if (!ok) assert.equal(V(tickEvent(good, signRaw(good)), KEY_ENV, NOW - skew).code, C.stale);
+    }
+    assert.equal(V(tickEvent(good, signRaw(good)), KEY_ENV, NaN).code, C.stale, 'a clock it cannot read refuses');
+    assert.equal(V(tickEvent(Buffer.from(good).toString('base64'), signRaw(good), { isBase64Encoded: true }), KEY_ENV, NOW).ok, true, 'D-b: a body Netlify hands base64 is read as sent');
+    // signTrigger: the body built once, signed over those bytes; nothing signed without a key.
+    const t = TRIG.signTrigger({ at, site: 'local' }, KEY_ENV);
+    assert.deepEqual(t, { body: good, signature: signRaw(good) });
+    assert.throws(() => TRIG.signTrigger({ at, site: 'local' }, {}), /SETTINGS_ENCRYPTION_KEY is not set/);
+    assert.equal(TRIG.TRIGGER_WINDOW_MS, 120_000);
+    assert.equal(TRIG.TRIGGER_HEADER, 'x-backup-run');
+});
+
+test('BS50 the lease, its release and the trigger\'s stamp, as SQL (§0.341 D2, D3, D-c): one upsert of the job\'s own lease row, taken only where the last run released it before this tick or its holder is dead; released by this tick alone; the stamp never over a run started since — each instant a Date, ISO text ending in Z — RUN', async () => {
+    const at = new Date(NOW);
+    G.ops = [];
+    G.sql = true;
+    G.rows = (op) => (op.kind === 'insert' || op.kind === 'update' ? [{ job: 'backup-runs.lease' }] : []);
+    assert.equal(await HB.takeLease('local', 'backup-runs', at), true);
+    assert.equal(await HB.releaseLease('local', 'backup-runs', at), true);
+    G.rows = () => [];
+    assert.equal(await HB.takeLease('local', 'backup-runs', at), false, 'no row back: another run holds it, or this tick ran');
+    assert.equal(await HB.releaseLease('local', 'backup-runs', at), false, 'no longer this tick\'s');
+    G.sql = false;
+    const [take, release] = G.ops.map((o) => ({ ...o, q: o.sql() }));
+    assert.equal(take.table, 'site_job_heartbeats');
+    assert.deepEqual([take.given.site, take.given.job, take.given.lastStatus, take.given.lastStartedAt.toISOString()], ['local', 'backup-runs.lease', 'running', at.toISOString()], 'its own row: never the heartbeat\'s');
+    assert.match(take.q.text, /on conflict \("site","job"\) do update set .* where \(\(\("site_job_heartbeats"\."last_status" is null or "site_job_heartbeats"\."last_status" <> \$\d+\) and "site_job_heartbeats"\."last_started_at" < \$\d+\) or \("site_job_heartbeats"\."last_status" = \$\d+ and "site_job_heartbeats"\."last_started_at" <= \$\d+\)\) returning "job"$/, take.q.text);
+    const dead = new Date(NOW - HB.LEASE_DEAD_MS).toISOString();
+    assert.ok(take.q.params.includes(at.toISOString()) && take.q.params.includes(dead), 'D-c: the tick and its 17-minute bound, built in JS: ' + JSON.stringify(take.q.params));
+    assert.ok(take.q.params.filter((p) => typeof p === 'string' && /^\d{4}-/.test(p)).every((p) => p.endsWith('Z')));
+    assert.ok(!/localtimestamp|now\(\)/.test(take.q.text), 'never the database\'s clock');
+    assert.match(release.q.text, /^update "site_job_heartbeats" set "last_finished_at" = \$1, "last_status" = \$2, "updated_at" = \$3 where \("site_job_heartbeats"\."site" = \$4 and "site_job_heartbeats"\."job" = \$5 and "site_job_heartbeats"\."last_started_at" = \$6\) returning "job"$/, release.q.text);
+    assert.deepEqual([release.q.params[1], release.q.params[3], release.q.params[4], release.q.params[5]], ['done', 'local', 'backup-runs.lease', at.toISOString()], 'its own tick\'s lease alone');
+    assert.equal(HB.LEASE_DEAD_MS, 17 * 60_000);
+    assert.equal(HB.leaseJob('backup-runs'), 'backup-runs.lease');
+    // The lease row is no job the tile lists: ignored by the verdict.
+    const { jobHealth, SCHEDULED_JOBS } = await import(new URL('src/utils/jobHealth.js', ROOT).href);
+    assert.ok(!SCHEDULED_JOBS.some((j) => j.job === 'backup-runs.lease'));
+    assert.deepEqual(jobHealth([{ job: 'backup-runs.lease', lastStatus: 'running', lastStartedAt: at }], NOW).map((j) => j.status), SCHEDULED_JOBS.map(() => 'never'));
+});
+
+test('BS51 the background function (§0.341 D3): the tick checked first — each refusal a 403 with its code, nothing read or written; then the site; then the lease — not taken, nothing stamped; taken, the run stamped as the job\'s, its time from the tick; the lease given back whatever the run did — RUN', async () => {
+    const bg = await load('backup-runs-background');
+    const ENV = { JOBS_ENABLED: 'true', ...KEY_ENV };
+    const signed = (atMs = Date.now()) => TRIG.signTrigger({ at: new Date(atMs).toISOString(), site: 'local' }, KEY_ENV);
+    const call = async (r, rows = () => [], execute = () => []) => {
+        let res;
+        const t = r.tick || signed();
+        const x = await ask(async (e, c) => (res = await bg(e, c)), 'backup-runs-background', {
+            method: 'POST', env: r.env ?? ENV, body: r.body ?? t.body, headers: r.headers ?? { 'x-backup-run': t.signature }, rows, execute,
+        }, null);
+        return { ...x, res, body: JSON.parse(res?.body || '{}'), ops: G.ops.map((o) => [o.kind, o.table]) };
+    };
+    const t = signed();
+    for (const [r, code] of [[{ env: { JOBS_ENABLED: 'true' } }, 'no key'], [{ headers: {} }, 'no signature'], [{ headers: { 'x-backup-run': 'nope' } }, 'bad signature'],
+        [{ tick: signed(Date.now() - 10 * 60_000) }, 'stale'], [{ tick: signed(Date.now() + 10 * 60_000) }, 'stale'],
+        [{ body: JSON.stringify({ at: 'x', site: 'local' }), headers: { 'x-backup-run': signRaw(JSON.stringify({ at: 'x', site: 'local' })) } }, 'bad body'],
+        [{ body: JSON.stringify({ at: new Date().toISOString(), site: 'elsewhere' }), headers: { 'x-backup-run': signRaw(JSON.stringify({ at: new Date().toISOString(), site: 'elsewhere' })) } }, 'wrong site']]) {
+        const x = await call(r);
+        assert.deepEqual([x.status, x.body.code, x.asked], [403, code, 0], code + ': refused before any statement, nothing stamped');
+    }
+    // A tick this site signed, on a site whose jobs are off: skipped, no lease.
+    let x = await call({ env: KEY_ENV });
+    assert.deepEqual([x.status, x.body.skipped, x.asked], [200, true, 0]);
+    // The lease not taken: skipped, its one statement, no stamp.
+    x = await call({});
+    assert.deepEqual([x.status, x.body, x.ops], [200, { skipped: true, reason: 'another run holds the lease, or this tick ran' }, [['insert', 'site_job_heartbeats']]]);
+    // Taken: the job's start stamp, its run, its finish stamp, then the lease given back — by this tick.
+    const leased = (op) => (op.table === 'site_job_heartbeats' && (op.kind === 'insert' || op.kind === 'update') ? [{ job: 'backup-runs.lease' }] : []);
+    G.sql = true;
+    x = await call({ tick: t }, leased);
+    assert.equal(x.status, 200, x.res?.body);
+    assert.deepEqual(JSON.parse(x.res.body).orgs, 0, 'the run\'s own answer');
+    assert.deepEqual(x.ops, [['insert', 'site_job_heartbeats'], ['insert', 'site_job_heartbeats'], ['execute', ''], ['update', 'site_job_heartbeats'], ['update', 'site_job_heartbeats']],
+        'the lease, the start stamp, the run, the finish stamp, the release');
+    const [lease, start, , finish, release] = G.ops;
+    assert.equal(lease.given.job, 'backup-runs.lease');
+    assert.equal(start.given.job, 'backup-runs', 'the run is stamped as the job the tile lists');
+    assert.equal(finish.sql().params.includes('backup-runs'), true);
+    assert.deepEqual(release.sql().params.slice(-3), ['local', 'backup-runs.lease', JSON.parse(t.body).at], 'released by its own tick');
+    // A run that throws: the lease is given back all the same, the throw the heartbeat's.
+    x = await call({}, leased, () => { throw new Error('db down'); });
+    assert.equal(x.status, 'threw');
+    assert.deepEqual(x.ops.at(-1), ['update', 'site_job_heartbeats'], 'released after a throw');
+    assert.equal(G.ops.at(-1).sql().params[4], 'backup-runs.lease');
+    // A release that fails is logged: the run's answer stands.
+    x = await call({}, (op) => { if (op.kind === 'update' && op.table === 'site_job_heartbeats' && op.sql().params.includes('backup-runs.lease')) throw new Error('db down'); return leased(op); });
+    assert.equal(x.status, 200);
+    G.sql = false;
+    // The run's time counts from the signed tick, with the background's budget and put bound (D-4).
+    const src = readFileSync(new URL('netlify/functions/backup-runs-background.mjs', ROOT), 'utf8');
+    assert.ok(src.includes('const run = async () => runBackups({ started: tick.atMs, budgetMs: BACKGROUND_BUDGET_MS, putTimeoutMs: STORE_PUT_TIMEOUT_MS });'));
+    const order = ['const tick = verifyTrigger(event, process.env);', 'if (!jobsEnabled(process.env))', 'if (!(await takeLease(site, JOB, tick.atDate)))', 'return await withHeartbeat(JOB, run)(event, context);', 'releaseLease(site, JOB, tick.atDate)'];
+    for (let i = 1; i < order.length; i++) assert.ok(src.includes(order[i - 1]) && src.indexOf(order[i - 1]) < src.indexOf(order[i]), order[i]);
+});
+
+test('BS52 the background\'s time (§0.341 D4, D-a): settled before the next tick; a dead holder\'s lease outlasts its window and Netlify\'s limit; the stale sweep outlasts the budget; a claim needs a minute\'s put; a run with no deadline throws; the put\'s bound reaches the store — RUN', async () => {
+    const { SCHEDULED_JOBS } = await import(new URL('src/utils/jobHealth.js', ROOT).href);
+    const cadence = SCHEDULED_JOBS.find((j) => j.job === 'backup-runs').cadenceMs;
+    assert.equal(cadence, 15 * 60_000);
+    assert.equal(B.BACKGROUND_BUDGET_MS, 720_000);
+    assert.equal(B.BACKGROUND_HARD_LIMIT_MS, 900_000);
+    assert.equal(B.STORE_PUT_TIMEOUT_MS, 60_000);
+    assert.ok(B.BACKGROUND_BUDGET_MS + B.HEARTBEAT_MS + B.DB_STEP_MS < cadence, 'the run, its stamps and its release settle before the next tick');
+    assert.ok(HB.LEASE_DEAD_MS >= TRIG.TRIGGER_WINDOW_MS + B.BACKGROUND_HARD_LIMIT_MS, 'a holder still marked running is dead by then');
+    assert.ok(15 * 60_000 >= B.BACKGROUND_BUDGET_MS, 'the stale sweep never takes a claim the run still holds');
+    assert.ok(B.BACKGROUND_BUDGET_MS + TRIG.TRIGGER_WINDOW_MS <= B.BACKGROUND_HARD_LIMIT_MS, 'the budget, counted from the tick, ends before Netlify ends the function');
+    assert.equal(B.snapshotMs(B.STORE_PUT_TIMEOUT_MS), 64_000);
+    assert.equal(B.SNAPSHOT_MS, B.snapshotMs(S.STORE_TIMEOUT_MS), 'the scheduled numbers unchanged');
+    for (const bad of [{ started: 'x' }, { started: NaN }, { budgetMs: NaN }, { budgetMs: '720000' }, { started: Infinity }]) {
+        G.ops = [];
+        await assert.rejects(B.runBackups({ orgIds: [], ...bad }), /the run has no deadline/, JSON.stringify(bad));
+        assert.equal(G.ops.length, 0, 'nothing read');
+    }
+    // A due slot with 30 s left: claimed on the 6 s put, deferred on the background's minute.
+    const now = new Date('2026-12-08T04:00:00Z');
+    for (const [putTimeoutMs, claims] of [[undefined, 1], [S.STORE_TIMEOUT_MS, 1], [B.STORE_PUT_TIMEOUT_MS, 0]]) {
+        G.ops = [];
+        G.rows = () => [];
+        const { counts } = await B.backUpOrg('org_a', { now, data: true, deadline: 30_000, clock: () => 0, ...(putTimeoutMs ? { putTimeoutMs } : {}) });
+        assert.equal(counts.due, 1);
+        assert.equal(G.ops.filter((o) => o.kind === 'insert' && o.table === 'backups').length, claims, String(putTimeoutMs));
+        assert.equal(counts.snapshotDeferred, 1 - claims);
+    }
+    // The bound reaches the store's put (and only the put).
+    const seen = [];
+    const realTimeout = AbortSignal.timeout;
+    const store = fakeStore();
+    useStore(store);
+    AbortSignal.timeout = (ms) => { seen.push(ms); return realTimeout.call(AbortSignal, ms); };
+    try {
+        await S.storePut('org_a', 'bk_0123456789abcdef01234567', '{}', { timeoutMs: B.STORE_PUT_TIMEOUT_MS });
+        await S.storePut('org_a', 'bk_0123456789abcdef01234568', '{}');
+        await S.storeHead('org_a', 'bk_0123456789abcdef01234567', S.keyOf('org_a', 'bk_0123456789abcdef01234567'));
+    } finally { AbortSignal.timeout = realTimeout; }
+    assert.deepEqual(seen, [60_000, S.STORE_TIMEOUT_MS, S.STORE_TIMEOUT_MS]);
+    const store_ = readFileSync(new URL('netlify/functions/_backupStore.mjs', ROOT), 'utf8');
+    assert.ok(store_.includes('        await storePut(orgId, id, json, { timeoutMs: putTimeoutMs });'), 'takeSnapshot hands its bound to the put');
+    const runs = readFileSync(new URL('netlify/functions/backup-runs.mjs', ROOT), 'utf8');
+    assert.ok(runs.includes('claimed: true, cleanupBy: deadline - RECORD_MS, clock, settleFailed: false, putTimeoutMs });'), 'the claim hands it to takeSnapshot');
+    assert.ok(runs.includes('const { counts, failure } = await backUpOrg(orgId, { now, data, overdue, deadline, clock, putTimeoutMs });'), 'the run hands it to each org');
+});
+
+test('BS53 the order within the due (§0.341 D5): an org whose own scheduled claim hung goes after the due orgs with none — still before an org with only rows past retention — RUN', async () => {
+    const now = new Date('2026-12-08T04:00:00Z');
+    G.ops = [];
+    G.execute = () => [
+        { org_id: 'org_a_hung', data: true, stale: true, hung: true },
+        { org_id: 'org_b_due', data: true },
+        { org_id: 'org_c_past', data: false, oldest_at: '2026-01-01 00:00:00' },
+        { org_id: 'org_d_hung_t', data: true, stale: 't', hung: 't' },
+        { org_id: 'org_e_stale', data: true, stale: true, hung: false, last_at: '2026-12-08 03:00:05' },
+    ];
+    try {
+        const visits = await B.orgsToVisit(null, now);
+        assert.deepEqual(visits.map((v) => v.orgId), ['org_b_due', 'org_e_stale', 'org_a_hung', 'org_d_hung_t', 'org_c_past']);
+    } finally { G.execute = null; }
 });

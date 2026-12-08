@@ -2,7 +2,7 @@
 //
 // A backup schedule is one rule (state §0.340, batch 4d stage A; Jeff, 7 Dec: every org backed up — no saved schedule is
 // Daily 03:00 UTC, kept 30 days; cadences Daily, Weekly on a picked weekday, Every 12 hours (the time and +12 h); only
-// 7/14/30/60/90 days kept; an unreadable retention deletes nothing and says so). src/utils/backupSchedule.js is read by
+// 7/14/30/60/90 days kept; an unreadable retention deletes at 90 days and says so — §0.341, Jeff: "Backup ceiling now"). src/utils/backupSchedule.js is read by
 // the schedule's PUT (scheduleRefusal), its GET (readSchedule's notes), the scheduled job (dueSlot, slotIsDue), the
 // Settings health check (backupsHealthy) and the screen (backupFileName, backupWhen) — the same module on both sides.
 //
@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import {
     FREQUENCIES, WEEKDAYS, RETENTIONS, DEFAULT_SCHEDULE, SCHEDULE_FIELDS,
-    scheduleRefusal, scheduleMerged, readSchedule, retentionReadable, notifyAddressOk,
+    scheduleRefusal, scheduleMerged, readSchedule, retentionReadable, notifyAddressOk, RETENTION_CEILING_DAYS, scheduleWords, retentionHeldWords,
     dueSlot, slotIsDue, backupsHealthy, backupFileName, backupWhen, HEALTH_GRACE_MS,
 } from '../src/utils/backupSchedule.js';
 
@@ -211,9 +211,9 @@ test('readSchedule: each fallback of revision 13, said', () => {
 
     for (const n of [45, 0, -1, null, '30']) {
         r = readSchedule({ ...base, retentionDays: n });
-        assert.equal(r.schedule.retentionDays, null, `${n}: null — delete nothing`);
+        assert.equal(r.schedule.retentionDays, 90, `${n}: the 90-day ceiling (§0.341) — never null, never kept for ever`);
         assert.deepEqual(r.fallbacks, ['retentionDays']);
-        assert.match(r.notes[0], /no backup is deleted/);
+        assert.ok(r.notes[0].endsWith('(not 7, 14, 30, 60 or 90 days) — backups older than 90 days are deleted until one is picked.'), r.notes[0]);
     }
 
     r = readSchedule({ ...base, notifyOnFailure: 'a@b.com, c@d.com' });
@@ -224,9 +224,33 @@ test('readSchedule: each fallback of revision 13, said', () => {
 
     // Every field off at once: every note, in field order.
     r = readSchedule({ frequency: 'x', weekday: 'y', timeUtc: 'z', retentionDays: 'w', notifyOnFailure: 'v' });
-    assert.deepEqual(r.schedule, { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: null, notifyOnFailure: '' });
+    assert.deepEqual(r.schedule, { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 90, notifyOnFailure: '' });
     assert.deepEqual(r.fallbacks, ['frequency', 'timeUtc', 'retentionDays', 'notifyOnFailure']);
     assert.equal(r.notes.length, 4);
+});
+
+// ── THE CEILING (§0.341; Jeff, 8 Dec: "stay with 90 day deletion policy", "Backup ceiling now") ──────────────────────
+test('the retention ceiling is the longest retention offered — 90 days — and a held retention the job cannot read runs at it, said with what was saved', () => {
+    assert.equal(RETENTION_CEILING_DAYS, 90);
+    assert.equal(RETENTION_CEILING_DAYS, Math.max(...RETENTIONS), 'the ceiling is the longest choice: no choice outlives it');
+    assert.equal(retentionHeldWords(365), 'The retention saved (365) is not 7, 14, 30, 60 or 90 days');
+    assert.equal(retentionHeldWords(null), 'The retention saved (none) is not 7, 14, 30, 60 or 90 days');
+    assert.equal(retentionHeldWords('30'), 'The retention saved ("30") is not 7, 14, 30, 60 or 90 days');
+});
+
+test('scheduleWords (the schedule audit row, B-3): the schedule the job runs, each held value it falls back on named beside it', () => {
+    const base = { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '' };
+    assert.equal(scheduleWords(base), 'Daily at 03:00 UTC · keep 30 days');
+    assert.equal(scheduleWords({ ...base, frequency: 'Weekly', weekday: 1, notifyOnFailure: 'ops@example.com' }), 'Weekly on Monday at 03:00 UTC · keep 30 days · failures mailed');
+    assert.equal(scheduleWords({ ...base, retentionDays: 365 }), 'Daily at 03:00 UTC · keep 90 days (365 saved is not 7, 14, 30, 60 or 90)',
+        'REGRESSION (B-3): "keep 365 days" — the job deletes at 90');
+    assert.equal(scheduleWords({ ...base, retentionDays: null }), 'Daily at 03:00 UTC · keep 90 days (none saved is not 7, 14, 30, 60 or 90)', 'never "keep null days"');
+    assert.equal(scheduleWords({ ...base, frequency: 'Monthly' }), 'Daily ("Monthly" saved is not Daily, Weekly or Every 12 hours) at 03:00 UTC · keep 30 days');
+    assert.equal(scheduleWords({ ...base, frequency: 'Weekly', weekday: null }), 'Daily (Weekly saved with no day) at 03:00 UTC · keep 30 days');
+    assert.equal(scheduleWords({ ...base, frequency: 'Weekly', weekday: 9 }), 'Daily (Weekly saved with day 9) at 03:00 UTC · keep 30 days');
+    assert.equal(scheduleWords({ ...base, timeUtc: '25:00' }), 'Daily at 03:00 UTC ("25:00" saved is not a time from 00:00 to 23:59) · keep 30 days');
+    assert.equal(scheduleWords({ ...base, notifyOnFailure: 'a@b.com, c@d.com' }), 'Daily at 03:00 UTC · keep 30 days · failures not mailed (the address saved is not one that reaches someone)');
+    assert.equal(scheduleWords(null), 'Daily at 03:00 UTC · keep 30 days', 'no saved schedule: the default, no fallback');
 });
 
 // ── THE SLOT ─────────────────────────────────────────────────────────────────

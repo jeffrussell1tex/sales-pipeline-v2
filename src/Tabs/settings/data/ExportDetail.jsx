@@ -7,6 +7,7 @@ import { T } from '../shared/tokens.js';
 import { todayLocal } from '../../../utils/dateLocal';
 import { runByWords } from '../../../utils/runMaker.js';   // who ran an export, by member name (state §0.337)
 import { slaWordsOf } from '../../../utils/dsrSla.js';   // a GDPR request's days left, counted here (state §0.338)
+import { erasureSubjectRefusal, COMPLETE_DELETES_NOTHING } from '../../../utils/dsrRules.js';   // what a request may be saved as (state §0.341)
 import { DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
 
 // A create an earlier press landed (state §0.264, the unknown-save rule, Part 5 — a 409 `code: 'idInUse'`, this org's):
@@ -118,6 +119,8 @@ export const ExportDetail = ({ onBack }) => {
     // A refused Pause / Enable or Mark complete (§0.243's second fix round), or Delete (§0.245 4a): what was not done and
     // why, kept until closed (§18b123 rule 4) — the row went back and nothing said why.
     const [actionError,  setActionError]  = React.useState('');
+    // What an erasure marked complete left here (state §0.341 C6): the records that still hold its address, kept until closed.
+    const [dsrNotice,    setDsrNotice]    = React.useState('');
     // The schedule the banner speaks of (§0.247 review fix): a landed retry or Delete clears the banner only when it is
     // about THAT schedule, by id — names are not unique, so two schedules named alike never clear each other's words. A
     // Mark complete's words and the banner's Close leave it null.
@@ -355,6 +358,17 @@ export const ExportDetail = ({ onBack }) => {
 
     // ── update DSR status ─────────────────────────────────────
     const handleDsrStatus = async (dsr, newStatus) => {
+        let adopted = false;   // the server handed back the request as stored: nothing to put back (state §0.341)
+        // The request as stored, when the server hands it back with its refusal (state §0.341 C6-1, C6-2): it was changed
+        // since, or it is a completed erasure — shown as it stands; true for 'already', an earlier press that landed, which
+        // is said as nothing.
+        const keptAsStored = (r) => {
+            const stored = r.heard && r.body && r.body.dsr && r.body.dsr.id === dsr.id ? r.body.dsr : null;
+            if (!stored) return false;
+            adopted = true;
+            setDsrItems(prev => prev.map(d => d.id === dsr.id ? stored : d));
+            return r.body.code === 'already';
+        };
         // The status alone on the row as it now stands (state §0.266): never the row as it was pressed over a later change.
         setDsrItems(prev => prev.map(d => d.id === dsr.id ? { ...d, status: newStatus } : d));
         try {
@@ -362,9 +376,12 @@ export const ExportDetail = ({ onBack }) => {
             // so the row as this screen last read it is never written back.
             const res  = await dbFetch('/.netlify/functions/export-dsr', { method:'PUT', body: JSON.stringify({ id: dsr.id, status: newStatus }) });
             // Whether the refusal is the server's own (state §0.264, the unknown-save rule, Part 5).
-            if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
-            const data = await res.json().catch(() => null);   // landed is landed (state §0.264): kept as sent
-            setDsrItems(prev => prev.map(d => d.id === dsr.id ? ((data && data.dsr) || { ...d, status: newStatus }) : d));
+            if (!res.ok) { const r = await writeRefusalOf(res); if (!keptAsStored(r)) throw refusalError(r.words, r.heard); }
+            else {
+                const data = await res.json().catch(() => null);   // landed is landed (state §0.264): kept as sent
+                setDsrItems(prev => prev.map(d => d.id === dsr.id ? ((data && data.dsr) || { ...d, status: newStatus }) : d));
+                if (data && typeof data.notice === 'string' && data.notice) setDsrNotice(`Request ${dsr.id}: ${data.notice}`);
+            }
             setActionError(prev => (prev.startsWith(`Request ${dsr.id} was not `) || prev.startsWith(`Request ${dsr.id} may have been `) ? '' : prev));
         } catch (e) {
             // Put back only on the server's own refusal; an answer that proves nothing keeps the change, said as maybe
@@ -373,7 +390,7 @@ export const ExportDetail = ({ onBack }) => {
             const done = newStatus === 'completed' ? 'marked complete' : 'updated';
             // Put back only what this press changed, its status, and only while the row still shows it (state §0.266, guide
             // §18b134 rule 6): never the whole row as it was pressed over a later change.
-            if (!unknown) setDsrItems(prev => prev.map(d => d.id === dsr.id && d.status === newStatus ? { ...d, status: dsr.status } : d));
+            if (!unknown && !adopted) setDsrItems(prev => prev.map(d => d.id === dsr.id && d.status === newStatus ? { ...d, status: dsr.status } : d));
             errorSched.current = null;   // these words speak of a request, no schedule (§0.247 review fix)
             setActionError(unknown ? maybeSaid(`Request ${dsr.id}`, done, failureWords(e)) : `Request ${dsr.id} was not ${done} — ${failureWords(e)}`);
         }
@@ -556,9 +573,15 @@ export const ExportDetail = ({ onBack }) => {
             {/* ── GDPR / DSR queue ── */}
             <DataCard
                 title={`GDPR / DSR queue (${openDsr} open)`}
-                desc={`Data Subject Requests — respond within 30 days per GDPR Art. 15–17. Erasure: ${ERASURE_BACKUP_WORDS}`}
+                desc={`Data Subject Requests — respond within 30 days per GDPR Art. 15–17. Erasure: ${ERASURE_BACKUP_WORDS} ${COMPLETE_DELETES_NOTHING}`}
                 headAction={<DataBtn label="+ New DSR" onClick={() => setShowDsrModal(true)}/>}
             >
+                {dsrNotice && (
+                    <div role="status" style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 14px', marginBottom:12, background:T.surface2, borderLeft:`3px solid ${T.inkMid}`, borderRadius:4, fontSize:12.5, color:T.ink }}>
+                        <span style={{ flex:1, minWidth:0 }}>{dsrNotice}</span>
+                        <button onClick={() => setDsrNotice('')} aria-label="Close" style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>✕</button>
+                    </div>
+                )}
                 {dsrItems.length === 0 ? (
                     <div style={{ padding:'24px 0', textAlign:'center', fontSize:12.5, color:T.inkMuted }}>No DSR requests on record.</div>
                 ) : (
@@ -575,7 +598,7 @@ export const ExportDetail = ({ onBack }) => {
                                     <td style={{ padding:'10px 12px' }}><DPill tone={d.status === 'completed' ? 'ok' : 'info'}>{d.status === 'completed' ? 'Completed' : 'In progress'}</DPill></td>
                                     <td style={{ padding:'10px 12px', textAlign:'right' }}>
                                         {d.status !== 'completed' && (
-                                            <span onClick={() => handleDsrStatus(d, 'completed')} style={{ fontSize:11, color:T.ok, cursor:'pointer', fontWeight:600 }}>Mark complete</span>
+                                            <span onClick={() => handleDsrStatus(d, 'completed')} title={d.type === 'erasure' ? COMPLETE_DELETES_NOTHING : undefined} style={{ fontSize:11, color:T.ok, cursor:'pointer', fontWeight:600 }}>Mark complete</span>
                                         )}
                                     </td>
                                 </tr>
@@ -588,10 +611,11 @@ export const ExportDetail = ({ onBack }) => {
     );
 };
 
-// What an erasure means for the backups (state §0.340; Jeff, 7 Dec: "Age out + policy"): a snapshot already taken keeps
-// the person until the backup retention deletes it, and a restore never brings an erased person back once the request
-// is marked complete (backup.mjs skips and counts them).
-export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days. The newest stored snapshot is kept until a newer one is stored, and while the saved retention is not one of those, no backup is deleted). While this request is marked Completed, a restore leaves out every contact, lead, Dispatch customer and member whose email address matches its Subject — so log the person\'s email address as the Subject: a Subject that is not an email address matches no one. If the request is deleted or no longer marked Completed, a restore no longer leaves them out.';
+// What an erasure means for the backups (state §0.340; Jeff, 7 Dec: "Age out + policy"; since §0.341 — Jeff, 8 Dec: "stay
+// with 90 day deletion policy", "skipping a wider set of erased people", "Leave them out"): a snapshot already taken keeps
+// the person until the backup retention deletes it, on a pass of the job (review §0.341 #5); once the request is completed, every new backup
+// and every restore leave them out by the one rule (backupRestore.js erasedPlan), and the request stays as it is.
+export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). Once this request is marked Completed, every new backup and every restore leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. A completed erasure stays as it is: it cannot be deleted or reopened.';
 
 const NewDsrModal = ({ onClose, onSave }) => {
     const [subject, setSubject] = React.useState('');
@@ -607,6 +631,9 @@ const NewDsrModal = ({ onClose, onSave }) => {
     const inpStyle = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' };
     const handleSave = async () => {
         if (!subject.trim()) return;
+        // An erasure's Subject is one email address (state §0.341 C6): refused here in the server's words, nothing sent.
+        const unread = type === 'erasure' ? erasureSubjectRefusal(subject.trim()) : null;
+        if (unread) { setSaveError(unread); return; }
         setSaveError('');
         setSaving(true);
         const why = await onSave({ id: newId, subject: subject.trim(), type, notes: notes.trim() || null });

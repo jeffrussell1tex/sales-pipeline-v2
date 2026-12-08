@@ -982,7 +982,9 @@ test('the four settings panels throw the words, reading the body only after the 
         assert.equal(s.split('throw new Error(await readRefusal(res));').length - 1, reads, `${file}: ${reads} read refusals said in the server's words`);
         // Since §0.271 a Delete or Revoke throws unless the answer says it is done already (landedBefore) — the same refusal, counted.
         const WRITE_THROW_UNLESS_DONE = '{ const r = await writeRefusalOf(res); if (!landedBefore(res.status, r.body)) throw refusalError(r.words, r.heard); }';
-        assert.equal(s.split(WRITE_THROW).length - 1 + s.split(WRITE_THROW_UNLESS_DONE).length - 1, writes, `${file}: ${writes} write refusals said in the server's words, with whether they are its own`);
+        // Since §0.341 the Mark complete throws unless the server handed back the request as stored, 'already' (keptAsStored).
+        const WRITE_THROW_UNLESS_KEPT = '{ const r = await writeRefusalOf(res); if (!keptAsStored(r)) throw refusalError(r.words, r.heard); }';
+        assert.equal(s.split(WRITE_THROW).length - 1 + s.split(WRITE_THROW_UNLESS_DONE).length - 1 + s.split(WRITE_THROW_UNLESS_KEPT).length - 1, writes, `${file}: ${writes} write refusals said in the server's words, with whether they are its own`);
         assert.equal(s.split('const refused = await res.json().catch(() => null);').length - 1, ownReads, `${file}: ${ownReads} writes that read the refused body themselves`);
         assert.ok(!/const (d|data)\s*= await res\.json\(\);\s*if \(!res\.ok\) throw new Error\(\1\.error\)/.test(s), `${file}: REGRESSION — the body read before the ok check, its words undefined`);
     }
@@ -1394,8 +1396,11 @@ test('5b: the backup schedule is never saved from defaults never read; a save se
     order(between(bd, "const res  = await dbFetch('/.netlify/functions/backup');", '} catch (e) {'),
         "if (data.schedule && typeof data.schedule === 'object') {", 'setSchedule(data.schedule);', 'setEditSched(data.schedule);', 'setScheduleRead(true);');
     assert.equal(bd.split('setScheduleRead(').length - 1, 1, 'set once, by the read');
-    // Moved in §0.340: a retention the job cannot read says "Not set", never a number it does not keep.
-    assert.ok(bd.includes("value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : 'Not set'}/>"), 'REGRESSION: the Retention card reads the client\'s default');
+    // Moved in §0.340, again in §0.341: a retention the job cannot read runs at the 90-day ceiling — said, never a number
+    // the job does not keep, never the client's default; one saved that it cannot read drawn as itself, as the select draws
+    // it, "none picked" only when none is saved (review §0.341 #7).
+    assert.ok(bd.includes("value={loading ? '…' : !scheduleRead ? '—' : retentionReadable(schedule.retentionDays) ? `${schedule.retentionDays} days` : schedule.retentionDays == null || schedule.retentionDays === '' ? `${RETENTION_CEILING_DAYS} days (none picked)` : `${RETENTION_CEILING_DAYS} days (${heldShown(schedule.retentionDays)} saved is not 7, 14, 30, 60 or 90 days)`}/>"), 'REGRESSION: the Retention card reads the client\'s default');
+    assert.equal(bd.split('none picked').length - 1, 1, 'none picked: said once, for none saved');
     // Moved in §0.340: the fields are ScheduleFields', handed the working copy and updateSched.
     order(between(bd, '<DataCard title="Schedule"', '</DataCard>'), 'scheduleRead && schedDirty ? (', "label={schedSaving ? 'Saving…' : 'Save schedule'}",
         '{loading ? (', ') : !scheduleRead ? (', "The schedule couldn't be read, so it can't be changed here.", ') : (', '<ScheduleFields sched={curSched} onChange={updateSched}');

@@ -1,7 +1,9 @@
 // backupRestore.js — what a backup's file holds, and what a restore of one lands (state §0.340, batch 4d; Jeff, 7 Dec:
 // a snapshot holds the 19 tables the restore takes, no credential in it; a restore never lands one — Slack comes back
 // disconnected and said; a member it brings back lands inactive with no login link, named; "Skip and count": a contact,
-// lead, Dispatch customer or member whose email matches a COMPLETED erasure request of the org is left out and counted).
+// lead, Dispatch customer or member whose email matches a COMPLETED erasure request of the org is left out and counted —
+// widened in §0.341 to a technician, every record that is theirs alone and every link naming them, in the restore and
+// in every new snapshot: erasedPlan).
 //
 // Pure: no db, no fetch, no clock. Read by netlify/functions/_backupStore.mjs (the snapshot's tables and its credential
 // strip), netlify/functions/backup.mjs (the restore's dates, members, erased people and words) and the tests
@@ -10,6 +12,8 @@
 import { restorableMembers } from './memberName.js';
 import { restoredCreated } from './restoredCreated.js';
 import { teamPaired } from './teamMembership.js';
+import { addressOf, subjectAddress, fieldAddresses, emailAddressesIn } from './emailAddresses.js';
+import { legacyContactNames, legacyEntryNames } from './contactDeals.js';   // a deal's legacy names: the one reading (§0.341)
 
 // The file's shape version: 2.0 since §0.340 (every date as Postgres prints it, the 8 Dispatch tables nested, takenAt);
 // a 1.0 file (exportedAt, dates as ISO instants with Z) is still read by the restore.
@@ -242,46 +246,323 @@ export function instantOfText(text) {
     return `${day}T${whole}${frac ? `.${frac.slice(0, 3).padEnd(3, '0')}` : ''}Z`;
 }
 
-// ── Erased people (Jeff, 7 Dec: "Skip and count") ──────────────────────────────────────────────────────────────────────
+// ── Erased people (Jeff, 7 Dec: "Skip and count"; widened in §0.341 — Jeff, 8 Dec: "skipping a wider set of erased
+// people (I will take your recomendation)", "Leave them out") ─────────────────────────────────────────────────────────
+// One rule for the restore and every new snapshot (erasedPlan): the person, every record that is theirs alone, and every
+// link or address naming them on a record that stays. Addresses are read whole, never as a substring (emailAddresses.js).
 
-const emailKey = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
-const looksLikeEmail = (v) => /^[^\s@]+@[^\s@]+$/.test(v);
+// A profile given as JSON text read back to its object (a file's, or a column read as text); anything else none.
+const profileOfText = (v) => {
+    if (typeof v !== 'string') return {};
+    try { const o = JSON.parse(v); return isObj(o) ? o : {}; } catch { return {}; }
+};
+const profileObj = (p) => (isObj(p) ? p : profileOfText(p));
 
 /** The addresses of an org's COMPLETED erasure requests (dsr_queue type 'erasure', status 'completed'), lowercased. */
 export function erasedEmailsOf(dsrRows) {
     const out = new Set();
     for (const r of Array.isArray(dsrRows) ? dsrRows : []) {
         if (!r || r.type !== 'erasure' || r.status !== 'completed') continue;
-        const e = emailKey(r.subject);
-        if (looksLikeEmail(e)) out.add(e);
+        const e = subjectAddress(r.subject);
+        if (e) out.add(e);
     }
     return out;
 }
 
-// The columns a restore reads a person's address from, by the file's entity key.
+/** How many completed erasures name no single address: they leave no one out, and are said (C1). */
+export function erasedUnreadOf(dsrRows) {
+    return (Array.isArray(dsrRows) ? dsrRows : []).filter((r) => r && r.type === 'erasure' && r.status === 'completed' && !subjectAddress(r.subject)).length;
+}
+export const erasedUnreadWords = (n) => `${n} completed erasure request${n === 1 ? '' : 's'} name${n === 1 ? 's' : ''} no single email address — ${n === 1 ? 'it leaves' : 'they leave'} no one out. An erasure's Subject is one address, like jane@example.com.`;
+
+// The columns a person's address is read from, by the file's entity key (a member's personal email inside its profile).
 export const ERASED_FIELDS = Object.freeze({
     contacts: Object.freeze(['email', 'personalEmail']),
     leads: Object.freeze(['email']),
+    users: Object.freeze(['email', 'profile.personalEmail']),
+    technicians: Object.freeze(['email']),
     customers: Object.freeze(['contactEmail']),
-    users: Object.freeze(['email']),
 });
+// Each column read by the erasure rule's field reader (fieldAddresses), as a logged email's are (review §0.341 #1): a display
+// name around an address, a list of two — every whole token; a column holding a list naming an erased address puts its
+// row out whole.
+const personAddresses = (key, row) => ERASED_FIELDS[key]
+    .flatMap((f) => [...fieldAddresses(f === 'profile.personalEmail' ? profileObj(row.profile).personalEmail : row[f])]);
 
-/** Whether a row names an erased person by any of its entity's address columns. */
+/** Whether a row is an erased person, by any of its entity's address columns. */
 export function isErased(key, row, erased) {
-    const fields = ERASED_FIELDS[key];
-    if (!fields || !isObj(row) || !erased || !erased.size) return false;
-    return fields.some((f) => erased.has(emailKey(row[f])));
+    if (!ERASED_FIELDS[key] || !isObj(row) || !erased || !erased.size) return false;
+    return personAddresses(key, row).some((a) => erased.has(a));
 }
 
-/** A table's rows with every erased person left out: { rows, skipped }. */
-export function erasedSkip(key, rows, erased) {
-    const list = Array.isArray(rows) ? rows : [];
-    if (!ERASED_FIELDS[key] || !erased || !erased.size) return { rows: list, skipped: 0 };
-    const kept = list.filter((r) => !isErased(key, r, erased));
-    return { rows: kept, skipped: list.length - kept.length };
+/** The addresses the org's ACTIVE members hold (email, profile.personalEmail): never left out (C6-5). */
+export function activeAddressesOf(users) {
+    const out = new Set();
+    for (const u of Array.isArray(users) ? users : []) if (isObj(u) && u.active === true) for (const a of personAddresses('users', u)) out.add(a);
+    return out;
 }
 
 export const erasedWords = (n) => `${n} ${n === 1 ? 'person was' : 'people were'} left out — ${n === 1 ? 'their email address matches' : 'each one\'s email address matches'} the subject of a completed erasure request in Settings → Data.`;
+
+// A list a row stores — an array, or one as JSON text — read for its entries, and written back as it was.
+function listOf(v) {
+    if (Array.isArray(v)) return { items: v, text: false };
+    if (typeof v !== 'string') return null;
+    try { const p = JSON.parse(v); return Array.isArray(p) ? { items: p, text: true } : null; } catch { return null; }
+}
+const listBack = (l, items) => (l.text ? JSON.stringify(items) : items);
+const fullNameOf = (r) => `${r?.firstName || ''} ${r?.lastName || ''}`.trim().toLowerCase();
+
+/**
+ * What of a backup's entities an erasure leaves out (§0.341 C2) — the restore's and every new snapshot's one rule.
+ *   (1) the person, out whole: a contact (email, personalEmail), lead (email), member (email, profile.personalEmail),
+ *       technician (email), Dispatch customer (contactEmail);
+ *   (2) by the id it hangs on: a left-out customer's service locations and jobs, and those jobs' line items and history;
+ *   (3) a record theirs alone, out whole: an activity whose From, To, Cc or author holds an erased address (To and Cc in
+ *       the form inbound cut it too — only when no kept person holds that form, else kept and counted `unread`), or that
+ *       names a left-out contact or lead and no one else; a task naming a left-out contact and no other;
+ *   (4) cleared on a record that stays: an activity's contactId with its contactIds entry, and its leadId; a task's
+ *       contactId and chip; a deal's contactIds entry and its name in the contacts text (when no kept contact has that
+ *       name); a quote's billing contact holding an erased address, or a left-out contact's or lead's full name; a job's
+ *       notification entry whose `to` holds an erased address (its `to` null — a list as text written back as text);
+ *   (5) not touched: members' names on records, free text, a chip with no id, a phone, the audit log, the GDPR queue.
+ * A left-out record whose id this org still holds (`held`: { contacts, leads, customers, jobs } — the restore's read)
+ * takes nothing with it in (2)-(4): it is still here. An address an ACTIVE member holds (`active`) is never left out.
+ * `kept` (the restore's read of the org's own rows): { addresses } — the cut forms a person here holds — and { names } —
+ * the full names of this org's contacts that a left-out person's name matches; both count as kept people's.
+ * Pure; the entities handed in are not changed.
+ * @param {object} entities  a file's entities (dispatch's nested)
+ * @param {Set<string>} erased  erasedEmailsOf's addresses
+ * @param {{ held?: object|null, active?: Set<string>|null, kept?: { addresses?: Set<string>, names?: Set<string> }|null }} [opts]
+ * @returns {{ entities: object, counts: { people, records, fields, unread, activeKept }, left: object, outNames: string[], touched: object }}
+ *   touched: each row it left out or changed, by its entity key and id — { people: { key: [id] }, records: { key: [id] },
+ *   fields: { key: [[id, n]] }, unread: { activities: [id] } } — so a restore counts only what it did (erasedLanded; review
+ *   §0.341 #2; the kept emails' ids since its second review);
+ *   left: the ids of the contacts, leads, customers and jobs left out by (1) and (2), held or not — the ids the restore asks
+ *   the org about; outNames: the full names (lowercased) of the contacts and leads left out and not held — the names it asks
+ */
+export function erasedPlan(entities, erased, { held = null, active = null, kept = null } = {}) {
+    const counts = { people: 0, records: 0, fields: 0, unread: 0, activeKept: 0 };
+    const left = { contacts: [], leads: [], customers: [], jobs: [] };
+    const touched = { people: {}, records: {}, fields: {}, unread: {} };
+    const touch = (kind, key, id) => { (touched[kind][key] ||= []).push(id ?? null); };
+    const changed = (key, id, n) => { if (n) (touched.fields[key] ||= []).push([id ?? null, n]); };
+    const src = isObj(entities) ? entities : {};
+    const gone = new Set();
+    for (const a of erased || []) { if (active && active.has(a)) counts.activeKept++; else gone.add(a); }
+    if (!gone.size) return { entities: src, counts, left, outNames: [], touched };
+
+    const e = { ...src };
+    const d = isObj(src.dispatch) ? { ...src.dispatch } : null;
+    if (d) e.dispatch = d;
+    const rowsOf = (v) => (Array.isArray(v) ? v : null);
+    const isHeld = (kind, id) => !!(held && held[kind] instanceof Set && held[kind].has(String(id)));
+    // Left out AND not held: these take what is theirs with them.
+    const out = { contacts: new Set(), leads: new Set(), customers: new Set(), jobs: new Set() };
+    const outContactNames = new Set(), outPersonNames = new Set();
+
+    // (1) the person
+    const personOut = (obj, key, kind) => {
+        const l = rowsOf(obj[key]);
+        if (!l) return;
+        obj[key] = l.filter((r) => {
+            if (!isErased(key, r, gone)) return true;
+            counts.people++;
+            touch('people', key, r.id);
+            if (kind && r.id != null) left[kind].push(r.id);
+            if (kind && r.id != null && !isHeld(kind, r.id)) {
+                out[kind].add(r.id);
+                const n = fullNameOf(r);
+                if (n) { outPersonNames.add(n); if (kind === 'contacts') outContactNames.add(n); }
+            }
+            return false;
+        });
+    };
+    personOut(e, 'contacts', 'contacts');
+    personOut(e, 'leads', 'leads');
+    personOut(e, 'users', null);
+    if (d) { personOut(d, 'technicians', null); personOut(d, 'customers', 'customers'); }
+
+    // (2) by the id it hangs on
+    if (d) {
+        const hang = (key, col, parents, kind) => {
+            const l = rowsOf(d[key]);
+            if (!l) return;
+            d[key] = l.filter((r) => {
+                if (!isObj(r) || !parents.has(r[col])) return true;
+                counts.records++;
+                touch('records', key, r.id);
+                if (kind && r.id != null) left[kind].push(r.id);
+                if (kind && r.id != null && !isHeld(kind, r.id)) out[kind].add(r.id);
+                return false;
+            });
+        };
+        hang('serviceLocations', 'customerId', out.customers);
+        hang('jobs', 'customerId', out.customers, 'jobs');
+        hang('jobLineItems', 'jobId', out.jobs);
+        hang('jobStatusHistory', 'jobId', out.jobs);
+    }
+
+    // Who is still here, for the rules that must not take a kept person's record.
+    const keptAddresses = new Set(kept?.addresses instanceof Set ? kept.addresses : []);
+    for (const [key, l] of [['contacts', e.contacts], ['leads', e.leads], ['users', e.users], ['technicians', d?.technicians], ['customers', d?.customers]]) {
+        for (const r of rowsOf(l) || []) if (isObj(r)) for (const a of personAddresses(key, r)) keptAddresses.add(a);
+    }
+    const keptNames = new Set([...(rowsOf(e.contacts) || []).filter(isObj).map(fullNameOf).filter(Boolean), ...(kept?.names instanceof Set ? kept.names : [])]);
+    const theirs = (v) => { for (const a of fieldAddresses(v)) if (gone.has(a)) return true; return false; };
+    // The form inbound stored a To or Cc address in (emailAddressesIn cuts what its class does not hold): matched exactly,
+    // on those two alone, and only when no kept person holds it.
+    const cuts = cutFormsOf(gone);
+    const cutHit = (v) => {
+        const l = listOf(v);
+        const r = { hit: false, unread: false };
+        for (const x of l ? l.items : []) {
+            const a = addressOf(typeof x === 'string' ? x : '');
+            if (a && cuts.has(a)) { if (keptAddresses.has(a)) r.unread = true; else r.hit = true; }
+        }
+        return r;
+    };
+
+    // (3)/(4) activities
+    const l = rowsOf(src.activities);
+    if (l) e.activities = l.flatMap((a) => {
+        if (!isObj(a)) return [a];
+        if (theirs(a.emailFrom) || theirs(a.emailTo) || theirs(a.emailCc) || theirs(a.author)) { counts.records++; touch('records', 'activities', a.id); return []; }
+        const to = cutHit(a.emailTo), cc = cutHit(a.emailCc);
+        if (to.hit || cc.hit) { counts.records++; touch('records', 'activities', a.id); return []; }
+        // Counted only where the email is kept — one left out below for its contact or lead is a record left out, never
+        // also kept (the second review's #1).
+        const unread = to.unread || cc.unread;
+        const kept = () => { if (unread) { counts.unread++; touch('unread', 'activities', a.id); } };
+        const ids = listOf(a.contactIds);
+        const idList = ids ? ids.items : [];
+        const outC = (id) => out.contacts.has(id);
+        const outL = !!a.leadId && out.leads.has(a.leadId);
+        if (!(a.contactId && outC(a.contactId)) && !idList.some(outC) && !outL) { kept(); return [a]; }
+        const keptIds = idList.filter((id) => !outC(id));
+        if (!keptIds.length && !(a.contactId && !outC(a.contactId)) && !(a.leadId && !outL)) { counts.records++; touch('records', 'activities', a.id); return []; }
+        kept();
+        const row = { ...a };
+        let n = 0;
+        if (a.contactId && outC(a.contactId)) { row.contactId = null; n++; }
+        if (keptIds.length !== idList.length) { row.contactIds = listBack(ids, keptIds); n += idList.length - keptIds.length; }
+        if (outL) { row.leadId = null; n++; }
+        counts.fields += n;
+        changed('activities', a.id, n);
+        return [row];
+    });
+
+    // (3)/(4) tasks
+    const tl = rowsOf(src.tasks);
+    if (tl) e.tasks = tl.flatMap((t) => {
+        if (!isObj(t)) return [t];
+        const chips = listOf(t.contacts);
+        const items = chips ? chips.items : [];
+        const outChip = (c) => isObj(c) && c.id && out.contacts.has(c.id);
+        const outId = !!t.contactId && out.contacts.has(t.contactId);
+        if (!outId && !items.some(outChip)) return [t];
+        const keptChips = items.filter((c) => !outChip(c));
+        if (!keptChips.length && !(t.contactId && !outId)) { counts.records++; touch('records', 'tasks', t.id); return []; }
+        const row = { ...t };
+        let n = 0;
+        if (outId) { row.contactId = null; n++; }
+        if (keptChips.length !== items.length) { row.contacts = listBack(chips, keptChips); n += items.length - keptChips.length; }
+        counts.fields += n;
+        changed('tasks', t.id, n);
+        return [row];
+    });
+
+    // (4) deals: the id entry, and the name in the legacy text (contactDeals.js dealNamesContact's reading)
+    const ol = rowsOf(src.opportunities);
+    if (ol) e.opportunities = ol.map((o) => {
+        if (!isObj(o)) return o;
+        const row = { ...o };
+        let n = 0;
+        const ids = listOf(o.contactIds);
+        if (ids) {
+            const kept = ids.items.filter((id) => !out.contacts.has(id));
+            if (kept.length !== ids.items.length) { row.contactIds = listBack(ids, kept); n += ids.items.length - kept.length; }
+        }
+        if (typeof o.contacts === 'string' && o.contacts) {
+            const parts = legacyContactNames(o);
+            const named = (p) => { for (const name of outContactNames) if (!keptNames.has(name) && legacyEntryNames(p, name)) return true; return false; };
+            const kept = parts.filter((p) => !named(p));
+            if (kept.length !== parts.length) { row.contacts = kept.join(', '); n += parts.length - kept.length; }
+        }
+        counts.fields += n;
+        changed('opportunities', o.id, n);
+        return row;
+    });
+
+    // (4) quotes: the billing contact
+    const ql = rowsOf(src.quotes);
+    if (ql) e.quotes = ql.map((q) => {
+        if (!isObj(q) || typeof q.billingContact !== 'string' || !q.billingContact) return q;
+        const n = q.billingContact.trim().toLowerCase();
+        if (theirs(q.billingContact) || (outPersonNames.has(n) && !keptNames.has(n))) { counts.fields++; changed('quotes', q.id, 1); return { ...q, billingContact: null }; }
+        return q;
+    });
+
+    // (4) a job's notification trail
+    if (d && rowsOf(d.jobs)) d.jobs = d.jobs.map((j) => {
+        if (!isObj(j)) return j;
+        const trail = listOf(j.customerNotifications);
+        if (!trail) return j;
+        let n = 0;
+        const items = trail.items.map((x) => (isObj(x) && typeof x.to === 'string' && theirs(x.to) ? (n++, { ...x, to: null }) : x));
+        if (!n) return j;
+        counts.fields += n;
+        changed('jobs', j.id, n);
+        return { ...j, customerNotifications: listBack(trail, items) };
+    });
+
+    return { entities: e, counts, left, outNames: [...outPersonNames], touched };
+}
+
+/**
+ * What a restore did of a plan (review §0.341 #2: a restore adds only what is missing — a row this org already holds is
+ * not written, so it was neither left out nor cleared): a person or record left out counts only where this org does not
+ * hold its id (`held`, read before the import row); a change's fields only on a row the insert wrote (`landed`); a row
+ * this org already holds is `stayed` — here by its id, its content not read; a logged email kept for its cut address
+ * (`unread`) only where the insert wrote it or this org holds it (the second review's #2). Ids are read as text; a row
+ * with no id is never held, and never known written. Pure.
+ * @param {object|null} touched  erasedPlan's
+ * @param {{ held?: object, landed?: object }} [opts]  each { entity key: Set<string> }
+ * @returns {{ people: number, records: number, fields: number, stayed: number, unread: number }}
+ */
+export function erasedLanded(touched, { held = {}, landed = {} } = {}) {
+    const has = (m, key, id) => id != null && m && m[key] instanceof Set && m[key].has(String(id));
+    const c = { people: 0, records: 0, fields: 0, stayed: 0, unread: 0 };
+    for (const kind of ['people', 'records']) {
+        for (const [key, ids] of Object.entries(touched?.[kind] || {})) for (const id of ids) { if (has(held, key, id)) c.stayed++; else c[kind]++; }
+    }
+    for (const [key, rows] of Object.entries(touched?.fields || {})) {
+        for (const [id, n] of rows) { if (has(landed, key, id)) c.fields += n; else if (has(held, key, id)) c.stayed++; }
+    }
+    for (const [key, ids] of Object.entries(touched?.unread || {})) for (const id of ids) if (has(landed, key, id) || has(held, key, id)) c.unread++;
+    return c;
+}
+export const erasedStayedWords = (n) => `${n} record${n === 1 ? ' in this backup that named an erased person is already here by its id' : 's in this backup that named an erased person are already here by their ids'} — a restore only adds what is missing, so ${n === 1 ? 'it was left as it is; if it still names them, delete it' : 'they were left as they are; if they still name them, delete them'} yourself.`;
+
+/** The form inbound stores each address in where it differs (emailAddressesIn cuts what its class does not hold). */
+export function cutFormsOf(addresses) {
+    const cuts = new Set();
+    for (const a of addresses || []) { const c = emailAddressesIn(a)[0]; if (c && c !== a) cuts.add(c); }
+    return cuts;
+}
+
+/** What a plan left out, cleared and kept, in words — the restore's notes, a snapshot's audit row. */
+export function erasedPlanNotes(c) {
+    const n = (k) => (c && Number.isInteger(c[k]) ? c[k] : 0);
+    const out = [];
+    if (n('people')) out.push(erasedWords(n('people')));
+    if (n('records')) out.push(`${n('records')} record${n('records') === 1 ? ' that named them was' : 's that named them were'} left out with them — logged emails and activities, tasks, and a Dispatch customer's locations and jobs.`);
+    if (n('fields')) out.push(`${n('fields')} link${n('fields') === 1 ? ' or address naming them was' : 's or addresses naming them were'} cleared on a record that stays.`);
+    if (n('unread')) out.push(`${n('unread')} logged email${n('unread') === 1 ? ' names' : 's name'} an address that was cut short when received, and that a kept record also holds — ${n('unread') === 1 ? 'it was' : 'they were'} kept.`);
+    if (n('stayed')) out.push(erasedStayedWords(n('stayed')));
+    if (n('activeKept')) out.push(`${n('activeKept')} erased address${n('activeKept') === 1 ? ' belongs' : 'es belong'} to an active member here — not left out.`);
+    return out;
+}
 
 // ── Members (revision 1) ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -296,11 +577,6 @@ export const erasedWords = (n) => `${n} ${n === 1 ? 'person was' : 'people were'
  * @param {object} [opts]     { erased: Set of addresses, teamNames: Map(team id → name) | null }
  * @returns {{ rows, renamed, dropped, heldByLogin: number, erased: number }}
  */
-const profileOfText = (v) => {
-    if (typeof v !== 'string') return {};
-    try { const o = JSON.parse(v); return isObj(o) ? o : {}; } catch { return {}; }
-};
-
 export function membersLanding(roster, rows, { erased = new Set(), teamNames = null } = {}) {
     const own = restorableMembers(roster, rows);
     const logins = new Set((roster || []).map((u) => u && u.clerkUserId).filter(Boolean));
