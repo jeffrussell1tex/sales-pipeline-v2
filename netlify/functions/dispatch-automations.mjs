@@ -38,6 +38,7 @@ import { eq, and }     from 'drizzle-orm';
 import { sendEmail }   from './send-email.mjs';
 import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';
 import { resolveOwnerId } from './_lib.mjs';
+import { liveIdsInOrg } from './_links.mjs';
 // Who an automation's email with no To reaches: the record's owner, by app id (state §0.305; the deal emails' rule, §0.304).
 import { ownerToMail } from './_dealMail.mjs';
 import {
@@ -90,6 +91,9 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             // The row is built by the pure module (rendered title, due date,
             // the deal link); ownership is stamped HERE from the org's roster.
             const row = taskFromAction(action, triggerEvent, data);
+            // The task's account, as it stands in THIS org now (state §0.339): one merged away since is the one it was
+            // merged into; one deleted or not of this org, none — never an id the org does not hold.
+            if (row.accountId) row.accountId = (await liveIdsInOrg('account', [row.accountId], orgId)).get(row.accountId) || null;
             let ownerId = null;
             let note = null;
             // The picker's id first (state §0.126): owned by that member when the id

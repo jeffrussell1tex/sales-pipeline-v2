@@ -16,6 +16,7 @@ import { startCalendarConnect } from '../utils/calendarConnect.js';
 import { runReport, REPORT_CHARTS } from '../utils/reportQuery.js';
 import ReportChart from '../components/ReportChart.jsx';
 import { contactIndex, dealCommittee } from '../utils/dealEngagement.js';
+import { accountLinks, logAccountName } from '../utils/accountRecords.js';
 import { unreadWords, REPORT_LISTS } from '../utils/listLoads.js';
 
 // ─────────────────────────────────────────────────────────────
@@ -306,6 +307,10 @@ export default function HomeTab() {
 
     // ── "On Your Plate" — unified ordered list ────────────────
     // Order: overdue tasks → today calendar events → today tasks
+    // A task's line names its account by its links (accountRecords.js logAccountName, state §0.339): its own, its
+    // deal's, its first contact's. It read `t.account` — no task has one — so a task on an account said only its type.
+    const plateLinks = React.useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
+    const taskAccount = (t) => logAccountName(t, plateLinks, opportunities, { viaContacts: true });
     const plate = [];
 
     overdueTasks.forEach(t => {
@@ -315,7 +320,7 @@ export default function HomeTab() {
             timeLabel: 'Overdue',
             timeColor: T.danger,
             title:     t.title,
-            sub:       [t.type, t.account || ''].filter(Boolean).join(' · ') || 'Task',
+            sub:       [t.type, taskAccount(t)].filter(Boolean).join(' · ') || 'Task',
             arr:       null,
             stage:     null,
             ctaLabel:  'View task',
@@ -374,7 +379,7 @@ export default function HomeTab() {
             timeLabel: t.dueTime || 'Today',
             timeColor: T.inkMid,
             title:     t.title,
-            sub:       [t.type, relOpp?.account || t.account || ''].filter(Boolean).join(' · ') || 'Task',
+            sub:       [t.type, taskAccount(t)].filter(Boolean).join(' · ') || 'Task',
             arr:       relOpp ? parseFloat(relOpp.arr)||0 : null,
             stage:     relOpp?.stage || null,
             ctaLabel:  relOpp ? 'Open deal' : 'View task',

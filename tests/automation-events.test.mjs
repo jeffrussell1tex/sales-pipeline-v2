@@ -271,7 +271,7 @@ test('the hourly job fires opportunity.silent / .stuck / .close_lapsed right aft
     for (const t of HOURLY_TRIGGERS) assert.ok(s.includes(`'${t}'`), `${t} is fired by the job`);
 });
 
-test('every call site hands the engine the shared payload: deals, leads (both endpoints), and task.completed behind its first-flip gate', () => {
+test('every call site hands the engine the shared payload: deals, leads (both endpoints), and task.completed behind its first-flip gate or a create made done', () => {
     const opps = code(read('netlify/functions/opportunities.mjs'));
     assert.ok(opps.includes("import { dealEventData } from '../../src/utils/automationEvents.js';"));
     assert.ok(opps.includes("            dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted)).catch(e => console.warn('auto error:', e.message));"));
@@ -284,10 +284,22 @@ test('every call site hands the engine the shared payload: deals, leads (both en
     assert.ok(intake.includes("        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true }).catch(e => console.warn('lead-intake automations:', e.message));"));
     const tasks = code(read('netlify/functions/tasks.mjs'));
     assert.ok(tasks.includes("import { dispatchAutomations } from './dispatch-automations.mjs';"));
-    const gate = tasks.indexOf('if (!wasCompleted && upserted.completed) {');
-    const fire = tasks.indexOf("                dispatchAutomations(orgId, 'task.completed', taskEventData(upserted)).catch(e => console.warn('auto error:', e.message));");
+    // One firing, taskCompleted: the webhook and the rules together (state §0.339).
+    const fn = tasks.indexOf('async function taskCompleted(orgId, row) {');
+    const hook = tasks.indexOf("    await dispatchWebhook(orgId, 'task.completed', {");
+    const fire = tasks.indexOf("    dispatchAutomations(orgId, 'task.completed', taskEventData(row)).catch(e => console.warn('auto error:', e.message));");
+    const handlerAt = tasks.indexOf('export const handler = async (event) => {');
+    assert.ok(fn > 0 && hook > fn && fire > hook && fire < handlerAt, 'task.completed: the webhook and the rules, in one function');
+    assert.equal(tasks.split('taskCompleted(orgId, ').length - 1, 3, 'defined once, called by the edit and the create alone');
+    // an edit: the first flip of the flag, before its 200
+    const gate = tasks.indexOf('            if (!wasCompleted && upserted.completed) await taskCompleted(orgId, upserted);');
     const ret  = tasks.indexOf("return { statusCode: 200, headers, body: JSON.stringify({ task: upserted }) };");
-    assert.ok(gate > 0 && fire > gate && fire < ret, 'task.completed fires once, on the first flip, beside the webhook');
+    assert.ok(gate > handlerAt && ret > gate, 'task.completed fires once, on the first flip');
+    // a create: a task made already done, never a delete's Undo — after the refusals, before its 201 (§0.339)
+    const made = tasks.indexOf('            if (inserted.completed && data.restore !== true) await taskCompleted(orgId, inserted);');
+    const refused = tasks.indexOf("            if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.' }) };");
+    const created = tasks.indexOf("return { statusCode: 201, headers, body: JSON.stringify({ task: inserted }) };");
+    assert.ok(refused > handlerAt && made > refused && created > made, 'REGRESSION: a task made already done fires no task.completed — or an Undo or a press that landed fires it again');
 });
 
 // ── the Settings panel (scans) ───────────────────────────────────────────────

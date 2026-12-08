@@ -46,12 +46,15 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
         },
     },
 });
-// task.completed fires a webhook; stub it so the suite makes no outbound calls.
+// task.completed fires a webhook; stub it so the suite makes no outbound calls. Each stub records what it was handed
+// (state §0.339: a task made already done fires it once).
+const fired = [];
+const payloads = [];
 mock.module(new URL('../../netlify/functions/webhooks.mjs', import.meta.url).href, {
-    namedExports: { dispatchWebhook: async () => {} },
+    namedExports: { dispatchWebhook: async (orgId, type, data) => { fired.push(['webhook', orgId, type, data?.id]); payloads.push(data); } },
 });
 mock.module(new URL('../../netlify/functions/dispatch-automations.mjs', import.meta.url).href, {
-    namedExports: { dispatchAutomations: async () => {} },
+    namedExports: { dispatchAutomations: async (orgId, type, data) => { fired.push(['rules', orgId, type, data?.id]); } },
 });
 
 const { handler } = await import('../../netlify/functions/tasks.mjs');
@@ -260,4 +263,47 @@ test('§0.198, the pre-ship round — the task rail leaves its untouched links o
     assert.equal(row.contactId, 'itest_tasks_ct_legacy');
     assert.equal(row.accountId, 'itest_tasks_acct_l');
     assert.equal(row.opportunityId, 'itest_tasks_opp_l');
+});
+
+test('§0.339 — a task made already done fires task.completed once, webhook and rules; an open one, an Undo, a repeated press and a later edit fire none', async () => {
+    fired.length = 0; payloads.length = 0;
+    const made = await handler(ev(A, 'POST', { id: 'task_A_done_new', title: 'Called them', type: 'Call', status: 'Completed', completed: true, completedDate: '2026-12-07', opportunityId: 'itest_tasks_opp_1' }));
+    assert.equal(made.statusCode, 201);
+    assert.deepEqual(fired, [['webhook', A, 'task.completed', 'task_A_done_new'], ['rules', A, 'task.completed', 'task_A_done_new']],
+        'REGRESSION: a task logged already done fires no task.completed — its rules and webhooks never run');
+    assert.deepEqual(payloads, [{ id: 'task_A_done_new', title: 'Called them', type: 'Call', assigned_to: (await rowOf('task_A_done_new')).assignedTo, opportunity_id: 'itest_tasks_opp_1', completed_date: '2026-12-07' }],
+        "the webhook's payload, as the edit's always was");
+    fired.length = 0;
+    // the same press again: an earlier one landed (idInUse) — nothing new, nothing fired
+    const again = await handler(ev(A, 'POST', { id: 'task_A_done_new', title: 'Called them', status: 'Completed', completed: true, completedDate: '2026-12-07' }));
+    assert.equal(again.statusCode, 409);
+    assert.equal(JSON.parse(again.body).code, 'idInUse');
+    // an edit of it: done already, no first flip
+    const edit = await handler(ev(A, 'PUT', { id: 'task_A_done_new', title: 'Called them back' }));
+    assert.equal(edit.statusCode, 200);
+    const edited = await rowOf('task_A_done_new');
+    assert.equal(edited.title, 'Called them back');
+    assert.equal(edited.completed, true, 'still done');
+    // another org's press of the same id: nothing inserted in B
+    const theirs = await handler(ev(B, 'POST', { id: 'task_A_done_new', title: 'Theirs', completed: true, status: 'Completed' }));
+    assert.equal(theirs.statusCode, 409);
+    assert.equal(edited.orgId, A);
+    assert.equal((await rowOf('task_A_done_new')).orgId, A, 'the row is still A\'s');
+    // an open task made
+    const open = await handler(ev(A, 'POST', { id: 'task_A_open_new', title: 'Call them', status: 'Open' }));
+    assert.equal(open.statusCode, 201);
+    // a delete's Undo of a done task (restoreBody marks it): it fired when it was done
+    const undo = await handler(ev(A, 'POST', { id: 'task_A_done_undo', title: 'Was done', status: 'Completed', completed: true, completedDate: '2026-12-01', restore: true }));
+    assert.equal(undo.statusCode, 201);
+    assert.equal((await rowOf('task_A_done_undo')).completed, true);
+    assert.deepEqual(fired, [], "a repeated press, an edit of a done task, another org's id, an open task and an Undo fire nothing");
+    // the open task done by an edit: the first flip fires, once, with both; a second save of it, nothing
+    const done = await handler(ev(A, 'PUT', { id: 'task_A_open_new', status: 'Completed', completed: true, completedDate: '2026-12-07' }));
+    assert.equal(done.statusCode, 200);
+    assert.deepEqual(fired, [['webhook', A, 'task.completed', 'task_A_open_new'], ['rules', A, 'task.completed', 'task_A_open_new']],
+        "REGRESSION: an edit's first flip of the flag fires no task.completed");
+    fired.length = 0;
+    const resave = await handler(ev(A, 'PUT', { id: 'task_A_open_new', title: 'Called them, done' }));
+    assert.equal(resave.statusCode, 200);
+    assert.deepEqual(fired, [], 'a done task saved again fires nothing');
 });

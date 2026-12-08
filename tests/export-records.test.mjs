@@ -249,7 +249,10 @@ test('FIELDS: the Contacts export writes Buyer Persona (an id as its name); the 
     const personaNamed = new Function('settings', `${between(c, '        const personaNamed = (v) => {', '\n        };')}\n        };\nreturn personaNamed;`)({ buyerPersonas: [{ id: 'bp_1', name: 'Champion' }, 'Economic Buyer'] });
     assert.deepEqual([personaNamed('bp_1'), personaNamed('Economic Buyer'), personaNamed(''), personaNamed(undefined)], ['Champion', 'Economic Buyer', '', '']);
     const a = read('src/Tabs/AccountsTab.jsx');
-    assert.ok(a.includes("w?.lastAct?.date || '',   // the stored day"), 'REGRESSION: "3d ago" — wrong the next day');
+    assert.ok(a.includes("w?.lastTouch?.day || '',   // the stored day"), 'REGRESSION: "3d ago" — wrong the next day');
+    // Its figures are the row's (state §0.339): sub-accounts included, the file says how many, in the view's order.
+    assert.ok(a.includes("const headers = ['Account Name', 'Industry', 'Owner', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Sub-Accounts Included', 'Phone', 'Website'];"));
+    assert.ok(a.includes('                w?.subAccounts || 0,'));
 });
 
 test('FIELDS: the Audit export — every field of each event, its time the instant as stored', () => {

@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { escapeHtml, taskDay, linkedToAccount, linkedToContact, contactTouch, monthsSpanned } from '../src/utils/historyFeed.js';
+import { escapeHtml, taskDay, linkedToContact, contactTouch, monthsSpanned } from '../src/utils/historyFeed.js';
+import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
 
 test('escapeHtml neutralises every markup-significant character', () => {
     assert.equal(escapeHtml(`<img onerror="x('y')">&`), '&lt;img onerror=&quot;x(&#39;y&#39;)&quot;&gt;&amp;');
@@ -22,14 +23,15 @@ test('taskDay reads completedDate (the column), then due, then created', () => {
     assert.equal(taskDay({ completedAt: '2026-08-30' }), '', 'completedAt is not a column');
 });
 
-test('rows link to an account through a deal or their own accountId, never a name field', () => {
-    const acct = { id: 'acc_1', name: 'Beacon' };
-    const oppIds = new Set(['opp_9']);
-    assert.equal(linkedToAccount({ opportunityId: 'opp_9' }, acct, oppIds), true);
-    assert.equal(linkedToAccount({ accountId: 'acc_1' }, acct, oppIds), true, 'logged on the account, no deal');
-    assert.equal(linkedToAccount({ companyName: 'Beacon' }, acct, oppIds), false, 'companyName is not a column');
-    assert.equal(linkedToAccount({ accountId: 'acc_2' }, acct, oppIds), false);
-    assert.equal(linkedToAccount({ accountId: undefined }, { name: 'x' }, oppIds), false, 'no id on either side never matches');
+test('rows link to an account through a deal, their own accountId or a contact of it, never a name field (accountRecords.js, state §0.339)', () => {
+    const links = accountLinks({ accounts: [{ id: 'acc_1', name: 'Beacon' }, { id: 'acc_2', name: 'Other' }],
+        deals: [{ id: 'opp_9', accountId: 'acc_1' }], contacts: [{ id: 'con_1', accountId: 'acc_1' }] });
+    assert.equal(belongsToAccount({ opportunityId: 'opp_9' }, 'acc_1', links), true);
+    assert.equal(belongsToAccount({ accountId: 'acc_1' }, 'acc_1', links), true, 'logged on the account, no deal');
+    assert.equal(belongsToAccount({ contactId: 'con_1' }, 'acc_1', links), true, 'a call to one of its contacts, no deal (linkedToAccount left it out)');
+    assert.equal(belongsToAccount({ companyName: 'Beacon' }, 'acc_1', links), false, 'companyName is not a column');
+    assert.equal(belongsToAccount({ accountId: 'acc_2' }, 'acc_1', links), false);
+    assert.equal(belongsToAccount({ accountId: undefined }, undefined, links), false, 'no id on either side never matches');
 });
 
 test('rows link to a contact through a deal, contactId, contactIds, or a task contacts list', () => {
@@ -109,8 +111,8 @@ test('ReportsTab: the History tab reads real columns; PDF export escapes; labels
     assert.ok(src.includes("from '../utils/historyFeed'"));
     assert.ok(src.includes('date: taskDay(t),'));
     assert.ok(src.includes('sub: t.description || \'\','));
-    assert.ok(src.includes('if (!linkedToAccount(a, selectedAccount, accOppIds)) return;'));
-    assert.ok(src.includes('if (!linkedToAccount(t, selectedAccount, accOppIds)) return;'));
+    assert.ok(src.includes('if (!belongsToAccount(a, selectedAccount.id, links)) return;'));
+    assert.ok(src.includes('if (!belongsToAccount(t, selectedAccount.id, links)) return;'));
     // the contact and every contact merged into it (state §0.209; tests/merged-away-cleanup.test.mjs C4)
     assert.ok(src.includes('if (!cIds.some(id => linkedToContact(a, id, conOppIds))) return;'));
     assert.ok(src.includes('if (!cIds.some(id => linkedToContact(t, id, conOppIds))) return;'));

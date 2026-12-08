@@ -25,6 +25,20 @@ const TASK_LINKS = [
     { key: 'contactId', kind: 'contact', heldFrom: ['contactId', 'contacts'] },
 ];
 
+// A task done for the first time: its webhook and the org's rules (state §0.124), once — an edit's first flip of the
+// completed flag, or a task made already done (state §0.339; Jeff, 7 Dec: "Add it to 4c").
+async function taskCompleted(orgId, row) {
+    await dispatchWebhook(orgId, 'task.completed', {
+        id:             row.id,
+        title:          row.title,
+        type:           row.type,
+        assigned_to:    row.assignedTo,
+        opportunity_id: row.opportunityId,
+        completed_date: row.completedDate,
+    });
+    dispatchAutomations(orgId, 'task.completed', taskEventData(row)).catch(e => console.warn('auto error:', e.message));
+}
+
 export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
@@ -110,6 +124,10 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(tasks, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That task id is already in use.' }) };
+            // A task made already done is done for the first time (state §0.339): logged after the work, it runs what a
+            // tick of Complete runs. Never a delete's Undo (`restore`: it ran when the task was done) nor a press that
+            // landed before (answered above, nothing inserted); a task a rule makes is dispatch-automations', not here.
+            if (inserted.completed && data.restore !== true) await taskCompleted(orgId, inserted);
             return { statusCode: 201, headers, body: JSON.stringify({ task: inserted }) };
         }
         if (event.httpMethod === 'PUT') {
@@ -165,18 +183,7 @@ export const handler = async (event) => {
             if (!upserted) return await missedWrite({ table: tasks, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Task not found' }) } });
 
             // Webhook: task.completed — only fires the first time completed flips to true
-            if (!wasCompleted && upserted.completed) {
-                await dispatchWebhook(orgId, 'task.completed', {
-                    id:             upserted.id,
-                    title:          upserted.title,
-                    type:           upserted.type,
-                    assigned_to:    upserted.assignedTo,
-                    opportunity_id: upserted.opportunityId,
-                    completed_date: upserted.completedDate,
-                });
-                // The rules engine (state §0.124) — the same first-flip-only gate.
-                dispatchAutomations(orgId, 'task.completed', taskEventData(upserted)).catch(e => console.warn('auto error:', e.message));
-            }
+            if (!wasCompleted && upserted.completed) await taskCompleted(orgId, upserted);
 
             return { statusCode: 200, headers, body: JSON.stringify({ task: upserted }) };
         }

@@ -14,6 +14,8 @@ import { dealText, dealSubline, isMergeArchived, HIDDEN_ACCOUNT, HIDDEN_DEAL } f
 import { outOfList } from '../../utils/railLinks.js';
 import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel } from '../../utils/taskLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
+import { statusMove } from '../../utils/taskStatus.js';
+import { todayLocal } from '../../utils/dateLocal.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -292,6 +294,9 @@ export default function TaskRail() {
 
         const saveData = leaveOut({
             ...formData,
+            // The Status select moves the completed flag and the day it was done with it (taskStatus.js, state §0.339):
+            // it wrote the Status alone — no task.completed rule ran, and the account read the due day as the touch.
+            ...statusMove(isNew ? null : task, formData.status || 'Open', todayLocal()),
             id:            isNew ? newTaskId : formData.id,
             assignedTo:    assignSearch,
             opportunityId: links.opportunityId,

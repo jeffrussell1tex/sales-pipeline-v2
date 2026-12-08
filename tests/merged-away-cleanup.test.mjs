@@ -49,6 +49,7 @@ import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
 import { linkedToContact, taskDay } from '../src/utils/historyFeed.js';
 import { runReport } from '../src/utils/reportQuery.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
+import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
 import { quoteRecipientOf } from '../src/utils/quoteRecipient.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -317,7 +318,7 @@ test('C2 — the header search: a merged-away account or contact is not listed; 
     assert.ok(h.includes('    : <div style={{ padding: \'7px 12px\', borderBottom: `1px solid ${T.border}`, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{mergedSearchWords(line, noun)}</div>);'), 'without: the words, no click');
 });
 
-test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals" and Reports → Account history read a deal by its account link — by name only for an old deal with none (run as written)', () => {
+test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals" and Reports → Account history read a deal by its account link — an old deal with none on the ONE live account of its name, never twins (state §0.339; run as written)', () => {
     const h = code(read(HEADER));
     order(h, OD);
     assert.equal(count(h, OD_ROW), 1, "the header's open-deal count, read from the map");
@@ -335,20 +336,26 @@ test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals
     const r = read('src/Tabs/ReportsTab.jsx');
     const events = memoOf(r, 'ActivityHistoryTab', 'accountEvents');
     const opps = memoOf(r, 'ActivityHistoryTab', 'accOpps');
-    const scope = (selectedAccount, accounts = ACCOUNTS) => ({ selectedAccount, accounts, opportunities: DEALS, activities: [], tasks: [],
-        standsFor, linkedToAccount: () => false, inPeriod: () => true, taskDay, lossBucketOf: () => '' });
+    // The links the tab works out once (its `links` memo, run): over the accounts the scope holds.
+    const linksMemo = memoOf(r, 'ActivityHistoryTab', 'links');
+    const scope = (selectedAccount, accounts = ACCOUNTS) => ({ selectedAccount, opportunities: DEALS, activities: [], tasks: [],
+        links: runSlice(linksMemo, { accountLinks, accounts, opportunities: DEALS, contacts: CONTACTS })(),
+        belongsToAccount, inPeriod: () => true, taskDay, lossBucketOf: () => '' });
     const dealsIn = (evs) => evs.map((e) => e.id.replace(/^opp_(won|lost|open)_/, '')).sort();
-    assert.deepEqual(dealsIn(runSlice(events, scope(unit))()), ['opp_shell_old', 'opp_shell_unit'], 'the unit: its deal and the old one of its name');
-    assert.deepEqual(ids(runSlice(opps, scope(site))()).sort(), ['opp_shell_old', 'opp_shell_site']);
+    assert.deepEqual(dealsIn(runSlice(events, scope(unit))()), ['opp_shell_unit'], 'REGRESSION (state §0.339, "Neither twin"): the unit read the old id-less deal of its name — the site did too');
+    assert.deepEqual(ids(runSlice(opps, scope(site))()).sort(), ['opp_shell_site']);
     assert.deepEqual(ids(runSlice(opps, scope(RESINALL))()).sort(), ['opp_lee', 'opp_won'], "Resinall's: its own and the deal still on \"Resinall, Inc.\" by id");
     assert.deepEqual(ids(runSlice(opps, scope(RESINALL, undone(ACCOUNTS, 'acc_resinall_inc')))()), ['opp_lee'], 'Undo: the old deal leaves again');
-    const oldOpps = asWas(opps, [
-        ["(o.accountId ? oppAccIds.has(o.accountId) : (o.account||o.accountName||'').toLowerCase() === name.toLowerCase())", "(o.account||o.accountName||'').toLowerCase() === name.toLowerCase()"],
-    ]);
-    assert.deepEqual(ids(runSlice(oldOpps, scope(unit))()).sort(), ['opp_shell_old', 'opp_shell_site', 'opp_shell_unit'], "the old line: the unit read the site's deal too");
-    // Both memos are worked out again when the accounts change (a merge, its Undo).
-    assert.ok(r.includes('    }, [selectedAccount, activities, tasks, opportunities, accounts, period, periodCutoff]);'), 'accountEvents');
-    assert.ok(r.includes('    }, [selectedAccount, opportunities, accounts, period, periodCutoff]);'), 'accOpps');
+    const byOld = (rule) => asWas(opps, [['!!liveId && links.dealAccountOf(o.id) === liveId', rule]]);
+    const wasScope = (a) => ({ ...scope(a), standsFor, accounts: ACCOUNTS });
+    const s209 = byOld("(o.accountId ? standsFor(selectedAccount, accounts).has(o.accountId) : (o.account||o.accountName||'').toLowerCase() === (selectedAccount.name||'').toLowerCase())");
+    assert.deepEqual(ids(runSlice(s209, wasScope(unit))()).sort(), ['opp_shell_old', 'opp_shell_unit'], "§0.209's line: each twin read the id-less deal");
+    const oldOpps = byOld("(o.account||o.accountName||'').toLowerCase() === (selectedAccount.name||'').toLowerCase()");
+    assert.deepEqual(ids(runSlice(oldOpps, wasScope(unit))()).sort(), ['opp_shell_old', 'opp_shell_site', 'opp_shell_unit'], "the old line: the unit read the site's deal too");
+    // Both memos are worked out again when the links change — the accounts (a merge, its Undo), the deals, the contacts.
+    assert.ok(r.includes('    const links = React.useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);'), 'links');
+    assert.ok(r.includes('    }, [selectedAccount, activities, tasks, opportunities, links, period, periodCutoff]);'), 'accountEvents');
+    assert.ok(r.includes('    }, [selectedAccount, opportunities, links, period, periodCutoff]);'), 'accOpps');
 });
 
 // ── C3 / C4 / C5 / C6 — Reports ────────────────────────────────────────────
@@ -573,17 +580,22 @@ test('C9 — Dispatch → a customer\'s "Linked CRM account": no merged-away acc
 test("C10 — the meeting prep panel's five contacts are live: a merged-away duplicate takes no slot (run as written)", () => {
     const m = code(read('src/components/layout/MeetingPrepPanel.jsx'));
     assert.ok(m.includes("import { unarchived } from '../../utils/pickLink.js';"));
+    // Since §0.339 by their links (accountRecords.js): the deal's account, and each live contact on it as its rail reads it.
     const LINES = [
-        S(4) + 'const matchedContacts = matchedOpp',
-        S(8) + "? unarchived(contacts).filter(c => c.company?.toLowerCase() === (matchedOpp.account || '').toLowerCase() || c.accountId === (matchedOpp.accountId || ''))",
+        S(4) + 'const links = matchedOpp ? accountLinks({ accounts, deals: opportunities, contacts }) : null;',
+        S(4) + "const dealAccountId = links ? links.dealAccountOf(matchedOpp.id) : '';",
+        S(4) + 'const matchedContacts = dealAccountId',
+        S(8) + '? unarchived(contacts).filter(c => links.contactAccountOf(c.id) === dealAccountId)',
         S(12) + '.slice(0, 5)',
         S(8) + ': [];',
     ];
     order(m, ...LINES);
-    const five = (contacts, lines = LINES) => ids(run(lines, ['unarchived', 'contacts', 'matchedOpp'], [unarchived, contacts, DEALS.find((o) => o.id === 'opp_lee')], 'matchedContacts'));
+    const five = (contacts, deal = 'opp_lee', lines = LINES) => ids(run(lines, ['unarchived', 'accountLinks', 'accounts', 'opportunities', 'contacts', 'matchedOpp'],
+        [unarchived, accountLinks, ACCOUNTS, DEALS, contacts, DEALS.find((o) => o.id === deal)], 'matchedContacts'));
     assert.deepEqual(five(CONTACTS), ['con_lee', 'con_ana', 'con_tia'], 'REGRESSION: the merged-away Lee Ng takes a slot');
-    const old = [LINES[0], S(8) + "? (contacts || []).filter(c => c.company?.toLowerCase() === (matchedOpp.account || '').toLowerCase() || c.accountId === (matchedOpp.accountId || ''))", LINES[2], LINES[3]];
-    assert.ok(five(CONTACTS, old).includes('con_lee_dup'), 'the old line');
+    assert.deepEqual(five(CONTACTS, 'opp_shell_old'), [], 'an id-less deal of a name two accounts share: neither\'s people (state §0.339)');
+    const old = [S(4) + 'const matchedContacts = matchedOpp', S(8) + "? (contacts || []).filter(c => c.company?.toLowerCase() === (matchedOpp.account || '').toLowerCase() || c.accountId === (matchedOpp.accountId || ''))", LINES[4], LINES[5]];
+    assert.ok(five(CONTACTS, 'opp_lee', old).includes('con_lee_dup'), 'the old line');
 });
 
 // ── C11 / C12 / C13 — the record a merge kept shows what still names the one merged into it ──
@@ -652,21 +664,29 @@ test("C12 — an account's or contact's Documents tab lists a document linked to
 
 test("C13 — an account's rail: a contact linked by id to an account merged into this one is in its People list and CONTACTS, and its activities roll up here; an Undo gives it back (run as written)", () => {
     const rail = code(read('src/components/rails/AccountRail.jsx'));
-    assert.ok(rail.includes("import { standsFor } from '../../utils/pickLink.js';"));
+    assert.ok(rail.includes("import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';"));
+    // Since §0.339 the shared rule (accountRecords.js): a contact on the account its link names — one merged away, the one
+    // it was merged into — else the ONE live account its company names.
     const LINES = [
-        S(4) + 'const ownAccountIds = standsFor(account, accounts);',
-        S(4) + 'const accountContacts = (contacts || []).filter(c =>',
-        S(8) + 'c.accountId ? ownAccountIds.has(c.accountId) : (c.company === account?.name)',
-        S(4) + ');',
-        S(4) + 'const shownContacts = unarchived(accountContacts);',
+        S(4) + 'const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);',
+        S(4) + "const liveId = account ? links.liveOf(account.id) : '';",
+        S(4) + 'const shownContacts = unarchived(contacts).filter(c => !!liveId && links.contactAccountOf(c.id) === liveId);',
     ];
     order(rail, ...LINES);
-    const people = (accounts) => run(LINES, ['standsFor', 'unarchived', 'account', 'accounts', 'contacts'], [standsFor, unarchived, RESINALL, accounts, CONTACTS], '{ accountContacts, shownContacts }');
+    const people = (accounts) => run(LINES, ['useMemo', 'accountLinks', 'unarchived', 'account', 'accounts', 'opportunities', 'contacts'], [(f) => f(), accountLinks, unarchived, RESINALL, accounts, DEALS, CONTACTS], '{ links, shownContacts }');
     const p = people(ACCOUNTS);
     assert.deepEqual(ids(p.shownContacts), ['con_lee', 'con_ana', 'con_tia'], 'REGRESSION: Tia, linked by id to "Resinall, Inc.", is in no People list once it is merged away');
-    assert.ok(ids(p.accountContacts).includes('con_lee_dup'), 'the whole list keeps the merged-away Lee: the Activity tab reads it (T4)');
+    // Its activities roll up here: Tia's call, and the call naming the merged-away Lee (T4) — the rail's own line, run.
+    const rule = S(8) + 'return (activities || []).filter(a => belongsToAccount(a, account.id, links))';
+    once(rail, rule);
+    const acts = run([rule.trim().replace(/^return /, 'const out = ') + ';'], ['activities', 'belongsToAccount', 'account', 'links'], [ACTIVITIES, belongsToAccount, RESINALL, p.links], 'out');
+    assert.deepEqual(ids(acts).sort(), ['act_lee', 'act_orphan', 'act_tia'], "Tia's call and the Pricing call are Resinall's");
+    // The Pricing call names Ana too (Resinall by her company): a call naming the merged-away Lee alone is still Resinall's.
+    const leeOnly = run([rule.trim().replace(/^return /, 'const out = ') + ';'], ['activities', 'belongsToAccount', 'account', 'links'],
+        [[{ id: 'act_dup_only', contactIds: ['con_lee_dup'] }], belongsToAccount, RESINALL, p.links], 'out');
+    assert.deepEqual(ids(leeOnly), ['act_dup_only'], "REGRESSION: a call naming only the merged-away Lee leaves Resinall's Activity History");
     assert.deepEqual(ids(people(undone(ACCOUNTS, 'acc_resinall_inc')).shownContacts), ['con_lee', 'con_ana'], 'Undo: Tia back on "Resinall, Inc."');
-    const old = run([LINES[1], S(8) + 'c.accountId ? c.accountId === account?.id : (c.company === account?.name)', LINES[3]], ['account', 'contacts'], [RESINALL, CONTACTS], 'accountContacts');
+    const old = run([S(4) + 'const accountContacts = (contacts || []).filter(c =>', S(8) + 'c.accountId ? c.accountId === account?.id : (c.company === account?.name)', S(4) + ');'], ['account', 'contacts'], [RESINALL, CONTACTS], 'accountContacts');
     assert.ok(!ids(old).includes('con_tia'), 'the old line left her out');
 });
 

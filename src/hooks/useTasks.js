@@ -6,6 +6,7 @@ import { taskWriteAnswer } from '../utils/taskWrite.js';
 import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
 import { restoreBody } from '../utils/restoredCreated.js';
+import { statusMove } from '../utils/taskStatus.js';
 
 // Fire-and-forget SMS for task assignments. The task's id only: mention-sms.mjs
 // texts its owner and words the text from the saved task (state §0.172).
@@ -40,7 +41,8 @@ export function useTasks(deps) {
 
     // Deleting a task (state §0.178; Jeff: "add the delete to thee task rail") — the task
     // rail's Delete calls it. A confirm, then the DELETE, then Undo once the DELETE has
-    // landed: a task's create fires nothing (tasks.mjs), so the Undo re-POSTs it. It had
+    // landed: the Undo re-POSTs it marked a restore (restoreBody's `restore: true`), and a restore fires nothing —
+    // a done task's create fires task.completed only when it is no restore (tasks.mjs, state §0.339). It had
     // no caller — no screen deleted a task — and it read the task through a state updater
     // and offered Undo while its DELETE was still out. opts.onConfirm runs when the user
     // confirms. No audit line here: tasks.mjs writes task.deleted, with the row, once the
@@ -163,10 +165,10 @@ export function useTasks(deps) {
         if (!current) return { ok: false, error: 'The task could not be found. Reload the page to try again.' };
         let next;
         if (newStatus !== undefined) {
-            next = { ...current, status: newStatus, completed: newStatus === 'Completed', completedDate: newStatus === 'Completed' ? today : current.completedDate };
+            next = { ...current, ...statusMove(current, newStatus, today) };   // the Status, the flag and the day together (taskStatus.js, state §0.339)
         } else {
             const wasCompleted = current.completed || current.status === 'Completed';
-            next = { ...current, completed: !wasCompleted, status: wasCompleted ? 'Open' : 'Completed', completedDate: wasCompleted ? current.completedDate : today };
+            next = { ...current, ...statusMove(current, wasCompleted ? 'Open' : 'Completed', today) };
         }
 
         // Optimistic local update for instant UI feedback.

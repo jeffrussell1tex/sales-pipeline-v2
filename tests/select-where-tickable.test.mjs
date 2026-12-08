@@ -104,13 +104,19 @@ test('Contacts: Select and Delete (N) are the name-sorted list\'s; choosing Comp
 });
 
 test('Accounts: each of its three views ticks rows, so Select stays in all of them', () => {
+    // Since §0.339 the views are drawn at module scope ("Move them out"), handed the select state as props.
     const src = read('src/Tabs/AccountsTab.jsx');
     assert.ok(between(src, 'const sharedRowProps = {', '};').includes('selectMode, onToggleSelect: toggleSelect,'));
-    assert.ok(between(src, 'const SignalView = () => (', 'const BusinessBookView').includes('<TableColumnHeader selectMode={selectMode}'));
-    assert.ok(between(src, 'const SignalView = () => (', 'const BusinessBookView').includes('{...sharedRowProps}'));
-    assert.ok(between(src, 'const BusinessBookView = () => {', 'const ListView').includes('selectMode={selectMode} isSelected={selectedIds.includes(acc.id)} onToggleSelect={toggleSelect}'));
-    assert.ok(between(src, 'const ListView = () => {', "{view === 'list'").includes('<TableColumnHeader selectMode={selectMode}'));
-    for (const v of ["{view === 'list'     && <ListView />}", "{view === 'business' && <BusinessBookView />}", "{view === 'signal'   && <SignalView />}"]) {
+    assert.ok(between(src, 'const header = {', '};').includes('selectMode, allSelected:'), "the table's header ticks all");
+    assert.ok(src.includes('const tableProps = { warmthMap, contactCounts, selectedIds, empty, header, rowProps: sharedRowProps };'));
+    const table = between(src, 'function AccountTable({', 'const LANE_ACCENTS');
+    assert.ok(table.includes('<TableColumnHeader {...header} />') && table.includes('isSelected={selectedIds.includes(acc.id)}') && table.includes('{...rowProps} />'));
+    assert.ok(between(src, 'const laneProps = {', '};').includes('selectMode, selectedIds, onToggleSelect: toggleSelect,'));
+    assert.ok(between(src, 'function Lane({', 'function BusinessBookView').includes('selectMode={selectMode} isSelected={selectedIds.includes(acc.id)} onToggleSelect={onToggleSelect}'));
+    assert.ok(between(src, 'function BusinessBookView({', '// ── Main AccountsTab').includes('{...laneProps} />'));
+    for (const v of ["{view === 'list'     && <AccountTable rows={listOrder(filtered, sortedFiltered, sortField)} {...tableProps} />}",
+                     "{view === 'business' && <BusinessBookView filtered={filtered} warmthMap={warmthMap} empty={empty} laneProps={laneProps} />}",
+                     "{view === 'signal'   && <AccountTable rows={sortedFiltered} {...tableProps} />}"]) {
         assert.ok(src.includes(v), v);
     }
 });

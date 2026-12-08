@@ -34,10 +34,6 @@ export function useAccounts(deps) {
     // tierUnder and branchTiers, below — the rule accounts.mjs applies again from the org's own
     // rows. The copy of it this hook held is gone.
 
-    const getAccountRollup = (acc) => {
-        return acc;
-    };
-
     // One delete path for accounts (state §0.178) — the Accounts tab's bulk Delete, an
     // Admin's (accounts.mjs deletes an account for an Admin only). An account with an
     // open deal is kept (Jeff: "Block it"), and accounts.mjs refuses one too. Its
@@ -334,7 +330,6 @@ export function useAccounts(deps) {
         setAccountModalSaving,
         loadAccounts,
         getSubAccounts,
-        getAccountRollup,
         handleDeleteAccounts,
         handleSaveAccount,
     };

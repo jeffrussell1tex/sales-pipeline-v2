@@ -592,6 +592,19 @@ One commit per verified batch; doc patch in the same commit.
   public API (`is not true` in its SQL) and the quote email's fallback
   recipient; Settings → Data's export runs and the backups keep every
   row, and each tab's Export follows its list (guide §18b99, §18b101).
+- What belongs to an account is one rule (§0.339, guide §18b170; Jeff, 7 Dec:
+  "Account, deals, contacts"; THE GUARD, tests/account-records.test.mjs):
+  src/utils/accountRecords.js — a log on its own `accountId`, its deal's
+  account or a contact's (`belongsToAccount` over `accountLinks`); a stored
+  link read by id (an id the list lacks stands for itself), an unlinked
+  deal or contact on the ONE live account of its name, never twins; a touch
+  a log done, up to today (`touchDayOf`); an Accounts row rolled up over its
+  sub-accounts (`accountStandings`). A task's Status, flag and completedDate
+  move together (`statusMove`, src/utils/taskStatus.js); task.completed
+  fires once, on an edit's first flip or a create that lands done, never
+  an Undo (`taskCompleted`, tasks.mjs; Jeff: "Add it to 4c"). Every field read
+  off a task or an activity is a column it has, or a fallback, or recorded
+  (THE GUARD, tests/log-fields.test.mjs).
 - A day count a member sees is whole calendar days — `calendarDays` /
   `daysSince` (`src/utils/dateLocal.js`), never a stored day read at noon
   or as UTC midnight and divided against now; a close date of today reads

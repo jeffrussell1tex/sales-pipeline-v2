@@ -7,6 +7,7 @@ import { activeDealsOf } from '../utils/contactDeals.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { unarchived } from '../utils/pickLink.js';
 import { daysSince, todayLocal } from '../utils/dateLocal';
+import { accountLinks, accountStandings, contactsLastTouch } from '../utils/accountRecords.js';
 import { T } from '../tokens.js';
 import { mailtoHref } from '../utils/linkHrefs.js';
 
@@ -323,8 +324,8 @@ function EmptyState({ search, canEdit, handleAddContact }) {
 // ── Company two-pane (Company sort mode) ──────────────────────
 function CompanyTwoPane({
     companyList, selectedCompany, setSelectedCompany,
-    accounts, opportunities, activities, tasks, oppCount,
-    getAccountRollup, canEdit,
+    accounts, links, opportunities, activities, tasks, oppCount,
+    canEdit,
     setViewingContact, setViewingAccount,
     onAddContact,
     handleEditContact, handleDeleteOne,
@@ -364,49 +365,35 @@ function CompanyTwoPane({
         return companyList.filter(c => c.name.toLowerCase().includes(q));
     }, [companyList, coSearch]);
 
+    // A company is picked by its key (an account's id, else its contacts' text — state §0.339): two accounts of one
+    // name are two companies here, each its own card.
     const activeCompany = selectedCompany
-        ? companyList.find(c => c.name === selectedCompany) || companyList[0]
+        ? companyList.find(c => c.key === selectedCompany) || companyList[0]
         : companyList[0];
 
-    // Find matching account record for rollup
+    // The account the company is: its contacts' account by their link (railLinks.js linkedAccount, through
+    // accountLinks) — it was the first account of the company's name, so twins showed one card for both.
     const matchedAccount = useMemo(() => {
-        if (!activeCompany) return null;
-        return (accounts || []).find(a => a.name?.toLowerCase() === activeCompany.name.toLowerCase());
+        if (!activeCompany?.accountId) return null;
+        return (accounts || []).find(a => a.id === activeCompany.accountId) || null;
     }, [activeCompany, accounts]);
 
-    // Use getAccountRollup if we found an account, else compute from contacts
-    const rollup = useMemo(() => {
-        if (matchedAccount) return getAccountRollup(matchedAccount);
-        // Fallback: compute from opportunities directly
-        const coName = (activeCompany?.name || '').toLowerCase();
-        const openOpps = (opportunities || []).filter(o =>
-            (o.account||'').toLowerCase() === coName &&
-            o.stage !== 'Closed Won' && o.stage !== 'Closed Lost'
-        );
-        const pipeline = openOpps.reduce((s, o) => s + (parseFloat(o.arr)||0), 0);
-        return { pipeline, openOpps, allContacts: activeCompany?.contacts || [] };
-    }, [matchedAccount, activeCompany, opportunities]);
-
-    // Last touch — most recent activity linked to any opp at this company
+    // Open pipe and Last touch: the account's standing, as its Accounts row reads it — its deals by link, its logs by
+    // account, deal or contact, its sub-accounts included (accountRecords.js). Without an account, no deal stands on
+    // the company; its last touch is the latest log naming one of its contacts. The card matched activities by
+    // `a.company` and tasks by `t.account` — no row has either — and deals by name. An account the list does not
+    // hold (another rep's) stands for itself: the caller's own deals and logs on it are read (the batch's review).
+    const standing = useMemo(() => {
+        if (!activeCompany?.accountId) return null;
+        const s = accountStandings([activeCompany.accountId], links, { deals: opportunities, activities, tasks });
+        return s.get(String(activeCompany.accountId)) || null;
+    }, [activeCompany, links, opportunities, activities, tasks]);
+    const pipeline = standing?.pipeline || 0;
     const lastTouch = useMemo(() => {
+        if (standing) return standing.lastTouch?.day || null;
         if (!activeCompany) return null;
-        const coName = activeCompany.name.toLowerCase();
-        const coOpps = (opportunities || []).filter(o => (o.account||'').toLowerCase() === coName);
-        const oppIds = new Set(coOpps.map(o => o.id));
-        const completedTaskDates = (tasks || [])
-            .filter(t => (t.completed || t.status === 'Completed') &&
-                ((t.account||'').toLowerCase() === coName ||
-                 (t.opportunityId && oppIds.has(t.opportunityId))))
-            .map(t => t.completedDate || t.dueDate || '');
-        const acts   = [
-            ...(activities || []).filter(a =>
-                (a.company||'').toLowerCase() === coName ||
-                (a.opportunityId && oppIds.has(a.opportunityId))
-            ).map(a => a.date || ''),
-            ...completedTaskDates,
-        ].filter(Boolean).sort((a, b) => b.localeCompare(a));
-        return acts[0] || null;
-    }, [activeCompany, opportunities, activities, tasks]);
+        return contactsLastTouch(activeCompany.contacts.map(c => c.id), { activities, tasks }) || null;
+    }, [standing, activeCompany, activities, tasks]);
 
     const initials = (activeCompany?.name || '').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -444,10 +431,10 @@ function CompanyTwoPane({
                 {/* Company list */}
                 <div style={{ flex: 1, overflowY: 'auto' }}>
                     {filteredCompanies.map(co => {
-                        const active = co.name === (activeCompany?.name);
+                        const active = co.key === (activeCompany?.key);
                         return (
-                            <div key={co.name}
-                                onClick={() => setSelectedCompany(co.name)}
+                            <div key={co.key}
+                                onClick={() => setSelectedCompany(co.key)}
                                 style={{
                                     display: 'flex', alignItems: 'center', gap: 10,
                                     padding: '10px 14px',
@@ -516,7 +503,7 @@ function CompanyTwoPane({
                         </div>
                         <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: 9, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.8, fontFamily: T.sans }}>Open pipe</div>
-                            <div style={{ fontSize: 18, fontWeight: 700, color: rollup.pipeline > 0 ? T.ink : T.inkMuted, fontFamily: T.sans, lineHeight: 1.2 }}>{rollup.pipeline > 0 ? fmtArr(rollup.pipeline) : '—'}</div>
+                            <div style={{ fontSize: 18, fontWeight: 700, color: pipeline > 0 ? T.ink : T.inkMuted, fontFamily: T.sans, lineHeight: 1.2 }} title={standing?.subAccounts > 0 ? `Includes ${standing.subAccounts} sub-account${standing.subAccounts !== 1 ? 's' : ''} beneath it` : undefined}>{pipeline > 0 ? fmtArr(pipeline) : '—'}</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
                             <div style={{ fontSize: 9, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.8, fontFamily: T.sans }}>Last touch</div>
@@ -655,7 +642,6 @@ export default function ContactsTab() {
         selectedContacts, setSelectedContacts,
         exportToCSV, exportingCSV,
         setCsvImportType, setShowCsvImportModal, setUndoToast,
-        getAccountRollup,
         isMobile,
     } = useApp();
 
@@ -740,25 +726,33 @@ export default function ContactsTab() {
     }, [visibleContacts, opportunities]);
 
     // ── Company list for two-pane (Company sort mode) ─────────
+    // Each contact under the account it belongs to (state §0.339): by its link, else the one live account its company
+    // names (accountLinks — the rail's rule), keyed by the account's id and named as it is now; a contact on no account
+    // the list holds under its own company text. It grouped by the text alone: a contact linked to an account with
+    // other text stood apart from its account, and twins of one name were one company.
+    const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
     const companyList = useMemo(() => {
         if (contactsSortBy !== 'company') return [];
         const coMap = {};
         sorted.forEach(c => {
-            const co = (c.company || '').trim() || '(No Company)';
-            if (!coMap[co]) coMap[co] = { name: co, contacts: [] };
-            coMap[co].contacts.push(c);
+            const accountId = links.contactAccountOf(c.id);
+            // an account the list does not hold (another rep's) keeps its id and is named by the company typed
+            const name = (accountId && links.nameOf(accountId)) || (c.company || '').trim() || '(No Company)';
+            const key = accountId ? `acc:${accountId}` : `co:${name}`;
+            if (!coMap[key]) coMap[key] = { key, name, accountId: accountId || null, contacts: [] };
+            coMap[key].contacts.push(c);
         });
         return Object.values(coMap).sort((a, b) => a.name.localeCompare(b.name));
-    }, [sorted, contactsSortBy]);
+    }, [sorted, contactsSortBy, links]);
 
     // Auto-select first company when list changes
     React.useEffect(() => {
         if (contactsSortBy === 'company' && companyList.length > 0 && !selectedCompany) {
-            setSelectedCompany(companyList[0].name);
+            setSelectedCompany(companyList[0].key);
         }
         if (contactsSortBy === 'company' && companyList.length > 0 && selectedCompany) {
-            if (!companyList.find(c => c.name === selectedCompany)) {
-                setSelectedCompany(companyList[0].name);
+            if (!companyList.find(c => c.key === selectedCompany)) {
+                setSelectedCompany(companyList[0].key);
             }
         }
     }, [companyList, contactsSortBy]);
@@ -932,11 +926,11 @@ export default function ContactsTab() {
                             selectedCompany={selectedCompany}
                             setSelectedCompany={setSelectedCompany}
                             accounts={accounts}
+                            links={links}
                             opportunities={opportunities}
                             activities={activities}
                             tasks={tasks}
                             oppCount={oppCount}
-                            getAccountRollup={getAccountRollup}
                             canEdit={canEdit}
                             setViewingContact={setViewingContact}
                             setViewingAccount={setViewingAccount}

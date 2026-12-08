@@ -100,6 +100,7 @@ import { probabilityAfterMove } from '../src/utils/dealProbability.js';
 import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
 import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an update_field value over its column, refused before a save (state §0.335)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
+import { statusMove } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
 import { sentBody, shownRow } from '../src/utils/leaveOut.js';
 import { withTiers } from '../src/utils/accountParent.js';
 import { dealBody } from '../src/utils/dealNotes.js';
@@ -524,7 +525,7 @@ let builtComplete;
 const completeTask = () => builtComplete || (builtComplete = (() => {
     // Its end: the hook's return (handleAddTaskToCalendar, which followed it, is gone since §0.246 — Part 7c).
     const fn = between(code(read('src/hooks/useTasks.js')), '    const handleCompleteTask = async (taskId, newStatus) => {', '\n    };\n\n    return {\n        tasks,') + '\n    };';
-    return new Function('tasks', 'setTasks', 'dbFetch', 'taskWriteAnswer', 'addAudit', 'requestOrg', 'stillOrg', 'console',
+    return new Function('tasks', 'setTasks', 'dbFetch', 'taskWriteAnswer', 'addAudit', 'requestOrg', 'stillOrg', 'console', 'statusMove',
         `${fn}\nreturn handleCompleteTask;`);
 })());
 const TASK = Object.freeze({ id: 't1', title: 'Call Dana', type: 'Call', status: 'Open', completed: false, dueDate: '2026-11-10' });
@@ -537,7 +538,7 @@ const complete = async ({ answer, list = [TASK, TASK_2], taskId = 't1', meanwhil
     const out = completeTask()(list, tasks.set,
         (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); return answered.then((a) => { if (a instanceof Error) throw a; return a; }); },
         taskWriteAnswer, (...a) => did.audits.push(a), () => 'org_a', (o) => o === org,
-        { error: (...a) => did.logged.push(a), warn: () => {}, log: () => {} })(taskId, 'Completed');
+        { error: (...a) => did.logged.push(a), warn: () => {}, log: () => {} }, statusMove)(taskId, 'Completed');
     const shown = tasks.value;
     if (meanwhile) meanwhile(tasks);
     if (switchOrg) org = 'org_b';

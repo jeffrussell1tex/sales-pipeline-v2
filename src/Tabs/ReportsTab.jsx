@@ -10,7 +10,8 @@ import { sliceActivities, sliceLeads, visibleReps, repsInScopeOf, activityRepOf 
 import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange } from '../utils/reportPeriod';
 import { withOwnPlans } from '../utils/quotaPlan.js';
 import { fiscalStartOf } from '../utils/quarters';
-import { escapeHtml as esc, taskDay, linkedToAccount, linkedToContact, contactTouch, monthsSpanned } from '../utils/historyFeed';
+import { escapeHtml as esc, taskDay, linkedToContact, contactTouch, monthsSpanned } from '../utils/historyFeed';
+import { accountLinks, belongsToAccount } from '../utils/accountRecords.js';
 import { mailtoHref, webHref } from '../utils/linkHrefs.js';
 import { printPage, openPrint } from '../utils/printWindow.js';
 import { productsListOf, contactNamesText } from '../utils/oppText';
@@ -5344,24 +5345,25 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
     }, [visibleContacts, conSearch]);
 
     // ── Build event feed for selected account ─────────────────
+    // What belongs to an account is accountRecords.js's one rule (state §0.339; Jeff, 7 Dec: "Account, deals,
+    // contacts") — the Accounts tab's and the account rail's too — read for the account alone. The links are worked
+    // out once over the whole lists: an id merged into another stands for the one it was merged into (state §0.209).
+    const links = React.useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
     const accountEvents = React.useMemo(() => {
         if (!selectedAccount) return [];
-        const accName = (selectedAccount.name || '').toLowerCase();
         const events = [];
 
-        // Build set of opp IDs for this account (activities/tasks link via opportunityId): a deal by the account it
-        // is linked to — this one, or one merged into it — and by name only for an old deal with no link (state
-        // §0.209; Jeff, 18 Oct: "Fix both now"). UKG's two "Shell - Port Allen" each read their own.
-        const accIds = standsFor(selectedAccount, accounts);
-        const accOppsAll = (opportunities || []).filter(o =>
-            o.accountId ? accIds.has(o.accountId) : (o.account || o.accountName || '').toLowerCase() === accName
-        );
+        // Its deals: by the deal's link — this account, or one merged into it — and an old deal with no link on the ONE
+        // live account of its name, never twins (pickLink.js accountForDeal; state §0.209, Jeff, 18 Oct: "Fix both
+        // now"; §0.339, "Neither twin"). UKG's two "Shell - Port Allen" each read their own.
+        const liveId = links.liveOf(selectedAccount.id);
+        const accOppsAll = (opportunities || []).filter(o => !!liveId && links.dealAccountOf(o.id) === liveId);
         const accOppIds = new Set(accOppsAll.map(o => o.id));
 
-        // Activities linked via opportunityId → account, or directly by companyName (no opp)
+        // Activities on the account, on one of its deals, or naming one of its contacts (the rail's Activity History)
         (activities || []).forEach(a => {
             const linkedByOpp = a.opportunityId && accOppIds.has(a.opportunityId);
-            if (!linkedToAccount(a, selectedAccount, accOppIds)) return;
+            if (!belongsToAccount(a, selectedAccount.id, links)) return;
             const opp = linkedByOpp ? accOppsAll.find(o => o.id === a.opportunityId) : null;
             events.push({
                 id: 'act_' + a.id,
@@ -5376,9 +5378,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
             });
         });
 
-        // Tasks linked via opportunityId → account, or directly by account name
+        // Tasks by the same rule: on the account, one of its deals, or a contact of it (its contactId or chips)
         (tasks || []).forEach(t => {
-            if (!linkedToAccount(t, selectedAccount, accOppIds)) return;
+            if (!belongsToAccount(t, selectedAccount.id, links)) return;
             events.push({
                 id: 'task_' + t.id,
                 date: taskDay(t),
@@ -5428,7 +5430,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
         return events
             .filter(e => inPeriod(e.date))
             .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    }, [selectedAccount, activities, tasks, opportunities, accounts, period, periodCutoff]);
+    }, [selectedAccount, activities, tasks, opportunities, links, period, periodCutoff]);
 
     // ── Build event feed for selected contact ─────────────────
     const contactEvents = React.useMemo(() => {
@@ -5513,12 +5515,11 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
 
     const accOpps = React.useMemo(() => {
         if (!selectedAccount) return [];
-        const name = selectedAccount.name || '';
-        // By the deal's account link — this account, or one merged into it — and by name only for an old deal with none
-        // (state §0.209).
-        const oppAccIds = standsFor(selectedAccount, accounts);
-        return (opportunities||[]).filter(o => (o.accountId ? oppAccIds.has(o.accountId) : (o.account||o.accountName||'').toLowerCase() === name.toLowerCase()) && inPeriod(o.createdAt||o.closeDate||''));
-    }, [selectedAccount, opportunities, accounts, period, periodCutoff]);
+        // By the deal's account link — this account, or one merged into it — and an old deal with none on the ONE live
+        // account of its name, never twins (state §0.209; §0.339) — the timeline's deals.
+        const liveId = links.liveOf(selectedAccount.id);
+        return (opportunities||[]).filter(o => !!liveId && links.dealAccountOf(o.id) === liveId && inPeriod(o.createdAt||o.closeDate||''));
+    }, [selectedAccount, opportunities, links, period, periodCutoff]);
 
     const conOpps = React.useMemo(() => {
         if (!selectedContact) return [];
@@ -6109,7 +6110,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
                     ...oppActivities.map(a => ({
                         id: a.id, type: a.type?.toLowerCase() || 'note',
                         ts: a.date ? new Date(a.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '—',
-                        who: a.createdBy || a.rep || 'Rep',
+                        who: a.author || 'Rep',
                         title: a.subject || a.notes?.slice(0,60) || 'Activity',
                         sub: a.notes || '',
                         value: null, delta: null,

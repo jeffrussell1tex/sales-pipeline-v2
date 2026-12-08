@@ -45,6 +45,8 @@ import { parse } from '@babel/parser';
 import { unarchived, isMergeArchived, resolveLink, standsFor } from '../src/utils/pickLink.js';
 import { linkedAccount, outOfList } from '../src/utils/railLinks.js';
 import { chipLabel } from '../src/utils/taskLinks.js';
+import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
+import { contactsByAccount } from '../src/utils/mergeWindow.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -160,10 +162,10 @@ test('T1 — the Accounts tab: a merged-away account is not listed, in All or in
     // The one list feeds the rest of the tab, as it stands; every other read of the app's lists here: THE GUARD (T8).
     for (const line of [
         '        let list = visibleAccounts;',
-        '        const c = { all: visibleAccounts.length, hot: 0, warm: 0, cool: 0, cold: 0 };',
-        '        visibleAccounts.forEach(acc => { map[acc.id] = getWarmth(acc, opportunities, activities, tasks); });',
+        '        const c = { all: visibleAccounts.length, hot: 0, warm: 0, cool: 0, cold: 0, recent: 0 };',
+        '        const s = accountStandings(visibleAccounts.map(a => a.id), links, { deals: opportunities, activities, tasks });',
         '    const toggleSelectAll = () => setSelectedIds(prev => prev.length === filtered.length ? [] : filtered.map(a => a.id));',
-        '        const rows = filtered.map(a => {',
+        '        const rows = exportOrder(view, filtered, sortedFiltered, sortField).map(a => {',   // in the view's order (state §0.339)
     ]) once(tab, line);
     // One place since §0.230 — the panel was drawn twice, the header's copy and the toolbar's.
     assert.equal(count(tab, '\n                    accounts={visibleAccounts}\n'), 1, "the filter panel's options, in its one place");
@@ -223,7 +225,7 @@ const PARENT_OF = ind(8, 'const parentOf = (a) => a.parentAccountId || a.parentI
 const CHILDREN = ind(8, 'const children = accounts.filter(a => goingIds.includes(parentOf(a)) && !goingIds.includes(a.id) && !isMergeArchived(a));');
 const OLD_CHILDREN = ind(8, 'const children = accounts.filter(a => goingIds.includes(parentOf(a)) && !goingIds.includes(a.id));');
 
-test("T3 — an account's Sub-Accounts: one merged away is not listed — the tab's badge and drawer, the rail's section and App's rollup read the hook's one rule; the delete's confirm counts the live sub-accounts it moves — the server lifts a merged-away one too, which no list shows (run as written)", () => {
+test("T3 — an account's Sub-Accounts: one merged away is not listed — the tab's badge and drawer and the rail's section read the hook's one rule; the delete's confirm counts the live sub-accounts it moves — the server lifts a merged-away one too, which no list shows (run as written)", () => {
     const hook = code(read('src/hooks/useAccounts.js'));
     assert.ok(hook.includes("import { isMergeArchived } from '../utils/pickLink.js';"));
     once(hook, SUBS);
@@ -251,25 +253,23 @@ test("T3 — an account's Sub-Accounts: one merged away is not listed — the ta
     assert.ok(tab.includes('onClick={e => { e.stopPropagation(); onOpenDrawer(account, subAccounts); }}'), 'the drawer lists the row\'s own');
     // App takes the hook's rule and hands it on as it is: no copy of the rule between the hook and the screens.
     const app = code(read('src/App.jsx'));
-    assert.ok(app.includes('        const subs = getSubAccounts(acc.id);'), "App's rollup");
+    assert.ok(!app.includes('getAccountRollup'), "App's rollup is gone (state §0.339): an account's standing is accountRecords.js's");
     assert.ok(app.includes('\n        loadAccounts, getSubAccounts,\n'), 'App takes it from the hook');
     assert.ok(between(app, '    const appContextValue = {', '\n    };').includes('\n        getSubAccounts,\n'),
         "REGRESSION: the context hands the screens a copy of the rule — the tab's badge and drawer and the rail list Evonik's merged-away site");
-    assert.equal(count(app, 'getSubAccounts'), 3, 'App names it three times: from the hook, in its rollup, into the context');
+    assert.equal(count(app, 'getSubAccounts'), 2, 'App names it twice: from the hook, into the context');
 });
 
 // ── the account rail ────────────────────────────────────────────────────────
 
 const RAIL_SUBS = ind(4, 'const subAccounts = getSubAccounts(accountRailId);');
-// The account's contacts, its whole list (by accountId — this account's, or one merged into it since §0.209 — else by
-// company name): the Activity tab's contact ids read it.
-const RAIL_OWN = ind(4, 'const ownAccountIds = standsFor(account, accounts);');
-const RAIL_CONTACTS = [
-    ind(4, 'const accountContacts = (contacts || []).filter(c =>'),
-    ind(8, 'c.accountId ? ownAccountIds.has(c.accountId) : (c.company === account?.name)'),
-    ind(4, ');'),
-];
-const RAIL_SHOWN = ind(4, 'const shownContacts = unarchived(accountContacts);');
+// Since §0.339 the shared rule (accountRecords.js): the links worked out once over the whole lists; People the live
+// contacts on the account (by link — this account's, or one merged into it — else the ONE live account their company
+// names); Activity History every activity on the account, its deals or any of its contacts, a merged-away one too.
+const RAIL_LINKS = ind(4, 'const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);');
+const RAIL_LIVE = ind(4, "const liveId = account ? links.liveOf(account.id) : '';");
+const RAIL_SHOWN = ind(4, 'const shownContacts = unarchived(contacts).filter(c => !!liveId && links.contactAccountOf(c.id) === liveId);');
+const RAIL_ACTS = ind(8, 'return (activities || []).filter(a => belongsToAccount(a, account.id, links))');
 
 test("T4 — the account rail: its Sub-Accounts are the hook's; its People list, its heading, its empty line and CONTACTS leave a merged-away contact out, and its Activity tab keeps that contact's activities (run as written)", () => {
     const rail = code(read('src/components/rails/AccountRail.jsx'));
@@ -283,15 +283,15 @@ test("T4 — the account rail: its Sub-Accounts are the hook's; its People list,
     assert.ok(ids(run(OLD_RAIL_SUBS, ['accounts', 'accountRailId'], [ACCOUNTS, 'acc_evonik'], 'subAccounts')).includes('acc_lafayette_dup'),
         "the rail's old copy lists it");
     once(rail, RAIL_SHOWN);
-    // The account's contacts, the rail's own lines run as written: every one, merged-away included — the Activity tab
-    // reads them. The shown list comes after, from them.
-    assert.equal(count(rail, `\n${RAIL_CONTACTS.join('\n')}\n`), 1, "the account's contacts: its three lines, together, once");
-    order(rail, RAIL_OWN, ...RAIL_CONTACTS, RAIL_SHOWN);
-    const accountContacts = run([RAIL_OWN, ...RAIL_CONTACTS], ['standsFor', 'accounts', 'contacts', 'account'], [standsFor, ACCOUNTS, CONTACTS, { id: 'acc_resinall', name: 'Resinall' }], 'accountContacts');
-    assert.deepEqual(ids(accountContacts), ['con_lee', 'con_lee_dup', 'con_ana'],
-        "REGRESSION: the account's contacts leave a merged-away contact out at their source — its Activity tab drops that contact's activities (their contact ids still name it)");
-    assert.deepEqual(ids(run([RAIL_SHOWN], ['unarchived', 'accountContacts'], [unarchived, accountContacts], 'shownContacts')), ['con_lee', 'con_ana'],
-        'REGRESSION: Lee Ng listed twice under Resinall after the contact merge');
+    // The rail's own lines, run as written.
+    order(rail, RAIL_LINKS, RAIL_LIVE, RAIL_SHOWN, RAIL_ACTS);
+    const got = run([RAIL_LINKS, RAIL_LIVE, RAIL_SHOWN], ['useMemo', 'accountLinks', 'unarchived', 'accounts', 'opportunities', 'contacts', 'account'],
+        [useMemo, accountLinks, unarchived, ACCOUNTS, [], CONTACTS, { id: 'acc_resinall', name: 'Resinall' }], '{ links, shownContacts }');
+    assert.deepEqual(ids(got.shownContacts), ['con_lee', 'con_ana'], 'REGRESSION: Lee Ng listed twice under Resinall after the contact merge');
+    // The Activity tab keeps a merged-away contact's activities — their contact ids still name it (OPEN_ITEMS §4.7).
+    const acts = run([RAIL_ACTS.trim().replace(/^return /, 'const out = ') + ';'], ['activities', 'belongsToAccount', 'account', 'links'],
+        [[{ id: 'act_dup', contactIds: ['con_lee_dup'] }, { id: 'act_bo', contactId: 'con_bo' }], belongsToAccount, { id: 'acc_resinall' }, got.links], 'out');
+    assert.deepEqual(ids(acts), ['act_dup'], "REGRESSION: the Activity tab drops the merged-away Lee's call");
     // CONTACTS, the People heading ("Contacts (2)" over one row), its empty line (an account whose contacts are all
     // merged away drew nothing), its rows; SUB-ACCTS, and the Sub-Accounts section's test, heading and rows (the
     // re-check, 17 Oct: its rows or its test pointed at the app's whole list passed every suite — Evonik's merged-away
@@ -307,27 +307,27 @@ test("T4 — the account rail: its Sub-Accounts are the hook's; its People list,
         '<SectionHeading label={`Sub-Accounts (${subAccounts.length})`} />',
         '{subAccounts.map(s => (',
     ]) assert.equal(count(rail, line), 1, line);
-    assert.ok(rail.includes('        const acctContactIds = new Set(accountContacts.map(c => c.id));'),
-        "the Activity tab keeps a merged-away contact's activities — their contact ids still name it (OPEN_ITEMS §4.7)");
-    assert.equal(count(rail, 'accountContacts'), 3, 'the list, the shown list and the Activity tab — nothing draws the whole list');
+    assert.ok(!rail.includes('accountContacts'), 'one list of people, the shown one — nothing draws the whole list');
 });
 
 // ── the Accounts tab's contact counts ───────────────────────────────────────
 
-const TAB_SHOWN = ind(4, 'const shownContacts = useMemo(() => unarchived(contacts), [contacts]);');
-const ROW_COUNT = ind(4, "const contactCount = contacts.filter(c => (c.company||'').toLowerCase() === (account.name||'').toLowerCase()).length;");
+// Since §0.339 by the contact's link (mergeWindow.js contactsByAccount — the rail's rule): a row's count, and the drawer's.
+const TAB_COUNTS = ind(4, 'const contactCounts = useMemo(() => contactsByAccount(contacts, accounts), [contacts, accounts]);');
+const OLD_TAB_SHOWN = ind(4, 'const shownContacts = useMemo(() => unarchived(contacts), [contacts]);');
+const OLD_ROW_COUNT = ind(4, "const contactCount = contacts.filter(c => (c.company||'').toLowerCase() === (account.name||'').toLowerCase()).length;");
 
 test("T5 — the Accounts tab's contact counts — a row's \"N contacts\", the Sub-accounts drawer's — leave a merged-away contact out (run as written)", () => {
     const tab = code(read('src/Tabs/AccountsTab.jsx'));
-    once(tab, TAB_SHOWN);
-    once(tab, ROW_COUNT);
-    const shownContacts = run([TAB_SHOWN], ['useMemo', 'unarchived', 'contacts'], [useMemo, unarchived, CONTACTS], 'shownContacts');
-    const rowCount = (contacts) => run([ROW_COUNT], ['contacts', 'account'], [contacts, { name: 'Resinall' }], 'contactCount');
-    assert.equal(rowCount(shownContacts), 2, 'Lee Ng once, Ana Ruiz');
-    assert.equal(rowCount(CONTACTS), 3, 'as it read before — the merged-away Lee Ng counted');
-    once(tab, '        contacts: shownContacts, getSubAccounts, getWarmthFn: getWarmth,', 'each row counts the shown contacts');
-    once(tab, '                    contacts={shownContacts}', 'and the drawer');
-    assert.ok(!tab.includes('contacts={contacts}') && !tab.includes('        contacts, getSubAccounts,'), 'REGRESSION: a count over every contact, merged-away included');
+    once(tab, TAB_COUNTS);
+    const counts = run([TAB_COUNTS], ['useMemo', 'contactsByAccount', 'contacts', 'accounts'], [useMemo, contactsByAccount, CONTACTS, ACCOUNTS], 'contactCounts');
+    assert.equal(counts.get('acc_resinall'), 2, 'Lee Ng once, Ana Ruiz');
+    const before = run([OLD_TAB_SHOWN, OLD_ROW_COUNT], ['useMemo', 'unarchived', 'contacts', 'account'], [useMemo, unarchived, CONTACTS, { name: 'Resinall' }], 'contactCount');
+    assert.equal(before, 3, "the row's old line (§0.206) by company text over the whole list counts Lee twice — why it was handed the unarchived one; the map counts by link");
+    once(tab, ind(24, 'contactCount={contactCounts.get(acc.id) || 0}'), 'each row counts by the one map');
+    once(tab, ind(20, 'contactCounts={contactCounts}'), 'and the drawer');
+    once(tab, ind(4, 'const totalContacts = subAccounts.reduce((sum, s) => sum + (contactCounts.get(s.id) || 0), 0);'));
+    assert.ok(!tab.includes('contacts={contacts}') && !tab.includes('contacts={shownContacts}') && !tab.includes("(c.company||'').toLowerCase()"), 'REGRESSION: a count over every contact, merged-away included, or by company text');
 });
 
 // ── the record is kept ──────────────────────────────────────────────────────
@@ -574,6 +574,8 @@ const RESOLVERS = {
         'tests/merge-place.test.mjs', "Q22 (state §0.219): the window warns before Merge with the server's own words, and names the record that would merge as the survivor — \"Warn, keep Merge\"; nothing in the way, no warning"],
     companyOption: ['src/utils/mergeWindow.js',"the contact merge window's Company options (state §0.218; Q17): a contact's account found by id in the whole list — merged away, named by the account it was merged into; missing, \"an account you can't open\"; words, no rows",
         'tests/merge-undo.test.mjs', "T22 — the contact window's Company by its link (Q17, Jeff, 30 Oct: \"Show it to pick\"; mergeWindow.js, run, and the window's own field loop and buildResolved, run as written): two accounts are a conflict — each option naming its account's level or parent, a merged-away one the account it was merged into; a link only the record merged away has fills; the same link stands whatever its text; one link, the survivor's pair stands; neither linked, the text as before — and what the window sends is the pair the server takes (contactPairOf)"],
+    accountLinks: ['src/utils/accountRecords.js', "what belongs to an account (state §0.339): each deal's and contact's live account by its link — one merged away named as the one it was merged into, an unlinked one on the ONE live account of its name (a name only a merged-away account had, its survivor) — and each live account's live sub-accounts; ids and names, no rows",
+        'tests/account-records.test.mjs', "accountLinks over the app's whole lists, merged-away rows in them: what names an account merged away stands on the one it was merged into — its deals, by link or by a name only it had, its contacts, its sub-accounts — and an Undo gives them back (the merged-away guard's resolver)"],
     contactsToAdd: ['src/utils/buyingCommittee.js', "the deal's Contacts tab's add list: never a contact merged into another (D12)",
         'tests/deal-account.test.mjs', "the deal's Contacts tab never offers a contact merged into another (D12) — buyingCommittee.js, run"],
 };
@@ -603,29 +605,16 @@ const WHOLE_READS = {
     'src/Tabs/HomeTab.jsx': [
         ['accounts', 'const data = { opportunities: visibleAllPipelines || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };', 1, "Home's reports: the report data handed whole to runReport (reportQuery.js), which leaves merged-away accounts out of the Accounts source and counts a deal on one on its survivor (state §0.210; tests/merged-away-cleanup.test.mjs C15)", STAY],
     ],
-    'src/Tabs/TasksTab.jsx': [
-        ['accounts', 'account: a.account || resolveActivityAccount(a, opportunities, accounts, contacts),', 1, "the feed's account (resolveActivityAccount, local, :97): by id — the item's own accountId, else its deal's (a merge moves tasks', activities' and deals' accountId, merge.mjs) — else the name it stores; a stale write is the filed edge", STAY],
-        ['contacts', 'account: a.account || resolveActivityAccount(a, opportunities, accounts, contacts),', 1, "an activity with no account: its first contact's company, by id — a merge leaves activities' contactIds (OPEN_ITEMS §4.7, batch 3), so a merged-away contact's company can show", STAY],
-        ['accounts', 'source: \'all\', type: \'all\', range, account: \'all\', scope, search, currentUserId, opportunities, accounts,', 1, "the feed's filter (applyFilters, local, :300): an item's account by id through resolveAccountName, as above", STAY],
-        ['accounts', "const account = resolveAccountName(t, opportunities, accounts) || '';", 2, "a task row's account (resolveAccountName, local, :75): by id, as above", STAY],
-    ],
     'src/Tabs/ReportsTab.jsx': [
         ['accounts', 'const builderData = () => ({ opportunities: reportsOpps || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });', 1, "the report builder's data handed whole to runReport, which leaves merged-away accounts out (state §0.210; C15)", STAY],
         ['contacts', 'const oppContacts = (contacts||[]).filter(c =>', 1, "a deal's people by their ids — a contact merge rewrites a deal's contactIds (merge.mjs); a stale whole-row save writing one back is OPEN_ITEMS §4.7's stale-write edge", STAY],
     ],
     'src/components/rails/AccountRail.jsx': [
         ['accounts', 'const accountsById = useMemo(() => new Map((accounts || []).map(a => [a.id, a])), [accounts]);', 1, "an index by id: the Parent field's choices (parentChoices, typedParentRefusal and parentLeftOut read it), and the parent named by its id — a merge moves parentAccountId (merge.mjs), so no row names a merged-away parent", STAY],
-        ['contacts', 'const accountContacts = (contacts || []).filter(c =>', 1, "the account's contacts, whole on purpose: its Activity tab reads their ids (T4); People and CONTACTS draw unarchived(accountContacts)", STAY],
         ['accounts', 'const candidates = (accounts || []).filter(a => {', 1, `the rail's "Open existing" (checkDuplicate): a name another account has — ${BY_NAME}`, STAY],
-    ],
-    'src/Tabs/ContactsTab.jsx': [
-        ['accounts', 'return (accounts || []).find(a => a.name?.toLowerCase() === activeCompany.name.toLowerCase());', 1, `the Company view's card (CompanyTwoPane's matchedAccount, handed every account) finds its account by name — it lists none; ${BY_NAME}`, STAY],
     ],
     'src/components/layout/AppHeader.jsx': [
         ['accounts', 'const accountsById = React.useMemo(() => new Map((accounts || []).map(a => [a.id, a])), [accounts]);', 1, "the search's account rows: an index by id — each row's parent named by its id (state §0.214); the rows themselves are unarchived(accounts)", STAY],
-    ],
-    'src/components/layout/MeetingPrepPanel.jsx': [
-        ['accounts', "? (accounts || []).find(a => a.name?.toLowerCase() === (matchedOpp.account || '').toLowerCase())", 1, `the meeting's account by the deal's name — ${BY_NAME}`, STAY],
     ],
     'src/components/modals/LeadModal.jsx': [
         ['contacts', 'return findDuplicate(form, normalizedLeads, contacts);', 1, `a lead's duplicate warning by name or email — ${BY_NAME}`, STAY],
@@ -1068,7 +1057,6 @@ const runsOnMerged = (suite, label, name) => {
 const APP_READS = [
     ['accounts', 'const visibleAccounts = (accounts || [])', 1, "the context's visibleAccounts: isRepVisible and the top level — never a merge (the tabs read it through unarchived, T1)"],
     ['contacts', 'const visibleContacts = (contacts || []).filter(c => isRepVisible(c.assignedRep));', 1, "the context's visibleContacts: isRepVisible — never a merge (T2)"],
-    ['contacts', 'const allContacts = contacts.filter(c => c.company && names.includes(c.company.toLowerCase()));', 1, "getAccountRollup's allContacts — every contact of the account's names, merged-away included — read by nothing (dead code, found by the cleanup batch's maps, 18 Oct): no screen may read it (CARRIED, T8)"],
     ['accounts', 'accounts, setAccounts,', 1, "the context hands every row on (T6)"],
     ['contacts', 'contacts, setContacts,', 1, "the context hands every row on (T6)"],
     ['visibleAccounts', 'visibleAccounts,', 1, 'the context hands it on'],
@@ -1104,11 +1092,12 @@ const roads = (P, file) => {
 };
 
 // A list a context function carries out, read by no screen (the adversary's C39): getAccountRollup's allContacts —
-// App.jsx builds it from the whole list (APP_READS) and hands the function on the context. In every src file but
+// App.jsx built it from the whole list and handed the function on the context; §0.339 took the rollup out (an account's
+// standing is accountRecords.js's), and the scan stays so no screen reads such a list again. In every src file but
 // App.jsx, a member read of it (`r.allContacts`, `r?.['allContacts']`) or a destructure naming it (`const { allContacts }
 // = …`, at any depth) fails. A component's own prop of that name (AddContactToOppPanel's, ReportsTab.jsx) is a
 // parameter, neither of these. Answers each read, 'file:line name'.
-const CARRIED = { allContacts: "getAccountRollup's (App.jsx): every contact of the account's names, merged-away included — read by nothing (dead code, filed with the batch's flags, P40)" };
+const CARRIED = { allContacts: "getAccountRollup's (App.jsx, gone since §0.339): every contact of the account's names, merged-away included — read by nothing (dead code, filed with the batch's flags, P40)" };
 const CARRIED_TEXT = new RegExp(Object.keys(CARRIED).join('|'));
 const carried = (P, file) => {
     const hits = [];

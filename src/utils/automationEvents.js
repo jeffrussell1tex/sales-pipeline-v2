@@ -103,6 +103,7 @@ const TASK_FIELDS = [
     F('assigned_to',    'Assigned to'),
     F('due_date',       'Due date'),
     F('opportunity_id', 'Deal id'),
+    F('account_id',     'Account id'),
     F('completed_date', 'Completed on'),
 ];
 
@@ -240,6 +241,7 @@ export function taskEventData(task, extra = {}) {
         assigned_to:    t.assignedTo ?? null,
         due_date:       t.dueDate ?? null,
         opportunity_id: t.opportunityId ?? null,
+        account_id:     t.accountId ?? null,       // its follow-up's account (state §0.339)
         completed_date: t.completedDate ?? null,
         owner_id:       t.ownerId ?? null,
         ...extra,
@@ -325,6 +327,8 @@ export function taskFromAction(action, triggerEvent, data, { now = new Date(), i
     const assignedTo = str(p.assignedTo, 255) || null;
     const priority = TASK_PRIORITIES.includes(p.priority) ? p.priority : 'Medium';
     const dealId = dealIdOfEvent(triggerEvent, d);
+    // A follow-up of a task stands on the task's account (state §0.339): a task logged on an account with no deal made
+    // a follow-up on nothing — no rail, no warmth. Checked live in the org where it is written (dispatch-automations).
     return {
         id:            id || `task_auto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         title,
@@ -337,6 +341,7 @@ export function taskFromAction(action, triggerEvent, data, { now = new Date(), i
         dueDate,
         opportunityId: dealId,
         relatedTo:     dealId,
+        accountId:     triggerOf(triggerEvent)?.entity === 'task' ? (d.account_id || null) : null,
     };
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { useApp } from '../../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../utils/storage';
 import { maybeSaid } from '../../utils/refusalWords.js';
+import { accountLinks } from '../../utils/accountRecords.js';
 import { isoLocal } from '../../utils/dateLocal';
 import { T } from '../../tokens.js';
 import { rankMatches, capMatches, searchKey } from '../../utils/searchMatch.js';
@@ -26,7 +27,7 @@ export const quickLogDealLabel = (o, pipelines) => quickLogDealLabeller(pipeline
 
 export default function QuickLogFab() {
     const {
-        activeTab, contacts, opportunities, visibleAllPipelines, allPipelines, currentUser, addAudit, activities, setActivities,
+        activeTab, accounts, contacts, opportunities, visibleAllPipelines, allPipelines, currentUser, addAudit, activities, setActivities,
         quickLogOpen, setQuickLogOpen,
         quickLogForm, setQuickLogForm,
         quickLogContactResults, setQuickLogContactResults,
@@ -186,6 +187,15 @@ export default function QuickLogFab() {
                                 try {
                                 const linkedOpp = quickLogForm.opportunityId ? (opportunities || []).find(o => o.id === quickLogForm.opportunityId) : null;
                                 const today = [new Date().getFullYear(), String(new Date().getMonth()+1).padStart(2,'0'), String(new Date().getDate()).padStart(2,'0')].join('-');
+                                // Its account (state §0.339; Jeff, 7 Dec: "Every account reader"): the account its deal stands
+                                // on, else — no deal — its contact's, by their links (accountRecords.js), and only one the list
+                                // holds, live: a deleted account's id, which a contact or a closed deal can still carry, is
+                                // refused (404) and the log with it (the second review); another rep's is left to the links,
+                                // read live. It sent opportunityName, companyName and salesRep — no such columns; the server
+                                // dropped them.
+                                const links = accountLinks({ accounts, deals: opportunities, contacts });
+                                const held = (id) => (id && links.nameOf(id) ? id : null);
+                                const dealAccount = links.dealAccountOf(quickLogForm.opportunityId);
                                 const newActivity = {
                                     // A UUID, as useActivities mints (state §0.173). Ids are
                                     // keys across every org, and 'act_' + Date.now() was the
@@ -198,10 +208,8 @@ export default function QuickLogFab() {
                                     notes: quickLogForm.notes,
                                     date: today,
                                     opportunityId: quickLogForm.opportunityId || null,
-                                    opportunityName: linkedOpp?.opportunityName || linkedOpp?.account || '',
-                                    companyName: linkedOpp?.account || '',
+                                    accountId: dealAccount ? held(dealAccount) : held(links.contactAccountOf(quickLogForm.contactId)),
                                     contactId: quickLogForm.contactId || null,
-                                    salesRep: currentUser,
                                     author: currentUser,
                                     createdAt: new Date().toISOString(),
                                 };
@@ -221,6 +229,9 @@ export default function QuickLogFab() {
                                     setUndoToast({ error: `Activity not logged \u2014 ${rq.error}` });
                                     return;
                                 }
+                                // The row as stored takes the place of the one drawn (state §0.339): what the server wrote, not
+                                // what was sent.
+                                if (rq.ok && rq.data?.activity?.id === newActivity.id) setActivities(prev => (prev || []).map(a => (a.id === newActivity.id ? rq.data.activity : a)));
                                 // Its deal's score, moved by the server (AI scoring batch 2A).
                                 if (rq.data?.dealScores && typeof adoptDealScores === 'function') adoptDealScores(rq.data.dealScores);
                                 if (linkedOpp) setFollowUpPrompt({ opportunityId: linkedOpp.id, opportunityName: linkedOpp.opportunityName || linkedOpp.account });

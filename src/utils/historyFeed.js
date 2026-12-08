@@ -20,12 +20,9 @@ export function taskDay(t) {
 
 const oppLinked = (row, oppIds) => !!row?.opportunityId && !!oppIds && oppIds.has(row.opportunityId);
 
-/** An activity or task belongs to an account through one of its deals or its own accountId. */
-export function linkedToAccount(row, account, oppIds) {
-    if (!row) return false;
-    if (oppLinked(row, oppIds)) return true;
-    return !!account?.id && row.accountId === account.id;
-}
+// Whether a row belongs to an ACCOUNT is accountRecords.js's (belongsToAccount, state §0.339): its own account, its
+// deal's, or one of its contacts' — the Accounts tab's, the account rail's and Reports' one rule. linkedToAccount, here,
+// left the contacts out.
 
 /**
  * An activity or task belongs to a contact through one of the contact's deals,

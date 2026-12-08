@@ -5,8 +5,11 @@ import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { T } from '../tokens.js';
 import { unarchived } from '../utils/pickLink.js';
-// Imported under another name: getWarmth's own `daysSince` (its result's key) would shadow it.
+// Imported under another name: a standing's own `daysSince` (its key) reads beside it.
 import { daysSince as daysSinceDay, todayLocal } from '../utils/dateLocal';
+import { accountLinks, accountStandings } from '../utils/accountRecords.js';
+import { bookLanes, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';
+import { contactsByAccount } from '../utils/mergeWindow.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -23,59 +26,14 @@ const avatarBg = name => {
     return p[Math.abs(h) % p.length];
 };
 
-// ── Warmth scoring ────────────────────────────────────────────
-// ── Merge completed tasks into activity feed for lastTouch / warmth ──────────
-function mergeWithCompletedTasks(activities, tasks, oppIds, accName) {
-    const completedTasks = (tasks || [])
-        .filter(t => t.completed || t.status === 'Completed')
-        .filter(t =>
-            (t.account||'').toLowerCase() === accName ||
-            (t.opportunityId && oppIds.includes(t.opportunityId))
-        )
-        .map(t => ({
-            id:            t.id,
-            type:          t.type || 'Task',
-            date:          t.completedDate || t.dueDate || '',
-            notes:         t.title || '',
-            opportunityId: t.opportunityId || '',
-            company:       t.account || accName,
-            _fromTask:     true,
-        }));
-    return [...(activities || []), ...completedTasks];
-}
+// ── Warmth ────────────────────────────────────────────────────
+// A row's pipeline, deals, last touch and warmth are its standing (accountRecords.js accountStandings, state §0.339):
+// its deals by their link, its activities and tasks by their account, deal or contacts, rolled up over its
+// sub-accounts; a touch done and dated today or earlier. The rule this file held matched activities by `a.company` and
+// tasks by `t.account` — no row has either — and deals by name.
 
-function getWarmth(account, opportunities, activities, tasks) {
-    const accName  = (account.name || '').toLowerCase();
-    const accOpps  = opportunities.filter(o => (o.account||'').toLowerCase() === accName);
-    const activeOpps = accOpps.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
-    const pipeline = activeOpps.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
-
-    const oppIds   = accOpps.map(o => o.id);
-    const merged   = mergeWithCompletedTasks(activities, tasks, oppIds, accName);
-    const accActs  = merged.filter(a =>
-        (a.company||'').toLowerCase() === accName ||
-        (a.opportunityId && oppIds.includes(a.opportunityId))
-    ).sort((a,b) => (b.date||'').localeCompare(a.date||''));
-
-    const lastAct   = accActs[0];
-    const daysSince = lastAct?.date
-        ? daysSinceDay(lastAct.date)   // calendar days (state §0.240): it read -1 before noon
-        : null;
-
-    let warmth = 'cold';
-    if (pipeline > 0) {
-        if      (daysSince !== null && daysSince < 7)  warmth = 'hot';
-        else if (daysSince !== null && daysSince < 30) warmth = 'warm';
-        else if (daysSince !== null && daysSince < 90) warmth = 'cool';
-        else warmth = 'cold';
-    } else {
-        if      (daysSince !== null && daysSince < 14) warmth = 'warm';
-        else if (daysSince !== null && daysSince < 60) warmth = 'cool';
-        else warmth = 'cold';
-    }
-
-    return { warmth, pipeline, activeOpps, daysSince, lastAct };
-}
+// What a rolled-up row says it counts (Jeff, 7 Dec: "Roll them up").
+const includesWords = (n) => `Pipeline, deals and last contact include ${n} sub-account${n !== 1 ? 's' : ''} beneath it`;
 
 const warmthColor = w => w === 'hot' ? T.danger : w === 'warm' ? T.warn : w === 'cool' ? T.info : T.inkMuted;
 
@@ -128,11 +86,12 @@ function SortHeader({ label, field, currentField, currentDir, onSort, style = {}
 // ── Account card for Business Book lanes ─────────────────────
 function AccountCard({ account, warmthData, onClick, selectMode, isSelected, onToggleSelect }) {
     const [hov, setHov] = useState(false);
-    const { pipeline, activeOpps, daysSince, lastAct } = warmthData;
+    const { pipeline, activeOpps, lastTouch, subAccounts } = warmthData;
     const initials = (account.name||'').split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase();
 
     return (
         <div
+            title={subAccounts > 0 ? includesWords(subAccounts) : undefined}
             onClick={() => selectMode ? onToggleSelect(account.id) : onClick()}
             onMouseEnter={() => setHov(true)} onMouseLeave={() => setHov(false)}
             style={{
@@ -164,7 +123,7 @@ function AccountCard({ account, warmthData, onClick, selectMode, isSelected, onT
                 {[
                     { label: 'Pipeline', value: pipeline > 0 ? fmtArr(pipeline) : '—' },
                     { label: 'Deals',    value: activeOpps.length || '—' },
-                    { label: 'Touch',    value: lastAct?.date ? relDate(lastAct.date) : '—' },
+                    { label: 'Touch',    value: lastTouch?.day ? relDate(lastTouch.day) : '—' },
                 ].map(({ label, value }) => (
                     <div key={label}>
                         <div style={{ fontSize: 9, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
@@ -177,7 +136,10 @@ function AccountCard({ account, warmthData, onClick, selectMode, isSelected, onT
 }
 
 // ── Sub-account side drawer ───────────────────────────────────
-function SubAccountDrawer({ parentAccount, subAccounts, contacts, onClose, onView }) {
+// contactCounts: each account's live contacts as its rail reads them (mergeWindow.js contactsByAccount) — by the
+// contact's link, else the one live account its company names. It counted contacts whose company text was the
+// sub-account's name: a linked contact with other text was left out, and twins each counted the other's.
+function SubAccountDrawer({ parentAccount, subAccounts, contactCounts, onClose, onView }) {
     const [q, setQ] = useState('');
     const inputRef = useRef(null);
 
@@ -196,9 +158,7 @@ function SubAccountDrawer({ parentAccount, subAccounts, contacts, onClose, onVie
         !q.trim() || (s.name||'').toLowerCase().includes(q.toLowerCase())
     );
 
-    const totalContacts = subAccounts.reduce((sum, s) => {
-        return sum + contacts.filter(c => (c.company||'').toLowerCase() === (s.name||'').toLowerCase()).length;
-    }, 0);
+    const totalContacts = subAccounts.reduce((sum, s) => sum + (contactCounts.get(s.id) || 0), 0);
 
     return (
         <>
@@ -259,9 +219,7 @@ function SubAccountDrawer({ parentAccount, subAccounts, contacts, onClose, onVie
                             {q ? `No sub-accounts match "${q}"` : 'No sub-accounts'}
                         </div>
                     ) : filtered.map((sub, i) => {
-                        const subContactCount = contacts.filter(c =>
-                            (c.company||'').toLowerCase() === (sub.name||'').toLowerCase()
-                        ).length;
+                        const subContactCount = contactCounts.get(sub.id) || 0;
                         const industry = sub.verticalMarket || sub.industry || null;
                         return (
                             <div
@@ -309,16 +267,15 @@ function SubAccountDrawer({ parentAccount, subAccounts, contacts, onClose, onVie
 
 // ── Account row — sub-accounts open in side drawer, not inline ───
 function AccountRow({
-    account, warmthData, contacts, onView, onEdit,
+    account, warmthData, contactCount, onView, onEdit,
     isEven, selectMode, isSelected, onToggleSelect,
-    getSubAccounts, getWarmthFn, opportunities, activities,
+    getSubAccounts,
     onOpenDrawer,
     depth = 0,
 }) {
     const [hov, setHov] = useState(false);
-    const { warmth, pipeline, activeOpps, daysSince, lastAct } = warmthData;
+    const { warmth, pipeline, activeOpps, daysSince, lastTouch, subAccounts: countedIn } = warmthData;
     const dot = warmthColor(warmth);
-    const contactCount = contacts.filter(c => (c.company||'').toLowerCase() === (account.name||'').toLowerCase()).length;
     const effectiveOwner = account.accountOwner || account.assignedRep || '';
     const ownerInitials = effectiveOwner.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase();
 
@@ -385,11 +342,11 @@ function AccountRow({
                         {account.isVip && <span style={{ fontSize: 8, fontWeight: 700, color: T.goldInk, background: 'rgba(200,185,154,0.2)', padding: '1px 5px', borderRadius: T.r, border: `1px solid ${T.gold}`, letterSpacing: 0.5, flexShrink: 0 }}>VIP</span>}
                         {account.isDnc && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: T.r, border: `1px solid rgba(156,58,46,0.3)`, letterSpacing: 0.5, flexShrink: 0 }}>DNC</span>}
                     </div>
-                    <div style={{ fontSize: 10, color: T.inkMuted, marginTop: 1 }}>
+                    <div style={{ fontSize: 10, color: T.inkMuted, marginTop: 1 }} title={countedIn > 0 ? includesWords(countedIn) : undefined}>
                         {contactCount > 0 && `${contactCount} contact${contactCount!==1?'s':''}`}
-                        {contactCount > 0 && hasChildren && ' · '}
-                        {hasChildren && `${subAccounts.length} sub-account${subAccounts.length!==1?'s':''}`}
-                        {(contactCount > 0 || hasChildren) && account.employeeCount && ' · '}
+                        {contactCount > 0 && countedIn > 0 && ' · '}
+                        {countedIn > 0 && `${countedIn} sub-account${countedIn!==1?'s':''} included`}
+                        {(contactCount > 0 || countedIn > 0) && account.employeeCount && ' · '}
                         {account.employeeCount && `${account.employeeCount} employees`}
                     </div>
                 </div>
@@ -414,7 +371,7 @@ function AccountRow({
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, paddingRight: 8 }}>
                 <div style={{ width: 6, height: 6, borderRadius: '50%', background: dot, flexShrink: 0 }} />
                 <span style={{ fontSize: 11, color: daysSince !== null && daysSince < 7 ? T.danger : T.inkMuted }}>
-                    {lastAct?.date ? relDate(lastAct.date) : '—'}
+                    {lastTouch?.day ? relDate(lastTouch.day) : '—'}
                 </span>
             </div>
 
@@ -566,6 +523,123 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
     );
 }
 
+// ── The views — at module scope, their data as props (state §0.339; Jeff, 7 Dec: "Move them out") ─────────────
+// Each was a component declared inside AccountsTab: a new type every render, so each keystroke in the search box
+// unmounted every row and card and drew them again, and a card's hover was lost.
+
+// The table's column header row.
+function TableColumnHeader({ selectMode, allSelected, onSelectAll, sortField, sortDir, onSort }) {
+    return (
+        <div style={{
+            display: 'grid',
+            gridTemplateColumns: selectMode
+                ? '36px 3px 1fr 160px 100px 60px 120px 140px 28px'
+                : '3px 1fr 160px 100px 60px 120px 140px 28px',
+            alignItems: 'center', height: 34,
+            background: T.surface2, borderBottom: `1px solid ${T.border}`,
+            fontSize: 10, fontWeight: 700, color: T.inkMuted,
+            letterSpacing: 0.6, textTransform: 'uppercase', fontFamily: T.sans,
+            position: 'sticky', top: 0, zIndex: 1,
+        }}>
+            {selectMode && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={onSelectAll}>
+                    <div style={{ width: 14, height: 14, borderRadius: 3, border: `1.5px solid ${allSelected ? T.ink : T.borderStrong}`, background: allSelected ? T.ink : 'transparent', cursor: 'pointer' }} />
+                </div>
+            )}
+            <div />
+            <div style={{ paddingLeft: 12 }}>
+                <SortHeader label="Account"      field="name"        currentField={sortField} currentDir={sortDir} onSort={onSort} />
+            </div>
+            <SortHeader label="Industry"     field="industry"    currentField={sortField} currentDir={sortDir} onSort={onSort} style={{ paddingLeft: 8 }} />
+            <SortHeader label="Pipeline"     field="pipeline"    currentField={sortField} currentDir={sortDir} onSort={onSort} />
+            <SortHeader label="Deals"        field="deals"       currentField={sortField} currentDir={sortDir} onSort={onSort} style={{ textAlign: 'center', justifyContent: 'center' }} />
+            <SortHeader label="Last Contact" field="lastContact" currentField={sortField} currentDir={sortDir} onSort={onSort} />
+            <SortHeader label="Owner"        field="owner"       currentField={sortField} currentDir={sortDir} onSort={onSort} />
+            <div />
+        </div>
+    );
+}
+
+// No rows: words for a filter that matches none, else the first account's button.
+function EmptyState({ filtering, canEdit, onAdd }) {
+    return (
+        <div style={{ padding: '3rem', textAlign: 'center', color: T.inkMuted, fontSize: 13, fontFamily: T.sans }}>
+            {filtering ? 'No accounts match the current filter.' : 'No accounts yet — add your first one.'}
+            {canEdit && !filtering && (
+                <div style={{ marginTop: 12 }}>
+                    <button onClick={onAdd} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 14px', background: T.ink, border: 'none', color: T.surface, fontSize: 12, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
+                        <Icon name="plus" size={12} color={T.surface} /> New account
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
+
+// The Signal and List views: one table, the rows in the order handed in (sortedFiltered; listOrder's).
+function AccountTable({ rows, warmthMap, contactCounts, selectedIds, empty, header, rowProps }) {
+    return (
+        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r+1, overflow: 'hidden' }}>
+            <TableColumnHeader {...header} />
+            {rows.length === 0
+                ? <EmptyState {...empty} />
+                : rows.map((acc, i) => (
+                    <AccountRow key={acc.id} account={acc} warmthData={warmthMap[acc.id]}
+                        contactCount={contactCounts.get(acc.id) || 0}
+                        isEven={i%2===0} isSelected={selectedIds.includes(acc.id)}
+                        {...rowProps} />
+                ))
+            }
+        </div>
+    );
+}
+
+const LANE_ACCENTS = { attention: T.danger, pipeline: T.gold, recent: T.ok, dormant: T.inkMuted };
+
+// One Business Book lane: its cards, and a See all that opens the filter holding the lane's own set.
+function Lane({ lane, warmthMap, selectMode, selectedIds, onToggleSelect, onView, onSeeAll }) {
+    const { title, subtitle, accts, seeAll, key } = lane;
+    if (accts.length === 0) return null;
+    return (
+        <div style={{ marginBottom: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{ width: 3, height: 18, background: LANE_ACCENTS[key], borderRadius: 1, flexShrink: 0 }} />
+                    <div>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, fontFamily: T.sans }}>{title}</span>
+                        <span style={{ fontSize: 11, color: T.inkMuted, marginLeft: 8, fontFamily: T.sans }}>{`${accts.length} · ${subtitle}`}</span>
+                    </div>
+                </div>
+                {seeAll && (
+                    <button
+                        onClick={() => onSeeAll(seeAll)}
+                        style={{ fontSize: 11, color: T.goldInk, background: 'none', border: 'none', cursor: 'pointer', fontFamily: T.sans, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}>
+                        See all <Icon name="chevron-right" size={11} color={T.goldInk} />
+                    </button>
+                )}
+            </div>
+            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+                {accts.map(acc => (
+                    <AccountCard key={acc.id} account={acc} warmthData={warmthMap[acc.id]}
+                        onClick={() => onView(acc)}
+                        selectMode={selectMode} isSelected={selectedIds.includes(acc.id)} onToggleSelect={onToggleSelect} />
+                ))}
+            </div>
+        </div>
+    );
+}
+
+// The Business Book: the four lanes over the filtered accounts (accountBook.js bookLanes).
+function BusinessBookView({ filtered, warmthMap, empty, laneProps }) {
+    const lanes = bookLanes(filtered, a => warmthMap[a.id]);
+    return (
+        <div>
+            {lanes.map(lane => <Lane key={lane.key} lane={lane} warmthMap={warmthMap} {...laneProps} />)}
+            {filtered.length === 0 && <EmptyState {...empty} />}
+        </div>
+    );
+}
+
 // ── Main AccountsTab ──────────────────────────────────────────
 export default function AccountsTab({ initialAccountSegmentFilter = '__all__', initialIndustryFilter = '__all__', onDeepFilterConsumed } = {}) {
     const {
@@ -574,7 +648,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         currentUser, currentUserId, userRole, canSeeAll,
         exportToCSV, exportingCSV,
         showConfirm, softDelete, setUndoToast,
-        getSubAccounts, getAccountRollup,
+        getSubAccounts,
         visibleAccounts: allVisibleAccounts,
         handleDeleteAccounts,
         setCsvImportType, setShowCsvImportModal,
@@ -606,9 +680,11 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         const live = unarchived(allVisibleAccounts);
         return scope === 'mine' ? live.filter(r => !r.ownerId || r.ownerId === currentUserId) : live;
     }, [scope, allVisibleAccounts, currentUserId]);
-    // The contacts a row's "N contacts" and the Sub-accounts drawer count (state §0.206 — "Hide contacts too"): one
-    // merged away is not counted — the Contacts tab does not list it either.
-    const shownContacts = useMemo(() => unarchived(contacts), [contacts]);
+    // The contacts a row's "N contacts" and the Sub-accounts drawer count: each live contact once, on the account its
+    // rail reads it on (state §0.339; mergeWindow.js contactsByAccount) — one merged away is not counted (state §0.206,
+    // "Hide contacts too"). They were counted by company text: a contact linked to the account with other text was
+    // left out, and twins of one name each counted the other's.
+    const contactCounts = useMemo(() => contactsByAccount(contacts, accounts), [contacts, accounts]);
 
     // ── View + sort state ─────────────────────────────────────
     const [view, setView]           = useState(() => localStorage.getItem('accounts:view') || 'signal');
@@ -618,7 +694,6 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const [search, setSearch]       = useState('');
     const [sortField, setSortField] = useState('warmth');
     const [sortDir,   setSortDir]   = useState('asc');
-    const [expandedIds, setExpandedIds] = useState({});  // { [accountId]: bool }
     const [filterOpen, setFilterOpen]   = useState(false);
     const [panelFilters, setPanelFilters] = useState(() => ({
         industry: initialIndustryFilter || '__all__', owner: '__all__', hasPipe: '__all__',
@@ -650,14 +725,14 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         else { setSortField(field); setSortDir('asc'); }
     };
 
-    const toggleExpand = (id) => setExpandedIds(prev => ({ ...prev, [id]: !prev[id] }));
-
-    // ── Warmth map ────────────────────────────────────────────
+    // ── Warmth map: each row's standing (accountRecords.js, state §0.339) ──────────────────
+    // The links are worked out once over the app's whole lists — a sub-account, a merged-away account or contact is
+    // what a link resolves through — and each row reads its own and its sub-accounts' records by id.
+    const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
     const warmthMap = useMemo(() => {
-        const map = {};
-        visibleAccounts.forEach(acc => { map[acc.id] = getWarmth(acc, opportunities, activities, tasks); });
-        return map;
-    }, [visibleAccounts, opportunities, activities, tasks]);
+        const s = accountStandings(visibleAccounts.map(a => a.id), links, { deals: opportunities, activities, tasks });
+        return Object.fromEntries(s);
+    }, [visibleAccounts, links, opportunities, activities, tasks]);
 
     // ── Filtered accounts ─────────────────────────────────────
     const filtered = useMemo(() => {
@@ -674,9 +749,9 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
             );
         }
 
-        // Warmth chip filter
+        // Warmth chip filter — a warmth, or Recent (a touch in the last 7 days: the Recent activity lane's own set)
         if (warmthFilter !== 'all') {
-            list = list.filter(a => warmthMap[a.id]?.warmth === warmthFilter);
+            list = list.filter(a => touchFilterHolds(warmthMap[a.id], warmthFilter));
         }
 
         // Panel filters
@@ -709,8 +784,11 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
 
     // Warmth counts (from unfiltered visible list)
     const counts = useMemo(() => {
-        const c = { all: visibleAccounts.length, hot: 0, warm: 0, cool: 0, cold: 0 };
-        visibleAccounts.forEach(a => { const w = warmthMap[a.id]?.warmth; if (w) c[w]++; });
+        const c = { all: visibleAccounts.length, hot: 0, warm: 0, cool: 0, cold: 0, recent: 0 };
+        visibleAccounts.forEach(a => {
+            const w = warmthMap[a.id]?.warmth; if (w) c[w]++;
+            if (touchFilterHolds(warmthMap[a.id], 'recent')) c.recent++;
+        });
         return c;
     }, [visibleAccounts, warmthMap]);
 
@@ -757,9 +835,11 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const toggleSelectAll = () => setSelectedIds(prev => prev.length === filtered.length ? [] : filtered.map(a => a.id));
 
     // ── Export — enriched with warmth data ───────────────────
+    // In the order the view draws (accountBook.js exportOrder, state §0.339): it wrote the filter's order whatever
+    // the screen showed. Its figures are the row's, sub-accounts included — the file says how many.
     const handleExport = () => {
-        const headers = ['Account Name', 'Industry', 'Owner', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Phone', 'Website'];
-        const rows = filtered.map(a => {
+        const headers = ['Account Name', 'Industry', 'Owner', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Sub-Accounts Included', 'Phone', 'Website'];
+        const rows = exportOrder(view, filtered, sortedFiltered, sortField).map(a => {
             const w = warmthMap[a.id];
             return [
                 a.name,
@@ -767,8 +847,9 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                 a.accountOwner || a.assignedRep || '',
                 w?.pipeline || 0,
                 w?.activeOpps?.length || 0,
-                w?.lastAct?.date || '',   // the stored day (state §0.337): "3d ago" was wrong the next day, and no spreadsheet reads it
+                w?.lastTouch?.day || '',   // the stored day (state §0.337): "3d ago" was wrong the next day, and no spreadsheet reads it
                 w?.warmth || '',
+                w?.subAccounts || 0,
                 a.phone || '',
                 a.website || '',
             ];
@@ -783,148 +864,25 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         { id: 'signal',   label: 'Signal',        icon: 'signal' },
     ];
 
-    // ── Shared table column header row ────────────────────────
-    const TableColumnHeader = ({ selectMode: sm, allSelected, onSelectAll }) => (
-        <div style={{
-            display: 'grid',
-            gridTemplateColumns: sm
-                ? '36px 3px 1fr 160px 100px 60px 120px 140px 28px'
-                : '3px 1fr 160px 100px 60px 120px 140px 28px',
-            alignItems: 'center', height: 34,
-            background: T.surface2, borderBottom: `1px solid ${T.border}`,
-            fontSize: 10, fontWeight: 700, color: T.inkMuted,
-            letterSpacing: 0.6, textTransform: 'uppercase', fontFamily: T.sans,
-            position: 'sticky', top: 0, zIndex: 1,
-        }}>
-            {sm && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={onSelectAll}>
-                    <div style={{ width: 14, height: 14, borderRadius: 3, border: `1.5px solid ${allSelected ? T.ink : T.borderStrong}`, background: allSelected ? T.ink : 'transparent', cursor: 'pointer' }} />
-                </div>
-            )}
-            <div />
-            <div style={{ paddingLeft: 12 }}>
-                <SortHeader label="Account"      field="name"        currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-            </div>
-            <SortHeader label="Industry"     field="industry"    currentField={sortField} currentDir={sortDir} onSort={handleSort} style={{ paddingLeft: 8 }} />
-            <SortHeader label="Pipeline"     field="pipeline"    currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-            <SortHeader label="Deals"        field="deals"       currentField={sortField} currentDir={sortDir} onSort={handleSort} style={{ textAlign: 'center', justifyContent: 'center' }} />
-            <SortHeader label="Last Contact" field="lastContact" currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-            <SortHeader label="Owner"        field="owner"       currentField={sortField} currentDir={sortDir} onSort={handleSort} />
-            <div />
-        </div>
-    );
-
+    // ── What the views are handed (they are drawn at module scope, state §0.339) ──────────
+    const filtering = !!search || warmthFilter !== 'all' || activePanelFilterCount > 0;
+    const empty = { filtering, canEdit, onAdd: handleAddAccount };
+    const header = {
+        selectMode, allSelected: selectedIds.length === filtered.length && filtered.length > 0, onSelectAll: toggleSelectAll,
+        sortField, sortDir, onSort: handleSort,
+    };
     const sharedRowProps = {
-        contacts: shownContacts, getSubAccounts, getWarmthFn: getWarmth,
-        opportunities, activities,
+        getSubAccounts,
         selectMode, onToggleSelect: toggleSelect,
         onView: setViewingAccount, onEdit: handleEditAccount,
         onOpenDrawer: (account, subs) => setDrawerAccount({ account, subs }),
     };
-
-    // ── Signal view ───────────────────────────────────────────
-    const SignalView = () => (
-        <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r+1, overflow: 'hidden' }}>
-            <TableColumnHeader selectMode={selectMode} allSelected={selectedIds.length === filtered.length && filtered.length > 0} onSelectAll={toggleSelectAll} />
-            {sortedFiltered.length === 0
-                ? <EmptyState />
-                : sortedFiltered.map((acc, i) => (
-                    <AccountRow key={acc.id} account={acc} warmthData={warmthMap[acc.id]}
-                        isEven={i%2===0} isSelected={selectedIds.includes(acc.id)}
-                        expanded={!!expandedIds[acc.id]} onToggleExpand={toggleExpand}
-                        {...sharedRowProps} />
-                ))
-            }
-        </div>
-    );
-
-    // ── Business Book view ────────────────────────────────────
-    const BusinessBookView = () => {
-        const needsAttn    = filtered.filter(a => { const w = warmthMap[a.id]; return w?.activeOpps.length > 0 && (w?.daysSince === null || w?.daysSince > 21); });
-        const topPipeline  = [...filtered].filter(a => (warmthMap[a.id]?.pipeline||0) > 0).sort((a,b) => (warmthMap[b.id]?.pipeline||0) - (warmthMap[a.id]?.pipeline||0));
-        const recentAct    = [...filtered].filter(a => { const ds = warmthMap[a.id]?.daysSince; return ds !== null && ds <= 7; }).sort((a,b) => (warmthMap[a.id]?.daysSince||999) - (warmthMap[b.id]?.daysSince||999));
-        const dormant      = filtered.filter(a => { const w = warmthMap[a.id]; return w?.warmth === 'cold' || w?.daysSince === null; });
-
-        const Lane = ({ title, subtitle, accts, accentColor, warmthKey }) => {
-            if (accts.length === 0) return null;
-            return (
-                <div style={{ marginBottom: 20 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div style={{ width: 3, height: 18, background: accentColor, borderRadius: 1, flexShrink: 0 }} />
-                            <div>
-                                <span style={{ fontSize: 14, fontWeight: 700, color: T.ink, fontFamily: T.sans }}>{title}</span>
-                                {subtitle && <span style={{ fontSize: 11, color: T.inkMuted, marginLeft: 8, fontFamily: T.sans }}>{subtitle}</span>}
-                            </div>
-                        </div>
-                        {/* "See all" navigates to signal/list view filtered by warmth */}
-                        {warmthKey && (
-                            <button
-                                onClick={() => { setWarmthFilter(warmthKey); setViewPersist('signal'); }}
-                                style={{ fontSize: 11, color: T.goldInk, background: 'none', border: 'none', cursor: 'pointer', fontFamily: T.sans, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3 }}>
-                                See all <Icon name="chevron-right" size={11} color={T.goldInk} />
-                            </button>
-                        )}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-                        {accts.map(acc => (
-                            <AccountCard key={acc.id} account={acc} warmthData={warmthMap[acc.id]}
-                                onClick={() => setViewingAccount(acc)}
-                                selectMode={selectMode} isSelected={selectedIds.includes(acc.id)} onToggleSelect={toggleSelect} />
-                        ))}
-                    </div>
-                </div>
-            );
-        };
-
-        return (
-            <div>
-                <Lane title="Needs attention"     subtitle={`${needsAttn.length} · Open pipeline, no contact in 21+ days`}  accts={needsAttn}   accentColor={T.danger}   warmthKey={null} />
-                <Lane title="Top by pipeline"     subtitle={`${topPipeline.length} · Your biggest open opportunities`}       accts={topPipeline} accentColor={T.gold}     warmthKey={null} />
-                <Lane title="Recent activity"     subtitle={`${recentAct.length} · Accounts you've been working this week`}  accts={recentAct}   accentColor={T.ok}       warmthKey="hot"  />
-                <Lane title="Dormant"             subtitle={`${dormant.length} · No recent contact or pipeline`}              accts={dormant}     accentColor={T.inkMuted} warmthKey="cold" />
-                {filtered.length === 0 && <EmptyState />}
-            </div>
-        );
+    const tableProps = { warmthMap, contactCounts, selectedIds, empty, header, rowProps: sharedRowProps };
+    const laneProps = {
+        selectMode, selectedIds, onToggleSelect: toggleSelect, onView: setViewingAccount,
+        // "See all" opens the filter whose set is the lane's own, in the Signal view
+        onSeeAll: (key) => { setWarmthFilter(key); setViewPersist('signal'); },
     };
-
-    // ── List view ─────────────────────────────────────────────
-    const ListView = () => {
-        // List uses name sort by default, overrides sortField for display
-        const listSorted = [...filtered].sort((a,b) => {
-            if (sortField === 'warmth') return (a.name||'').localeCompare(b.name||''); // default to A-Z
-            return sortedFiltered.indexOf(a) - sortedFiltered.indexOf(b);
-        });
-        return (
-            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r+1, overflow: 'hidden' }}>
-                <TableColumnHeader selectMode={selectMode} allSelected={selectedIds.length === filtered.length && filtered.length > 0} onSelectAll={toggleSelectAll} />
-                {listSorted.length === 0
-                    ? <EmptyState />
-                    : listSorted.map((acc, i) => (
-                        <AccountRow key={acc.id} account={acc} warmthData={warmthMap[acc.id]}
-                            isEven={i%2===0} isSelected={selectedIds.includes(acc.id)}
-                            expanded={!!expandedIds[acc.id]} onToggleExpand={toggleExpand}
-                            {...sharedRowProps} />
-                    ))
-                }
-            </div>
-        );
-    };
-
-    const EmptyState = () => (
-        <div style={{ padding: '3rem', textAlign: 'center', color: T.inkMuted, fontSize: 13, fontFamily: T.sans }}>
-            {search || warmthFilter !== 'all' || activePanelFilterCount > 0
-                ? 'No accounts match the current filter.'
-                : 'No accounts yet — add your first one.'}
-            {canEdit && !search && warmthFilter === 'all' && activePanelFilterCount === 0 && (
-                <div style={{ marginTop: 12 }}>
-                    <button onClick={handleAddAccount} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 14px', background: T.ink, border: 'none', color: T.surface, fontSize: 12, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
-                        <Icon name="plus" size={12} color={T.surface} /> New account
-                    </button>
-                </div>
-            )}
-        </div>
-    );
 
     // ── Header (inline JSX — NOT a const component, prevents input remount on re-render) ──
     const headerJSX = (
@@ -1066,6 +1024,8 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                 { key: 'warm', label: 'Warm',         dot: T.warn,     count: counts.warm },
                 { key: 'cool', label: 'Cool',         dot: T.info,     count: counts.cool },
                 { key: 'cold', label: 'Needs reach',  dot: T.inkMuted, count: counts.cold },
+                // Recent activity's See all opens this one: a touch in the last 7 days, any warmth (state §0.339)
+                { key: 'recent', label: 'Last 7 days', dot: T.ok,      count: counts.recent },
             ].map(({ key, label, dot, count }) => {
                 const active = warmthFilter === key;
                 return (
@@ -1143,15 +1103,15 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                 <SubAccountDrawer
                     parentAccount={drawerAccount.account}
                     subAccounts={drawerAccount.subs}
-                    contacts={shownContacts}
+                    contactCounts={contactCounts}
                     onClose={() => setDrawerAccount(null)}
                     onView={(acc) => { setDrawerAccount(null); setViewingAccount(acc); }}
                 />
             )}
 
-            {view === 'list'     && <ListView />}
-            {view === 'business' && <BusinessBookView />}
-            {view === 'signal'   && <SignalView />}
+            {view === 'list'     && <AccountTable rows={listOrder(filtered, sortedFiltered, sortField)} {...tableProps} />}
+            {view === 'business' && <BusinessBookView filtered={filtered} warmthMap={warmthMap} empty={empty} laneProps={laneProps} />}
+            {view === 'signal'   && <AccountTable rows={sortedFiltered} {...tableProps} />}
         </div>
     );
 }

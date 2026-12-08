@@ -1254,19 +1254,8 @@ loadMyProfile(organization?.id || null);
         return 'stage-qualification';
     };
 
-    // Account hierarchy rollup helper — returns combined stats for a parent + all its sub-accounts
-    const getAccountRollup = (acc) => {
-        const subs = getSubAccounts(acc.id);
-        const names = [acc.name.toLowerCase(), ...subs.map(s => s.name.toLowerCase())];
-        const allOpps = opportunities.filter(o => o.account && names.includes(o.account.toLowerCase()));
-        const openOpps = allOpps.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
-        const wonOpps = allOpps.filter(o => o.stage === 'Closed Won');
-        const pipeline = openOpps.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0);
-        const wonArr = wonOpps.reduce((s, o) => s + (parseFloat(o.arr) || 0) + (parseFloat(o.implementationCost) || 0), 0);
-        const allContacts = contacts.filter(c => c.company && names.includes(c.company.toLowerCase()));
-        const hasSubs = subs.length > 0;
-        return { allOpps, openOpps, wonOpps, pipeline, wonArr, allContacts, hasSubs, subCount: subs.length };
-    };
+    // An account's standing — its deals, logs and sub-accounts — is accountRecords.js's (state §0.339): the rollup
+    // that stood here matched deals and contacts by name, and nothing read it but the Contacts tab's card.
     // Activity Management Handlers
     const handleAddActivity = (opportunityId = null, contactId = null) => {
         setEditingActivity(null);
@@ -1917,7 +1906,6 @@ loadMyProfile(organization?.id || null);
         handleSaveAccount,
         handleDeleteContacts,
         getSubAccounts,
-        getAccountRollup,
         handleSaveContact,
         handleDeleteTask,
         handleSaveTask,

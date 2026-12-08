@@ -8,6 +8,7 @@ import { maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { isoLocal, shortDayLabel } from '../utils/dateLocal';
 import { T } from '../tokens.js';
+import { accountLinks, logAccountName } from '../utils/accountRecords.js';
 
 // ── Design tokens ──────────────────────────────────────────────
 
@@ -52,38 +53,11 @@ const fmtAgo = iso => {
     return then.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-function resolveAccountName(item, opportunities, accounts) {
-    if (item.accountId) {
-        const a = accounts.find(a => a.id === item.accountId);
-        if (a) return a.name;
-    }
-    if (item.opportunityId) {
-        const opp = opportunities.find(o => o.id === item.opportunityId);
-        if (opp) {
-            if (opp.accountId) {
-                const a = accounts.find(a => a.id === opp.accountId);
-                if (a) return a.name;
-            }
-            if (opp.account) return opp.account;
-        }
-    }
-    if (item.account) return item.account;
-    return null;
-}
-
-// For a logged activity, resolve the company to display: account / opp link first,
-// then fall back to the (first) linked contact's company so contact-only activities
-// still surface a company in the feed (matches the rail rollups).
-function resolveActivityAccount(item, opportunities, accounts, contacts) {
-    const base = resolveAccountName(item, opportunities, accounts);
-    if (base) return base;
-    const cid = (Array.isArray(item.contactIds) && item.contactIds[0]) || item.contactId;
-    if (cid) {
-        const c = (contacts || []).find(x => x.id === cid);
-        if (c && c.company) return c.company;
-    }
-    return '';
-}
+// A row's account, for its line and the account filter and search, is accountRecords.js logAccountName (state
+// §0.339): its own account by id (one merged away named as the one it was merged into), else its deal's account by
+// the deal's link, else the name the deal carries, else its first contact's account — worked out once, on the feed
+// item (`accountName`). It read an `account` field off the task and the activity — neither has one — and a contact's
+// company text.
 
 // ── Type icon map ───────────────────────────────────────────────
 const TYPE_META = {
@@ -166,7 +140,7 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
     const snoozeRef                       = useRef(null);
 
     const opp     = task.opportunityId ? opportunities.find(o => o.id === task.opportunityId) : null;
-    const account = opp?.account || task.account || '';
+    const account = task.accountName || '';
     const meta    = getTypeMeta(task.type);
     const timeStr = isCompleted
         ? fmtClock(task.completedAt || task.updatedAt || task.when)
@@ -290,7 +264,7 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
 }
 
 // ── applyFilters — unchanged logic, new signature ───────────────
-function applyFilters(feed, { source, type, range, account, scope, search, currentUserId, opportunities, accounts }) {
+function applyFilters(feed, { source, type, range, account, scope, search, currentUserId }) {
     const now = new Date(); now.setHours(0, 0, 0, 0);
     return feed.filter(it => {
         if (source === 'open' && it.source !== 'task-open') return false;
@@ -305,12 +279,12 @@ function applyFilters(feed, { source, type, range, account, scope, search, curre
             if (it.ownerId && it.ownerId !== currentUserId) return false;
         }
         if (account && account !== 'all') {
-            const acctName = resolveAccountName(it, opportunities, accounts);
+            const acctName = it.accountName;
             if (!acctName || acctName !== account) return false;
         }
         if (search && search.trim()) {
             const q = search.trim().toLowerCase();
-            const acctName = (resolveAccountName(it, opportunities, accounts) || '').toLowerCase();
+            const acctName = (it.accountName || '').toLowerCase();
             const title    = (it.title || '').toLowerCase();
             const typeStr  = (it.type || '').toLowerCase();
             if (!title.includes(q) && !acctName.includes(q) && !typeStr.includes(q)) return false;
@@ -544,12 +518,14 @@ export default function TasksTab() {
     const todayDisplay = useMemo(() => new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }), []);
 
     // ── Build unified feed ─────────────────────────────────────
+    const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
     const allFeedItems = useMemo(() => {
         const items = [];
+        const named = (row) => logAccountName(row, links, opportunities, { viaContacts: true });
         const openTasks = visibleTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed');
-        openTasks.forEach(t => items.push({ ...t, source: 'task-open', when: t.dueDate ? t.dueDate + 'T' + (t.dueTime || '12:00') + ':00' : new Date().toISOString() }));
+        openTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-open', when: t.dueDate ? t.dueDate + 'T' + (t.dueTime || '12:00') + ':00' : new Date().toISOString() }));
         const completedTasks = visibleTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) === 'Completed');
-        completedTasks.forEach(t => items.push({ ...t, source: 'task-completed', when: t.completedAt || t.updatedAt || (t.dueDate ? t.dueDate + 'T12:00:00' : new Date().toISOString()) }));
+        completedTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-completed', when: t.completedAt || t.updatedAt || (t.dueDate ? t.dueDate + 'T12:00:00' : new Date().toISOString()) }));
         // No client-side author filter: the server scopes activities per role
         // (own + unassigned for a rep) since the 28 Aug GET-scoping batch, and
         // a name-based filter here could only HIDE rows the server granted
@@ -560,11 +536,11 @@ export default function TasksTab() {
             source: 'log',
             type:    a.type || 'Note',
             title:   a.title || a.notes || a.subject || a.type || 'Activity',
-            account: a.account || resolveActivityAccount(a, opportunities, accounts, contacts),
+            accountName: named(a),
             when:    a.date ? a.date + 'T12:00:00' : (a.createdAt || new Date().toISOString()),
         }));
         return items;
-    }, [visibleTasks, activities, opportunities, accounts, contacts]);
+    }, [visibleTasks, activities, opportunities, links]);
 
     // ── Header counts (unfiltered) ─────────────────────────────
     const headerCounts = useMemo(() => ({
@@ -576,8 +552,8 @@ export default function TasksTab() {
 
     // ── Apply filters ──────────────────────────────────────────
     const filtered = useMemo(() => applyFilters(allFeedItems, {
-        source: 'all', type: 'all', range, account: 'all', scope, search, currentUserId, opportunities, accounts,
-    }), [allFeedItems, range, scope, search, currentUserId, opportunities, accounts]);
+        source: 'all', type: 'all', range, account: 'all', scope, search, currentUserId,
+    }), [allFeedItems, range, scope, search, currentUserId]);
 
     // ── Buckets ────────────────────────────────────────────────
     const openItems = filtered.filter(f => f.source === 'task-open');
@@ -792,7 +768,7 @@ export default function TasksTab() {
                             <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
                                 {upcomingItems.slice(0, 4).map((t, i) => {
                                     const meta = getTypeMeta(t.type);
-                                    const account = resolveAccountName(t, opportunities, accounts) || '';
+                                    const account = t.accountName || '';
                                     return (
                                         <div key={t.id}
                                             onClick={() => setViewingTask(t)}
@@ -823,7 +799,7 @@ export default function TasksTab() {
                             <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
                                 {undatedItems.map((t, i) => {
                                     const meta = getTypeMeta(t.type);
-                                    const account = resolveAccountName(t, opportunities, accounts) || '';
+                                    const account = t.accountName || '';
                                     return (
                                         <div key={t.id}
                                             onClick={() => setViewingTask(t)}

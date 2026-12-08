@@ -12,6 +12,7 @@ import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
 import { isExplanation } from '../../utils/aiScore.js';
+import { accountLinks } from '../../utils/accountRecords.js';
 
 export default function MeetingPrepPanel() {
     const {
@@ -39,15 +40,21 @@ export default function MeetingPrepPanel() {
             return titleWords.some(w => haystack.includes(w));
         });
 
-    // Get contacts linked to this account — the live ones (state §0.209): a contact merged into another takes no slot.
-    const matchedContacts = matchedOpp
-        ? unarchived(contacts).filter(c => c.company?.toLowerCase() === (matchedOpp.account || '').toLowerCase() || c.accountId === (matchedOpp.accountId || ''))
+    // The deal's account and its people by their links (accountRecords.js, state §0.339): the account the deal stands
+    // on — by its link, one merged away as the one it was merged into, an unlinked deal on the ONE live account of its
+    // name, never twins — and each live contact on that account as its rail reads it (a contact merged into another
+    // takes no slot, state §0.209). It took the first account of the deal's name, and every contact whose company text
+    // was that name.
+    const links = matchedOpp ? accountLinks({ accounts, deals: opportunities, contacts }) : null;
+    const dealAccountId = links ? links.dealAccountOf(matchedOpp.id) : '';
+    const matchedContacts = dealAccountId
+        ? unarchived(contacts).filter(c => links.contactAccountOf(c.id) === dealAccountId)
             .slice(0, 5)
         : [];
 
     // Get account
-    const matchedAccount = matchedOpp
-        ? (accounts || []).find(a => a.name?.toLowerCase() === (matchedOpp.account || '').toLowerCase())
+    const matchedAccount = dealAccountId
+        ? (accounts || []).find(a => a.id === dealAccountId) || null
         : null;
 
     // Get recent activities

@@ -12,7 +12,7 @@ import AccountPicker from './AccountPicker';
 import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
-import { standsFor } from '../../utils/pickLink.js';
+import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
 
 // A deal's close date as "Nov 30, 2026"; a value that is not a date shows as it is
@@ -272,41 +272,31 @@ export default function AccountRail() {
     const accountsById = useMemo(() => new Map((accounts || []).map(a => [a.id, a])), [accounts]);
     const parentIds = useMemo(() => parentChoices(accounts, selfId, accountsById), [accounts, accountsById, selfId]);
 
-    // Prefer the real accountId link; fall back to the legacy company-name match for
-    // contacts not yet migrated/backfilled. Keeps the People list correct mid-migration. A contact linked by id to an
-    // account merged into this one is this one's too (state §0.209): an account merge renames contacts' company, not
-    // their accountId (OPEN_ITEMS §4.7); an Undo, the lists read again, gives it back.
-    const ownAccountIds = standsFor(account, accounts);
-    const accountContacts = (contacts || []).filter(c =>
-        c.accountId ? ownAccountIds.has(c.accountId) : (c.company === account?.name)
-    );
-    // The People list and its count (state §0.206 — "Hide contacts too"): a contact merged away is not listed.
-    // The Activity tab below keeps the whole list — an activity's contacts still name a merged-away contact
+    // What belongs to the account is accountRecords.js's one rule (state §0.339; Jeff, 7 Dec: "Account, deals,
+    // contacts"), the Accounts tab's and Reports' too, read for this account alone (no sub-accounts — they have
+    // their own section). The links are worked out once over the app's whole lists: an id merged into another stands
+    // for the one it was merged into (state §0.209) — a merge renames contacts' company, not their accountId
     // (OPEN_ITEMS §4.7).
-    const shownContacts = unarchived(accountContacts);
+    const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
+    const liveId = account ? links.liveOf(account.id) : '';
+    // People: each contact on the account its link names, else the ONE live account its company names (railLinks.js
+    // linkedAccount) — never twins. It read the company text as typed, so both twins listed a contact of their name.
+    // The People list and its count (state §0.206 — "Hide contacts too"): a contact merged away is not listed. The
+    // Activity History below still finds an activity naming one (belongsToAccount reads every contact's link —
+    // OPEN_ITEMS §4.7).
+    const shownContacts = unarchived(contacts).filter(c => !!liveId && links.contactAccountOf(c.id) === liveId);
 
-    const openOpps = (opportunities || []).filter(o => {
-        if (!account) return false;
-        const closed = ['closed won','closed lost','won','lost'];
-        const linked = o.accountId ? o.accountId === account.id : o.account === account.name;
-        return linked && !closed.includes((o.stage || '').toLowerCase());
-    });
+    // Its open deals: by the deal's link (a deal on an account merged into this one, this one's), an unlinked deal on
+    // the ONE live account of its name; open unless Closed Won or Closed Lost — the Accounts tab's count. It kept a
+    // closed list of its own and took an unlinked deal by its name as typed, twins both.
+    const openOpps = (opportunities || []).filter(o => !!liveId && dealOpen(o) && links.dealAccountOf(o.id) === liveId);
 
-    // Activities that roll up to this account, via ANY of:
-    //   - a direct accountId link (the Email/Call quick-log writes this)
-    //   - a contact of this account (accountContacts: the People list's, one merged away, and one linked by id to
-    //     an account merged into this one — state §0.209; OPEN_ITEMS §4.7)
-    //   - any opportunity belonging to this account (open OR closed)
+    // Activity History: an activity logged on the account (or one merged into it), on one of its deals (open or
+    // closed), or naming one of its contacts — merged-away ones too.
     const accountActivities = (() => {
         if (!account) return [];
-        const acctContactIds = new Set(accountContacts.map(c => c.id));
-        const acctOppIds = new Set((opportunities || []).filter(o => o.accountId ? o.accountId === account.id : o.account === account.name).map(o => o.id));
-        return (activities || []).filter(a =>
-            (a.accountId && a.accountId === account.id) ||
-            (a.contactId && acctContactIds.has(a.contactId)) ||
-            (Array.isArray(a.contactIds) && a.contactIds.some(id => acctContactIds.has(id))) ||
-            (a.opportunityId && acctOppIds.has(a.opportunityId))
-        ).sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));
+        return (activities || []).filter(a => belongsToAccount(a, account.id, links))
+            .sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));
     })();
 
     // ── Handlers ──────────────────────────────────────────────────────────────
