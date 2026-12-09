@@ -319,8 +319,8 @@ test('the panel renders the shared vocabulary — no local trigger list, a field
     assert.ok(!s.includes('placeholder="Field (e.g. stage, arr)"'), 'REGRESSION: a typed field name a typo turns into "never matches"');
     assert.ok(s.includes("    const addCond = () => setConds(p => [...p, { field: conditionFields(trigger)[0]?.key || '', operator:'eq', value:'' }]);"));
     assert.ok(s.includes('const MergeHint = ({ fields, only }) => ('), 'module scope (§16); `only` names the inputs it fills (§0.343)');
-    assert.ok(s.includes('const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster }) => {'));
-    assert.ok(s.includes('fields={conditionFields(trigger)}/>)}'));
+    assert.ok(s.includes('const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster, heldActions }) => {'));
+    assert.ok(s.includes('fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []}/>)}'));
     assert.ok(s.includes('placeholder="e.g. Follow up with {{account}}"'), 'the placeholder promises what the engine renders');
     assert.ok(s.includes("<textarea value={action.params.notes||''} onChange={e => setAction(idx,'notes',e.target.value)}"), 'notes reach the task\'s description');
     assert.ok(s.includes("const defaultParams = (type) => type === 'create_task' ? { title:'', dueOffsetDays:1, priority:'Medium' }"), 'switching to create_task keeps the defaults the inputs show');
@@ -359,7 +359,7 @@ test('the panel picks the assignee from the roster and stores both keys; the eng
     assert.ok(s.includes("<select value={assignee.value} onChange={e => setAssignee(idx, e.target.value)} style={sel}>"), 'a SELECT, not a typed name');
     assert.ok(s.includes('{assignee.options.map(o => <option key={o.value} value={o.value} disabled={!!o.disabled}>{o.label}</option>)}'), 'a held name drawn disabled (§0.320)');
     assert.ok(!s.includes('placeholder="leave blank = use deal rep"'), 'the typed input is gone');
-    assert.ok(s.includes('setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)}/>)}'));
+    assert.ok(s.includes('setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []}/>)}'));
     assert.ok(s.includes("{a.type==='create_task' && a.params?.assignedTo && <span style={{ fontSize:12, color:T.inkMuted }}>→ {a.params.assignedTo}</span>}"), 'the review names the assignee');
     const e = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(e.includes("import { resolveOwnerId } from './_lib.mjs';"));
@@ -432,7 +432,8 @@ test('the Update field action saves what it shows — a select over the allowlis
     assert.ok(!s.includes('placeholder="forecastCategory"'), 'REGRESSION: a typed column name');
     assert.ok(s.includes("        : type === 'update_field' ? { entity:'opportunity', field:'', value:'' }"), 'the entity the select shows is stored');
     assert.ok(s.includes("        if (actions.some(a => a.type === 'update_field' && !a.params?.field)) { setError('Update field: choose the field to set'); return; }"));
-    assert.ok(s.includes("        if (actions.some(a => a.type === 'webhook' && !a.params?.url?.trim())) { setError('Fire webhook: an endpoint URL is required'); return; }"));
+    // A webhook's address: blank, more than one, or one the rule refuses — refused at Save, the server's rule (state §0.346).
+    assert.ok(s.includes("        const badHook = webhookUrlsRefused(actions, editing ? rule?.actions : []);\n        if (badHook) { setError(badHook.error); setStep(3); return; }"));
     assert.ok(s.includes("'— no field chosen'"), 'the review says so too');
 });
 
@@ -461,7 +462,9 @@ test('an existing automation can be EDITED — the same modal seeded from the ru
         ['conditions',   '            if (data.conditions   !== undefined) updates.conditions   = data.conditions;'],
         ['actions',      '            if (data.actions      !== undefined) updates.actions      = data.actions;'],
     ]) assert.ok(fn.includes(line), `PUT applies ${k}`);
-    assert.ok(fn.includes('.where(and(eq(automations.id, data.id), eq(automations.orgId, orgId)))'), 'org-scoped');
+    // Moved in §0.346: a non-Admin's save of actions also holds the actions it was judged on — org-scoped either way.
+    assert.ok(fn.includes(": and(eq(automations.id, data.id), eq(automations.orgId, orgId)))"), 'org-scoped');
+    assert.ok(fn.includes("? and(eq(automations.id, data.id), eq(automations.orgId, orgId), sql`"), 'org-scoped');
 });
 
 // ── §0.132: task.overdue, Slack blocks ───────────────────────────────────────

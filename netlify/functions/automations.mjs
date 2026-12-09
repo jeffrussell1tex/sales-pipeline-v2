@@ -11,7 +11,7 @@
 
 import { db }          from '../../db/index.js';
 import { automations, automationRuns } from '../../db/schema.js';
-import { eq, and, desc, asc } from 'drizzle-orm';
+import { eq, and, desc, asc, sql } from 'drizzle-orm';
 import { verifyAuth }  from './auth.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
@@ -23,6 +23,11 @@ import { conditionsRefused } from '../../src/utils/automationEvents.js';
 import { updateFieldsRefused } from '../../src/utils/automationEvents.js';
 // A send_email's To is sent as typed (state §0.343): one holding a merge field, or one that is not one address, is refused.
 import { mailTosRefused } from '../../src/utils/automationEvents.js';
+// A rule's webhook (state §0.346): its address named anew an Admin's alone, one per rule, checked by the one rule; a
+// Manager reads it as its host alone, and that sent back keeps the stored one; its run lines in fixed words.
+import { webhookRoleRefused, webhookUrlsRefused, webhookUrlsUnmasked, ruleShownTo, webhookAuditWords, runErrorShown } from '../../src/utils/automationEvents.js';
+import { webhookSendBackRefused } from '../../src/utils/automationEvents.js';
+import { isAdmin } from '../../src/utils/roles.js';
 
 const headers = {
     'Content-Type':                'application/json',
@@ -64,7 +69,8 @@ export const handler = async (event) => {
                 .where(and(eq(automationRuns.orgId, orgId), eq(automationRuns.automationId, automationId)))
                 .orderBy(desc(automationRuns.createdAt))
                 .limit(50);
-            return { statusCode: 200, headers, body: JSON.stringify({ runs }) };
+            // A webhook's line written before §0.346 held fetch's own text, which can carry the address: read in fixed words.
+            return { statusCode: 200, headers, body: JSON.stringify({ runs: runs.map((r) => ({ ...r, error: runErrorShown(r.error) })) }) };
         }
 
         // ── GET /automations — list all rules ──────────────────────────────────
@@ -74,7 +80,7 @@ export const handler = async (event) => {
                 .from(automations)
                 .where(eq(automations.orgId, orgId))
                 .orderBy(asc(automations.createdAt));
-            return { statusCode: 200, headers, body: JSON.stringify({ automations: rules }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ automations: rules.map((r) => ruleShownTo(r, userRole)) }) };
         }
 
         // ── POST — create a rule ───────────────────────────────────────────────
@@ -99,6 +105,12 @@ export const handler = async (event) => {
             // "Refuse at Save too"): the To is sent as typed — refused naming the action, nothing written.
             const mergedTo = mailTosRefused(data.actions, []);
             if (mergedTo) return { statusCode: mergedTo.status, headers, body: JSON.stringify({ error: mergedTo.error, field: mergedTo.field }) };
+            // A webhook (state §0.346; Jeff, 9 Dec: "Admin-only when named", "One per rule", "Check where it connects"): its
+            // address an Admin's alone — the caller first — then one per rule, each address the one rule's; nothing written.
+            const hookRole = webhookRoleRefused(data.actions, [], userRole);
+            if (hookRole) return { statusCode: hookRole.status, headers, body: JSON.stringify({ error: hookRole.error, field: hookRole.field }) };
+            const badHook = webhookUrlsRefused(data.actions, []);
+            if (badHook) return { statusCode: badHook.status, headers, body: JSON.stringify({ error: badHook.error, field: badHook.field }) };
             // Each assignee it names is a member of this org (state §0.204): another org's, or an id that names no
             // member, is refused naming the field, and nothing is written.
             const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);
@@ -116,8 +128,8 @@ export const handler = async (event) => {
                 createdAt:    new Date(),
                 updatedAt:    new Date(),
             }).returning();
-            await auditAs(orgId, userId, { action: 'automation.created', entityType: 'automation', entityId: inserted.id, entityName: inserted.name, detail: `on ${inserted.triggerEvent} · ${inserted.actions.length} action${inserted.actions.length === 1 ? '' : 's'}${inserted.active ? '' : ' · paused'}` });
-            return { statusCode: 201, headers, body: JSON.stringify({ automation: inserted }) };
+            await auditAs(orgId, userId, { action: 'automation.created', entityType: 'automation', entityId: inserted.id, entityName: inserted.name, detail: `on ${inserted.triggerEvent} · ${inserted.actions.length} action${inserted.actions.length === 1 ? '' : 's'}${inserted.active ? '' : ' · paused'}${webhookAuditWords(inserted.actions)}` });
+            return { statusCode: 201, headers, body: JSON.stringify({ automation: ruleShownTo(inserted, userRole) }) };
         }
 
         // ── PUT — update a rule ────────────────────────────────────────────────
@@ -134,6 +146,15 @@ export const handler = async (event) => {
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             }
             if ('actions' in data) {
+                // What a Manager was shown of a held webhook, sent back, is the stored address (state §0.346): never a change —
+                // unless it cannot say which stored one they kept (two on one host, some kept), refused in words.
+                const sentBack = webhookSendBackRefused(data.actions, held.actions, userRole);
+                if (sentBack) return { statusCode: sentBack.status, headers, body: JSON.stringify({ error: sentBack.error, field: sentBack.field }) };
+                data.actions = webhookUrlsUnmasked(data.actions, held.actions, userRole);
+                // A webhook address named anew, an Admin's alone (state §0.346) — the caller first; keeping, moving or
+                // removing one is anyone's who may edit the rule.
+                const hookRole = webhookRoleRefused(data.actions, held.actions, userRole);
+                if (hookRole) return { statusCode: hookRole.status, headers, body: JSON.stringify({ error: hookRole.error, field: hookRole.field }) };
                 const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, { actions: assigneesOf(held.actions) }, orgId);
                 if (assigned.error) return { statusCode: assigned.status, headers, body: JSON.stringify({ error: assigned.error, field: assigned.field }) };
                 // An update_field value longer than the deal's column, named anew (state §0.335): refused naming the field;
@@ -144,6 +165,10 @@ export const handler = async (event) => {
                 // stored rule holds stands — the engine skips it on the run, saying why.
                 const mergedTo = mailTosRefused(data.actions, held.actions);
                 if (mergedTo) return { statusCode: mergedTo.status, headers, body: JSON.stringify({ error: mergedTo.error, field: mergedTo.field }) };
+                // One webhook per rule, and an address named anew the one rule's (state §0.346); one the stored rule holds
+                // stands — the sender refuses it at each run, said on the run.
+                const badHook = webhookUrlsRefused(data.actions, held.actions);
+                if (badHook) return { statusCode: badHook.status, headers, body: JSON.stringify({ error: badHook.error, field: badHook.field }) };
             }
             // Its conditions (state §0.327), when the save names them or a trigger: judged under the trigger the rule will
             // have. A field or operator the stored rule holds stands while its trigger does — a rule stored that way before
@@ -157,14 +182,25 @@ export const handler = async (event) => {
             if (data.conditions   !== undefined) updates.conditions   = data.conditions;
             if (data.actions      !== undefined) updates.actions      = data.actions;
             if (data.active       !== undefined) updates.active       = data.active;
+            // A save by anyone but an Admin that names actions was judged against the actions as read — what they may keep
+            // of a webhook's address (state §0.346): the write holds them in its own SQL, so an Admin's change in between
+            // is never written over with the address they took off (the review's finding). Missed: a 409 `stale`, nothing
+            // written, where the rule still stands.
+            const judged = 'actions' in data && !isAdmin(userRole);
             const [updated] = await db
                 .update(automations)
                 .set(updates)
-                .where(and(eq(automations.id, data.id), eq(automations.orgId, orgId)))
+                .where(judged
+                    ? and(eq(automations.id, data.id), eq(automations.orgId, orgId), sql`${automations.actions} is not distinct from ${JSON.stringify(held.actions ?? null)}::jsonb`)
+                    : and(eq(automations.id, data.id), eq(automations.orgId, orgId)))
                 .returning();
+            if (!updated && judged) {
+                const [still] = await db.select({ id: automations.id }).from(automations).where(and(eq(automations.id, data.id), eq(automations.orgId, orgId))).limit(1);
+                if (still) return { statusCode: 409, headers, body: JSON.stringify({ error: 'This rule changed since it was read — read it again, then save.', code: 'stale' }) };
+            }
             if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
-            await auditAs(orgId, userId, { action: 'automation.updated', entityType: 'automation', entityId: updated.id, entityName: updated.name, detail: `on ${updated.triggerEvent} · ${(updated.actions || []).length} action${(updated.actions || []).length === 1 ? '' : 's'} · ${updated.active ? 'active' : 'paused'}` });
-            return { statusCode: 200, headers, body: JSON.stringify({ automation: updated }) };
+            await auditAs(orgId, userId, { action: 'automation.updated', entityType: 'automation', entityId: updated.id, entityName: updated.name, detail: `on ${updated.triggerEvent} · ${(updated.actions || []).length} action${(updated.actions || []).length === 1 ? '' : 's'} · ${updated.active ? 'active' : 'paused'}${'actions' in data ? webhookAuditWords(updated.actions, held.actions) : ''}` });
+            return { statusCode: 200, headers, body: JSON.stringify({ automation: ruleShownTo(updated, userRole) }) };
         }
 
         // ── DELETE — remove a rule ─────────────────────────────────────────────

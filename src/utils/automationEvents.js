@@ -40,6 +40,10 @@ import { categoryOf, categoryToStore } from './stages.js';
 import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 import { oneAddress } from './orgIdentity.js';   // one address alone (state §0.343)
+import { isAdmin } from './roles.js';
+// A rule's webhook (state §0.346): the one address rule, and how a post ended in fixed words (state §0.345).
+import { checkDestination, hostOf } from './outboundUrl.js';
+import { outboundSaid, OUTBOUND_WHYS } from './outboundOutcome.js';
 
 const str = (v, max = 500) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -370,7 +374,8 @@ export function runStatusOf({ failed = false, done = 0, skipped = 0 } = {}) {
 }
 // A stored run as the screen reads it: a Success stored before §0.344 holding a skip line is read by the rule (Jeff: "Read
 // them the same"), and one holding a webhook's line that is no skip reads Error — before §0.344 a webhook wrote a line only
-// when it failed (Jeff: "Read them as Error"); every other status as stored. Nothing stored is rewritten.
+// when it failed (Jeff: "Read them as Error"), and since §0.346 only when it was not answered 200–299 (a run the engine
+// stores Error); every other status as stored. Nothing stored is rewritten.
 const WEBHOOK_LINE = 'webhook: ';
 export function runStatusShown(run) {
     const stored = String(run?.status ?? '');
@@ -528,6 +533,171 @@ export function mailTosRefused(actions, heldActions) {
         if (!oneAddress(to)) return { status: 400, error: `Send email (action ${i + 1}): the To is not one email address that reaches someone. Type one email address, or leave the To blank.`, field: 'actions' };
     }
     return null;
+}
+
+// ── A rule's webhook (state §0.346; OPEN_ITEMS §1 item 7.6, batch B; Jeff, 9 Dec: "Check where it connects", "Error, say
+// the status", "Admin-only when named", "One per rule", "Hide it from Managers") ─────────────────────────────────────────
+// Its address is the one rule's (checkDestination, src/utils/outboundUrl.js): asked at a save where the save names it anew,
+// and again by the one sender before every post. Only an Admin names one anew; a Manager keeps everything else of a rule,
+// reads its address as its host alone, and sending that back keeps the stored one. A rule fires one webhook.
+export const WEBHOOKS_PER_RULE = 1;
+const isHook = (a) => !!a && typeof a === 'object' && a.type === 'webhook';
+const hookUrl = (a) => (a.params && typeof a.params === 'object' ? a.params.url : undefined);
+const hooksOf = (list) => (Array.isArray(list) ? list : []).map((a, i) => ({ a, n: i + 1 })).filter(({ a }) => isHook(a));
+const urlKey = (v) => JSON.stringify(v ?? null);
+const blankUrl = (v) => v == null || (typeof v === 'string' && !v.trim());
+
+/** The webhooks a save names anew — an address the stored rule's webhooks do not hold, as written: [{ n, url }], n its place among all the actions. */
+export function webhooksNamedAnew(actions, heldActions) {
+    const held = new Set(hooksOf(heldActions).map(({ a }) => urlKey(hookUrl(a))));
+    return hooksOf(actions).filter(({ a }) => !held.has(urlKey(hookUrl(a)))).map(({ a, n }) => ({ n, url: hookUrl(a) }));
+}
+
+/**
+ * A save refused for its caller: a webhook address named anew by anyone but an Admin (Jeff: "Admin-only when named") —
+ * a blank one names no address, and keeping, moving or removing one is never asked. → { status: 403, error, field } or null.
+ */
+export function webhookRoleRefused(actions, heldActions, role) {
+    if (isAdmin(role)) return null;
+    const anew = webhooksNamedAnew(actions, heldActions).find((h) => !blankUrl(h.url));
+    return anew ? { status: 403, error: `Fire webhook (action ${anew.n}): only an Admin can set or change a webhook's endpoint URL.`, field: 'actions' } : null;
+}
+
+/**
+ * A save refused for its webhooks: more than WEBHOOKS_PER_RULE where the stored rule held fewer (Jeff: "One per rule" — one
+ * stored before keeps saving while its count does not grow), or an address named anew that is blank or that the one rule
+ * refuses, in its words — never the address. One the stored rule holds is never asked again: the sender refuses it at
+ * each run, said on the run. → { status: 400, error, field: 'actions' } or null.
+ */
+export function webhookUrlsRefused(actions, heldActions) {
+    const hooks = hooksOf(actions);
+    if (hooks.length > WEBHOOKS_PER_RULE && hooks.length > hooksOf(heldActions).length) {
+        return { status: 400, error: `Fire webhook (action ${hooks[WEBHOOKS_PER_RULE].n}): a rule fires one webhook — this one fires one already (action ${hooks[0].n}). For a second endpoint, make another rule on the same trigger.`, field: 'actions' };
+    }
+    for (const { n, url } of webhooksNamedAnew(actions, heldActions)) {
+        if (blankUrl(url)) return { status: 400, error: `Fire webhook (action ${n}): an endpoint URL is required.`, field: 'actions' };
+        const checked = checkDestination(url);
+        if (!checked.ok) return { status: 400, error: `Fire webhook (action ${n}): ${checked.error}`, field: 'actions' };
+    }
+    return null;
+}
+
+/**
+ * A webhook's address as a Manager reads it (Jeff: "Hide it from Managers"): its scheme and host — a path or a query can be
+ * a key. Only an address that is text is masked: none, a blank or a value that is no text is shown as stored, so a
+ * Manager's unchanged send-back is the stored value itself (the review's finding: '' sent back for none read as named anew).
+ */
+export function maskedWebhookUrl(url) {
+    if (typeof url !== 'string' || !url.trim()) return url;
+    // An address the one rule refuses is shown as … alone — its host could read as one that passes (a user name and
+    // password taken off), and the editor says beside it that it is not sent (webhookAddressWords; the review's finding).
+    if (!checkDestination(url).ok) return MASKED_REFUSED;
+    try { const u = new URL(String(url).trim()); return `${u.protocol}//${u.host}/…`; } catch { return '…'; }
+}
+
+/** A rule as a caller reads it: an Admin's whole; anyone else's with each webhook's address masked. */
+export function ruleShownTo(rule, role) {
+    if (isAdmin(role) || !rule || typeof rule !== 'object' || !Array.isArray(rule.actions) || !rule.actions.some(isHook)) return rule;
+    return { ...rule, actions: rule.actions.map((a) => (isHook(a) && a.params && typeof a.params === 'object' ? { ...a, params: { ...a.params, url: maskedWebhookUrl(a.params.url) } } : a)) };
+}
+
+/**
+ * A save by anyone but an Admin, read back: a webhook whose address is what that caller was shown of one the stored rule
+ * holds keeps the stored address (each held one once, in order) — an unchanged send-back is never a change.
+ */
+export function webhookUrlsUnmasked(actions, heldActions, role) {
+    if (isAdmin(role) || !Array.isArray(actions)) return actions;
+    const pool = hooksOf(heldActions).map(({ a }) => hookUrl(a)).filter((u) => typeof u === 'string');
+    return actions.map((a) => {
+        if (!isHook(a)) return a;
+        const url = hookUrl(a);
+        const k = pool.findIndex((h) => h !== url && maskedWebhookUrl(h) === url);
+        if (k < 0) return a;
+        const [stored] = pool.splice(k, 1);
+        return { ...a, params: { ...a.params, url: stored } };
+    });
+}
+
+/**
+ * A save by anyone but an Admin refused where what they were shown cannot say which stored address they kept: the stored
+ * rule holds two or more webhooks on one host (shown alike) and the save keeps some of them but not all — read back by
+ * order it could keep the one they removed (the review's finding). Keeping them all, or none, is never asked; an Admin,
+ * who reads them whole, never. → { status: 400, error, field: 'actions' } or null.
+ */
+export function webhookSendBackRefused(actions, heldActions, role) {
+    if (isAdmin(role) || !Array.isArray(actions)) return null;
+    const byMask = new Map();
+    for (const { a } of hooksOf(heldActions)) {
+        const url = hookUrl(a);
+        if (typeof url !== 'string' || !url.trim()) continue;
+        const m = maskedWebhookUrl(url);
+        byMask.set(m, (byMask.get(m) || 0) + 1);
+    }
+    for (const [mask, held] of byMask) {
+        if (held < 2) continue;
+        const sent = hooksOf(actions).filter(({ a }) => hookUrl(a) === mask).length;
+        const where = mask === MASKED_REFUSED ? 'addresses the app does not post to' : hostOf(mask);
+        if (sent > 0 && sent < held) return { status: 400, error: `Fire webhook: this rule holds ${held} webhooks to ${where}, shown alike — an Admin removes one of them.`, field: 'actions' };
+    }
+    return null;
+}
+
+/**
+ * The words beside a webhook's address in the editor: the one rule's refusal of an address that is not blank, and — where
+ * the stored rule holds that very address — that the engine does not post to it. → words, or null.
+ */
+export const MASKED_REFUSED = '…';
+export function webhookAddressWords(url, heldActions) {
+    if (blankUrl(url)) return null;
+    const heldHere = hooksOf(heldActions).some(({ a }) => urlKey(hookUrl(a)) === urlKey(url));
+    if (url === MASKED_REFUSED && heldHere) return "The address saved for this webhook is not one the app posts to. This rule's webhook is not sent until an Admin changes it.";
+    const checked = checkDestination(url);
+    if (checked.ok) return null;
+    return heldHere ? `${checked.error} This rule's webhook is not sent until the address is changed.` : checked.error;
+}
+
+/** A rule's audit words for its webhooks, by host alone: on a create, those it fires; on an edit, those it changed. */
+export function webhookAuditWords(actions, heldActions = null) {
+    const hosts = (list) => hooksOf(list).map(({ a }) => (blankUrl(hookUrl(a)) ? 'no address' : hostOf(hookUrl(a))));
+    const now = hosts(actions);
+    if (heldActions === null) return now.length ? ` · webhook to ${now.join(', ')}` : '';
+    const was = hosts(heldActions);
+    const sameUrls = JSON.stringify(hooksOf(actions).map(({ a }) => urlKey(hookUrl(a)))) === JSON.stringify(hooksOf(heldActions).map(({ a }) => urlKey(hookUrl(a))));
+    if (sameUrls) return '';
+    if (!was.length) return ` · webhook to ${now.join(', ')} added`;
+    if (!now.length) return ` · webhook to ${was.join(', ')} removed`;
+    return ` · webhook moved from ${was.join(', ')} to ${now.join(', ')}`;
+}
+
+// How a run's webhook line reads where the run is shown: the engine's own words since §0.346 as written; a line written
+// before (fetch's own text — it can carry the address) in fixed words. Nothing stored is rewritten.
+export const WEBHOOK_OLD_LINE = 'webhook: failed — the endpoint did not confirm it';
+// Every line the engine writes for a webhook since §0.346, built from the sender's own list of endings (OUTBOUND_WHYS) so
+// the two cannot drift (the review's finding): each why, an unknown why, and the words for an ending not read.
+const WEBHOOK_SAID = new Set([
+    'skipped — no url',
+    ...Object.entries(OUTBOUND_WHYS).flatMap(([outcome, whys]) => [...whys, 'other'].map((why) => outboundSaid({ outcome, why }))),
+    outboundSaid({}),
+]);
+const ANSWERED_SAID = /^the endpoint answered \d{3}( — redirects are not followed)?$/;
+// A part that starts an action's own line. Before §0.343 the parts were joined raw, so an old webhook line's text could
+// hold the separator: what follows it up to the next action's line is that same old line, and goes with it.
+const ACTION_PART = /^(create_task|send_email|webhook|send_slack|update_field): /;
+export function runErrorShown(text) {
+    if (text == null || text === '') return text;
+    const out = [];
+    let inOld = false;
+    for (const part of String(text).split(RUN_SEPARATOR)) {
+        const t = part.trim();
+        if (inOld && !ACTION_PART.test(t)) continue;
+        inOld = false;
+        if (!t.startsWith(WEBHOOK_LINE)) { out.push(part); continue; }
+        const said = t.slice(WEBHOOK_LINE.length);
+        if (WEBHOOK_SAID.has(said) || ANSWERED_SAID.test(said)) { out.push(part); continue; }
+        out.push(WEBHOOK_OLD_LINE);
+        inOld = true;
+    }
+    return out.join(RUN_SEPARATOR);
 }
 
 // What a condition compares for a field: a forecast category in any of its spellings is one (state §0.301) — a rule that sets

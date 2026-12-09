@@ -16,6 +16,9 @@ import { updateFieldPatch, updateFieldsRefused } from '../../../utils/automation
 // A send_email's To is sent as typed (state §0.343): one holding a merge field, or not one address, is refused at Save, as
 // the server refuses it; a run's words drawn a line each — whom a mail was for by kind.
 import { mailTosRefused, runLines, runStatusShown, runStatusWords } from '../../../utils/automationEvents.js';
+// A rule's webhook (state §0.346): one per rule, its address the one rule's (checkDestination), refused at Save as the
+// server refuses it; a held address the rule refuses said beside the box — the engine does not post to it.
+import { webhookUrlsRefused, webhookAddressWords } from '../../../utils/automationEvents.js';
 
 const ACTION_TYPES = [
     { value:'create_task',  label:'Create task',       icon:'✅' },
@@ -54,7 +57,10 @@ const MergeHint = ({ fields, only }) => (
 // What a send_email's To does (state §0.343; Jeff, 8 Dec: "Say To isn't merged"): sent as typed; a blank one is mailRecipient's rule.
 const TO_HELP = "Sent as typed — merge fields are not filled in the To. Left blank: on a lead trigger, the lead's own email — never a web-form lead's (that send is skipped, and the run history says why); otherwise, or when the lead has no email, the record's owner.";
 
-const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster }) => {
+// What a webhook does and where it may post (state §0.346; Jeff, 9 Dec: "Check where it connects", "Error, say the status").
+const HOOK_HELP = "Posts the event's record as JSON to this address when the rule runs — on a lead trigger, a web-form lead's too. One https:// address on the public internet — no user name or password in it, port 443 or 1024–65535; a private, local or reserved address is refused, at Save and before every post. Redirects are not followed. An answer outside 200–299, or none within 4 seconds, shows as an Error in the run history. One webhook per rule. The post is not signed; to verify where a post came from, use Settings → Webhooks.";
+
+const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster, heldActions }) => {
     // The Assign-to select's value and options from the org's roster (§0.126).
     const assignee = action.type === 'create_task' ? assigneeOptions(roster, action.params) : null;
     return (
@@ -106,7 +112,9 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
             )}
             {action.type === 'webhook' && (
                 <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Endpoint URL</label>
-                    <input value={action.params.url||''} onChange={e => setAction(idx,'url',e.target.value)} placeholder="https://hooks.example.com/..." style={{ ...inp, fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}/></div>
+                    <input value={action.params.url||''} onChange={e => setAction(idx,'url',e.target.value)} placeholder="https://hooks.example.com/..." style={{ ...inp, fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}/>
+                    {webhookAddressWords(action.params.url, heldActions) && <div style={{ fontSize:11, color:T.danger, marginTop:4, lineHeight:1.5 }}>{webhookAddressWords(action.params.url, heldActions)}</div>}
+                    <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, lineHeight:1.5 }}>{HOOK_HELP}</div></div>
             )}
             {action.type === 'update_field' && (
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:8 }}>
@@ -191,7 +199,10 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
         // too"): the server's rule, said on the Actions step, where the To is; one the stored rule holds stands.
         const mergedTo = mailTosRefused(actions, editing ? rule?.actions : []);
         if (mergedTo) { setError(mergedTo.error); setStep(3); return; }
-        if (actions.some(a => a.type === 'webhook' && !a.params?.url?.trim())) { setError('Fire webhook: an endpoint URL is required'); return; }
+        // One webhook per rule, its address named anew the one rule's (state §0.346): the server's rule, said on the Actions
+        // step; one the stored rule holds stands — the engine refuses it at each run, said on the run.
+        const badHook = webhookUrlsRefused(actions, editing ? rule?.actions : []);
+        if (badHook) { setError(badHook.error); setStep(3); return; }
         if (actions.some(a => a.type === 'send_slack' && !a.params?.message?.trim())) { setError('Post to Slack: a message is required'); return; }
         setSaving(true); setError('');
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
@@ -298,7 +309,7 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
                 {/* Step 3: Actions */}
                 {step === 3 && (<>
                     <div style={{ fontSize:13, fontWeight:600, color:T.ink, marginBottom:12 }}>Actions <span style={{ fontSize:12, fontWeight:400, color:T.inkMuted }}>(run in order)</span></div>
-                    {actions.map((a,i) => <ActionEditor key={i} action={a} idx={i} actions={actions} setAction={setAction} delAction={delAction} setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)}/>)}
+                    {actions.map((a,i) => <ActionEditor key={i} action={a} idx={i} actions={actions} setAction={setAction} delAction={delAction} setAssignee={setAssignee} roster={roster} fields={conditionFields(trigger)} heldActions={editing ? rule?.actions : []}/>)}
                     <button onClick={addAction} style={{ fontSize:12.5, fontWeight:600, color:T.info, background:'none', border:`1px dashed ${T.border}`, borderRadius:T.r, padding:'7px 14px', cursor:'pointer', fontFamily:T.sans, width:'100%' }}>
                         + Add action
                     </button>

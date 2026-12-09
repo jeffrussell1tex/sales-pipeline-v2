@@ -470,7 +470,7 @@ One commit per verified batch; doc patch in the same commit.
   skipped in words, never sent (`oneAddress`, `mailAddressCheck`; "Check the address first"); a rule's run says whom each email
   was for by kind, never the address, whether it went (`outcomeOfSend`, src/utils/sendOutcome.js), and each failed action in its
   place, a line each (`mailRunWords`, `runLines`; "Run says whom it mailed"; guide §18b173; THE GUARD, tests/rule-mail.test.mjs),
-  its status one rule — an action failed (a webhook never reached; a Slack post refused, unread or not confirmed) Error, none
+  its status one rule — an action failed (a webhook not answered 200–299; a Slack post refused, unread or not confirmed) Error, none
   done and one skipped Skipped, some of each Partly done — a stored run read by it (`runStatusOf`, `runStatusShown`,
   `slackRunWords`, `sendSlackToOrg`'s `said`; §0.344, guide §18b174; Jeff, 9 Dec: "Skipped, grey dot", "Partly done"),
   and its blank Assign-to the record's owner while an active member (§0.305) — an assignee it names who is not
@@ -559,7 +559,11 @@ One commit per verified batch; doc patch in the same commit.
   address it checked, follows no redirect, takes 4 s in all and says how it ended in fixed words
   (src/utils/outboundOutcome.js — delivered is 200-299 alone; never the network's own text); no other
   file dials out; under `node --test` it reaches no network by default. The audit stream posts through
-  it since §0.345; a rule's webhook and the subscriptions follow (OPEN_ITEMS §1 item 7.6).
+  it since §0.345, a rule's webhook since §0.346 — its address named anew an Admin's alone (403), one webhook per rule,
+  a Manager reading each address as its host alone and an unchanged send-back keeping it, their save held to the
+  actions it was judged on (409 `stale`), done only when answered
+  200–299, its run in fixed words (guide §18b176; THE GUARD, tests/rule-webhook.test.mjs); the subscriptions follow
+  (OPEN_ITEMS §1 item 7.6).
 - A backup is a stored file of the org's 19 tables (§0.340, guide §18b171;
   Jeff, 7 Dec: "The document store", "Build it now", "Add back missing";
   THE GUARD, tests/backup-store.test.mjs, tests/backup-tables.test.mjs,

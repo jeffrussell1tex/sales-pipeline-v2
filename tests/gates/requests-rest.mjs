@@ -347,6 +347,18 @@ const exportScheduleRunsBackground = [
             : exportRows({ ...SCHED, frequency: 'Daily', weekday: null, timeUtc: '00:00', activeSince: '2026-01-01 00:00:00' }, runRow(SLOT_ID, { triggeredBy: 'export-job', attempts: 1, mailState: null }))(op)) }),
 ];
 
+// ── automations (state §0.346) ─────────────────────────────────────────────────
+// A webhook's address named anew is an Admin's alone; a Manager keeps the rule's, sent back as they were shown it.
+const HOOK_RULE = (op) => (op.table !== 'automations' ? [] : [{ id: 'x1', orgId: 'org_a', name: 'Rule', triggerEvent: 'lead.created', conditions: [], active: true, runCount: 0,
+    actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/held' } }], ...(op.kind === 'insert' || op.kind === 'update' ? op.given : {}) }]);
+const automationsAsked = [
+    { what: "a rule naming a webhook's endpoint anew: an Admin's alone", method: 'POST', body: { name: 'R', triggerEvent: 'lead.created', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/new' } }] }, rows: HOOK_RULE },
+    { what: "an edit sending back the rule's webhook endpoint as shown: a Manager's too", method: 'PUT', body: { id: 'x1', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/…' } }] }, rows: HOOK_RULE },
+    { what: "an edit changing the rule's webhook endpoint: an Admin's alone", method: 'PUT', body: { id: 'x1', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/other' } }] }, rows: HOOK_RULE },
+    { what: "a Manager's edit of a rule changed since it was read: stale, nothing written", method: 'PUT', body: { id: 'x1', actions: [{ type: 'webhook', params: { url: 'https://hooks.example.com/…' } }] },
+        rows: (op) => (op.kind === 'update' ? [] : HOOK_RULE(op)) },
+];
+
 export const REQUESTS = {
     'backup-runs': backupRuns, 'backup-runs-background': backupRunsBackground,   // §0.341
     'export-schedules': exportSchedules, 'export-runs': exportRunsAsked,   // §0.342
@@ -356,4 +368,5 @@ export const REQUESTS = {
     'ai-score': aiScore, 'email-inbound': emailInbound, 'send-email': sendEmail, 'send-sms': sendSms, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,
     merge, backup,   // §0.318
     'export-dsr': dsr,   // §0.341
+    automations: automationsAsked,   // §0.346
 };

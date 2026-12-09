@@ -32,6 +32,13 @@ const UNREACHED = Object.freeze({
     deadline: `not sent — no connection within ${SECONDS} s`,
 });
 
+/** Every `why` each ending can carry, as the sender answers them — what a reader of the words walks (the run history's). */
+export const OUTBOUND_WHYS = Object.freeze({
+    refused: Object.freeze(['address', 'request']),
+    unreached: Object.freeze([...Object.keys(UNREACHED), 'connect']),
+    unknown: Object.freeze(['deadline', 'reset']),
+});
+
 /** How a post ended, lower case, for a rule's run line ("webhook: …"). */
 export function outboundSaid(r) {
     const o = r?.outcome;

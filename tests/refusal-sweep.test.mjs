@@ -101,6 +101,7 @@ import { probabilityAfterMove } from '../src/utils/dealProbability.js';
 import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
 import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an update_field value over its column, refused before a save (state §0.335)
 import { mailTosRefused } from '../src/utils/automationEvents.js';   // a To with a merge field, or not one address, refused before a save (state §0.343)
+import { webhookUrlsRefused } from '../src/utils/automationEvents.js';   // one webhook per rule, its address the one rule's, refused before a save (state §0.346)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
 import { statusMove } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
 import { sentBody, shownRow } from '../src/utils/leaveOut.js';
@@ -2969,19 +2970,20 @@ test('Part 8a review fix: WIRING — the toggle and the menu\'s Pause / Resume a
 // Moved in §0.327: the Save refuses a condition the engine cannot run as shown (conditionsRefused — the real one) and
 // opens the Conditions step (setStep). Moved in §0.335: it refuses an update_field value over its column (updateFieldsRefused —
 // the real one). Moved in §0.343: it refuses a send_email To holding a merge field, or not one address (mailTosRefused — the
-// real one).
+// real one). Moved in §0.346: it refuses a second webhook, or a webhook address named anew that is blank or that the one rule
+// refuses (webhookUrlsRefused — the real one).
 const automationSave = async ({ rule = null, answer, held = '', switchOrg = false, conditions = [], actions = [{ type: 'create_task', params: { title: 'Call', dueOffsetDays: 1, priority: 'Medium' } }] }) => {
     const src = code(read(AUTOMATIONS));
     const modal = src.slice(src.indexOf('const AutomationModal = ('));
     const fn = between(modal, '    const handleSave = async () => {', '\n    };') + '\n    };';
     const did = { sent: [], saving: [], errors: [], held: [], saved: [], closed: 0, panelHeld: [], steps: [] };
     const handleSave = new Function('held', 'name', 'actions', 'editing', 'rule', 'trigger', 'conditions', 'setSaving', 'setError', 'setHeld',
-        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', 'mailTosRefused', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
+        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', 'mailTosRefused', 'webhookUrlsRefused', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
         held, ' Stage alert ', actions, !!rule, rule,
         'opportunity.stage_changed', conditions, (v) => did.saving.push(v), (v) => did.errors.push(v), setHeldOf(modal, (v) => did.held.push(v), null, (v) => did.panelHeld.push(v)),
         () => 'org_a', () => !switchOrg,
         async (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; },
-        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, mailTosRefused, ...U4);
+        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, mailTosRefused, webhookUrlsRefused, ...U4);
     await handleSave();
     return did;
 };
@@ -3062,6 +3064,24 @@ test("§0.343 the rule window's Save: a send_email To holding a merge field, or 
     const kept = await automationSave({ rule, answer: answerOf(200, { automation: { id: 'aut_1' } }), actions: [S('{{email}}')] });
     assert.equal(kept.sent.length, 1, 'a To the stored rule holds is never asked again');
     const anew = await automationSave({ rule, answer: answerOf(200, { automation: { id: 'aut_1' } }), actions: [S('{{owner}}')] });
+    assert.deepEqual([anew.sent, anew.steps], [[], [3]], 'one named anew on an edit: refused');
+});
+
+test("§0.346 the rule window's Save: a second webhook, or a webhook address named anew that is blank or that the one rule refuses, is refused in words on the Actions step, nothing sent; one the stored rule holds is sent — RUN", async () => {
+    const answer = answerOf(201, { automation: { id: 'aut_1' } });
+    const W = (url) => ({ type: 'webhook', params: url === undefined ? {} : { url } });
+    const blank = await automationSave({ answer, actions: [W('  ')] });
+    assert.deepEqual([blank.sent, blank.errors, blank.steps, blank.saving], [[], ['Fire webhook (action 1): an endpoint URL is required.'], [3], []]);
+    const local = await automationSave({ answer, actions: [W('https://hooks.example.com/a'), W('https://10.0.0.5/x')] });
+    assert.deepEqual([local.sent, local.errors, local.steps], [[], ['Fire webhook (action 2): a rule fires one webhook — this one fires one already (action 1). For a second endpoint, make another rule on the same trigger.'], [3]]);
+    const http = await automationSave({ answer, actions: [W('http://hooks.example.com/a')] });
+    assert.deepEqual([http.sent, http.errors, http.steps], [[], ['Fire webhook (action 1): Endpoint URL must use https://.'], [3]]);
+    const fine = await automationSave({ answer, actions: [W('https://hooks.example.com/a')] });
+    assert.equal(fine.sent.length, 1, 'a public https address: sent');
+    const rule = { id: 'aut_1', actions: [W('http://10.0.0.5/x')] };
+    const kept = await automationSave({ rule, answer: answerOf(200, { automation: { id: 'aut_1' } }), actions: [W('http://10.0.0.5/x')] });
+    assert.equal(kept.sent.length, 1, 'an address the stored rule holds is never asked again');
+    const anew = await automationSave({ rule, answer: answerOf(200, { automation: { id: 'aut_1' } }), actions: [W('http://10.0.0.6/x')] });
     assert.deepEqual([anew.sent, anew.steps], [[], [3]], 'one named anew on an edit: refused');
 });
 

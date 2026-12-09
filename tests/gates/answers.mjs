@@ -29,6 +29,7 @@ export const SAID = {
     adm2: "403 Admin access required.",
     adm3: "403 Admin only",
     adm4: "403 Insufficient role",
+    hook: "403 Fire webhook (action 1): only an Admin can set or change a webhook's endpoint URL.",   // §0.346
     mrg: "403 Only admins and managers can merge records.",
     secret: "403 Forbidden: use INTERNAL_API_SECRET",
     sig: "401 Invalid webhook signature",
@@ -146,6 +147,12 @@ export const ANSWERS = {
     },
     'netlify/functions/automations.mjs': {
         plain: { GET: ". . adm4 adm4 adm4 adm4 adm4 out", POST: ". . adm4 adm4 adm4 adm4 adm4 out", PUT: ". . adm4 adm4 adm4 adm4 adm4 out", PATCH: "x x adm4 adm4 adm4 adm4 adm4 out", DELETE: ". . adm4 adm4 adm4 adm4 adm4 out", HEAD: "x x adm4 adm4 adm4 adm4 adm4 out" },
+        aimed: [   // §0.346: a webhook's address named anew, an Admin's alone (Jeff, 9 Dec: "Admin-only when named")
+            ["a rule naming a webhook's endpoint anew: an Admin's alone", "201 hook adm4 adm4 adm4 adm4 adm4 out"],
+            ["an edit sending back the rule's webhook endpoint as shown: a Manager's too", "200 200 adm4 adm4 adm4 adm4 adm4 out"],
+            ["an edit changing the rule's webhook endpoint: an Admin's alone", "200 hook adm4 adm4 adm4 adm4 adm4 out"],
+            ["a Manager's edit of a rule changed since it was read: stale, nothing written", "404 409 adm4 adm4 adm4 adm4 adm4 out"],
+        ],
     },
     'netlify/functions/backup.mjs': {
         plain: { GET: ". adm3 adm3 adm3 adm3 adm3 adm3 out", POST: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PUT: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PATCH: ". adm3 adm3 adm3 adm3 adm3 adm3 out", DELETE: "x adm3 adm3 adm3 adm3 adm3 adm3 out", HEAD: "x adm3 adm3 adm3 adm3 adm3 adm3 out" },

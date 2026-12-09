@@ -53,6 +53,10 @@ import {
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a send known not sent, or that may have gone (state §0.342) — said on the run (§0.343)
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
+// A rule's webhook (state §0.346): posted by the one sender, which checks the address again and dials only what it checked;
+// how it ended said in fixed words — never the address, never the network's own text.
+import { postOutbound } from './_outbound.mjs';
+import { outboundDelivered, outboundSaid } from '../../src/utils/outboundOutcome.js';
 
 // ── Condition evaluation ──────────────────────────────────────────────────────
 // Each condition: { field, operator, value }
@@ -175,21 +179,18 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
         }
 
         case 'webhook': {
-            // params: { url } — fires an ad-hoc webhook to a specific URL
+            // params: { url } — posts the event to one address (state §0.346; Jeff, 9 Dec: "Check where it connects", "Error,
+            // say the status"): through the one sender, 4 s in all, no redirect followed. Done only when answered 200–299;
+            // any other ending an Error, said in fixed words. A stored address the rule refuses is never dialled.
             const p = action.params || {};
-            if (!p.url) return { type: 'webhook', status: 'skipped', reason: 'no url' };
+            if (p.url == null || (typeof p.url === 'string' && !p.url.trim())) return { type: 'webhook', status: 'skipped', reason: 'no url' };
             const payload = JSON.stringify({ event: triggerEvent, org_id: orgId, data });
-            try {
-                await fetch(p.url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-SPT-Event': triggerEvent, 'User-Agent': 'Accelerep-Automations/1.0' },
-                    body: payload,
-                    signal: AbortSignal.timeout(10000),
-                });
-                return { type: 'webhook', status: 'ok' };
-            } catch (e) {
-                return { type: 'webhook', status: 'error', reason: e.message };
-            }
+            const ended = await postOutbound(p.url, {
+                headers: { 'Content-Type': 'application/json', 'X-SPT-Event': triggerEvent, 'User-Agent': 'Accelerep-Automations/1.0' },
+                body: payload,
+            });
+            if (outboundDelivered(ended)) return { type: 'webhook', status: 'ok' };
+            return { type: 'webhook', status: 'error', reason: outboundSaid(ended) };
         }
 
         case 'send_slack': {
@@ -296,7 +297,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                         const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);
                         if (result?.status === 'ok') actionsExecuted++;
                         if (result?.status === 'skipped') { skipped++; notes.push(`${result.type}: skipped — ${result.reason}`); }
-                        if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }   // a webhook never reached: an error (§0.344, (m))
+                        if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }   // a webhook not answered 200–299: an error (§0.344 (m), §0.346)
                         if (result?.note)                 notes.push(`${result.type}: ${result.note}`);
                     } catch (e) {
                         console.error(`Automation ${rule.id} action ${action.type} failed:`, e.message);

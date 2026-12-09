@@ -16,8 +16,8 @@
 //            each failed action in its place; the screen draws a line each.
 //   SCAN     the engine's one send hands Resend the checked address alone.
 //   STATUS   a run's status is one rule (state §0.344; OPEN_ITEMS "Left by §0.343" (m), (z); Jeff, 9 Dec: "Skipped, grey dot",
-//            "Read them the same", "Fix (m) too", "Partly done"): an action that failed — a throw, or a webhook that never
-//            reached its endpoint — Error; none done and one skipped, Skipped; some done and some skipped, Partly done; a
+//            "Read them the same", "Fix (m) too", "Partly done"): an action that failed — a throw, or a webhook not
+//            answered 200–299 (§0.346) — Error; none done and one skipped, Skipped; some done and some skipped, Partly done; a
 //            stored run read by the same rule on the screen (a stored Success holding a webhook's failure line, Error).
 //   SLACK    a rule's Slack post says how it ended (state §0.344; Jeff, 9 Dec: "Fix it in this batch"): not connected or
 //            switched off, a skip; a post Slack refused, a settings read that failed or a saved address that is no Slack
@@ -40,12 +40,15 @@ const SLACK = { orgId: 'org_r', extra: { slackConfig: { webhookUrl: 'https://hoo
 
 // One firing of one rule, the database, Resend and Slack faked: { mails, posts, runs } — runs, the run rows written.
 // `resend(i, body)` answers the i-th mail: { ok, status, text }; `key: null` leaves the mail service not set up.
-const HOOK_DOWN = 'https://hook-down.test/';   // a webhook endpoint that cannot be reached: its fetch throws
+// A rule's webhook goes through the one sender (state §0.346): `hook(u, init)` answers its network leg (the gate engine's seam).
+const HOOK_ACT = { type: 'webhook', params: { url: 'https://hooks.example.com/rule' } };
 // `slack()` answers the Slack post: { ok, status } or { throws }; `settingsRows` the settings read ('throw': it fails).
-const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OWNER], resend = () => ({ ok: true, status: 200, text: '{"id":"m"}' }), key = 're_test_rule_mail', slack = () => ({ ok: true, status: 200 }), settingsRows = [SLACK] }) => {
+const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OWNER], resend = () => ({ ok: true, status: 200, text: '{"id":"m"}' }), key = 're_test_rule_mail', slack = () => ({ ok: true, status: 200 }), settingsRows = [SLACK], hook = () => ({ outcome: 'answered', status: 200 }) }) => {
     const { dispatchAutomations } = await import(new URL(ENGINE, ROOT).href);
     const rule = { id: 'auto_r1', orgId: 'org_r', name: 'Rule', triggerEvent: trigger, active: true, conditions: [], actions, runCount: 0 };
-    const rowsWas = G.rows, opsWas = G.ops, keyWas = process.env.RESEND_API_KEY, fetchWas = globalThis.fetch;
+    const rowsWas = G.rows, opsWas = G.ops, keyWas = process.env.RESEND_API_KEY, fetchWas = globalThis.fetch, outboundWas = G.outbound;
+    const hooks = [];
+    G.outbound = (u, init) => { hooks.push({ url: u.href, body: init.body }); return hook(u, init); };
     G.rows = (op) => {
         if (op.table === 'settings' && settingsRows === 'throw') throw new Error('the settings read failed');
         return op.table === 'automations' ? [rule] : op.table === 'users' ? users : op.table === 'settings' ? settingsRows : [];
@@ -61,7 +64,6 @@ const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OW
             mails.push(body);
             return { ok: a.ok, status: a.status, text: async () => a.text, json: async () => JSON.parse(a.text) };
         }
-        if (String(url).startsWith(HOOK_DOWN)) throw new TypeError('fetch failed');
         if (String(url).startsWith('https://hooks.slack.com/')) {
             const a = slack(body);
             if (a.throws) throw a.throws;
@@ -71,9 +73,9 @@ const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OW
     };
     const ops = G.ops;
     try { await dispatchAutomations('org_r', trigger, data, opts); }
-    finally { globalThis.fetch = fetchWas; G.rows = rowsWas; G.ops = opsWas; if (keyWas === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = keyWas; }
+    finally { globalThis.fetch = fetchWas; G.outbound = outboundWas; G.rows = rowsWas; G.ops = opsWas; if (keyWas === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = keyWas; }
     const runs = ops.filter((o) => o.kind === 'insert' && o.table === 'automation_runs').map((o) => o.given);
-    return { mails, posts, runs };
+    return { mails, posts, runs, hooks };
 };
 const S = (to) => ({ type: 'send_email', params: to === undefined ? {} : { to } });
 const SLACK_ACT = { type: 'send_slack', params: { message: 'New lead' } };
@@ -541,6 +543,7 @@ test('STATUS ST2 RULE §0.344: runLines says a skip; runStatusShown reads a stor
     assert.equal(shown(RUN('success', 0, 'webhook: skipped — no url')), 'skipped', 'a webhook\'s skip is a skip');
     assert.equal(shown(RUN('success', 1, 'create_task: no user named "webhook: x" — task left unassigned')), 'success', 'a line naming a webhook is no webhook\'s line');
     assert.equal(shown(RUN('partial', 1, LINE.hook)), 'partial', 'a status stored since §0.344 as stored');
+    assert.equal(shown(RUN('error', 0, 'webhook: the endpoint answered 500')), 'error', 'one stored since §0.346 as stored');
     // Every other stored status as stored.
     for (const st of ['skipped', 'partial', 'error']) assert.equal(shown(RUN(st, 0, LINE.skip)), st, st);
     assert.equal(shown(RUN('error', 3)), 'error');
@@ -567,13 +570,16 @@ test('STATUS ST4 ENGINE §0.344 (z): a run whose every action was skipped is Ski
     assert.deepEqual([all.runs[0].status, all.runs[0].actionsExecuted], ['success', 2], 'every action done: Success');
 });
 
-test('STATUS ST5 ENGINE §0.344 (m): a webhook that never reached its endpoint makes the run an Error, said in its place; one answered is done', async () => {
-    const down = await fire({ actions: [{ type: 'webhook', params: { url: HOOK_DOWN + 'x' } }, SLACK_ACT], data: LEAD({ id: 'lead_st5' }) });
+test('STATUS ST5 ENGINE §0.344 (m), §0.346: a webhook not answered 200–299 makes the run an Error, said in its place in fixed words; one answered 200–299 is done', async () => {
+    const down = await fire({ actions: [HOOK_ACT, SLACK_ACT], data: LEAD({ id: 'lead_st5' }), hook: () => ({ outcome: 'unreached', why: 'connect' }) });
     assert.deepEqual([down.runs[0].status, down.runs[0].actionsExecuted], ['error', 1], 'REGRESSION: a webhook\'s error left the run Success');
-    assert.equal(down.runs[0].error, 'webhook: fetch failed');
+    assert.equal(down.runs[0].error, 'webhook: not sent — the endpoint could not be reached');
     assert.equal(down.posts.length, 1, 'the rule\'s next action still runs');
-    const up = await fire({ actions: [{ type: 'webhook', params: { url: 'https://hook-up.test/x' } }], data: LEAD({ id: 'lead_st5b' }) });
+    const answered = await fire({ actions: [HOOK_ACT], data: LEAD({ id: 'lead_st5d' }), hook: () => ({ outcome: 'answered', status: 500 }) });
+    assert.deepEqual([answered.runs[0].status, answered.runs[0].actionsExecuted, answered.runs[0].error], ['error', 0, 'webhook: the endpoint answered 500'], 'REGRESSION: an answered 500 read as done (Jeff: "Error, say the status")');
+    const up = await fire({ actions: [HOOK_ACT], data: LEAD({ id: 'lead_st5b' }) });
     assert.deepEqual([up.runs[0].status, up.runs[0].actionsExecuted, up.runs[0].error], ['success', 1, null]);
+    assert.equal(up.hooks.length, 1);
     const blank = await fire({ actions: [{ type: 'webhook', params: {} }], data: LEAD({ id: 'lead_st5c' }) });
     assert.deepEqual([blank.runs[0].status, blank.runs[0].error], ['skipped', 'webhook: skipped — no url']);
 });

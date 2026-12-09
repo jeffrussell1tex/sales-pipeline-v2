@@ -889,7 +889,7 @@ export const UNREACHED = {
     'ai-score.mjs': 4,
     'api-keys.mjs': 1,
     'audit-stream.mjs': 1,
-    'automations.mjs': 1,
+    // 'automations.mjs': every statement reached since §0.346 — its aimed requests (a rule's webhook) reach its POST and PUT
     'backup-runs.mjs': 13,   // §0.340: a scheduled job past its off switch — each statement read as SQL, held to its org, by tests/backup-store.test.mjs BS13; its one read across orgs named in BS14. 8 -> 9 (the review's #4, #6/#23): the stale sweep reads its rows first, as many as the run's time can say. 9 -> 11 (the second review's #1, #2): the failures an earlier run did not mail, read by org (BS23), and the newest 'backup.retention_failed' row, read by org (BS22). 11 -> 12 (the third review's #3): a failure's row and a mail's mark written by recordAudit's own insert, which throws (BS23, BS28). 12 -> 14 (the fourth review's #2): a failed row set failed by this file's own update in one db.batch with its audit row's insert (failWithRecords) — the claim's too, which _backupStore.mjs takeSnapshot no longer sets failed for it (settleFailed false) (BS28). 14 -> 13 (§0.341 D): its background run, reached by a signed tick (requests-rest.mjs), reads which orgs are due
     'backup.mjs': 1,   // §0.318: a restore of a dispatch customer reached; §0.340: a restore that throws, settled 'failed' in its catch (no request makes one throw past its own catches)
     'calendar-add-event.mjs': 2,
