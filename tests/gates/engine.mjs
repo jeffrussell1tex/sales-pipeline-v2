@@ -3,7 +3,7 @@
 // network. Imported once per process: node --test runs each test file in its own, so these hooks reach no other suite.
 //   kept real   every function, _roleGate, _dispatchGate, _lib, _ownership, src/utils/roles.js, drizzle and the schema
 //   faked       db/index.js (the import hook's DB), auth.mjs's sign-in (AUTH: the role helpers it hands on are the real
-//               ones), @clerk/backend, the file store's client, fetch
+//               ones), @clerk/backend, the file store's client, fetch, the one sender's network leg (_outbound.mjs)
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -110,6 +110,13 @@ registerHooks({
 for (const k of Object.keys(process.env)) if (/SECRET|_KEY|TOKEN|DATABASE|JOBS_|^R2_|GOOGLE|MICROSOFT|RESEND|TWILIO|INBOUND|^URL$|^SITE|^APP_URL$|CLERK|ANTHROPIC/.test(k)) delete process.env[k];
 process.env.CLERK_SECRET_KEY = 'sk_test_gates';
 globalThis.fetch = async () => { G.ops.push({ kind: 'fetch', table: '' }); throw new Error('no network in this test'); };
+// The one sender's network leg (state §0.345): a post to a customer's address is a send — a write — answered as the suite
+// asks (G.outbound, given the parsed address and { headers, body }), else not reached. Its real leg is never run here.
+const { replaceOutboundNetwork } = await import(new URL('netlify/functions/_outbound.mjs', ROOT).href);
+replaceOutboundNetwork(async (u, init) => {
+    G.ops.push({ kind: 'fetch', table: '' });
+    return typeof G.outbound === 'function' ? G.outbound(u, init) : { outcome: 'unreached', why: 'connect' };
+});
 for (const k of ['log', 'info', 'warn', 'error']) console[k] = () => {};   // each refusal logs its own line
 
 export const TURNED_OFF = 'turned off';

@@ -11,10 +11,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import {
-    validateDestination, isPrivateHost, newSecret, SECRET_RE, secretHintOf,
+    validateDestination, newSecret, SECRET_RE, secretHintOf,
+    destinationCreatedWords, destinationRemovedWords, destinationChangeWords,
     auditPayloadOf, testPayloadOf, bodyFor, signBody, deliveryHeaders,
     nextDeliveryState, statusOf, destinationView, MAX_CONSECUTIVE_FAILURES, DELIVERY_TIMEOUT_MS, DEST_FORMATS,
 } from '../netlify/functions/_auditPayload.mjs';
+import { checkDestination } from '../src/utils/outboundUrl.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
@@ -39,13 +41,61 @@ test('a destination is https, public, credential-free, named, and in a known for
     ]) assert.equal(validateDestination(input).ok, false, why);
 });
 
-test('the private-host list covers the function\'s own network, not the internet', () => {
-    for (const h of ['localhost', 'api.localhost', 'foo.local', 'bar.internal', '127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fc00::1', 'fd12::1', 'fe80::1', '::ffff:10.0.0.1', '']) {
-        assert.equal(isPrivateHost(h), true, h);
+test('AS-V1: the address is the one rule\'s, in its words — no host rule of the stream\'s own (state §0.345)', () => {
+    for (const url of ['https://[::ffff:127.0.0.1]/x', 'https://[64:ff9b::a9fe:a9fe]/', 'https://localhost./x', 'https://metadata/', 'https://hooks.example.com:80/',
+        'https://127.1/', 'https://2130706433/', null, 42]) {
+        const v = validateDestination({ name: 'x', url });
+        assert.equal(v.ok, false, String(url));
+        assert.equal(v.error, checkDestination(url).error, 'the one rule\'s words');
     }
-    for (const h of ['example.com', '8.8.8.8', '172.32.0.1', '172.15.0.1', '100.128.0.1', '2606:4700::1111', 'http-intake.logs.datadoghq.com']) {
-        assert.equal(isPrivateHost(h), false, h);
-    }
+    assert.equal(validateDestination({ name: 'Splunk', url: 'https://splunk.example.com:8088/services/collector' }).ok, true, 'the Splunk preset\'s port');
+    assert.equal(validateDestination(null).error, 'Destination name is required.', 'REGRESSION: a null body was a 500');
+    assert.equal(validateDestination(['x']).error, 'Destination name is required.');
+    assert.equal(validateDestination({ name: 42, url: 'https://example.com/' }).error, 'Destination name must be text.');
+    const code = read('netlify/functions/_auditPayload.mjs');
+    assert.ok(!code.includes('isPrivateHost') && code.includes('const url = checkDestination(src.url);'));
+});
+
+test('AS-V2: a PUT asks only what it names — a held address named again, in any spelling, is never asked; a new one is', () => {
+    const held = { name: 'Old', url: 'https://[::ffff:7f00:1]/hook', fmt: 'JSON' };   // saved before the rule
+    assert.deepEqual(validateDestination({ id: 'asd_1', name: 'New' }, held), { ok: true, value: { name: 'New' } }, 'a rename never re-asks the address');
+    assert.deepEqual(validateDestination({ id: 'asd_1', url: 'https://[::ffff:127.0.0.1]/hook' }, held), { ok: true, value: {} }, 'the held address, re-sent, stands unwritten');
+    assert.deepEqual(validateDestination({ id: 'asd_1', paused: true }, held), { ok: true, value: {} });
+    assert.equal(validateDestination({ id: 'asd_1', url: 'https://10.0.0.5/hook' }, held).ok, false, 'a new address is asked');
+    assert.deepEqual(validateDestination({ id: 'asd_1', url: 'https://Hooks.Example.com/x', fmt: 'ndjson' }, held), { ok: true, value: { url: 'https://hooks.example.com/x', fmt: 'NDJSON' } });
+    assert.equal(validateDestination({ id: 'asd_1', name: '' }, held).ok, false, 'a name named blank is asked');
+    const ep = code(read('netlify/functions/audit-stream.mjs'));
+    assert.ok(ep.includes('const v = validateDestination(data, existing);'), 'REGRESSION: the PUT re-asks the merged row');
+    assert.ok(ep.includes("return { refused: json(400, { error: 'The request body is not valid JSON.' }) };") && (ep.match(/const \{ data, refused \} = bodyOf\(event\);/g) || []).length === 2,
+        'a body that is no JSON is a 400 in words, POST and PUT');
+});
+
+test('AS-S1: the panel asks the one rule before it sends, shows its hint, and says a held address it refuses on the row', () => {
+    const p = code(read('src/Tabs/settings/audit/AuditDetail.jsx'));
+    assert.ok(p.includes("import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';"));
+    const save = p.slice(p.indexOf('const handleSave = async () => {'));
+    assert.ok(save.includes('const checked = checkDestination(url);') && save.indexOf('if (!checked.ok) { setErr(checked.error); return; }') >= 0
+        && save.indexOf('if (!checked.ok) { setErr(checked.error); return; }') < save.indexOf('await onSave('), 'REGRESSION: the window sends an address the rule refuses');
+    assert.ok(p.includes('<FL label="Endpoint URL" hint={DESTINATION_HELP}>'));
+    assert.ok(p.includes("{!unknown && !checkDestination(s.url).ok && <div") && p.includes('{HELD_REFUSED}</div>}'));
+    assert.ok(p.includes("const HELD_REFUSED = 'Not sent — the address is not allowed. Remove this destination and add it again with a public https address.';"));
+    assert.ok(p.includes('4 s in all, redirects not followed') && p.includes('One attempt, 4 s in all, no redirect followed, no queue'));
+    assert.ok(!p.includes('4 s timeout'), 'the old words');
+});
+
+test('AS-A1: an audit row names a destination by its host — never its path or query, which can carry a key', () => {
+    const row = { url: 'https://http-intake.logs.datadoghq.com/api/v2/logs?dd-api-key=SECRETKEY', fmt: 'NDJSON' };
+    assert.equal(destinationCreatedWords(row), 'Destination http-intake.logs.datadoghq.com (NDJSON)');
+    assert.equal(destinationRemovedWords(row), 'Destination http-intake.logs.datadoghq.com removed');
+    const was = { name: 'A', url: 'https://a.example.com/k?key=1', fmt: 'JSON' };
+    assert.equal(destinationChangeWords(was, { url: 'https://b.example.com:8443/x?key=2' }, {}), 'Destination moved from a.example.com to b.example.com:8443');
+    assert.equal(destinationChangeWords(was, { url: 'https://a.example.com/other?key=3' }, {}), 'Destination endpoint changed on a.example.com');
+    assert.equal(destinationChangeWords(was, { name: 'B', fmt: 'NDJSON', paused: true }, { paused: true, rotateSecret: true }), 'Destination renamed, format NDJSON, paused, secret rotated');
+    assert.equal(destinationChangeWords(was, { name: 'A', fmt: 'JSON' }, {}), 'Destination edited');
+    assert.equal(destinationChangeWords(was, { paused: false }, { paused: false }), 'Destination resumed');
+    const ep = code(read('netlify/functions/audit-stream.mjs'));
+    assert.ok(!/detail: `Destination \$\{(row|existing)\.url\}/.test(ep), 'REGRESSION: an audit row holds the whole address');
+    for (const k of ['detail: destinationCreatedWords(row)', 'detail: destinationChangeWords(existing, patch, data)', 'detail: destinationRemovedWords(existing)']) assert.ok(ep.includes(k), k);
 });
 
 // ── secrets ──────────────────────────────────────────────────────────────────
@@ -102,16 +152,26 @@ test('a 2xx resets failures and stamps delivery; a failure counts; the tenth pau
     assert.deepEqual(ok, { failures: 0, lastStatus: 202, lastError: null, lastAttemptAt: at, lastDeliveredAt: at, deliveredCount: 8, updatedAt: at });
     const fail = nextDeliveryState({ failures: 0 }, { status: 500, at });
     assert.equal(fail.failures, 1);
-    assert.equal(fail.lastError, 'Endpoint answered 500');
+    assert.equal(fail.lastError, 'The endpoint answered 500', 'the one sender\'s words');
     assert.equal('paused' in fail, false, 'one failure does not pause');
     const timeout = nextDeliveryState({ failures: 3 }, { status: 0, error: 'No response within 4s', at });
     assert.equal(timeout.lastStatus, 0);
     assert.equal(timeout.lastError, 'No response within 4s');
     const tenth = nextDeliveryState({ failures: MAX_CONSECUTIVE_FAILURES - 1 }, { status: 503, at });
     assert.equal(tenth.paused, true, 'REGRESSION: a dead endpoint must stop costing every write');
-    assert.match(tenth.lastError, /^Paused after 10 consecutive failures — last: Endpoint answered 503$/);
+    assert.match(tenth.lastError, /^Paused after 10 consecutive failures — last: The endpoint answered 503$/);
     assert.equal(MAX_CONSECUTIVE_FAILURES, 10);
     assert.equal(DELIVERY_TIMEOUT_MS, 4000);
+    // Our own resolver failing is said and never counted: a fault of ours never pauses a customer's endpoint (§0.345).
+    const ours = nextDeliveryState({ failures: MAX_CONSECUTIVE_FAILURES - 1 }, { status: 0, error: 'Not sent — the name could not be looked up', at, counted: false });
+    assert.deepEqual(ours, { failures: MAX_CONSECUTIVE_FAILURES - 1, lastStatus: 0, lastError: 'Not sent — the name could not be looked up', lastAttemptAt: at, updatedAt: at });
+    assert.equal(nextDeliveryState({ failures: 0 }, { status: 0, at }).lastError, 'No answer');
+});
+
+test('AS-R1: a held destination the address rule refuses reads Failing on the list, whatever its last attempt', () => {
+    assert.equal(statusOf({ url: 'https://[::ffff:7f00:1]/', paused: false, lastAttemptAt: new Date(), lastStatus: 200 }), 'Failing');
+    assert.equal(statusOf({ url: 'https://[::ffff:7f00:1]/', paused: true }), 'Paused');
+    assert.equal(statusOf({ url: 'https://hooks.example.com/', paused: false, lastAttemptAt: new Date(), lastStatus: 200, lastDeliveredAt: new Date() }), 'Active');
 });
 
 test('a 3xx or 4xx is not a delivery', () => {
@@ -185,11 +245,14 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.deepEqual(found, inserts, 'REGRESSION: an audit_log insert not named here — name it with its count, and pin its stream');
 });
 
-test('the delivery module never throws, filters paused destinations, times each attempt, and does not import _lib', () => {
+test('the delivery module never throws, filters paused destinations, posts through the one sender, and does not import _lib', () => {
     const s = code(read('netlify/functions/_auditStream.mjs'));
     assert.ok(!s.includes("from './_lib.mjs'"), 'a cycle: _lib imports this file');
     assert.ok(s.includes(".filter(d => !d.paused)"));
-    assert.ok(s.includes('signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS)'));
+    assert.ok(s.includes('const sent = await postOutbound(dest.url, { headers, body });') && !/\bfetch\(/.test(s), 'REGRESSION: the stream posts around the one sender (§0.345)');
+    assert.ok(s.includes('counted: outboundCounted(sent)') && s.includes('error: outboundDelivered(sent) ? null : outboundSentence(sent)'), 'fixed words, never the network\'s');
+    assert.ok(s.includes('eq(auditStreamDestinations.url, dest.url)'), 'a delivery in flight across an edit records nothing on the edited row');
+    assert.ok(!/>= 200 && .*< 300/.test(s), 'one rule for delivered: isDelivered');
     assert.ok(s.includes('Promise.allSettled('), 'destinations in parallel');
     assert.ok(s.includes("return { attempted: 0, delivered: 0 };"), 'the catch-all');
     assert.ok(s.includes('const secret = decrypt(dest.secret);'), 'the ciphertext is decrypted per attempt, never stored plain');

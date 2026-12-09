@@ -27,6 +27,7 @@ import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalW
 import { todayLocal } from '../../../utils/dateLocal';
 import { csvFile } from '../../../utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from '../../../utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
+import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';   // the one address rule (state §0.345)
 import { useApp } from '../../../AppContext';
 import { T } from '../shared/tokens.js';
 import { SecCrumb, SecTitle, SecBtn, DropdownPanel, DropdownOption, PolicySelect } from '../security/shared.jsx';
@@ -238,6 +239,9 @@ const AddDestinationModal = ({ onClose, onSave }) => {
     const requestClose = useLocalLayer(true, { onClose, dirty: !!(dest.trim() || url.trim()) || fmt !== 'JSON', busy: saving });
     const inpSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', background:T.surface, boxSizing:'border-box' };
     const handleSave = async () => {
+        // The address asked first, by the server's own rule and in its words: nothing is sent for one it refuses (state §0.345).
+        const checked = checkDestination(url);
+        if (!checked.ok) { setErr(checked.error); return; }
         setSaving(true); setErr('');
         const r = await onSave({ name: dest, url, fmt });
         setSaving(false);
@@ -266,7 +270,7 @@ const AddDestinationModal = ({ onClose, onSave }) => {
                     <FL label="Destination name">
                         <input value={dest} onChange={e => { setDest(e.target.value); setErr(''); }} placeholder="e.g. Datadog production" style={{ ...inpSt, fontFamily:T.sans }}/>
                     </FL>
-                    <FL label="Endpoint URL" hint="https:// only, on a public host — an HTTP intake or a webhook receiver">
+                    <FL label="Endpoint URL" hint={DESTINATION_HELP}>
                         <input value={url} onChange={e => { setUrl(e.target.value); setErr(''); }} placeholder="https://…" style={inpSt}/>
                     </FL>
                     <FL label="Format">
@@ -281,7 +285,7 @@ const AddDestinationModal = ({ onClose, onSave }) => {
                     </FL>
                     {err && <div style={{ fontSize:12, color:T.danger, fontFamily:T.sans, marginBottom:8, fontWeight:600 }}>{err}</div>}
                     <div style={{ padding:'10px 12px', background:'rgba(58,90,122,0.07)', borderLeft:`3px solid ${T.info}`, borderRadius:4, fontSize:12, color:T.inkMid, fontFamily:T.sans, lineHeight:1.5 }}>
-                        Each request carries <code>X-Accelerep-Signature: sha256=…</code>, an HMAC-SHA256 of the exact body keyed by the destination's secret. Verify it on your endpoint. One attempt per event, 4 s timeout; after 10 consecutive failures the destination pauses itself.
+                        Each request carries <code>X-Accelerep-Signature: sha256=…</code>, an HMAC-SHA256 of the exact body keyed by the destination's secret. Verify it on your endpoint. One attempt per event, 4 s in all, redirects not followed; after 10 consecutive failures the destination pauses itself.
                     </div>
                 </div>
                 <div style={{ padding:'12px 20px', borderTop:`1px solid ${T.border}`, background:T.surface2, display:'flex', gap:8, justifyContent:'flex-end' }}>
@@ -360,6 +364,9 @@ const mapActionToSev = (action) => {
     if (warnSuffixes.some(s => a.endsWith('.' + s) || a.endsWith('_' + s))) return 'warn';
     return 'info';
 };
+
+// A destination saved before the address rule, on an address it refuses (state §0.345): never sent, said on its row.
+const HELD_REFUSED = 'Not sent — the address is not allowed. Remove this destination and add it again with a public https address.';
 
 const destStatusStyle = (status) => {
     if (status === 'Active')  return { bg:'rgba(77,107,61,0.12)',   fg:T.ok };
@@ -765,7 +772,7 @@ export const AuditDetail = ({ onBack }) => {
                 <div style={{ padding:'12px 16px 8px', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', justifyContent:'space-between', gap:12 }}>
                     <div>
                         <div style={{ fontSize:13.5, fontWeight:700, color:T.ink }}>Streaming destinations</div>
-                        <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Every audit event is POSTed to each destination as it is written, signed with HMAC-SHA256. One attempt, 4 s timeout, no queue; ten consecutive failures pause a destination.</div>
+                        <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Every audit event is POSTed to each destination as it is written, signed with HMAC-SHA256. One attempt, 4 s in all, no redirect followed, no queue; ten consecutive failures pause a destination.</div>
                     </div>
                     <span title={addWhy} style={{ display:'inline-flex' }}><SecBtn label="+ Add destination" disabled={destsLoading} onClick={() => { if (!destsLoading) setShowAddDest(true); }}/></span>
                 </div>
@@ -806,6 +813,7 @@ export const AuditDetail = ({ onBack }) => {
                                     <td style={{ padding:'10px 14px' }}>
                                         <span style={{ display:'inline-block', padding:'2px 7px', borderRadius:10, fontSize:11, fontWeight:700, background:st.bg, color:st.fg }}>{unknown ? 'Not known' : s.status}</span>
                                         {unknown && <div style={{ fontSize:10.5, color:T.danger, marginTop:4, maxWidth:220, lineHeight:1.4 }}>Its status could not be read — reload the page to see it.</div>}
+                                        {!unknown && !checkDestination(s.url).ok && <div style={{ fontSize:10.5, color:T.danger, marginTop:4, maxWidth:220, lineHeight:1.4 }}>{HELD_REFUSED}</div>}
                                         {!unknown && s.lastError && <div style={{ fontSize:10.5, color:s.status==='Paused'?T.warn:T.danger, marginTop:4, maxWidth:220, lineHeight:1.4 }}>{s.lastError}</div>}
                                         {tr && <div style={{ fontSize:10.5, color:tr.ok?T.ok:T.danger, marginTop:4, fontWeight:600 }}>{tr.ok ? `Test delivered · ${tr.status}` : `Test failed · ${tr.error || tr.status}`}</div>}
                                     </td>

@@ -4,63 +4,68 @@
 // valid destination is, what a secret looks like, what gets sent, how it is
 // signed, what the delivery state becomes after an attempt, and what the list
 // shows. _auditStream.mjs (delivery) and audit-stream.mjs (the endpoint) are
-// thin over these.
+// thin over these. The address rule is src/utils/outboundUrl.js's and the send is the one sender's
+// (_outbound.mjs; state §0.345): this file holds no host rule of its own.
 import { createHmac } from 'crypto';
+import { checkDestination, sameDestination, hostOf } from '../../src/utils/outboundUrl.js';
+import {
+    DELIVERY_TIMEOUT_MS, MAX_CONSECUTIVE_FAILURES, deliveredStatus, outboundSentence, pausedWords,
+} from '../../src/utils/outboundOutcome.js';
 
+export { DELIVERY_TIMEOUT_MS, MAX_CONSECUTIVE_FAILURES };   // the one sender's whole deadline, and the pause (backup-runs.mjs counts its budgets from the first)
 export const DEST_FORMATS = Object.freeze(['JSON', 'NDJSON']);
-export const MAX_CONSECUTIVE_FAILURES = 10;   // then the destination pauses itself
-export const DELIVERY_TIMEOUT_MS = 4000;       // per destination, per audit write
 export const SIGNATURE_HEADER = 'X-Accelerep-Signature';
 export const NAME_MAX = 120;
 
 // ── destination validation ───────────────────────────────────────────────────
 
-// Hosts a customer's destination must never name: the function's own network.
-// An https URL to 10.0.0.5 would turn the streamer into a probe of whatever
-// sits beside it. Hostnames that merely RESOLVE to a private address are not
-// caught here (that needs DNS at delivery time); the literal forms are.
-export function isPrivateHost(host) {
-    const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
-    if (!h) return true;
-    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
-    const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (v4) {
-        const [a, b] = [Number(v4[1]), Number(v4[2])];
-        if (a === 10 || a === 127 || a === 0) return true;
-        if (a === 169 && b === 254) return true;
-        if (a === 172 && b >= 16 && b <= 31) return true;
-        if (a === 192 && b === 168) return true;
-        if (a === 100 && b >= 64 && b <= 127) return true;   // CGNAT
-        return false;
+/**
+ * { ok:true, value } or { ok:false, error }: a name of 1–120 characters, an address the one rule takes
+ * (checkDestination: https, no user name or password, port 443 or 1024–65535, a public host), a format from
+ * DEST_FORMATS (default JSON). With `held` (the stored row, a PUT): only what the body names is asked and returned —
+ * a held address named again, in any spelling of it, is never asked (state §0.345; guide §18b125 rule 1).
+ */
+export function validateDestination(input = {}, held = null) {
+    const src = input !== null && typeof input === 'object' && !Array.isArray(input) ? input : {};
+    const asks = (k) => !held || (src[k] !== undefined && src[k] !== null);
+    const value = {};
+    if (asks('name')) {
+        if (src.name !== undefined && src.name !== null && typeof src.name !== 'string') return { ok: false, error: 'Destination name must be text.' };
+        const name = String(src.name ?? '').trim();
+        if (!name) return { ok: false, error: 'Destination name is required.' };
+        if (name.length > NAME_MAX) return { ok: false, error: `Destination name must be ${NAME_MAX} characters or fewer.` };
+        value.name = name;
     }
-    if (h.includes(':')) {
-        if (h === '::1' || h === '::') return true;
-        if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;        // fc00::/7 unique local
-        if (/^fe[89ab][0-9a-f]:/.test(h)) return true;        // fe80::/10 link local
-        if (h.startsWith('::ffff:')) return isPrivateHost(h.slice(7));
+    if (asks('url') && !(held && sameDestination(src.url, held.url))) {
+        const url = checkDestination(src.url);
+        if (!url.ok) return { ok: false, error: url.error };
+        value.url = url.value;
     }
-    return false;
+    if (asks('fmt')) {
+        const fmt = src.fmt === undefined || src.fmt === null || src.fmt === '' ? 'JSON' : String(src.fmt).toUpperCase();
+        if (!DEST_FORMATS.includes(fmt)) return { ok: false, error: `Format must be one of ${DEST_FORMATS.join(', ')}.` };
+        value.fmt = fmt;
+    }
+    return { ok: true, value };
 }
 
-/**
- * { ok:true, value:{ name, url, fmt } } or { ok:false, error }.
- * https only, no credentials in the URL, no private host, a name of 1–120
- * characters, a format from DEST_FORMATS (default JSON).
- */
-export function validateDestination(input = {}) {
-    const name = String(input.name ?? '').trim();
-    if (!name) return { ok: false, error: 'Destination name is required.' };
-    if (name.length > NAME_MAX) return { ok: false, error: `Destination name must be ${NAME_MAX} characters or fewer.` };
-    const raw = String(input.url ?? '').trim();
-    if (!raw) return { ok: false, error: 'Endpoint URL is required.' };
-    let u;
-    try { u = new URL(raw); } catch { return { ok: false, error: 'Endpoint URL is not a valid URL.' }; }
-    if (u.protocol !== 'https:') return { ok: false, error: 'Endpoint URL must use https://.' };
-    if (u.username || u.password) return { ok: false, error: 'Endpoint URL must not carry credentials.' };
-    if (isPrivateHost(u.hostname)) return { ok: false, error: 'Endpoint URL must be a public host.' };
-    const fmt = input.fmt === undefined || input.fmt === null || input.fmt === '' ? 'JSON' : String(input.fmt).toUpperCase();
-    if (!DEST_FORMATS.includes(fmt)) return { ok: false, error: `Format must be one of ${DEST_FORMATS.join(', ')}.` };
-    return { ok: true, value: { name, url: u.toString(), fmt } };
+// ── what an audit row says of a destination: its host, never its path or query (a key can ride in either) ─────
+
+export const destinationCreatedWords = (row) => `Destination ${hostOf(row?.url)} (${row?.fmt})`;
+export const destinationRemovedWords = (row) => `Destination ${hostOf(row?.url)} removed`;
+/** A PUT's audit words: every change it made, a move of the address beside a rotate or a pause. */
+export function destinationChangeWords(existing, patch, data) {
+    const parts = [];
+    if (patch?.url !== undefined) {
+        const was = hostOf(existing?.url);
+        const now = hostOf(patch.url);
+        parts.push(was === now ? `endpoint changed on ${now}` : `moved from ${was} to ${now}`);
+    }
+    if (patch?.name !== undefined && patch.name !== existing?.name) parts.push('renamed');
+    if (patch?.fmt !== undefined && patch.fmt !== existing?.fmt) parts.push(`format ${patch.fmt}`);
+    if (data?.paused !== undefined) parts.push(patch?.paused ? 'paused' : 'resumed');
+    if (data?.rotateSecret) parts.push('secret rotated');
+    return `Destination ${parts.length ? parts.join(', ') : 'edited'}`;
 }
 
 // ── secrets ──────────────────────────────────────────────────────────────────
@@ -134,15 +139,17 @@ export function deliveryHeaders({ signature, deliveryId, sentAt, type, fmt }) {
 
 // ── delivery state ───────────────────────────────────────────────────────────
 
-export const isDelivered = (status) => Number.isInteger(status) && status >= 200 && status < 300;
+export const isDelivered = deliveredStatus;   // 200–299 alone: the one rule's (src/utils/outboundOutcome.js)
 
 /**
  * The column patch after one attempt. Success resets the failure count and
  * stamps delivery; a failure counts, and the tenth consecutive one pauses the
  * destination with the reason in lastError — a dead endpoint costs at most ten
- * slow writes. `at` is the attempt instant (a Date).
+ * slow writes. A failure of our own resolver (`counted: false`) is said and
+ * never counted: a fault of ours never pauses a customer's endpoint (state
+ * §0.345). `at` is the attempt instant (a Date).
  */
-export function nextDeliveryState(dest, { status, error = null, at }) {
+export function nextDeliveryState(dest, { status, error = null, at, counted = true }) {
     const attempt = at instanceof Date ? at : new Date(at);
     if (isDelivered(status)) {
         return {
@@ -150,12 +157,13 @@ export function nextDeliveryState(dest, { status, error = null, at }) {
             lastDeliveredAt: attempt, deliveredCount: (dest?.deliveredCount || 0) + 1, updatedAt: attempt,
         };
     }
+    const reason = error || outboundSentence(status ? { outcome: 'answered', status } : {});
+    if (counted === false) return { failures: dest?.failures || 0, lastStatus: status ?? 0, lastError: reason, lastAttemptAt: attempt, updatedAt: attempt };
     const failures = (dest?.failures || 0) + 1;
     const pause = failures >= MAX_CONSECUTIVE_FAILURES;
-    const reason = error || (status ? `Endpoint answered ${status}` : 'No response');
     return {
         failures, lastStatus: status ?? 0,
-        lastError: pause ? `Paused after ${MAX_CONSECUTIVE_FAILURES} consecutive failures — last: ${reason}` : reason,
+        lastError: pause ? pausedWords(reason) : reason,
         lastAttemptAt: attempt, updatedAt: attempt,
         ...(pause ? { paused: true } : {}),
     };
@@ -166,6 +174,7 @@ export function nextDeliveryState(dest, { status, error = null, at }) {
 export function statusOf(row) {
     if (!row) return 'Unknown';
     if (row.paused) return 'Paused';
+    if (row.url && !checkDestination(row.url).ok) return 'Failing';   // a held address the rule refuses is never sent (state §0.345)
     if (row.lastAttemptAt && !isDelivered(row.lastStatus)) return 'Failing';
     if (row.lastDeliveredAt) return 'Active';
     return 'Never delivered';

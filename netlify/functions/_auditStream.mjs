@@ -10,11 +10,16 @@ import { eq, and } from 'drizzle-orm';
 import { decrypt } from './crypto.mjs';
 import {
     auditPayloadOf, testPayloadOf, bodyFor, signBody, deliveryHeaders,
-    nextDeliveryState, DELIVERY_TIMEOUT_MS,
+    nextDeliveryState, isDelivered,
 } from './_auditPayload.mjs';
+import { postOutbound } from './_outbound.mjs';
+import { outboundDelivered, outboundSentence, outboundCounted } from '../../src/utils/outboundOutcome.js';
 
 // ── per-org cache of the destinations, so an audited write adds no SELECT ────
-// 30 s, like the roster cache in _lib.mjs; the endpoint invalidates on write.
+// 30 s per instance, like the roster cache in _lib.mjs. The endpoint's invalidate reaches only its own instance, but
+// every delivery's record drops the copy, so a removed or re-pointed address is read again before the next send; a
+// delivery in flight across an edit records nothing on the edited row (its record names the address it was sent to);
+// and the address is checked again at the send (state §0.345).
 const CACHE_TTL_MS = 30_000;
 const destCache = new Map();
 
@@ -43,20 +48,17 @@ async function attempt(dest, payload, type) {
     const headers = deliveryHeaders({
         signature: signBody(secret, body), deliveryId: payload.delivery_id, sentAt: payload.sent_at, type, fmt: dest.fmt,
     });
-    try {
-        const res = await fetch(dest.url, { method: 'POST', headers, body, signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS) });
-        return { status: res.status, error: null, at };
-    } catch (err) {
-        const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-        return { status: 0, error: timedOut ? `No response within ${DELIVERY_TIMEOUT_MS / 1000}s` : (err?.message || 'Request failed'), at };
-    }
+    // The one sender (state §0.345): the stored address checked again, the address it connects to checked, no redirect
+    // followed, 4 s in all, its ending in fixed words — never the network's own text.
+    const sent = await postOutbound(dest.url, { headers, body });
+    return { status: sent.outcome === 'answered' ? sent.status : 0, error: outboundDelivered(sent) ? null : outboundSentence(sent), counted: outboundCounted(sent), at };
 }
 
 async function record(orgId, dest, result) {
     const patch = nextDeliveryState(dest, result);
     try {
         await db.update(auditStreamDestinations).set(patch)
-            .where(and(eq(auditStreamDestinations.id, dest.id), eq(auditStreamDestinations.orgId, orgId)));
+            .where(and(eq(auditStreamDestinations.id, dest.id), eq(auditStreamDestinations.orgId, orgId), eq(auditStreamDestinations.url, dest.url)));
     } catch (e) {
         console.warn('audit-stream: could not record delivery state:', e.message);
     }
@@ -80,7 +82,7 @@ export async function streamAudit(orgId, row) {
             await record(orgId, dest, result);
             return result;
         }));
-        const delivered = results.filter(r => r.status === 'fulfilled' && r.value.status >= 200 && r.value.status < 300).length;
+        const delivered = results.filter(r => r.status === 'fulfilled' && isDelivered(r.value.status)).length;
         return { attempted: dests.length, delivered };
     } catch (err) {
         console.warn('audit-stream: streamAudit error:', err?.message);
@@ -93,6 +95,6 @@ export async function sendTestEvent(orgId, dest) {
     const payload = testPayloadOf(orgId, dest, { deliveryId: randomUUID(), sentAt: new Date().toISOString() });
     const result = await attempt(dest, payload, 'audit.test');
     await record(orgId, dest, result);
-    const ok = result.status >= 200 && result.status < 300;
-    return { ok, status: result.status, error: ok ? null : (result.error || `Endpoint answered ${result.status}`) };
+    const ok = isDelivered(result.status);
+    return { ok, status: result.status, error: ok ? null : (result.error || outboundSentence({})) };
 }

@@ -549,6 +549,17 @@ One commit per verified batch; doc patch in the same commit.
   Since §0.220 its words read two records of one name apart — the two
   merged by their cards' tags (survivor, archive), any other by its level,
   else its place (`namesApart`, guide §18b110).
+- An address the server posts to on a customer's behalf — an audit stream destination, a webhook
+  subscription, a rule's webhook — is checked by one rule (§0.345, guide §18b175; Jeff, 9 Dec: "Check
+  where it connects"; THE GUARD, tests/outbound-url.test.mjs, tests/outbound.test.mjs):
+  `checkDestination` (src/utils/outboundUrl.js — https, no user name or password, port 443 or
+  1024-65535, a public host; no other copy of a range or a local name), asked at a save on an address
+  named anew (a held one never asked) and again before every send; posted by one sender,
+  `postOutbound` (netlify/functions/_outbound.mjs), which resolves the name itself and dials only an
+  address it checked, follows no redirect, takes 4 s in all and says how it ended in fixed words
+  (src/utils/outboundOutcome.js — delivered is 200-299 alone; never the network's own text); no other
+  file dials out; under `node --test` it reaches no network by default. The audit stream posts through
+  it since §0.345; a rule's webhook and the subscriptions follow (OPEN_ITEMS §1 item 7.6).
 - A backup is a stored file of the org's 19 tables (§0.340, guide §18b171;
   Jeff, 7 Dec: "The document store", "Build it now", "Add back missing";
   THE GUARD, tests/backup-store.test.mjs, tests/backup-tables.test.mjs,
