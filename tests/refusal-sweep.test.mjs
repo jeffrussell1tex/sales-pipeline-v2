@@ -111,6 +111,7 @@ import { contactNamesText } from '../src/utils/oppText.js';
 import { notFreedWords, maybeFreedWords } from '../src/utils/dispatchUnassign.js';
 import { saveDroppingRefused } from '../src/utils/linkIds.js';
 import { legacyPlansToCreate } from '../src/utils/planLinks.js';
+import { checkDestination } from '../src/utils/outboundUrl.js';
 import { answerOf as settledBody, liveCountsOf, healthChecksOf, cardStateOf, healthSummaryOf, unreadChecksOf, unreadSentenceOf, allClearOf, mfaAnswerRead } from '../src/utils/settingsCards.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -3297,25 +3298,31 @@ const webhookPress = async ({ press, wh = WH_A, list = [WH_A, WH_B], answer, mea
     return { ...did, list: rows.value, busy: [...busyHooks.current] };
 };
 
-test('Part 8 review fix: Webhooks — a landed Pause / Resume keeps its row, flipped: the PUT answers no subscription — RUN', async () => {
-    // The server's own answer (webhooks.mjs PUT): { success: true }, no row.
+test('Part 8 review fix: Webhooks — a landed Pause / Resume keeps its row: the row as stored when the PUT answers it (`webhook`, §0.347), else flipped — RUN', async () => {
+    // The server's own answer (webhooks.mjs PUT): { success: true, webhook } since §0.347 — never a `subscription`.
     const fnSrc = read('netlify/functions/webhooks.mjs');
-    assert.ok(!/subscription:/.test(between(fnSrc, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {")), 'the PUT answers no row');
+    assert.ok(!/subscription:/.test(between(fnSrc, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {")), 'the PUT answers its row as `webhook`, never `subscription`');
     for (const answer of [answerOf(200, { success: true }), answerOf(200, new SyntaxError("Unexpected token '<'"))]) {
         const r = await webhookPress({ press: 'handleToggle', answer });
         assert.deepEqual(r.sent, [['/.netlify/functions/webhooks', 'PUT', { id: 'wh_1', active: false }]]);
         assert.deepEqual(r.list, [{ ...WH_A, active: false }, WH_B], 'REGRESSION: the row set to undefined — the next draw threw');
         assert.deepEqual([r.said, r.busy], [[], []], 'landed: nothing said');
     }
+    // Moved in §0.347: a resume landed with no row to adopt takes the flag as the server writes it — a paused endpoint's
+    // count starts again (failures 0, no error, no pause stamp).
     const resumed = await webhookPress({ press: 'handleToggle', wh: WH_B, answer: answerOf(200, { success: true }),
         meanwhile: (set) => set((prev) => prev.map((w) => (w.id === 'wh_2' ? { ...w, name: 'Won deals v2' } : w))) });
-    assert.deepEqual(resumed.list[1], { ...WH_B, name: 'Won deals v2', active: true }, 'the row as it is now, flipped');
-    // Moved pin (§0.247, Jeff 12 Nov: "Fix in this batch (Recommended)"): the PUT never answers a row, so its body is not
-    // read — a `subscription` (the key the screen looked for, never the server's) changes nothing: the row as it is, flipped.
+    assert.deepEqual(resumed.list[1], { ...WH_B, name: 'Won deals v2', active: true, failures: 0, lastError: null, pausedAt: null }, 'the row as it is now, resumed');
+    // A `subscription` (a key the server never sends) changes nothing: the row as it is, flipped (§0.247).
     const STORED = { ...WH_A, active: false, updatedAt: 'now' };
     const stored = await webhookPress({ press: 'handleToggle', answer: answerOf(200, { subscription: STORED }) });
     assert.deepEqual(stored.list, [{ ...WH_A, active: false }, WH_B], 'REGRESSION: a key the server never sends read as the row');
-    assert.equal(count(between(code(read(WEBHOOKS)), '    const handleToggle = async (wh) => {', '\n    };'), '.json('), 0, 'the PUT\'s body is not read');
+    // Since §0.347 the PUT answers the row as stored (`webhook`): adopted — whole — when it names this endpoint, never another's.
+    const adopted = await webhookPress({ press: 'handleToggle', answer: answerOf(200, { success: true, webhook: STORED }) });
+    assert.deepEqual(adopted.list, [STORED, WH_B], 'the row as stored, adopted');
+    const other = await webhookPress({ press: 'handleToggle', answer: answerOf(200, { success: true, webhook: { ...STORED, id: 'wh_9' } }) });
+    assert.deepEqual(other.list, [{ ...WH_A, active: false }, WH_B], 'another endpoint\'s row never adopted');
+    assert.equal(count(between(code(read(WEBHOOKS)), '    const handleToggle = async (wh) => {', '\n    };'), '.json('), 1, 'the PUT\'s row read once');
     for (const [answer, why, heard] of P8_REFUSALS()) {
         const r = await webhookPress({ press: 'handleToggle', answer });
         // Moved in §0.264 (the unknown-save rule, Part 5): the server's own refusal says its words; any other answer says
@@ -3745,7 +3752,9 @@ const settledOf = (answer) => (answer instanceof Error ? { status: 'rejected', r
 const SEVEN_LANDED = () => [
     answerOf(200, { keys: [{ id: 'k1' }, { id: 'k2', revokedAt: '2026-01-01' }] }),
     // Moved (§0.247, Jeff 12 Nov: "Fix in this batch (Recommended)"): the server's key, `webhooks` (webhooks.mjs GET).
-    answerOf(200, { webhooks: [{ active: true, lastStatus: 500 }, { active: true, lastStatus: 200 }] }),
+    // Moved in §0.347: a row as the GET hands it — its address and its last attempt — read by the one rule (webhookSubs.js):
+    // one answered 500, one 200. A row with no address is one the rule refuses, never sent: it counts as not delivering.
+    answerOf(200, { webhooks: [{ active: true, targetUrl: 'https://hooks.example.com/a', lastStatus: 500, lastFiredAt: '2026-12-01T10:00:00.000Z' }, { active: true, targetUrl: 'https://hooks.example.com/b', lastStatus: 200, lastFiredAt: '2026-12-01T10:00:00.000Z' }] }),
     answerOf(200, { automations: [{ active: true }, { active: false }] }),
     answerOf(200, { entries: [{}, {}, {}] }),
     // Moved in §0.340 (real backups): a backup is a stored ready snapshot, measured by the org's own schedule — a Weekly
@@ -4359,12 +4368,15 @@ const webhookShapes = () => {
     const post = between(fn, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
     const put = between(fn, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
     const list = get.match(/statusCode: 200, headers, body: JSON\.stringify\(\{ (\w+): subs, supportedEvents: WEBHOOK_EVENTS \}\)/);
-    const made = post.match(/statusCode: 201,\s*headers,\s*body: JSON\.stringify\(\{\s*(\w+): \{ id, name: data\.name\.trim\(\), targetUrl: data\.targetUrl\.trim\(\), eventTypes: data\.eventTypes, active: true \},\s*(\w+), \/\/ shown once only\s*\}\),/);
-    const saved = put.match(/statusCode: 200,\s*headers,\s*body: JSON\.stringify\(\{\s*success: true,\s*\.\.\.\(newSecret \? \{ newSecret \} : \{\}\), \/\/ return new secret if rotated\s*\}\),/);
+    // Moved in §0.347: the create answers the row as stored (`subscriptionView`), and the PUT answers it too, under the same key.
+    const made = post.match(/statusCode: 201,\s*headers,\s*body: JSON\.stringify\(\{\s*(\w+): subscriptionView\(row\),\s*(\w+), \/\/ shown once only\s*\}\),/);
+    const saved = put.match(/statusCode: 200,\s*headers,\s*body: JSON\.stringify\(\{\s*success: true,\s*(\w+): subscriptionView\(row\),[^\n]*\n\s*\.\.\.\(newSecret \? \{ newSecret \} : \{\}\), \/\/ return new secret if rotated\s*\}\),/);
     assert.ok(list && made && saved, 'webhooks.mjs answers as this test reads it — a change there is a change every reader must follow');
+    assert.equal(saved[1], made[1], 'the PUT answers its row under the create\'s key');
     return { list: list[1], row: made[1], secret: made[2] };
 };
-const WH_ROW = Object.freeze({ id: 'wh_9', name: 'Won deals to ERP', targetUrl: 'https://erp.example.test/hook', eventTypes: ['opportunity.won'], active: true });
+// Moved in §0.347: a public host — `.test` is a name the one rule (outboundUrl.js) refuses, and the screen checks it now.
+const WH_ROW = Object.freeze({ id: 'wh_9', name: 'Won deals to ERP', targetUrl: 'https://erp.example.com/hook', eventTypes: ['opportunity.won'], active: true });
 
 test('Part 9g: every reader of the webhooks function reads the server\'s keys — the list, the made endpoint and its secret; the PUT\'s body unread', () => {
     const { list, row, secret } = webhookShapes();
@@ -4374,7 +4386,10 @@ test('Part 9g: every reader of the webhooks function reads the server\'s keys �
     const create = between(wh, '    const handleCreate = async () => {', '\n    };');
     assert.ok(create.includes(`setSecret(typeof data?.${secret} === 'string' ? data.${secret} : '');`), 'the secret');
     assert.ok(create.includes(`if (onCreated) onCreated(data && data.${row} && data.${row}.id ? data.${row} : null);`), 'the made endpoint');
-    assert.equal(count(between(wh, '    const handleToggle = async (wh) => {', '\n    };'), '.json('), 0, 'the PUT answers no row: its body is not read');
+    // Moved in §0.347: the PUT answers the row as stored, read once and adopted only when it names this endpoint.
+    const toggle = between(wh, '    const handleToggle = async (wh) => {', '\n    };');
+    assert.equal(count(toggle, '.json('), 1, 'the PUT\'s row read once');
+    assert.ok(toggle.includes(`const stored = data && data.${row} && data.${row}.id === wh.id ? data.${row} : null;`), 'the PUT\'s row adopted only when it is this endpoint');
     assert.ok(code(read('src/utils/settingsCards.js')).includes(`if (d && Array.isArray(d.${list})) {\n        const subs = d.${list};`), 'the overview\'s counts');
     // The API page customers read documents the same keys (it said "subscriptions" / "subscription" — §0.247).
     const docs = read('public/api-docs.html');
@@ -4384,6 +4399,7 @@ test('Part 9g: every reader of the webhooks function reads the server\'s keys �
     assert.ok(docGet.includes(`<span class="key">"${list}"</span>: [`), 'the API page: the list key');
     assert.ok(docPost.includes(`<span class="key">"${row}"</span>: {`) && docPost.includes(`<span class="key">"${secret}"</span>:`), 'the API page: the made endpoint and its secret');
     assert.ok(docPut.includes('<span class="key">"success"</span>: <span class="kw">true</span>'), 'the API page: the PUT answers success');
+    assert.ok(docPut.includes(`<span class="key">"${row}"</span>: {`), 'the API page: the PUT answers the row (§0.347)');
     assert.ok(!/<span class="key">"subscriptions?"<\/span>/.test(docs), 'the API page names no key the server never sends');
     // Every src file that calls the webhooks function, and the overview's reader: no key the server never sends.
     const callers = srcFiles().filter((f) => strip(read(f)).includes('/.netlify/functions/webhooks'));
@@ -4408,7 +4424,8 @@ test('Part 9g: the list\'s load over the server\'s answers — landed, the endpo
         assert.deepEqual([r.list, r.said, r.failed], [[], [why], [true]], why);
     }
     // The overview over the same answer: its counts, from the server's key.
-    const counts = await liveCountsOf([undefined, answerOf(200, { [list]: [WH_ROW, { ...WH_ROW, id: 'wh_8', lastStatus: 500 }] })].map((a) => (a ? settledOf(a) : a)));
+    // Moved in §0.347: failing is the one rule's (webhookSubs.js) — a post answered 500, recorded (lastFiredAt).
+    const counts = await liveCountsOf([undefined, answerOf(200, { [list]: [WH_ROW, { ...WH_ROW, id: 'wh_8', lastStatus: 500, lastFiredAt: '2026-12-01T10:00:00.000Z' }] })].map((a) => (a ? settledOf(a) : a)));
     assert.deepEqual([counts.webhooksTotal, counts.webhooksActive, counts.webhooksFailing], [2, 2, 1]);
     assert.equal(cardStateOf({ id: 'webhooks', status: 'none', statusDetail: null }, {}, counts).statusDetail, '2 endpoints · 1 failing', 'REGRESSION: always "No endpoints"');
 });
@@ -4434,12 +4451,12 @@ const webhookCreate = async ({ answer, switchOrg = false, list = [WH_A], loadFai
     const did = { sent: [], saving: [], error: [], secret: [], created: [], step: [], loads: 0, held: [], panelHeld: [] };
     const onCreated = new Function('setWebhooks', 'load', 'loadFailed', `return ${cb};`)(rows.set, () => { did.loads++; }, loadFailed);
     const create = new Function('name', 'url', 'checked', 'setSaving', 'setError', 'setSecret', 'onCreated', 'setStep', 'dbFetch', 'requestOrg', 'stillOrg',
-        'readRefusal', 'failureWords', 'held', 'setHeld', ...U4_NAMES, `${fn}\nreturn handleCreate;`)(
-        ' Won deals to ERP ', 'https://erp.example.test/hook', new Set(['opportunity.won']), (v) => did.saving.push(v), (v) => did.error.push(v),
+        'readRefusal', 'failureWords', 'held', 'setHeld', 'checkDestination', ...U4_NAMES, `${fn}\nreturn handleCreate;`)(
+        ' Won deals to ERP ', 'https://erp.example.com/hook', new Set(['opportunity.won']), (v) => did.saving.push(v), (v) => did.error.push(v),
         (v) => did.secret.push(v), (v) => { did.created.push(v); onCreated(v); }, (v) => did.step.push(v),
         async (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; },
         () => 'org_a', (o) => !switchOrg && o === 'org_a', readRefusal, failureWords, held,
-        setHeldOf(src, (v) => did.held.push(v), (v) => did.error.push(v), (v) => did.panelHeld.push(v)), ...U4);
+        setHeldOf(src, (v) => did.held.push(v), (v) => did.error.push(v), (v) => did.panelHeld.push(v)), checkDestination, ...U4);
     await create();
     return { ...did, list: rows.value };
 };
@@ -4447,7 +4464,7 @@ const webhookCreate = async ({ answer, switchOrg = false, list = [WH_A], loadFai
 test('Part 9g: a create over the server\'s 201 — the endpoint listed and its secret shown; never undefined in the list — RUN', async () => {
     const { row, secret } = webhookShapes();
     const r = await webhookCreate({ answer: answerOf(201, { [row]: WH_ROW, [secret]: 'whsec_abc123' }) });
-    assert.deepEqual(r.sent, [['/.netlify/functions/webhooks', 'POST', { name: 'Won deals to ERP', targetUrl: 'https://erp.example.test/hook', eventTypes: ['opportunity.won'] }]]);
+    assert.deepEqual(r.sent, [['/.netlify/functions/webhooks', 'POST', { name: 'Won deals to ERP', targetUrl: 'https://erp.example.com/hook', eventTypes: ['opportunity.won'] }]]);
     assert.deepEqual([r.list, r.secret, r.step, r.error, r.saving, r.loads], [[WH_ROW, WH_A], ['whsec_abc123'], ['created'], [''], [true, false], 0],
         'REGRESSION: undefined put in the list — the next draw threw');
     // Made, but the answer names no endpoint, or cannot be read: still made — never Create again; the list read again.

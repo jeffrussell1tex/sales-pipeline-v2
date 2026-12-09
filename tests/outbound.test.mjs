@@ -398,6 +398,10 @@ test('OUT13: under node --test the default network is refused; the sender reads 
     assert.ok(stream.includes('await postOutbound(dest.url, { headers, body })'), 'REGRESSION: the audit stream posts around the one sender');
     for (const f of ['netlify/functions/_auditStream.mjs', 'netlify/functions/audit-stream.mjs', 'netlify/functions/_auditPayload.mjs'])
         assert.ok(!/\bfetch\s*\(/.test(code(read(f))), `REGRESSION: ${f} reads a destination's address and holds a fetch`);
+    // Since §0.347 a subscription posts through it too: one post per subscription, no fetch in its function.
+    const hooks = code(read('netlify/functions/webhooks.mjs'));
+    assert.equal(hooks.split('await postOutbound(sub.targetUrl, {').length - 1, 1, 'REGRESSION: a subscription posts around the one sender');
+    assert.ok(!/\bfetch\s*\(/.test(hooks), 'REGRESSION: webhooks.mjs holds a fetch');
 });
 
 // ── OUT14 the live pieces ────────────────────────────────────────────────────

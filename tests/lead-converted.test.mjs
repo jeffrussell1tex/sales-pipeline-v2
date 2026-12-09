@@ -177,9 +177,10 @@ test('THE GUARD §0.343: every function naming a lead\'s converted date is named
     const files = readdirSync(dir).filter((n) => n.endsWith('.mjs'));
     assert.deepEqual(files.filter((f) => /convertedAt|converted_at/.test(read(`netlify/functions/${f}`))).sort(), ['leads.mjs', 'public-api.mjs'],
         'leads.mjs writes it (the server\'s alone); public-api.mjs reads it');
-    assert.deepEqual(files.filter((f) => read(`netlify/functions/${f}`).includes("'lead.converted'")).sort(), ['leads.mjs', 'webhooks.mjs'],
-        'fired by leads.mjs; webhooks.mjs lists the event');
-    assert.equal(count(read('netlify/functions/webhooks.mjs'), "'lead.converted'"), 1);
+    // Moved in §0.347: the event list lives in src/utils/webhookSubs.js (the endpoint, its screen and the API page read it).
+    assert.deepEqual(files.filter((f) => read(`netlify/functions/${f}`).includes("'lead.converted'")).sort(), ['leads.mjs'],
+        'fired by leads.mjs alone');
+    assert.equal(count(read('src/utils/webhookSubs.js'), "'lead.converted'"), 1, 'the event list names it once');
 });
 
 test('API PAGE §0.343 (amendment #12, review #2): the leads section says what the endpoint does — the date the server\'s, the event once, the PUT an update', () => {

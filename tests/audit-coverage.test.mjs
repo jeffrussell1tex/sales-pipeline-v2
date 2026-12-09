@@ -73,7 +73,7 @@ const ACTIONS = {
     'quote-reminders.mjs':          ['quote.reminded'],   // §0.158 — the SLA reminder's record
     'products.mjs':                 ['product.created', 'product.updated', 'product.deactivated'],
     'automations.mjs':              ['automation.created', 'automation.updated', 'automation.deleted'],
-    'webhooks.mjs':                 ['webhook.created', 'webhook.updated', 'webhook.secret_rotated', 'webhook.deleted'],
+    'webhooks.mjs':                 ['webhook.created', 'webhook.updated', 'webhook.secret_rotated', 'webhook.deleted', 'webhook.paused'],   // §0.347: paused by its own failures, by the record that crossed
     'api-keys.mjs':                 ['apikey.created', 'apikey.revoked'],
     'documents.mjs':                ['document.created', 'document.version_added', 'document.version_restored', 'document.linked', 'document.updated', 'document.unlinked', 'document.deleted'],
     'dashboard-configs.mjs':        ['dashboard.updated'],

@@ -588,6 +588,12 @@ export const webhookSubscriptions = pgTable('webhook_subscriptions', {
     createdBy:   varchar('created_by', { length: 255 }),
     lastFiredAt: timestamp('last_fired_at'),
     lastStatus:  integer('last_status'),
+    // State §0.347 (db/apply-webhook-failures.mjs — nullable, no default; dev and prod share the database): the failed
+    // posts in a row the sender counted (null read as 0; MAX_CONSECUTIVE_FAILURES pauses it), the last ending not delivered in
+    // fixed words (src/utils/outboundOutcome.js — never the network's text), and when its own failures paused it.
+    failures:    integer('failures'),
+    lastError:   text('last_error'),
+    pausedAt:    timestamp('paused_at'),
     createdAt:   timestamp('created_at').notNull().defaultNow(),
     updatedAt:   timestamp('updated_at').notNull().defaultNow(),
 }, (t) => [

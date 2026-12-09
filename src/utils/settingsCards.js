@@ -24,6 +24,7 @@ import { jobHealth, jobsCheck } from './jobHealth.js';
 import { APP_ROLES } from './roles.js';
 import { painPointCount } from './painPoints.js';
 import { backupsHealthy } from './backupSchedule.js';
+import { subscriptionFailing } from './webhookSubs.js';
 
 // ── counting helpers (state §0.88) ───────────────────────────────────────────
 // Every count below reads the key the card's OWN panel saves. The catalogue
@@ -275,7 +276,8 @@ export async function liveCountsOf([keysRes, webhooksRes, autosRes, auditRes, ba
         const subs = d.webhooks;
         counts.webhooksTotal   = subs.length;
         counts.webhooksActive  = subs.filter(s => s.active).length;
-        counts.webhooksFailing = subs.filter(s => s.active && s.lastStatus && s.lastStatus >= 400).length;
+        // Not delivering by the one rule (state §0.347; src/utils/webhookSubs.js) — the Webhooks screen's own count.
+        counts.webhooksFailing = subs.filter(subscriptionFailing).length;
     }
     d = await answerOf(autosRes);
     if (d) {

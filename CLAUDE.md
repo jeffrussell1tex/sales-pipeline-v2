@@ -562,8 +562,12 @@ One commit per verified batch; doc patch in the same commit.
   it since §0.345, a rule's webhook since §0.346 — its address named anew an Admin's alone (403), one webhook per rule,
   a Manager reading each address as its host alone and an unchanged send-back keeping it, their save held to the
   actions it was judged on (409 `stale`), done only when answered
-  200–299, its run in fixed words (guide §18b176; THE GUARD, tests/rule-webhook.test.mjs); the subscriptions follow
-  (OPEN_ITEMS §1 item 7.6).
+  200–299, its run in fixed words (guide §18b176; THE GUARD, tests/rule-webhook.test.mjs); a webhook subscription
+  since §0.347 — each post's ending recorded in one statement held to the address it was sent to, its failures
+  counted in SQL, 10 in a row pausing it (`MAX_CONSECUTIVE_FAILURES`; one `webhook.paused` audit row, by the statement
+  that crossed), an Admin's resume clearing the count only on a paused row, a new address starting fresh; every save
+  `subscriptionWriteOf`'s, every screen reading `subscriptionStatusOf` (src/utils/webhookSubs.js; guide §18b177; THE
+  GUARD, tests/webhook-subs.test.mjs).
 - A backup is a stored file of the org's 19 tables (§0.340, guide §18b171;
   Jeff, 7 Dec: "The document store", "Build it now", "Add back missing";
   THE GUARD, tests/backup-store.test.mjs, tests/backup-tables.test.mjs,

@@ -1,9 +1,9 @@
 /**
- * Webhook subscription management — /.netlify/functions/webhooks
+ * Webhook subscription management — /.netlify/functions/webhooks (Admin only)
  *
  * GET    — list all subscriptions for this org
  * POST   — create a new subscription
- * PUT    — update a subscription (toggle active, change URL/events)
+ * PUT    — update a subscription (toggle active, change URL/events, rotate the secret)
  * DELETE — permanently delete a subscription
  *
  * Webhook dispatch is handled by dispatchWebhook() which is called
@@ -19,44 +19,93 @@
  *
  * Signature header: X-SPT-Signature: sha256=<HMAC-SHA256 hex>
  * Customers verify: HMAC-SHA256(secret, JSON.stringify(payload))
+ *
+ * State §0.347 (guide §18b177): every post goes through the one sender (`postOutbound`, _outbound.mjs) — the address
+ * checked again, no redirect followed, 4 s in all, delivered only when answered 200–299; each ending recorded on the row
+ * in fixed words, held to the address it was sent to; MAX_CONSECUTIVE_FAILURES counted failures in a row pause it. What a
+ * save may write is the one rule's (src/utils/webhookSubs.js).
  */
 
 import { db } from '../../db/index.js';
 import { webhookSubscriptions } from '../../db/schema.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { createHmac, randomBytes } from 'crypto';
-import { serverErrorBody, auditAs } from './_lib.mjs';
+import { serverErrorBody, auditAs, writeAudit } from './_lib.mjs';
+import { postOutbound } from './_outbound.mjs';
+import { outboundDelivered, outboundCounted, outboundSaid, outboundSentence, pausedWords, MAX_CONSECUTIVE_FAILURES } from '../../src/utils/outboundOutcome.js';
+import { hostOf } from '../../src/utils/outboundUrl.js';
+import { WEBHOOK_EVENTS, subscriptionWriteOf, bodyRefusal } from '../../src/utils/webhookSubs.js';
 
-// ── Supported event types ─────────────────────────────────────────────────────
-export const WEBHOOK_EVENTS = [
-    'opportunity.created',
-    'opportunity.stage_changed',
-    'opportunity.won',
-    'opportunity.lost',
-    'lead.created',
-    'lead.converted',
-    'task.overdue',
-    'task.completed',
-    'spiff.claimed',
-];
+// The one list (src/utils/webhookSubs.js), named here too for the callers and tests that read it from this module.
+export { WEBHOOK_EVENTS };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const generateSecret = () => 'whsec_' + randomBytes(24).toString('hex');
 
 const requireAdmin = (userRole) => userRole === 'Admin';
 
-// The host of a target URL for the audit log — never the path or its query (a
-// signed callback URL can carry a token).
-const hostOf = (url) => { try { return new URL(String(url)).host; } catch { return 'invalid url'; } };
-
 const signPayload = (secret, payloadJson) =>
     'sha256=' + createHmac('sha256', secret).update(payloadJson).digest('hex');
+
+// ── The record of one post (state §0.347) ────────────────────────────────────
+// One statement per post, held to the row's id, its org and the address it was sent to (the text as read — a URL edited
+// while it was in flight is never recorded on). Counted in SQL, never read and written back: two events at once both
+// count. Every SET expression reads the row as it was before this statement.
+const W = webhookSubscriptions;
+// Paused by its own failures — a record landing after the pause keeps the pause and its words; a delivery keeps its count
+// too, a counted failure goes on counting (review fix, §0.347).
+const autoPaused = sql`(${W.pausedAt} is not null and not ${W.active})`;
+// This failure is the one that reaches the limit on a row still active: it pauses it.
+const crossing = sql`(${W.active} and coalesce(${W.failures}, 0) + 1 >= ${MAX_CONSECUTIVE_FAILURES})`;
+
+export function recordSetOf(sent, at) {
+    if (outboundDelivered(sent)) {
+        return {
+            lastStatus: sent.status, lastFiredAt: at, updatedAt: at,
+            failures: sql`case when ${autoPaused} then ${W.failures} else 0 end`,
+            lastError: sql`case when ${autoPaused} then ${W.lastError} else null end`,
+        };
+    }
+    const reason = outboundSentence(sent);
+    const status = sent?.outcome === 'answered' && Number.isInteger(sent.status) ? sent.status : 0;
+    if (!outboundCounted(sent)) {
+        // Our own resolver failed (state §0.345): said, never counted.
+        return { lastStatus: status, lastFiredAt: at, updatedAt: at, lastError: sql`case when ${autoPaused} then ${W.lastError} else ${reason} end` };
+    }
+    return {
+        lastStatus: status, lastFiredAt: at, updatedAt: at,
+        failures: sql`coalesce(${W.failures}, 0) + 1`,
+        lastError: sql`case when ${autoPaused} then ${W.lastError} when ${crossing} then ${pausedWords(reason)} else ${reason} end`,
+        active: sql`case when ${crossing} then false else ${W.active} end`,
+        pausedAt: sql`case when ${crossing} then now() else ${W.pausedAt} end`,
+    };
+}
+
+async function recordPost(orgId, sub, sent) {
+    try {
+        const at = new Date();
+        const [row] = await db.update(W).set(recordSetOf(sent, at))
+            .where(and(eq(W.id, sub.id), eq(W.orgId, orgId), eq(W.targetUrl, sub.targetUrl)))
+            // Only the statement that paused it sees its own pause: inactive, stamped now() (one instant per statement).
+            .returning({ justPaused: sql`(not ${W.active} and ${W.pausedAt} = now())` });
+        if (row?.justPaused) {
+            await writeAudit(orgId, {
+                action: 'webhook.paused', entityType: 'webhook', entityId: sub.id, entityName: sub.name,
+                detail: `${hostOf(sub.targetUrl)} · ${pausedWords(outboundSentence(sent))}`,
+            });
+        }
+    } catch (err) {
+        // Fixed words and the driver's code alone: a failed statement's message lists its parameters, the address among
+        // them (review fix, §0.347 — a path or query can carry a key).
+        console.warn(`webhook ${sub.id}: its delivery could not be recorded`, err?.cause?.code ?? err?.code ?? '');
+    }
+}
 
 // ── dispatchWebhook ───────────────────────────────────────────────────────────
 // Called by other functions (e.g. opportunities.mjs) when events occur.
 // Usage: await dispatchWebhook(orgId, 'opportunity.won', dealData);
-// This is exported so other Netlify functions can import and call it directly.
+// This is exported so other Netlify functions can import and call it directly. It never throws.
 export const dispatchWebhook = async (orgId, eventType, data) => {
     try {
         // Find all active subscriptions for this org + event
@@ -82,37 +131,48 @@ export const dispatchWebhook = async (orgId, eventType, data) => {
         };
         const payloadJson = JSON.stringify(payload);
 
-        // Dispatch to all matching endpoints in parallel
+        // Every matching endpoint at once, each through the one sender and recorded before this returns.
         await Promise.allSettled(matching.map(async (sub) => {
-            const signature = signPayload(sub.secret, payloadJson);
-            let status = null;
-            try {
-                const res = await fetch(sub.targetUrl, {
-                    method:  'POST',
-                    headers: {
-                        'Content-Type':     'application/json',
-                        'X-SPT-Signature':  signature,
-                        'X-SPT-Event':      eventType,
-                        'User-Agent':       'Accelerep-Webhooks/1.0',
-                    },
-                    body:    payloadJson,
-                    signal:  AbortSignal.timeout(10000), // 10s timeout
-                });
-                status = res.status;
-            } catch (err) {
-                console.error(`Webhook dispatch failed for ${sub.id} → ${sub.targetUrl}:`, err.message);
-                status = 0;
-            }
-
-            // Update lastFiredAt + lastStatus (fire and forget)
-            db.update(webhookSubscriptions)
-              .set({ lastFiredAt: new Date(), lastStatus: status, updatedAt: new Date() })
-              .where(and(eq(webhookSubscriptions.id, sub.id), eq(webhookSubscriptions.orgId, orgId)))
-              .catch(err => console.error('webhook status update failed:', err.message));
+            const sent = await postOutbound(sub.targetUrl, {
+                headers: {
+                    'Content-Type':     'application/json',
+                    'X-SPT-Signature':  signPayload(sub.secret, payloadJson),
+                    'X-SPT-Event':      eventType,
+                    'User-Agent':       'Accelerep-Webhooks/1.0',
+                },
+                body: payloadJson,
+            });
+            // The log names the subscription and how it ended, never its address (a path or query can carry a key).
+            if (!outboundDelivered(sent)) console.warn(`webhook ${sub.id}: ${outboundSaid(sent)}`);
+            await recordPost(orgId, sub, sent);
         }));
     } catch (err) {
-        console.error('dispatchWebhook error:', err.message);
+        console.error('dispatchWebhook error', err?.cause?.code ?? err?.code ?? '');   // never a statement's message (review fix, §0.347)
     }
+};
+
+// ── A subscription as the endpoint hands it out ──────────────────────────────
+// Never the secret: callers see it only on create (and a rotation).
+export const subscriptionView = (s) => ({
+    id:          s.id,
+    name:        s.name,
+    targetUrl:   s.targetUrl,
+    eventTypes:  s.eventTypes,
+    active:      s.active,
+    lastFiredAt: s.lastFiredAt,
+    lastStatus:  s.lastStatus,
+    failures:    s.failures ?? null,   // as stored: none on a row no post has recorded on since §0.347 (read by its status alone)
+    lastError:   s.lastError ?? null,
+    pausedAt:    s.pausedAt ?? null,
+    createdAt:   s.createdAt,
+    updatedAt:   s.updatedAt,
+    // Expose masked secret so users can rotate if needed
+    secretMasked: s.secret ? s.secret.slice(0, 12) + '••••••••' : null,
+});
+
+// A body read as JSON, or the words that refuse it (state §0.347): never a 500 over a body that is not JSON.
+const readBody = (event) => {
+    try { return { data: JSON.parse(event.body || '{}') }; } catch { return { error: 'The request body is not JSON.' }; }
 };
 
 // ── Handler ───────────────────────────────────────────────────────────────────
@@ -141,64 +201,43 @@ export const handler = async (event) => {
                 .from(webhookSubscriptions)
                 .where(eq(webhookSubscriptions.orgId, orgId));
 
-            // Never expose the secret in list view — callers see it only on create
-            const subs = rows.map(s => ({
-                id:          s.id,
-                name:        s.name,
-                targetUrl:   s.targetUrl,
-                eventTypes:  s.eventTypes,
-                active:      s.active,
-                lastFiredAt: s.lastFiredAt,
-                lastStatus:  s.lastStatus,
-                createdAt:   s.createdAt,
-                updatedAt:   s.updatedAt,
-                // Expose masked secret so users can rotate if needed
-                secretMasked: s.secret ? s.secret.slice(0, 12) + '••••••••' : null,
-            }));
+            const subs = rows.map(subscriptionView);
 
             return { statusCode: 200, headers, body: JSON.stringify({ webhooks: subs, supportedEvents: WEBHOOK_EVENTS }) };
         }
 
         // ── POST — create a new subscription ──────────────────────────────────
         if (event.httpMethod === 'POST') {
-            const data = JSON.parse(event.body || '{}');
-
-            if (!data.name?.trim())       return { statusCode: 400, headers, body: JSON.stringify({ error: 'Name is required.' }) };
-            if (!data.targetUrl?.trim())  return { statusCode: 400, headers, body: JSON.stringify({ error: 'Target URL is required.' }) };
-            if (!data.targetUrl.startsWith('https://')) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Target URL must use HTTPS.' }) };
-            if (!Array.isArray(data.eventTypes) || data.eventTypes.length === 0) {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: 'At least one event type is required.' }) };
-            }
-
-            // Validate event types
-            const invalid = data.eventTypes.filter(e => !WEBHOOK_EVENTS.includes(e));
-            if (invalid.length > 0) {
-                return { statusCode: 400, headers, body: JSON.stringify({ error: `Unknown event type(s): ${invalid.join(', ')}` }) };
-            }
+            const { data, error: notJson } = readBody(event);
+            if (notJson) return { statusCode: 400, headers, body: JSON.stringify({ error: notJson }) };
+            // The one rule (src/utils/webhookSubs.js): a name, an address the rule takes, stored as it checked it, and events.
+            const v = subscriptionWriteOf(data, null);
+            if (!v.ok) return { statusCode: v.status, headers, body: JSON.stringify({ error: v.error }) };
 
             const secret = generateSecret();
             const id     = 'wh_' + Date.now() + '_' + randomBytes(3).toString('hex');
 
-            await db.insert(webhookSubscriptions).values({
+            const [row] = await db.insert(webhookSubscriptions).values({
                 id,
                 orgId,
-                name:       data.name.trim(),
-                targetUrl:  data.targetUrl.trim(),
-                eventTypes: data.eventTypes,
+                name:       v.value.name,
+                targetUrl:  v.value.targetUrl,
+                eventTypes: v.value.eventTypes,
                 secret,
                 active:     true,
+                failures:   0,
                 createdBy:  userId,
                 createdAt:  new Date(),
                 updatedAt:  new Date(),
-            });
+            }).returning();
 
-            await auditAs(orgId, userId, { action: 'webhook.created', entityType: 'webhook', entityId: id, entityName: data.name.trim(), detail: `${hostOf(data.targetUrl)} · ${data.eventTypes.join(', ')}` });
+            await auditAs(orgId, userId, { action: 'webhook.created', entityType: 'webhook', entityId: id, entityName: v.value.name, detail: `${hostOf(v.value.targetUrl)} · ${v.value.eventTypes.join(', ')}` });
             // Return the secret ONCE — not shown again after this
             return {
                 statusCode: 201,
                 headers,
                 body: JSON.stringify({
-                    webhook: { id, name: data.name.trim(), targetUrl: data.targetUrl.trim(), eventTypes: data.eventTypes, active: true },
+                    webhook: subscriptionView(row),
                     secret, // shown once only
                 }),
             };
@@ -206,8 +245,12 @@ export const handler = async (event) => {
 
         // ── PUT — update a subscription ────────────────────────────────────────
         if (event.httpMethod === 'PUT') {
-            const data = JSON.parse(event.body || '{}');
-            if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Webhook id is required.' }) };
+            const { data, error: notJson } = readBody(event);
+            if (notJson) return { statusCode: 400, headers, body: JSON.stringify({ error: notJson }) };
+            const shape = bodyRefusal(data);
+            if (shape) return { statusCode: 400, headers, body: JSON.stringify({ error: shape }) };
+            if (typeof data.id !== 'string' || !data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'Webhook id is required.' }) };
+            if (data.rotateSecret !== undefined && data.rotateSecret !== true) return { statusCode: 400, headers, body: JSON.stringify({ error: 'rotateSecret must be true, or left out.' }) };
 
             const [existing] = await db
                 .select()
@@ -216,33 +259,35 @@ export const handler = async (event) => {
 
             if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Webhook not found.' }) };
 
-            const updates = { updatedAt: new Date() };
-            if (data.name      !== undefined) updates.name       = data.name.trim();
-            if (data.targetUrl !== undefined) {
-                if (!data.targetUrl.startsWith('https://')) {
-                    return { statusCode: 400, headers, body: JSON.stringify({ error: 'Target URL must use HTTPS.' }) };
-                }
-                updates.targetUrl = data.targetUrl.trim();
+            // Only what the body names (the one rule): an address the row holds is not asked again, and not written.
+            const v = subscriptionWriteOf(data, existing);
+            if (!v.ok) return { statusCode: v.status, headers, body: JSON.stringify({ error: v.error }) };
+            const updates = { ...v.value, updatedAt: new Date() };
+            if (v.value.active === true) {
+                // A resume (state §0.347): only a row that is paused starts its count again — decided in the write's own
+                // SQL, so a press on an active row (a stale screen) never clears a count, and a pause in between is resumed whole.
+                updates.failures  = sql`case when ${W.active} then ${W.failures} else 0 end`;
+                updates.lastError = sql`case when ${W.active} then ${W.lastError} else null end`;
+                updates.pausedAt  = sql`case when ${W.active} then ${W.pausedAt} else null end`;
             }
-            if (data.eventTypes !== undefined) {
-                const invalid = data.eventTypes.filter(e => !WEBHOOK_EVENTS.includes(e));
-                if (invalid.length > 0) return { statusCode: 400, headers, body: JSON.stringify({ error: `Unknown event type(s): ${invalid.join(', ')}` }) };
-                updates.eventTypes = data.eventTypes;
+            if ('targetUrl' in v.value) {
+                // A new address starts fresh: nothing of the old one's posts stands for it.
+                Object.assign(updates, { failures: 0, lastError: null, lastStatus: null, lastFiredAt: null, pausedAt: null });
             }
-            if (data.active !== undefined) updates.active = !!data.active;
 
             // Rotate secret if explicitly requested
             let newSecret = null;
-            if (data.rotateSecret) {
+            if (data.rotateSecret === true) {
                 newSecret = generateSecret();
                 updates.secret = newSecret;
             }
 
-            await db.update(webhookSubscriptions).set(updates).where(and(eq(webhookSubscriptions.id, data.id), eq(webhookSubscriptions.orgId, orgId)));
+            const [row] = await db.update(webhookSubscriptions).set(updates).where(and(eq(webhookSubscriptions.id, data.id), eq(webhookSubscriptions.orgId, orgId))).returning();
+            if (!row) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Webhook not found.' }) };
             // A rotated secret is its own event (§0.143): the old signature stops verifying from this moment.
             await auditAs(orgId, userId, {
-                action: newSecret ? 'webhook.secret_rotated' : 'webhook.updated', entityType: 'webhook', entityId: existing.id, entityName: updates.name ?? existing.name,
-                detail: `${hostOf(updates.targetUrl ?? existing.targetUrl)} · ${(updates.eventTypes ?? existing.eventTypes ?? []).join(', ')} · ${(updates.active ?? existing.active) ? 'active' : 'paused'}`,
+                action: newSecret ? 'webhook.secret_rotated' : 'webhook.updated', entityType: 'webhook', entityId: existing.id, entityName: row.name,
+                detail: `${hostOf(row.targetUrl)} · ${(row.eventTypes ?? []).join(', ')} · ${row.active ? 'active' : 'paused'}`,
             });
 
             return {
@@ -250,6 +295,7 @@ export const handler = async (event) => {
                 headers,
                 body: JSON.stringify({
                     success: true,
+                    webhook: subscriptionView(row),   // the row as stored: the screen adopts it (state §0.347)
                     ...(newSecret ? { newSecret } : {}), // return new secret if rotated
                 }),
             };
@@ -277,7 +323,8 @@ export const handler = async (event) => {
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed.' }) };
     } catch (err) {
-        console.error('webhooks error:', err.message);
-        return { statusCode: 500, headers, body: serverErrorBody(err, 'webhooks') };
+        // Never the statement's message: it lists its parameters — a signing secret, an address's path and query (review
+        // fix, §0.347). The driver's code alone is logged, with the request id the caller is handed.
+        return { statusCode: 500, headers, body: serverErrorBody({ message: `a webhooks statement failed (${err?.cause?.code ?? err?.code ?? 'no code'})` }, 'webhooks') };
     }
 };

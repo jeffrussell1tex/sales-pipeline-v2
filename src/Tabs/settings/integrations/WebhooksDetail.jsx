@@ -5,13 +5,27 @@ import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
+import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';
+import { WEBHOOK_EVENTS, subscriptionStatusOf, subscriptionFailing, DELIVERY_TERMS } from '../../../utils/webhookSubs.js';
 
+// The New endpoint window's boxes, grouped from the one event list (src/utils/webhookSubs.js) — never a copy of it.
+const EVENT_GROUP_NAMES = { opportunity: 'Pipeline', lead: 'Leads', task: 'Tasks' };
+const EVENT_GROUPS = WEBHOOK_EVENTS.reduce((groups, ev) => {
+    const group = EVENT_GROUP_NAMES[ev.split('.')[0]] || 'Other';
+    const at = groups.find((g) => g.group === group);
+    if (at) at.events.push(ev); else groups.push({ group, events: [ev] });
+    return groups;
+}, []);
+
+// A status's colour by its kind (state §0.347): delivering green, not delivering red, paused or never sent grey.
+const STATUS_COLOR = { active: T.ok, resumed: T.ok, failing: T.danger, refused: T.danger, 'paused-failing': T.danger, paused: T.inkMuted, never: T.inkMuted };
+
+// The menu holds Pause / Resume and Delete. "Send test event" did nothing and is gone (state §0.347).
 const WebhookRowMenu = ({ wh, onToggle, onDelete, onClose }) => {
     return (
         <div style={{ width:192, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:4,
             boxShadow:'0 8px 24px rgba(42,38,34,0.12)', padding:4, position:'relative' }}>
             <MenuRow icon={wh.active?'⏸':'▶'} label={wh.active?'Pause':'Resume'} onClick={onToggle} onClose={onClose}/>
-            <MenuRow icon="🔁" label="Send test event" onClick={() => {}} onClose={onClose}/>
             <div style={{ height:1, background:T.border, margin:'2px 6px' }}/>
             <MenuRow icon="🗑" label="Delete endpoint" danger onClick={onDelete} onClose={onClose}/>
         </div>
@@ -36,13 +50,7 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
     // One close for Escape, the backdrop, × and Cancel (state §0.232): a name, a URL or an event changed asks "Discard
     // changes?"; nothing while it is created, nor once the signing secret shows — it closes only by "I've saved it".
     const requestClose = useLocalLayer(true, { onClose, dirty: step === 'form' && (!!(name.trim() || url.trim()) || [...checked].sort().join() !== 'opportunity.stage_changed,opportunity.won'), busy: saving || step !== 'form' });
-    // Event types must match WEBHOOK_EVENTS from webhooks.mjs exactly
-    const eventGroups = [
-        { group:'Pipeline',  events:['opportunity.created','opportunity.stage_changed','opportunity.won','opportunity.lost'] },
-        { group:'Leads',     events:['lead.created','lead.converted'] },
-        { group:'Tasks',     events:['task.overdue','task.completed'] },
-        { group:'Other',     events:['spiff.claimed'] },
-    ];
+    const eventGroups = EVENT_GROUPS;
     const toggle = (ev) => setChecked(p => { const n=new Set(p); n.has(ev)?n.delete(ev):n.add(ev); return n; });
     const inp = { padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', boxSizing:'border-box', background:T.surface };
 
@@ -50,6 +58,9 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
         if (held) return;
         if (!name.trim()) { setError('Name is required'); return; }
         if (!url.trim())  { setError('Endpoint URL is required'); return; }
+        // The one rule for an address the server posts to (state §0.345, §0.347): refused here in its words, nothing sent.
+        const dest = checkDestination(url);
+        if (!dest.ok) { setError(dest.error); return; }
         if (checked.size === 0) { setError('Select at least one event'); return; }
         setSaving(true); setError('');
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
@@ -102,6 +113,7 @@ const NewWebhookModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
                         <div style={{ marginBottom:14 }}>
                             <label style={{ display:'block', fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:4 }}>Endpoint URL</label>
                             <input value={url} onChange={e=>{setUrl(e.target.value);if(!held)setError('');}} placeholder="https://hooks.example.com/accelerep" style={{ ...inp, fontFamily:'ui-monospace,Menlo,monospace', fontSize:12 }}/>
+                            <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, lineHeight:1.5 }}>{DESTINATION_HELP} {DELIVERY_TERMS}</div>
                         </div>
                         <div style={{ fontSize:11, fontWeight:600, color:T.inkMid, marginBottom:8 }}>
                             Events <span style={{ color:T.inkMuted, fontWeight:400 }}>({checked.size} selected)</span>
@@ -221,11 +233,12 @@ export const WebhooksDetail = ({ onBack }) => {
                 body: JSON.stringify({ id: wh.id, active: !wh.active }),
             });
             if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
-            // Landed is landed (§0.247 review fix): the PUT answers { success: true } (newSecret when rotated) and never a
-            // row (webhooks.mjs), and the row became undefined — the next draw threw. Its body is not read (Jeff, 12 Nov:
-            // "Fix in this batch (Recommended)" — the key it looked for is not the server's); the row as it is now takes
-            // the flag, so a 200 whose body is not JSON is landed too.
-            setWebhooks(prev => prev.map(w => w.id === wh.id ? { ...w, active: !wh.active } : w));
+            // Landed is landed (§0.247 review fix). Since §0.347 the PUT answers the row as stored ({ success, webhook }):
+            // adopted when it names this endpoint. A 200 whose body cannot be read is landed too — the row takes the flag
+            // as the server writes it: a resume of a paused endpoint starts its count again.
+            const data = await res.json().catch(() => null);
+            const stored = data && data.webhook && data.webhook.id === wh.id ? data.webhook : null;
+            setWebhooks(prev => prev.map(w => w.id !== wh.id ? w : stored || (wh.active ? { ...w, active: false } : { ...w, active: true, failures: 0, lastError: null, pausedAt: null })));
         // An answer that proves nothing may have flipped it: said so (state §0.264, the unknown-save rule, Part 5).
         } catch (e) { setError(thrownSaid(e, wh.name ? `"${wh.name}"` : 'The endpoint', wh.active ? 'paused' : 'resumed')); }
         finally { busyHooks.current.delete(wh.id); setBusyIds([...busyHooks.current]); }
@@ -258,7 +271,8 @@ export const WebhooksDetail = ({ onBack }) => {
     };
 
     const activeCount  = webhooks.filter(w => w.active).length;
-    const failingCount = webhooks.filter(w => w.active && w.lastStatus && w.lastStatus >= 400).length;
+    // Not delivering by the one rule (src/utils/webhookSubs.js): failing, refused or paused by its own failures.
+    const failingCount = webhooks.filter(subscriptionFailing).length;
 
     return (
         <div style={{ fontFamily:T.sans }}>
@@ -289,8 +303,8 @@ export const WebhooksDetail = ({ onBack }) => {
                 <div style={{ padding:'12px 16px', background:'rgba(156,58,46,0.07)', borderLeft:`3px solid ${T.danger}`, borderRadius:6, marginBottom:18, display:'flex', alignItems:'center', gap:14 }}>
                     <span style={{ fontSize:18, color:T.danger }}>⚠</span>
                     <div style={{ flex:1 }}>
-                        <div style={{ fontSize:13, fontWeight:700, color:T.danger }}>{failingCount} endpoint{failingCount!==1?'s':''} failing</div>
-                        <div style={{ fontSize:12, color:T.inkMid, marginTop:2 }}>Check your endpoint URL and verify signatures are being accepted.</div>
+                        <div style={{ fontSize:13, fontWeight:700, color:T.danger }}>{failingCount} endpoint{failingCount!==1?'s':''} not delivering</div>
+                        <div style={{ fontSize:12, color:T.inkMid, marginTop:2 }}>Each says why below. A paused endpoint sends again once it is resumed.</div>
                     </div>
                 </div>
             )}
@@ -302,7 +316,7 @@ export const WebhooksDetail = ({ onBack }) => {
                 </div>
                 {/* Column headers */}
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 200px 120px 120px 90px 36px', gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
-                    {['ENDPOINT','EVENTS','LAST FIRED','HTTP STATUS','ACTIVE',''].map((h,i) => (
+                    {['ENDPOINT','EVENTS','LAST ATTEMPT','STATUS','ACTIVE',''].map((h,i) => (
                         <div key={i} style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', fontFamily:T.sans }}>{h}</div>
                     ))}
                 </div>
@@ -323,7 +337,8 @@ export const WebhooksDetail = ({ onBack }) => {
                     </div>
                 ) : (
                     webhooks.map((wh, i) => {
-                        const isFailing = wh.active && wh.lastStatus && wh.lastStatus >= 400;
+                        const status = subscriptionStatusOf(wh);
+                        const isFailing = subscriptionFailing(wh);
                         const isMenuOpen = activeMenu === wh.id;
                         const isBusy = busyIds.includes(wh.id);   // its Pause / Resume or Delete is out (§0.247 review fix)
                         return (
@@ -335,6 +350,8 @@ export const WebhooksDetail = ({ onBack }) => {
                                 <div>
                                     <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{wh.name}</div>
                                     <div style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5, color:T.inkMuted, marginTop:2, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{wh.targetUrl}</div>
+                                    {/* Why it is not delivering, in fixed words (state §0.347), wrapping — never cut. */}
+                                    {status.reason && <div style={{ fontSize:11, color:isFailing?T.danger:T.inkMid, marginTop:3, lineHeight:1.45 }}>{status.reason}</div>}
                                 </div>
                                 {/* Event types */}
                                 <div style={{ display:'flex', flexWrap:'wrap', gap:3 }}>
@@ -345,14 +362,9 @@ export const WebhooksDetail = ({ onBack }) => {
                                 </div>
                                 {/* Last fired */}
                                 <div style={{ fontSize:12, color:T.inkMid }}>{fmtDate(wh.lastFiredAt)}</div>
-                                {/* Last HTTP status */}
+                                {/* Its status by the one rule (state §0.347) — a word; the reason sits under the address */}
                                 <div>
-                                    {wh.lastStatus ? (
-                                        <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:12, fontWeight:700,
-                                            color: wh.lastStatus < 300 ? T.ok : wh.lastStatus < 500 ? T.warn : T.danger }}>
-                                            {wh.lastStatus}
-                                        </span>
-                                    ) : <span style={{ color:T.inkMuted, fontSize:12 }}>—</span>}
+                                    <span style={{ fontSize:12, fontWeight:700, color:STATUS_COLOR[status.kind] || T.inkMid }}>{status.label}</span>
                                 </div>
                                 {/* Active toggle */}
                                 <div onClick={() => handleToggle(wh)} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}

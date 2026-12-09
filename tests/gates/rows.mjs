@@ -870,7 +870,7 @@ export const ROWS = {
             'Admin: webhooks=mine,theirs,none {supportedEvents} ; from webhook_subscriptions where org_id = \'org_a\'',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'webhooks': 'active createdAt eventTypes id lastFiredAt lastStatus name secretMasked targetUrl updatedAt',
+            'webhooks': 'active createdAt eventTypes failures id lastError lastFiredAt lastStatus name pausedAt secretMasked targetUrl updatedAt',
         }],
     ],
 };
