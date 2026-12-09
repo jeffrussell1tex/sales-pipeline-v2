@@ -29,22 +29,24 @@ import { appLink } from '../../src/utils/appLinks.js';
  * Send a single SMS via Twilio REST API.
  * Returns { success: true, sid } or throws with a descriptive message.
  *
- * @param {{ to: string, body: string }} opts
- *   to   — E.164 phone number (e.g. "+15551234567")
- *   body — Plain-text message body (Twilio handles encoding)
+ * @param {{ to: string, body: string, signal?: AbortSignal }} opts
+ *   to     — E.164 phone number (e.g. "+15551234567")
+ *   body   — Plain-text message body (Twilio handles encoding)
+ *   signal — an AbortSignal bounding the send (state §0.348): the hourly alert job's text never outlasts its
+ *            SMS_TIMEOUT_MS (jobTime.js); a send cut by it may have gone. None given, none passed — as sendEmail's.
  */
-export async function sendSms({ to, body }) {
+export async function sendSms({ to, body, signal = undefined }) {
     const accountSid = process.env.TWILIO_ACCOUNT_SID;
     const authToken  = process.env.TWILIO_AUTH_TOKEN;
     const from       = process.env.TWILIO_FROM_NUMBER;
 
     if (!accountSid || !authToken || !from) {
         console.error('send-sms: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, or TWILIO_FROM_NUMBER is not set');
-        throw new Error('SMS service is not configured (missing Twilio credentials)');
+        throw Object.assign(new Error('SMS service is not configured (missing Twilio credentials)'), { notSent: true });
     }
 
     if (!to) {
-        throw new Error('send-sms: recipient phone number (to) is required');
+        throw Object.assign(new Error('send-sms: recipient phone number (to) is required'), { notSent: true });
     }
 
     // Normalize phone: ensure E.164 — add +1 if it's a 10-digit US number without prefix
@@ -73,12 +75,15 @@ export async function sendSms({ to, body }) {
             'Content-Type':  'application/x-www-form-urlencoded',
         },
         body: payload.toString(),
+        ...(signal ? { signal } : {}),
     });
 
     if (!res.ok) {
         const errBody = await res.text();
         console.error('send-sms: Twilio API error', res.status, errBody);
-        throw new Error(`Twilio API returned ${res.status}: ${errBody}`);
+        // The status the service answered (state §0.348, as sendEmail's since §0.342): a 4xx is a refusal — known not
+        // sent; anything else, or no answer at all, may have gone (sendOutcome.js outcomeOfSend).
+        throw Object.assign(new Error(`Twilio API returned ${res.status}: ${errBody}`), { status: res.status });
     }
 
     const result = await res.json();

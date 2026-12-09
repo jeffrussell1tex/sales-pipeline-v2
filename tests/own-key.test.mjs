@@ -278,10 +278,9 @@ test('an alert not known to have gone goes again (Jeff, 23 Nov: "Send alert agai
     }
     // What each scan does with it: not sent, it goes; sent, it is skipped — never the other way about.
     const alerts = sourceOf('pipeline-alerts').replace(/\r\n/g, '\n');
+    // §0.348: every item of every org passes the one ledger read, sent → skipped (the org's renewal post uncounted, as before).
     assert.deepEqual([alerts.split('await wasRecentlyAlerted(').length - 1,
-        (alerts.match(/const alerted = await wasRecentlyAlerted\(orgId, repName, opp\.id, '\w+'\);\n\s*if \(!alerted\) \{\n/g) || []).length,
-        (alerts.match(/if \(await wasRecentlyAlerted\([^)]*\)\) \{ skipped\+\+; continue; \}/g) || []).length,
-        (alerts.match(/if \(!\(await wasRecentlyAlerted\([^)]*\)\)\) \{/g) || []).length], [8, 5, 2, 1]);
+        alerts.includes("        if (await wasRecentlyAlerted(orgId, it.dedupe.who, it.dedupe.id, it.dedupe.type)) { if (it.kind !== 'renewal-slack') run.skipped++; continue; }\n")], [1, true]);
     assert.ok(sourceOf('task-reminders').replace(/\r\n/g, '\n').includes('                const alreadySent = await wasReminderSent(task.orgId || user.orgId, task.id);\n                if (alreadySent) { skipped++; continue; }\n'));
 });
 

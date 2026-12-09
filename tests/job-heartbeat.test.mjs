@@ -166,6 +166,22 @@ test('every scheduled function runs through withHeartbeat, exported as `handler`
             assert.ok(bg.includes('const tick = verifyTrigger(event, process.env, Date.now(), JOB);'), 'export-schedule-runs: its own job\'s tick');
             continue;
         }
+        // Since §0.348 the hourly alerts too (Jeff, 9 Dec: "Background run"): the tick signed for this job, its hour run in the background.
+        if (j.job === 'pipeline-alerts') {
+            const trigger = code(read('netlify/functions/pipeline-alerts.mjs'));
+            assert.ok(trigger.includes('export const handler = async () => dispatchJob(ALERTS_JOB, { timeoutMs: DISPATCH_TIMEOUT_MS });'), 'pipeline-alerts: the scheduled handler is the trigger');
+            assert.ok(!/import \{[^}]*withHeartbeat/.test(trigger) && !trigger.includes('withHeartbeat('), 'pipeline-alerts: the trigger stamps no run of its own');
+            assert.ok(trigger.includes("export const ALERTS_JOB = 'pipeline-alerts';"), 'pipeline-alerts: the job\'s name, once');
+            const bg = code(read('netlify/functions/pipeline-alerts-background.mjs'));
+            assert.ok(bg.includes("import { withHeartbeat, takeLease, releaseLease } from './_heartbeat.mjs';"), 'pipeline-alerts: the background imports the wrapper');
+            assert.ok(bg.includes('const JOB = ALERTS_JOB;') && bg.includes('        return await withHeartbeat(JOB, run)(event, context);'), 'pipeline-alerts: stamped as the job, by the background');
+            assert.ok(bg.includes('        const run = async () => runPipelineAlerts({ now: tick.atDate, started: tick.atMs, budgetMs: BACKGROUND_BUDGET_MS });'), 'pipeline-alerts: the run is a plain function, at the tick\'s instant, its time from the tick');
+            assert.ok(bg.includes('const tick = verifyTrigger(event, process.env, Date.now(), JOB);'), 'pipeline-alerts: its own job\'s tick');
+            const lease = bg.indexOf('if (!(await takeLease(site, JOB, tick.atDate))) {');
+            assert.ok(bg.indexOf('if (!tick.ok) return json(403,') >= 0 && bg.indexOf('if (!jobsEnabled(process.env))') > bg.indexOf('if (!tick.ok) return json(403,') && lease > bg.indexOf('if (!jobsEnabled(process.env))') && bg.indexOf('return await withHeartbeat(JOB, run)') > lease, 'pipeline-alerts: the tick, the site, the lease, then the run');
+            assert.ok(bg.includes('    } finally {\n        try {\n            if (!(await releaseLease(site, JOB, tick.atDate)))'), 'pipeline-alerts: the lease given back, whatever the run did');
+            continue;
+        }
         const s = code(read(`netlify/functions/${j.job}.mjs`));
         assert.ok(s.includes("import { withHeartbeat } from './_heartbeat.mjs';") || s.includes("import { withHeartbeat }                              from './_heartbeat.mjs';"), `${j.job} imports the wrapper`);
         assert.ok(s.includes('const run = async () => {'), `${j.job}: the run is a plain function`);

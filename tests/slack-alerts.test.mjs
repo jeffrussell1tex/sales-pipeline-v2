@@ -8,6 +8,7 @@
 // channel. Two event posts fire from the deal save the moment they happen
 // (stageChanged, dealClosedWon); the five hourly signals post on the org's
 // selection alone — a rep's own preference gates only that rep's email/SMS.
+import { SLACK_TIMEOUT_MS } from '../src/utils/jobTime.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -84,7 +85,7 @@ test('sendSlackToOrg takes the alert type and asks the selection before it posts
     assert.ok(s.includes('export async function sendSlackToOrg(orgId, { text, blocks }, alertType, said = null) {'), 'moved pin (§0.344): a caller may hand a place for its ending');
     assert.ok(s.includes('        if (!slackAlertEnabled(slackConfig, alertType)) return false;'), 'the gate');
     assert.ok(s.includes('if (!slackAlertEnabled(slackConfig, alertType)) return false;') && s.indexOf('if (!slackAlertEnabled(slackConfig, alertType)) return false;') < s.indexOf('await sendSlack({ webhookUrl, text, blocks });'), 'before the post');
-    assert.ok(s.includes('        signal:  AbortSignal.timeout(4000),'), 'an event post sits inside the deal save — a hung Slack must not hang it');
+    assert.ok(s.includes('        signal:  AbortSignal.timeout(SLACK_TIMEOUT_MS),') && SLACK_TIMEOUT_MS === 4000, 'an event post sits inside the deal save — a hung Slack must not hang it (one figure since §0.348, src/utils/jobTime.js)');
 });
 
 test('postDealEvents posts each event through the org path with its type, and the two templates exist', () => {
@@ -118,37 +119,43 @@ test('the deal save posts the events the moment a stage changes, naming who move
 
 test("the five hourly signals fire on the signal alone; the rep's preference gates only the rep's email and SMS", () => {
     const s = code(read('netlify/functions/pipeline-alerts.mjs'));
-    // The conditions no longer carry the rep's preference.
-    assert.ok(s.includes('            if (daysSilent !== null && daysSilent >= 14) {'), 'silent');
-    assert.ok(s.includes('            if (daysInStage !== null && daysInStage >= stuckThreshold && daysInStage >= 14) {'), 'stuck');
-    assert.ok(s.includes('            if (daysLapsed !== null && daysLapsed > 0) {'), 'lapsed');
+    // The conditions no longer carry the rep's preference. Since §0.348 each is planned (planDeals), its recipients decided
+    // once (alertOf) — RUN signal by signal in tests/alert-share.test.mjs AS1.
+    assert.ok(s.includes("        if (daysSilent !== null && daysSilent >= 14) items.push(alertOf('stale', daysSilent >= 21, { daysSilent }));"), 'silent');
+    assert.ok(s.includes('        if (daysInStage !== null && daysInStage >= stuckThreshold && daysInStage >= 14) {'), 'stuck');
+    assert.ok(s.includes("        if (daysLapsed !== null && daysLapsed > 0) items.push(alertOf('lapsed', true, { daysLapsed }));"), 'lapsed');
     // The owner by app id (state §0.306): a deal with an active owner, greeted and deduped by their name now; the address
     // asked only of the owner's own email and the manager's copy — the log, Slack, the rules and the texts go on.
-    for (const x of ["            o.stage !== 'Closed Won' && o.stage !== 'Closed Lost' && o.ownerId\n", '            if (!repUser?.active) continue;', "            const repName = repUser.name || '';\n",
-        '            const mailsRep = reachable(repUser);\n            const mailRep = async (msg) => { if (!mailsRep) return; await sendEmail({ to: repUser.email, ...msg }); emailsSent++; };\n',
-        '            const mailManager = async (msg) => { if (!reachable(manager)) return; await sendEmail({ to: manager.email, ...msg }); emailsSent++; };\n']) assert.equal(count(s, x), 1, x);
+    for (const x of ["        if (opp.stage === 'Closed Won' || opp.stage === 'Closed Lost' || !opp.ownerId) continue;\n", '        if (!repUser?.active) continue;', "        const repName = repUser.name || '';\n",
+        '                mailsRep:     wanted && reachable(repUser),\n', '                mailsManager: managerOn && reachable(manager),\n',
+        '    const mailRep = async (msg) => { if (!it.mailsRep) return; await sendEmail({ to: repUser.email, ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; };\n',
+        '        if (!it.mailsManager) return;\n        try { await sendEmail({ to: manager.email, ...msg, signal: AbortSignal.timeout(MAIL_TIMEOUT_MS) }); run.emailsSent++; }\n']) assert.equal(count(s, x), 1, x);
     assert.equal(count(s, 'await mailRep('), 5, 'the five signals mail the rep through the one gate');
     assert.equal(count(s, 'await mailManager('), 4, 'the four manager copies through the one gate');
     assert.equal(count(s, 'to: repUser.email') + count(s, 'to: manager.email'), 2, 'no email to the rep or the manager but through the gates');
     assert.ok(!/if \(!reachable\(repUser\)\) continue|manager\?\.email &&/.test(s), 'REGRESSION: a deal whose owner has no address skipped whole');
     assert.ok(!/const repName\s*=\s*opp\.salesRep|&& o\.salesRep\n/.test(s), 'REGRESSION: the rep by the name the deal carries');
     assert.ok(s.indexOf('const repUser = ownerOf(opp, roster);') < s.indexOf("const repName = repUser.name || '';") && s.includes('const repUser = ownerOf(opp, roster);'));
-    // Momentum: short of its own org's last two open stages (state §0.303), each org read once, settling on its own.
-    for (const x of ["            let late = null;\n            if (createdDays !== null && createdDays <= 14 && stageCount >= 2) {\n                try { late = await lateStagesOf(orgId); }\n                catch (err) { unreadOrgs.add(orgId);", "                late && !late.has(opp.stage)\n            ) {",
-        "if (!lateByOrg.has(org)) lateByOrg.set(org, funnelInOrg(org).then((list) => new Set(commitStagesOf({ funnelStages: list }))));\n            return lateByOrg.get(org);",
-        "            unreadOrgs.size && `momentum not judged for ${unreadOrgs.size} org(s): their stages could not be read`,\n",
-        "        if (unsaid.length) return { statusCode: 500, body: JSON.stringify({ emailsSent, smsSent, overdueFired, skipped, error: unsaid.join('; ') }) };\n        return { statusCode: 200,"]) assert.equal(count(s, x), 1, x);   // the momentum words in the list, as they were, each once (their order: agreement-renewals.test.mjs)
+    // Momentum: short of its own org's last two open stages (state §0.303), each org read once in its turn, settling on its own.
+    for (const x of ["        if (it.signal === 'velocity') {\n            if (!run.lateByOrg.has(orgId)) {\n",
+        "                try { run.lateByOrg.set(orgId, new Set(commitStagesOf({ funnelStages: await funnelInOrg(orgId) }))); }\n                catch (err) { run.lateByOrg.set(orgId, null); run.unreadOrgs.add(orgId);",
+        '            if (!late || late.has(it.opp.stage)) continue;\n',
+        "            run.unreadOrgs.size && `momentum not judged for ${run.unreadOrgs.size} org(s): their stages could not be read`,\n",
+        "        if (unsaid.length) return { statusCode: 500, body: JSON.stringify({ ...body, error: unsaid.join('; ') }) };\n        return { statusCode: 200,"]) assert.equal(count(s, x), 1, x);   // the momentum words in the list, as they were, each once (their order: agreement-renewals.test.mjs)
     assert.ok(!/funnelInOrg\([^)]*\)\s*\.catch/.test(s), 'never a default in its place');
     // A fall into Critical since AI scoring batch 2C (Jeff, 17 Nov, Q1): the signal alone, no preference in it.
-    assert.ok(s.includes('            if (fellToCritical(winScore, now.getTime() - 86400000)) {'), 'score drop');
+    assert.ok(s.includes("        if (fellToCritical(winScore, now.getTime() - 86400000)) items.push(alertOf('scoreDrop', managerCopied(winScore), {}));"), 'score drop');
     assert.ok(!/&& wantsAlert\(resolvedProfile/.test(s), "REGRESSION: a rep's preference gates the company's post");
-    // The preference now wraps the rep's own email (five) — and the log + Slack post sit outside it.
-    for (const k of SLACK_HOURLY_KEYS) assert.ok(s.includes(`if (wantsAlert(resolvedProfile, '${k}')) {`), `${k}: the rep's email is behind the rep's preference`);
+    // The preference wraps the rep's own email (five) — and the log + Slack post sit outside it: each signal's own preference
+    // (SIGNAL_PREF) decides mailsRep, which mailRep alone asks.
+    assert.ok(s.includes("const SIGNAL_PREF = Object.freeze({ stale: 'dealSilent', stuck: 'dealStuck', lapsed: 'closeLapsed', velocity: 'dealMomentum', scoreDrop: 'scoreDropAlert' });"), 'each signal its preference');
+    assert.ok(s.includes("mails: wantsAlert(resolvedProfile, 'agreementRenewal'),"), 'agreementRenewal: the email behind the recipient\'s preference');
     for (const [key, action] of [['dealSilent', 'stale'], ['dealStuck', 'stuck'], ['closeLapsed', 'lapsed'], ['dealMomentum', 'velocity'], ['scoreDropAlert', 'scoreDrop']]) {
-        const pref = s.indexOf(`if (wantsAlert(resolvedProfile, '${key}')) {`);
-        const log  = s.indexOf(`await logAlert(orgId, repName, '${action}', opp,`);
-        const slack = s.indexOf(`, '${key}');`);
-        assert.ok(pref > 0 && log > pref && slack > log, `${key}: preference block, then the log, then the Slack post`);
+        const at   = s.indexOf(`        case '${action}': {`);
+        const mail = s.indexOf('await mailRep(', at);
+        const log  = s.indexOf(`await logAlert(orgId, repName, '${action}', opp,`, at);
+        const slack = s.indexOf(`, '${key}');`, at);
+        assert.ok(at > 0 && mail > at && log > mail && slack > log, `${key}: the rep's email (its preference), then the log, then the Slack post`);
     }
 });
 

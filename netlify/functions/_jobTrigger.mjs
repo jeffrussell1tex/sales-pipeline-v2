@@ -17,6 +17,7 @@ const KEY_PURPOSE = 'accelerep:backup-runs-trigger:v1';
 export const JOB_TRIGGERS = Object.freeze({
     'backup-runs': Object.freeze({ header: TRIGGER_HEADER, purpose: KEY_PURPOSE }),
     'export-schedule-runs': Object.freeze({ header: 'x-export-schedule-run', purpose: 'accelerep:export-schedule-runs-trigger:v1' }),
+    'pipeline-alerts': Object.freeze({ header: 'x-pipeline-alerts-run', purpose: 'accelerep:pipeline-alerts-trigger:v1' }),   // state §0.348
 });
 const triggerOf = (job) => {
     const t = Object.prototype.hasOwnProperty.call(JOB_TRIGGERS, job) ? JOB_TRIGGERS[job] : null;

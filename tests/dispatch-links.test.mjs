@@ -394,6 +394,7 @@ test("THE GUARD: the Technicians screen picks a member by their app id and shows
 test('THE GUARD: the readers outside a request\'s org keep its clause — the public status page reads the technician in the job\'s org, the renewal run joins each org\'s plans only', () => {
     assert.ok(fn('dispatch-status').includes('.where(and(eq(dispatchTechnicians.id, job.assignedTechId), eq(dispatchTechnicians.orgId, job.orgId)))'),
         "the status page is unauthenticated: a technician id of another org would show that org's technician's name to a customer");
-    assert.ok(fn('pipeline-alerts').includes('                    allPlans.filter(p => p.orgId === orgId),'),
+    // Since §0.348 grouped by org once (byOrg) and filtered again where the queue is built.
+    assert.ok(fn('pipeline-alerts').includes('        plans.filter(p => p.orgId === orgId),') && fn('pipeline-alerts').includes('plansByOrg = byOrg(allPlans);') && fn('pipeline-alerts').includes('plans: plansByOrg.get(orgId) || [],'),
         "the renewal run reads every org's plans in one pass: a plan id of another org would put that org's plan name in an email");
 });

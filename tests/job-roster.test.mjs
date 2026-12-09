@@ -161,18 +161,23 @@ test('ownedBy: a member\'s own records — their app id as the owner, in their o
 
 test('pipeline-alerts: the rep is the deal\'s owner, the manager and the averages the deal\'s org\'s, the overdue task\'s assignee its owner', () => {
     const s = code(alertsSrc);
-    assert.ok(s.includes("import { rostersByOrg, ownerOf, managerOf, perOrg, activitiesByDeal, dealKey } from './_jobRoster.mjs';"));
+    assert.ok(s.includes("import { rostersByOrg, rosterOf, byOrg, ownerOf, managerOf, perOrg, activitiesByDeal, dealKey } from './_jobRoster.mjs';"));
     assert.ok(s.includes('        const rosters      = rostersByOrg(allUsers);'), 'one roster per org');
     assert.ok(s.includes('        const avgDaysByOrg = perOrg(allOpps, buildAvgDaysInStage);'), 'one set of stage averages per org');
     assert.ok(s.includes('        const actsByDeal   = activitiesByDeal(allActs);'));
-    assert.ok(s.includes('            const roster  = rosters.get(orgId);\n            const repUser = ownerOf(opp, roster);'), 'the deal\'s owner, on its own org\'s roster');
-    assert.ok(s.includes('            if (repUser.orgId !== orgId) continue;'), 'the last line of defence fails closed');
+    // Since §0.348 each org is planned on its own (planDeals, planTasks), from the run's first read and again in its turn from
+    // its own rows read again — handed that org's roster each time.
+    assert.ok(s.includes('            const roster = rosters.get(orgId);\n') && s.includes('    const roster = rosterOf(orgId, orgUsers);\n'), 'the org\'s own roster: the first read\'s, then its turn\'s');
+    assert.ok(s.includes("    const orgUsers = await db.select().from(users).where(eq(users.orgId, orgId));"), 'its turn reads its own people again');
+    assert.ok(s.includes('        if (opp.orgId !== orgId) continue;\n'), 'a plan reads its own org\'s deals alone');
+    assert.ok(s.includes('        const repUser = ownerOf(opp, roster);'), 'the deal\'s owner, on its own org\'s roster');
+    assert.ok(s.includes('        if (repUser.orgId !== orgId) continue;'), 'the last line of defence fails closed');
     assert.ok(!s.includes('repUser.orgId &&'), 'REGRESSION: a rep with no org slipped past the old check');
-    assert.ok(s.includes('            const manager  = managerOf(repUser, roster);'));
-    assert.ok(s.includes('            const oppActs = actsByDeal.get(dealKey(orgId, opp.id)) || [];'));
-    assert.ok(s.includes('            const avgForStage    = (avgDaysByOrg.get(orgId) || {})[opp.stage] || null;'));
-    assert.ok(s.includes('                    const assignee = ownerOf(task, rosters.get(task.orgId));'));
-    assert.ok(s.includes('                    if (assignee.orgId !== task.orgId) continue;'), 'kept: the assignee is THIS org\'s user');
+    assert.ok(s.includes('        const manager  = managerOf(repUser, roster);'));
+    assert.ok(s.includes('        const oppActs = actsByDeal.get(dealKey(orgId, opp.id)) || [];'));
+    assert.ok(s.includes('        const avgForStage    = (avgDays || {})[opp.stage] || null;') && s.includes('avgDays: avgDaysByOrg.get(orgId),') && s.includes('avgDays: snap.avgDaysByOrg.get(orgId),'), 'the deal\'s org\'s own averages');
+    assert.ok(s.includes('        if (task.orgId !== orgId) continue;\n') && s.includes('        const assignee = ownerOf(task, roster);'));
+    assert.ok(s.includes('        if (assignee.orgId !== task.orgId) continue;'), 'kept: the assignee is THIS org\'s user');
     assert.ok(s.includes('.where(inArray(tasks.orgId, [...orgsWithRule]));'), 'only the orgs with a rule have their tasks read');
     // (`function buildAvgDaysInStage(allOpps)` is the declaration; `= buildAvgDaysInStage(allOpps)` the pooled call.)
     for (const gone of ['userByName', '= buildAvgDaysInStage(allOpps)', 'managedReps', 'a.opportunityId === opp.id', 'allUsers.forEach']) {
@@ -202,18 +207,24 @@ test('task-reminders: a member is texted the tasks they own, in their own org', 
 });
 
 test('each of the three runs at an instant a test can hand it; the schedule\'s run is now', () => {
-    for (const [file, fn] of [['pipeline-alerts', 'runPipelineAlerts'], ['digest', 'runDigest'], ['task-reminders', 'runTaskReminders']]) {
+    // Since §0.348 the alert job runs in the background at its signed tick's instant (pipeline-alerts-background.mjs), its time from the tick.
+    const pa = code(read('netlify/functions/pipeline-alerts.mjs'));
+    assert.ok(pa.includes('export const runPipelineAlerts = async ({ now = new Date(), orgIds = null, clock = Date.now, started = clock(), budgetMs = BACKGROUND_BUDGET_MS } = {}) => {'), 'pipeline-alerts: the run takes its instant');
+    assert.ok(code(read('netlify/functions/pipeline-alerts-background.mjs')).includes('        const run = async () => runPipelineAlerts({ now: tick.atDate, started: tick.atMs, budgetMs: BACKGROUND_BUDGET_MS });'), 'pipeline-alerts: the scheduled run is the tick\'s instant');
+    assert.ok(!/^const (today|todayStr) = /m.test(pa), 'pipeline-alerts: no module-level clock — a warm container kept the first run\'s');
+    for (const [file, fn] of [['digest', 'runDigest'], ['task-reminders', 'runTaskReminders']]) {
         const s = code(read(`netlify/functions/${file}.mjs`));
         assert.ok(s.includes(`export const ${fn} = async ({ now = new Date() } = {}) => {`), `${file}: the run takes its instant`);
         assert.ok(s.includes(`const run = async () => {\n    return ${fn}();\n};`), `${file}: the scheduled run is the instant now`);
         assert.ok(!/^const (today|todayStr) = /m.test(s), `${file}: no module-level clock — a warm container kept the first run's`);
     }
     const itest = read('tests/integration/scheduled-job-orgs.itest.mjs');
-    for (const fn of ['runPipelineAlerts', 'runDigest', 'runTaskReminders']) assert.ok(itest.includes(`await ${fn}({ now: NOW })`), `the integration suite runs ${fn}`);
+    for (const fn of ['runDigest', 'runTaskReminders']) assert.ok(itest.includes(`await ${fn}({ now: NOW })`), `the integration suite runs ${fn}`);
+    assert.ok(itest.includes('await runPipelineAlerts({ now: NOW, orgIds: '), 'the integration suite runs runPipelineAlerts, on its own orgs (§0.348)');
 });
 
 // Every scheduled job, present and future: no person is found by a display name.
-const JOB_LIBRARIES = ['backup-runs-background.mjs', '_backupStore.mjs', 'export-schedule-runs-background.mjs', '_exportRun.mjs', '_jobDispatch.mjs'];
+const JOB_LIBRARIES = ['backup-runs-background.mjs', '_backupStore.mjs', 'export-schedule-runs-background.mjs', '_exportRun.mjs', '_jobDispatch.mjs', 'pipeline-alerts-background.mjs'];   // §0.348: the alerts' background run
 const NAME_KEYED = [
     [/\w+\[\s*\w+\.name\s*\]\s*=(?!=)/, 'a lookup keyed by a display name'],
     [/\.(?:salesRep|assignedTo|author)\s*===?\s*\w+\.name\b/, 'a record matched to a person by display name'],

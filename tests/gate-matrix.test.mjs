@@ -48,7 +48,7 @@ const PUBLIC = {
     'calendar-oauth-callback': [ALL, 'the calendar service sends the browser back: a state signed here, in this browser'],
     'calendar-oauth-start': [['GET'], 'an old Connect link: a fixed redirect home that says it failed'],
     'backup-runs': [ALL, 'scheduled'], 'backup-runs-background': [ALL, 'a tick this site signed: its own key (§0.341)'],
-    'export-schedule-runs': [ALL, 'scheduled'], 'export-schedule-runs-background': [ALL, "a tick this site signed: its own job's key (§0.342)"], digest: [ALL, 'scheduled'], 'pipeline-alerts': [ALL, 'scheduled'], 'quote-reminders': [ALL, 'scheduled'], 'report-deliveries': [ALL, 'scheduled'],
+    'export-schedule-runs': [ALL, 'scheduled'], 'export-schedule-runs-background': [ALL, "a tick this site signed: its own job's key (§0.342)"], digest: [ALL, 'scheduled'], 'pipeline-alerts': [ALL, 'scheduled'], 'pipeline-alerts-background': [ALL, "a tick this site signed: its own job's key (§0.348)"], 'quote-reminders': [ALL, 'scheduled'], 'report-deliveries': [ALL, 'scheduled'],
     'score-deals-batch': [ALL, 'scheduled'], 'score-leads-batch': [ALL, 'scheduled'], 'task-reminders': [ALL, 'scheduled'],
     'dispatch-status': [ALL, "the customer's status page: the job's own token"],
     'email-inbound': [['POST'], "the mail service's webhook: its signature, or the shared secret"],

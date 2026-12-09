@@ -93,16 +93,18 @@ import { takeSnapshot, slotBackupId, keyOf, storeRemove, SNAPSHOT_TABLES, JOB_MA
 import { readSchedule, dueSlot, slotIsDue, notifyAddressOk, RETENTION_CEILING_DAYS, retentionHeldWords } from '../../src/utils/backupSchedule.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
+// A statement's allowance and a mail's bound, shared with the hourly alert job and the rules engine since §0.348 (jobTime.js),
+// re-exported here by the same names for every importer.
+import { DB_STEP_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
+export { DB_STEP_MS, MAIL_TIMEOUT_MS };
 
 export const HARD_LIMIT_MS = 30_000;    // Netlify ends a scheduled function at 30 s
 export const HEARTBEAT_MS = 2_000;      // the heartbeat's finish stamp, after the run (_heartbeat.mjs stampFinish)
 export const BUDGET_MS = 25_000;        // from the run's start (`started`) in a 30 s function; the background's is BACKGROUND_BUDGET_MS
 export const ORG_CEILING_MS = 10_000;   // an org is started only with this much left: its schedule, the sweep's read, the due read
-export const MAIL_TIMEOUT_MS = 5_000;
 export const IDENTITY_TIMEOUT_MS = 2_000;   // the mail's org name (orgIdentityFor — Clerk unbounded): none after this
 export const MAX_ATTEMPTS = 3;
-// Each step's worst case (the review's #4). DB_STEP_MS: one statement's allowance (no statement has a timeout of its own).
-export const DB_STEP_MS = 1_000;
+// Each step's worst case (the review's #4). DB_STEP_MS: one statement's allowance (no statement has a timeout of its own) — jobTime.js.
 export const RECORD_MS = 3 * DB_STEP_MS + DELIVERY_TIMEOUT_MS;          // writeAudit: its insert, the destinations' read, their delivery and its record
 export const MAIL_MS = IDENTITY_TIMEOUT_MS + MAIL_TIMEOUT_MS;           // the org's name, then the send
 export const snapshotMs = (putMs) => 4 * DB_STEP_MS + putMs;           // the claim, the read, the put, the settle (or the failed one)

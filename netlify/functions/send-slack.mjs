@@ -37,6 +37,7 @@ import { slackAlertEnabled, dealSlackEvents } from '../../src/utils/slackAlerts.
 import { automationSlackMessage } from '../../src/utils/automationEvents.js';
 import { escapeMrkdwn, cutMrkdwn, fitSlackBlocks, fitSlackText, slackVerbatim } from '../../src/utils/escapeMarkup.js';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a post known not sent, or that may have gone (state §0.344)
+import { SLACK_TIMEOUT_MS } from '../../src/utils/jobTime.js';   // a post's bound, the one the hourly alert job prices (state §0.348)
 
 // ── Core send function ────────────────────────────────────────────────────────
 /**
@@ -63,7 +64,7 @@ export async function sendSlack({ webhookUrl, text, blocks }) {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(payload),
-        signal:  AbortSignal.timeout(4000),
+        signal:  AbortSignal.timeout(SLACK_TIMEOUT_MS),
     });
 
     if (!res.ok) {

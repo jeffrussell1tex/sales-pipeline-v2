@@ -45,7 +45,12 @@ test("ES-T1 each job's tick is its own (§0.342 U13): its own header and a key d
     assert.deepEqual(TRIG.triggerKey(KEY_ENV, JOB), createHmac('sha256', 'itest-only-key').update('accelerep:export-schedule-runs-trigger:v1').digest());
     assert.deepEqual(TRIG.triggerKey(KEY_ENV, 'backup-runs'), createHmac('sha256', 'itest-only-key').update('accelerep:backup-runs-trigger:v1').digest());
     assert.deepEqual(TRIG.triggerKey(KEY_ENV), TRIG.triggerKey(KEY_ENV, 'backup-runs'), 'no job named: the backup job, as before');
-    assert.deepEqual(Object.keys(TRIG.JOB_TRIGGERS).sort(), ['backup-runs', JOB]);
+    assert.deepEqual(Object.keys(TRIG.JOB_TRIGGERS).sort(), ['backup-runs', JOB, 'pipeline-alerts']);   // §0.348: the hourly alerts, a third
+    assert.deepEqual([TRIG.JOB_TRIGGERS['pipeline-alerts'].header, TRIG.JOB_TRIGGERS['pipeline-alerts'].purpose], ['x-pipeline-alerts-run', 'accelerep:pipeline-alerts-trigger:v1']);
+    assert.deepEqual(TRIG.triggerKey(KEY_ENV, 'pipeline-alerts'), createHmac('sha256', 'itest-only-key').update('accelerep:pipeline-alerts-trigger:v1').digest());
+    const ala = TRIG.signTrigger({ at, site: 'local' }, KEY_ENV, 'pipeline-alerts');
+    assert.deepEqual([V(tick(ala.signature, 'x-pipeline-alerts-run', raw), KEY_ENV, NOW, JOB), V(tick(exp.signature, 'x-export-schedule-run', raw), KEY_ENV, NOW, 'pipeline-alerts'), V(tick(ala.signature, 'x-pipeline-alerts-run', raw), KEY_ENV, NOW, 'pipeline-alerts').ok],
+        [{ ok: false, code: C.otherJob }, { ok: false, code: C.otherJob }, true], 'an alerts tick at the export job, an export tick at the alerts job: another job\'s; its own, run');
     assert.deepEqual([TRIG.JOB_TRIGGERS[JOB].header, TRIG.JOB_TRIGGERS['backup-runs'].header], ['x-export-schedule-run', 'x-backup-run']);
     assert.ok(Object.isFrozen(TRIG.JOB_TRIGGERS) && Object.isFrozen(TRIG.JOB_TRIGGERS[JOB]));
     // Its own tick, under its own header: run.

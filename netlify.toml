@@ -15,8 +15,12 @@
 [functions."digest"]
 schedule = "0 * * * *"
 
+# The hourly alerts (state §0.348): the scheduled function only signs its tick and hands it to pipeline-alerts-background
+# (a background function: 15 minutes, no schedule of its own), which runs the hour under a lease, each org in its own
+# share of the time; the heartbeat gate decides which site runs it. Every 15 minutes (Jeff, 9 Dec: "Tick every 15 min"):
+# each member's alert hour gets four passes, each sending only what the ledger has not recorded.
 [functions."pipeline-alerts"]
-schedule = "0 * * * *"
+schedule = "*/15 * * * *"
 
 [functions."task-reminders"]
 schedule = "* * * * *"

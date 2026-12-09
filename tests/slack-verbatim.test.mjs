@@ -195,7 +195,7 @@ const DISPATCHERS = {
     'netlify/functions/lead-intake.mjs': [['outside'], 'the public web form: a stranger typed every field of the lead'],
     'netlify/functions/leads.mjs': [['own', 'webLead'], "a member's lead create; a rep's Convert — of a web-form lead, verbatim"],
     'netlify/functions/opportunities.mjs': [['own', 'own'], "a member's deal create and save"],
-    'netlify/functions/pipeline-alerts.mjs': [['own', 'own', 'own', 'own', 'own', 'own'], "the hourly job, on the org's own deals and tasks"],
+    'netlify/functions/pipeline-alerts.mjs': [['own, timed', 'own, timed', 'own, timed', 'own, timed', 'own, timed', 'own, timed'], "the hourly job, on the org's own deals and tasks — each call its time alone (§0.348)"],
     'netlify/functions/tasks.mjs': [['own'], "a member's task complete"],
 };
 const ENGINE = 'netlify/functions/dispatch-automations.mjs';
@@ -250,6 +250,10 @@ const kindOf = (c) => {
     if (c.arguments.some((a) => a.type === 'SpreadElement')) return 'spread';
     if (c.arguments.length === 3) return 'own';
     const a = c.arguments[3];
+    // Since §0.348 the hourly alert job names its time and nothing else — its keys exactly deadline and clock, no outside:
+    // an event of the org's own. Any other key beside them, outside among them, is unknown.
+    const keys = a?.type === 'ObjectExpression' && a.properties.every((p) => p.type === 'ObjectProperty' && !p.computed && p.key.type === 'Identifier') ? a.properties.map((p) => p.key.name).sort().join() : null;
+    if (c.arguments.length === 4 && keys === 'clock,deadline') return 'own, timed';
     if (c.arguments.length !== 4 || a?.type !== 'ObjectExpression' || a.properties.length !== 1) return 'unknown';
     const p = a.properties[0];
     if (p.type !== 'ObjectProperty' || p.computed || p.key.type !== 'Identifier' || p.key.name !== 'outside') return 'unknown';
@@ -332,14 +336,15 @@ test("WIRING: inside the engine — it never dispatches again, its one executeAc
     const { self, exec, posts } = engineUses(src);
     assert.equal(self, 0, 'the engine reads itself, executeAction or the rule post other than by one call — an event it made would lose its outside');
     assert.equal(exec.length, 1, `executeAction calls: ${exec.length}`);
-    assert.equal(exec[0].arguments.length, 6);
+    assert.equal(exec[0].arguments.length, 7);   // moved pin (§0.348): its seventh, whether the dispatch named a time
     assert.ok(exec[0].arguments[5].type === 'Identifier' && exec[0].arguments[5].name === 'outside', 'its sixth argument is the dispatch\'s outside');
+    assert.equal(src.slice(exec[0].arguments[6].start, exec[0].arguments[6].end), 'deadline !== null', 'its seventh, a time named');
     assert.equal(posts.length, 1, `rule posts: ${posts.length}`);
     const props = posts[0].arguments[0].properties;
     assert.ok(props.every((p) => p.type === 'ObjectProperty' && !p.computed), 'no spread or computed key in the rule post');
     const o = props.filter((p) => p.key.name === 'outside');
     assert.ok(o.length === 1 && o[0].value.type === 'Identifier' && o[0].value.name === 'outside', 'the rule post takes the action\'s outside');
-    assert.ok(src.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'), 'the action takes it, false when not handed');
+    assert.ok(src.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false, timed = false) => {'), 'the action takes it, false when not handed');
     assert.ok(src.includes('        const outside = !!(opts && opts.outside);   // an event from outside the org (state §0.330)'), 'the dispatch reads it');
 });
 
@@ -390,7 +395,14 @@ test('WIRING: the wiring itself — what it counts, on made-up sources', () => {
     assert.equal(k("dispatchAutomations(o, 'e', d)"), 'own');
     assert.equal(k("dispatchAutomations(o, 'e', leadEventData(l), { outside: fromWebForm(l) })"), 'webLead');
     for (const bad of ["dispatchAutomations(o, 'e', d, { outside: 1 })", "dispatchAutomations(o, 'e', d, { outside: true, x: 1 })", "dispatchAutomations(o, 'e', d, opts)", "dispatchAutomations(o, 'e', d, { outside: isWeb(l) })", "dispatchAutomations(o, 'e', d, { ['outside']: true })", "dispatchAutomations(...a)"]) {
-        assert.ok(!['own', 'outside', 'webLead'].includes(k(bad)), bad);
+        assert.ok(!['own', 'outside', 'webLead', 'own, timed'].includes(k(bad)), bad);
+    }
+    // §0.348: a time alone, its two keys either way about, is the org's own; outside, or any other key, beside them is not.
+    assert.equal(k("dispatchAutomations(o, 'e', d, { deadline: t, clock: c })"), 'own, timed');
+    assert.equal(k("dispatchAutomations(o, 'e', d, { clock: c, deadline: t })"), 'own, timed');
+    for (const bad of ["dispatchAutomations(o, 'e', d, { deadline: t, clock: c, outside: true })", "dispatchAutomations(o, 'e', d, { deadline: t, clock: c, x: 1 })", "dispatchAutomations(o, 'e', d, { deadline: t })",
+        "dispatchAutomations(o, 'e', d, { ['deadline']: t, clock: c })", "dispatchAutomations(o, 'e', d, { deadline: t, ...more })", "dispatchAutomations(o, 'e', d, { deadline: t, clock: c }, x)"]) {
+        assert.ok(!['own', 'outside', 'webLead', 'own, timed'].includes(k(bad)), bad);
     }
     const conv = (body) => { const s = `import { fromWebForm } from '../../src/utils/webToLead.js';\n${body}`; return webLeadHeld(s, dispatchUses(s).calls[0]); };
     assert.equal(conv("dispatchAutomations(o, 'e', leadEventData(u), { outside: fromWebForm(u) });"), null);

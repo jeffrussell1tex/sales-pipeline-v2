@@ -253,19 +253,21 @@ test('the hourly job fires opportunity.silent / .stuck / .close_lapsed right aft
     assert.ok(s.includes("import { dispatchAutomations }                        from './dispatch-automations.mjs';"));
     assert.ok(s.includes("import { dealEventData, taskEventData }               from '../../src/utils/automationEvents.js';"));
     const pairs = [
-        ["'dealSilent');",  "                        await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }));"],
-        ["'dealStuck');",   "                        await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }));"],
-        ["'closeLapsed');", "                        await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }));"],
-        ["'dealMomentum');",   "                        await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }));"],
-        ["'scoreDropAlert');", "                        await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }));"],   // the win chance since AI scoring batch 2C
+        // Since §0.348 each in its deal alert's send (sendDealAlert, after the ledger read), its time the org's share less what
+        // follows it (tests/alert-share.test.mjs).
+        ["'dealSilent');",  "                await dispatchAutomations(orgId, 'opportunity.silent', dealEventData(opp, { days_silent: daysSilent }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
+        ["'dealStuck');",   "                await dispatchAutomations(orgId, 'opportunity.stuck', dealEventData(opp, { days_in_stage: daysInStage, avg_days_in_stage: avgForStage }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
+        ["'closeLapsed');", "                await dispatchAutomations(orgId, 'opportunity.close_lapsed', dealEventData(opp, { days_lapsed: daysLapsed }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
+        ["'dealMomentum');",   "                await dispatchAutomations(orgId, 'opportunity.momentum', dealEventData(opp, { stage_count: stageCount, days_since_created: createdDays }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],
+        ["'scoreDropAlert');", "                await dispatchAutomations(orgId, 'opportunity.score_drop', dealEventData(opp, { score: winScore.score, verdict: 'Critical' }), { deadline: run.orgEnd - followMs(it), clock: run.clock });"],   // the win chance since AI scoring batch 2C
     ];
     for (const [slackTail, dispatch] of pairs) {
         const slack = s.indexOf(slackTail);
         const fire  = s.indexOf(dispatch);
         assert.ok(slack > 0 && fire > slack, `${slackTail} then the dispatch`);
-        assert.ok(fire - slack < 120, `${slackTail}: the dispatch is the next statement`);
+        assert.ok(fire - slack < 120 && !s.slice(slack + slackTail.length, fire).includes(';'), `${slackTail}: the dispatch is the next statement`);
         const catchAfter = s.indexOf('} catch (err) {', slack);
-        assert.ok(fire < catchAfter, `${slackTail}: inside the same try — inside the !alerted block`);
+        assert.ok(fire < catchAfter, `${slackTail}: inside the same try — the send that follows the ledger read (§0.348)`);
     }
     assert.equal((s.match(/await dispatchAutomations\(orgId, 'opportunity\./g) || []).length, 5, 'five signals fire — momentum and score drop since §0.127');
     for (const t of HOURLY_TRIGGERS) assert.ok(s.includes(`'${t}'`), `${t} is fired by the job`);
@@ -487,20 +489,26 @@ test('the hourly job scans overdue tasks for orgs that have a rule, at the assig
     assert.ok(s.includes('dispatchServicePlans, tasks, automations } from'), 'the tasks and automations tables are read');
     const gate = s.indexOf("                .where(and(eq(automations.triggerEvent, 'task.overdue'), eq(automations.active, true)));");
     assert.ok(gate > 0, 'only orgs with an active task.overdue rule are scanned');
-    assert.ok(s.includes('                    if (!orgsWithRule.has(task.orgId)) continue;'));
-    assert.ok(s.includes("                    if (task.completed || task.status === 'Completed') continue;"), 'open tasks only');
-    assert.ok(s.includes('                    if (!task.dueDate || task.dueDate >= todayStr) continue;'), 'past the due date only');
-    assert.ok(s.includes('                    if (assignee.orgId !== task.orgId) continue;'), 'cross-tenant: the assignee is THIS org\'s user');
-    assert.ok(s.includes('                    if (localHourToUtc(aAlertHour, aTz) !== nowHour) continue;'), 'at the assignee\'s alert hour');
-    const dedup = s.indexOf("                    if (await wasRecentlyAlerted(task.orgId, assignee.name, task.id, 'taskOverdue')) { skipped++; continue; }");
-    const log   = s.indexOf("                        await logAlert(task.orgId, assignee.name, 'taskOverdue',");
-    const fire  = s.indexOf("                        await dispatchAutomations(task.orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }));");
-    assert.ok(gate < dedup && dedup < log && log < fire, 'gate → dedup → ledger → the rule');
-    assert.ok(s.includes('                    const daysOverdue = daysBetween(task.dueDate, todayStr);'), 'days overdue = today minus the due date');
-    const section = s.slice(gate, s.indexOf('        let renewalsSent = 0, renewalOrgsFailed = 0, renewalsUnread = false;', gate));   // comments are stripped: end at the renewals' first code line
+    // Since §0.348 the tasks are read for those orgs alone, and each org's turn asks its own rule again (planned only while on).
+    assert.ok(s.includes('            if (orgsWithRule.size > 0) allTasks = await db.select().from(tasks).where(inArray(tasks.orgId, [...orgsWithRule]));'));
+    assert.ok(s.includes("    if (orgRules.some(r => r.triggerEvent === 'task.overdue')) section(run.taskOrgsFailed, () => planTasks("), 'the org\'s own rule, as read in its turn');
+    assert.ok(s.includes("        if (task.completed || task.status === 'Completed') continue;"), 'open tasks only');
+    assert.ok(s.includes('        if (!task.dueDate || task.dueDate >= todayStr) continue;'), 'past the due date only');
+    assert.ok(s.includes('        if (assignee.orgId !== task.orgId) continue;'), 'cross-tenant: the assignee is THIS org\'s user');
+    assert.ok(s.includes('        if (localHourToUtc(aAlertHour, aTz, now) !== nowHour) continue;'), 'at the assignee\'s alert hour');
+    // In its org's turn: the ledger read (one line for every item), then the send — the ledger row, then the rule.
+    const dedup = s.indexOf("        if (await wasRecentlyAlerted(orgId, it.dedupe.who, it.dedupe.id, it.dedupe.type)) {");
+    const send  = s.indexOf("        else if (it.kind === 'task') await sendOverdue(it, run);");
+    const sendFn = s.indexOf('async function sendOverdue(it, run) {');
+    const log   = s.indexOf("        await logAlert(orgId, assignee.name, 'taskOverdue',", sendFn);
+    const fire  = s.indexOf("        await dispatchAutomations(orgId, 'task.overdue', taskEventData(task, { days_overdue: daysOverdue }), { deadline: run.orgEnd, clock: run.clock });", sendFn);
+    assert.ok(gate > 0 && dedup > 0 && dedup < send && sendFn > 0 && sendFn < log && log < fire, 'gate → dedup → ledger → the rule');
+    assert.ok(s.includes("            dedupe: { who: assignee.name, id: task.id, type: 'taskOverdue' },"), 'once per task per week, by its assignee');
+    assert.ok(s.includes('            kind: \'task\', orgId, task, assignee, daysOverdue: daysBetween(task.dueDate, todayStr),'), 'days overdue = today minus the due date');
+    const section = s.slice(s.indexOf('export function planTasks('), s.indexOf('export function planRenewals(')) + s.slice(sendFn, s.indexOf('async function sendRenewal('));
     assert.ok(section.length > 500 && section.length < 4000, 'the task section is bounded');
     assert.ok(!/sendEmail|sendSms|trySendSms|sendSlackToOrg/.test(section), 'no email, SMS or Slack of its own — the rule is the switch');
-    assert.equal((s.match(/'task\.overdue'/g) || []).length, 2, 'the rule read and the fire, nothing else');
+    assert.equal((s.match(/'task\.overdue'/g) || []).length, 5, 'the events the job prices, the rule read, its price, the org\'s own rule, and the fire — nothing else');
 });
 
 test('automationSlackMessage: the rendered message is the section, the context names the rule / trigger / record, the button opens the app; text is the message as the section has it; mrkdwn is escaped', () => {
@@ -524,8 +532,8 @@ test('automationSlackMessage: the rendered message is the section, the context n
 test('the engine posts the Block Kit shape through the send-slack template, with the rule\'s name and the trigger\'s label; the panel says how Tasks triggers fire', () => {
     const s = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(s.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
-    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'), 'the rule reaches the action');
-    assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);'));
+    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false, timed = false) => {'), 'the rule reaches the action (its time since §0.348)');
+    assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside, deadline !== null);'));
     assert.ok(s.includes('            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);'), 'one line: the rule\'s name, the trigger\'s label, the record — NO alert type (one would gate it), and the place its ending is told (state §0.344)');
     assert.ok(!s.includes('await sendSlackToOrg(orgId, { text });'), 'REGRESSION: the plain-text post is gone');
     const slack = code(read('netlify/functions/send-slack.mjs'));

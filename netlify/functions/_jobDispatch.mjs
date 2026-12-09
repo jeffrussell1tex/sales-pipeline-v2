@@ -11,7 +11,7 @@ import { signTrigger, JOB_TRIGGERS, backgroundPathOf } from './_jobTrigger.mjs';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
 
 /**
- * @param {string} job  a key of JOB_TRIGGERS ('backup-runs', 'export-schedule-runs')
+ * @param {string} job  a key of JOB_TRIGGERS ('backup-runs', 'export-schedule-runs', 'pipeline-alerts' — state §0.348)
  * @param {{ env?: object, fetchFn?: typeof fetch, now?: Date, timeoutMs: number }} opts
  */
 export async function dispatchJob(job, { env = process.env, fetchFn = fetch, now = new Date(), timeoutMs } = {}) {

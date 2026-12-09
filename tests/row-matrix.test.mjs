@@ -127,6 +127,13 @@ const OTHERWISE = [
     // slots and what each org's store still holds, nothing else of theirs; each schedule then run by its own org's id.
     ...['export_schedules', 'export_runs']
         .map((t) => ['export-schedule-runs-background', t, 'select org_id, schedule_id, frequency', "a scheduled job's one read across orgs: which schedules are due and what each org's store holds (§0.342)"]),
+    // §0.348: the hourly alert job's background run, reached by a signed tick — its reads across orgs (state §0.159): every org's
+    // people, deals, activities, customers and plans, the orgs with an overdue rule and those orgs' tasks, each planned by its
+    // own org (tests/integration/scheduled-job-orgs.itest.mjs); each org's turn then reads its own again by its id.
+    ...[['users', 'from "users"'], ['opportunities', 'from "opportunities"'], ['activities', 'from "activities"'], ['dispatch_customers', 'from "dispatch_customers"'], ['dispatch_service_plans', 'from "dispatch_service_plans"']]
+        .map(([t, holds]) => ['pipeline-alerts-background', t, holds, "the hourly alert job's one read of every org's rows, each planned by its own org; its turn reads its own again by its id (§0.348)"]),
+    ['pipeline-alerts-background', 'automations', 'select "org_id" from "automations" where ("automations"."trigger_event" = $1', "the hourly alert job: which orgs have an active task.overdue rule, nothing of theirs (§0.348)"],
+    ['pipeline-alerts-background', 'tasks', 'from "tasks" where "tasks"."org_id" in (', "the hourly alert job: the tasks of the orgs the rule read found, each planned by its own org; its turn reads its own again by its id (§0.348)"],
     // §0.342: an export's read sets its own transaction's statement timeout first (readOrgRows' lead) — a SET, no rows;
     // the reads after it are each held to the org.
     ...['export-runs', 'export-schedules', 'export-schedule-runs-background']

@@ -461,6 +461,12 @@ One commit per verified batch; doc patch in the same commit.
 - The hourly alert job reads each org's stage list through the deals endpoint's reader (`funnelInOrg`), once per org; a failed read is never
   the app's list — that org's momentum is not said, the run a 500 (§0.303, guide §18b146). A member is never texted about their own act
   (`ownAct`, by app id), nor about another's move as the caller's where the move names its author (`movedByAnother`).
+  Since §0.348 (guide §18b178; Jeff, 9 Dec: "Background run", "Perishable first", "Failed (500)", "Tick every 15 min"; THE GUARD,
+  tests/alert-share.test.mjs) the job runs in a background function under a lease, ticked every 15 minutes, each pass sending only what
+  the ledger has not recorded; each org gets its own share of the time (`alertShareOf`, fewest items first, never below `ITEM_FLOOR_MS`),
+  every alert priced before any send (`itemCostMs`, src/utils/alertShare.js over src/utils/jobTime.js), every send bounded and read by
+  `outcomeOfSend` (a text or a manager's copy that may have gone counted, never resent); the rules engine skips an action past the
+  org's deadline (`TIME_RAN_OUT_WORDS`); an org out of time counted and said, a 500.
 - The deals endpoint's emails (created, note, stage move, close, edit) go to the deal's owner by app id — active, an address that is no
   placeholder — never to the name the deal carries, never of their own act, greeted by their name now (§0.304, guide §18b147;
   `_dealMail.mjs`); an automation's blank To is a lead's own address — never a web-form lead's: on an event dispatched

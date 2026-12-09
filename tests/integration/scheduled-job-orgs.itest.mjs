@@ -13,7 +13,7 @@
 // about one org reaches the other, and that one org's rows (its stage history,
 // an activity naming the other org's deal) change nothing in the other's alerts.
 //
-// The jobs read every org's rows, so the suite runs them at its own instant — a
+// The jobs read every org's rows (pipeline-alerts acts on the suite's own orgs alone since §0.348: `orgIds`), so the suite runs them at its own instant — a
 // Monday (the team digest's day), 14:00 UTC, never more than a day ahead of the
 // clock — and its members are due at 14:00 UTC; every other suite's member
 // defaults to 08:00, so no other org's row is acted on in these runs.
@@ -30,10 +30,11 @@ import assert from 'node:assert/strict';
 // The senders record instead of sending. A template hands back what it was
 // given (`detail`) so a test reads which deal, which task, which average.
 const mails = [], texts = [], posts = [], fired = [];
+let onMail = null;   // a test's hook on each mail (§0.348: the run's clock moved by a slow org's mail)
 const tpl = (kind) => (detail) => ({ subject: kind, html: `<p>${kind}</p>`, detail: { kind, ...detail } });
 mock.module(new URL('../../netlify/functions/send-email.mjs', import.meta.url).href, {
     namedExports: {
-        sendEmail: async (opts) => { mails.push(opts); return { success: true, id: 'itest' }; },
+        sendEmail: async (opts) => { mails.push(opts); onMail?.(opts); return { success: true, id: 'itest' }; },
         emailTemplates: Object.fromEntries(['dealSilent', 'dealStuck', 'closeDateLapsed', 'dealMomentum', 'managerDealAlert', 'agreementRenewal', 'taskDigest', 'overdueTaskNudge']
             .map(k => [k, tpl(k)])),
     },
@@ -225,7 +226,7 @@ test('pipeline-alerts: an org\'s stage list that cannot be read says no momentum
     reset();
     listFails = true;
     let r;
-    try { r = await runPipelineAlerts({ now: NOW }); } finally { listFails = false; }
+    try { r = await runPipelineAlerts({ now: NOW, orgIds: ORGS }); } finally { listFails = false; }
     assert.equal(r.statusCode, 500, r.body);
     assert.match(JSON.parse(r.body).error, /momentum not judged for 1 org\(s\)/);
     const said = received(mails);
@@ -234,7 +235,7 @@ test('pipeline-alerts: an org\'s stage list that cannot be read says no momentum
     assert.equal(fired.filter(f => f.trigger === 'task.overdue' && ORGS.includes(f.orgId)).length, 3, 'the overdue scan runs');
     // The run after it, its list read: what was said is not said again; org A's momentum now is.
     reset();
-    const again = await runPipelineAlerts({ now: NOW });
+    const again = await runPipelineAlerts({ now: NOW, orgIds: ORGS });
     assert.equal(again.statusCode, 200, again.body);
     assert.deepEqual(received(mails), { [A_DANA.email]: ['dealMomentum: Alpha Fast Demo'] });
     // Cleared, so the next test runs as the first of the hour.
@@ -243,7 +244,7 @@ test('pipeline-alerts: an org\'s stage list that cannot be read says no momentum
 
 test('pipeline-alerts: each deal\'s alerts go to its OWNER and that org\'s manager — never to the other org\'s Karen Russell or Maya Manager', async () => {
     reset();
-    const r = await runPipelineAlerts({ now: NOW });
+    const r = await runPipelineAlerts({ now: NOW, orgIds: ORGS });
     assert.equal(r.statusCode, 200, r.body);
     alertMails = [...mails]; alertPosts = [...posts]; alertFired = [...fired];
     assert.deepEqual(received(alertMails), {
@@ -311,6 +312,28 @@ test('pipeline-alerts: an overdue task fires its OWN org\'s rule for its owner �
         `${ORG_A} Alpha overdue call ${A_KAREN.id}`, `${ORG_B} Bravo overdue call ${B_KAREN.id}`,
         `${ORG_A} Alpha Ed overdue ${A_ED.id}`,
     ]), 'REGRESSION (§0.159): userByName["Karen Russell"] belonged to one org, and the other org\'s overdue task was skipped; (§0.307) a member with no address had no rule fired');
+});
+
+test('pipeline-alerts (§0.348): an org whose share runs out stops for the hour, counted, the run a 500 — the other org\'s alerts all said', async () => {
+    // Org B has the fewer items, so it goes first, with half the run. Its first mail takes all but half a second of that
+    // half: the clock is the run's own, handed in. Org B stops there — its lapsed deal and its overdue task not examined —
+    // and org A, after it, gets every alert the full run gave it.
+    await db.delete(recommendationLog).where(inArray(recommendationLog.orgId, ORGS));
+    reset();
+    let t = 0, slowed = false;
+    onMail = (opts) => { if (!slowed && isB(opts.to)) { slowed = true; t += 359_500; } };
+    let r;
+    try { r = await runPipelineAlerts({ now: NOW, orgIds: ORGS, clock: () => t, started: 0, budgetMs: 720_000 }); } finally { onMail = null; }
+    assert.equal(r.statusCode, 500, r.body);
+    const body = JSON.parse(r.body);
+    assert.match(body.error, /^alerts not all said for 1 org\(s\): their share of this hour's run ran out — 1 deal alert\(s\), 1 overdue task\(s\) and 0 renewal notice\(s\) not examined; 0 of the deal alerts/);
+    assert.deepEqual([body.orgs, body.orgsOutOfTime, body.orgsNotStarted, body.notExamined], [2, 1, 0, { deals: 1, tasks: 1, renewals: 0, perishable: 0 }]);
+    const said = received(mails);
+    const full = received(alertMails);
+    for (const who of [A_KAREN, A_DANA, A_MAYA]) assert.deepEqual(said[who.email], full[who.email], `${who.email}: every alert of org A said`);
+    assert.deepEqual([said[B_BRAM.email], said[B_KAREN.email], said[B_MAYA.email]], [['dealMomentum: Bravo Fast Proposal'], undefined, undefined], 'org B: its first alert (perishable first), then nothing');
+    assert.deepEqual(sorted(fired.filter(f => ORGS.includes(f.orgId) && f.trigger === 'task.overdue').map(f => f.orgId)), [ORG_A, ORG_A], 'org A\'s overdue rules fired; org B\'s not reached');
+    await db.delete(recommendationLog).where(inArray(recommendationLog.orgId, ORGS));
 });
 
 // ── digest ───────────────────────────────────────────────────────────────────

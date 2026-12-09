@@ -580,7 +580,8 @@ test('the hourly alerts: the overdue and renewal scans say a read that failed, t
             const k = op.kind + ' ' + op.table; counts[k] = (counts[k] || 0) + 1;
             if (fails(op, counts[k])) down();
             if (op.table === 'users') return people;
-            if (op.table === 'automations' && op.kind === 'select') return overdue ? [{ orgId: 'org_1' }] : [];
+            // The rules: the scan's read of every org's task.overdue rules, then (§0.348) each org's own in its turn.
+            if (op.table === 'automations' && op.kind === 'select') return overdue ? [{ orgId: 'org_1', triggerEvent: 'task.overdue', actions: [] }] : [];
             if (op.table === 'tasks') return tasks;
             if (op.table === 'opportunities') return deals;
             if (op.table === 'dispatch_customers') return customers;
@@ -599,10 +600,14 @@ test('the hourly alerts: the overdue and renewal scans say a read that failed, t
     assert.deepEqual([fine.status, fine.body.error, fine.slackAsked], [200, undefined, ['org_1', 'org_2']], 'nothing failed: both orgs\' renewals said');
     // The overdue scan's reads — every org's, at once — failing: said, the run a 500; the renewals still said.
     const OVERDUE = "the overdue-task scan could not read the rules or the tasks: no org's overdue rules ran";
+    // §0.348: the scan's rules read is the first; each org's turn reads its own after.
     for (const what of ['select automations', 'select tasks']) {
-        const x = await run(TWO, { fails: (op) => op.kind + ' ' + op.table === what });
+        const x = await run(TWO, { fails: (op, n) => op.kind + ' ' + op.table === what && n === 1 });
         assert.deepEqual([x.status, x.body.error, x.slackAsked], [500, OVERDUE, ['org_1', 'org_2']], 'REGRESSION (§0.311): ' + what + ' failed under a 200');
     }
+    // §0.348: one org's turn whose own rows cannot be read again — said, counted; the other org's renewals said.
+    const turn = await run(TWO, { fails: (op, n) => op.kind + ' ' + op.table === 'select automations' && n === 2 });
+    assert.deepEqual([turn.status, turn.body.error, turn.slackAsked.length], [500, 'alerts not all said for 1 org(s): their rows could not be read again in their turn', 1], 'REGRESSION (§0.348): a failed turn of one org stopped another org');
     // The renewal scan's reads of every org's customers or plans failing: said, the run a 500.
     const RENEWALS = "the renewal scan could not read the customers or the plans: no org's renewals were said";
     for (const what of ['select dispatch_customers', 'select dispatch_service_plans']) {
@@ -615,7 +620,7 @@ test('the hourly alerts: the overdue and renewal scans say a read that failed, t
     assert.deepEqual([oneOrg.status, oneOrg.body.error, oneOrg.slackAsked], [500, 'renewals not said for 1 org(s): their pass failed', ['org_2']], 'REGRESSION (§0.311): one org\'s renewals stopped every org after it');
     // Two failures at once — the overdue scan's read and both orgs' renewal passes — each said, in order, joined (the order of
     // all four words is held by agreement-renewals.test.mjs's source pin; a failed customers read leaves no org's pass to fail).
-    const all = await run([admin('usr_a', 'org_1', { alertTime: unreadable }), admin('usr_b', 'org_2', { alertTime: unreadable })], { fails: (op) => op.kind + ' ' + op.table === 'select tasks' });
+    const all = await run([admin('usr_a', 'org_1', { alertTime: unreadable }), admin('usr_b', 'org_2', { alertTime: unreadable })], { fails: (op, n) => op.kind + ' ' + op.table === 'select tasks' && n === 1 });
     assert.deepEqual([all.status, all.body.error], [500, OVERDUE + '; renewals not said for 2 org(s): their pass failed']);
     // An alert time stored as a number fires at its hour, as an object never — neither throws, in the deal loop or the scans:
     // the overdue task fires for the number, not for the object.

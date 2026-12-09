@@ -52,16 +52,18 @@ test('REGRESSION: wantsSms reads the profile it is handed', () => {
 test('neither helper names the loop-scoped binding, and every rep-side call hands them resolvedProfile', () => {
     assert.doesNotMatch(fnSrc('wantsAlert'), /\bprofile\b/, 'wantsAlert reads only its parameter');
     assert.doesNotMatch(fnSrc('wantsSms'),   /\bprofile\b/, 'wantsSms reads only its parameter');
-    // Five deal signals plus the agreement-renewal pass (state §0.110), which
+    // Since §0.348 each deal alert's recipients are decided once, in the plan (alertOf), for every signal — and RUN, signal by
+    // signal, in tests/alert-share.test.mjs AS1. The five deal signals plus the agreement-renewal pass (state §0.110), which
     // resolves each Admin/Manager recipient's profile the same way.
-    assert.equal((src.match(/wantsAlert\(resolvedProfile, '/g) || []).length, 6, 'the five deal signals and the renewal pass check the recipient\'s resolved profile');
-    assert.equal((src.match(/if \(wantsSms\(resolvedProfile\) && smsPhone\)/g) || []).length, 3, 'signals 1–3 (silent, stuck, lapsed) check the rep\'s SMS preference; momentum and score drop send no SMS');
-    assert.equal((src.match(/wantsSms\(manager\.profile \|\| \{\}\)/g) || []).length, 3, 'and their manager copies check the manager\'s');
-    assert.equal((src.match(/wantsAlert\(manager\.profile \|\| \{\}, 'managerAlerts'\)/g) || []).length, 4, 'the four manager copies read the manager\'s profile blob (top-level prefs not consulted — noted in §0.95)');
+    assert.equal((src.match(/wantsAlert\(resolvedProfile, /g) || []).length, 3, 'its declaration, the deal signals and the renewal pass check the recipient\'s resolved profile');
+    assert.ok(src.includes("            const wanted    = wantsAlert(resolvedProfile, SIGNAL_PREF[signal]);\n"), 'each deal signal, by its own preference');
+    assert.ok(src.includes("                textsRep:     wanted && TEXTED.has(signal) && wantsSms(resolvedProfile) && !!smsPhone,\n") && src.includes("const TEXTED = new Set(['stale', 'stuck', 'lapsed']);"), 'signals 1–3 (silent, stuck, lapsed) check the rep\'s SMS preference; momentum and score drop send no SMS');
+    assert.ok(src.includes("                textsManager: managerOn && TEXTED.has(signal) && wantsSms(mgProfile) && !!mgPhone,\n"), 'and their manager copies check the manager\'s');
+    assert.ok(src.includes("            const managerOn = !!managerCopy && !!manager && wantsAlert(mgProfile, 'managerAlerts');\n") && src.includes("        const mgProfile = manager?.profile || {};\n"), 'the manager copies read the manager\'s profile blob (top-level prefs not consulted — noted in §0.95)');
 });
 
 test('a job asks an address only of the email it sends (state §0.307): the overdue-task rules and the task text need an active member, no address', () => {
-    assert.ok(src.includes('                    const assignee = ownerOf(task, rosters.get(task.orgId));\n                    if (!assignee?.active) continue;   // an active member'), 'the overdue scan: the task\'s owner, active');
+    assert.ok(src.includes('        const assignee = ownerOf(task, roster);\n        if (!assignee?.active) continue;   // an active member'), 'the overdue scan: the task\'s owner, active');
     assert.doesNotMatch(src, /!assignee\?\.email/, 'REGRESSION: a member with no address had no overdue rule fired');
     const tr = readFileSync(new URL('../netlify/functions/task-reminders.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     assert.ok(tr.includes('        for (const user of allUsers) {\n            if (!user.active) continue;   // an active member'), 'the task text: an active member');

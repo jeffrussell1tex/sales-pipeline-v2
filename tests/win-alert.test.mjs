@@ -71,5 +71,7 @@ test('a rep\'s own switch (Q3): "Win chance fell to Critical" in the profile pan
     assert.ok(h.includes("        scoreDropAlert:     { enabled: true,  mode: 'instant' },"), 'on by default');
     assert.ok(h.includes("        scoreDropAlert: 'Win chance fell to Critical',"), 'listed, so the panel draws its switch');
     assert.ok(read('netlify/functions/pipeline-alerts.mjs').includes('    scoreDropAlert: { enabled: true  },'), 'the server\'s default, the same');
-    assert.ok(code(read('netlify/functions/pipeline-alerts.mjs')).includes("if (wantsAlert(resolvedProfile, 'scoreDropAlert')) {"), 'the rep\'s email behind it');
+    // Since §0.348 each signal's own preference decides the rep's email (alertOf → mailsRep; RUN in tests/alert-share.test.mjs AS1).
+    const pa = code(read('netlify/functions/pipeline-alerts.mjs'));
+    assert.ok(pa.includes("scoreDrop: 'scoreDropAlert' });") && pa.includes('            const wanted    = wantsAlert(resolvedProfile, SIGNAL_PREF[signal]);') && pa.includes('                mailsRep:     wanted && reachable(repUser),'), 'the rep\'s email behind it');
 });

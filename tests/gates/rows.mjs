@@ -912,7 +912,7 @@ export const UNREACHED = {
     'lead-requests.mjs': 9,
     'merge.mjs': 61,   // §0.318: a merge refused over a second customer reached
     'opportunities.mjs': 2,
-    'pipeline-alerts.mjs': 9,
+    // 'pipeline-alerts.mjs': every statement reached since §0.348 — its background run, reached by a signed tick at an hour its member is due (requests-rest.mjs)
     'products.mjs': 1,
     'quote-email.mjs': 4,   // §0.314: the fallback recipient's read of the org's contacts is reached now (the deal's link, read)
     'quote-reminders.mjs': 5,

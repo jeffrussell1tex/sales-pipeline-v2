@@ -188,6 +188,7 @@ export const ANSWERS = {
             ["a signed tick ten minutes old", "tstale tstale tstale tstale tstale tstale tstale tstale"],
             ["a signed tick ten minutes ahead", "tstale tstale tstale tstale tstale tstale tstale tstale"],
             ["an export job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],   // §0.342
+            ["an alerts job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],   // §0.348
         ],
     },
     'netlify/functions/export-schedule-runs.mjs': {   // §0.342: scheduled, no caller — as backup-runs: it signs a tick for its background run
@@ -209,6 +210,7 @@ export const ANSWERS = {
             ["a signed tick ten minutes old", "tstale tstale tstale tstale tstale tstale tstale tstale"],
             ["a signed tick ten minutes ahead", "tstale tstale tstale tstale tstale tstale tstale tstale"],
             ["a backup job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],
+            ["an alerts job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],   // §0.348
             ["a due schedule run through its mail and settled; a file the store keeps past 7 days fails the org", "500 500 500 500 500 500 500 500"],
             ["a due schedule whose slot a run of its own already claimed: skipped; a file the store keeps past 7 days fails the org", "500 500 500 500 500 500 500 500"],
         ],
@@ -626,8 +628,28 @@ export const ANSWERS = {
             "DELETE no query": ". . . disp tech ro unk out",
         },
     },
-    'netlify/functions/pipeline-alerts.mjs': {
+    'netlify/functions/pipeline-alerts.mjs': {   // §0.348: scheduled, no caller — as backup-runs and export-schedule-runs: it signs a tick for its background run
         plain: { GET: ". . . . . . . .", POST: ". . . . . . . .", PUT: ". . . . . . . .", PATCH: ". . . . . . . .", DELETE: ". . . . . . . .", HEAD: ". . . . . . . ." },
+        aimed: [
+            ["the jobs on and no URL to call: the run was not started, stamped", "500 500 500 500 500 500 500 500"],
+        ],
+    },
+    'netlify/functions/pipeline-alerts-background.mjs': {   // §0.348: no caller but its own trigger — a tick this site signed for THIS job
+        plain: { GET: "tkey tkey tkey tkey tkey tkey tkey tkey", POST: "tkey tkey tkey tkey tkey tkey tkey tkey", PUT: "tkey tkey tkey tkey tkey tkey tkey tkey", PATCH: "tkey tkey tkey tkey tkey tkey tkey tkey", DELETE: "tkey tkey tkey tkey tkey tkey tkey tkey", HEAD: "tkey tkey tkey tkey tkey tkey tkey tkey" },
+        aimed: [
+            ["a tick this site signed runs, the lease taken and given back", "200 200 200 200 200 200 200 200"],
+            ["a tick whose lease another run holds is skipped", "200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran"],
+            ["a signed tick on a site whose jobs are off is skipped", "200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site"],
+            ["no signature", "tnosig tnosig tnosig tnosig tnosig tnosig tnosig tnosig"],
+            ["a signature over other bytes", "tsig tsig tsig tsig tsig tsig tsig tsig"],
+            ["a signed body that is not a tick", "tbody tbody tbody tbody tbody tbody tbody tbody"],
+            ["a signed tick of another site", "tsite tsite tsite tsite tsite tsite tsite tsite"],
+            ["a signed tick ten minutes old", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+            ["a signed tick ten minutes ahead", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+            ["a backup job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],
+            ["an export job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],
+            ["an hour with a lapsed deal and an overdue task of this org, its member due at the tick's hour: each read again in the org's turn, the ledger asked and written, the rules run", "200 200 200 200 200 200 200 200"],
+        ],
     },
     'netlify/functions/products.mjs': {
         plain: { GET: ". . . . . . . out", POST: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PUT: ". adm3 adm3 adm3 adm3 adm3 adm3 out", PATCH: "x x x x x x x out", DELETE: ". adm3 adm3 adm3 adm3 adm3 adm3 out", HEAD: "x x x x x x x out" },

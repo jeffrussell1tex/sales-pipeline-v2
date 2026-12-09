@@ -250,6 +250,7 @@ const KEYED = { SETTINGS_ENCRYPTION_KEY: 'gate-test-key', JOBS_ENABLED: 'true' }
 const TRIGGER_OF = {
     'backup-runs': { header: 'x-backup-run', purpose: 'accelerep:backup-runs-trigger:v1' },
     'export-schedule-runs': { header: 'x-export-schedule-run', purpose: 'accelerep:export-schedule-runs-trigger:v1' },
+    'pipeline-alerts': { header: 'x-pipeline-alerts-run', purpose: 'accelerep:pipeline-alerts-trigger:v1' },   // §0.348
 };
 const ticked = (what, { shift = 0, site = 'local', raw = null, header = 'sign', env = KEYED, rows, execute, job = 'backup-runs', as = job } = {}) => {
     let body = '';
@@ -278,6 +279,7 @@ const backupRunsBackground = [
     ticked('a signed tick ten minutes old', { shift: -600_000 }),
     ticked('a signed tick ten minutes ahead', { shift: 600_000 }),
     ticked("an export job's tick", { as: 'export-schedule-runs', rows: LEASED }),   // §0.342: another job's header and key
+    ticked("an alerts job's tick", { as: 'pipeline-alerts', rows: LEASED }),   // §0.348
 ];
 const backupRuns = [
     { what: 'the jobs on and no URL to call: the run was not started, stamped', method: 'POST', env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key' } },
@@ -339,12 +341,55 @@ const exportScheduleRunsBackground = [
     ticked('a signed tick ten minutes old', { job: 'export-schedule-runs', shift: -600_000 }),
     ticked('a signed tick ten minutes ahead', { job: 'export-schedule-runs', shift: 600_000 }),
     ticked("a backup job's tick", { job: 'export-schedule-runs', as: 'backup-runs', rows: EXPORT_LEASED }),
+    ticked("an alerts job's tick", { job: 'export-schedule-runs', as: 'pipeline-alerts', rows: EXPORT_LEASED }),   // §0.348
     ticked('a due schedule run through its mail and settled; a file the store keeps past 7 days fails the org', { job: 'export-schedule-runs', execute: (op) => (/select org_id, schedule_id, frequency/.test(op.sql().text) ? [DUE] : []),
         rows: (op) => (op.table === 'site_job_heartbeats' ? EXPORT_LEASED(op) : exportRows({ ...SCHED, frequency: 'Daily', weekday: null, timeUtc: '00:00', activeSince: '2026-01-01 00:00:00' },
             runRow(SLOT_ID, { triggeredBy: 'export-job', attempts: 1, mailState: null }))(op)) }),
     ticked('a due schedule whose slot a run of its own already claimed: skipped; a file the store keeps past 7 days fails the org', { job: 'export-schedule-runs', execute: (op) => (/select org_id, schedule_id, frequency/.test(op.sql().text) ? [DUE] : []),
         rows: (op) => (op.table === 'site_job_heartbeats' ? EXPORT_LEASED(op) : op.table === 'export_runs' && op.kind === 'insert' ? []
             : exportRows({ ...SCHED, frequency: 'Daily', weekday: null, timeUtc: '00:00', activeSince: '2026-01-01 00:00:00' }, runRow(SLOT_ID, { triggeredBy: 'export-job', attempts: 1, mailState: null }))(op)) }),
+];
+
+// ── the hourly alerts (state §0.348) ─────────────────────────────────────────
+// Its trigger, as the export job's; its background, each refusal as theirs, and an hour run through: a member of this org due
+// at the tick's own hour — read from the tick the request signed, so the wall clock's hour never matters — with a lapsed
+// deal they own and an overdue task their org's rule watches. Each org's turn reads its own rows again by its id.
+const ALERTS_LEASED = (op) => (op.table === 'site_job_heartbeats' && (op.kind === 'insert' || op.kind === 'update') ? [{ job: 'pipeline-alerts.lease' }] : []);
+const pipelineAlerts = [
+    { what: 'the jobs on and no URL to call: the run was not started, stamped', method: 'POST', env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key' } },
+];
+const alertsHour = (what) => {
+    const t = ticked(what, { job: 'pipeline-alerts' });
+    let at = null;
+    const hh = () => String(at.getUTCHours()).padStart(2, '0');
+    const day = (n) => new Date(at.getTime() + n * 86400000).toISOString().slice(0, 10);
+    return {
+        ...t,
+        headers: () => { const h = t.headers(); at = new Date(JSON.parse(t.body()).at); return h; },
+        rows: (op) => {
+            if (op.table === 'site_job_heartbeats') return ALERTS_LEASED(op);
+            if (op.kind !== 'select') return [];
+            if (op.table === 'users') return [{ ...member('user_me', 'usr_me', 'Me Rep'), role: 'User', profile: { alertTime: `${hh()}:00`, timezone: 'UTC' } }];
+            if (op.table === 'opportunities') return [{ id: 'opp_late', orgId: 'org_a', ownerId: 'usr_me', opportunityName: 'Late deal', stage: 'Proposal', arr: '1000', forecastedCloseDate: day(-3), createdDate: day(-40), stageChangedDate: day(-5) }];
+            if (op.table === 'automations') return [{ orgId: 'org_a', triggerEvent: 'task.overdue', actions: [] }];
+            if (op.table === 'tasks') return [{ id: 'task_late', orgId: 'org_a', ownerId: 'usr_me', title: 'Late task', dueDate: day(-2), completed: false }];
+            return [];
+        },
+    };
+};
+const pipelineAlertsBackground = [
+    ticked('a tick this site signed runs, the lease taken and given back', { job: 'pipeline-alerts', rows: ALERTS_LEASED }),
+    ticked('a tick whose lease another run holds is skipped', { job: 'pipeline-alerts', rows: () => [] }),
+    ticked('a signed tick on a site whose jobs are off is skipped', { job: 'pipeline-alerts', env: { SETTINGS_ENCRYPTION_KEY: 'gate-test-key' }, rows: ALERTS_LEASED }),
+    ticked('no signature', { job: 'pipeline-alerts', header: 'none' }),
+    ticked('a signature over other bytes', { job: 'pipeline-alerts', header: 'other' }),
+    ticked('a signed body that is not a tick', { job: 'pipeline-alerts', raw: 'not json' }),
+    ticked('a signed tick of another site', { job: 'pipeline-alerts', site: 'elsewhere' }),
+    ticked('a signed tick ten minutes old', { job: 'pipeline-alerts', shift: -600_000 }),
+    ticked('a signed tick ten minutes ahead', { job: 'pipeline-alerts', shift: 600_000 }),
+    ticked("a backup job's tick", { job: 'pipeline-alerts', as: 'backup-runs', rows: ALERTS_LEASED }),
+    ticked("an export job's tick", { job: 'pipeline-alerts', as: 'export-schedule-runs', rows: ALERTS_LEASED }),
+    alertsHour("an hour with a lapsed deal and an overdue task of this org, its member due at the tick's hour: each read again in the org's turn, the ledger asked and written, the rules run"),
 ];
 
 // ── automations (state §0.346) ─────────────────────────────────────────────────
@@ -363,6 +408,7 @@ export const REQUESTS = {
     'backup-runs': backupRuns, 'backup-runs-background': backupRunsBackground,   // §0.341
     'export-schedules': exportSchedules, 'export-runs': exportRunsAsked,   // §0.342
     'export-schedule-runs': exportScheduleRuns, 'export-schedule-runs-background': exportScheduleRunsBackground,
+    'pipeline-alerts': pipelineAlerts, 'pipeline-alerts-background': pipelineAlertsBackground,   // §0.348
     'report-prompt': reportPrompt, settings: settingsSaves,
     documents, 'calendar-connections': calendarConnections, 'calendar-oauth-start': calendarOauthStart, 'calendar-oauth-callback': calendarOauthCallback,
     'ai-score': aiScore, 'email-inbound': emailInbound, 'send-email': sendEmail, 'send-sms': sendSms, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,

@@ -170,8 +170,8 @@ test('WEBFORM W5 WIRING §0.343: the engine hands its one recipient rule the dis
     assert.deepEqual(calls[0].arguments.map((a) => a.type === 'Identifier' ? a.name : a.type), ['triggerEvent', 'p', 'data', 'outside']);
     // `outside` is the executeAction parameter, set from the dispatch's own opts — counted as a name read, never a key.
     assert.ok(s.includes('const outside = !!(opts && opts.outside);'));
-    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'));
-    assert.equal(count(s, 'executeAction(action, orgId, triggerEvent, payload, rule, outside)'), 1);
+    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false, timed = false) => {'));   // moved pin (§0.348): its time
+    assert.equal(count(s, 'executeAction(action, orgId, triggerEvent, payload, rule, outside, deadline !== null)'), 1);
     // Review #3 (amendment #24): every read of the name in executeAction's body, its parameter and object keys aside — the
     // Slack template's shorthand value and mailRecipient's fourth argument. A third reader changes what an event from outside
     // does; it fails here until named.
@@ -666,7 +666,7 @@ test('SLACK SL4 WIRING §0.344: the engine hands its place and says the ending b
 test('STATUS ST6 WIRING §0.344: the engine writes the one rule\'s status, the screen reads it by the one rule, in its words', () => {
     const e = read(ENGINE);
     for (const x of [
-        '    mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords,\n',
+        '    mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords, TIME_RAN_OUT_WORDS,\n',   // moved pin (§0.348): the words of an action the hour's time left out
         "                        if (result?.status === 'skipped') { skipped++; notes.push(`${result.type}: skipped — ${result.reason}`); }",
         "                        if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }",
         '            const status = runStatusOf({ failed, done: actionsExecuted, skipped });',

@@ -354,6 +354,9 @@ export function mailRunWords(kind, outcome = 'sent', status = null) {
 // A run's words are its parts joined by ' · ' (the engine's one join); a part holding the separator — a typed name in a
 // skip's words — is kept one line (state §0.343; Jeff, 8 Dec: "Clean run lines").
 export const RUN_SEPARATOR = ' · ';
+// A rule's action the hourly alert job had no time left for in this workspace's share of the hour (state §0.348; guide
+// §18b178): not started, said in its place as a skip — `${type}: skipped — ${TIME_RAN_OUT_WORDS}` — each action after it too.
+export const TIME_RAN_OUT_WORDS = 'the hourly alert job\'s time for this workspace ran out';
 export const runPart = (s) => String(s ?? '').split(RUN_SEPARATOR).join(', ');
 // A run's words, a line each, as the engine joins them; a sent mail's line is information, every other one a warning; a
 // skipped action's line says so (the engine's `${type}: skipped — ${reason}`).

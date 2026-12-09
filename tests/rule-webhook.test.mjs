@@ -400,9 +400,11 @@ test('WE4 ENGINE §0.346: a blank address is a skip, never dialled', async () =>
 test('WIRING §0.346: the engine and the endpoint post through the one sender alone; the checks in order; the editor\'s check and words', () => {
     const engine = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(!/\bfetch\s*\(/.test(engine), 'REGRESSION: the engine posts around the one sender');
-    assert.ok(!engine.includes('AbortSignal.timeout'), 'the sender holds the time');
     assert.ok(engine.includes("import { postOutbound } from './_outbound.mjs';"));
     const hookCase = engine.slice(engine.indexOf("case 'webhook': {"), engine.indexOf("case 'send_slack': {"));
+    // The sender holds the webhook's time; the engine's one bound of its own is the alert job's mail (§0.348), in send_email.
+    const mailCase = engine.slice(engine.indexOf("case 'send_email': {"), engine.indexOf("case 'webhook': {"));
+    assert.ok(!hookCase.includes('AbortSignal.timeout') && engine.split('AbortSignal.timeout').length - 1 === 1 && mailCase.includes('signal: timed ? AbortSignal.timeout(MAIL_TIMEOUT_MS) : undefined,'), 'the sender holds the time');
     assert.ok(hookCase.length > 100 && !/\.message\b/.test(hookCase), 'REGRESSION: the network\'s own words on the run');
     assert.ok(hookCase.includes('if (outboundDelivered(ended)) return { type: \'webhook\', status: \'ok\' };'));
     assert.ok(hookCase.includes("return { type: 'webhook', status: 'error', reason: outboundSaid(ended) };"));
