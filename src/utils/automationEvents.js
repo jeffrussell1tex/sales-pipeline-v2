@@ -351,9 +351,49 @@ export function mailRunWords(kind, outcome = 'sent', status = null) {
 // skip's words — is kept one line (state §0.343; Jeff, 8 Dec: "Clean run lines").
 export const RUN_SEPARATOR = ' · ';
 export const runPart = (s) => String(s ?? '').split(RUN_SEPARATOR).join(', ');
-// A run's words, a line each, as the engine joins them; a sent mail's line is information, every other one a warning.
+// A run's words, a line each, as the engine joins them; a sent mail's line is information, every other one a warning; a
+// skipped action's line says so (the engine's `${type}: skipped — ${reason}`).
 const MAIL_SENT_LINE = 'send_email: sent to ';
-export const runLines = (text) => String(text ?? '').split(RUN_SEPARATOR).map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, sent: t.startsWith(MAIL_SENT_LINE) }));
+const SKIP_LINE = /^[a-z_]+: skipped — /;
+export const runLines = (text) => String(text ?? '').split(RUN_SEPARATOR).map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, sent: t.startsWith(MAIL_SENT_LINE), skipped: SKIP_LINE.test(t) }));
+
+// A run's status — one rule, the engine's write and the screen's reading of a stored run (state §0.344; OPEN_ITEMS "Left by
+// §0.343" (m), (z); Jeff, 9 Dec: "Skipped, grey dot", "Read them the same", "Fix (m) too", "Partly done"): an action that
+// failed — a throw, or one that answered an error (a webhook that never reached its endpoint) — Error; none done and one
+// skipped, Skipped; some done and some skipped, Partly done; else Success. A run whose conditions were not met is stored
+// Skipped by the engine before any action.
+const countOf = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
+export function runStatusOf({ failed = false, done = 0, skipped = 0 } = {}) {
+    if (failed === true) return 'error';
+    if (countOf(skipped) > 0) return countOf(done) > 0 ? 'partial' : 'skipped';
+    return 'success';
+}
+// A stored run as the screen reads it: a Success stored before §0.344 holding a skip line is read by the rule (Jeff: "Read
+// them the same"), and one holding a webhook's line that is no skip reads Error — before §0.344 a webhook wrote a line only
+// when it failed (Jeff: "Read them as Error"); every other status as stored. Nothing stored is rewritten.
+const WEBHOOK_LINE = 'webhook: ';
+export function runStatusShown(run) {
+    const stored = String(run?.status ?? '');
+    if (stored !== 'success') return stored;
+    const lines = runLines(run.error);
+    const failed = lines.some((l) => l.text.startsWith(WEBHOOK_LINE) && !l.skipped);
+    return runStatusOf({ failed, done: run.actionsExecuted, skipped: lines.filter((l) => l.skipped).length });
+}
+const RUN_STATUS_WORDS = { success: 'Success', partial: 'Partly done', skipped: 'Skipped', error: 'Error' };
+export const runStatusWords = (status) => (ownKey(RUN_STATUS_WORDS, status) ? RUN_STATUS_WORDS[status] : String(status ?? ''));
+
+// A rule's Slack post, how it ended, in the run's words (state §0.344; Jeff, 9 Dec: "Fix it in this batch") — sendSlackToOrg's
+// `said`: not connected or switched off, a skip's reason; every other ending an Error's — known not posted, or it may have
+// been. An ending not said is not known.
+export function slackRunWords({ outcome, why = null, status = null } = {}) {
+    if (outcome === 'off') return why === 'disabled' ? 'Slack is switched off for this workspace' : 'Slack is not connected for this workspace';
+    if (outcome === 'refused') {
+        if (why === 'settings') return "not posted — the workspace's Slack settings could not be read";
+        if (why === 'address') return 'not posted — the saved Slack address is not a Slack webhook';
+        return Number.isInteger(status) ? `not posted — Slack refused it (${status})` : 'not posted — Slack refused it';
+    }
+    return 'may have been posted — Slack did not confirm it';
+}
 
 export function taskFromAction(action, triggerEvent, data, { now = new Date(), id } = {}) {
     const p = (action && action.params && typeof action.params === 'object') ? action.params : {};

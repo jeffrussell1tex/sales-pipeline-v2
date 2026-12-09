@@ -139,7 +139,7 @@ test('send-slack §0.336: the test posts its template alone — the body\'s own 
 test('send-slack: sendSlack itself refuses a non-Slack destination, so a stored URL is pinned too', () => {
     const s = code(read('netlify/functions/send-slack.mjs'));
     assert.ok(s.includes('    const checked = validateSlackWebhookUrl(webhookUrl);'));
-    assert.ok(s.includes("    if (!checked.ok) throw new Error('sendSlack: ' + checked.error);"));
+    assert.ok(s.includes("    if (!checked.ok) throw Object.assign(new Error('sendSlack: ' + checked.error), { notSent: true });"), 'moved pin (§0.344): the refusal marked known not sent');
     assert.ok(s.includes('    const res = await fetch(checked.value, {'), 'the fetch takes the checked value');
     assert.ok(!s.includes('fetch(webhookUrl'), 'nothing fetches the raw input');
     const pa = code(read('netlify/functions/pipeline-alerts.mjs'));

@@ -48,7 +48,7 @@ import { liveIdsInOrg } from './_links.mjs';
 import { ownerToMail } from './_dealMail.mjs';
 import {
     isAutomationTrigger, mergedOr, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
-    mailAddressCheck, mailRunWords, runPart,
+    mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords,
 } from '../../src/utils/automationEvents.js';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a send known not sent, or that may have gone (state §0.342) — said on the run (§0.343)
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
@@ -202,8 +202,11 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
             // button opens the app — the shape every other alert posts.
             const p = action.params || {};
             const message = mergedOr(String(p.message || '').trim(), `Automation: ${eventSubject(data) || triggerEvent}`, data);   // the default never merged (state §0.331)
-            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));
-            return posted ? { type: 'send_slack', status: 'ok' } : { type: 'send_slack', status: 'skipped', reason: 'Slack is not connected for this workspace' };
+            const said = {};   // how the post ended (state §0.344): a skip only when Slack is not connected or switched off
+            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);
+            if (said.outcome === 'sent') return { type: 'send_slack', status: 'ok' };
+            if (said.outcome === 'off') return { type: 'send_slack', status: 'skipped', reason: slackRunWords(said) };
+            throw new Error(slackRunWords(said));   // refused, unread, or it may have been posted: the run an Error, said in its place
         }
 
         case 'update_field': {
@@ -259,8 +262,11 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
         // Evaluate and execute each matching rule in parallel
         await Promise.allSettled(rules.map(async (rule) => {
             const runId = 'run_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-            let status = 'success';
+            // The run's status is one rule, read from what its actions did (state §0.344): a failure, how many were done,
+            // how many skipped.
+            let failed = false;
             let actionsExecuted = 0;
+            let skipped = 0;
             let errorMsg = null;
             const notes = [];
 
@@ -289,17 +295,17 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                     try {
                         const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);
                         if (result?.status === 'ok') actionsExecuted++;
-                        if (result?.status === 'skipped') notes.push(`${result.type}: skipped — ${result.reason}`);
-                        if (result?.status === 'error')   notes.push(`${result.type}: ${result.reason}`);
+                        if (result?.status === 'skipped') { skipped++; notes.push(`${result.type}: skipped — ${result.reason}`); }
+                        if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }   // a webhook never reached: an error (§0.344, (m))
                         if (result?.note)                 notes.push(`${result.type}: ${result.note}`);
                     } catch (e) {
                         console.error(`Automation ${rule.id} action ${action.type} failed:`, e.message);
                         notes.push(`${action.type}: ${e.message}`);   // each failed action said in its place — never written over by the next (state §0.343)
-                        status = 'error';
+                        failed = true;
                     }
                 }
             } catch (e) {
-                status = 'error';
+                failed = true;
                 errorMsg = e.message;
                 console.error(`Automation ${rule.id} evaluation error:`, e.message);
             }
@@ -307,6 +313,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
             // Write run log and bump runCount — both in THIS org.
             // A line each, a part holding the separator kept one line (state §0.343; Jeff, 8 Dec: "Clean run lines").
             const detail = [errorMsg, ...notes].filter(Boolean).map(runPart).join(' · ') || null;
+            const status = runStatusOf({ failed, done: actionsExecuted, skipped });
             await Promise.allSettled([
                 db.insert(automationRuns).values({
                     id:               runId,

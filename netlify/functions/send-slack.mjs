@@ -36,6 +36,7 @@ import { validateSlackWebhookUrl } from './_slackWebhook.mjs';
 import { slackAlertEnabled, dealSlackEvents } from '../../src/utils/slackAlerts.js';
 import { automationSlackMessage } from '../../src/utils/automationEvents.js';
 import { escapeMrkdwn, cutMrkdwn, fitSlackBlocks, fitSlackText, slackVerbatim } from '../../src/utils/escapeMarkup.js';
+import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a post known not sent, or that may have gone (state §0.344)
 
 // ── Core send function ────────────────────────────────────────────────────────
 /**
@@ -48,7 +49,7 @@ export async function sendSlack({ webhookUrl, text, blocks }) {
     // (saved before §0.92, or by hand) is refused here too — sendSlackToOrg
     // logs and returns false, the alert is skipped, nothing leaves the server.
     const checked = validateSlackWebhookUrl(webhookUrl);
-    if (!checked.ok) throw new Error('sendSlack: ' + checked.error);
+    if (!checked.ok) throw Object.assign(new Error('sendSlack: ' + checked.error), { notSent: true });
 
     // Every post fitted to Slack's limits here, the one sender (state §0.329): an escaped field can grow five times,
     // and a text object over its limit (a section's 3,000, a field's 2,000, a header's 150, a button's 75) has Slack
@@ -66,8 +67,8 @@ export async function sendSlack({ webhookUrl, text, blocks }) {
     });
 
     if (!res.ok) {
-        const body = await res.text();
-        throw new Error(`Slack webhook returned ${res.status}: ${body}`);
+        const body = await res.text().catch(() => '');   // a body that cannot be read keeps Slack's status (state §0.344)
+        throw Object.assign(new Error(`Slack webhook returned ${res.status}: ${body}`), { status: res.status });
     }
 
     return { success: true };
@@ -78,26 +79,39 @@ export async function sendSlack({ webhookUrl, text, blocks }) {
  * Look up the org's Slack webhook URL from settings, then send.
  * Returns false silently if Slack is not configured for this org.
  * Never throws — Slack is always supplementary to email.
+ * `said`, when a caller hands one (the rules engine, state §0.344), is told how the post ended — { outcome, why, status }:
+ * 'off' (not connected; switched off, why 'disabled'; this alert unticked, why 'alert'), 'sent', 'refused' (known not
+ * posted: Slack's 4xx, its status; the settings read failed, why 'settings'; the saved address no Slack webhook, why
+ * 'address') or 'unknown' (it may have been: a 5xx, a timeout, a lost connection). Every other caller reads the boolean.
  */
-export async function sendSlackToOrg(orgId, { text, blocks }, alertType) {
+export async function sendSlackToOrg(orgId, { text, blocks }, alertType, said = null) {
+    const tell = (outcome, why = null, status = null) => { if (said && typeof said === 'object') Object.assign(said, { outcome, why, status }); };
+    let read = false;   // the settings read answered: a failure before it never reached Slack
     try {
         const rows = await db.select().from(settings).where(eq(settings.orgId, orgId));
+        read = true;
+        tell('off');
         if (!rows.length) return false;
 
         const slackConfig = rows[0].extra?.slackConfig || {};
         const webhookUrl  = slackConfig.webhookUrl;
         const enabled     = slackConfig.enabled !== false; // default true if configured
 
+        if (webhookUrl && !enabled) tell('off', 'disabled');
         if (!webhookUrl || !enabled) return false;
         // The org's own selection (state §0.96, item 29): a pipeline alert the
         // Admin unticked in Configure Slack posts nowhere. No alertType (the
         // digest, the test) is not gated; a config with no `alerts` posts all.
+        tell('off', 'alert');
         if (!slackAlertEnabled(slackConfig, alertType)) return false;
 
         await sendSlack({ webhookUrl, text, blocks });
+        tell('sent');
         return true;
     } catch (err) {
         console.error('sendSlackToOrg error:', err.message);
+        if (!read) tell('refused', 'settings');
+        else tell(outcomeOfSend(err), err?.notSent === true ? 'address' : null, Number.isInteger(err?.status) ? err.status : null);
         return false;
     }
 }

@@ -674,7 +674,7 @@ const slackBuilt = (A, e, seen = new Set()) => {
 // stands in (its function, as written) — a change there is a new place to look at, so the guard asks again.
 const SLACK_NAMED = {
     'netlify/functions/send-slack.mjs': {
-        '{ webhookUrl, text, blocks }': [1, "sendSlackToOrg handing on what its own caller built — each caller held here", '62a6b2ad26'],
+        '{ webhookUrl, text, blocks }': [1, "sendSlackToOrg handing on what its own caller built — each caller held here (read again §0.344: only its ending told to a caller's place)", '4e21d77e1b'],
         // The Admin's test to a typed Slack URL: the test template alone, spread beside the URL (state §0.336 — the body's
         // own text and blocks are refused); its other half, to the saved webhook, is a template call the guard reads.
         '{ webhookUrl: url, ...slackTemplates.test({ orgName }) }': [1, "the Admin's test post to the Slack URL typed in Configure Slack: slackTemplates.test alone, the org's name read by the caller's org (state §0.336)", 'dca2d05aed'],

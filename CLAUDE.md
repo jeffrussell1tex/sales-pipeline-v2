@@ -470,6 +470,9 @@ One commit per verified batch; doc patch in the same commit.
   skipped in words, never sent (`oneAddress`, `mailAddressCheck`; "Check the address first"); a rule's run says whom each email
   was for by kind, never the address, whether it went (`outcomeOfSend`, src/utils/sendOutcome.js), and each failed action in its
   place, a line each (`mailRunWords`, `runLines`; "Run says whom it mailed"; guide §18b173; THE GUARD, tests/rule-mail.test.mjs),
+  its status one rule — an action failed (a webhook never reached; a Slack post refused, unread or not confirmed) Error, none
+  done and one skipped Skipped, some of each Partly done — a stored run read by it (`runStatusOf`, `runStatusShown`,
+  `slackRunWords`, `sendSlackToOrg`'s `said`; §0.344, guide §18b174; Jeff, 9 Dec: "Skipped, grey dot", "Partly done"),
   and its blank Assign-to the record's owner while an active member (§0.305) — an assignee it names who is not
   active hands the task on the same way, else unassigned, said on the run (§0.308; Jeff: "B") — an automation does not skip the owner's
   own act: the rule is the switch. The alert job alerts a deal whose owner is an active member, whatever name it carries, greeting

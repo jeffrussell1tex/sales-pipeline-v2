@@ -33,7 +33,8 @@ const slackPosts = [];
 const { automationSlackMessage } = await import('../../src/utils/automationEvents.js');
 mock.module(new URL('../../netlify/functions/send-slack.mjs', import.meta.url).href, {
     namedExports: {
-        sendSlackToOrg: async (orgId, msg, alertType) => { slackPosts.push({ orgId, msg, alertType }); return true; },
+        // A post that landed, told as the sender tells it (state §0.344: the engine reads the ending, never the boolean).
+        sendSlackToOrg: async (orgId, msg, alertType, said) => { slackPosts.push({ orgId, msg, alertType }); if (said) Object.assign(said, { outcome: 'sent', why: null, status: null }); return true; },
         slackTemplates: { automation: (p) => automationSlackMessage({ ...p, appUrl: 'https://itest.local' }) },
     },
 });
@@ -159,7 +160,7 @@ test('a silent deal: update_field cannot hand the deal to another org, the allow
 
     const runs = await runsFor(A, 'auto_itest_A_silent');
     assert.equal(runs.length, 1);
-    assert.equal(runs[0].status, 'success');
+    assert.equal(runs[0].status, 'partial', 'three done, the refused write skipped: Partly done (state §0.344)');
     assert.equal(runs[0].actionsExecuted, 3, 'the refused write does not count; the write, the email and the Slack post do');
     assert.match(runs[0].error, /field "orgId" cannot be set by a rule/, 'the refusal is on the run record');
     assert.equal(runs[0].error.split(' · ')[1], "send_email: sent to the record's owner", 'whom it mailed, by kind — never the address (§0.343)');
@@ -351,10 +352,10 @@ test('§0.343: one address or no send, and the run says whom, never the address 
     await dispatchAutomations(A, 'lead.converted', leadEventData({ id: 'lead_itest_auto_bad', firstName: 'Mo', email: 'mo<x>@prospect.test', assignedTo: 'Anna Newname', ownerId: 'usr_itest_auto_anna' }));
     const runOf = async (rule, id) => (await runsFor(A, rule)).find(r => r.triggeredBy === id);
     const [bad, ok, refused, blank] = await Promise.all([...RULES, 'auto_itest_A_conv'].map((r) => runOf(r, 'lead_itest_auto_bad')));
-    assert.deepEqual([bad.status, bad.error], ['success', 'send_email: skipped — the To typed is not one email address that reaches someone']);
+    assert.deepEqual([bad.status, bad.error], ['skipped', 'send_email: skipped — the To typed is not one email address that reaches someone'], 'nothing done: Skipped (state §0.344)');
     assert.deepEqual([ok.status, ok.error], ['success', 'send_email: sent to the To typed']);
     assert.deepEqual([refused.status, refused.error], ['error', 'send_email: not sent to the To typed — the mail service refused it (422)'], 'REGRESSION: the mail service\'s words, an address in them, on the run');
-    assert.deepEqual([blank.status, blank.error], ['success', "send_email: skipped — the lead's own address is not one email address that reaches someone"]);
+    assert.deepEqual([blank.status, blank.error], ['skipped', "send_email: skipped — the lead's own address is not one email address that reaches someone"]);
     sent.length = 0;
     const [o] = await db.select().from(opportunities).where(eq(opportunities.id, 'opp_itest_auto_oli'));
     await dispatchAutomations(A, 'opportunity.won', dealEventData(o, { from_stage: 'Contracts', to_stage: 'Closed Won' }));

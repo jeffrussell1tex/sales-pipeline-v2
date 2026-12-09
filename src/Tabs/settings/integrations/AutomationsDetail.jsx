@@ -15,7 +15,7 @@ import { CONDITION_OPERATORS, TASK_PRIORITIES, heldFieldLabel, conditionRefusal,
 import { updateFieldPatch, updateFieldsRefused } from '../../../utils/automationEvents.js';
 // A send_email's To is sent as typed (state §0.343): one holding a merge field, or not one address, is refused at Save, as
 // the server refuses it; a run's words drawn a line each — whom a mail was for by kind.
-import { mailTosRefused, runLines } from '../../../utils/automationEvents.js';
+import { mailTosRefused, runLines, runStatusShown, runStatusWords } from '../../../utils/automationEvents.js';
 
 const ACTION_TYPES = [
     { value:'create_task',  label:'Create task',       icon:'✅' },
@@ -521,9 +521,9 @@ export const AutomationsDetail = ({ onBack }) => {
                             ) : runsFor.runs.map((run, i) => (
                                 <div key={run.id} style={{ padding:'10px 20px', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', gap:12 }}>
                                     <span style={{ width:8, height:8, borderRadius:'50%', flexShrink:0,
-                                        background: run.status==='success'?T.ok : run.status==='skipped'?T.inkMuted : T.danger }}/>
+                                        background: ({ success: T.ok, partial: T.warn, skipped: T.inkMuted })[runStatusShown(run)] || T.danger }}/>
                                     <div style={{ flex:1, minWidth:0 }}>
-                                        <div style={{ fontSize:12.5, fontWeight:600, color:T.ink, textTransform:'capitalize' }}>{run.status}</div>
+                                        <div style={{ fontSize:12.5, fontWeight:600, color:T.ink }}>{runStatusWords(runStatusShown(run))}</div>
                                         {runLines(run.error).map((l, j) => <div key={j} style={{ fontSize:11, color: l.sent ? T.inkMid : T.danger, marginTop:1, overflowWrap:'anywhere' }}>{l.text}</div>)}
                                         {run.triggeredBy && <div title={run.triggeredBy} style={{ fontSize:11, color:T.inkMuted, marginTop:1 }}>Triggered by: {recordName(run, lists)}</div>}
                                     </div>

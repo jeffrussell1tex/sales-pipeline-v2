@@ -382,8 +382,9 @@ test('send_slack: the engine posts the rendered message through the org-aware se
     assert.ok(e.includes("        case 'send_slack': {"));
     // Moved pin (§0.331): the rule's own message merged; a blank one says what fired, as written, never merged.
     assert.ok(e.includes("            const message = mergedOr(String(p.message || '').trim(), `Automation: ${eventSubject(data) || triggerEvent}`, data);"), 'merge fields render; a blank message still says what fired');
-    assert.ok(e.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));'), 'no alert type: not gated by a pipeline-alert switch the Admin may have off; the webhook and the master switch still gate (Block Kit since §0.132)');
-    assert.ok(e.includes("            return posted ? { type: 'send_slack', status: 'ok' } : { type: 'send_slack', status: 'skipped', reason: 'Slack is not connected for this workspace' };"), 'an unconnected Slack is a skip that says why');
+    // Moved pin (§0.344): the third argument still no alert type — undefined; the fourth the place its ending is told.
+    assert.ok(e.includes('            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);'), 'no alert type: not gated by a pipeline-alert switch the Admin may have off; the webhook and the master switch still gate (Block Kit since §0.132)');
+    assert.ok(e.includes("            if (said.outcome === 'off') return { type: 'send_slack', status: 'skipped', reason: slackRunWords(said) };"), 'an unconnected Slack is a skip that says why; any other ending an Error (tests/rule-mail.test.mjs SLACK)');
     const s = code(read('src/Tabs/settings/integrations/AutomationsDetail.jsx'));
     assert.ok(s.includes("    { value:'send_slack',   label:'Post to Slack',     icon:'💬' },"));
     assert.ok(s.includes("<textarea value={action.params.message||''} onChange={e => setAction(idx,'message',e.target.value)}"), 'the message reaches the params');
@@ -522,7 +523,7 @@ test('the engine posts the Block Kit shape through the send-slack template, with
     assert.ok(s.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
     assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'), 'the rule reaches the action');
     assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);'));
-    assert.ok(s.includes('            const posted = await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }));'), 'one line: the rule\'s name, the trigger\'s label, the record — and NO third argument (an alert type would gate it)');
+    assert.ok(s.includes('            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);'), 'one line: the rule\'s name, the trigger\'s label, the record — NO alert type (one would gate it), and the place its ending is told (state §0.344)');
     assert.ok(!s.includes('await sendSlackToOrg(orgId, { text });'), 'REGRESSION: the plain-text post is gone');
     const slack = code(read('netlify/functions/send-slack.mjs'));
     assert.ok(slack.includes("import { automationSlackMessage } from '../../src/utils/automationEvents.js';"));

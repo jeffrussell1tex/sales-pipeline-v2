@@ -15,6 +15,13 @@
 //   RUN      the run says whom each email was for by kind, never the address; whether it went by the send's outcome;
 //            each failed action in its place; the screen draws a line each.
 //   SCAN     the engine's one send hands Resend the checked address alone.
+//   STATUS   a run's status is one rule (state §0.344; OPEN_ITEMS "Left by §0.343" (m), (z); Jeff, 9 Dec: "Skipped, grey dot",
+//            "Read them the same", "Fix (m) too", "Partly done"): an action that failed — a throw, or a webhook that never
+//            reached its endpoint — Error; none done and one skipped, Skipped; some done and some skipped, Partly done; a
+//            stored run read by the same rule on the screen (a stored Success holding a webhook's failure line, Error).
+//   SLACK    a rule's Slack post says how it ended (state §0.344; Jeff, 9 Dec: "Fix it in this batch"): not connected or
+//            switched off, a skip; a post Slack refused, a settings read that failed or a saved address that is no Slack
+//            webhook, "not posted"; a 5xx, a timeout or a lost connection, "may have been posted" — each an Error.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -33,11 +40,16 @@ const SLACK = { orgId: 'org_r', extra: { slackConfig: { webhookUrl: 'https://hoo
 
 // One firing of one rule, the database, Resend and Slack faked: { mails, posts, runs } — runs, the run rows written.
 // `resend(i, body)` answers the i-th mail: { ok, status, text }; `key: null` leaves the mail service not set up.
-const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OWNER], resend = () => ({ ok: true, status: 200, text: '{"id":"m"}' }), key = 're_test_rule_mail' }) => {
+const HOOK_DOWN = 'https://hook-down.test/';   // a webhook endpoint that cannot be reached: its fetch throws
+// `slack()` answers the Slack post: { ok, status } or { throws }; `settingsRows` the settings read ('throw': it fails).
+const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OWNER], resend = () => ({ ok: true, status: 200, text: '{"id":"m"}' }), key = 're_test_rule_mail', slack = () => ({ ok: true, status: 200 }), settingsRows = [SLACK] }) => {
     const { dispatchAutomations } = await import(new URL(ENGINE, ROOT).href);
     const rule = { id: 'auto_r1', orgId: 'org_r', name: 'Rule', triggerEvent: trigger, active: true, conditions: [], actions, runCount: 0 };
     const rowsWas = G.rows, opsWas = G.ops, keyWas = process.env.RESEND_API_KEY, fetchWas = globalThis.fetch;
-    G.rows = (op) => (op.table === 'automations' ? [rule] : op.table === 'users' ? users : op.table === 'settings' ? [SLACK] : []);
+    G.rows = (op) => {
+        if (op.table === 'settings' && settingsRows === 'throw') throw new Error('the settings read failed');
+        return op.table === 'automations' ? [rule] : op.table === 'users' ? users : op.table === 'settings' ? settingsRows : [];
+    };
     G.ops = [];
     if (key === null) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = key;
     const mails = [], posts = [];
@@ -48,6 +60,12 @@ const fire = async ({ trigger = 'lead.created', actions, data, opts, users = [OW
             if (a.throws) throw a.throws;   // a send that never reached the service
             mails.push(body);
             return { ok: a.ok, status: a.status, text: async () => a.text, json: async () => JSON.parse(a.text) };
+        }
+        if (String(url).startsWith(HOOK_DOWN)) throw new TypeError('fetch failed');
+        if (String(url).startsWith('https://hooks.slack.com/')) {
+            const a = slack(body);
+            if (a.throws) throw a.throws;
+            posts.push(body); return { ok: a.ok, status: a.status, text: async () => (a.ok ? 'ok' : 'channel_not_found') };
         }
         posts.push(body); return { ok: true, status: 200, text: async () => 'ok' };
     };
@@ -83,7 +101,7 @@ test('WEBFORM W2 ENGINE §0.343: the form\'s new lead — no mail, said on the r
     assert.deepEqual(mails, [], 'no mail to the visitor, nor to the lead\'s owner in its place');
     assert.equal(posts.length, 1, 'the Slack post still runs');
     assert.equal(runs.length, 1);
-    assert.equal(runs[0].status, 'success');
+    assert.equal(runs[0].status, 'partial', 'the post done, the mail skipped: partly done (state §0.344)');
     assert.equal(runs[0].actionsExecuted, 1);
     assert.equal(runs[0].error, `send_email: skipped — ${WEB_SKIP}`);
 });
@@ -380,7 +398,7 @@ test('TO T4 §0.343: the server asks it in order; the editor asks it at Save on 
         'if (mergedTo) return { statusCode: mergedTo.status, headers, body: JSON.stringify({ error: mergedTo.error, field: mergedTo.field }) };']));
     assert.equal(count(fn, 'mailTosRefused('), 2);
     const ui = read('src/Tabs/settings/integrations/AutomationsDetail.jsx');
-    assert.ok(ui.includes("import { mailTosRefused, runLines } from '../../../utils/automationEvents.js';"));
+    assert.ok(ui.includes("import { mailTosRefused, runLines, runStatusShown, runStatusWords } from '../../../utils/automationEvents.js';"));
     const save = ui.slice(ui.indexOf('const handleSave = async () => {'), ui.indexOf('setSaving(true);'));
     assert.ok(order(save, ["const tooLong = updateFieldsRefused(actions, editing ? rule?.actions : []);", 'const mergedTo = mailTosRefused(actions, editing ? rule?.actions : []);',
         'if (mergedTo) { setError(mergedTo.error); setStep(3); return; }']));
@@ -419,8 +437,8 @@ test('RUN R3 §0.343: runLines — a line each; a sent mail information, the res
     assert.deepEqual(AE.runLines(null), []);
     assert.deepEqual(AE.runLines(''), []);
     assert.deepEqual(AE.runLines("update_field: skipped — no deal on this event · send_email: sent to the record's owner"), [
-        { text: 'update_field: skipped — no deal on this event', sent: false },
-        { text: "send_email: sent to the record's owner", sent: true },
+        { text: 'update_field: skipped — no deal on this event', sent: false, skipped: true },
+        { text: "send_email: sent to the record's owner", sent: true, skipped: false },
     ]);
     assert.deepEqual(AE.runLines('send_email: skipped — the record has no owner · send_email: not sent to the To typed — the mail service refused it (422)').map((l) => l.sent), [false, false]);
     assert.equal(AE.runPart('create_task: "A · B" is not an active member here'), 'create_task: "A, B" is not an active member here');
@@ -489,6 +507,172 @@ test('RUN R7 §0.343: the run history draws each line, a sent mail not as a fail
     const ui = read('src/Tabs/settings/integrations/AutomationsDetail.jsx');
     assert.ok(ui.includes("{runLines(run.error).map((l, j) => <div key={j} style={{ fontSize:11, color: l.sent ? T.inkMid : T.danger, marginTop:1, overflowWrap:'anywhere' }}>{l.text}</div>)}"));
     assert.ok(!ui.includes("textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{run.error}</div>"));
+});
+
+// ── STATUS ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const LINE = { sent: "send_email: sent to the To typed", skip: 'update_field: skipped — no deal on this event', mailSkip: "send_email: skipped — the lead's own address is not one email address that reaches someone", note: 'create_task: the record has no owner — task left unassigned', hook: 'webhook: fetch failed' };
+const RUN = (status, actionsExecuted, ...lines) => ({ status, actionsExecuted, error: lines.length ? lines.join(AE.RUN_SEPARATOR) : null });
+
+test('STATUS ST1 RULE §0.344: runStatusOf — a failure Error; none done and one skipped Skipped; some of each Partly done; else Success', () => {
+    const at = (failed, done, skipped) => AE.runStatusOf({ failed, done, skipped });
+    assert.equal(at(false, 0, 0), 'success', 'nothing to say');
+    assert.equal(at(false, 2, 0), 'success');
+    assert.equal(at(false, 0, 1), 'skipped', '(z): nothing done, a skip said');
+    assert.equal(at(false, 0, 3), 'skipped');
+    assert.equal(at(false, 1, 1), 'partial', 'some done, some skipped');
+    assert.equal(at(false, 3, 2), 'partial');
+    for (const [d, k] of [[0, 0], [1, 0], [0, 1], [2, 2]]) assert.equal(at(true, d, k), 'error', `a failure is an error, whatever else: ${d}/${k}`);
+    assert.equal(AE.runStatusOf(), 'success', 'none said');
+    assert.equal(AE.runStatusOf({ done: '0', skipped: '1' }), 'success', 'a count is a number, never a string read as one');
+});
+
+test('STATUS ST2 RULE §0.344: runLines says a skip; runStatusShown reads a stored run by the same rule — a run stored before it too', () => {
+    assert.deepEqual(AE.runLines([LINE.skip, LINE.mailSkip, LINE.sent, LINE.note, LINE.hook, 'x: not skipped — y', 'skipped — no type'].join(AE.RUN_SEPARATOR)).map((l) => l.skipped),
+        [true, true, false, false, false, false, false]);
+    const shown = (r) => AE.runStatusShown(r);
+    // A stored success, the rule's reading: the TEST rule's run of 9 Dec — three skips, none done — reads Skipped.
+    assert.equal(shown(RUN('success', 0, LINE.mailSkip, 'send_slack: skipped — Slack is not connected for this workspace', LINE.skip)), 'skipped');
+    assert.equal(shown(RUN('success', 1, LINE.sent, LINE.skip)), 'partial');
+    assert.equal(shown(RUN('success', 1, LINE.sent)), 'success', 'a sent mail is no skip');
+    assert.equal(shown(RUN('success', 1, LINE.note)), 'success', 'a note on a done action is no skip');
+    assert.equal(shown(RUN('success', 0)), 'success', 'a rule of no action');
+    assert.equal(shown(RUN('success', 2, LINE.hook)), 'error', 'a webhook\'s failure stored before §0.344 reads Error (Jeff: "Read them as Error")');
+    assert.equal(shown(RUN('success', 0, LINE.hook, LINE.skip)), 'error', 'a failure first, whatever else');
+    assert.equal(shown(RUN('success', 0, 'webhook: skipped — no url')), 'skipped', 'a webhook\'s skip is a skip');
+    assert.equal(shown(RUN('success', 1, 'create_task: no user named "webhook: x" — task left unassigned')), 'success', 'a line naming a webhook is no webhook\'s line');
+    assert.equal(shown(RUN('partial', 1, LINE.hook)), 'partial', 'a status stored since §0.344 as stored');
+    // Every other stored status as stored.
+    for (const st of ['skipped', 'partial', 'error']) assert.equal(shown(RUN(st, 0, LINE.skip)), st, st);
+    assert.equal(shown(RUN('error', 3)), 'error');
+    assert.equal(shown({ status: 'skipped', actionsExecuted: 0, error: null }), 'skipped', 'conditions not met, as stored');
+    assert.equal(shown(null), '', 'no run, no status');
+    assert.equal(shown({ status: 'success', actionsExecuted: null, error: LINE.skip }), 'skipped', 'a count not read is none');
+});
+
+test('STATUS ST3 RULE §0.344: runStatusWords — the screen\'s words, an unknown status as stored', () => {
+    assert.deepEqual(['success', 'partial', 'skipped', 'error'].map(AE.runStatusWords), ['Success', 'Partly done', 'Skipped', 'Error']);
+    assert.equal(AE.runStatusWords('constructor'), 'constructor', 'own keys only');
+    assert.equal(AE.runStatusWords('queued'), 'queued');
+    assert.equal(AE.runStatusWords(null), '');
+});
+
+test('STATUS ST4 ENGINE §0.344 (z): a run whose every action was skipped is Skipped, nothing done; some done and some skipped is Partly done', async () => {
+    const none = await fire({ actions: [S(), { type: 'update_field', params: { field: 'forecastCategory', value: 'commit' } }], data: LEAD({ id: 'lead_st4', email: 'a,b@outside.test' }) });
+    assert.deepEqual(none.mails, []);
+    assert.deepEqual([none.runs[0].status, none.runs[0].actionsExecuted], ['skipped', 0], 'REGRESSION: three red lines under "Success" (seen 9 Dec)');
+    assert.equal(none.runs[0].error, `${LINE.mailSkip} · update_field: skipped — no deal on this event`);
+    const some = await fire({ actions: [S('boss@org.test'), { type: 'update_field', params: {} }], data: LEAD({ id: 'lead_st4b' }) });
+    assert.deepEqual([some.runs[0].status, some.runs[0].actionsExecuted], ['partial', 1]);
+    const all = await fire({ actions: [S('boss@org.test'), SLACK_ACT], data: LEAD({ id: 'lead_st4c' }) });
+    assert.deepEqual([all.runs[0].status, all.runs[0].actionsExecuted], ['success', 2], 'every action done: Success');
+});
+
+test('STATUS ST5 ENGINE §0.344 (m): a webhook that never reached its endpoint makes the run an Error, said in its place; one answered is done', async () => {
+    const down = await fire({ actions: [{ type: 'webhook', params: { url: HOOK_DOWN + 'x' } }, SLACK_ACT], data: LEAD({ id: 'lead_st5' }) });
+    assert.deepEqual([down.runs[0].status, down.runs[0].actionsExecuted], ['error', 1], 'REGRESSION: a webhook\'s error left the run Success');
+    assert.equal(down.runs[0].error, 'webhook: fetch failed');
+    assert.equal(down.posts.length, 1, 'the rule\'s next action still runs');
+    const up = await fire({ actions: [{ type: 'webhook', params: { url: 'https://hook-up.test/x' } }], data: LEAD({ id: 'lead_st5b' }) });
+    assert.deepEqual([up.runs[0].status, up.runs[0].actionsExecuted, up.runs[0].error], ['success', 1, null]);
+    const blank = await fire({ actions: [{ type: 'webhook', params: {} }], data: LEAD({ id: 'lead_st5c' }) });
+    assert.deepEqual([blank.runs[0].status, blank.runs[0].error], ['skipped', 'webhook: skipped — no url']);
+});
+
+// ── SLACK ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const SLACK_ROW = (slackConfig) => [{ orgId: 'org_r', extra: { slackConfig } }];
+const POST = { type: 'send_slack', params: { message: 'm' } };
+
+test('SLACK SL1 RULE §0.344: slackRunWords — each ending in its words', () => {
+    const w = AE.slackRunWords;
+    assert.equal(w({ outcome: 'off' }), 'Slack is not connected for this workspace');
+    assert.equal(w({ outcome: 'off', why: 'disabled' }), 'Slack is switched off for this workspace');
+    assert.equal(w({ outcome: 'refused', why: 'settings' }), "not posted — the workspace's Slack settings could not be read");
+    assert.equal(w({ outcome: 'refused', why: 'address' }), 'not posted — the saved Slack address is not a Slack webhook');
+    assert.equal(w({ outcome: 'refused', status: 404 }), 'not posted — Slack refused it (404)');
+    assert.equal(w({ outcome: 'refused', status: '404' }), 'not posted — Slack refused it', 'a status is a number');
+    assert.equal(w({ outcome: 'unknown' }), 'may have been posted — Slack did not confirm it');
+    assert.equal(w({}), 'may have been posted — Slack did not confirm it', 'an ending not said is not known');
+    assert.equal(w(), 'may have been posted — Slack did not confirm it');
+});
+
+test('SLACK SL2 ENGINE §0.344: a rule\'s Slack post — not connected or switched off a skip; refused, unread or no Slack address "not posted"; unconfirmed "may have been" — each an Error', async () => {
+    const one = async (o) => { const r = await fire({ actions: [POST], data: LEAD({ id: 'lead_sl2' }), ...o }); return [r.runs[0].status, r.runs[0].error, r.posts.length]; };
+    assert.deepEqual(await one({}), ['success', null, 1], 'posted');
+    assert.deepEqual(await one({ slack: () => ({ ok: false, status: 404 }) }), ['error', 'send_slack: not posted — Slack refused it (404)', 1], 'REGRESSION: a refused post said "not connected", the run Skipped');
+    assert.deepEqual(await one({ slack: () => ({ ok: false, status: 503 }) }), ['error', 'send_slack: may have been posted — Slack did not confirm it', 1]);
+    assert.deepEqual(await one({ slack: () => ({ throws: Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }) }) }), ['error', 'send_slack: may have been posted — Slack did not confirm it', 0], 'a timeout');
+    assert.deepEqual(await one({ settingsRows: 'throw' }), ['error', "send_slack: not posted — the workspace's Slack settings could not be read", 0], 'a failed read is never "not connected"');
+    assert.deepEqual(await one({ settingsRows: SLACK_ROW({ webhookUrl: 'https://not-slack.test/x', enabled: true }) }), ['error', 'send_slack: not posted — the saved Slack address is not a Slack webhook', 0], 'nothing sent to it');
+    assert.deepEqual(await one({ settingsRows: [] }), ['skipped', 'send_slack: skipped — Slack is not connected for this workspace', 0]);
+    assert.deepEqual(await one({ settingsRows: SLACK_ROW({}) }), ['skipped', 'send_slack: skipped — Slack is not connected for this workspace', 0]);
+    assert.deepEqual(await one({ settingsRows: SLACK_ROW({ webhookUrl: SLACK.extra.slackConfig.webhookUrl, enabled: false }) }), ['skipped', 'send_slack: skipped — Slack is switched off for this workspace', 0]);
+    const mixed = await fire({ actions: [S('boss@org.test'), POST], data: LEAD({ id: 'lead_sl2b' }), slack: () => ({ ok: false, status: 410 }) });
+    assert.deepEqual([mixed.runs[0].status, mixed.runs[0].actionsExecuted], ['error', 1], 'the mail sent, the post refused: Error');
+    assert.equal(mixed.runs[0].error, 'send_email: sent to the To typed · send_slack: not posted — Slack refused it (410)');
+});
+
+test('SLACK SL3 §0.344: sendSlackToOrg — its boolean as before for every caller; the ending told only to one that hands it a place', async () => {
+    const { sendSlackToOrg } = await import(new URL('netlify/functions/send-slack.mjs', ROOT).href);
+    const at = async (rows, answer, alertType) => {
+        const rowsWas = G.rows, fetchWas = globalThis.fetch;
+        G.rows = (op) => { if (op.table !== 'settings') return []; if (rows === 'throw') throw new Error('read failed'); return rows; };
+        globalThis.fetch = async () => { if (answer.throws) throw answer.throws; return { ok: answer.ok, status: answer.status, text: async () => { if (answer.bodyThrows) throw new TypeError('terminated'); return 'x'; } }; };
+        try {
+            const said = {};
+            const bare = await sendSlackToOrg('org_r', { text: 't' }, alertType);
+            const told = await sendSlackToOrg('org_r', { text: 't' }, alertType, said);
+            assert.equal(bare, told, 'the boolean the same, a place handed or none');
+            return [told, said];
+        } finally { G.rows = rowsWas; globalThis.fetch = fetchWas; }
+    };
+    const HOOK = SLACK.extra.slackConfig.webhookUrl;
+    assert.deepEqual(await at([SLACK], { ok: true, status: 200 }), [true, { outcome: 'sent', why: null, status: null }]);
+    assert.deepEqual(await at([SLACK], { ok: false, status: 404 }), [false, { outcome: 'refused', why: null, status: 404 }]);
+    assert.deepEqual(await at([SLACK], { ok: false, status: 500 }), [false, { outcome: 'unknown', why: null, status: 500 }]);
+    assert.deepEqual(await at([SLACK], { ok: false, status: 404, bodyThrows: true }), [false, { outcome: 'refused', why: null, status: 404 }], 'a refusal whose body cannot be read is still a refusal (review)');
+    assert.deepEqual(await at([SLACK], { throws: new TypeError('fetch failed') }), [false, { outcome: 'unknown', why: null, status: null }]);
+    assert.deepEqual(await at('throw', { ok: true, status: 200 }), [false, { outcome: 'refused', why: 'settings', status: null }]);
+    assert.deepEqual(await at([], { ok: true, status: 200 }), [false, { outcome: 'off', why: null, status: null }]);
+    assert.deepEqual(await at(SLACK_ROW({ webhookUrl: HOOK, enabled: false }), { ok: true, status: 200 }), [false, { outcome: 'off', why: 'disabled', status: null }]);
+    assert.deepEqual(await at(SLACK_ROW({ webhookUrl: HOOK, enabled: true, alerts: { dealSilent: false } }), { ok: true, status: 200 }, 'dealSilent'), [false, { outcome: 'off', why: 'alert', status: null }], 'an alert the Admin unticked');
+    assert.deepEqual(await at(SLACK_ROW({ webhookUrl: 'http://hooks.slack.com/services/T0/B0/X', enabled: true }), { ok: true, status: 200 }), [false, { outcome: 'refused', why: 'address', status: null }]);
+});
+
+test('SLACK SL4 WIRING §0.344: the engine hands its place and says the ending by the one rule; the sender\'s refusals carry how they ended', () => {
+    const e = read(ENGINE);
+    for (const x of [
+        '            const said = {};   // how the post ended (state §0.344): a skip only when Slack is not connected or switched off',
+        '            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);',
+        "            if (said.outcome === 'sent') return { type: 'send_slack', status: 'ok' };",
+        "            if (said.outcome === 'off') return { type: 'send_slack', status: 'skipped', reason: slackRunWords(said) };",
+        '            throw new Error(slackRunWords(said));',
+    ]) assert.equal(count(e, x), 1, x);
+    assert.equal(count(e, "'Slack is not connected for this workspace'"), 0, 'REGRESSION: every failure said as "not connected"');
+    const s = read('netlify/functions/send-slack.mjs');
+    for (const x of [
+        'export async function sendSlackToOrg(orgId, { text, blocks }, alertType, said = null) {',
+        "    if (!checked.ok) throw Object.assign(new Error('sendSlack: ' + checked.error), { notSent: true });",
+        '        throw Object.assign(new Error(`Slack webhook returned ${res.status}: ${body}`), { status: res.status });',
+        "import { outcomeOfSend } from '../../src/utils/sendOutcome.js';",
+    ]) assert.equal(count(s, x), 1, x);
+});
+
+test('STATUS ST6 WIRING §0.344: the engine writes the one rule\'s status, the screen reads it by the one rule, in its words', () => {
+    const e = read(ENGINE);
+    for (const x of [
+        '    mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords,\n',
+        "                        if (result?.status === 'skipped') { skipped++; notes.push(`${result.type}: skipped — ${result.reason}`); }",
+        "                        if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }",
+        '            const status = runStatusOf({ failed, done: actionsExecuted, skipped });',
+    ]) assert.equal(count(e, x), 1, x);
+    assert.equal(count(e, 'failed = true;'), 3, 'an action\'s error, an action\'s throw, the rule\'s throw');
+    assert.equal(count(e, "let status = 'success';"), 0, 'REGRESSION: success unless something threw');
+    assert.equal(count(e, "status = 'error';"), 0);
+    const ui = read('src/Tabs/settings/integrations/AutomationsDetail.jsx');
+    assert.ok(ui.includes("background: ({ success: T.ok, partial: T.warn, skipped: T.inkMuted })[runStatusShown(run)] || T.danger }}/>"), 'the dot by the rule: grey for Skipped');
+    assert.ok(ui.includes("<div style={{ fontSize:12.5, fontWeight:600, color:T.ink }}>{runStatusWords(runStatusShown(run))}</div>"), 'the words by the rule');
+    assert.ok(!ui.includes('{run.status}</div>'), 'REGRESSION: the stored word drawn as stored');
+    assert.ok(!ui.includes("run.status==='success'?T.ok"));
 });
 
 test('this file runs in the harness — in SUITES', () => {
