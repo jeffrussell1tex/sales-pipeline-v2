@@ -20,10 +20,10 @@ import { assigneeOptions, assigneeParams, automationSlackMessage, mailRecipient 
 
 test('mailRecipient (§0.305): a typed To; a lead\'s own address; else the record\'s owner by app id — never a name the record carries', () => {
     const deal = { sales_rep: 'Karen Rep', owner_id: 'usr_k', email: 'x@forged.test' };
-    assert.deepEqual([mailRecipient('opportunity.won', { to: ' boss@co.test ' }, deal), mailRecipient('opportunity.won', {}, deal), mailRecipient('task.completed', { to: '  ' }, { assigned_to: 'Karen', owner_id: 'usr_t' })], [{ to: 'boss@co.test' }, { ownerId: 'usr_k' }, { ownerId: 'usr_t' }], 'a deal or a task: an email key on it is never the recipient');
-    assert.deepEqual([mailRecipient('lead.created', {}, { email: ' ada@lead.test ', owner_id: 'usr_k' }), mailRecipient('lead.converted', {}, { email: '', owner_id: 'usr_k' }), mailRecipient('lead.created', {}, { email: null })], [{ to: 'ada@lead.test' }, { ownerId: 'usr_k' }, { skip: 'the record has no owner' }]);
+    assert.deepEqual([mailRecipient('opportunity.won', { to: ' boss@co.test ' }, deal), mailRecipient('opportunity.won', {}, deal), mailRecipient('task.completed', { to: '  ' }, { assigned_to: 'Karen', owner_id: 'usr_t' })], [{ to: 'boss@co.test', kind: 'typed' }, { ownerId: 'usr_k', kind: 'owner' }, { ownerId: 'usr_t', kind: 'owner' }], 'a deal or a task: an email key on it is never the recipient');
+    assert.deepEqual([mailRecipient('lead.created', {}, { email: ' ada@lead.test ', owner_id: 'usr_k' }), mailRecipient('lead.converted', {}, { email: '', owner_id: 'usr_k' }), mailRecipient('lead.created', {}, { email: null })], [{ to: 'ada@lead.test', kind: 'lead' }, { ownerId: 'usr_k', kind: 'owner' }, { skip: 'the record has no owner' }]);
     for (const none of [null, undefined, {}, { sales_rep: 'Karen Rep' }, { assigned_to: 'Karen' }]) assert.deepEqual(mailRecipient('opportunity.won', {}, none), { skip: 'the record has no owner' }, JSON.stringify(none));
-    assert.deepEqual(mailRecipient('opportunity.won', null, deal), { ownerId: 'usr_k' });
+    assert.deepEqual(mailRecipient('opportunity.won', null, deal), { ownerId: 'usr_k', kind: 'owner' });   // each names its kind (§0.343)
 });
 import { isoLocal } from '../src/utils/dateLocal.js';
 
@@ -202,7 +202,7 @@ test('the engine refuses an unknown trigger, builds the task from the shared mod
     // The blank Assign-to's block is the one a rule's inactive assignee hands on through since §0.308 — pinned above, and held once,
     // as §0.305 held it.
     assert.equal(s.split('                const member = data.owner_id ? await ownerRowOf(data.owner_id, orgId) : null;\n').length - 1, 1, 'one hand-on block');
-    for (const x of ['            const who = mailRecipient(triggerEvent, p, data);\n            if (who.skip) return { type: \'send_email\', status: \'skipped\', reason: who.skip };\n            const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);\n            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;\n            if (!to) return { type: \'send_email\', status: \'skipped\', reason: !member ? \'the record\\\'s owner is not a member here\' : member.active === false ? \'the record\\\'s owner is not an active member here\' : \'the record\\\'s owner has no address to send to\' };',
+    for (const x of ['            const who = mailRecipient(triggerEvent, p, data, outside);\n            if (who.skip) return { type: \'send_email\', status: \'skipped\', reason: who.skip };\n            const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);\n            const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;\n            if (!to) return { type: \'send_email\', status: \'skipped\', reason: !member ? \'the record\\\'s owner is not a member here\' : member.active === false ? \'the record\\\'s owner is not an active member here\' : \'the record\\\'s owner has no address to send to\' };',
         "async function ownerRowOf(ownerId, orgId) {\n    const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, active: users.active })\n        .from(users).where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;"]) assert.equal(s.split(x).length - 1, 1, x);
     assert.ok(!/repEmail|data\.sales_rep|eq\(users\.name/.test(s), 'REGRESSION: a recipient by name');
     // Moved pin (§0.329): the one escape, then the lines (src/utils/escapeMarkup.js escapeHtmlLines).
@@ -318,7 +318,7 @@ test('the panel renders the shared vocabulary — no local trigger list, a field
     assert.ok(s.includes('                                {conditionFields(trigger).map(f => <option key={f.key} value={f.key}>{f.label}</option>)}'));
     assert.ok(!s.includes('placeholder="Field (e.g. stage, arr)"'), 'REGRESSION: a typed field name a typo turns into "never matches"');
     assert.ok(s.includes("    const addCond = () => setConds(p => [...p, { field: conditionFields(trigger)[0]?.key || '', operator:'eq', value:'' }]);"));
-    assert.ok(s.includes('const MergeHint = ({ fields }) => ('), 'module scope (§16)');
+    assert.ok(s.includes('const MergeHint = ({ fields, only }) => ('), 'module scope (§16); `only` names the inputs it fills (§0.343)');
     assert.ok(s.includes('const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster }) => {'));
     assert.ok(s.includes('fields={conditionFields(trigger)}/>)}'));
     assert.ok(s.includes('placeholder="e.g. Follow up with {{account}}"'), 'the placeholder promises what the engine renders');

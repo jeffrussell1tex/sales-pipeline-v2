@@ -349,7 +349,9 @@ One commit per verified batch; doc patch in the same commit.
   `sendSlack`) but an automation rule's message section on an event of the
   org's own — an Admin's links stay links; a web-form lead's events
   (lead-intake `{ outside: true }`, a Convert `{ outside: fromWebForm(lead) }`,
-  known by its id, `WEB_LEAD_ID`) are read as written whole; every
+  known by its id, `WEB_LEAD_ID`) are read as written whole, and a rule's
+  email with no To never goes to their address (§0.343, `mailRecipient`'s
+  `outside`; guide §18b173; THE GUARD, tests/rule-mail.test.mjs WEBFORM); every
   dispatcher and each call's kind named (guide §18b162; THE GUARD,
   tests/slack-verbatim.test.mjs). Since §0.336 the Admin's Slack test
   posts its template alone: a body naming `text`, `blocks` or `type` is a
@@ -362,7 +364,13 @@ One commit per verified batch; doc patch in the same commit.
   message and task title are merged (`mergedOr`), a default — the
   record's own words spliced in — never; a value holding `{{x}}` is
   written as it stands; every expander use, every function handing one
-  its own parameter and every `{{` fill named.
+  its own parameter and every `{{` fill named. Since §0.343 (Jeff, 8 Dec:
+  "Say To isn't merged", "Refuse at Save too") an email's To is never
+  merged — sent as typed, said beside it in the editor, the merge-field line
+  naming Subject and Body; a To named anew holding `{{`, or not one
+  address, is refused at the rule's save, on the screen and the server (400
+  naming the action, nothing written), one the stored rule holds never
+  asked (`mailTosRefused`; guide §18b173).
 - Every CSV the app writes or reads goes through src/utils/csvCells.js (§0.332, guide §18b164; Jeff, 4 Dec:
   "CSV formula guard", "Strip it on import", "Leave plain numbers", "CSV only"; THE GUARD,
   tests/csv-cells.test.mjs): a writer builds its file by `csvText`, a reader parses by `parseCsv`; a cell
@@ -455,14 +463,26 @@ One commit per verified batch; doc patch in the same commit.
   (`ownAct`, by app id), nor about another's move as the caller's where the move names its author (`movedByAnother`).
 - The deals endpoint's emails (created, note, stage move, close, edit) go to the deal's owner by app id — active, an address that is no
   placeholder — never to the name the deal carries, never of their own act, greeted by their name now (§0.304, guide §18b147;
-  `_dealMail.mjs`); an automation's blank To is a lead's own address, else the record's owner by app id (reachable; `mailRecipient`,
-  `ownerToMail`), and its blank Assign-to the record's owner while an active member (§0.305) — an assignee it names who is not
+  `_dealMail.mjs`); an automation's blank To is a lead's own address — never a web-form lead's: on an event dispatched
+  `{ outside: true }` that send is skipped, said on the run, the rule's other actions run, never the owner in its place (§0.343;
+  Jeff, 8 Dec: "Skip it, say why", "Every event, Convert too") — else the record's owner by app id (reachable; `mailRecipient`,
+  `ownerToMail`); every address a rule mails — the To typed, a lead's own, the owner's — is one address alone or the send is
+  skipped in words, never sent (`oneAddress`, `mailAddressCheck`; "Check the address first"); a rule's run says whom each email
+  was for by kind, never the address, whether it went (`outcomeOfSend`, src/utils/sendOutcome.js), and each failed action in its
+  place, a line each (`mailRunWords`, `runLines`; "Run says whom it mailed"; guide §18b173; THE GUARD, tests/rule-mail.test.mjs),
+  and its blank Assign-to the record's owner while an active member (§0.305) — an assignee it names who is not
   active hands the task on the same way, else unassigned, said on the run (§0.308; Jeff: "B") — an automation does not skip the owner's
   own act: the rule is the switch. The alert job alerts a deal whose owner is an active member, whatever name it carries, greeting
   them by their name now; it, the renewal notices and the digests mail only a member who can be reached — a deal whose active owner
   has no real address is still logged, posted, handed to the rules and copied to the manager (§0.306). Slack's mover is the caller or "Someone", its Rep line the deal's owner by their name now
   (§0.307, `ownerLabel`); the quote PDF names the owner by their
   name now (§0.305).
+- lead.converted — the webhook and the rules — fires on a lead's first conversion only (§0.343, guide §18b173 rule 5; Jeff, 8 Dec:
+  "File all, fix re-convert now", "Close it now"; THE GUARD, tests/lead-converted.test.mjs): the save whose stored row is not
+  Converted and holds no converted date (`firstConversion`, src/utils/leadConversion.js), the conversion claimed by its own
+  statement in the write's batch — two saves at once fire once; the date is the server's, stamped on that save and held in the
+  write's own SQL — never cleared or moved; a create, an import row or a save naming any but the stored one is a 400
+  `field: 'convertedAt'` in words (`convertedAtRefused`), nothing written, the stored one named again taken.
 - A deal's probability is none or a whole 0–100 (§0.300, guide §18b143; src/utils/dealProbability.js): a 400 otherwise; a single save's move that names none
   takes the stage's default unless the rep set their own, a close its own; on the app's screens one with none counts and reads at its stage's default
   (`countedProbability`); an edit sends the stage, what follows it, and the probability only once pressed or typed in its window, or once a save naming the

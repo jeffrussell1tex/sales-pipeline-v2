@@ -10,7 +10,8 @@
 //   TASK    taskFromAction: a blank title is the default as written; the author's title and notes merged once.
 //   ENGINE  dispatchAutomations, the database, Resend and Slack faked: a rule with every text left blank, on a lead whose
 //           name is `{{score}} {{email}}` — the email subject, the email body, the Slack message and the task title each
-//           carry the name as typed and no field of the lead; a rule with its own text merges it once.
+//           carry the name as typed and no field of the lead; a rule with its own text merges it once. The email on a member's
+//           lead; a web-form lead's address is never mailed by a rule (§0.343 — tests/rule-mail.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -49,7 +50,7 @@ test('TASK: a blank title is the default as written; the author\'s title and not
 });
 
 // ── ENGINE ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const run = async (actions, data = LEAD) => {
+const run = async (actions, data = LEAD, opts = { outside: true }) => {
     const G = globalThis.__gates;
     const { dispatchAutomations } = await import(new URL('netlify/functions/dispatch-automations.mjs', ROOT).href);
     const rule = { id: 'auto_m1', orgId: 'org_m', name: 'Web lead', triggerEvent: 'lead.created', active: true, conditions: [], actions, runCount: 0 };
@@ -64,29 +65,38 @@ const run = async (actions, data = LEAD) => {
         posts.push(body); return { ok: true, text: async () => 'ok' };
     };
     const ops = G.ops;
-    try { await dispatchAutomations('org_m', 'lead.created', data, { outside: true }); }
+    try { await dispatchAutomations('org_m', 'lead.created', data, opts); }
     finally { globalThis.fetch = fetchWas; G.rows = rowsWas; G.ops = opsWas; if (keyWas === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = keyWas; }
     const tasks = ops.filter((o) => o.kind === 'insert' && o.table === 'tasks').map((o) => o.given);
-    return { mails, posts, tasks };
+    const runs = ops.filter((o) => o.kind === 'insert' && o.table === 'automation_runs').map((o) => o.given);
+    return { mails, posts, tasks, runs };
 };
 
 test('ENGINE: a rule left blank — its email, Slack message and task carry the visitor\'s name as typed, no field of the lead', async () => {
-    const { mails, posts, tasks } = await run([
+    const { mails, posts, tasks, runs } = await run([
         { type: 'send_email', params: {} },
         { type: 'send_slack', params: {} },
         { type: 'create_task', params: {} },
     ]);
-    assert.equal(mails.length, 1, `one mail: ${mails.length}`);
-    assert.deepEqual(mails[0].to, ['visitor@outside.test'], 'a blank To on a lead event: the lead\'s own address — the outside reader');
-    assert.equal(mails[0].subject, `Automation: ${TYPED} {{id}}`, 'the subject: the default as written');
-    assert.ok(!leaked(mails[0].subject) && !leaked(mails[0].text), `${mails[0].subject} | ${mails[0].text}`);
-    assert.equal(mails[0].text, 'Event: lead.created', 'the body: the default as written');
+    // REVERSED BY DESIGN (§0.343; Jeff, 8 Dec: "Skip it, say why"): a web-form lead's address is not mailed by a rule — the
+    // send skipped and said on the run. The email's §0.331 asserts run on a member's lead, below.
+    assert.equal(mails.length, 0, 'a web-form lead\'s address is not mailed by a rule (§0.343)');
+    assert.ok(runs[0].error.includes("send_email: skipped — a web-form lead's address is not mailed by a rule"), runs[0].error);
     assert.equal(posts.length, 1, `one Slack post: ${posts.length}`);
     assert.ok(posts[0].blocks[0].text.text.includes(`Automation: ${TYPED} {{id}}`), posts[0].blocks[0].text.text);
     assert.ok(!leaked(JSON.stringify(posts[0].blocks[0])), 'no field of the lead in the message');
     assert.equal(tasks.length, 1, `one task: ${tasks.length}`);
     assert.equal(tasks[0].title, `Follow up — ${TYPED} {{id}}`);
     assert.equal(tasks[0].description, null, 'no notes of the author\'s: none');
+});
+
+test('ENGINE: a member\'s own lead (no outside) — the email\'s subject and body the default as written, to the lead\'s own address', async () => {
+    const { mails } = await run([{ type: 'send_email', params: {} }], LEAD, {});
+    assert.equal(mails.length, 1, `one mail: ${mails.length}`);
+    assert.deepEqual(mails[0].to, ['visitor@outside.test'], 'a blank To on a member\'s lead: the lead\'s own address');
+    assert.equal(mails[0].subject, `Automation: ${TYPED} {{id}}`, 'the subject: the default as written');
+    assert.ok(!leaked(mails[0].subject) && !leaked(mails[0].text), `${mails[0].subject} | ${mails[0].text}`);
+    assert.equal(mails[0].text, 'Event: lead.created', 'the body: the default as written');
 });
 
 test('ENGINE: a rule\'s own text is merged once — the fields it names read in, the visitor\'s {{x}} left as typed', async () => {
@@ -167,7 +177,7 @@ const READS_STORED = {
 // skipped by a look at its text. A new one is named here: a fill's function in NAMES, any other text with why it is
 // never filled.
 const TOKEN_FILLS = {
-    'src/utils/automationEvents.js': 1,         // renderMerge's pattern
+    'src/utils/automationEvents.js': 2,         // renderMerge's pattern; mailTosRefused's test — a To holding one is refused, never filled (§0.343)
     'src/utils/emailTemplates.js': 1,           // renderTemplate's pattern
     'src/Tabs/settings/company/CompanyProfileDetail.jsx': 7,   // the quote header's preview, sample words into the Admin's own header (4); its help text (3)
     'src/Tabs/settings/integrations/AutomationsDetail.jsx': 5,  // the editor's placeholders and merge-field chips — written, never filled

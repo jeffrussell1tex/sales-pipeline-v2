@@ -18,7 +18,7 @@
  *
  * Org scoping: the rules are read by orgId, the run log and every action
  * write carry orgId, and the assignee's ownerId is resolved in THIS org. A blank
- * To is a lead's own address, else the record's owner; a blank assignee is the
+ * To is a lead's own address — never a web-form lead's (state §0.343) — else the record's owner; a blank assignee is the
  * record's owner while an active member here (state §0.305): the payload's
  * owner_id — built by the server from the stored row — read again by id in THIS
  * org, so another org's id is a miss. A picked assignee, or the member a typed
@@ -30,6 +30,11 @@
  * dispatched with `{ outside: true }`: a rule's Slack post for it is read by Slack as written, the Admin's message too
  * (state §0.330; Jeff, 4 Dec: "Yes, verbatim the whole post", "Verbatim it"). Every other event is the org's own (a
  * member's act, or the hourly job on the org's records) and passes none: its rule message keeps the Admin's links.
+ *
+ * A rule's email with no To is never sent to a web-form lead's own address: skipped, said on the run, the rule's other
+ * actions run (state §0.343; Jeff, 8 Dec: "Skip it, say why", "Every event, Convert too"). Every address a rule mails is
+ * one address alone or the send is skipped in words; the run says whom each email was for by kind — the To typed, the
+ * lead's own address, the record's owner — never the address, and each failed action in its place.
  */
 
 import { db }          from '../../db/index.js';
@@ -43,7 +48,9 @@ import { liveIdsInOrg } from './_links.mjs';
 import { ownerToMail } from './_dealMail.mjs';
 import {
     isAutomationTrigger, mergedOr, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
+    mailAddressCheck, mailRunWords, runPart,
 } from '../../src/utils/automationEvents.js';
+import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a send known not sent, or that may have gone (state §0.342) — said on the run (§0.343)
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
@@ -137,24 +144,34 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
         }
 
         case 'send_email': {
-            // params: { to, subject, body } — a blank "to" goes to a lead's own
-            // address, else the record's owner by app id (state §0.305).
+            // params: { to, subject, body } — a blank "to" goes to a lead's own address — never a web-form lead's: an event from
+            // outside is a skip, said on the run (state §0.343) — else the record's owner by app id (state §0.305).
             const p = action.params || {};
-            const who = mailRecipient(triggerEvent, p, data);
+            const who = mailRecipient(triggerEvent, p, data, outside);
             if (who.skip) return { type: 'send_email', status: 'skipped', reason: who.skip };
             const member = who.to ? null : await ownerRowOf(who.ownerId, orgId);
             const to = who.to || ownerToMail({ ownerId: who.ownerId }, member, orgId)?.email;
             if (!to) return { type: 'send_email', status: 'skipped', reason: !member ? 'the record\'s owner is not a member here' : member.active === false ? 'the record\'s owner is not an active member here' : 'the record\'s owner has no address to send to' };
+            // One address alone, or no send (state §0.343; Jeff, 8 Dec: "Check the address first"): a list, a placeholder or a
+            // malformed address is skipped in its kind's words — never handed to Resend.
+            const one = mailAddressCheck(who.kind, to);
+            if (one.skip) return { type: 'send_email', status: 'skipped', reason: one.skip };
             // The rule's own text merged; a default, which splices in the record's own words, never (state §0.331).
             const subject = mergedOr(p.subject, `Automation: ${eventSubject(data) || triggerEvent}`, data);
             const body    = mergedOr(p.body, `Event: ${triggerEvent}`, data);
             await sendEmail({
-                to,
+                to: one.to,
                 subject,
                 html: `<p>${escapeHtmlLines(body)}</p>`,   // escaped, then its lines (state §0.329)
                 text: body,
+            }).catch((e) => {
+                // Whom, never the address, on the run (state §0.343). The send's own words — a refusal's body, which the sender
+                // logs too, or a send that never reached the service (fetch's own failure, which it does not) — go to the
+                // function log alone.
+                console.error(`Automation ${rule.id} send_email failed:`, e?.message, e?.cause?.code ?? '');
+                throw new Error(mailRunWords(who.kind, outcomeOfSend(e), e?.status));
             });
-            return { type: 'send_email', status: 'ok' };
+            return { type: 'send_email', status: 'ok', note: mailRunWords(who.kind) };
         }
 
         case 'webhook': {
@@ -277,7 +294,7 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                         if (result?.note)                 notes.push(`${result.type}: ${result.note}`);
                     } catch (e) {
                         console.error(`Automation ${rule.id} action ${action.type} failed:`, e.message);
-                        errorMsg = e.message;
+                        notes.push(`${action.type}: ${e.message}`);   // each failed action said in its place — never written over by the next (state §0.343)
                         status = 'error';
                     }
                 }
@@ -288,7 +305,8 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
             }
 
             // Write run log and bump runCount — both in THIS org.
-            const detail = [errorMsg, ...notes].filter(Boolean).join(' · ') || null;
+            // A line each, a part holding the separator kept one line (state §0.343; Jeff, 8 Dec: "Clean run lines").
+            const detail = [errorMsg, ...notes].filter(Boolean).map(runPart).join(' · ') || null;
             await Promise.allSettled([
                 db.insert(automationRuns).values({
                     id:               runId,

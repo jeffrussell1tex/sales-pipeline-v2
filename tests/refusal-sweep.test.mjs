@@ -100,6 +100,7 @@ import { erasureSubjectRefusal } from '../src/utils/dsrRules.js';   // an erasur
 import { probabilityAfterMove } from '../src/utils/dealProbability.js';
 import { conditionsRefused } from '../src/utils/automationEvents.js';   // a rule's conditions, refused before a save (state §0.327)
 import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an update_field value over its column, refused before a save (state §0.335)
+import { mailTosRefused } from '../src/utils/automationEvents.js';   // a To with a merge field, or not one address, refused before a save (state §0.343)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
 import { statusMove } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
 import { sentBody, shownRow } from '../src/utils/leaveOut.js';
@@ -2967,19 +2968,20 @@ test('Part 8a review fix: WIRING — the toggle and the menu\'s Pause / Resume a
 // the same rule by id). Only the server's own refusal is "not"; a landed answer that cannot be read is landed.
 // Moved in §0.327: the Save refuses a condition the engine cannot run as shown (conditionsRefused — the real one) and
 // opens the Conditions step (setStep). Moved in §0.335: it refuses an update_field value over its column (updateFieldsRefused —
-// the real one).
-const automationSave = async ({ rule = null, answer, held = '', switchOrg = false, conditions = [] }) => {
+// the real one). Moved in §0.343: it refuses a send_email To holding a merge field, or not one address (mailTosRefused — the
+// real one).
+const automationSave = async ({ rule = null, answer, held = '', switchOrg = false, conditions = [], actions = [{ type: 'create_task', params: { title: 'Call', dueOffsetDays: 1, priority: 'Medium' } }] }) => {
     const src = code(read(AUTOMATIONS));
     const modal = src.slice(src.indexOf('const AutomationModal = ('));
     const fn = between(modal, '    const handleSave = async () => {', '\n    };') + '\n    };';
     const did = { sent: [], saving: [], errors: [], held: [], saved: [], closed: 0, panelHeld: [], steps: [] };
     const handleSave = new Function('held', 'name', 'actions', 'editing', 'rule', 'trigger', 'conditions', 'setSaving', 'setError', 'setHeld',
-        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
-        held, ' Stage alert ', [{ type: 'create_task', params: { title: 'Call', dueOffsetDays: 1, priority: 'Medium' } }], !!rule, rule,
+        'requestOrg', 'stillOrg', 'dbFetch', 'onSaved', 'onClose', 'conditionsRefused', 'setStep', 'updateFieldsRefused', 'mailTosRefused', ...U4_NAMES, `${fn}\nreturn handleSave;`)(
+        held, ' Stage alert ', actions, !!rule, rule,
         'opportunity.stage_changed', conditions, (v) => did.saving.push(v), (v) => did.errors.push(v), setHeldOf(modal, (v) => did.held.push(v), null, (v) => did.panelHeld.push(v)),
         () => 'org_a', () => !switchOrg,
         async (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); if (answer instanceof Error) throw answer; return answer; },
-        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, ...U4);
+        (r) => did.saved.push(r), () => { did.closed++; }, conditionsRefused, (n) => did.steps.push(n), updateFieldsRefused, mailTosRefused, ...U4);
     await handleSave();
     return did;
 };
@@ -3045,6 +3047,22 @@ test("§0.327 the rule window's Save: a condition its trigger's events do not ca
     const fine = await automationSave({ answer, conditions: [{ field: 'to_stage', operator: 'gte', value: '1' }] });
     assert.equal(fine.sent.length, 1, 'a condition its events carry, an operator the engine reads: sent');
     assert.deepEqual(fine.sent[0][2].conditions, [{ field: 'to_stage', operator: 'gte', value: '1' }]);
+});
+
+test("§0.343 the rule window's Save: a send_email To holding a merge field, or not one address, is refused in words on the Actions step, nothing sent; one the stored rule holds is sent — RUN", async () => {
+    const answer = answerOf(201, { automation: { id: 'aut_1' } });
+    const S = (to) => ({ type: 'send_email', params: { to, subject: 'Hi', body: 'B' } });
+    const merged = await automationSave({ answer, actions: [S('{{email}}')] });
+    assert.deepEqual([merged.sent, merged.errors, merged.steps, merged.saving], [[], ['Send email (action 1): the To is sent as typed — merge fields are not filled in it. Type an email address, or leave the To blank.'], [3], []]);
+    const list = await automationSave({ answer, actions: [S('boss@co.test'), S('a@b.co, c@d.co')] });
+    assert.deepEqual([list.sent, list.errors, list.steps], [[], ['Send email (action 2): the To is not one email address that reaches someone. Type one email address, or leave the To blank.'], [3]]);
+    const fine = await automationSave({ answer, actions: [S('boss@co.test'), S('')] });
+    assert.equal(fine.sent.length, 1, 'one address, and a blank To: sent');
+    const rule = { id: 'aut_1', actions: [S('{{email}}')] };
+    const kept = await automationSave({ rule, answer: answerOf(200, { automation: { id: 'aut_1' } }), actions: [S('{{email}}')] });
+    assert.equal(kept.sent.length, 1, 'a To the stored rule holds is never asked again');
+    const anew = await automationSave({ rule, answer: answerOf(200, { automation: { id: 'aut_1' } }), actions: [S('{{owner}}')] });
+    assert.deepEqual([anew.sent, anew.steps], [[], [3]], 'one named anew on an edit: refused');
 });
 
 // Export's Pause / Enable (review fix 1c): a landed 200 whose body is not JSON was put back and said "was not paused".

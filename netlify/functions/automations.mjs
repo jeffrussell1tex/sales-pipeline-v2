@@ -21,6 +21,8 @@ import { assigneesOf } from '../../src/utils/linkIds.js';
 import { conditionsRefused } from '../../src/utils/automationEvents.js';
 // An update_field value fits the deal's column (state §0.335): Vertical, Territory and Team, 255.
 import { updateFieldsRefused } from '../../src/utils/automationEvents.js';
+// A send_email's To is sent as typed (state §0.343): one holding a merge field, or one that is not one address, is refused.
+import { mailTosRefused } from '../../src/utils/automationEvents.js';
 
 const headers = {
     'Content-Type':                'application/json',
@@ -93,6 +95,10 @@ export const handler = async (event) => {
             // naming the field, nothing written — it failed the deal's update on every firing.
             const tooLong = updateFieldsRefused(data.actions, []);
             if (tooLong) return { statusCode: tooLong.status, headers, body: JSON.stringify({ error: tooLong.error, field: tooLong.field }) };
+            // A send_email's To holding a merge field, or not one address (state §0.343; Jeff, 8 Dec: "Say To isn't merged",
+            // "Refuse at Save too"): the To is sent as typed — refused naming the action, nothing written.
+            const mergedTo = mailTosRefused(data.actions, []);
+            if (mergedTo) return { statusCode: mergedTo.status, headers, body: JSON.stringify({ error: mergedTo.error, field: mergedTo.field }) };
             // Each assignee it names is a member of this org (state §0.204): another org's, or an id that names no
             // member, is refused naming the field, and nothing is written.
             const assigned = await checkLinks(RULE_LINKS, { actions: assigneesOf(data.actions) }, null, orgId);
@@ -134,6 +140,10 @@ export const handler = async (event) => {
                 // one the stored rule holds stands — the engine skips it on the run, saying why.
                 const tooLong = updateFieldsRefused(data.actions, held.actions);
                 if (tooLong) return { statusCode: tooLong.status, headers, body: JSON.stringify({ error: tooLong.error, field: tooLong.field }) };
+                // A To holding a merge field, or not one address, named anew (state §0.343): refused naming the action; one the
+                // stored rule holds stands — the engine skips it on the run, saying why.
+                const mergedTo = mailTosRefused(data.actions, held.actions);
+                if (mergedTo) return { statusCode: mergedTo.status, headers, body: JSON.stringify({ error: mergedTo.error, field: mergedTo.field }) };
             }
             // Its conditions (state §0.327), when the save names them or a trigger: judged under the trigger the rule will
             // have. A field or operator the stored rule holds stands while its trigger does — a rule stored that way before

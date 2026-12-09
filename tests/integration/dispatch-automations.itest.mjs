@@ -17,11 +17,12 @@ import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 // The engine imports the mailer; stub it so the suite makes no outbound calls
-// and so a send_email action can be observed.
+// and so a send_email action can be observed. One address is refused as the mail service refuses one (§0.343): a 422, its
+// words naming the address — which the run must never carry.
 const sent = [];
 mock.module(new URL('../../netlify/functions/send-email.mjs', import.meta.url).href, {
     namedExports: {
-        sendEmail: async (msg) => { sent.push(msg); },
+        sendEmail: async (msg) => { if (msg.to === 'refuse@itest.local') throw Object.assign(new Error('Resend API returned 422: refuse@itest.local is invalid'), { status: 422 }); sent.push(msg); },
         emailTemplates: new Proxy({}, { get: () => () => ({ subject: '', html: '' }) }),
     },
 });
@@ -161,6 +162,7 @@ test('a silent deal: update_field cannot hand the deal to another org, the allow
     assert.equal(runs[0].status, 'success');
     assert.equal(runs[0].actionsExecuted, 3, 'the refused write does not count; the write, the email and the Slack post do');
     assert.match(runs[0].error, /field "orgId" cannot be set by a rule/, 'the refusal is on the run record');
+    assert.equal(runs[0].error.split(' · ')[1], "send_email: sent to the record's owner", 'whom it mailed, by kind — never the address (§0.343)');
 
     assert.equal(sent.length, 1);
     assert.equal(sent[0].to, 'karen-a@itest.local', 'the deal\'s rep, resolved in A');
@@ -275,6 +277,7 @@ test('a blank To and a blank Assign-to reach the record\'s OWNER, by app id (§0
     const t = await won('opp_itest_auto_anna');
     assert.deepEqual(sent.map(m => m.to), ['anna@itest.local'], 'REGRESSION: the email went to the member who took the renamed owner\'s old name');
     assert.deepEqual([t.ownerId, t.assignedTo], [ANNA, 'Anna Newname'], 'the task is hers, by her name now');
+    assert.equal((await ran('opp_itest_auto_anna')).error, "send_email: sent to the record's owner", 'the run says whom, by kind (§0.343)');
     for (const [id, words] of [['opp_itest_auto_none', /send_email: skipped — the record has no owner/], ['opp_itest_auto_ina', /send_email: skipped — the record's owner is not an active member here/], ['opp_itest_auto_pia', /send_email: skipped — the record's owner has no address to send to/]]) {
         const task = await won(id);
         assert.deepEqual(sent, [], `${id}: nothing sent`);
@@ -287,6 +290,17 @@ test('a blank To and a blank Assign-to reach the record\'s OWNER, by app id (§0
     await dispatchAutomations(A, 'lead.converted', leadEventData({ id: 'lead_itest_auto_m', firstName: 'Mo', email: 'mo@prospect.test', assignedTo: 'Anna Oldname', ownerId: ANNA }));
     await dispatchAutomations(A, 'lead.converted', leadEventData({ id: 'lead_itest_auto_n', firstName: 'No', email: null, assignedTo: 'Anna Oldname', ownerId: ANNA }));
     assert.deepEqual(sent.map(m => m.to), ['mo@prospect.test', 'anna@itest.local']);
+    const convRun = async (id) => (await runsFor(A, 'auto_itest_A_conv')).find(r => r.triggeredBy === id)?.error;
+    assert.equal(await convRun('lead_itest_auto_m'), "send_email: sent to the lead's own address", 'the run says whom (§0.343)');
+    assert.equal(await convRun('lead_itest_auto_n'), "send_email: sent to the record's owner");
+    // A web-form lead (§0.343; Jeff, 8 Dec: "Skip it, say why", "Every event, Convert too"): its own address never, nor its
+    // owner in its place — said on the run; with no address of its own, its owner as before.
+    sent.length = 0;
+    await dispatchAutomations(A, 'lead.converted', leadEventData({ id: 'lead_web_itest_auto_w', firstName: 'Wes', email: 'wes@stranger.test', assignedTo: 'Anna Oldname', ownerId: ANNA }), { outside: true });
+    assert.deepEqual(sent, [], 'a web-form lead\'s address is not mailed, nor its owner in its place');
+    assert.equal(await convRun('lead_web_itest_auto_w'), "send_email: skipped — a web-form lead's address is not mailed by a rule");
+    await dispatchAutomations(A, 'lead.converted', leadEventData({ id: 'lead_web_itest_auto_x', firstName: 'Xo', email: null, assignedTo: 'Anna Oldname', ownerId: ANNA }), { outside: true });
+    assert.deepEqual(sent.map(m => m.to), ['anna@itest.local'], 'no address of its own: its owner, as before');
 });
 
 test('a rule\'s PICKED member owns the task only while an active member here — by id or by a typed name; one who is not hands it to the record\'s owner while active, else it is unassigned; said on the run (§0.308; Jeff, 26 Nov: "B")', async () => {
@@ -318,4 +332,38 @@ test('a rule\'s PICKED member owns the task only while an active member here —
     // An active member picked by id still owns it, by their name now (§0.126) — the record's owner is not asked.
     const byId = (await tasksIn(A)).find(r => r.title === 'Id Ida');
     assert.deepEqual([byId?.ownerId, byId?.assignedTo], [KAREN_A, 'Karen Rep']);
+});
+
+test('§0.343: one address or no send, and the run says whom, never the address — on the real database', async () => {
+    const { leadEventData } = await import('../../src/utils/automationEvents.js');
+    const OLI = 'usr_itest_auto_oli';
+    await db.insert(users).values({ id: OLI, clerkUserId: 'clerk_' + OLI, name: 'Oli Comma', email: 'oli,x@itest.local', role: 'User', orgId: A });
+    invalidateRoster(A);
+    await db.insert(opportunities).values({ id: 'opp_itest_auto_oli', pipelineId: 'pipe_itest_auto', opportunityName: 'opp_itest_auto_oli', account: 'Acme', salesRep: 'Oli Comma', stage: 'Closed Won', orgId: A, ownerId: OLI });
+    const mail = (to) => [{ type: 'send_email', params: { to, subject: 'S', body: 'b' } }];
+    const RULES = ['auto_itest_A_typedbad', 'auto_itest_A_typedok', 'auto_itest_A_refuse'];
+    await db.insert(automations).values([
+        { id: RULES[0], orgId: A, name: 'Typed list', triggerEvent: 'lead.converted', conditions: [], actions: mail('a;b@itest.local'), active: true, runCount: 0 },
+        { id: RULES[1], orgId: A, name: 'Typed one', triggerEvent: 'lead.converted', conditions: [], actions: mail('boss@itest.local'), active: true, runCount: 0 },
+        { id: RULES[2], orgId: A, name: 'Typed refused', triggerEvent: 'lead.converted', conditions: [], actions: mail('refuse@itest.local'), active: true, runCount: 0 },
+    ]);
+    sent.length = 0;
+    await dispatchAutomations(A, 'lead.converted', leadEventData({ id: 'lead_itest_auto_bad', firstName: 'Mo', email: 'mo<x>@prospect.test', assignedTo: 'Anna Newname', ownerId: 'usr_itest_auto_anna' }));
+    const runOf = async (rule, id) => (await runsFor(A, rule)).find(r => r.triggeredBy === id);
+    const [bad, ok, refused, blank] = await Promise.all([...RULES, 'auto_itest_A_conv'].map((r) => runOf(r, 'lead_itest_auto_bad')));
+    assert.deepEqual([bad.status, bad.error], ['success', 'send_email: skipped — the To typed is not one email address that reaches someone']);
+    assert.deepEqual([ok.status, ok.error], ['success', 'send_email: sent to the To typed']);
+    assert.deepEqual([refused.status, refused.error], ['error', 'send_email: not sent to the To typed — the mail service refused it (422)'], 'REGRESSION: the mail service\'s words, an address in them, on the run');
+    assert.deepEqual([blank.status, blank.error], ['success', "send_email: skipped — the lead's own address is not one email address that reaches someone"]);
+    sent.length = 0;
+    const [o] = await db.select().from(opportunities).where(eq(opportunities.id, 'opp_itest_auto_oli'));
+    await dispatchAutomations(A, 'opportunity.won', dealEventData(o, { from_stage: 'Contracts', to_stage: 'Closed Won' }));
+    assert.equal((await runOf('auto_itest_A_won', 'opp_itest_auto_oli')).error, "send_email: skipped — the record's owner's address is not one email address that reaches someone");
+    assert.deepEqual(sent, [], 'an owner\'s address that is a list: no send');
+    // No address on any run this test wrote; org B has no run of A's events.
+    const mine = (await db.select().from(automationRuns).where(eq(automationRuns.orgId, A))).filter((r) => ['lead_itest_auto_bad', 'opp_itest_auto_oli'].includes(r.triggeredBy));
+    assert.equal(mine.length, 5);
+    for (const r of mine) assert.ok(!JSON.stringify(r).includes('@'), `${r.automationId}: no address on the run`);
+    assert.equal((await db.select().from(automationRuns).where(and(eq(automationRuns.orgId, B), eq(automationRuns.triggeredBy, 'lead_itest_auto_bad')))).length, 0);
+    await db.update(automations).set({ active: false }).where(and(eq(automations.orgId, A), eq(automations.triggerEvent, 'lead.converted')));
 });

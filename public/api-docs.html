@@ -730,7 +730,7 @@
 
   <!-- ══════════════════════════════════════ LEADS ══════════ -->
   <h2 id="leads">Leads</h2>
-  <p>Leads are prospective contacts that haven't yet been qualified into opportunities. The API fires <code>lead.created</code> and <code>lead.converted</code> webhooks automatically. Converting a lead (setting <code>status: "Converted"</code>) auto-sets <code>convertedAt</code>.</p>
+  <p>Leads are prospective contacts that haven't yet been qualified into opportunities. The API fires <code>lead.created</code> and <code>lead.converted</code> webhooks automatically. Converting a lead (setting <code>status: "Converted"</code>) for the first time sets <code>convertedAt</code>; it is the server's — never cleared or moved.</p>
 
   <h3>The lead object</h3>
   <table>
@@ -746,7 +746,7 @@
       <tr><td>score</td><td>number</td><td>Lead score 0–100. Defaults to 50.</td></tr>
       <tr><td>estimatedARR</td><td>number</td><td>Estimated deal value.</td></tr>
       <tr><td>assignedTo</td><td>string</td><td>Assigned rep display name.</td></tr>
-      <tr><td>convertedAt</td><td>string</td><td>Auto-set to today when <code>status</code> is first set to <code>Converted</code>.</td></tr>
+      <tr><td>convertedAt</td><td>string</td><td>Set by the server to the day (UTC) the lead is first converted; never cleared or moved. A create or save naming another value is refused (400, <code>field: "convertedAt"</code>).</td></tr>
       <tr><td>firstTouchDate</td><td>string</td><td>Auto-set when the lead is first assigned or status moves beyond New.</td></tr>
       <tr><td>notes</td><td>string</td><td>Free-form notes.</td></tr>
     </tbody>
@@ -793,7 +793,7 @@
       <span class="endpoint-desc">Update a lead</span>
     </div>
     <div class="endpoint-body">
-      <p>Upserts by <code>id</code>. Setting <code>status: "Converted"</code> for the first time auto-populates <code>convertedAt</code> and fires the <code>lead.converted</code> webhook.</p>
+      <p>Updates the lead with this <code>id</code>. A lead this organization does not hold is a <code>404</code>: a PUT never creates a lead (create one with POST); fields left out keep their stored values. Setting <code>status: "Converted"</code> for the first time sets <code>convertedAt</code> and fires the <code>lead.converted</code> webhook — once per lead: a lead moved out of Converted and back fires it no more.</p>
       <pre>-d <span class="str">'{
   "id": "lead_web_001",
   "status": "Converted",
@@ -936,7 +936,7 @@
       <tr><td><span class="tag tag-event">opportunity.won</span></td><td>Stage is set to "Closed Won".</td></tr>
       <tr><td><span class="tag tag-event">opportunity.lost</span></td><td>Stage is set to "Closed Lost".</td></tr>
       <tr><td><span class="tag tag-event">lead.created</span></td><td>A new lead is created.</td></tr>
-      <tr><td><span class="tag tag-event">lead.converted</span></td><td>A lead's status is first set to "Converted".</td></tr>
+      <tr><td><span class="tag tag-event">lead.converted</span></td><td>A lead's status is first set to "Converted" (once per lead).</td></tr>
       <tr><td><span class="tag tag-event">task.overdue</span></td><td>A task passes its due date without being completed.</td></tr>
       <tr><td><span class="tag tag-event">task.completed</span></td><td>A task is marked complete.</td></tr>
       <tr><td><span class="tag tag-event">spiff.claimed</span></td><td>A SPIFF incentive is claimed by a rep.</td></tr>

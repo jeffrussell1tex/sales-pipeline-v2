@@ -572,6 +572,7 @@ export const ANSWERS = {
             ["a create naming the caller is theirs to make", "201 201 201 disp tech ro unk out"],
             ["a save of another rep's lead", "200 200 own disp tech ro unk out"],
             ["a save of the caller's own lead, its owner sent unchanged", "200 200 200 disp tech ro unk out"],
+            ["a rep converting their own lead — its first conversion, claimed in the write's batch (state §0.343)", "200 200 200 disp tech ro unk out"],
             ["a rep giving up their own lead (the owner changes)", "200 200 reassign disp tech ro unk out"],
             ["a rep naming a name nobody holds on an unassigned lead (only the name changes)", "200 200 reassign disp tech ro unk out"],
             ["the org-wide wipe is an Admin's", "200 role role disp tech ro unk out"],

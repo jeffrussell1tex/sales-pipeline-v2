@@ -18,7 +18,7 @@ export const WEB_LEAD_SOURCE = 'Web Form';
 // A web-form lead's id: lead-intake.mjs makes every one `lead_web_<uuid>` — the one mark of where a lead came from that a
 // member's save keeps (its source is the org's own setting and a member can type it). A rule's Slack post for such a
 // lead, made by the form or by a rep's Convert, is read by Slack as written (state §0.330; Jeff, 4 Dec: "Yes, verbatim
-// the whole post", "Verbatim it"). "From outside" means made by lead-intake.mjs, known by this id alone: a lead a member
+// the whole post", "Verbatim it"); a rule's email with no To never goes to its address (state §0.343). "From outside" means made by lead-intake.mjs, known by this id alone: a lead a member
 // types or imports is the org's own, whatever stranger's words it holds; a member's create naming an id like this one
 // posts as the org's own, and only its Convert is read as written — more verbatim, never less.
 export const WEB_LEAD_ID = 'lead_web_';

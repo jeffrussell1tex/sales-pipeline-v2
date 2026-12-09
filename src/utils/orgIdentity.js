@@ -7,12 +7,28 @@ const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 // A plain address: something@something.tld, no spaces or angle brackets. Anything else is not used as a reply
 // address — Resend refuses a malformed reply_to, and the email would not go out — nor is either of the roster's
-// placeholders (state §0.293): well formed, and they reach no one.
+// placeholders (state §0.293): well formed, and they reach no one. Not one address: a recipient is `oneAddress` (§0.343).
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 // The roster's own two, stored where a member has no address: one added with none (users.mjs sanitize), one who signed in
 // with none in Clerk (_lib.mjs ensureRosterRow).
 export const isPlaceholderEmail = (v) => /@(placeholder\.local|no-email\.invalid)$/i.test(clean(v));
 export const emailOrNull = (v) => { const s = clean(v); return EMAIL_RE.test(s) && !isPlaceholderEmail(s) ? s : null; };
+
+// One address alone (state §0.343; Jeff, 8 Dec: "Check the address first") — what a send hands Resend as ONE recipient.
+// emailOrNull is a reply address's check: a comma, a semicolon, `?`, `#`, `&`, `%`, an invisible character and a
+// malformed host pass it. This is a plain ASCII address: a dot-atom local part — RFC 5322's atext without `!` and `%`
+// (they route a mail on to another host), `?`, `#` and `&` (a link's marks) and `{` `}` (a merge field's; a To is never
+// merged) — then one @ and a host of two or more labels (letters, digits, inner hyphens); its local part at most 64
+// characters, the whole at most 254; never one of the roster's stand-ins. Anything else — a list, a display name, a quoted
+// or bracketed part, a space, a control or invisible character, a letter outside ASCII — is not one address. Trimmed.
+const ONE_ADDRESS_RE = /^[A-Za-z0-9'*+/=^_`|~$-]+(?:\.[A-Za-z0-9'*+/=^_`|~$-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+export const ONE_ADDRESS_MAX = 254;
+export const ONE_ADDRESS_LOCAL_MAX = 64;
+export const oneAddress = (v) => {
+    if (typeof v !== 'string') return null;
+    const s = v.trim();
+    return s.length <= ONE_ADDRESS_MAX && s.indexOf('@') <= ONE_ADDRESS_LOCAL_MAX && ONE_ADDRESS_RE.test(s) && emailOrNull(s) === s ? s : null;
+};
 
 /**
  * @param {{ displayName?, address?, city?, state?, zip?, phone?, supportEmail? }} profile  the Company profile

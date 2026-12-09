@@ -130,13 +130,9 @@ export const skippedWords = (skipped) => (Array.isArray(skipped) && skipped.leng
 
 // ── AT MOST ONCE ─────────────────────────────────────────────────────────────
 
-/** A send's outcome: 'sent' (no error); 'refused' — known not sent; 'unknown' — it may have gone. */
-export function outcomeOfSend(err) {
-    if (!err) return 'sent';
-    if (err.notSent === true) return 'refused';
-    if (Number.isInteger(err.status) && err.status >= 400 && err.status < 500) return 'refused';
-    return 'unknown';
-}
+// A send's outcome — 'sent', 'refused' (known not sent) or 'unknown' (it may have gone): its own module since §0.343, read
+// by the rules engine too.
+export { outcomeOfSend } from './sendOutcome.js';
 
 const OUTCOME_WHY = Object.freeze({ refused: 'the mail service refused it', notTried: 'not tried — out of time', unknown: 'no answer came back' });
 const listed = (os) => os.map((o) => `${o.name} (${OUTCOME_WHY[o.outcome]})`).join('; ');

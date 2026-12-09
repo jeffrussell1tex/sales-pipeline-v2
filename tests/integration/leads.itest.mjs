@@ -54,12 +54,15 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     },
 });
 // Webhooks / automations fire on lead create; stub them so the test makes no
-// outbound calls and stays focused on org isolation.
+// outbound calls and stays focused on org isolation. Since §0.343 they record what
+// fired — org, event and lead — so lead.converted's once per lead is read on the
+// real database; they still send nothing.
+const fired = [];
 mock.module(new URL('../../netlify/functions/webhooks.mjs', import.meta.url).href, {
-    namedExports: { dispatchWebhook: async () => {} },
+    namedExports: { dispatchWebhook: async (orgId, evt, data) => { fired.push(['webhook', orgId, evt, data?.id, data?.converted_at ?? null]); } },
 });
 mock.module(new URL('../../netlify/functions/dispatch-automations.mjs', import.meta.url).href, {
-    namedExports: { dispatchAutomations: async () => {} },
+    namedExports: { dispatchAutomations: async (orgId, evt, data) => { fired.push(['rules', orgId, evt, data?.id]); } },
 });
 
 const { handler } = await import('../../netlify/functions/leads.mjs');
@@ -432,4 +435,74 @@ test('Admin POST with the key ABSENT keeps caller-owns-what-they-create', async 
     // The suite's Admin caller shares REP_A's clerkUserId, so caller-owned
     // resolves to REP_A here — the point is it is NOT null.
     assert.equal(row.ownerId, REP_A, 'an absent key must not become the pool seed — API callers are unchanged');
+});
+
+// ── lead.converted once per lead (state §0.343; Jeff, 8 Dec: "File all, fix re-convert now", "Close it now") ──────────
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+const convertedOf = (id) => fired.filter((f) => f[2] === 'lead.converted' && f[3] === id);
+const put = async (org, body) => { const res = await handler(ev(org, 'PUT', body)); return { status: res.statusCode, body: JSON.parse(res.body || '{}') }; };
+const rowOf = async (id) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+const WORDS = "A lead's converted date is set by the server when the lead is first converted, so a create or save may not name it.";
+
+test('§0.343 lead.converted fires on the first conversion only — on the real database, the date kept', async () => {
+    assert.equal((await handler(ev(A, 'POST', { id: 'lead_conv_once', firstName: 'Once', status: 'Qualified' }))).statusCode, 201);
+    fired.length = 0;
+    assert.equal((await put(A, { id: 'lead_conv_once', status: 'Converted' })).status, 200);
+    assert.deepEqual(convertedOf('lead_conv_once'), [['webhook', A, 'lead.converted', 'lead_conv_once', todayUtc()], ['rules', A, 'lead.converted', 'lead_conv_once']]);
+    assert.equal((await rowOf('lead_conv_once')).convertedAt, todayUtc());
+    // Out and back in: neither fires again; the first date stands.
+    assert.equal((await put(A, { id: 'lead_conv_once', status: 'Qualified' })).status, 200);
+    assert.equal((await put(A, { id: 'lead_conv_once', status: 'Converted' })).status, 200);
+    assert.equal(convertedOf('lead_conv_once').length, 2, 'REGRESSION: lead.converted fired again on a second move into Converted');
+    const row = await rowOf('lead_conv_once');
+    assert.deepEqual([row.status, row.convertedAt], ['Converted', todayUtc()]);
+});
+
+test('§0.343 a body naming the converted date is refused, nothing written — a save clearing it, a create, an import row; the stored one named again taken', async () => {
+    assert.equal((await handler(ev(A, 'POST', { id: 'lead_conv_named', firstName: 'Named', status: 'Qualified' }))).statusCode, 201);
+    await put(A, { id: 'lead_conv_named', status: 'Converted' });
+    const stored = (await rowOf('lead_conv_named')).convertedAt;
+    for (const body of [{ id: 'lead_conv_named', status: 'Qualified', convertedAt: null }, { id: 'lead_conv_named', convertedAt: '2027-01-01' }]) {
+        const r = await put(A, body);
+        assert.deepEqual([r.status, r.body], [400, { error: WORDS, field: 'convertedAt' }], JSON.stringify(body));
+    }
+    const kept = await rowOf('lead_conv_named');
+    assert.deepEqual([kept.status, kept.convertedAt], ['Converted', stored], 'nothing written');
+    const create = await handler(ev(A, 'POST', { id: 'lead_conv_dated', firstName: 'Dated', convertedAt: '2026-01-01' }));
+    assert.equal(create.statusCode, 400);
+    assert.equal(await rowOf('lead_conv_dated'), undefined, 'no create');
+    const bulk = await handler(ev(A, 'POST', [{ id: 'lead_conv_b1', firstName: 'B1' }, { id: 'lead_conv_b2', firstName: 'B2', convertedAt: '2026-01-01' }]));
+    assert.deepEqual([bulk.statusCode, JSON.parse(bulk.body)], [400, { error: WORDS, field: 'convertedAt', ids: ['lead_conv_b2'] }]);
+    assert.equal(await rowOf('lead_conv_b1'), undefined, 'a batch refused whole');
+    const again = await put(A, { id: 'lead_conv_named', notes: 'n', convertedAt: stored });
+    assert.equal(again.status, 200, 'the stored date named again is taken');
+});
+
+test('§0.343 a lead created Converted with no date fires once on its first move back in, then never; org B neither changes nor fires A\'s lead', async () => {
+    assert.equal((await handler(ev(A, 'POST', { id: 'lead_conv_born', firstName: 'Born', status: 'Converted' }))).statusCode, 201);
+    fired.length = 0;
+    await put(A, { id: 'lead_conv_born', notes: 'saved Converted again' });
+    assert.deepEqual(convertedOf('lead_conv_born'), [], 'stored Converted: nothing fires');
+    await put(A, { id: 'lead_conv_born', status: 'Working' });
+    await put(A, { id: 'lead_conv_born', status: 'Converted' });
+    assert.equal(convertedOf('lead_conv_born').length, 2, 'its first move back in: once (the edge, filed)');
+    await put(A, { id: 'lead_conv_born', status: 'Working' });
+    await put(A, { id: 'lead_conv_born', status: 'Converted' });
+    assert.equal(convertedOf('lead_conv_born').length, 2, 'then never');
+    const b = await put(B, { id: 'lead_conv_born', status: 'Working' });
+    assert.equal(b.status, 404);
+    assert.equal(fired.filter((f) => f[1] === B).length, 0, 'nothing fired under B');
+    assert.equal((await rowOf('lead_conv_born')).status, 'Converted', 'A\'s lead unchanged');
+});
+
+test('§0.343 RACE ("Close it now"): two saves converting one lead at once fire lead.converted once', async () => {
+    for (let i = 0; i < 3; i++) {
+        const id = `lead_conv_race_${i}`;
+        assert.equal((await handler(ev(A, 'POST', { id, firstName: 'Race', status: 'Qualified' }))).statusCode, 201);
+        fired.length = 0;
+        const answers = await Promise.all([put(A, { id, status: 'Converted' }), put(A, { id, status: 'Converted', notes: 'the other press' })]);
+        assert.deepEqual(answers.map((a) => a.status), [200, 200]);
+        assert.equal(convertedOf(id).length, 2, `${id}: one webhook and one rules dispatch — never two of each`);
+        assert.equal((await rowOf(id)).convertedAt, todayUtc());
+    }
 });

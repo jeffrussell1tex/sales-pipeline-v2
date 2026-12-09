@@ -13,6 +13,9 @@ import { AUTOMATION_TRIGGERS, TRIGGER_GROUPS, HOURLY_TRIGGERS, UPDATABLE_FIELD_O
 // The operators the engine reads, and a condition it cannot run as shown (state §0.327): drawn as itself, the save refused.
 import { CONDITION_OPERATORS, TASK_PRIORITIES, heldFieldLabel, conditionRefusal, conditionsRefused } from '../../../utils/automationEvents.js';
 import { updateFieldPatch, updateFieldsRefused } from '../../../utils/automationEvents.js';
+// A send_email's To is sent as typed (state §0.343): one holding a merge field, or not one address, is refused at Save, as
+// the server refuses it; a run's words drawn a line each — whom a mail was for by kind.
+import { mailTosRefused, runLines } from '../../../utils/automationEvents.js';
 
 const ACTION_TYPES = [
     { value:'create_task',  label:'Create task',       icon:'✅' },
@@ -40,12 +43,16 @@ const inp = { padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T
 const sel = { ...inp, appearance:'none', cursor:'pointer' };
 
 // Module scope (§16). `fields` are the event's fields — the merge fields a
-// title, notes, subject or body may name as {{key}}.
-const MergeHint = ({ fields }) => (
+// title, notes, subject or body may name as {{key}}. `only` names the inputs they fill where an action has one they do
+// not: a send_email's To is sent as typed (state §0.343).
+const MergeHint = ({ fields, only }) => (
     <div style={{ fontSize:11, color:T.inkMuted, marginTop:8, lineHeight:1.5 }}>
-        Merge fields: {fields.map(f => <code key={f.key} style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5, marginRight:6 }}>{'{{' + f.key + '}}'}</code>)}
+        Merge fields{only ? ` (${only} only)` : ''}: {fields.map(f => <code key={f.key} style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5, marginRight:6 }}>{'{{' + f.key + '}}'}</code>)}
     </div>
 );
+
+// What a send_email's To does (state §0.343; Jeff, 8 Dec: "Say To isn't merged"): sent as typed; a blank one is mailRecipient's rule.
+const TO_HELP = "Sent as typed — merge fields are not filled in the To. Left blank: on a lead trigger, the lead's own email — never a web-form lead's (that send is skipped, and the run history says why); otherwise, or when the lead has no email, the record's owner.";
 
 const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction, fields, roster }) => {
     // The Assign-to select's value and options from the org's roster (§0.126).
@@ -80,12 +87,13 @@ const ActionEditor = ({ action, idx, actions, setAction, setAssignee, delAction,
             {action.type === 'send_email' && (
                 <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>To (email)</label>
-                        <input value={action.params.to||''} onChange={e => setAction(idx,'to',e.target.value)} placeholder="leave blank = the lead's own email, else the record's owner" style={inp}/></div>
+                        <input value={action.params.to||''} onChange={e => setAction(idx,'to',e.target.value)} placeholder="one email address, or leave blank" style={inp}/>
+                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, lineHeight:1.5 }}>{TO_HELP}</div></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Subject</label>
                         <input value={action.params.subject||''} onChange={e => setAction(idx,'subject',e.target.value)} style={inp}/></div>
                     <div><label style={{ display:'block', fontSize:10.5, fontWeight:600, color:T.inkMid, marginBottom:3 }}>Body</label>
                         <textarea value={action.params.body||''} onChange={e => setAction(idx,'body',e.target.value)} rows={3} style={{ ...inp, resize:'vertical' }}/></div>
-                    <MergeHint fields={fields}/>
+                    <MergeHint fields={fields} only="Subject and Body"/>
                 </div>
             )}
             {action.type === 'send_slack' && (
@@ -179,6 +187,10 @@ const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => 
         // A value longer than the deal's column, the server's rule (state §0.335): one the stored rule holds stands.
         const tooLong = updateFieldsRefused(actions, editing ? rule?.actions : []);
         if (tooLong) { setError(`Update field: ${tooLong.error}`); return; }
+        // A To holding a merge field, or not one address (state §0.343; Jeff, 8 Dec: "Say To isn't merged", "Refuse at Save
+        // too"): the server's rule, said on the Actions step, where the To is; one the stored rule holds stands.
+        const mergedTo = mailTosRefused(actions, editing ? rule?.actions : []);
+        if (mergedTo) { setError(mergedTo.error); setStep(3); return; }
         if (actions.some(a => a.type === 'webhook' && !a.params?.url?.trim())) { setError('Fire webhook: an endpoint URL is required'); return; }
         if (actions.some(a => a.type === 'send_slack' && !a.params?.message?.trim())) { setError('Post to Slack: a message is required'); return; }
         setSaving(true); setError('');
@@ -512,7 +524,7 @@ export const AutomationsDetail = ({ onBack }) => {
                                         background: run.status==='success'?T.ok : run.status==='skipped'?T.inkMuted : T.danger }}/>
                                     <div style={{ flex:1, minWidth:0 }}>
                                         <div style={{ fontSize:12.5, fontWeight:600, color:T.ink, textTransform:'capitalize' }}>{run.status}</div>
-                                        {run.error && <div style={{ fontSize:11, color:T.danger, marginTop:1, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{run.error}</div>}
+                                        {runLines(run.error).map((l, j) => <div key={j} style={{ fontSize:11, color: l.sent ? T.inkMid : T.danger, marginTop:1, overflowWrap:'anywhere' }}>{l.text}</div>)}
                                         {run.triggeredBy && <div title={run.triggeredBy} style={{ fontSize:11, color:T.inkMuted, marginTop:1 }}>Triggered by: {recordName(run, lists)}</div>}
                                     </div>
                                     <div style={{ fontSize:11, color:T.inkMuted, flexShrink:0 }}>{fmtRunAge(run.createdAt)}</div>

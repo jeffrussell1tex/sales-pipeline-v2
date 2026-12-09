@@ -37,6 +37,7 @@ export const REQUESTS = {
         { what: 'a create naming the caller is theirs to make', method: 'POST', userId: REP, body: { id: 'n1', company: 'Acme', assignedTo: 'Rae Crm2' }, rows: lead(MINE) },
         { what: "a save of another rep's lead", method: 'PUT', userId: REP, body: { id: 'x1', title: 'COO' }, rows: lead(OTHERS) },
         { what: "a save of the caller's own lead, its owner sent unchanged", method: 'PUT', userId: REP, body: { id: 'x1', title: 'COO', assignedTo: 'Rae Crm2' }, rows: lead(MINE) },
+        { what: "a rep converting their own lead — its first conversion, claimed in the write's batch (state §0.343)", method: 'PUT', userId: REP, body: { id: 'x1', status: 'Converted' }, rows: lead(MINE) },
         { what: 'a rep giving up their own lead (the owner changes)', method: 'PUT', userId: REP, body: { id: 'x1', assignedTo: '' }, rows: lead(MINE) },
         { what: 'a rep naming a name nobody holds on an unassigned lead (only the name changes)', method: 'PUT', userId: REP, body: { id: 'x1', assignedTo: 'Nobody Crm2' }, rows: lead(null) },
         { what: "the org-wide wipe is an Admin's", method: 'DELETE', userId: REP, qs: { clear: 'true' }, rows: lead(MINE) },

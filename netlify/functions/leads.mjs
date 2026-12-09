@@ -1,12 +1,13 @@
 import { db } from '../../db/index.js';
 import { leads } from '../../db/schema.js';
-import { eq, asc, and } from 'drizzle-orm';
+import { eq, asc, and, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { dispatchWebhook } from './webhooks.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
 import { leadEventData } from '../../src/utils/automationEvents.js';
 import { fromWebForm } from '../../src/utils/webToLead.js';
+import { convertedAtRefused, firstConversion } from '../../src/utils/leadConversion.js';   // the converted date is the server's (state §0.343)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkInsert, assertOwnership,
     stampOwnerId, stampOwnerIds, ownerIdForUpdate, resolveOwnerId, ambiguousOwnerResponse,
@@ -129,6 +130,9 @@ export const handler = async (event) => {
             if (Array.isArray(data)) {
                 if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ leads: [], inserted: 0, failed: [] }) };
                 if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                // A lead's converted date is the server's (state §0.343): a batch naming one is refused whole, naming its rows.
+                const dated = data.filter(d => convertedAtRefused(d, null));
+                if (dated.length) return { statusCode: 400, headers, body: JSON.stringify({ ...convertedAtRefused(dated[0], null), ids: dated.map(d => d.id) }) };
 
                 // Config read ONCE for the batch, not once per row.
                 const cfgBulk = await getLeadScoring(orgId);
@@ -186,6 +190,8 @@ export const handler = async (event) => {
             // callers that never mention assignment are unchanged. Mention
             // detection mirrors 18b13's rule on the update path.
             const explicitlyUnassigned = canSeeAll(userRole) && ('assignedTo' in data) && !suppliedNamePost;
+            const datedPost = convertedAtRefused(data, null);   // the converted date is the server's (state §0.343)
+            if (datedPost) return { statusCode: 400, headers, body: JSON.stringify(datedPost) };
 
             const cleanPost = sanitize(data);
             const cfgPost = await getLeadScoring(orgId);
@@ -232,7 +238,6 @@ export const handler = async (event) => {
                 table: leads, entity: 'lead', id: data.id, orgId, userId, userRole, headers, row: existing,
             });
             if (forbiddenPut) return forbiddenPut;
-            const wasConverted = existing?.status === 'Converted';
 
             // ── Partial-update merge (the users.mjs mergeForUpdate pattern, minus
             // the blob flatten: lead rows are flat). sanitize() below REBUILDS the
@@ -265,9 +270,10 @@ export const handler = async (event) => {
             // governs which ROWS a rep may edit; this governs one FIELD on them.
             //
             // Denied only on an actual CHANGE, not on any mention of the key:
-            // LeadForm spreads the stored row, so a rep's ordinary edit carries
-            // an UNCHANGED assignedTo and must keep working. Both halves are
-            // compared — the resolved owner id AND the display-name string —
+            // a caller may send the stored row back whole (an API client does), so
+            // a rep's ordinary edit can carry an UNCHANGED assignedTo and must keep
+            // working. Both halves are compared — the resolved owner id AND the
+            // display-name string —
             // because they can disagree exactly once: a name that resolves to
             // nobody on an unassigned row is null === null on the id side while
             // writing a label that makes the lead LOOK assigned. Fail closed on
@@ -279,13 +285,17 @@ export const handler = async (event) => {
                     return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only managers and admins can change lead assignment. You can request an unassigned lead instead.' }) };
                 }
             }
+            // The converted date is the server's (state §0.343): a body naming any but the stored one is refused, nothing written.
+            const datedPut = convertedAtRefused(data, existing);
+            if (datedPut) return { statusCode: 400, headers, body: JSON.stringify(datedPut) };
             if (ownPut.change) clean.ownerId = ownPut.ownerId;
             const today = new Date().toISOString().slice(0, 10);
 
-            // Auto-set convertedAt the first time status flips to Converted
-            if (!wasConverted && clean.status === 'Converted' && !clean.convertedAt) {
-                clean.convertedAt = today;
-            }
+            // A lead's first conversion (state §0.343): the stored row not Converted and holding no converted date, this one
+            // Converted. Only then is the date stamped. The merge carries the stored date otherwise (a body may name only that
+            // one, refused above), and the write holds it in its own SQL — never cleared, never moved.
+            const firstConvert = firstConversion(existing, clean);
+            if (firstConvert) clean.convertedAt = today;
 
             // Auto-set firstTouchDate once — when the lead is first assigned or
             // status moves beyond New for the first time. Never overwrite once set.
@@ -304,17 +314,35 @@ export const handler = async (event) => {
 
             const { id, ...updateData } = clean;
             const mine = await ownerWriteFilter({ table: leads, entity: 'lead', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const [upserted] = await db.insert(leads).values({ ...clean, orgId })
-                .onConflictDoUpdate({ target: leads.id, setWhere: and(eq(leads.orgId, orgId), mine), set: { ...updateData, updatedAt: new Date() } })
+            const write = db.insert(leads).values({ ...clean, orgId })
+                .onConflictDoUpdate({ target: leads.id, setWhere: and(eq(leads.orgId, orgId), mine), set: { ...updateData, convertedAt: sql`coalesce(nullif(btrim(${leads.convertedAt}), ''), ${updateData.convertedAt ?? null})`, updatedAt: new Date() } })
                 .returning();
+            // The first conversion claimed in the write's own batch (state §0.343; Jeff, 8 Dec: "Close it now"): the row, in this
+            // org and still the caller's or nobody's, holding no converted date and not Converted — stamped now. Two saves
+            // converting one lead at once: the second's claim waits on the first's and finds the date, so lead.converted fires once.
+            let upserted, claimedConversion = false;
+            if (firstConvert) {
+                const [claim, rows] = await db.batch([
+                    db.update(leads).set({ convertedAt: today })
+                        .where(and(eq(leads.id, data.id), eq(leads.orgId, orgId), mine, sql`nullif(btrim(${leads.convertedAt}), '') is null`, sql`${leads.status} is distinct from 'Converted'`))
+                        .returning({ id: leads.id }),
+                    write,
+                ]);
+                claimedConversion = claim.length > 0;
+                [upserted] = rows;
+            } else {
+                [upserted] = await write;
+            }
 
             // Org-scoped upsert returns nothing if the row isn't in this org
             // (e.g. a cross-tenant id) — treat as not-found instead of crashing. Nor, since §0.275, for a rep's
             // write on a lead reassigned since the check: still here, the ownership refusal.
             if (!upserted) return await missedWrite({ table: leads, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Lead not found in your organization' }) } });
 
-            // Webhook: lead.converted — only fires the first time status flips to Converted
-            if (!wasConverted && upserted.status === 'Converted') {
+            // lead.converted — the webhook and the rules — on the lead's first conversion only (state §0.343; Jeff, 8 Dec: "File
+            // all, fix re-convert now"): the save that claimed it. A lead moved out of Converted and back keeps its date and fires
+            // neither again. It fired on every move into Converted while this comment said once.
+            if (claimedConversion) {
                 await dispatchWebhook(orgId, 'lead.converted', {
                     id:            upserted.id,
                     first_name:    upserted.firstName,

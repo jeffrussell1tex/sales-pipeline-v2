@@ -39,6 +39,7 @@ import { probabilityOf, probabilityOfCell } from './dealProbability.js';
 import { categoryOf, categoryToStore } from './stages.js';
 import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
+import { oneAddress } from './orgIdentity.js';   // one address alone (state §0.343)
 
 const str = (v, max = 500) => (typeof v === 'string' ? v : v == null ? '' : String(v)).trim().slice(0, max);
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
@@ -308,14 +309,51 @@ export function dealIdOfEvent(triggerEvent, data) {
 }
 
 // Who a send_email with no To reaches (state §0.305): the rule's address; a lead's own address; else the record's owner, by app id
-// (the engine reads their row in the org and asks `ownerToMail`) — never a name the record carries. → { to } | { ownerId } | { skip }.
-export function mailRecipient(triggerEvent, params, data) {
+// (the engine reads their row in the org and asks `ownerToMail`) — never a name the record carries.
+// Never a web-form lead's own address (state §0.343; Jeff, 8 Dec: "Skip it, say why", "Every event, Convert too"): on an event
+// dispatched from outside — `outside`, the dispatch's own flag, as the rule's Slack post reads it — a blank To with a lead's
+// address is a skip, said on the run, never the record's owner in its place; a typed To is the Admin's and is sent.
+// Each recipient names its kind — whom the run says it mailed, never the address (Jeff: "Run says whom it mailed").
+// → { to, kind: 'typed' | 'lead' } | { ownerId, kind: 'owner' } | { skip }.
+export function mailRecipient(triggerEvent, params, data, outside = false) {
     const to = str(params?.to, 320);
-    if (to) return { to };
+    if (to) return { to, kind: 'typed' };
     const d = data && typeof data === 'object' ? data : {};
-    if (triggerOf(triggerEvent)?.entity === 'lead' && str(d.email, 320)) return { to: str(d.email, 320) };
-    return d.owner_id ? { ownerId: d.owner_id } : { skip: 'the record has no owner' };
+    if (triggerOf(triggerEvent)?.entity === 'lead' && str(d.email, 320)) return outside ? { skip: "a web-form lead's address is not mailed by a rule" } : { to: str(d.email, 320), kind: 'lead' };
+    return d.owner_id ? { ownerId: d.owner_id, kind: 'owner' } : { skip: 'the record has no owner' };
 }
+
+// Whom a rule's email was for, said on its run by kind — never the address (state §0.343; Jeff, 8 Dec: "Run says whom it mailed").
+export const MAIL_KIND_WORDS = Object.freeze({ typed: 'the To typed', lead: "the lead's own address", owner: "the record's owner" });
+// Why a rule's email is not sent to the address its recipient names (state §0.343; Jeff, 8 Dec: "Check the address first"):
+// said by the recipient's kind, never the address.
+export const MAIL_ADDRESS_SKIPS = Object.freeze({
+    typed: "the To typed is not one email address that reaches someone",
+    lead:  "the lead's own address is not one email address that reaches someone",
+    owner: "the record's owner's address is not one email address that reaches someone",
+});
+const ownKey = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+/** The one address a rule's email goes to: { to } — or { skip }, in the words above; a kind not named is skipped too. */
+export function mailAddressCheck(kind, address) {
+    const known = ownKey(MAIL_ADDRESS_SKIPS, kind);
+    const to = known ? oneAddress(address) : null;
+    return to ? { to } : { skip: known ? MAIL_ADDRESS_SKIPS[kind] : "the recipient's address is not one email address that reaches someone" };
+}
+// A send's line on the run: sent, or not / may have been by the send's outcome (sendOutcome.js outcomeOfSend — the one
+// at-most-once rule; the engine hands it in, so this module stays the screen's too).
+export function mailRunWords(kind, outcome = 'sent', status = null) {
+    const whom = ownKey(MAIL_KIND_WORDS, kind) ? MAIL_KIND_WORDS[kind] : 'its recipient';
+    if (outcome === 'sent') return `sent to ${whom}`;
+    if (outcome === 'refused') return Number.isInteger(status) ? `not sent to ${whom} — the mail service refused it (${status})` : `not sent to ${whom} — the mail service is not set up`;
+    return `may have been sent to ${whom} — the mail service did not confirm it`;
+}
+// A run's words are its parts joined by ' · ' (the engine's one join); a part holding the separator — a typed name in a
+// skip's words — is kept one line (state §0.343; Jeff, 8 Dec: "Clean run lines").
+export const RUN_SEPARATOR = ' · ';
+export const runPart = (s) => String(s ?? '').split(RUN_SEPARATOR).join(', ');
+// A run's words, a line each, as the engine joins them; a sent mail's line is information, every other one a warning.
+const MAIL_SENT_LINE = 'send_email: sent to ';
+export const runLines = (text) => String(text ?? '').split(RUN_SEPARATOR).map((s) => s.trim()).filter(Boolean).map((t) => ({ text: t, sent: t.startsWith(MAIL_SENT_LINE) }));
 
 export function taskFromAction(action, triggerEvent, data, { now = new Date(), id } = {}) {
     const p = (action && action.params && typeof action.params === 'object') ? action.params : {};
@@ -425,6 +463,29 @@ export function updateFieldsRefused(actions, heldActions) {
         if (patch.ok || !patch.tooLong) continue;
         if (held.has(JSON.stringify([String(a.params?.field ?? ''), String(a.params?.value ?? '')]))) continue;
         return { status: 400, error: patch.reason + '.', field: 'actions' };
+    }
+    return null;
+}
+
+/**
+ * A rule's save refused for a send_email whose To is not sent as written (state §0.343; Jeff, 8 Dec: "Say To isn't
+ * merged", "Refuse at Save too"), or null: the To is sent as typed — never merged, so no record's words pick whom a rule
+ * mails (mailRecipient) — and it is one address alone or the send is skipped (mailAddressCheck). A To holding a merge
+ * field, or one that is not one address, is refused naming the action — unless the stored rule holds a send_email of that
+ * very To: one saved before this rule is never asked again (the engine skips it on the run, saying why). A blank To is
+ * mailRecipient's rule. → { status: 400, error, field: 'actions' }.
+ */
+export function mailTosRefused(actions, heldActions) {
+    const toOf = (a) => str(a.params?.to, Infinity);
+    const held = new Set((Array.isArray(heldActions) ? heldActions : []).filter((a) => a && a.type === 'send_email').map(toOf));
+    const list = Array.isArray(actions) ? actions : [];
+    for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (!a || a.type !== 'send_email') continue;
+        const to = toOf(a);
+        if (!to || held.has(to)) continue;
+        if (to.includes('{{')) return { status: 400, error: `Send email (action ${i + 1}): the To is sent as typed — merge fields are not filled in it. Type an email address, or leave the To blank.`, field: 'actions' };
+        if (!oneAddress(to)) return { status: 400, error: `Send email (action ${i + 1}): the To is not one email address that reaches someone. Type one email address, or leave the To blank.`, field: 'actions' };
     }
     return null;
 }
