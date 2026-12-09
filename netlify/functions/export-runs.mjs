@@ -1,13 +1,23 @@
 import { db }                                                        from '../../db/index.js';
-import { exportRuns,
-         accounts, contacts, opportunities,
-         tasks, activities, leads, users }                            from '../../db/schema.js';
-import { eq, desc }                                                   from 'drizzle-orm';
+import { exportRuns }                                                from '../../db/schema.js';
+import { eq, and, sql }                                              from 'drizzle-orm';
 import { verifyAuth, requireRole }                                    from './auth.mjs';
-import { serverErrorBody, auditAs } from './_lib.mjs';
+import { serverErrorBody, recordAuditAs } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
-import { csvText, BYTE_ORDER_MARK } from '../../src/utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { moveDayOf } from './_stage.mjs';   // a day the screen sends, within one of the server's (state §0.337)
+// The one file rule and the answers' shapes are _exportRun.mjs's (state §0.342): an ad-hoc Download, a schedule's Run
+// now and its slot build the same file — the erasure rule every backup runs ("Every export") — and every run answered
+// carries whether it has a file, never the file's key.
+import { SCOPE_TABLE, buildExportFile, fmtSize, runsOut, runsNamed } from './_exportRun.mjs';
+import { exportHead, exportLink, LINK_TTL_S } from './_backupStore.mjs';
+import { RUN_FORMATS } from '../../src/utils/exportSchedule.js';
+import { exportFileName } from '../../src/utils/exportRun.js';
+import { isTimezone } from '../../src/utils/reportDelivery.js';
+import { instantOfText } from '../../src/utils/backupRestore.js';
+
+// Moved to _exportRun.mjs and exportSchedule.js in §0.342 (one copy each); named here still for the unit suite.
+export { rowsToCsv, rowsForJson, runsNamed, namedRuns } from './_exportRun.mjs';
+export { RUN_FORMATS } from '../../src/utils/exportSchedule.js';
 
 const HEADERS = {
     'Content-Type':                 'application/json',
@@ -16,58 +26,9 @@ const HEADERS = {
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
-// ── Scope → table map ─────────────────────────────────────────────────────────
-const SCOPE_TABLE = {
-    accounts:      accounts,
-    contacts:      contacts,
-    opportunities: opportunities,
-    tasks:         tasks,
-    activities:    activities,
-    leads:         leads,
-};
-
-// ── CSV serialiser ─────────────────────────────────────────────────────────────
-// An array of DB rows as a CSV string, every column but the org's id, each cell by the one rule (state §0.332:
-// src/utils/csvCells.js — a formula's start guarded, a timestamp its ISO instant, a jsonb value its JSON).
-const SKIP_COLS = new Set(['orgId']);
-
-export function rowsToCsv(rows) {
-    if (!rows || rows.length === 0) return '';
-    const allKeys = Object.keys(rows[0]).filter(k => !SKIP_COLS.has(k));
-    return csvText(allKeys, rows.map(r => allKeys.map(k => r[k])));
-}
-
-// The JSON file's rows: every column but the org's id, as the CSV leaves it out (state §0.337; "Found by §0.337's map"
-// (39)) — the two formats of one export hold the same fields.
-export const rowsForJson = (rows) => (rows || []).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SKIP_COLS.has(k))));
-
-// The formats a run is made in (state §0.337; "Found by §0.337's map" (26)): any other was stored as typed — "XLSX"
-// recorded over a CSV file, a format past 20 characters a 500.
-export const RUN_FORMATS = Object.freeze(['CSV', 'JSON']);
-
-// Who ran each export, by member name (state §0.337; CLAUDE.md: a message names who acted by member name, never a
-// Clerk id): `byName` the member of THIS org whose Clerk id ran it, null when none is (a member since removed). One
-// read of this org's roster, names and Clerk ids only; a run with no maker (none yet: no schedule runs) is left as is.
-// A read that fails throws — never a list naming no one; each caller catches it and answers its runs unnamed (the name
-// a label, §0.292), the screen saying "Not known" (src/utils/runMaker.js).
-export async function runsNamed(rows, orgId) {
-    if (!rows.some((r) => r.triggeredBy)) return rows;
-    const roster = await db.select({ clerkUserId: users.clerkUserId, name: users.name }).from(users).where(eq(users.orgId, orgId));
-    return namedRuns(rows, roster);
-}
-
-/** Each run with its maker's name from the roster read (pure; the unit suite runs it): null for a maker no member is. */
-export function namedRuns(rows, roster) {
-    const named = new Map((roster || []).filter((m) => m.clerkUserId).map((m) => [m.clerkUserId, m.name || null]));
-    return rows.map((r) => (r.triggeredBy ? { ...r, byName: named.get(r.triggeredBy) ?? null } : r));
-}
-
-// ── Human-readable file size ───────────────────────────────────────────────────
-function fmtSize(bytes) {
-    if (bytes < 1024)        return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-}
+const answer = (statusCode, body) => ({ statusCode, headers: HEADERS, body: JSON.stringify(body) });
+const NOT_RECORDED = 'Its record was not written — no file was handed over.';
+const zoneShown = (zone) => JSON.stringify(String(zone ?? '').slice(0, 60));
 
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: HEADERS, body: '' };
@@ -86,12 +47,43 @@ export const handler = async (event) => {
     try {
         // ── GET — list recent runs (last 20) ──────────────────────────────
         if (event.httpMethod === 'GET') {
-            const rows = await db
-                .select()
-                .from(exportRuns)
-                .where(eq(exportRuns.orgId, orgId))
-                .orderBy(desc(exportRuns.createdAt))
-                .limit(20);
+            const params = event.queryStringParameters || {};
+
+            // ?id=&link=1&zone=  →  a short signed link to a scheduled run's stored file (state §0.342; as a backup's
+            // Download, §0.340): the run this org's, its file kept (stored and its mail marked), under 7 days old, there
+            // (HeadObject), and no erasure completed since it was made (S1, Jeff: "Refuse it" — the file may hold who was
+            // erased); its record written by a throwing insert BEFORE the link. No file passes through the function.
+            if (params.id && params.link === '1') {
+                if (!isTimezone(params.zone)) {
+                    return answer(400, { error: `The time zone ${zoneShown(params.zone)} could not be read — reload the page and try again.`, field: 'zone' });
+                }
+                const [run] = await db.select({
+                    id: exportRuns.id, name: exportRuns.name, scope: exportRuns.scope, format: exportRuns.format, objectKey: exportRuns.objectKey,
+                    mailState: exportRuns.mailState, rowCount: exportRuns.rowCount, sizeBytes: exportRuns.sizeBytes,
+                    createdAt: sql`${exportRuns.createdAt}::text`,
+                    expired: sql`(${exportRuns.createdAt} < localtimestamp - interval '7 days')`,
+                    // Named whole (export_runs.…): drizzle prints a selected field's column bare, and dsr_queue's own
+                    // created_at took it — every erasure read as after every run (found by X7, 8 Dec; ES-R12).
+                    erased: sql`(export_runs.scope <> ${'accounts'} and exists (select 1 from dsr_queue d where d.org_id = ${orgId}
+                        and d.type = 'erasure' and d.status = 'completed' and (d.completed_at is null or d.completed_at > export_runs.created_at)))`,
+                }).from(exportRuns).where(and(eq(exportRuns.id, String(params.id)), eq(exportRuns.orgId, orgId))).limit(1);
+                if (!run) return answer(404, { error: 'Export run not found' });
+                if (!run.objectKey || !run.mailState) return answer(409, { error: 'This run kept no file.', code: 'noFile' });
+                if (run.expired === true || run.expired === 't') return answer(410, { error: 'This file was deleted 7 days after its run.', code: 'expired' });
+                if (run.erased === true || run.erased === 't') return answer(410, { error: 'An erasure was completed after this run — its file may hold who was erased, so it is not handed out. Run the export again.', code: 'erased' });
+                const format = String(run.format).toUpperCase();
+                if (!(await exportHead(orgId, run.id, format, run.objectKey))) return answer(409, { error: 'This run kept no file.', code: 'noFile' });
+                const fileName = exportFileName(run.scope, format, instantOfText(run.createdAt), params.zone);
+                if (!fileName) throw new Error('export-runs: the run\'s file could not be named.');
+                await recordAuditAs(orgId, userId, {
+                    action: 'export.downloaded', entityType: 'export', entityId: run.id, entityName: run.name,
+                    detail: `${fileName} · ${run.rowCount ?? 0} rows · ${fmtSize(run.sizeBytes ?? 0)}`,
+                });
+                const url = await exportLink(orgId, run.id, format, run.objectKey, fileName);
+                return answer(200, { url, expiresIn: LINK_TTL_S, fileName });
+            }
+
+            const rows = await runsOut(orgId, { limit: 20, withFiles: true });
             // Each maker named (state §0.337). The name is a label nothing decides on (CLAUDE.md, §0.292's maker's name):
             // a roster read that fails answers the runs as read, unnamed — the screen says "Not known" — never a 500 over
             // the page's schedules, runs and requests (§0.337's review).
@@ -112,6 +104,10 @@ export const handler = async (event) => {
             if (!table) {
                 return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: `Unknown scope: ${data.scope}` }) };
             }
+            // A scheduled slot's id is the job's (state §0.342, U1): xr_ and a hash — never a Download's.
+            if (typeof data.id !== 'string' || data.id.startsWith('xr_')) {
+                return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'An export run id starting "xr_" is a scheduled run\'s — the screen names its run by run_ and a UUID.', field: 'id' }) };
+            }
 
             // Named by the server, never a body (state §0.337): no screen sends a name, and one past the column failed
             // the run whole (a 500).
@@ -128,27 +124,14 @@ export const handler = async (event) => {
             const day        = moveDayOf(data.today, new Date().toISOString().slice(0, 10));
             const t0         = Date.now();
 
-            // Query all rows for this org scoped to the requested entity
-            const rows = await db
-                .select()
-                .from(table)
-                .where(eq(table.orgId, orgId));
-
-            // Build the export payload
-            let payload, contentType, ext;
-            if (format === 'JSON') {
-                payload     = JSON.stringify(rowsForJson(rows), null, 2);
-                contentType = 'application/json';
-                ext         = 'json';
-            } else {
-                // CSV, marked UTF-8 for Excel (state §0.337; Jeff, 7 Dec: "Every CSV file") — JSON never takes the mark.
-                payload     = BYTE_ORDER_MARK + rowsToCsv(rows);
-                contentType = 'text/csv';
-                ext         = 'csv';
-            }
+            // The file, by the one rule (state §0.342; Jeff: "Every export"): the scope read with the person tables in one
+            // read-only moment, an erased person and what is theirs left out, every column but the org's id; a CSV
+            // marked UTF-8 for Excel (§0.337), JSON never.
+            const file       = await buildExportFile(orgId, data.scope, format);
+            const { payload, contentType, ext } = file;
 
             const durationMs = Date.now() - t0;
-            const sizeBytes  = Buffer.byteLength(payload, 'utf8');
+            const sizeBytes  = file.sizeBytes;
             const name       = `Ad-hoc · ${data.scope} · ${day}`;
 
             // Record the run. It names no schedule, whatever the body says (state §0.204 — "Fix these 3"): no
@@ -164,7 +147,7 @@ export const handler = async (event) => {
                     scope:       data.scope,
                     format,
                     triggeredBy: userId,
-                    rowCount:    rows.length,
+                    rowCount:    file.rowCount,
                     sizeBytes,
                     durationMs,
                     status:      'ok',
@@ -175,14 +158,26 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!run && await ownIdTaken(exportRuns, data.id, orgId)) return { statusCode: 409, headers: HEADERS, body: JSON.stringify({ error: 'That export run id is already in use.', code: 'idInUse' }) };
             if (!run) return { statusCode: 409, headers: HEADERS, body: JSON.stringify({ error: 'That export run id is already in use.' }) };
-            // A whole table left the app as a file — the log says which, how big, by whom (§0.143).
-            await auditAs(orgId, userId, { action: 'export.run', entityType: 'export', entityId: run.id, entityName: name, detail: `${data.scope} · ${format} · ${rows.length} rows · ${Math.round(sizeBytes / 1024)} KB` });
+            // A whole table leaves the app as a file — the log says which, how big, by whom (§0.143), and what an erasure
+            // left out. Its record is written BEFORE the file is handed over, by a throwing insert (state §0.342): a record
+            // that fails marks the run failed and hands over nothing.
+            try {
+                await recordAuditAs(orgId, userId, { action: 'export.run', entityType: 'export', entityId: run.id, entityName: name, detail: [`${data.scope} · ${format} · ${file.rowCount} rows · ${Math.round(sizeBytes / 1024)} KB`, ...file.notes].join(' · ') });
+            } catch (e) {
+                console.error('export-runs: the run\'s record was not written:', e.message);
+                await db.update(exportRuns).set({ status: 'failed', errorMsg: NOT_RECORDED })
+                    .where(and(eq(exportRuns.id, run.id), eq(exportRuns.orgId, orgId)));
+                return answer(500, { error: NOT_RECORDED });
+            }
 
-            // The run as stored, its maker named (state §0.337). A roster read that fails after the run landed keeps its own
-            // catch (§0.292): the run is answered without the name — its file is handed over — and the screen says the
-            // name is not known.
-            let shown = run;
-            try { [shown] = await runsNamed([run], orgId); } catch (e) { console.warn('export-runs: the maker could not be named:', e.message); }
+            // The run as stored, its maker named (state §0.337), read through the answers' shape (§0.342: never a file's
+            // key). A read that fails after the run landed keeps its own catch (§0.292): the file is still handed over and
+            // the screen reads the runs again; a name read that fails leaves the name "not known".
+            let shown = null;
+            try {
+                [shown] = await runsOut(orgId, { ids: [run.id], limit: 1 });
+                if (shown) { try { [shown] = await runsNamed([shown], orgId); } catch (e) { console.warn('export-runs: the maker could not be named:', e.message); } }
+            } catch (e) { console.warn('export-runs: the run could not be read back:', e.message); }
 
             // Return the CSV/JSON as a base64-encoded download payload
             // The client will decode and trigger a browser download.
@@ -195,7 +190,7 @@ export const handler = async (event) => {
                         filename:    `accelerep-export-${data.scope}-${day}.${ext}`,
                         contentType,
                         data:        Buffer.from(payload).toString('base64'),
-                        rowCount:    rows.length,
+                        rowCount:    file.rowCount,
                         sizeLabel:   fmtSize(sizeBytes),
                         durationMs,
                     },

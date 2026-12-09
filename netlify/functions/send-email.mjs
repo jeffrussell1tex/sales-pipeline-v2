@@ -52,7 +52,8 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
 
     if (!apiKey) {
         console.error('send-email: RESEND_API_KEY is not set');
-        throw new Error('Email service is not configured (missing API key)');
+        // No call made: known not sent (state §0.342 — an export's mail is sent at most once, and this one never went).
+        throw Object.assign(new Error('Email service is not configured (missing API key)'), { notSent: true });
     }
 
     const payload = {
@@ -77,7 +78,8 @@ export async function sendEmail({ to, subject, html, text, fromName = '', replyT
     if (!res.ok) {
         const body = await res.text();
         console.error('send-email: Resend API error', res.status, body);
-        throw new Error(`Resend API returned ${res.status}: ${body}`);
+        // The status the service answered (state §0.342): a 4xx is a refusal — known not sent; anything else may have gone.
+        throw Object.assign(new Error(`Resend API returned ${res.status}: ${body}`), { status: res.status });
     }
 
     const result = await res.json();
@@ -712,6 +714,37 @@ export const emailTemplates = {
             <p>See Settings → Data → Backup &amp; restore for the backups taken, or run one there by hand.</p>
             <a class="btn" href="${escHtml(appLink(appUrl, { org: orgId }))}">Open Accelerep →</a>
         `, { org: orgId, notice: "You're receiving this because this address is the backup failure contact of a workspace on Accelerep." });
+        return { subject, html };
+    },
+
+    // A scheduled export's file is ready (state §0.342; Jeff, 8 Dec: "Stored, emailed link") — no record in it: the
+    // counts, and a link to Settings → Data where an Admin downloads it while it is kept.
+    exportReady({ orgName, scheduleName, scopeWords, format, rowCount, sizeLabel, runWhen, runNow, keptDays, orgId }) {
+        const org = String(orgName || '').trim() || 'your workspace';
+        const name = String(scheduleName || '').trim() || 'A scheduled export';
+        const subject = `Export ready — ${name}`;
+        const rows = Number.isInteger(rowCount) ? `${rowCount} ${rowCount === 1 ? 'row' : 'rows'}` : 'its rows';
+        const html = layout(subject, `
+            <h2>An export is ready</h2>
+            <p>The export <strong>${escHtml(name)}</strong> of <strong>${escHtml(org)}</strong> ran ${runNow ? 'by Run now' : 'on its schedule'} at <strong>${escHtml(runWhen || 'an unknown time')}</strong>: ${escHtml(String(scopeWords || ''))}, ${escHtml(String(format || ''))}, ${escHtml(rows)}${sizeLabel ? `, ${escHtml(sizeLabel)}` : ''}.</p>
+            <p>This email holds none of its records. Download the file from Settings → Data → Export → Recent activity — it is kept there ${escHtml(String(keptDays))} days, then deleted.</p>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'exports', org: orgId }))}">Open the export →</a>
+        `, { org: orgId, notice: `You're receiving this because you are picked on the scheduled export "${name}" in Settings → Data → Export of a workspace on Accelerep; an Admin can take you off it there.` });
+        return { subject, html };
+    },
+
+    // A scheduled export failed for good (state §0.342; Jeff: "Its recipients", once) — fixed words, no error text, no
+    // records; whether its file may have been sent is said, never sent again.
+    exportFailed({ orgName, scheduleName, runWhen, why, mayHaveBeenSent, orgId }) {
+        const org = String(orgName || '').trim() || 'your workspace';
+        const name = String(scheduleName || '').trim() || 'A scheduled export';
+        const subject = `Export failed — ${name}`;
+        const html = layout(subject, `
+            <h2>A scheduled export did not finish</h2>
+            <p>The export <strong>${escHtml(name)}</strong> of <strong>${escHtml(org)}</strong> that started at <strong>${escHtml(runWhen || 'an unknown time')}</strong> did not finish. ${escHtml(String(why || ''))}</p>
+            <p>${mayHaveBeenSent ? 'Its email may have reached some of the Admins picked — it is not sent again.' : 'No email of its file was sent.'} The next run follows the schedule as saved.</p>
+            <a class="btn" href="${escHtml(appLink(appUrl, { kind: 'exports', org: orgId }))}">Open the export →</a>
+        `, { org: orgId, notice: `You're receiving this because you are picked on the scheduled export "${name}" in Settings → Data → Export of a workspace on Accelerep; an Admin can take you off it there.` });
         return { subject, html };
     },
 };

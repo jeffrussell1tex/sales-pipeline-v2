@@ -161,9 +161,21 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(runs.includes('auditInsert(auditRow(orgId, { action: \'backup.expired\'') && runs.includes(']);\n        } catch (e) {') && runs.includes('        await streamAudit(orgId, said);'), 'backup-runs.mjs retention\'s record');
     const bk = code(read('netlify/functions/backup.mjs'));
     assert.ok(bk.includes('}).returning();\n                await streamAudit(orgId, recorded);'), 'backup.mjs download');
+    // The record a job writes by a throwing insert (state §0.342): _lib.mjs's recordAudit, its row streamed as returned.
+    assert.ok(lib.includes('    const [row] = await db.insert(auditLog).values(auditValues(orgId, fields)).returning();\n    await streamAudit(orgId, row);\n    return row;'), '_lib.recordAudit');
+    // The export job's own writers (state §0.342): a run's mark and its record in one batch, its row streamed (and read back
+    // by id AND org when the batch's answer was lost); every settle's CTE answers the rows it wrote, each streamed.
+    const xr = code(read('netlify/functions/_exportRun.mjs'));
+    assert.ok(xr.includes("import { streamAudit } from './_auditStream.mjs';"));
+    assert.ok(xr.includes('            db.insert(auditLog).values(audit).returning(),\n        ]);\n        if (row) await streamAudit(orgId, row);'), '_exportRun.mjs markRun');
+    assert.ok(xr.includes('        if (said) await streamAudit(orgId, said);'), '_exportRun.mjs markRun, read back');
+    assert.ok(xr.includes('    const rows = rowsOf(res);\n    for (const row of rows) await streamAudit(orgId, row);'), '_exportRun.mjs writeWithAudit');
+    assert.ok(xr.includes('        for (const row of rowsOf(res)) await streamAudit(orgId, row);'), '_exportRun.mjs sweepExportFiles');
+    assert.equal((xr.match(/insert into audit_log/g) || []).length, 2, '_exportRun.mjs: its two raw inserts (writeWithAudit, sweepExportFiles), each streamed above');
     // Every audit_log insert in the functions directory, walked (review5 #4): each file named here with its count — a
-    // new one fails until it is named, and its row streamed above.
-    const inserts = { '_lib.mjs': 1, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1 };
+    // new one fails until it is named, and its row streamed above. Since §0.342 _lib.mjs's two (writeAudit, recordAudit)
+    // and _exportRun.mjs's markRun.
+    const inserts = { '_lib.mjs': 2, 'users.mjs': 2, 'audit-log.mjs': 2, 'users-sync.mjs': 1, 'backup-runs.mjs': 1, 'backup.mjs': 1, '_exportRun.mjs': 1 };
     const found = {};
     for (const f of readdirSync(new URL('../netlify/functions/', import.meta.url), { recursive: true }).map((x) => String(x).replace(/\\/g, '/'))) {
         if (!/\.m?[jt]s$/.test(f)) continue;

@@ -29,6 +29,18 @@ export async function identityOfRow(orgId, row) {
     return own.name ? own : orgIdentityOf(profile, await clerkOrgName(orgId));
 }
 
+// The org's name for a job's mail, bounded (state §0.342; the body of backup-runs.mjs orgNameBounded, which keeps its
+// own): a label — '' on a failure or after `ms`.
+export async function orgNameWithin(orgId, ms) {
+    let timer;
+    try {
+        return await Promise.race([
+            orgIdentityFor(orgId).then((x) => x?.name || '', () => ''),
+            new Promise((done) => { timer = setTimeout(() => done(''), ms); }),
+        ]);
+    } finally { clearTimeout(timer); }
+}
+
 // The org's identity, read from its own settings row.
 export async function orgIdentityFor(orgId) {
     const [row] = orgId ? await db.select().from(settings).where(eq(settings.orgId, orgId)) : [];

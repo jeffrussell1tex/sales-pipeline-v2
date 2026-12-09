@@ -96,3 +96,19 @@ export const DataModalHead = ({ title, sub, onClose }) => (
 export const DataModalFoot = ({ children }) => (
     <div style={{ padding:'12px 22px', borderTop:`1px solid ${T.border}`, background:T.surface2, display:'flex', gap:8, justifyContent:'flex-end', flexShrink:0 }}>{children}</div>
 );
+
+// A held value a select's options leave out is drawn as itself, disabled — seen, never picked anew (guide §18b153); its
+// option's value is this, which no option of the list has, so the select shows it and an untouched Save sends nothing.
+// Read by Backup & restore's schedule and Export's window (moved here in §0.342).
+export const HELD_VALUE = '__held__';
+export const heldShown = (v) => (v == null || v === '' ? 'None' : typeof v === 'string' ? `"${v}"` : String(v));
+
+// A save refused over one field, said beside it and kept until its Close (guide §18b125 rule 5).
+export const FieldRefusal = ({ words, onClose }) => (
+    <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:8, marginTop:6, fontSize:12, color:T.danger, fontWeight:600 }}>
+        <span style={{ flex:1, minWidth:0 }}>✕ {words}</span>
+        <button onClick={onClose} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>
+            Close
+        </button>
+    </div>
+);

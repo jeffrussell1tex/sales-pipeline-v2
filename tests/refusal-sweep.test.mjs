@@ -1270,6 +1270,10 @@ test('Part 4b (§0.264): a create answered "already in use" for this org is the 
 
 // Each window's Save: the words cleared at each attempt, drawn when its onSave answers them, kept until a save lands.
 // Moved in §0.264 (the unknown-save rule, Part 5): each window's handleSave reads its opening's `newId`.
+// Moved in §0.342: the schedule window holds one draft, asks the server's own rule first (exportScheduleRefusal) and sends
+// a new schedule's whole draft — the caller an Admin of the roster, emailed by default.
+const P342 = await import('../src/utils/exportSchedule.js');
+const ME342 = [{ id: 'usr_me', clerkUserId: 'user_me', name: 'Ann Admin', role: 'Admin', active: true, email: 'ann@example.test' }];
 const windowSaves = () => {
     const ex = exportSrc();
     const end = '\n    };';
@@ -1283,7 +1287,9 @@ const windowSaves = () => {
         return did;
     };
     return {
-        schedule: run(exportSave, ['nameRef', 'existing', 'scope', 'fmt', 'cadence', 'dest', 'newId'], [{ current: { value: ' Weekly contacts ' } }, null, 'contacts', 'CSV', 'Daily · 02:00 UTC', 'download', 'sch_w1']),
+        schedule: run(exportSave, ['nameRef', 'existing', 'draft', 'newId', 'exportScheduleChanges', 'exportScheduleRefusal', 'roster', 'me', 'stopped', 'onClose', 'setRefusal'],
+            [{ current: { value: ' Weekly contacts ' } }, null, { ...P342.NEW_EXPORT_SCHEDULE, scope: 'contacts', frequency: 'Daily', weekday: null, timeUtc: '02:00', recipientIds: ['usr_me'] }, 'sch_w1',
+                P342.exportScheduleChanges, P342.exportScheduleRefusal, ME342, 'usr_me', false, () => { throw new Error('REGRESSION: closed'); }, () => {}]),
         dsr: run(dsrSave, ['subject', 'type', 'notes', 'newId', 'erasureSubjectRefusal'], [' a@x.test ', 'erasure', '', 'dsr_w1', erasureSubjectRefusal]),
         // Since §0.341 (C6): an erasure whose Subject names no single email address.
         dsrUnread: run(dsrSave, ['subject', 'type', 'notes', 'newId', 'erasureSubjectRefusal'], [' Jane Doe ', 'erasure', '', 'dsr_w2', erasureSubjectRefusal]),
@@ -1319,11 +1325,14 @@ test('Part 4b: each window says its save\'s words above its buttons, cleared at 
     const ex = exportSrc();
     const exportModal = between(ex, 'const NewExportModal = ', 'export const ExportDetail = ');
     const dsrModal = ex.slice(ex.indexOf('const NewDsrModal = '));
+    // Moved in §0.342: the body is the draft (an edit's changes alone), never enabled, status or cadence.
     order(exportModal, "const [newId] = React.useState(() => 'sch_' + crypto.randomUUID());", 'const handleSave = async () => {',
-        "const why = await onSave({ id: existing?.id || null, name, scope, format:fmt, cadence, destination:dest, enabled:true, status:'ok' }, newId);");
+        'const body = existing ? { id: existing.id, ...exportScheduleChanges(existing, { name, ...draft }) } : { id: null, name, ...draft };',
+        'const r = exportScheduleRefusal(body, existing || null, { roster, me });', 'const why = await onSave(body, newId);');
+    assert.ok(!/onSave\(\{[^}]*\b(enabled|status|cadence)\b/.test(exportModal), 'REGRESSION: the window sends a field the server refuses');
     order(dsrModal, "const [newId] = React.useState(() => 'dsr_' + crypto.randomUUID());", 'const handleSave = async () => {',
         'const why = await onSave({ id: newId, subject: subject.trim(), type, notes: notes.trim() || null });');
-    assert.equal(count(ex, 'crypto.randomUUID()'), 5, 'the two windows\' ids, the fallbacks of saveSchedule and saveDsr, the ad-hoc run\'s');
+    assert.equal(count(ex, 'crypto.randomUUID()'), 6, 'the two windows\' ids, the fallbacks of saveSchedule and saveDsr, the ad-hoc run\'s, a Run now\'s (§0.342)');
 });
 
 test('Part 4a/4b: WIRING — no window.alert; each window draws its words above its buttons; the Delete hands its row; the load\'s error is the load\'s alone', () => {
@@ -1333,13 +1342,16 @@ test('Part 4a/4b: WIRING — no window.alert; each window draws its words above 
     const exportModal = between(ex, 'const NewExportModal = ', 'export const ExportDetail = ');
     const dsrModal = ex.slice(ex.indexOf('const NewDsrModal = '));
     for (const m of [exportModal, dsrModal]) {
+        // Moved pin (§0.342 review #14): the schedule window says the server's refusal over a field it draws beside that
+        // field (setRefusal) — every other answer above its buttons, as before.
+        const saidLine = m === exportModal ? "else if (why) setSaveError(typeof why === 'object' ? why.words : why);" : 'if (why) setSaveError(why);';
         order(m, "const [saveError, setSaveError] = React.useState('');", "setSaveError('');", 'setSaving(true);', 'const why = await onSave(',
-            'if (why) setSaveError(why);', '{saveError && <div role="alert"', '✕ {saveError}</div>}', '<DataModalFoot>');
+            saidLine, '{saveError && <div role="alert"', '✕ {saveError}</div>}', '<DataModalFoot>');
         // Since §0.341 the request window says an erasure's unreadable Subject before it sends — a third, before the clear.
         assert.equal(count(m, 'setSaveError('), m === dsrModal ? 3 : 2, 'cleared at each attempt, set from the answer — none else');
         assert.ok(!/setTimeout\([^;]*setSaveError/.test(m), 'REGRESSION: the words closed on a timer');
     }
-    assert.ok(ex.includes('existing={editingSched} onSave={saveSchedule}/>}'), 'the schedule window answered by saveSchedule');
+    assert.ok(ex.includes('existing={editingSched} onSave={saveSchedule} roster={roster} me={me} zone={zone}/>}'), 'the schedule window answered by saveSchedule');   // its roster, caller and zone since §0.342
     assert.ok(ex.includes('<NewDsrModal onClose={() => setShowDsrModal(false)} onSave={saveDsr}/>}'), 'the request window answered by saveDsr');
     assert.ok(ex.includes('<span onClick={() => handleDeleteSched(s)} style='), 'REGRESSION: the Delete hands an id — its row cannot be put back or named');
     assert.equal(count(ex, 'setError('), 1, 'REGRESSION: the load\'s error set by something other than the load — the whole page replaced');
@@ -3206,7 +3218,11 @@ test('Part 8 review fix: Export — WIRING: Pause / Enable and Delete drawn busy
     const ex = code(read(EXPORT));
     order(ex, 'const errorSched = React.useRef(null);', 'const busyScheds = React.useRef(new Set());', 'const [busyIds, setBusyIds] = React.useState([]);',
         'const isBusy = busyIds.includes(s.id);',
-        "<span onClick={() => handleToggle(s)} style={{ fontSize:11, color:T.info, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>",
+        // Moved in §0.342: the press is asked first (askToggle — an Enable that cannot run, a takeover), drawn busy as Run now and Edit are.
+        "const busyLink = { cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1 };",
+        "<span onClick={() => handleRunNow(s)} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy}",
+        "<span onClick={() => askToggle(s)} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>",
+        "<span onClick={() => { if (!busyScheds.current.has(s.id)) { setEditingSched(s); setShowModal(true); } }} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Edit</span>",
         "<span onClick={() => handleDeleteSched(s)} style={{ fontSize:11, color:T.danger, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>");
     assert.ok(!/startsWith\(`"\$\{sched\.name\}" was not `\)/.test(ex), 'REGRESSION: the banner compared by name');
     order(between(ex, '{actionError && (', '\n            )}'), "<button onClick={() => { errorSched.current = null; setActionError(''); }}", 'Close');
@@ -3539,7 +3555,9 @@ const BACKUP = 'src/Tabs/settings/data/BackupDetail.jsx';
 const LINKED = () => answerOf(200, { url: 'https://r2.example/bk_1?sig=x', expiresIn: 300, fileName: 'backup-2026-12-07.json' });
 const snapshotSave = async ({ answer, switchAt = null, noOrg = false }) => {
     const askedOrg = noOrg ? undefined : 'org_a';
-    const fn = between(code(read(BACKUP)), 'const downloadSnapshot = async (id, askedOrg, zone) => {', '\n};') + '\n};';
+    // Moved in §0.342: the body is the one link rule (signedDownload.js downloadByLink), BackupDetail's Download its caller.
+    const fn = between(code(read('src/utils/signedDownload.js')), 'const downloadByLink = async (path, askedOrg) => {', '\n};') + '\n};\n'
+        + code(read(BACKUP)).split('\n').find((l) => l.startsWith('export const downloadSnapshot = ')).replace(/^export /, '');
     let org = 'org_a';
     const did = { saved: [], asked: [] };
     const document = {
@@ -13663,8 +13681,8 @@ const P12FXG5_FLOORS = [
     ['tests/deal-fields.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under src/ and netlify/functions/'],
     ['tests/forecast-call.test.mjs', 'assert.ok(tags.length >= ', [24], 'the Sales Manager tab\'s 24 buttons'],
     ['tests/invoices.test.mjs', 'assert.ok((f.match(/eq\\(invoices\\.orgId, orgId\\)/g) || []).length >= ', [10], 'the 10 invoice statements by org'],   // 9 -> 10, §0.287
-    ['tests/itest-targets-test-db.test.mjs', 'assert.ok(suites.length >= ', [65], 'the 65 integration suites'],
-    ['tests/job-roster.test.mjs', 'assert.ok(SCHEDULED_JOBS.length >= ', [8], 'the 8 scheduled jobs'],   // 6 -> 7, §0.287; 7 -> 8, §0.340
+    ['tests/itest-targets-test-db.test.mjs', 'assert.ok(suites.length >= ', [66], 'the 66 integration suites'],   // 65 -> 66, §0.342 (export-schedules.itest.mjs; its review #21)
+    ['tests/job-roster.test.mjs', 'assert.ok(SCHEDULED_JOBS.length >= ', [9], 'the 9 scheduled jobs'],   // 6 -> 7, §0.287; 7 -> 8, §0.340; 8 -> 9, §0.342
     ['tests/merge-undo.test.mjs', 'assert.ok(at.length >= ', [26], 'the Undo\'s and Past merges\' 26 statements'],
     ['tests/merge-undo.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/merged-away-lists.test.mjs', 'assert.ok(g.files.length >= ', [58], 'the 58 files that import useApp'],
@@ -13686,8 +13704,8 @@ const P12FXG5_FLOORS = [
     ['tests/single-token-file.test.mjs', 'assert.ok(readers.length >= ', [113], 'the 113 files that read T'],
     ['tests/tab-layers.test.mjs', 'assert.ok(files.length > ', [85], 'the 86 files under the tabs'],
     // The main session, last pass: the two function-file walks the fixer left at `> 0` (the verifier's G5 residuals).
-    ['tests/org-scoping.test.mjs', 'assert.ok(files.length > ', [102], 'the 103 function files the org-scoping guard scans (110, less its 7 skipped)'],
-    ['tests/function-imports.test.mjs', 'assert.ok(files.length > ', [105], 'the 106 function files whose imports must resolve'],
+    ['tests/org-scoping.test.mjs', 'assert.ok(files.length > ', [116], 'the 117 function files the org-scoping guard scans (124, less its 7 skipped)'],   // 102 -> 116, §0.342, measured
+    ['tests/function-imports.test.mjs', 'assert.ok(files.length > ', [123], 'the 124 function files whose imports must resolve'],   // 105 -> 123, §0.342, measured
     // §0.287 (23 Nov): the code counts a deletion lowers, each raised to its count — the scoped run's survivor passed a
     // floor with one to spare (owner-writes' missed writes, 15 of 16).
     ['tests/owner-writes.test.mjs', 'assert.ok(seen >= ', [16], 'the 16 missed writes\' awaited answers'],
@@ -13699,7 +13717,7 @@ const P12FXG5_FLOORS = [
 ];
 const p12fxG5Floors = (s, needle) => s.split(needle).slice(1).map((after) => Number(/^\d+/.exec(after)?.[0]));
 
-test('Part 12 fixes, last pass (G5): WIRING — every source walk\'s floor across tests/ is held at the count its own walk measured after the last pass (single-token-file 113 T readers, the itest guard 65 suites, the Settings save slots 26, the src/ walks 242, the src/ and functions walks 348, and the rest), so a walk that lost files fails its own suite', () => {
+test('Part 12 fixes, last pass (G5): WIRING — every source walk\'s floor across tests/ is held at the count its own walk measured after the last pass (single-token-file 113 T readers, the itest guard 66 suites, the Settings save slots 26, the src/ walks 242, the src/ and functions walks 348, and the rest), so a walk that lost files fails its own suite', () => {
     assert.equal(P12FXG5_FLOORS.length, 41, 'the floors this pass raised (and §0.287\'s six), each listed once');
     for (const [file, needle, floors, what] of P12FXG5_FLOORS) {
         const got = p12fxG5Floors(read(file), needle);

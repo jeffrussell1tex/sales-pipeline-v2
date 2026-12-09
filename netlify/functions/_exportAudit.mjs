@@ -2,7 +2,8 @@
 // §18b168; OPEN_ITEMS §1 item 7.4, "Found by §0.337's map" (8); Jeff, 7 Dec: "Log every export"). Pure: the unit suite
 // runs it.
 //
-// Settings → Data's export is built on the server and audited there (export-runs.mjs, auditAs 'export.run', §0.143).
+// Settings → Data's export is built on the server and recorded there before its file leaves (export-runs.mjs,
+// recordAuditAs 'export.run' — a throwing insert, since §0.342; a scheduled run's in _exportRun.mjs).
 // Three exports are built in the browser from lists the screen already holds — the tabs' Export (Accounts, Contacts,
 // the Pipeline, the forecast ledger), Settings → Users → Export and the Audit log's own Export — and logged nothing.
 // Each now asks audit-log.mjs (POST ?export=true) to record it first, and saves no file when the record is refused.

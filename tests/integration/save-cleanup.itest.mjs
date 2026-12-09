@@ -68,8 +68,8 @@ const { productForm, productChanges } = await import('../../src/utils/productCha
 // ORG NAMESPACE: this file owns 'itest_save_*', and only this file writes to it.
 const A = 'itest_save_A', B = 'itest_save_B';
 const ORGS = [A, B];
-const CLERK = { rep: 'clerk_itest_save_rep', admin: 'clerk_itest_save_admin', adminB: 'clerk_itest_save_admin_b' };
-const USR = { rep: 'usr_itest-save-rep', admin: 'usr_itest-save-admin', adminB: 'usr_itest-save-admin-b' };
+const CLERK = { rep: 'clerk_itest_save_rep', admin: 'clerk_itest_save_admin', adminB: 'clerk_itest_save_admin_b', maker: 'clerk_itest_save_maker' };
+const USR = { rep: 'usr_itest-save-rep', admin: 'usr_itest-save-admin', adminB: 'usr_itest-save-admin-b', maker: 'usr_itest-save-maker' };
 const P = { min: 'p_itest_save_min', plain: 'p_itest_save_plain', b: 'p_itest_save_b' };
 const OPP = { a: 'opp_itest_save_a', b: 'opp_itest_save_b' };
 const Q = { appr: 'q_itest_save_appr', draft: 'q_itest_save_draft', held: 'q_itest_save_held', b: 'q_itest_save_b', heldQty: 'q_itest_save_hqty' };
@@ -115,7 +115,8 @@ before(async () => {
     await assertTestSchema(db);
     await cleanup();
     const u = (key, role, org = A) => ({ id: USR[key], clerkUserId: CLERK[key], orgId: org, name: `Itest Save ${key}`, email: `save-${key}@itest.local`, role });
-    await db.insert(users).values([u('rep', 'User'), u('admin', 'Admin'), u('adminB', 'Admin', B)]);
+    // The maker an active Admin (§0.342): a schedule whose maker is none is taken over by the next Admin's save.
+    await db.insert(users).values([u('rep', 'User'), u('admin', 'Admin'), u('adminB', 'Admin', B), u('maker', 'Admin')]);
     invalidateRoster();
     // A settings row's id is its org's (settings.mjs writes by id: orgId).
     await db.insert(settings).values([
@@ -314,12 +315,16 @@ test('EXPORTS: a schedule\'s partial save keeps the rest and its maker; an id th
     assert.equal(r.scope, 'accounts');
     assert.equal(r.cadence, 'weekly');
     assert.equal(r.createdBy, 'clerk_itest_save_maker', 'REGRESSION: a save wrote the maker as none');
-    assert.equal((await admin(schedulesFn, 'PUT', { id: ES.a, name: 'Itest Save renamed', createdBy: 'Mallory' })).status, 200);
+    // Moved in §0.342: a body naming the maker is refused whole (scheduleSaveDecided), nothing written.
+    const was = await rowText(exportSchedules, ES.a);
+    assert.equal((await admin(schedulesFn, 'PUT', { id: ES.a, name: 'Itest Save renamed', createdBy: 'Mallory' })).status, 400);
+    assert.equal(await rowText(exportSchedules, ES.a), was, 'nothing written');
+    assert.equal((await admin(schedulesFn, 'PUT', { id: ES.a, name: 'Itest Save renamed' })).status, 200);
     r = await one(exportSchedules, ES.a);
     assert.equal(r.name, 'Itest Save renamed');
     assert.equal(r.createdBy, 'clerk_itest_save_maker', 'the body\'s maker never taken');
     assert.equal(r.enabled, false, 'the earlier toggle kept');
-    const nope = await admin(schedulesFn, 'PUT', { id: 'es_itest_save_nope', name: 'Made by a PUT', scope: 'accounts', cadence: 'daily' });
+    const nope = await admin(schedulesFn, 'PUT', { id: 'es_itest_save_nope', name: 'Made by a PUT' });   // §0.342: a cadence is the server's
     assert.equal(nope.status, 404);
     assert.equal(await one(exportSchedules, 'es_itest_save_nope'), undefined, 'REGRESSION: a PUT made a schedule');
     const bRow = await rowText(exportSchedules, ES.b);

@@ -13,9 +13,10 @@
 //
 // Pure: the server's senders, App.jsx and tests/app-links.test.mjs run the same rules.
 
-// What a link can open. `id` is a record's (deal, task, quote); `tasks`, `pipeline` and `notifications` open a
-// place (the Tasks tab, the Pipeline tab, the profile panel's Notifications tab).
-export const APP_LINK_KINDS = Object.freeze(['deal', 'task', 'quote', 'tasks', 'pipeline', 'notifications']);
+// What a link can open. `id` is a record's (deal, task, quote); `tasks`, `pipeline`, `notifications` and `exports`
+// open a place (the Tasks tab, the Pipeline tab, the profile panel's Notifications tab, Settings → Data → Export — an
+// export's email, state §0.342).
+export const APP_LINK_KINDS = Object.freeze(['deal', 'task', 'quote', 'tasks', 'pipeline', 'notifications', 'exports']);
 export const RECORD_KINDS = Object.freeze(['deal', 'task', 'quote']);
 
 // An id or an org id as a link may carry one: letters, digits, '_' and '-' (a deal's 'id_<uuid>' or 'opp_qa_01', a
@@ -110,6 +111,8 @@ export const APP_LINK_WORDS = Object.freeze({
     task:    'That task isn\'t available to you — it may have been deleted or reassigned.',
     quote:   'That quote isn\'t available to you — it may have been deleted or reassigned.',
     org:     'That link is for an organization you\'re not a member of.',
+    // An export's email opens Settings → Data → Export, an Admin's (state §0.342).
+    exports: 'Exports are in Settings, which only an Admin of this workspace can open — ask one for the file.',
     // Not a refusal (state §0.240): the list did not answer; the link is kept, and a reload tries it again.
     unread:  'That link couldn\'t be opened just now — reload the page to try again.',
 });

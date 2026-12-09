@@ -776,12 +776,14 @@ export const savedReports = pgTable('saved_reports', {
 ]);
 
 // ── EXPORT SCHEDULES ──────────────────────────────────────────────────────────
-// One row per recurring export definition.
+// One row per recurring export definition (state §0.342: a scheduled job runs each at its time — Jeff, 8 Dec).
 // scope: 'accounts' | 'contacts' | 'opportunities' | 'tasks' | 'activities' | 'leads'
-// format: 'CSV' | 'JSON' | 'XLSX'
-// cadence: human-readable e.g. 'Weekly · Mon 06:00 UTC'
-// destination: 'download' | 'email:<addr>' | 'webhook:<url>'
-// status: 'ok' | 'failing'
+// format: 'CSV' | 'JSON'
+// cadence: the server's words for frequency, weekday / day of month and time (exportCadenceWords), never a body's;
+//   a row saved before §0.342 holds free text and no frequency — held, never run on its own
+// destination: 'email' (the Admins picked are emailed a link); a held 'download' or 'webhook' is never run
+// status: 'ok' | 'failing' — the latest run's or stop's, never a save's (failure_kind says why)
+// The columns from frequency down are §0.342's (db/apply-export-schedule-runs.mjs), each nullable, no default.
 export const exportSchedules = pgTable('export_schedules', {
     id:          text('id').primaryKey(),
     orgId:       text('org_id').notNull(),
@@ -798,14 +800,22 @@ export const exportSchedules = pgTable('export_schedules', {
     createdBy:   varchar('created_by', { length: 255 }),
     createdAt:   timestamp('created_at').notNull().defaultNow(),
     updatedAt:   timestamp('updated_at').notNull().defaultNow(),
+    frequency:   varchar('frequency', { length: 20 }),              // 'Daily' | 'Weekly' | 'Monthly'; null = held (pre-§0.342)
+    weekday:     integer('weekday'),                                // Weekly: 0 (Sunday) .. 6
+    dayOfMonth:  integer('day_of_month'),                           // Monthly: 1 .. 28
+    timeUtc:     varchar('time_utc', { length: 10 }),               // 'HH:MM', UTC
+    recipientIds: jsonb('recipient_ids'),                           // the Admins picked, by member app id (users.id)
+    activeSince: timestamp('active_since'),                         // only slots after it run; null = never on its own
+    failureKind: varchar('failure_kind', { length: 20 }),           // 'maker' | 'recipients' | 'setup' | 'run' | 'mail'
 }, (t) => [
     index('export_schedules_org_id_idx').on(t.orgId),
 ]);
 
 // ── EXPORT RUNS ───────────────────────────────────────────────────────────────
-// One row per completed or failed export run (ad-hoc or scheduled).
-// scheduleId is null for ad-hoc runs.
-// status: 'ok' | 'failed'
+// One row per export run: ad-hoc (Download now), a schedule's Run now, or a scheduled slot (state §0.342).
+// scheduleId is null for ad-hoc runs; slotAt is set only by the job's claim (its id the slot's hash, 'xr_' + 24 hex).
+// status: 'running' | 'ok' | 'failed'
+// The columns from objectKey down are §0.342's (db/apply-export-schedule-runs.mjs), each nullable, no default.
 export const exportRuns = pgTable('export_runs', {
     id:          text('id').primaryKey(),
     orgId:       text('org_id').notNull(),
@@ -813,13 +823,19 @@ export const exportRuns = pgTable('export_runs', {
     name:        varchar('name', { length: 255 }).notNull(),
     scope:       varchar('scope', { length: 100 }).notNull(),
     format:      varchar('format', { length: 20 }).notNull().default('CSV'),
-    triggeredBy: varchar('triggered_by', { length: 255 }),          // userId or 'system'
+    triggeredBy: varchar('triggered_by', { length: 255 }),          // the Admin's Clerk id, or 'export-job' (a slot)
     rowCount:    integer('row_count').default(0),
     sizeBytes:   integer('size_bytes').default(0),
     durationMs:  integer('duration_ms').default(0),
     status:      varchar('status', { length: 20 }).notNull().default('ok'),
     errorMsg:    text('error_msg'),
     createdAt:   timestamp('created_at').notNull().defaultNow(),
+    objectKey:   varchar('object_key', { length: 300 }),            // exports/<orgId>/<runId>.<csv|json>; null = no stored file
+    slotAt:      timestamp('slot_at'),                              // the slot a scheduled run ran; null for Run now and ad-hoc
+    attempts:    integer('attempts'),                               // a slot's tries (up to 3, only before any email)
+    mailState:   varchar('mail_state', { length: 20 }),             // null | 'marked' | 'sent' | 'partial' | 'unknown' | 'refused'
+    recipients:  jsonb('recipients'),                               // [{ id, name, outcome }] — app ids and names, no address
+    noticeState: varchar('notice_state', { length: 20 }),           // a failure notice: null | 'queued' | 'marked'
 }, (t) => [
     index('export_runs_org_id_idx').on(t.orgId),
 ]);

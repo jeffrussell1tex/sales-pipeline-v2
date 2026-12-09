@@ -91,7 +91,7 @@ test('the guard sees a db chain split across lines and a raw SQL write', () => {
 
 test('every tenant mutation in netlify/functions is org-scoped', () => {
     const files = readdirSync(FN_DIR).filter(f => f.endsWith('.mjs') && !SKIP.has(f));
-    assert.ok(files.length > 102, `expected the 103 function files this guard scans (110, less the 7 it skips): ${files.length}`);
+    assert.ok(files.length > 116, `expected the 117 function files this guard scans (124, less the 7 it skips; 103 -> 117 in §0.342, measured): ${files.length}`);
 
     const violations = [];
     for (const f of files) {

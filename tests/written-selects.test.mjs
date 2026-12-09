@@ -261,3 +261,20 @@ test("WS7 Job categories & types: Add takes only a listed category; a removed on
     const suites = read('scripts/mutate-import.mjs').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
     assert.ok(suites.includes('tests/written-selects.test.mjs'), 'SUITES runs this file');
 });
+
+// §0.342 (design §8, WS8): an export schedule's window writes what its selects hold — its save asks the server's own rule
+// first (exportScheduleRefusal over scheduleSaveDecided), naming the field; a held value an untouched Save leaves out is
+// never asked (the server's "a value as stored is never asked again").
+test('WS8 the export schedule window: its save asks the server\'s rule before it sends; a value named anew off the list refused naming its field; a held one untouched never asked', async () => {
+    const X = await import('../src/utils/exportSchedule.js');
+    const s = code('src/Tabs/settings/data/ExportDetail.jsx');
+    inOrder(s, ['    const handleSave = async () => {', 'const r = exportScheduleRefusal(body, existing || null, { roster, me });', 'if (r) { setRefusal(r); return; }', 'const why = await onSave(body, newId);']);
+    const ME = [{ id: 'usr_me', clerkUserId: 'user_me', name: 'Ann', role: 'Admin', active: true, email: 'ann@example.test' }];
+    const HELD = { id: 'sch_1', name: 'Old', scope: 'quotes', format: 'csv', destination: 'webhook', frequency: null, weekday: null, dayOfMonth: null, timeUtc: null,
+        cadence: 'Weekly · Fridays 22:00 UTC', recipientIds: [], enabled: false, createdBy: 'user_me' };
+    assert.equal(X.exportScheduleRefusal({ id: 'sch_1', name: 'Renamed' }, HELD, { roster: ME, me: 'usr_me' }), null, 'a held value untouched is never asked');
+    assert.deepEqual(X.exportScheduleRefusal({ id: 'sch_1', destination: 'download' }, HELD, { roster: ME, me: 'usr_me' }),
+        { field: 'destination', words: 'Destination: "download" (not offered — a scheduled export is stored and its Admins emailed a link).' });
+    assert.deepEqual(X.exportScheduleRefusal({ id: 'sch_1', scope: 'quotes2' }, HELD, { roster: ME, me: 'usr_me' }).field, 'scope');
+    assert.deepEqual(X.exportScheduleRefusal({ id: 'sch_1', frequency: 'Hourly' }, HELD, { roster: ME, me: 'usr_me' }).field, 'frequency');
+});

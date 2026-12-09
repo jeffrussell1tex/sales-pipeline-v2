@@ -93,6 +93,65 @@ function checkedKey(orgId, id, storedKey) {
     return key;
 }
 
+// ── An export's file (state §0.342; Jeff, 8 Dec: "Stored, emailed link", "7 days") ─────────────────────────────────────
+// The same bucket and client, its own key family: `exports/<orgId>/<runId>.<csv|json>`, built only here (exportKeyOf)
+// from a run's own org, id and format — a document's key starts with its org id, a backup's with `backups/`, so neither
+// reaches it. Every head, delete and link re-checks the stored key is exportKeyOf's.
+const EXPORT_RUN_ID_RE = /^(?:run_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|xr_[0-9a-f]{24})$/;
+const EXPORT_LINK_NAME_RE = /^[A-Za-z0-9._-]{1,180}\.(?:csv|json)$/;
+const EXPORT_TYPES = Object.freeze({ CSV: 'text/csv; charset=utf-8', JSON: 'application/json' });
+
+/** The one key an export run's file is kept under. Throws on an org, run id or format of any other shape. */
+export function exportKeyOf(orgId, runId, format) {
+    if (typeof orgId !== 'string' || !ORG_RE.test(orgId)) throw new Error('_backupStore.exportKeyOf: not an organization id.');
+    if (typeof runId !== 'string' || !EXPORT_RUN_ID_RE.test(runId)) throw new Error('_backupStore.exportKeyOf: not an export run id.');
+    if (format !== 'CSV' && format !== 'JSON') throw new Error('_backupStore.exportKeyOf: not CSV or JSON.');
+    return `exports/${orgId}/${runId}.${format === 'JSON' ? 'json' : 'csv'}`;
+}
+
+function checkedExportKey(orgId, runId, format, storedKey) {
+    const key = exportKeyOf(orgId, runId, format);
+    if (storedKey !== key) throw new Error('_backupStore: the stored key is not this export\'s.');
+    return key;
+}
+
+/** Stores an export's file, bounded by `timeoutMs` (the job's background run waits longer). */
+export async function exportPut(orgId, runId, format, body, { timeoutMs = STORE_TIMEOUT_MS } = {}) {
+    await send(new PutObjectCommand({ Bucket: BUCKET(), Key: exportKeyOf(orgId, runId, format), Body: body, ContentType: EXPORT_TYPES[format] }), timeoutMs);
+}
+
+/** Whether the export's file is stored: true / false (no such object); any other failure throws. */
+export async function exportHead(orgId, runId, format, storedKey) {
+    try {
+        await send(new HeadObjectCommand({ Bucket: BUCKET(), Key: checkedExportKey(orgId, runId, format, storedKey) }));
+        return true;
+    } catch (e) {
+        if (isMissing(e)) return false;
+        throw e;
+    }
+}
+
+/** Deletes the export's file; one already gone counts as gone — and that it is gone is checked (head), else this throws. */
+export async function exportRemove(orgId, runId, format, storedKey) {
+    const key = checkedExportKey(orgId, runId, format, storedKey);
+    try {
+        await send(new DeleteObjectCommand({ Bucket: BUCKET(), Key: key }));
+    } catch (e) {
+        if (!isMissing(e)) throw e;
+    }
+    if (await exportHead(orgId, runId, format, key)) throw new Error('_backupStore.exportRemove: the file is still stored.');
+}
+
+/** A presigned GET of the export's file, LINK_TTL_S seconds, saved as `fileName` (one of exportFileName's). */
+export async function exportLink(orgId, runId, format, storedKey, fileName) {
+    if (typeof fileName !== 'string' || !EXPORT_LINK_NAME_RE.test(fileName)) throw new Error('_backupStore.exportLink: not a file name.');
+    const command = new GetObjectCommand({
+        Bucket: BUCKET(), Key: checkedExportKey(orgId, runId, format, storedKey),
+        ResponseContentDisposition: `attachment; filename="${fileName}"`,
+    });
+    return (backupStoreSeam.sign || getSignedUrl)(r2(), command, { expiresIn: LINK_TTL_S });
+}
+
 const isMissing = (e) => e?.name === 'NotFound' || e?.name === 'NoSuchKey' || e?.Code === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
 
 /** Stores a snapshot's file (application/json), bounded by `timeoutMs` — the background job's put waits longer (§0.341 D4). */
@@ -161,20 +220,41 @@ const fieldsOf = (table) => Object.fromEntries(Object.entries(getTableColumns(ta
 export const ERASURES = 'erasures';
 export async function readOrgTables(orgId) {
     if (typeof orgId !== 'string' || !orgId) throw new Error('_backupStore.readOrgTables: orgId is required.');
+    return readOrgRows(orgId, SNAPSHOT_TABLES, { erasures: true });
+}
+
+/**
+ * Some of the org's tables, read in ONE read-only RepeatableRead transaction (readOrgTables's read, generalised for an
+ * export's scope — state §0.342): each entry `{ key, table }` read whole in the org, dates as text; the org's completed
+ * erasures after them under ERASURES when `erasures`; `statementTimeoutMs` sets the transaction's own statement timeout
+ * first (an export's read, READ_MS — never the snapshot's). Every statement answered, or this throws.
+ * @param {string} orgId
+ * @param {{ key: string, table: object }[]} entries
+ * @param {{ erasures?: boolean, statementTimeoutMs?: number|null }} [opts]
+ * @returns {Promise<Map<string, object[]>>}
+ */
+export async function readOrgRows(orgId, entries, { erasures = false, statementTimeoutMs = null } = {}) {
+    if (typeof orgId !== 'string' || !orgId) throw new Error('_backupStore.readOrgRows: orgId is required.');
+    if (statementTimeoutMs != null && !(Number.isInteger(statementTimeoutMs) && statementTimeoutMs > 0)) throw new Error('_backupStore.readOrgRows: the statement timeout is not a whole number of milliseconds.');
     const qb = new QueryBuilder();
-    const queries = SNAPSHOT_TABLES.map(({ table }) => qb.select(fieldsOf(table)).from(table).where(eq(table.orgId, orgId)).toSQL());
-    queries.push(qb.select({ subject: dsrQueue.subject, type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue)
-        .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed'))).toSQL());
+    const queries = entries.map(({ table }) => qb.select(fieldsOf(table)).from(table).where(eq(table.orgId, orgId)).toSQL());
+    if (erasures) {
+        queries.push(qb.select({ subject: dsrQueue.subject, type: dsrQueue.type, status: dsrQueue.status }).from(dsrQueue)
+            .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed'))).toSQL());
+    }
+    // A whole number checked above, written as a literal: SET takes no parameter.
+    const lead = statementTimeoutMs != null ? [{ sql: `set local statement_timeout = ${statementTimeoutMs}`, params: [] }] : [];
+    const all = [...lead, ...queries];
     const results = await db.$client.transaction(
-        queries.map((q) => db.$client.query(q.sql, q.params)),
+        all.map((q) => db.$client.query(q.sql, q.params)),
         { isolationLevel: 'RepeatableRead', readOnly: true },
     );
     // Every statement answered, or the read failed — never a list of none erased (state §0.292).
-    if (!Array.isArray(results) || results.length !== queries.length) throw new Error('_backupStore.readOrgTables: the read did not answer every statement.');
-    const rowsAt = (i) => { const r = results[i]; return Array.isArray(r) ? r : Array.isArray(r?.rows) ? r.rows : []; };
+    if (!Array.isArray(results) || results.length !== all.length) throw new Error('_backupStore.readOrgRows: the read did not answer every statement.');
+    const rowsAt = (i) => { const r = results[lead.length + i]; return Array.isArray(r) ? r : Array.isArray(r?.rows) ? r.rows : []; };
     const out = new Map();
-    SNAPSHOT_TABLES.forEach(({ key }, i) => out.set(key, rowsAt(i)));
-    out.set(ERASURES, rowsAt(SNAPSHOT_TABLES.length));
+    entries.forEach(({ key }, i) => out.set(key, rowsAt(i)));
+    if (erasures) out.set(ERASURES, rowsAt(entries.length));
     return out;
 }
 

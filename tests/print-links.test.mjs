@@ -854,9 +854,10 @@ const LINKS_NAMED = {
         'calendarReturnUrl(window.location.origin, { status: \'error\', provider, scope, from, reason })': [1, 'the app\'s own return page on its own origin', ownReturn('src/utils/calendarConnect.js')],
     },
     // §0.340 (real backups): the table's Download follows the short signed link backup.mjs ?link answers for this org's
-    // stored snapshot — taken only when it starts https:// (downloadSnapshot).
-    'src/Tabs/settings/data/BackupDetail.jsx': {
-        'data.url': [1, 'a stored snapshot\'s signed link from backup.mjs ?link, for this org\'s file — taken only when it starts https://', underHttps('src/Tabs/settings/data/BackupDetail.jsx')],
+    // stored snapshot — taken only when it starts https:// (downloadSnapshot). Moved in §0.342 to the one link rule both
+    // Settings → Data pages follow (signedDownload.js downloadByLink): a snapshot's and an export run's (export-runs.mjs ?link).
+    'src/utils/signedDownload.js': {
+        'data.url': [1, 'a stored file\'s signed link from backup.mjs or export-runs.mjs ?link, for this org\'s file — taken only when it starts https://', underHttps('src/utils/signedDownload.js')],
     },
 };
 // The names a page reads a URL by, any case (the second review: <a HREF>, <button formaction> and { HREF: } are live

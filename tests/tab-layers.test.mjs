@@ -354,7 +354,8 @@ test('Settings\' layers each take their Escape, and do what their own close does
     // Cancel is held while the restore runs, and reads Close on its answer, as the import window's; its order holds it.
     has(S + 'data/BackupDetail.jsx', 'RestoreModal', "                <DataBtn label={result ? 'Close' : 'Cancel'} onClick={requestClose} disabled={loading}/>", 'the restore\'s Cancel held while the restore runs');
     has(S + 'data/BackupDetail.jsx', 'RestoreModal', '    const requestClose = useLocalLayer(true, { onClose: close, busy: loading });', 'the backdrop, the × and Escape held while the restore runs');
-    has(S + 'data/ExportDetail.jsx', 'NewExportModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([nameNow, scope, fmt, cadence, dest]) !== opened, busy: saving });');
+    // Moved in §0.342: the window holds one draft of the schedule's fields beside its name.
+    has(S + 'data/ExportDetail.jsx', 'NewExportModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([nameNow, draft]) !== opened, busy: saving });');
     has(S + 'data/ExportDetail.jsx', 'NewDsrModal', "    const requestClose = useLocalLayer(true, { onClose, dirty: !!(subject.trim() || notes.trim()) || type !== 'access', busy: saving });");
     // The Reset AI training data dialog came out with the mock AI controls (state §0.238 — Q4): its facts were invented.
     assert.ok(!read(S + 'data/FeaturesDetail.jsx').includes('ResetAiModal'), 'no Reset dialog left in Features');

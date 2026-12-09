@@ -506,6 +506,7 @@ export const usersWrites = (file, src) => {
 // Each decided through memberName.js (the test below names the decider of each).
 // _links.mjs clearMemberLinks: reads the members a restore landed; its .set names no name (state §0.205)
 const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the table (SNAPSHOT_TABLES, state §0.340) — it writes none
+    '_exportRun.mjs (top) value',   // an export's person tables, read for a completed erasure's plan (PERSON_ENTRY, state §0.342) — it writes none
     '_lib.mjs ensureRosterRow .values', '_links.mjs clearMemberLinks value',
     'backup.mjs (top) value',   // the tables an erasure's plan touches (TOUCHED_TABLES, review §0.341 #2): asked which rows this org holds, and read back by the table (restored.get) — it writes none
     'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, and its landed members read back by the table (restored.get) — since §0.340 in restoreEntities

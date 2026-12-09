@@ -51,6 +51,8 @@ export function fitColumn(column, value) {
 export const COLUMN_MAX = Object.freeze({
     'quotes.name':                    500,
     'saved_reports.name':             255,
+    'export_schedules.name':          255,
+    'export_runs.name':               255,
     'opportunities.opportunity_name': 500,
     'opportunities.vertical':         255,
     'opportunities.territory':        255,

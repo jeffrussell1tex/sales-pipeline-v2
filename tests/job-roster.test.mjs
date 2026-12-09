@@ -213,6 +213,7 @@ test('each of the three runs at an instant a test can hand it; the schedule\'s r
 });
 
 // Every scheduled job, present and future: no person is found by a display name.
+const JOB_LIBRARIES = ['backup-runs-background.mjs', '_backupStore.mjs', 'export-schedule-runs-background.mjs', '_exportRun.mjs', '_jobDispatch.mjs'];
 const NAME_KEYED = [
     [/\w+\[\s*\w+\.name\s*\]\s*=(?!=)/, 'a lookup keyed by a display name'],
     [/\.(?:salesRep|assignedTo|author)\s*===?\s*\w+\.name\b/, 'a record matched to a person by display name'],
@@ -221,10 +222,15 @@ const NAME_KEYED = [
 ];
 
 test('no scheduled job finds a person by display name — guide §18b52, over every job in SCHEDULED_JOBS', () => {
-    assert.ok(SCHEDULED_JOBS.length >= 8);   // Moved in §0.287 (a floor with room to spare passes a deletion — the scoped run's survivor): 6 → 7, measured; 7 → 8 in §0.340 (backup-runs)
+    assert.ok(SCHEDULED_JOBS.length >= 9);   // Moved in §0.287 (a floor with room to spare passes a deletion — the scoped run's survivor): 6 → 7, measured; 7 → 8 in §0.340 (backup-runs); 8 → 9 in §0.342 (export-schedule-runs)
     for (const { job } of SCHEDULED_JOBS) {
         const s = code(read(`netlify/functions/${job}.mjs`));
         for (const [re, what] of NAME_KEYED) assert.ok(!re.test(s), `${job}.mjs: ${what} — ${(s.match(re) || [])[0]}`);
+    }
+    // A job whose run is its background function and a library (§0.341 D, §0.342): those files too.
+    for (const file of JOB_LIBRARIES) {
+        const s = code(read(`netlify/functions/${file}`));
+        for (const [re, what] of NAME_KEYED) assert.ok(!re.test(s), `${file}: ${what} — ${(s.match(re) || [])[0]}`);
     }
     // The guard has teeth: each shape is one the jobs held until §0.159.
     const old = [

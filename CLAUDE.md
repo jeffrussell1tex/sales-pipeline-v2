@@ -374,7 +374,7 @@ One commit per verified batch; doc patch in the same commit.
   number too — is guarded right after that mark, and a row's first cell that is a signed number alone too (a
   `;`-splitting Excel reads each as a field's start); `cellOf` takes both off on import. Since §0.337 (Jeff, 7 Dec: "Every CSV
   file", "Refuse in words", "Log every export") every CSV file a member is handed starts with the byte-order mark — built
-  in the browser by `csvFile`, on the server (export-runs.mjs) as `BYTE_ORDER_MARK` + `csvText`; JSON never; every importer reads its file by `readCsvFile` (UTF-8 by its bytes, else `NOT_UTF8`, nothing sent) and
+  in the browser by `csvFile`, on the server (`_exportRun.mjs` `buildExportFile`, every Settings → Data export — Download now, Run now, a scheduled run) as `BYTE_ORDER_MARK` + `csvText`; JSON never; every importer reads its file by `readCsvFile` (UTF-8 by its bytes, else `NOT_UTF8`, nothing sent) and
   names a row by its row in the file; every export built in the browser asks `recordExport` first — the server builds the
   audit row from a checked kind, format and count (`_exportAudit.mjs`, the screen's gate), and no file is saved without its
   201 (guide §18b168; THE GUARD, tests/export-records.test.mjs).
@@ -552,7 +552,32 @@ One commit per verified batch; doc patch in the same commit.
   out of every new snapshot and every restore is one plan (`erasedPlan`; one reader, src/utils/emailAddresses.js),
   a restore counting what it wrote (`erasedLanded`) and refusing another workspace's file; a completed erasure stays
   as it is (export-dsr.mjs, src/utils/dsrRules.js); the scheduled function signs its tick and the job runs in
-  backup-runs-background.mjs under a site lease, 12 minutes from the tick (THE GUARD, BS38-BS54, K11-K14).
+  backup-runs-background.mjs under a site lease, 12 minutes from the tick (THE GUARD, BS38-BS54, K11-K14). Since §0.342
+  each job's tick is its own (`JOB_TRIGGERS` — a header and a derived key a job; another job's tick a 403) and handed
+  over by one dispatcher (_jobDispatch.mjs `dispatchJob`); the store holds export files under their own key family,
+  never a backup's.
+- A scheduled export runs on its own slot (§0.342, guide §18b172; Jeff, 8 Dec:
+  "Picked Admins", "Stored, emailed link", "Like Backups", "Every export", "At most once",
+  "Next slot after save", "It stops", "7 days", "Its recipients", "Yes, once", "Skip the
+  presser", "Refuse it"; THE GUARD, tests/export-schedule.test.mjs, tests/export-run.test.mjs,
+  tests/export-schedule-runs.test.mjs, tests/export-screen.test.mjs,
+  tests/integration/export-schedules.itest.mjs): its cadence one rule (src/utils/exportSchedule.js —
+  Daily, Weekly on a day, Monthly on day 1-28, UTC; no fallback, a row it cannot read held), a slot
+  due only after `active_since` and the last counted slot; its file one rule for Download now, Run
+  now and a slot (`_exportRun.mjs` `buildExportFile` — every column but the org's id, an erased
+  person left out by `erasedPlan`); a slot claimed by its own id, again only before its send mark
+  (`mail_state is null`) and under 3 attempts, the cross read's counted slot its negation
+  (`countedSlotRow`); the run marked with its audit row before any `sendEmail`, each mail sent at most
+  once (`outcomeOfSend`, `settleOf` — "may have been sent", never again); the Admins picked
+  (`recipient_ids`, by app id, up to 10) checked again at each run, a Run now never mailing its
+  presser; a maker no longer an active Admin stops it (`failure_kind = 'maker'`) until an Admin saves
+  it; a failed run's notice once (`notice_state`); its file kept 7 days under
+  `exportKeyOf(orgId, runId, format)` alone, downloaded by a 300-second signed link with its
+  `export.downloaded` row first — refused `expired`, or `erased` after a completed erasure (accounts
+  excepted); a save writes only what it names (`scheduleSaveDecided`; a server field refused in words);
+  the job export-schedule-runs.mjs every 15 min, its own tick (`JOB_TRIGGERS`), its run in
+  export-schedule-runs-background.mjs under its own lease, one read across orgs of timing and flags
+  alone. `SCHEDULED_JOBS` is 9.
 
 ## Frontend conventions
 

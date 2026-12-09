@@ -92,6 +92,23 @@ export async function writeAudit(orgId, { action, entityType, entityId, entityNa
     }
 }
 
+// An audit row as the log stores it (state §0.342): one shape for writeAudit's callers that batch their insert.
+export function auditValues(orgId, { action, entityType, entityId, entityName = null, detail = null, userId = null, userName = null }) {
+    return {
+        id: 'audit_' + randomUUID(), orgId, action, entityType, entityId: String(entityId || ''), entityName, detail,
+        userId, userName, timestamp: new Date(),
+    };
+}
+
+// An audit row a write depends on (state §0.342 — an export's record before its file or its mail; backup-runs.mjs keeps
+// its own): its insert THROWS, so the write it records does not go on unrecorded — never writeAudit's swallow. Its
+// delivery to the org's destinations stays best-effort (streamAudit's own catch). Answers the row as stored.
+export async function recordAudit(orgId, fields) {
+    const [row] = await db.insert(auditLog).values(auditValues(orgId, fields)).returning();
+    await streamAudit(orgId, row);
+    return row;
+}
+
 // ── Audit as the caller (state §0.143) ───────────────────────────────────────
 // writeAudit with the caller NAMED. The log's Actor column reads userName,
 // then userId — so a row written with only the Clerk id shows "user_3AS…".
@@ -101,6 +118,14 @@ export async function auditAs(orgId, clerkUserId, fields) {
     let userName = null;
     try { userName = clerkUserId ? await getCallerName(clerkUserId, orgId) : null; } catch { userName = null; }
     return writeAudit(orgId, { ...fields, userId: clerkUserId || null, userName });
+}
+
+// The same, as a record a write depends on (state §0.342 — an ad-hoc export's record before its file): the insert throws;
+// the caller's name is a label, none on a failure (§0.292).
+export async function recordAuditAs(orgId, clerkUserId, fields) {
+    let userName = null;
+    try { userName = clerkUserId ? await getCallerName(clerkUserId, orgId) : null; } catch { userName = null; }
+    return recordAudit(orgId, { ...fields, userId: clerkUserId || null, userName });
 }
 
 // ── Caller identity ──────────────────────────────────────────────────────────

@@ -836,8 +836,8 @@ test('BS46 a GDPR request\'s fields (§0.341 C6, C6-3): a new one starts in prog
     assert.deepEqual(R6({ id: 'dsr_1', status: 'completed' }, DSR({ subject: 'Jane Doe' })).field, 'subject', 'a held unreadable Subject refused as it is marked completed');
     assert.equal(R6({ id: 'dsr_1', status: 'completed' }, DSR({ type: 'access', subject: 'Jane Doe' })), null);
     assert.deepEqual(R6({ id: 'dsr_1', subject: '' }, DSR()), { field: 'subject', error: 'subject is required' });
-    assert.equal(DR.stillHeldWords(1), '1 record here still holds this address — every new backup leaves it out; delete it yourself.');
-    assert.equal(DR.stillHeldWords(3), '3 records here still hold this address — every new backup leaves them out; delete them yourself.');
+    assert.equal(DR.stillHeldWords(1), '1 record here still holds this address — every new backup and every export leave it out; delete it yourself.');
+    assert.equal(DR.stillHeldWords(3), '3 records here still hold this address — every new backup and every export leave them out; delete them yourself.');
     // The create on the engine: refused before anything is written.
     for (const [body, field] of [[{ id: 'dsr_9', type: 'erasure', subject: 'Jane Doe' }, 'subject'], [{ id: 'dsr_9', type: 'access', subject: 'a@x.test', status: 'completed' }, 'status']]) {
         let res;

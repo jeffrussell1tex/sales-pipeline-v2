@@ -421,7 +421,8 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
 
         // Data detail pages
         if (id === 'import')   return <ImportDetail   onBack={onBack}/>;
-        if (id === 'export')   return <ExportDetail   onBack={onBack}/>;
+        // Export emails the Admins its schedules pick (state §0.342): drawn once the team was read.
+        if (id === 'export')   return <PanelGate id="export" onBack={onBack}><ExportDetail   onBack={onBack}/></PanelGate>;
         if (id === 'backup')   return <BackupDetail   onBack={onBack}/>;
         if (id === 'features') return <FeaturesDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
 

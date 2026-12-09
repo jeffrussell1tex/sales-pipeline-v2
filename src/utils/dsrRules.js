@@ -24,7 +24,8 @@ export function erasureSubjectRefusal(subject) {
 /** Whether a stored request is a completed erasure — the record a restore and every new backup leave its person out by. */
 export const isCompletedErasure = (r) => !!r && r.type === 'erasure' && r.status === 'completed';
 
-export const ERASURE_DONE_WORDS = 'A completed erasure stays as it is — a restore and every new backup leave this person out by it.';
+// Since §0.342 (Jeff, 8 Dec: "Every export") every export from Settings → Data leaves them out too.
+export const ERASURE_DONE_WORDS = 'A completed erasure stays as it is — a restore, every new backup and every export leave this person out by it.';
 export const NEW_STATUS_WORDS = 'A new request starts in progress — mark it completed once it is done.';
 export const TYPE_FIXED_WORDS = 'A request\'s type is set when it is made — make a new request for the other type.';
 export const ALREADY_WORDS = 'Nothing to change — the request already reads so.';
@@ -36,7 +37,7 @@ export const COMPLETE_DELETES_NOTHING = 'Marking it Completed records that it is
 export const memberHoldsWords = (address) => `${address} is a member of this workspace — remove them first.`;
 
 /** The records here that still hold the address, once the erasure is completed (n > 0). */
-export const stillHeldWords = (n) => `${n} record${n === 1 ? ' here still holds' : 's here still hold'} this address — every new backup leaves ${n === 1 ? 'it' : 'them'} out; delete ${n === 1 ? 'it' : 'them'} yourself.`;
+export const stillHeldWords = (n) => `${n} record${n === 1 ? ' here still holds' : 's here still hold'} this address — every new backup and every export leave ${n === 1 ? 'it' : 'them'} out; delete ${n === 1 ? 'it' : 'them'} yourself.`;
 
 /**
  * A save's named fields refused in words (C6-3), else null: { field, error }. `stored` is the request as read (a PUT), or

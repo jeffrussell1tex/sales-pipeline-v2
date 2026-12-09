@@ -80,6 +80,7 @@ import { db } from '../../db/index.js';
 import { backups, backupSchedule, auditLog } from '../../db/schema.js';
 import { and, eq, inArray, asc, desc, ne, like, or, sql } from 'drizzle-orm';
 import { stampTriggerError } from './_heartbeat.mjs';
+import { dispatchJob } from './_jobDispatch.mjs';
 import { signTrigger, TRIGGER_HEADER } from './_jobTrigger.mjs';
 import { jobsEnabled, siteKey } from '../../src/utils/jobHealth.js';
 import { writeAudit } from './_lib.mjs';
@@ -590,52 +591,10 @@ export async function runBackups({ now = new Date(), orgIds = null, clock = Date
 }
 
 /**
- * The trigger (§0.341 D1): the scheduled function hands its tick to the background run. Off where JOBS_ENABLED is not
- * "true" — the wrapper's own words, no stamp. Else ONE instant: signed as its ISO, handed to the stamp as a Date.
- * Exactly 202 is Netlify taking the call (not that the run started or passed its check) — 200 `{ dispatched: true }`.
- * Any other answer, a redirect, no URL or no key: nothing started — stamped "was not started" and a 500 (Netlify retries
- * with a new tick). No answer (the timeout, a throw): stamped "may not have started" and a 200 `{ dispatched: 'unknown' }`
- * — a 500 would buy a retry that signs a new tick and may start a second run (D-d). A stamp that fails is logged.
+ * The trigger (§0.341 D1): the scheduled function hands its tick to the background run — since §0.342 the shared
+ * dispatcher (_jobDispatch.mjs dispatchJob), with this job's own header, key and path.
  * @param {{ env?: object, fetchFn?: typeof fetch, now?: Date }} opts
  */
-export async function dispatchRun({ env = process.env, fetchFn = fetch, now = new Date() } = {}) {
-    if (!jobsEnabled(env)) {
-        console.log('backup-runs: skipped — JOBS_ENABLED is not "true" on this site');
-        return { statusCode: 200, body: JSON.stringify({ skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' }) };
-    }
-    const site = siteKey(env);
-    const stamp = async (words) => {
-        try { await stampTriggerError(site, 'backup-runs', now, words); }
-        catch (e) { console.error(`backup-runs@${site}: the trigger's error stamp failed —`, e?.message); }
-    };
-    const notStarted = async (why) => {
-        const error = `The background run was not started: ${why}`;
-        await stamp(error);
-        return { statusCode: 500, body: JSON.stringify({ dispatched: false, error }) };
-    };
-    const base = typeof env.URL === 'string' ? env.URL.trim().replace(/\/+$/, '') : '';
-    if (!base) return notStarted('the site has no URL (URL is not set)');
-    let signed;
-    try { signed = signTrigger({ at: now.toISOString(), site }, env); }
-    catch { return notStarted('no signing key (SETTINGS_ENCRYPTION_KEY is not set)'); }
-    let res;
-    try {
-        res = await fetchFn(base + BACKGROUND_PATH, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', [TRIGGER_HEADER]: signed.signature },
-            body: signed.body,
-            redirect: 'manual',
-            signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
-        });
-    } catch (e) {
-        const why = e?.name === 'TimeoutError' || e?.name === 'AbortError' ? `no answer within ${DISPATCH_TIMEOUT_MS / 1000} s` : `the call failed (${e?.message || 'no reason given'})`;
-        const error = `The background run may not have started: ${why}`;
-        await stamp(error);
-        return { statusCode: 200, body: JSON.stringify({ dispatched: 'unknown', error }) };
-    }
-    if (res.status === 202) return { statusCode: 200, body: JSON.stringify({ dispatched: true }) };
-    const redirected = res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400);
-    return notStarted(redirected ? `the call was redirected (status ${res.status})` : `the call was answered ${res.status}`);
-}
+export const dispatchRun = (opts) => dispatchJob('backup-runs', { timeoutMs: DISPATCH_TIMEOUT_MS, ...opts });
 
 export const handler = async () => dispatchRun();

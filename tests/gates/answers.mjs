@@ -33,6 +33,7 @@ export const SAID = {
     secret: "403 Forbidden: use INTERNAL_API_SECRET",
     sig: "401 Invalid webhook signature",
     tkey: "403 Forbidden: not a tick this site signed (no key)",   // §0.341 D: the backup job's background run
+    tjob: "403 Forbidden: not a tick this site signed (another job's tick)",   // §0.342: a tick signed with another job's header and key
     tnosig: "403 Forbidden: not a tick this site signed (no signature)",
     tsig: "403 Forbidden: not a tick this site signed (bad signature)",
     tbody: "403 Forbidden: not a tick this site signed (bad body)",
@@ -179,6 +180,30 @@ export const ANSWERS = {
             ["a signed tick of another site", "tsite tsite tsite tsite tsite tsite tsite tsite"],
             ["a signed tick ten minutes old", "tstale tstale tstale tstale tstale tstale tstale tstale"],
             ["a signed tick ten minutes ahead", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+            ["an export job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],   // §0.342
+        ],
+    },
+    'netlify/functions/export-schedule-runs.mjs': {   // §0.342: scheduled, no caller — as backup-runs: it signs a tick for its background run
+        plain: { GET: ". . . . . . . .", POST: ". . . . . . . .", PUT: ". . . . . . . .", PATCH: ". . . . . . . .", DELETE: ". . . . . . . .", HEAD: ". . . . . . . ." },
+        aimed: [
+            ["the jobs on and no URL to call: the run was not started, stamped", "500 500 500 500 500 500 500 500"],
+        ],
+    },
+    'netlify/functions/export-schedule-runs-background.mjs': {   // §0.342: no caller but its own trigger — a tick this site signed for THIS job
+        plain: { GET: "tkey tkey tkey tkey tkey tkey tkey tkey", POST: "tkey tkey tkey tkey tkey tkey tkey tkey", PUT: "tkey tkey tkey tkey tkey tkey tkey tkey", PATCH: "tkey tkey tkey tkey tkey tkey tkey tkey", DELETE: "tkey tkey tkey tkey tkey tkey tkey tkey", HEAD: "tkey tkey tkey tkey tkey tkey tkey tkey" },
+        aimed: [
+            ["a tick this site signed runs, the lease taken and given back", "200 200 200 200 200 200 200 200"],
+            ["a tick whose lease another run holds is skipped", "200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran 200_another_run_holds_the_lease,_or_this_tick_ran"],
+            ["a signed tick on a site whose jobs are off is skipped", "200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site 200_JOBS_ENABLED_is_not_\"true\"_on_this_site"],
+            ["no signature", "tnosig tnosig tnosig tnosig tnosig tnosig tnosig tnosig"],
+            ["a signature over other bytes", "tsig tsig tsig tsig tsig tsig tsig tsig"],
+            ["a signed body that is not a tick", "tbody tbody tbody tbody tbody tbody tbody tbody"],
+            ["a signed tick of another site", "tsite tsite tsite tsite tsite tsite tsite tsite"],
+            ["a signed tick ten minutes old", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+            ["a signed tick ten minutes ahead", "tstale tstale tstale tstale tstale tstale tstale tstale"],
+            ["a backup job's tick", "tjob tjob tjob tjob tjob tjob tjob tjob"],
+            ["a due schedule run through its mail and settled; a file the store keeps past 7 days fails the org", "500 500 500 500 500 500 500 500"],
+            ["a due schedule whose slot a run of its own already claimed: skipped; a file the store keeps past 7 days fails the org", "500 500 500 500 500 500 500 500"],
         ],
     },
     'netlify/functions/calendar-add-event.mjs': {
@@ -469,9 +494,29 @@ export const ANSWERS = {
     },
     'netlify/functions/export-runs.mjs': {
         plain: { GET: ". role role role role role role out", POST: ". role role role role role role out", PUT: "x role role role role role role out", PATCH: "x role role role role role role out", DELETE: "x role role role role role role out", HEAD: "x role role role role role role out" },
+        aimed: [   // §0.342
+            ["a scheduled run's file: recorded, then a short link", "200 role role role role role role out"],
+            ["a scheduled run's file past 7 days", "410 role role role role role role out"],
+            ["a scheduled run's file after an erasure was completed: refused, no record", "410 role role role role role role out"],
+            ["a run's file in a time zone that cannot be read", "400 role role role role role role out"],
+            ["a Download whose record is not written: the run failed, no file", "500 role role role role role role out"],
+            ["a Download naming a scheduled run's id", "400 role role role role role role out"],
+        ],
     },
     'netlify/functions/export-schedules.mjs': {
         plain: { GET: ". adm1 adm1 adm1 adm1 adm1 adm1 out", POST: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PUT: ". adm1 adm1 adm1 adm1 adm1 adm1 out", PATCH: "x adm1 adm1 adm1 adm1 adm1 adm1 out", DELETE: ". adm1 adm1 adm1 adm1 adm1 adm1 out", HEAD: "x adm1 adm1 adm1 adm1 adm1 adm1 out" },
+        aimed: [   // §0.342
+            ["a Run now of a schedule this org holds: stored, recorded, then its mail (refused: no mail key here), the presser skipped", "200 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a Run now of a schedule this org does not hold", "404 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a Run now of a schedule its maker no longer runs: stopped, said", "409 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a Run now naming more than its schedule and run id", "400 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a Run now whose id this org's run holds: an earlier press that landed", "409 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a Run now whose record's answer was lost: read back, marked, then its mail", "200 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a create: checked, its maker the caller", "201 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a create on a frequency it does not run", "400 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a save naming a field the runs set", "400 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+            ["a save of a schedule whose maker left: taken over, over the maker it read", "200 adm1 adm1 adm1 adm1 adm1 adm1 out"],
+        ],
     },
     'netlify/functions/holidays.mjs': {
         plain: { GET: ". . . . . . . out", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },

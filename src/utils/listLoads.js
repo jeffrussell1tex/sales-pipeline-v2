@@ -83,6 +83,7 @@ export function waitsFor(loads, o) {
 export const PANEL_LISTS = {
     pipelines: ['opportunities'], 'funnel-stages': ['opportunities'], 'lead-scoring': ['leads'], 'account-segments': ['accounts'], 'buyer-personas': ['contacts'], industries: ['accounts'],
     users: ['users'], teams: ['users'], territories: ['users'], roles: ['users'], 'approval-tiers': ['users'], automations: ['users'],
+    export: ['users'],   // a schedule's Admins to email, picked from the team (state §0.342)
 };
 
 // ── The state ────────────────────────────────────────────────────────────────

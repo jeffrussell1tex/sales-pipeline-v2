@@ -494,19 +494,25 @@ export const ROWS = {
         }],
     ],
     'export-runs': [
-        ['GET no query', [
-            'Admin: runs=mine,theirs,none ; from export_runs where org_id = \'org_a\' order by created_at desc limit 20 ; from users where org_id = \'org_a\'',
+        ['GET no query', [   // §0.342: each run its file's standing (hasFile, fileGone — never the store's key), its recipients by name and outcome, its slot and tries
+            // §0.342 review #10: the newest 20 and every run whose file is still kept — the same rows, the same org
+            'Admin: runs=mine,theirs,none ; from export_runs where (org_id = \'org_a\' and (id in (select r.id from export_runs r where r.org_id = \'org_a\' order by r.created_at desc limit 20) or (object_key is not null and mail_state is not null\n        and created_at >= localtimestamp - interval \'7 days\'))) order by created_at desc limit 500 ; from users where org_id = \'org_a\'',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'runs': 'byName createdAt durationMs errorMsg format id name orgId rowCount scheduleId scope sizeBytes status triggeredBy',
+            'runs': 'attempts byName createdAt durationMs errorMsg fileGone format hasFile id mailState missedNames name recipients rowCount scheduleId scope sentNames sizeBytes slotAt status triggeredBy unsureNames',
         }],
     ],
+    'export-schedule-runs': [
+        ['GET no query', [   // §0.342: a scheduled job — off on a site whose JOBS_ENABLED is not "true"
+            'Admin Manager User Dispatcher Technician ReadOnly Nonsense: {skipped,reason}',
+        ]],
+    ],
     'export-schedules': [
-        ['GET no query', [
-            'Admin: schedules=mine,theirs,none ; from export_schedules where org_id = \'org_a\' order by created_at desc',
+        ['GET no query', [   // §0.342: each schedule its cadence's parts, recipients, maker by member name and standing, a failure's kind and a retry's try — read from its own org's runs and members
+            'Admin: schedules=mine,theirs,none ; from export_runs r where r.org_id = export_schedules.org_id and r.schedule_id = export_schedules.id and (r.triggered_by = \'export-job\' and r.slot_at is not null and not (r.status = \'failed\' and r.mail_state is null and coalesce(r.attempts, 0) < 3))), (select r.attempts from export_runs r where r.org_id = export_schedules.org_id and r.schedule_id = export_schedules.id\n        and r.triggered_by = \'export-job\' and r.status = \'failed\' and r.mail_state is null and coalesce(r.attempts, 0) < 3\n        order by r.slot_at desc limit 1) from export_schedules where org_id = \'org_a\' order by created_at desc ; from users where org_id = \'org_a\'',
             'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
-            'schedules': 'cadence createdAt createdBy destination enabled format id lastError lastRunAt lastSize name orgId scope status updatedAt',
+            'schedules': 'activeSince cadence cadenceNotes createdAt createdBy dayOfMonth destination enabled failureKind format frequency id lastError lastRunAt lastSize lastSlotAt makerName makerStanding name recipientIds retrying scope status timeUtc updatedAt weekday',
         }],
     ],
     'invoices': [
@@ -875,6 +881,7 @@ export const UNREACHED = {
     '_callerRole.mjs': 1,
     '_customerNotify.mjs': 4,
     '_dealScore.mjs': 1,
+    '_exportRun.mjs': 1,   // §0.342: the retention sweep's update of the files it removed — the gate's store never removes one (its head always finds the file), so no request lands a remove; read as SQL, held to its org, by tests/export-schedule-runs.test.mjs
     // '_heartbeat.mjs': every statement reached since §0.341 D — the backup job's trigger stamps its error, its background takes and gives back the lease
     '_lib.mjs': 4,
     '_links.mjs': 8,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more; §0.341: its erasure restore one more
@@ -897,8 +904,8 @@ export const UNREACHED = {
     'documents.mjs': 1,
     'email-inbound.mjs': 2,
     'export-dsr.mjs': 1,
-    'export-runs.mjs': 2,
-    'export-schedules.mjs': 1,
+    // 'export-runs.mjs': every statement reached since §0.342 — its rewrite, asked by requests-rest.mjs
+    // 'export-schedules.mjs': every statement reached since §0.342 — its rewrite, asked by requests-rest.mjs
     'integration-requests.mjs': 5,
     'invoices.mjs': 2,
     'lead-intake.mjs': 1,

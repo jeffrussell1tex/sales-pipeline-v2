@@ -17,7 +17,8 @@ import { fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_W
 import TimeDropdown from '../../../components/ui/TimeDropdown';
 import { T } from '../shared/tokens.js';
 import { LIcon } from '../shared/ui.jsx';
-import { DataStatCard, DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
+import { DataStatCard, DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot, FieldRefusal, HELD_VALUE, heldShown } from './shared.jsx';
+import { downloadByLink } from '../../../utils/signedDownload.js';
 
 const BACKUP_FN = '/.netlify/functions/backup';
 
@@ -392,32 +393,14 @@ export const RestoreModal = ({ snap, zone, onClose }) => {
     );
 };
 
-// A stored snapshot's file (state §0.340; Jeff, 7 Dec: "downloaded by a short signed link", "Log every export"): the
+// A stored snapshot's file (state §0.340; Jeff, 7 Dec: "downloaded by a short signed link", "Log every export"), by the
+// one link rule (src/utils/signedDownload.js, since §0.342 Export's run Download's too): the
 // server checks the row is this org's, stored and ready, writes the audit row first, and answers a link good for a few
 // minutes and the file's name in the member's own zone; the page then follows the link — no file passes through the app
 // or the function. A link is followed only when it is https (guide §18b165: a link from an answer, under its condition).
 // Answers '' once followed, else why not — the server's words, else its status — for the page to say until it is closed;
 // null after a switch away from `askedOrg` (state §0.175): nothing followed, nothing said.
-export const downloadSnapshot = async (id, askedOrg, zone) => {
-    const switched = () => askedOrg !== undefined && !stillOrg(askedOrg);
-    let res;
-    try { res = await dbFetch(`${BACKUP_FN}?id=${encodeURIComponent(id)}&link=1&zone=${encodeURIComponent(zone || browserZone())}`); }
-    catch { return switched() ? null : 'The server could not be reached.'; }
-    if (!res.ok) { const why = await readRefusal(res); return switched() ? null : why; }
-    const data = await res.json().catch(() => null);
-    if (switched()) return null;
-    if (typeof data?.url === 'string' && data.url.startsWith('https://')) {
-        const a = document.createElement('a');
-        a.href = data.url;
-        if (typeof data.fileName === 'string' && data.fileName) a.download = data.fileName;
-        a.rel = 'noopener';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        return '';
-    }
-    return 'Its download link could not be read.';
-};
+export const downloadSnapshot = (id, askedOrg, zone) => downloadByLink(`${BACKUP_FN}?id=${encodeURIComponent(id)}&link=1&zone=${encodeURIComponent(zone || browserZone())}`, askedOrg);
 
 // The words of one that was not saved, with no stop of their own (a sentence follows them).
 const unstopped = (why) => String(why).replace(/[.\s]+$/, '');
@@ -434,10 +417,7 @@ export const scheduleChanges = (stored, edited) => {
     for (const k of SCHEDULE_FIELDS) if (edited && k in edited && edited[k] !== (stored ? stored[k] : undefined)) out[k] = edited[k];
     return out;
 };
-// A held value a select's options leave out is drawn as itself, disabled — seen, never picked anew (guide §18b153); its
-// option's value is this, which no option of the list has, so the select shows it and an untouched Save sends nothing.
-const HELD_VALUE = '__held__';
-const heldShown = (v) => (v == null || v === '' ? 'None' : typeof v === 'string' ? `"${v}"` : String(v));
+// HELD_VALUE and heldShown: data/shared.jsx (since §0.342 Export's window draws its held values by them too).
 const isWeekday = (v) => Number.isInteger(v) && v >= 0 && v <= 6;
 const DEFAULT_WORDS = `${DEFAULT_SCHEDULE.frequency} at ${DEFAULT_SCHEDULE.timeUtc} UTC, each snapshot kept ${DEFAULT_SCHEDULE.retentionDays} days`;
 
@@ -447,15 +427,7 @@ const selSt = { ...inpSt, cursor:'pointer', appearance:'none',
     backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%238a8378' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
     backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center', paddingRight:28 };
 
-// A save refused over one field, said beside it and kept until its Close (guide §18b125 rule 5).
-const FieldRefusal = ({ words, onClose }) => (
-    <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:8, marginTop:6, fontSize:12, color:T.danger, fontWeight:600 }}>
-        <span style={{ flex:1, minWidth:0 }}>✕ {words}</span>
-        <button onClick={onClose} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>
-            Close
-        </button>
-    </div>
-);
+// FieldRefusal: data/shared.jsx (since §0.342).
 
 // The schedule's fields (state §0.340): Frequency, the weekday for Weekly, the time by the house TimeDropdown (never
 // cleared here — the schedule always has a time), Retention and the failure address. A held value the lists lack is

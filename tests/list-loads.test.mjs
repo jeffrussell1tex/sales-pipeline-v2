@@ -283,13 +283,13 @@ test('L8 — the record windows: drawn only once the lists they read were read, 
 
 test('L9 — the Settings panels that count a list, or write to the team, wait for it, each by its id', () => {
     assert.deepEqual(PANEL_LISTS, { pipelines: ['opportunities'], 'funnel-stages': ['opportunities'], 'lead-scoring': ['leads'], 'account-segments': ['accounts'], 'buyer-personas': ['contacts'], industries: ['accounts'],
-        users: ['users'], teams: ['users'], territories: ['users'], roles: ['users'], 'approval-tiers': ['users'], automations: ['users'] });
+        users: ['users'], teams: ['users'], territories: ['users'], roles: ['users'], 'approval-tiers': ['users'], automations: ['users'], export: ['users'] });   // export: §0.342
     const av = code('src/Tabs/AdminView.jsx');
     for (const [id, comp, lists] of [['pipelines', 'PipelinesDetail', 'opportunities'], ['funnel-stages', 'FunnelStagesDetail', 'opportunities'], ['lead-scoring', 'LeadScoringDetail', 'leads'], ['account-segments', 'AccountSegmentsDetail', 'accounts'], ['buyer-personas', 'BuyerPersonasDetail', 'contacts'], ['industries', 'IndustriesDetail', 'accounts'], ['users', 'UsersDetail', 'users'], ['teams', 'TeamsDetail', 'users'], ['territories', 'TerritoriesDetail', 'users'],
-        ['roles', 'RolesDetail', 'users'], ['approval-tiers', 'ApprovalTiersDetail', 'users'], ['automations', 'AutomationsDetail', 'users']]) {
+        ['roles', 'RolesDetail', 'users'], ['approval-tiers', 'ApprovalTiersDetail', 'users'], ['automations', 'AutomationsDetail', 'users'], ['export', 'ExportDetail', 'users']]) {
         assert.equal([...av.matchAll(new RegExp(`if \\(id === '${id}'\\)\\s+return <PanelGate id="${id}" onBack=\\{onBack\\}><${comp}\\s[^\\n]*/></PanelGate>;`, 'g'))].length, 1, `REGRESSION: ${comp} drawn over ${lists} that were not read`);
         assert.equal(count(av, `<${comp}`), 1);
-        assert.ok(['salesProcess', 'people', 'quoting', 'integrations'].some((d) => { try { return read(`src/Tabs/settings/${d}/${comp}.jsx`).includes(lists); } catch { return false; } }), comp);
+        assert.ok(['salesProcess', 'people', 'quoting', 'integrations', 'data'].some((d) => { try { return read(`src/Tabs/settings/${d}/${comp}.jsx`).includes(lists); } catch { return false; } }), comp);
     }
 });
 
@@ -514,7 +514,8 @@ test('THE GUARD, class-wide — every file that takes a list from the app is dra
 // The team is read of the settings copy (settings.users), not destructured: every file that does is held until it was read,
 // or named with what it does over a team that was not.
 const TEAM_HELD = ['src/Tabs/HomeTab.jsx', 'src/Tabs/DispatchTab.jsx', 'src/components/documents/DocumentRail.jsx', 'src/components/documents/DocumentUploadRail.jsx', 'src/utils/documentPeople.js', 'src/Tabs/LeadsTab.jsx', 'src/Tabs/PipelineTab.jsx', 'src/Tabs/ReportsTab.jsx', 'src/Tabs/SalesManagerTab.jsx', 'src/components/modals/LeadModal.jsx', 'src/Tabs/settings/people/RolesDetail.jsx', 'src/Tabs/settings/people/TeamsDetail.jsx',
-    'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx', 'src/Tabs/settings/integrations/AutomationsDetail.jsx', 'src/utils/reportScope.js'];
+    'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx', 'src/Tabs/settings/integrations/AutomationsDetail.jsx', 'src/utils/reportScope.js',
+    'src/Tabs/settings/data/ExportDetail.jsx'];   // §0.342: a schedule's Admins to email (PANEL_LISTS export)
 const TEAM_NAMED = {
     'src/App.jsx': 'the Viewing bar\'s names and filters: none to pick, none applied', 'src/Tabs/AccountsTab.jsx': 'an owner filter\'s names', 'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
     'src/utils/settingsCards.js': 'the same: no team counts nothing, and passes no check (settings-cards)',

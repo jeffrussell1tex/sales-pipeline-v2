@@ -27,6 +27,19 @@ import { sql } from 'drizzle-orm';
 // [table, column] pairs the suites need. Newest first -- the most recently added
 // column is the one most likely to be missing.
 const REQUIRED = [
+    ['export_schedules', 'frequency'],               // §0.342: export schedule runs (db/apply-export-schedule-runs.mjs --test --apply)
+    ['export_schedules', 'weekday'],                 // (same script)
+    ['export_schedules', 'day_of_month'],            // (same script)
+    ['export_schedules', 'time_utc'],                // (same script)
+    ['export_schedules', 'recipient_ids'],           // (same script)
+    ['export_schedules', 'active_since'],            // (same script)
+    ['export_schedules', 'failure_kind'],            // (same script)
+    ['export_runs', 'object_key'],                   // (same script)
+    ['export_runs', 'slot_at'],                      // (same script)
+    ['export_runs', 'attempts'],                     // (same script)
+    ['export_runs', 'mail_state'],                   // (same script)
+    ['export_runs', 'recipients'],                   // (same script)
+    ['export_runs', 'notice_state'],                 // (same script)
     ['backups', 'object_key'],                       // §0.340: a snapshot's stored file (db/apply-backup-store.mjs --test --apply)
     ['backups', 'attempts'],                         // (same script)
     ['backup_schedule', 'weekday'],                  // (same script)

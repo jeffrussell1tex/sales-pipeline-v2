@@ -140,6 +140,7 @@ const HELPER_UPSERTS = {
     // Since §0.341 (D7): three — the start stamp, the background run's lease (its own row, `<job>.lease`) and the trigger's
     // error stamp (never over a run started after its tick); each one row per site and job.
     '_heartbeat.mjs helper upsert': [3, "a scheduled job's heartbeat, its background run's lease and its trigger's error stamp, one row per site and job — no member's save"],
+    '_exportRun.mjs helper upsert': [1, "a scheduled export's slot claim (state §0.342): its id the slot's own (slotRunId); a second claim writes nothing unless the slot's row failed before its send mark, in this org, under 3 attempts — the job's own row, no member's save"],
     'backup-runs.mjs helper upsert': [1, "a scheduled slot's claim (state §0.340): its id the slot's own (slotBackupId); a second claim writes nothing unless the slot's row failed, in this org, under 3 attempts — the job's own row, no member's save"],
     'digest.mjs helper upsert': [1, "the digest's record of what it sent: one row per member and digest, the day it went for — no member's save (§0.310)"],
     'users.mjs helper upsert': [1, "upsertUser: the create's path; a PUT passes updateOnly — an update (state §0.202)"],
@@ -212,13 +213,17 @@ test('the three PUTs this batch made updates: the stored row read in the org, a 
 
     const s = code(read('netlify/functions/export-schedules.mjs'));
     const sPut = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
+    // Moved in §0.342: sanitize is gone — scheduleSaveDecided (src/utils/exportSchedule.js) writes only what the save
+    // names anew over the stored row it is handed; a refusal answered before anything is written.
     order(sPut,
         '.where(and(eq(exportSchedules.id, String(data.id)), eq(exportSchedules.orgId, orgId))).limit(1);',
         "if (!existing) return { statusCode: 404, headers: HEADERS, body: JSON.stringify({ error: 'Schedule not found' }) };",
-        'sanitize({ ...existing, ...data, createdBy: existing.createdBy })',
+        "const decided = scheduleSaveDecided({ method: 'PUT', body, stored: existing, caller: { clerkId: userId }, roster });",
+        'if (decided.refusal) return refusedAs(decided.refusal);',
         'db.update(exportSchedules)',
-        '.where(and(eq(exportSchedules.id, existing.id), eq(exportSchedules.orgId, orgId)))');
-    assert.ok(s.includes('.values({ ...sanitize(data), orgId, createdBy: userId })'), 'the create stamps its maker');
+        '.where(and(eq(exportSchedules.id, existing.id), eq(exportSchedules.orgId, orgId),');
+    assert.ok(!s.includes('sanitize('), 'REGRESSION: a full-row builder over a partial save');
+    assert.ok(s.includes("        .values({ ...decided.values, id: String(data.id), orgId, createdBy: userId, status: 'ok',"), 'the create stamps its maker');
 
     const d = code(read('netlify/functions/export-dsr.mjs'));
     const dPut = between(d, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");

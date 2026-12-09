@@ -174,7 +174,7 @@ test('ONE: no file under src/ or netlify/ but escapeMarkup.js writes an entity a
 test('EMAIL: every member and customer template, every field a tag — none reaches the HTML raw; the subject stays text', async () => {
     const { emailTemplates } = await import(new URL('netlify/functions/send-email.mjs', ROOT).href);
     const names = Object.keys(emailTemplates);
-    assert.ok(names.length >= 22, `the templates read: ${names.length}`);   // 21 -> 22, §0.340 (backupFailed)
+    assert.ok(names.length >= 24, `the templates read: ${names.length}`);   // 21 -> 22, §0.340 (backupFailed); 22 -> 24, §0.342 (exportReady, exportFailed)
     for (const name of names) {
         const { subject, html } = emailTemplates[name](dataFor(name));
         assert.ok(!html.includes(RAW), `${name}: a field reached the HTML raw — ${html.slice(Math.max(0, html.indexOf(RAW) - 80), html.indexOf(RAW) + 20)}`);

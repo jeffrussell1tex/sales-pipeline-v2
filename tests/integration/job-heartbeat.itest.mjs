@@ -8,7 +8,8 @@
 // site is what the process's URL says, so the suite names two sites of its
 // own and proves one never reads the other's row. Since §0.341 (K13) the
 // backup job's lease row (`backup-runs.lease`, one per site) and its
-// background function too, on SITE_A — the lease deleted after.
+// background function too, on SITE_A — the lease deleted after. Since §0.342 the export job's (`export-schedule-runs.lease`)
+// and its background function: its own header and key, a backup tick refused, its lease its own row.
 //
 // 1) Point the db client at the test branch BEFORE anything imports db/index.ts.
 // This suite was the ONE of nineteen without these lines (§0.145, 15 Sep): on
@@ -42,7 +43,8 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 
 const { withHeartbeat, takeLease, releaseLease, stampTriggerError, LEASE_DEAD_MS } = await import('../../netlify/functions/_heartbeat.mjs');
 const { handler: backgroundRun } = await import('../../netlify/functions/backup-runs-background.mjs');
-const { signTrigger, TRIGGER_HEADER } = await import('../../netlify/functions/_jobTrigger.mjs');
+const { handler: exportBackgroundRun } = await import('../../netlify/functions/export-schedule-runs-background.mjs');
+const { signTrigger, TRIGGER_HEADER, JOB_TRIGGERS } = await import('../../netlify/functions/_jobTrigger.mjs');
 const { handler: jobStatus } = await import('../../netlify/functions/job-status.mjs');
 const { db } = await import('../../db/index.js');
 const { siteJobHeartbeats } = await import('../../db/schema.js');
@@ -263,5 +265,40 @@ test('K13 the background function on the real database: an unsigned call is a 40
     } finally {
         if (prevKey === undefined) delete process.env.SETTINGS_ENCRYPTION_KEY; else process.env.SETTINGS_ENCRYPTION_KEY = prevKey;
         await db.delete(siteJobHeartbeats).where(and(eq(siteJobHeartbeats.site, SITE_A), eq(siteJobHeartbeats.job, 'backup-runs.lease')));
+    }
+});
+
+// ── §0.342: the export job's background run holds a lease of its own ─────────
+test('the export job\'s background function: unsigned 403; a backup tick refused, nothing written; a held lease skipped, the lease as it was; the backup lease never touched', async () => {
+    const KEY = 'itest-hb-trigger-key';
+    const EXPORT_HEADER = JOB_TRIGGERS['export-schedule-runs'].header;
+    const call = async (headers, body) => exportBackgroundRun({ httpMethod: 'POST', headers, body }, {});
+    const prevKey = process.env.SETTINGS_ENCRYPTION_KEY;
+    process.env.SETTINGS_ENCRYPTION_KEY = KEY;
+    try {
+        const at = new Date(Math.floor(Date.now() / 1000) * 1000);
+        const signed = signTrigger({ at: at.toISOString(), site: SITE_A }, { SETTINGS_ENCRYPTION_KEY: KEY }, 'export-schedule-runs');
+        const unsigned = await onSite(SITE_A_URL, () => call({}, signed.body));
+        assert.deepEqual([unsigned.statusCode, JSON.parse(unsigned.body).code], [403, 'no signature']);
+        // A backup tick, at the export function: refused, by its own code — never run as an export.
+        const backupTick = signTrigger({ at: at.toISOString(), site: SITE_A }, { SETTINGS_ENCRYPTION_KEY: KEY });
+        const other = await onSite(SITE_A_URL, () => call({ [TRIGGER_HEADER]: backupTick.signature }, backupTick.body));
+        assert.equal(other.statusCode, 403);
+        assert.equal(await rowOf(SITE_A, 'export-schedule-runs.lease'), undefined, 'nothing written');
+        // Held: the lease taken first, so the function finds it held and runs nothing.
+        assert.equal(await takeLease(SITE_A, 'export-schedule-runs', at), true);
+        const before0 = await rowOf(SITE_A, 'export-schedule-runs.lease');
+        const held = await onSite(SITE_A_URL, () => call({ [EXPORT_HEADER]: signed.signature }, signed.body));
+        assert.equal(held.statusCode, 200);
+        assert.deepEqual(JSON.parse(held.body), { skipped: true, reason: 'another run holds the lease, or this tick ran' });
+        assert.deepEqual(await rowOf(SITE_A, 'export-schedule-runs.lease'), before0, 'the lease as it was');
+        assert.equal(await rowOf(SITE_A, 'export-schedule-runs'), undefined, 'no run: no heartbeat stamp');
+        assert.equal(await rowOf(SITE_A, 'backup-runs.lease'), undefined, 'the backup job\'s lease is its own row — never touched');
+        const off = await onSite(SITE_A_URL, () => call({ [EXPORT_HEADER]: signed.signature }, signed.body), { enabled: false });
+        assert.deepEqual(JSON.parse(off.body), { skipped: true, reason: 'JOBS_ENABLED is not "true" on this site' });
+        assert.equal(await releaseLease(SITE_A, 'export-schedule-runs', at), true, 'the lease this suite took is still its own');
+    } finally {
+        if (prevKey === undefined) delete process.env.SETTINGS_ENCRYPTION_KEY; else process.env.SETTINGS_ENCRYPTION_KEY = prevKey;
+        await db.delete(siteJobHeartbeats).where(and(eq(siteJobHeartbeats.site, SITE_A), eq(siteJobHeartbeats.job, 'export-schedule-runs.lease')));
     }
 });

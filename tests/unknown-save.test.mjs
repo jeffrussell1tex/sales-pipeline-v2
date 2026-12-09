@@ -693,7 +693,8 @@ test('RUN (Part 5): a new export schedule and a GDPR request keep their window\'
     assert.equal((s.match(/const \[newId\] = React\.useState\(\(\) => 'sch_' \+ crypto\.randomUUID\(\)\);/g) || []).length, 1, 'the schedule window');
     assert.equal((s.match(/const \[newId\] = React\.useState\(\(\) => 'dsr_' \+ crypto\.randomUUID\(\)\);/g) || []).length, 1, 'the request window');
     assert.ok(s.includes("const why = await onSave({ id: newId, subject: subject.trim(), type, notes: notes.trim() || null });"));
-    assert.ok(s.includes("const why = await onSave({ id: existing?.id || null, name, scope, format:fmt, cadence, destination:dest, enabled:true, status:'ok' }, newId);"));
+    // Moved in §0.342: the window sends its draft (an edit's changes alone), with its opening's id.
+    assert.ok(s.includes('const why = await onSave(body, newId);'));
 });
 
 test('RUN (Part 5): an ad-hoc export keeps its run\'s id after an answer that proved nothing — the same export pressed again sends it, and "already in use" says it ran; another export, a landed one or the server\'s own refusal gives the id up', async () => {

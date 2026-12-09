@@ -702,6 +702,12 @@ test('G1 — THE GUARD: the functions that answer a held id with its row are the
             if (name && name !== 'handler' && codeOf(src, n).includes("'idInUse'")) found.push(`${f} ${name}`);
         }
     }
+    // Since §0.342 a Run now's claim answers a run id this org holds as an earlier press that landed (no row: the run is
+    // the export's, read on the page) — by the id AND the org, pinned here; the eight below are the creates.
+    assert.ok(found.includes('_exportRun.mjs claimRunNow'), 'the Run now claim');
+    assert.ok(read('netlify/functions/_exportRun.mjs').includes("    const [mine] = await db.select({ id: exportRuns.id }).from(exportRuns).where(and(eq(exportRuns.id, runId), eq(exportRuns.orgId, orgId))).limit(1);\n    if (mine) return { refusal: { status: 409, code: 'idInUse', error: 'That export run id is already in use.' } };"),
+        'REGRESSION: a run id another org holds answered as this org\'s');
+    found.splice(found.indexOf('_exportRun.mjs claimRunNow'), 1);
     // Moved in §0.291: the five other Dispatch creates answer theirs too.
     assert.deepEqual(found, ['dispatch-customers.mjs heldCustomer', 'dispatch-customers.mjs heldLocation', 'dispatch-equipment.mjs heldEquipment', 'dispatch-jobs.mjs heldJob',
         'dispatch-schedule-blocks.mjs heldBlock', 'dispatch-service-plans.mjs heldPlan', 'dispatch-technicians.mjs heldTechnician', 'dispatch-vehicles.mjs heldVehicle']);

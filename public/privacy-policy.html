@@ -472,7 +472,7 @@
         <ul>
           <li>Provide, operate, and maintain the Service for your organization</li>
           <li>Authenticate users and enforce organization-level access controls</li>
-          <li>Send transactional emails (e.g., task reminders, pipeline alerts, digest notifications) via Resend</li>
+          <li>Send transactional emails (e.g., task reminders, pipeline alerts, digest notifications, scheduled export notices) via Resend</li>
           <li>Send SMS notifications where you have configured and opted in to that feature via Twilio</li>
           <li>Sync with Google Calendar when you have authorized that integration</li>
           <li>Generate PDF documents (e.g., approved quotes) on your behalf</li>
@@ -522,7 +522,7 @@
           </div>
           <div class="sub-processor">
             <div class="sp-label">Storage</div>
-            <div class="sp-text"><strong>Cloudflare</strong> — R2 object storage that holds the documents you upload and your organization's backups.</div>
+            <div class="sp-text"><strong>Cloudflare</strong> — R2 object storage that holds the documents you upload, your organization's backups and its scheduled export files.</div>
           </div>
           <div class="sub-processor">
             <div class="sp-label">Email</div>
@@ -558,6 +558,7 @@
         <p>We retain your organization's data for as long as your account is active. If you cancel or terminate your account, we will delete your data within 90 days unless we are legally required to retain it longer.</p>
         <p>Usage logs and aggregated analytics may be retained for up to 24 months for security and product improvement purposes.</p>
         <p>Backups: the Service copies your organization's records into backup snapshots on the schedule your organization's Admin sets. Each snapshot is deleted by the backup job, which runs every 15 minutes, on a pass after the snapshot is older than the retention period your organization's Admin chooses — 7, 14, 30, 60 or 90 days (30 by default). The newest snapshot is kept until a newer one is stored, and is deleted the same way once it is older than 90 days. If the retention period saved is not one of those, snapshots are deleted once they are older than 90 days. A deletion that fails is tried again on every pass and recorded in your organization's audit log. A snapshot contains no passwords, API keys or other credentials.</p>
+        <p>Exports: an Admin of your organization may export one kind of record — accounts, contacts, deals, tasks, activities or leads — at once, or on a schedule (daily, weekly or monthly). An export made at once is handed to the Admin's browser and is not kept by the Service. Each scheduled run's file is kept by the Service for 7 days and is then deleted by the export job, which runs every 15 minutes, on a pass after the file is older than 7 days; a deletion that fails is tried again on a later pass and recorded in your organization's audit log. The Admins picked on a schedule are emailed a link to the Service, never the file or any of its records; an Admin signed in downloads the file there. Each export and each download is recorded in your organization's audit log.</p>
       </div>
 
       <!-- 7 -->
@@ -586,7 +587,7 @@
         <ul>
           <li><strong>Access:</strong> Request a copy of the personal data we hold about you.</li>
           <li><strong>Correction:</strong> Request that we correct inaccurate data.</li>
-          <li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements. Data already copied into a backup snapshot stays in that snapshot until it is deleted under your organization's backup retention period (see Backups in section 6: each snapshot is deleted on a pass of the backup job after it is older than that period — the newest kept until a newer one is stored or it is 90 days old — and a deletion that fails is tried again on every pass). Once your organization marks an erasure request completed, every new backup and every restore leave out the contacts, leads, field-service customers and technicians, and members whose email address is that request's subject (unless an active member of your organization holds that address, when nothing holding it is left out), with the logged emails, activities and tasks that are theirs alone, and clear a link naming you on a record that stays. Other records that mention you by name or in free text remain until your organization deletes them.</li>
+          <li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements. Data already copied into a backup snapshot stays in that snapshot until it is deleted under your organization's backup retention period (see Backups in section 6: each snapshot is deleted on a pass of the backup job after it is older than that period — the newest kept until a newer one is stored or it is 90 days old — and a deletion that fails is tried again on every pass). Once your organization marks an erasure request completed, every new backup, every restore and every export leave out the contacts, leads, field-service customers and technicians, and members whose email address is that request's subject (unless an active member of your organization holds that address, when nothing holding it is left out), with the logged emails, activities and tasks that are theirs alone, and clear a link naming you on a record that stays. An export file the Service stored before then keeps that data until it is deleted, 7 days after its run, and is no longer handed out (an export of accounts, which names no person, excepted). Other records that mention you by name or in free text remain until your organization deletes them.</li>
           <li><strong>Portability:</strong> Request your data in a machine-readable format.</li>
           <li><strong>Restriction / Objection:</strong> Object to or request restriction of certain processing.</li>
           <li><strong>Withdraw Consent:</strong> Where processing is based on consent, withdraw it at any time without affecting the lawfulness of prior processing.</li>

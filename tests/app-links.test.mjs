@@ -90,7 +90,7 @@ test('RULE: a used link leaves the address bar — its parameters alone; a membe
     assert.equal(withoutAppLink('https://x.test/?open=deal&id=d1&org=o1&calconnect=success'), '/?calconnect=success');
     assert.equal(withoutAppLink('https://x.test/?deal=d1&tab=tasks&quote=q1'), '/');
     for (const k of ['deal', 'task', 'quote', 'org']) assert.match(APP_LINK_WORDS[k], /isn't available to you|not a member/);
-    assert.deepEqual([...APP_LINK_KINDS], ['deal', 'task', 'quote', 'tasks', 'pipeline', 'notifications']);
+    assert.deepEqual([...APP_LINK_KINDS], ['deal', 'task', 'quote', 'tasks', 'pipeline', 'notifications', 'exports']);   // §0.342: an export's email
 });
 
 // ── THE GUARD ────────────────────────────────────────────────────────────────

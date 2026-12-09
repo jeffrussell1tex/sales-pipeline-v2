@@ -12,12 +12,26 @@ export const TRIGGER_HEADER = 'x-backup-run';
 export const TRIGGER_WINDOW_MS = 120_000;   // a tick is run only within 2 minutes of its instant, either way
 // What the key is derived for: the site's encryption key is never used as it stands.
 const KEY_PURPOSE = 'accelerep:backup-runs-trigger:v1';
+// Each job's own header and key purpose (state §0.342): a tick signed for one job never verifies for another. The
+// backup job's stay as they were.
+export const JOB_TRIGGERS = Object.freeze({
+    'backup-runs': Object.freeze({ header: TRIGGER_HEADER, purpose: KEY_PURPOSE }),
+    'export-schedule-runs': Object.freeze({ header: 'x-export-schedule-run', purpose: 'accelerep:export-schedule-runs-trigger:v1' }),
+});
+const triggerOf = (job) => {
+    const t = Object.prototype.hasOwnProperty.call(JOB_TRIGGERS, job) ? JOB_TRIGGERS[job] : null;
+    if (!t) throw new Error(`_jobTrigger: no such job (${String(job).slice(0, 40)})`);
+    return t;
+};
+/** A job's background function, by its name. */
+export const backgroundPathOf = (job) => { triggerOf(job); return `/.netlify/functions/${job}-background`; };
 
-/** The signing key, derived from the site's SETTINGS_ENCRYPTION_KEY — null when the site has none. */
-export function triggerKey(env) {
+/** The signing key, derived from the site's SETTINGS_ENCRYPTION_KEY for the job — null when the site has none. */
+export function triggerKey(env, job = 'backup-runs') {
+    const { purpose } = triggerOf(job);
     const secret = String(env?.SETTINGS_ENCRYPTION_KEY || '');
     if (!secret) return null;
-    return createHmac('sha256', secret).update(KEY_PURPOSE).digest();
+    return createHmac('sha256', secret).update(purpose).digest();
 }
 
 const signatureOf = (key, raw) => createHmac('sha256', key).update(raw, 'utf8').digest('base64url');
@@ -27,8 +41,8 @@ const signatureOf = (key, raw) => createHmac('sha256', key).update(raw, 'utf8').
  * no key (nothing can be signed).
  * @param {{ at: string, site: string }} tick  `at` an instant as toISOString writes it
  */
-export function signTrigger({ at, site }, env = process.env) {
-    const key = triggerKey(env);
+export function signTrigger({ at, site }, env = process.env, job = 'backup-runs') {
+    const key = triggerKey(env, job);
     if (!key) throw new Error('_jobTrigger.signTrigger: SETTINGS_ENCRYPTION_KEY is not set — a tick cannot be signed.');
     const body = JSON.stringify({ at, site });
     return { body, signature: signatureOf(key, body) };
@@ -42,6 +56,7 @@ export const TRIGGER_REFUSED = Object.freeze({
     badBody: 'bad body',
     wrongSite: 'wrong site',
     stale: 'stale',
+    otherJob: "another job's tick",
 });
 
 /**
@@ -50,12 +65,18 @@ export const TRIGGER_REFUSED = Object.freeze({
  * instant's own toISOString (no second spelling of a tick), `site` this site's, and `at` within TRIGGER_WINDOW_MS of now.
  * @returns {{ ok: true, atMs: number, atDate: Date, site: string } | { ok: false, code: string }}
  */
-export function verifyTrigger(event, env = process.env, now = Date.now()) {
-    const key = triggerKey(env);
+export function verifyTrigger(event, env = process.env, now = Date.now(), job = 'backup-runs') {
+    const key = triggerKey(env, job);
     if (!key) return { ok: false, code: TRIGGER_REFUSED.noKey };
     const headers = event?.headers || {};
-    const given = headers[TRIGGER_HEADER] ?? headers[TRIGGER_HEADER.toUpperCase()] ?? Object.entries(headers).find(([k]) => k.toLowerCase() === TRIGGER_HEADER)?.[1];
-    if (typeof given !== 'string' || !given) return { ok: false, code: TRIGGER_REFUSED.noSignature };
+    const header = triggerOf(job).header;
+    const headerOf = (name) => headers[name] ?? headers[name.toUpperCase()] ?? Object.entries(headers).find(([k]) => k.toLowerCase() === name)?.[1];
+    const given = headerOf(header);
+    if (typeof given !== 'string' || !given) {
+        // Another job's header and not this one's: a tick signed for another job (state §0.342), said as such.
+        const other = Object.values(JOB_TRIGGERS).some((t) => t.header !== header && typeof headerOf(t.header) === 'string' && headerOf(t.header));
+        return { ok: false, code: other ? TRIGGER_REFUSED.otherJob : TRIGGER_REFUSED.noSignature };
+    }
     const raw = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : String(event.body || '');
     const want = Buffer.from(signatureOf(key, raw), 'utf8');
     const got = Buffer.from(given, 'utf8');

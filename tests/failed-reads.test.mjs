@@ -127,7 +127,7 @@ test('THE GUARD: a request whose caller cannot be read is a 500 with nothing wri
     // maker's, a notice's): one leaving the first list answers a failed read as something else.
     assert.deepEqual([...threw].sort(), methodsOf(EXPECT_THREW));
     assert.deepEqual([...named].sort(), methodsOf(EXPECT_NAMED));
-    assert.ok(asked >= 1486, `${asked} requests read the caller`);
+    assert.ok(asked >= 1562, `${asked} requests read the caller`);   // 1486 -> 1562 in §0.342, measured (its export requests)
     assert.ok(refused >= 1066, `${refused} of them were refused`);
 });
 test('THE GUARD: no read of the caller is caught where it is asked — getCallerName is the one that answers none', () => {
@@ -161,7 +161,7 @@ const EXPECT_NAMED = [
     'api-keys POST', 'audit-log POST', 'backup PATCH POST PUT', 'quote-pdf POST', 'calendar-connections DELETE', 'dispatch-customers DELETE POST PUT',
     'dispatch-equipment DELETE POST PUT', 'dispatch-jobs DELETE POST PUT', 'dispatch-plan-visits DELETE',
     'dispatch-schedule-blocks DELETE POST PUT', 'dispatch-service-plans DELETE POST PUT', 'dispatch-technicians DELETE POST PUT',
-    'dispatch-vehicles DELETE POST PUT', 'invoices DELETE POST PUT', 'opportunities POST', 'quote-to-job POST',
+    'dispatch-vehicles DELETE POST PUT', 'export-runs GET POST', 'export-schedules POST PUT', 'invoices DELETE POST PUT', 'opportunities POST', 'quote-to-job POST',
     'quotes POST PUT', 'recommendation-log POST', 'saved-reports DELETE POST PUT', 'settings PUT', 'spiff-claims POST PUT',
     'train-deal-model POST', 'train-lead-model POST', 'user-role PUT', 'users DELETE POST PUT',
 ];
@@ -343,6 +343,49 @@ test('the backups: an org whose schedule cannot be read is counted and left, the
     assert.deepEqual([neither.status, neither.body.orgsFailed, neither.body.taken, neither.claimed], [500, 2, 0, []], 'both unread — each counted, nothing claimed');
     const good = await run(0);
     assert.deepEqual([good.status, good.body.orgsFailed, good.body.taken, good.claimed], [200, 0, 2, ['org_1', 'org_2']], JSON.stringify(good.body));
+});
+
+test('the scheduled exports: an org whose schedule cannot be read is counted and left, the other run, the run a 500; a schedule whose own setup refuses it is said on it, the run a 200 (state §0.342, ES-F1)', async () => {
+    // The job runs in its background function, on a tick this site signed for IT, holding its own lease.
+    const handler = await load('export-schedule-runs-background');
+    const KEY = { SETTINGS_ENCRYPTION_KEY: 'failed-reads-only' };
+    const ADMIN = { id: 'usr_me', clerkUserId: 'user_me', name: 'Me Admin', role: 'Admin', active: true, email: 'me@acme-co.com' };
+    // Two orgs, each with a Daily 00:00 UTC schedule never run — both due on any run.
+    const rowsWith = (failAt, over = {}) => { let n = 0; return (op) => {
+        if (op.table === 'site_job_heartbeats') return [{ job: 'export-schedule-runs.lease' }];   // the lease taken, released
+        if (op.kind === 'select' && op.table === 'export_schedules' && op.fields?.createdBy) { n++; if (failAt === 'all' || n === failAt) down(); }
+        if (op.table === 'export_schedules') return [{ id: 's1', name: 'Daily accounts', scope: 'accounts', format: 'CSV', destination: 'email', enabled: true,
+            cadence: 'Daily · 00:00 UTC', frequency: 'Daily', weekday: null, dayOfMonth: null, timeUtc: '00:00', recipientIds: ['usr_me'], createdBy: 'user_me',
+            failureKind: null, lastError: null, activeSince: '2026-01-01 00:00:00', lastSlotAt: null, ...over }];
+        if (op.table === 'users' && op.kind === 'select') return [ADMIN];
+        if (op.table === 'export_runs' && op.kind === 'insert') return [{ id: op.given.id, scope: op.given.scope, format: op.given.format, objectKey: op.given.objectKey, attempts: 1, name: op.given.name, createdAt: '2026-12-08 00:00:01' }];
+        return [];
+    }; };
+    const due = (org) => ({ org_id: org, schedule_id: `s_${org}`, frequency: 'Daily', weekday: null, day_of_month: null, time_utc: '00:00', active_since: '2026-01-01 00:00:00', last_slot: null, pending: false, oldest_file: null });
+    const run = async (failAt, over) => {
+        let res;
+        const tick = signTrigger({ at: new Date().toISOString(), site: 'local' }, KEY, 'export-schedule-runs');
+        await ask(async (e, c) => (res = await handler(e, c)), 'export-schedule-runs-background', { method: 'POST', env: { JOBS_ENABLED: 'true', ...KEY }, rows: rowsWith(failAt, over),
+            body: tick.body, headers: { 'x-export-schedule-run': tick.signature },
+            execute: (op) => (/^select org_id, schedule_id, frequency/.test(op.sql().text) ? [due('org_1'), due('org_2')] : []) }, 'Admin');
+        const claimed = G.ops.filter((o) => o.kind === 'insert' && o.table === 'export_runs').map((o) => o.given?.orgId);
+        const stopped = G.ops.filter((o) => o.kind === 'execute' && /update export_schedules set status = 'failing'/.test(o.sql().text)).length;
+        return { status: res?.statusCode, body: JSON.parse(res?.body || '{}'), claimed, stopped };
+    };
+    const first = await run(1);
+    assert.equal(first.status, 500, JSON.stringify(first.body));
+    assert.deepEqual([first.body.orgs, first.body.orgsFailed, first.claimed], [2, 1, ['org_2']], 'the first org\'s schedule unread — the second run');
+    assert.equal(first.body.error, '1 org(s) failed — each is tried again on the next run');
+    const second = await run(2);
+    assert.deepEqual([second.status, second.body.orgsFailed, second.claimed], [500, 1, ['org_1']], 'the second org\'s unread — the first run');
+    const neither = await run('all');
+    assert.deepEqual([neither.status, neither.body.orgsFailed, neither.claimed], [500, 2, []], 'both unread — each counted, nothing claimed');
+    // Run, the mail refused (no mail key here): said on the run and the schedule — never the org's failure.
+    const good = await run(0);
+    assert.deepEqual([good.status, good.body.orgsFailed, good.body.failed, good.claimed], [200, 0, 2, ['org_1', 'org_2']], JSON.stringify(good.body));
+    // A setup the schedule itself refuses: stopped and said on it — a 200, nothing claimed.
+    const setup = await run(0, { scope: 'quotes' });
+    assert.deepEqual([setup.status, setup.body.orgsFailed, setup.body.setup, setup.claimed, setup.stopped], [200, 0, 2, [], 2], JSON.stringify(setup.body));
 });
 
 test('the report deliveries: a report that cannot be run is counted, the reports after it sent, the run a 500; one its own setup refuses is its error, the run a 200 (state §0.309)', async () => {

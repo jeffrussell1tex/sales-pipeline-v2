@@ -59,6 +59,12 @@ schedule = "0 * * * *"
 [functions."backup-runs"]
 schedule = "*/15 * * * *"
 
+# Scheduled exports (state §0.342): every 15 minutes, each due export schedule run at its time (Daily, Weekly or Monthly,
+# UTC) — its file stored 7 days and its Admins emailed a link — stale runs swept and old files deleted; the heartbeat gate
+# decides which site runs it. The scheduled function only signs its tick and hands it to export-schedule-runs-background.
+[functions."export-schedule-runs"]
+schedule = "*/15 * * * *"
+
 # Security headers — served on every response. These improve the domain's
 # standing with corporate proxy / reputation engines (Zscaler, Netskope, etc.)
 # and are good practice regardless. Deliberately NO Content-Security-Policy yet:

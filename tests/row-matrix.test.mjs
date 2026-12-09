@@ -123,6 +123,14 @@ const OTHERWISE = [
         'dispatch_vehicles', 'dispatch_equipment', 'dispatch_customers', 'dispatch_service_locations', 'dispatch_jobs', 'dispatch_job_line_items',
         'dispatch_job_status_history', 'backup_schedule', 'backups', 'audit_log']
         .map((t) => ['backup-runs-background', t, 'select org_id, bool_or(data) as data, max(last_at)::text as last_at', "a scheduled job's one read across orgs: which orgs there are and whether each is due (BS14)"]),
+    // §0.342: the export job's background run — its one read across orgs (dueSchedules): which schedules are due, their
+    // slots and what each org's store still holds, nothing else of theirs; each schedule then run by its own org's id.
+    ...['export_schedules', 'export_runs']
+        .map((t) => ['export-schedule-runs-background', t, 'select org_id, schedule_id, frequency', "a scheduled job's one read across orgs: which schedules are due and what each org's store holds (§0.342)"]),
+    // §0.342: an export's read sets its own transaction's statement timeout first (readOrgRows' lead) — a SET, no rows;
+    // the reads after it are each held to the org.
+    ...['export-runs', 'export-schedules', 'export-schedule-runs-background']
+        .map((f) => [f, '(not read)', 'set local statement_timeout = ', "an export read's own timeout, set first in its transaction: a SET reads and writes no rows (§0.342)"]),
 ];
 const everyRequest = (f) => [...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((method) => ({ method })), ...(REQUESTS[f] || []), ...shapesOf(sourceOf(f)), ...(EXTRA[f] || []).map((r) => ({ method: 'GET', ...r }))];
 

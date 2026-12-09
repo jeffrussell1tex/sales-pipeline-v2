@@ -245,20 +245,28 @@ const dsr = [
 // statement; a signed tick with the jobs on takes the lease, runs (no org here) and gives the lease back. The tick is
 // made as it is asked — headers first, the body they signed after (engine.mjs) — so `at` is the ask's own now.
 const KEYED = { SETTINGS_ENCRYPTION_KEY: 'gate-test-key', JOBS_ENABLED: 'true' };
-const ticked = (what, { shift = 0, site = 'local', raw = null, header = 'sign', env = KEYED, rows } = {}) => {
+// Since §0.342 each job signs with its own header and key (JOB_TRIGGERS): the HMAC made here by hand from each job's
+// literal purpose, so a purpose moved in the code is seen. `as` signs as another job (its header, its key).
+const TRIGGER_OF = {
+    'backup-runs': { header: 'x-backup-run', purpose: 'accelerep:backup-runs-trigger:v1' },
+    'export-schedule-runs': { header: 'x-export-schedule-run', purpose: 'accelerep:export-schedule-runs-trigger:v1' },
+};
+const ticked = (what, { shift = 0, site = 'local', raw = null, header = 'sign', env = KEYED, rows, execute, job = 'backup-runs', as = job } = {}) => {
     let body = '';
+    const t = TRIGGER_OF[as];
     return {
-        what, method: 'POST', env, rows,
+        what, method: 'POST', env, rows, execute,
         headers: () => {
             body = raw ?? JSON.stringify({ at: new Date(Date.now() + shift).toISOString(), site });
             if (header === 'none') return {};
-            const signed = header === 'other' ? signTrigger({ at: new Date().toISOString(), site: 'other' }, env) : null;
-            return { 'x-backup-run': signed ? signed.signature : createHmac('sha256', createHmac('sha256', env.SETTINGS_ENCRYPTION_KEY).update('accelerep:backup-runs-trigger:v1').digest()).update(body, 'utf8').digest('base64url') };
+            const signed = header === 'other' ? signTrigger({ at: new Date().toISOString(), site: 'other' }, env, as) : null;
+            return { [t.header]: signed ? signed.signature : createHmac('sha256', createHmac('sha256', env.SETTINGS_ENCRYPTION_KEY).update(t.purpose).digest()).update(body, 'utf8').digest('base64url') };
         },
         body: () => body,
     };
 };
 const LEASED = (op) => (op.table === 'site_job_heartbeats' && (op.kind === 'insert' || op.kind === 'update') ? [{ job: 'backup-runs.lease' }] : []);
+const EXPORT_LEASED = (op) => (op.table === 'site_job_heartbeats' && (op.kind === 'insert' || op.kind === 'update') ? [{ job: 'export-schedule-runs.lease' }] : []);
 const backupRunsBackground = [
     ticked('a tick this site signed runs, the lease taken and given back', { rows: LEASED }),
     ticked('a tick whose lease another run holds is skipped', { rows: () => [] }),
@@ -269,13 +277,80 @@ const backupRunsBackground = [
     ticked("a signed tick of another site", { site: 'elsewhere' }),
     ticked('a signed tick ten minutes old', { shift: -600_000 }),
     ticked('a signed tick ten minutes ahead', { shift: 600_000 }),
+    ticked("an export job's tick", { as: 'export-schedule-runs', rows: LEASED }),   // §0.342: another job's header and key
 ];
 const backupRuns = [
     { what: 'the jobs on and no URL to call: the run was not started, stamped', method: 'POST', env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key' } },
 ];
 
+// ── the scheduled exports (state §0.342) ─────────────────────────────────────
+// A schedule of this org, Weekly on Mondays at 06:00 UTC, made by the caller (user_me) and emailing them and Ann. Its
+// runs: a Run now (the screen's id), and a slot's (the job's). The roster: the caller and Ann, active Admins.
+const RUN_NOW_ID = 'run_00000000-0000-4000-8000-000000000001';
+const SLOT_ID = 'xr_0123456789abcdef01234567';
+const SCHED = { id: 'sch_1', orgId: 'org_a', name: 'Weekly accounts', scope: 'accounts', format: 'CSV', destination: 'email', enabled: true,
+    cadence: 'Weekly · Mondays 06:00 UTC', frequency: 'Weekly', weekday: 1, dayOfMonth: null, timeUtc: '06:00', recipientIds: ['usr_me', 'usr_ann'],
+    createdBy: 'user_me', failureKind: null, lastError: null, status: 'ok', activeSince: '2026-12-01 00:00:00', lastSlotAt: null };
+const ADMINS = [{ ...member('user_me', 'usr_me', 'Me Admin'), role: 'Admin' }, { ...member('user_ann', 'usr_ann', 'Ann Admin'), role: 'Admin' }];
+const runRow = (id, over = {}) => ({ id, orgId: 'org_a', scheduleId: 'sch_1', name: 'Weekly accounts · Run now', scope: 'accounts', format: 'CSV',
+    objectKey: `exports/org_a/${id}.csv`, attempts: null, createdAt: '2026-12-08 12:00:00', mailState: 'sent', rowCount: 3, sizeBytes: 120,
+    triggeredBy: 'user_me', status: 'ok', expired: false, erased: false, recipients: [], ...over });
+// The tables a run reads, writes and answers: the schedule, the roster, its own run, the rest none.
+const exportRows = (sched = SCHED, run = runRow(RUN_NOW_ID)) => (op) => (op.table === 'export_schedules' ? (sched ? [sched] : [])
+    : op.table === 'users' ? ADMINS : op.table === 'export_runs' ? (run ? [run] : []) : []);
+const exportSchedules = [
+    { what: 'a Run now of a schedule this org holds: stored, recorded, then its mail (refused: no mail key here), the presser skipped', method: 'POST', qs: { run: '1' }, body: { id: 'sch_1', runId: RUN_NOW_ID }, rows: exportRows() },
+    { what: 'a Run now of a schedule this org does not hold', method: 'POST', qs: { run: '1' }, body: { id: 'sch_1', runId: RUN_NOW_ID }, rows: exportRows(null) },
+    { what: 'a Run now of a schedule its maker no longer runs: stopped, said', method: 'POST', qs: { run: '1' }, body: { id: 'sch_1', runId: RUN_NOW_ID }, rows: exportRows({ ...SCHED, failureKind: 'maker', lastError: 'Stopped.' }) },
+    { what: 'a Run now naming more than its schedule and run id', method: 'POST', qs: { run: '1' }, body: { id: 'sch_1', runId: RUN_NOW_ID, scope: 'leads' }, rows: exportRows() },
+    { what: "a Run now whose id this org's run holds: an earlier press that landed", method: 'POST', qs: { run: '1' }, body: { id: 'sch_1', runId: RUN_NOW_ID },
+        rows: (op) => (op.table === 'export_runs' && op.kind === 'insert' ? [] : exportRows()(op)) },
+    { what: "a Run now whose record's answer was lost: read back, marked, then its mail", method: 'POST', qs: { run: '1' }, body: { id: 'sch_1', runId: RUN_NOW_ID },
+        rows: (op) => { if (op.table === 'export_runs' && op.kind === 'update' && op.given?.mailState === 'marked') throw new Error('the answer was lost'); return exportRows(SCHED, runRow(RUN_NOW_ID, { mailState: 'marked' }))(op); } },
+    { what: 'a create: checked, its maker the caller', method: 'POST', body: { id: 'sch_new', name: 'Daily leads', scope: 'leads', frequency: 'Daily', timeUtc: '02:00' }, rows: exportRows(SCHED, null) },
+    { what: 'a create on a frequency it does not run', method: 'POST', body: { id: 'sch_new', name: 'N', scope: 'accounts', frequency: 'Quarterly', timeUtc: '06:00' }, rows: exportRows() },
+    { what: 'a save naming a field the runs set', method: 'PUT', body: { id: 'sch_1', status: 'ok' }, rows: exportRows() },
+    { what: 'a save of a schedule whose maker left: taken over, over the maker it read', method: 'PUT', body: { id: 'sch_1', name: 'Weekly accounts (mine)' }, userId: 'user_ann',
+        rows: exportRows({ ...SCHED, createdBy: 'user_gone' }) },
+];
+const exportRunsAsked = [
+    { what: "a scheduled run's file: recorded, then a short link", method: 'GET', qs: { id: SLOT_ID, link: '1', zone: 'UTC' }, rows: exportRows(SCHED, runRow(SLOT_ID, { triggeredBy: 'export-job' })) },
+    { what: "a scheduled run's file past 7 days", method: 'GET', qs: { id: SLOT_ID, link: '1', zone: 'UTC' }, rows: exportRows(SCHED, runRow(SLOT_ID, { expired: true })) },
+    { what: "a scheduled run's file after an erasure was completed: refused, no record", method: 'GET', qs: { id: SLOT_ID, link: '1', zone: 'UTC' }, rows: exportRows(SCHED, runRow(SLOT_ID, { triggeredBy: 'export-job', erased: true })) },
+    { what: "a run's file in a time zone that cannot be read", method: 'GET', qs: { id: SLOT_ID, link: '1', zone: 'Mars/Base' }, rows: exportRows() },
+    { what: 'a Download whose record is not written: the run failed, no file', method: 'POST', body: { id: RUN_NOW_ID, scope: 'accounts' },
+        rows: (op) => { if (op.table === 'audit_log' && op.kind === 'insert') throw new Error('audit_log refused'); return exportRows(SCHED, runRow(RUN_NOW_ID))(op); } },
+    { what: "a Download naming a scheduled run's id", method: 'POST', body: { id: SLOT_ID, scope: 'accounts' }, rows: exportRows() },
+];
+// The job: its trigger, as backup-runs'; its background, each refusal as backup's, and one pass over an org with a due
+// schedule (the cross read's row) run through its mail (refused: no mail key here) and settled.
+const exportScheduleRuns = [
+    { what: 'the jobs on and no URL to call: the run was not started, stamped', method: 'POST', env: { JOBS_ENABLED: 'true', SETTINGS_ENCRYPTION_KEY: 'gate-test-key' } },
+];
+const DUE = { org_id: 'org_a', schedule_id: 'sch_1', frequency: 'Daily', weekday: null, day_of_month: null, time_utc: '00:00', active_since: '2026-01-01 00:00:00.000', last_slot: null, pending: false, oldest_file: null };
+const exportScheduleRunsBackground = [
+    ticked('a tick this site signed runs, the lease taken and given back', { job: 'export-schedule-runs', rows: EXPORT_LEASED }),
+    ticked('a tick whose lease another run holds is skipped', { job: 'export-schedule-runs', rows: () => [] }),
+    ticked('a signed tick on a site whose jobs are off is skipped', { job: 'export-schedule-runs', env: { SETTINGS_ENCRYPTION_KEY: 'gate-test-key' }, rows: EXPORT_LEASED }),
+    ticked('no signature', { job: 'export-schedule-runs', header: 'none' }),
+    ticked('a signature over other bytes', { job: 'export-schedule-runs', header: 'other' }),
+    ticked('a signed body that is not a tick', { job: 'export-schedule-runs', raw: 'not json' }),
+    ticked('a signed tick of another site', { job: 'export-schedule-runs', site: 'elsewhere' }),
+    ticked('a signed tick ten minutes old', { job: 'export-schedule-runs', shift: -600_000 }),
+    ticked('a signed tick ten minutes ahead', { job: 'export-schedule-runs', shift: 600_000 }),
+    ticked("a backup job's tick", { job: 'export-schedule-runs', as: 'backup-runs', rows: EXPORT_LEASED }),
+    ticked('a due schedule run through its mail and settled; a file the store keeps past 7 days fails the org', { job: 'export-schedule-runs', execute: (op) => (/select org_id, schedule_id, frequency/.test(op.sql().text) ? [DUE] : []),
+        rows: (op) => (op.table === 'site_job_heartbeats' ? EXPORT_LEASED(op) : exportRows({ ...SCHED, frequency: 'Daily', weekday: null, timeUtc: '00:00', activeSince: '2026-01-01 00:00:00' },
+            runRow(SLOT_ID, { triggeredBy: 'export-job', attempts: 1, mailState: null }))(op)) }),
+    ticked('a due schedule whose slot a run of its own already claimed: skipped; a file the store keeps past 7 days fails the org', { job: 'export-schedule-runs', execute: (op) => (/select org_id, schedule_id, frequency/.test(op.sql().text) ? [DUE] : []),
+        rows: (op) => (op.table === 'site_job_heartbeats' ? EXPORT_LEASED(op) : op.table === 'export_runs' && op.kind === 'insert' ? []
+            : exportRows({ ...SCHED, frequency: 'Daily', weekday: null, timeUtc: '00:00', activeSince: '2026-01-01 00:00:00' }, runRow(SLOT_ID, { triggeredBy: 'export-job', attempts: 1, mailState: null }))(op)) }),
+];
+
 export const REQUESTS = {
     'backup-runs': backupRuns, 'backup-runs-background': backupRunsBackground,   // §0.341
+    'export-schedules': exportSchedules, 'export-runs': exportRunsAsked,   // §0.342
+    'export-schedule-runs': exportScheduleRuns, 'export-schedule-runs-background': exportScheduleRunsBackground,
     'report-prompt': reportPrompt, settings: settingsSaves,
     documents, 'calendar-connections': calendarConnections, 'calendar-oauth-start': calendarOauthStart, 'calendar-oauth-callback': calendarOauthCallback,
     'ai-score': aiScore, 'email-inbound': emailInbound, 'send-email': sendEmail, 'send-sms': sendSms, 'lead-intake': leadIntake, 'dispatch-status': dispatchStatus,

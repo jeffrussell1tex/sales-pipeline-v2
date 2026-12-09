@@ -350,7 +350,8 @@ const codeOf = (src) => {
 };
 // The writers: each builds its file by csvText, imported from the module — the line that builds it pinned below.
 const WRITERS = {
-    'netlify/functions/export-runs.mjs': 'Settings → Data\'s export (rowsToCsv, run by SERVER), every column of a scope; the leads scope a web-form visitor\'s fields',
+    // Moved in §0.342 from export-runs.mjs: the one file rule (buildExportFile) — the ad-hoc Download, a schedule's Run now and its slot.
+    'netlify/functions/_exportRun.mjs': 'Settings → Data\'s export (rowsToCsv in buildExportFile, run by SERVER), every column of a scope; the leads scope a web-form visitor\'s fields',
     'src/App.jsx': 'exportToCSV, the tabs\' one writer — Accounts, Contacts, Pipeline, the forecast ledger',
     'src/Tabs/settings/audit/AuditDetail.jsx': 'the Audit log\'s Export CSV (downloadEvents); a web-form lead\'s audit row names the visitor',
     'src/Tabs/settings/people/UsersDetail.jsx': 'Settings → Users → Export, CSV alone (Jeff, 4 Dec: "CSV only")',
@@ -358,9 +359,9 @@ const WRITERS = {
 // Each browser writer builds its FILE by csvFile — the byte-order mark, then csvText (state §0.337; Jeff, 7 Dec: "Every
 // CSV file"); Settings → Data's server-built file by rowsToCsv's csvText, its payload marked in the handler (pinned in
 // tests/export-records.test.mjs).
-const BUILT_BY = { 'netlify/functions/export-runs.mjs': 'csvText()' };
+const BUILT_BY = { 'netlify/functions/_exportRun.mjs': 'csvText()' };
 const BUILDS = {
-    'netlify/functions/export-runs.mjs': '    return csvText(allKeys, rows.map(r => allKeys.map(k => r[k])));',
+    'netlify/functions/_exportRun.mjs': '    return csvText(allKeys, rows.map((r) => allKeys.map((k) => r[k])));',
     'src/App.jsx': "            const blob = new Blob([csvFile(headers, rows)], { type: 'text/csv;charset=utf-8;' });",
     'src/Tabs/settings/audit/AuditDetail.jsx': "        content = csvFile(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => exportEventOf(e)[c])));",
     'src/Tabs/settings/people/UsersDetail.jsx': "            const blob = new Blob([csvFile(checkedFields, rows)], { type:'text/csv' });",
@@ -385,10 +386,18 @@ const NAMES_ONE = {
     'netlify/functions/documents.mjs': [["'csv'"], 'an upload\'s allowed types'],
     'netlify/functions/_exportAudit.mjs': [["'csv'"], 'an export record\'s format, checked — it records a file the browser makes, and makes none (state §0.337)'],
     'src/Tabs/settings/data/ExportDetail.jsx': [["'csv'", 'makes a file'], 'Settings → Data: the format picked; it saves the file the server built (rowsToCsv) as handed back'],
-    'netlify/functions/export-schedules.mjs': [["'csv'"], 'an export schedule\'s stored format — nothing runs one (OPEN_ITEMS "Left by §0.332")'],
+    // §0.342: the Download hands over the file the server built (its name and type buildExportFile's); a schedule's formats
+    // (the list the save and the run check); the store's key and type for the file _exportRun.mjs built.
+    'netlify/functions/export-runs.mjs': [["'csv'"], 'its default format (CSV) — Settings → Data\'s Download: the file buildExportFile built (_exportRun.mjs), handed over as built'],
+    'netlify/functions/export-schedules.mjs': [["'csv'"], 'its audit row\'s format, CSV when none — an export schedule\'s save and Run now — the run builds its file by buildExportFile'],
+    'src/utils/exportSchedule.js': [["'csv'"], 'an export schedule\'s formats, CSV and JSON — it makes no file'],
+    'netlify/functions/_backupStore.mjs': [["'csv'", 'text/csv'],'an export file\'s key (.csv or .json) and stored type — it stores the file buildExportFile made, and makes none'],
     // Re-marked in §0.340 (real backups): the page no longer writes the file — it follows the short signed link the server
     // made for a stored JSON snapshot (a.download names it); a backup's JSON file is still read back by the import.
-    'src/Tabs/settings/data/BackupDetail.jsx': [['makes a file', 'reads a file', 'takes a file'], 'a stored JSON snapshot followed by the signed link backup.mjs made (its name the server\'s), and a JSON backup file read back (JSON.parse) — no CSV'],
+    'src/Tabs/settings/data/BackupDetail.jsx': [['reads a file', 'takes a file'], 'since §0.342 its Download is signedDownload.js\'s (no file made here);a stored JSON snapshot followed by the signed link backup.mjs made (its name the server\'s), and a JSON backup file read back (JSON.parse) — no CSV'],
+    // §0.342 (U25): the one link rule both Settings → Data pages follow — it names the file the server made (a.download)
+    // and makes none; a backup's JSON snapshot or an export's CSV or JSON, as stored.
+    'src/utils/signedDownload.js': [['makes a file'], 'a stored file followed by the signed link the server made (its name the server\'s) — a backup snapshot or an export run\'s file, as stored'],
     'src/Tabs/QuotesTab.jsx': [['makes a file'], 'a quote\'s PDF, as the server made it'],
     'src/Tabs/settings/data/FeaturesDetail.jsx': [['makes a file'], 'the feature settings as JSON'],
     'src/Tabs/settings/salesProcess/PipelinesDetail.jsx': [['makes a file'], 'the pipelines as JSON'],

@@ -19,7 +19,8 @@
 //             no notify box — RENDERED
 //   HEALTH    "Backups running" by the org's own cadence over the newest stored ready snapshot — RUN
 //   GDPR      the queue's Erasure says backups keep the person until their retention deletes them
-//   POLICY    the privacy policy names Cloudflare R2, the backups' retention and the Deletion bullet (for Jeff's review)
+//   POLICY    the privacy policy names Cloudflare R2, the backups' retention, the exports' (§0.342) and the Deletion bullet
+//             (for Jeff's review)
 // The screen is bundled by esbuild as the app builds it; storage.js (dbFetch, requestOrg, stillOrg) is handed in faked —
 // no network, no database.
 import { test } from 'node:test';
@@ -61,10 +62,10 @@ const switchOrg = () => { fake.onFetch = () => { fake.org = 'org_b'; }; };
 const require = createRequire(import.meta.url);
 const SCREEN = (() => {
     const out = buildSync({ stdin: { contents: "export * from './src/Tabs/settings/data/BackupDetail.jsx';", resolveDir: fileURLToPath(ROOT), loader: 'jsx' },
-        bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '*/utils/storage'], loader: { '.js': 'jsx' },
+        bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '*/utils/storage', './storage'], loader: { '.js': 'jsx' },   // ./storage: signedDownload.js's own import of it (§0.342)
         banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
     const m = { exports: {} };
-    new Function('require', 'module', 'exports', out.outputFiles[0].text)((id) => (/\/utils\/storage$/.test(id) ? STORAGE : require(id)), m, m.exports);
+    new Function('require', 'module', 'exports', out.outputFiles[0].text)((id) => (/(\/utils\/storage|^\.\/storage)$/.test(id) ? STORAGE : require(id)), m, m.exports);
     return m.exports;
 })();
 const BD = read('src/Tabs/settings/data/BackupDetail.jsx');
@@ -449,7 +450,8 @@ test('GDPR: an Erasure says backups keep the person until their retention delete
     const ex = read('src/Tabs/settings/data/ExportDetail.jsx');
     const words = ex.match(/^export const ERASURE_BACKUP_WORDS = '((?:[^'\\]|\\.)*)';$/m)?.[1].replace(/\\'/g, "'");
     assert.equal(words, 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). '
-        + 'Once this request is marked Completed, every new backup and every restore leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — '
+        + 'An export file a run stored before then keeps them until it is deleted, 7 days after its run, and is not handed out once this request is marked Completed (an Accounts file excepted — it names no person). '
+        + 'Once this request is marked Completed, every new backup, every restore and every export from this page (a scheduled run, a Run now, a Download now) leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — '
         + 'with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; '
         + 'while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. '
         + 'A completed erasure stays as it is: it cannot be deleted or reopened.');
@@ -519,11 +521,12 @@ test('GDPR: Mark complete adopts the request the server hands back — "already"
 });
 
 // ── POLICY (for Jeff's review) ─────────────────────────────────────────────────────────────────────────────────────────
-test('POLICY: the privacy policy names Cloudflare R2 among the sub-processors, the backups\' retention in §6 and the Deletion bullet; its date moved', () => {
+test('POLICY: the privacy policy names Cloudflare R2 among the sub-processors, the backups\' and the exports\' retention in §6 and the Deletion bullet; its date moved', () => {
     const p = read('public/privacy-policy.html');
     assert.ok(p.includes('<div class="hero-date">Effective Date: December 8, 2026</div>'));
     const subs = between(p, '<h3>5.1 Sub-Processors & Service Providers</h3>', '<h3>5.2');
-    assert.ok(subs.includes('<strong>Cloudflare</strong> — R2 object storage that holds the documents you upload and your organization\'s backups.'));
+    // Moved pin (§0.342): R2 holds the scheduled export files too.
+    assert.ok(subs.includes('<strong>Cloudflare</strong> — R2 object storage that holds the documents you upload, your organization\'s backups and its scheduled export files.'));
     const s6 = between(p, '<div class="section" id="s6">', '<!-- 7 -->');
     assert.ok(s6.includes('7, 14, 30, 60 or 90 days (30 by default)') && s6.includes('A snapshot contains no passwords, API keys or other credentials.'));
     // §0.341 (Jeff, 8 Dec: "stay with 90 day deletion policy", "Backup ceiling now"; B-1): the mechanism as the job runs it.
@@ -534,8 +537,12 @@ test('POLICY: the privacy policy names Cloudflare R2 among the sub-processors, t
     for (const old of ['no snapshot is deleted until one is chosen', 'the newest snapshot is kept until a newer one replaces it']) assert.ok(!s6.includes(old), `REGRESSION (§0.341): §6 says "${old}"`);
     // Since §0.341 (C7): every new backup and every restore, by the wider rule; the 90-day ceiling.
     assert.ok(p.includes('<li><strong>Deletion:</strong> Request that we delete your personal data, subject to legal retention requirements. Data already copied into a backup snapshot stays in that snapshot until it is deleted under your organization\'s backup retention period (see Backups in section 6: each snapshot is deleted on a pass of the backup job after it is older than that period — the newest kept until a newer one is stored or it is 90 days old — and a deletion that fails is tried again on every pass). '
-        + 'Once your organization marks an erasure request completed, every new backup and every restore leave out the contacts, leads, field-service customers and technicians, and members whose email address is that request\'s subject (unless an active member of your organization holds that address, when nothing holding it is left out), with the logged emails, activities and tasks that are theirs alone, and clear a link naming you on a record that stays. '
-        + 'Other records that mention you by name or in free text remain until your organization deletes them.</li>'));
+        + 'Once your organization marks an erasure request completed, every new backup, every restore and every export leave out the contacts, leads, field-service customers and technicians, and members whose email address is that request\'s subject (unless an active member of your organization holds that address, when nothing holding it is left out), with the logged emails, activities and tasks that are theirs alone, and clear a link naming you on a record that stays. '
+        + 'An export file the Service stored before then keeps that data until it is deleted, 7 days after its run, and is no longer handed out (an export of accounts, which names no person, excepted). '
+        + 'Other records that mention you by name or in free text remain until your organization deletes them.</li>'), 'moved pin (§0.342): every export leaves them out; an older file is not handed out');
+    // §0.342 (Jeff, 8 Dec: "Stored, emailed link", "7 days", "Every export", "Refuse it", "Keep direct download"): the exports' retention in §6.
+    assert.ok(s6.includes('An export made at once is handed to the Admin\'s browser and is not kept by the Service. Each scheduled run\'s file is kept by the Service for 7 days and is then deleted by the export job')
+        && s6.includes('emailed a link to the Service, never the file or any of its records'), 'the exports in §6 (§0.342)');
     assert.ok(!p.includes('other records that mention you may come back'), 'REGRESSION (§0.341): the restore-only words');
     for (const old of ['(at most 90 days)', 'a restore never brings that data back', 'no snapshot is kept more than 90 days', 'none is kept past 90 days']) assert.ok(!p.includes(old), `REGRESSION: the policy says "${old}" (the review's #8/#20, #21)`);
     assert.ok(p.includes('If you cancel or terminate your account, we will delete your data within 90 days unless we are legally required to retain it longer.'), 'the cancellation promise as it stood — not changed here');

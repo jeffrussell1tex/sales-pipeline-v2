@@ -17,7 +17,8 @@ const FN = new URL('../netlify/functions/', import.meta.url);
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const src = (name) => readFileSync(new URL(name, FN), 'utf8');
 const code = (s) => s.split(/\r?\n/).filter(l => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n');
-const audits = (name) => (code(src(name)).match(/\b(?:auditAs|writeAudit)\(/g) || []).length;
+// Since §0.342 a record a write depends on too (recordAudit, recordAuditAs — their inserts throw).
+const audits = (name) => (code(src(name)).match(/\b(?:auditAs|writeAudit|recordAudit|recordAuditAs)\(/g) || []).length;
 
 // Files that write the database (or send) and are EXEMPT from the guard — each with its reason.
 const EXEMPT = {
@@ -77,7 +78,10 @@ const ACTIONS = {
     'documents.mjs':                ['document.created', 'document.version_added', 'document.version_restored', 'document.linked', 'document.updated', 'document.unlinked', 'document.deleted'],
     'dashboard-configs.mjs':        ['dashboard.updated'],
     'export-dsr.mjs':               ['dsr.created', 'dsr.updated', 'dsr.deleted'],
-    'export-runs.mjs':              ['export.run'],
+    'export-runs.mjs':              ['export.run', 'export.downloaded'],   // §0.342: a scheduled run's Download, written before its link
+    // §0.342: a scheduled export's own record — its mark, its settle, a slot it could not claim, a stop, a slot not tried
+    // again, its files expired, a retention that would not go.
+    '_exportRun.mjs':               ['export.scheduled', 'export.run_now', 'export.sent', 'export.failed', 'export.schedule_failing', 'export.files_expired', 'export.retention_failed'],
     'export-schedules.mjs':         ['export_schedule.created', 'export_schedule.updated', 'export_schedule.deleted'],
     'spiff-claims.mjs':             ['spiff_claim.submitted', 'spiff_claim.updated', 'spiff_claim.approved', 'spiff_claim.rejected', 'spiff_claim.paid', 'spiff_claim.deleted'],
     'calendar-connections.mjs':     ['calendar.disconnected'],

@@ -102,6 +102,14 @@ const HELD = [
     'src/Tabs/settings/data/BackupDetail.jsx <option value={HELD_VALUE} disabled>',
     'src/Tabs/settings/data/BackupDetail.jsx <option value={HELD_VALUE} disabled>',
     'src/Tabs/settings/data/BackupDetail.jsx <option value={HELD_VALUE} disabled>',
+    // §0.342: an export schedule's six selects — an entity, format, destination, frequency, weekday and day of the month the
+    // lists lack (a schedule saved before exports ran on one), drawn as themselves; an untouched Save sends {} (export-screen)
+    'src/Tabs/settings/data/ExportDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/ExportDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/ExportDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/ExportDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/ExportDetail.jsx <option value={HELD_VALUE} disabled>',
+    'src/Tabs/settings/data/ExportDetail.jsx <option value={HELD_VALUE} disabled>',
 ];
 
 const MAPPED = /(=>|\breturn)\s*\(?\s*$/;

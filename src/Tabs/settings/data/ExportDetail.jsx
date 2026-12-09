@@ -1,6 +1,7 @@
 // settings/data/ExportDetail.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import { useApp } from '../../../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid, writeRefusalOf, refusalError, unknownOf } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
@@ -8,7 +9,20 @@ import { todayLocal } from '../../../utils/dateLocal';
 import { runByWords } from '../../../utils/runMaker.js';   // who ran an export, by member name (state §0.337)
 import { slaWordsOf } from '../../../utils/dsrSla.js';   // a GDPR request's days left, counted here (state §0.338)
 import { erasureSubjectRefusal, COMPLETE_DELETES_NOTHING } from '../../../utils/dsrRules.js';   // what a request may be saved as (state §0.341)
-import { DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
+import { DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot, FieldRefusal, HELD_VALUE, heldShown } from './shared.jsx';
+import TimeDropdown from '../../../components/ui/TimeDropdown';
+import { COLUMN_MAX } from '../../../utils/columnFit.js';
+import { backupWhen } from '../../../utils/backupSchedule.js';
+import { browserZone } from './BackupDetail.jsx';
+import { downloadByLink } from '../../../utils/signedDownload.js';   // a run's file by a short signed link (state §0.342)
+import { pressNoticeOf } from '../../../utils/pressNotice.js';
+// A schedule runs (state §0.342; Jeff, 8 Dec: "Picked Admins", "Stored, emailed link", "Next slot after save", "It
+// stops", "7 days", "Yes, once", "Skip the presser"): what a save may send is the server's own rule, asked first
+// (exportScheduleRefusal over scheduleSaveDecided); a run's words are exportRun.js's.
+import { EXPORT_SCOPES, RUN_FORMATS, EXPORT_DESTINATIONS, EXPORT_FREQUENCIES, WEEKDAYS, MONTH_DAY_MAX, EXPORT_RUN_EVERY_MIN, EXPORT_FILE_DAYS,
+    NEW_EXPORT_SCHEDULE, EXPORT_SCHEDULE_FIELDS, readExportCadence, nextExportSlot, exportDueSlot, exportSlotDue, recipientStanding, recipientEligible,
+    exportScheduleChanges, exportScheduleRefusal, scheduleStateOf } from '../../../utils/exportSchedule.js';
+import { runStatusOf, runFileOf } from '../../../utils/exportRun.js';
 
 // A create an earlier press landed (state §0.264, the unknown-save rule, Part 5 — a 409 `code: 'idInUse'`, this org's):
 // its row as stored, read again from its list by id — null when the list could not be read or does not hold it.
@@ -24,74 +38,178 @@ const storedRowOf = async (url, listKey, id) => {
 const FL = ({ label, children }) => (<div><label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>{label}</label>{children}</div>);
 const FLm = ({ label, children }) => (<div style={{ marginBottom:14 }}><label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>{label}</label>{children}</div>);
 
-const NewExportModal = ({ onClose, onSave, existing }) => {
-    const selStyle = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, appearance:'none', cursor:'pointer' };
-    const inpStyle = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' };
+// ── A scheduled export's window (state §0.342; Jeff, 8 Dec: "Picked Admins", "Stored, emailed link", "Next slot after
+// save", "It stops", "7 days") ── at module scope, its data as props (CLAUDE.md: never a component inside another).
+const selSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, appearance:'none', cursor:'pointer' };
+const inpSt = { width:'100%', padding:'8px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, boxSizing:'border-box' };
+const scopeWords = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const MONTH_DAYS = Array.from({ length: MONTH_DAY_MAX }, (_, i) => i + 1);
+const nameOfId = (roster, id) => (roster || []).find(m => m && m.id === id) || null;
+// What the window holds of a schedule, beside its name: the fields an Edit may send (exportSchedule.js EXPORT_SCHEDULE_FIELDS).
+const draftOf = (s) => ({ scope: s.scope, format: s.format, destination: s.destination, frequency: s.frequency ?? null, weekday: s.weekday ?? null,
+    dayOfMonth: s.dayOfMonth ?? null, timeUtc: s.timeUtc ?? null, recipientIds: Array.isArray(s.recipientIds) ? s.recipientIds : [] });
+export const RUN_HINT = `It runs within about ${EXPORT_RUN_EVERY_MIN} minutes of its time. A new schedule, or one turned on again, first runs at its next time after the save — never at once; a run missed while the job was down runs once, late.`;
+
+// When it runs: Frequency, the weekday (Weekly) or the day 1–28 (Monthly), the time in UTC by the house TimeDropdown
+// (never the native time input), and the next run in the member's own time. A value the lists lack is drawn as itself, disabled.
+export const ExportScheduleFields = ({ draft, onChange, held, zone, said, enabled = true }) => {
+    const freqOk = EXPORT_FREQUENCIES.includes(draft.frequency);
+    const weekdayOk = Number.isInteger(draft.weekday) && draft.weekday >= 0 && draft.weekday <= 6;
+    const dayOk = MONTH_DAYS.includes(draft.dayOfMonth);
+    const read = readExportCadence(draft);
+    const next = read.cadence ? nextExportSlot(read.cadence, new Date(), null) : null;
+    const nextWords = next ? backupWhen(next, zone) : null;
+    return (
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:14, gridColumn:'span 2' }}>
+            <FL label="Frequency">
+                <select value={freqOk ? draft.frequency : HELD_VALUE} onChange={e => onChange('frequency', e.target.value)} style={selSt}>
+                    {!freqOk && <option value={HELD_VALUE} disabled>{held ? `${heldShown(held)} (saved before exports ran on a schedule — pick one)` : 'None picked'}</option>}
+                    {EXPORT_FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
+                </select>
+                {said('frequency')}
+            </FL>
+            {draft.frequency === 'Weekly' && (
+                <FL label="Day of the week (UTC)">
+                    <select value={weekdayOk ? String(draft.weekday) : HELD_VALUE} onChange={e => onChange('weekday', Number(e.target.value))} style={selSt}>
+                        {!weekdayOk && <option value={HELD_VALUE} disabled>{draft.weekday == null ? 'No day picked' : `${heldShown(draft.weekday)} (not a day of the week)`}</option>}
+                        {WEEKDAYS.map((d, i) => <option key={d} value={String(i)}>{d}</option>)}
+                    </select>
+                    {said('weekday')}
+                </FL>
+            )}
+            {draft.frequency === 'Monthly' && (
+                <FL label="Day of the month (UTC)">
+                    <select value={dayOk ? String(draft.dayOfMonth) : HELD_VALUE} onChange={e => onChange('dayOfMonth', Number(e.target.value))} style={selSt}>
+                        {!dayOk && <option value={HELD_VALUE} disabled>{draft.dayOfMonth == null ? 'No day picked' : `${heldShown(draft.dayOfMonth)} (not a day from 1 to ${MONTH_DAY_MAX})`}</option>}
+                        {MONTH_DAYS.map(d => <option key={d} value={String(d)}>{d}</option>)}
+                    </select>
+                    {said('dayOfMonth')}
+                </FL>
+            )}
+            <FL label="Time of day (UTC)">
+                <TimeDropdown value={typeof draft.timeUtc === 'string' ? draft.timeUtc : ''} onChange={v => { if (v) onChange('timeUtc', v); }} stepMinutes={EXPORT_RUN_EVERY_MIN} clearable={false} ariaLabel="Time of day (UTC)"/>
+                {said('timeUtc')}
+            </FL>
+            <div style={{ gridColumn:'1 / -1', fontSize:12, color:T.inkMid }}>
+                {enabled === false && read.cadence ? 'Paused — it runs at its time once enabled.' : nextWords ? `Next run: ${nextWords} your time (${zone}).` : read.notes.join(' ')}
+                <div style={{ marginTop:4, color:T.inkMuted }}>{RUN_HINT}</div>
+            </div>
+        </div>
+    );
+};
+
+// Whom it emails: the active Admins first (one with no address that reaches them listed as skipped until they have one);
+// a held pick that is no longer one drawn after them by name — never an id — untickable anew, only unticked.
+export const RecipientsPicker = ({ ids, roster, onChange, said }) => {
+    const picked = new Set(ids);
+    const live = (roster || []).filter(recipientEligible);
+    const held = ids.filter(id => !live.some(m => m.id === id));
+    const toggle = (id, on) => onChange(on ? [...ids, id] : ids.filter(x => x !== id));
+    const row = (key, label, checked, disabled, onTick) => (
+        <label key={key} style={{ display:'flex', alignItems:'center', gap:8, fontSize:12.5, color: disabled && !checked ? T.inkMuted : T.ink, padding:'3px 0', cursor: disabled && !checked ? 'not-allowed' : 'pointer' }}>
+            <input type="checkbox" checked={checked} disabled={disabled && !checked} onChange={e => onTick(e.target.checked)}/>
+            <span>{label}</span>
+        </label>
+    );
+    return (
+        <FL label="Email a link to (Admins)">
+            <div style={{ maxHeight:160, overflowY:'auto', border:`1px solid ${T.border}`, borderRadius:T.r, padding:'6px 10px' }}>
+                {live.length === 0 && held.length === 0 && <div style={{ fontSize:12, color:T.inkMuted }}>No active Admin in this workspace.</div>}
+                {live.map(m => row(m.id, `${m.name || 'An Admin'}${recipientStanding(m) ? ' (no email — skipped until they have one)' : ''}`, picked.has(m.id), false, on => toggle(m.id, on)))}
+                {held.map(id => { const m = nameOfId(roster, id); return row(id, m ? `${m.name || 'A member'} (not an active Admin now)` : 'A member no longer in this workspace', true, true, on => toggle(id, on)); })}
+            </div>
+            {said('recipientIds')}
+        </FL>
+    );
+};
+
+const NewExportModal = ({ onClose, onSave, existing, roster, me, zone }) => {
     const nameRef  = React.useRef(null);
-    const [scope,  setScope]  = React.useState(existing?.scope       || 'accounts');
-    const [fmt,    setFmt]    = React.useState(existing?.format      || 'CSV');
-    const [cadence,setCadence]= React.useState(existing?.cadence     || 'Weekly · Mondays 06:00 UTC');
-    const [dest,   setDest]   = React.useState(existing?.destination || 'download');
+    const meEligible = !!me && (roster || []).some(m => m && m.id === me && recipientEligible(m));
+    const [draft, setDraft] = React.useState(() => (existing ? draftOf(existing) : { ...NEW_EXPORT_SCHEDULE, recipientIds: meEligible ? [me] : [] }));
     const [saving, setSaving] = React.useState(false);
     // The name is an uncontrolled field; what it holds now, for the close's question (state §0.232).
     const [nameNow, setNameNow] = React.useState(existing?.name || '');
-    // A refused or unsent save, said here above the buttons and kept while the window is open (§0.245 4b, Q8).
+    // A refused or unsent save, said here above the buttons and kept while the window is open (§0.245 4b, Q8); one the
+    // rule refuses over a field, beside that field until its Close (guide §18b125 rule 5).
     const [saveError, setSaveError] = React.useState('');
-    const [opened] = React.useState(() => JSON.stringify([existing?.name || '', existing?.scope || 'accounts', existing?.format || 'CSV', existing?.cadence || 'Weekly · Mondays 06:00 UTC', existing?.destination || 'download']));
-    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([nameNow, scope, fmt, cadence, dest]) !== opened, busy: saving });
+    const [refusal, setRefusal] = React.useState(null);
+    const [opened] = React.useState(() => JSON.stringify([existing?.name || '', existing ? draftOf(existing) : { ...NEW_EXPORT_SCHEDULE, recipientIds: meEligible ? [me] : [] }]));
+    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([nameNow, draft]) !== opened, busy: saving });
     // A new schedule's id, one for this opening of the window (state §0.264, the unknown-save rule, Part 5): every press
     // sends it, so a press after an answer that proved nothing is answered "already in use" if the first landed.
     const [newId] = React.useState(() => 'sch_' + crypto.randomUUID());
+    // A frequency picked anew starts its day on the first one when none is held (Monday; the 1st) — the pick is the press.
+    const set = (k, v) => { setRefusal(null); setDraft(d => ({ ...d, [k]: v,
+        ...(k === 'frequency' && v === 'Weekly' && d.weekday == null ? { weekday: 1 } : {}),
+        ...(k === 'frequency' && v === 'Monthly' && d.dayOfMonth == null ? { dayOfMonth: 1 } : {}) })); };
+    const said = (field) => (refusal && refusal.field === field ? <FieldRefusal words={refusal.words} onClose={() => setRefusal(null)}/> : null);
+    // Stopped: its maker is no longer an active Admin (a save takes it over), or the 'maker' stop stands with its maker an
+    // Admin again (a save ends it, review #7) — the untouched Save sends either.
+    const stopped = !!existing && (existing.failureKind === 'maker' || existing.makerStanding != null);
 
     const handleSave = async () => {
         const name = nameRef.current?.value?.trim();
         if (!name) return;
         setSaveError('');
+        // An edit sends only what changed (never enabled, status or cadence — U3, U29); a new one its whole draft.
+        const body = existing ? { id: existing.id, ...exportScheduleChanges(existing, { name, ...draft }) } : { id: null, name, ...draft };
+        if (existing && Object.keys(body).length === 1 && !stopped) { onClose(); return; }
+        // The server's own rule, asked first: a refusal said beside its field, nothing sent.
+        const r = exportScheduleRefusal(body, existing || null, { roster, me });
+        if (r) { setRefusal(r); return; }
         setSaving(true);
-        const why = await onSave({ id: existing?.id || null, name, scope, format:fmt, cadence, destination:dest, enabled:true, status:'ok' }, newId);
+        const why = await onSave(body, newId);
         setSaving(false);
-        if (why) setSaveError(why);
+        // The server's refusal over a field this window draws, beside that field (review #14); any other words above the buttons.
+        if (why && typeof why === 'object' && EXPORT_SCHEDULE_FIELDS.includes(why.field)) setRefusal({ field: why.field, words: why.words });
+        else if (why) setSaveError(typeof why === 'object' ? why.words : why);
     };
 
+    const heldScope = !EXPORT_SCOPES.includes(draft.scope);
+    const heldFormat = !RUN_FORMATS.includes(draft.format);
+    const heldDest = !EXPORT_DESTINATIONS.includes(draft.destination);
     return (
         <DataModal onClose={requestClose}>
-            <DataModalHead title={existing ? 'Edit scheduled export' : 'New scheduled export'} sub="Define a recurring export. Manual trigger available immediately." onClose={requestClose}/>
+            <DataModalHead title={existing ? 'Edit scheduled export' : 'New scheduled export'} sub="What it exports, when it runs, and which Admins are emailed a link to its file." onClose={requestClose}/>
             <div style={{ flex:1, overflowY:'auto', padding:22 }}>
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:14 }}>
-                    <FL label="Name"><input ref={nameRef} defaultValue={existing?.name || ''} onChange={e => setNameNow(e.target.value)} placeholder="e.g. Weekly accounts" style={inpStyle}/></FL>
-                    <FL label="Entity (scope)">
-                        <select value={scope} onChange={e => setScope(e.target.value)} style={selStyle}>
-                            {['accounts','contacts','opportunities','tasks','activities','leads'].map(s => (
-                                <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
-                            ))}
+                    <FL label="Name"><input ref={nameRef} defaultValue={existing?.name || ''} onChange={e => setNameNow(e.target.value)} maxLength={COLUMN_MAX['export_schedules.name']} placeholder="e.g. Weekly accounts" style={inpSt}/>{said('name')}</FL>
+                    <FL label="Entity">
+                        <select value={heldScope ? HELD_VALUE : draft.scope} onChange={e => set('scope', e.target.value)} style={selSt}>
+                            {heldScope && <option value={HELD_VALUE} disabled>{`${heldShown(draft.scope)} (not an entity it exports)`}</option>}
+                            {EXPORT_SCOPES.map(s => <option key={s} value={s}>{scopeWords(s)}</option>)}
                         </select>
+                        {said('scope')}
                     </FL>
                     <FL label="Format">
-                        <select value={fmt} onChange={e => setFmt(e.target.value)} style={selStyle}>
-                            <option>CSV</option><option>JSON</option>
+                        <select value={heldFormat ? HELD_VALUE : draft.format} onChange={e => set('format', e.target.value)} style={selSt}>
+                            {heldFormat && <option value={HELD_VALUE} disabled>{`${heldShown(draft.format)} (not CSV or JSON)`}</option>}
+                            {RUN_FORMATS.map(f => <option key={f} value={f}>{f}</option>)}
                         </select>
+                        {said('format')}
                     </FL>
-                    <FL label="Cadence">
-                        <select value={cadence} onChange={e => setCadence(e.target.value)} style={selStyle}>
-                            <option>Daily · 02:00 UTC</option>
-                            <option>Weekly · Mondays 06:00 UTC</option>
-                            <option>Weekly · Fridays 22:00 UTC</option>
-                            <option>Monthly · 1st 00:00 UTC</option>
-                            <option>Quarterly · 1st 00:00 UTC</option>
-                            <option>On request</option>
+                    <FL label="Destination">
+                        <select value={heldDest ? HELD_VALUE : draft.destination} onChange={e => set('destination', e.target.value)} style={selSt}>
+                            {heldDest && <option value={HELD_VALUE} disabled>{`${heldShown(draft.destination)} (not offered — pick Email to run it)`}</option>}
+                            <option value="email">Email the Admins picked a link to this page</option>
                         </select>
+                        {said('destination')}
                     </FL>
-                    <FL label="Destination" style={{ gridColumn:'span 2' }}>
-                        <select value={dest} onChange={e => setDest(e.target.value)} style={selStyle}>
-                            <option value="download">Browser download (manual trigger)</option>
-                            <option value="email">Email</option>
-                            <option value="webhook">Webhook</option>
-                        </select>
-                    </FL>
+                    <ExportScheduleFields draft={draft} onChange={set} held={existing && readExportCadence(existing).held ? existing.cadence : null} zone={zone} said={said} enabled={existing ? existing.enabled === true : true}/>
+                    <div style={{ gridColumn:'span 2' }}>
+                        <RecipientsPicker ids={draft.recipientIds} roster={roster} onChange={v => set('recipientIds', v)} said={said}/>
+                    </div>
                 </div>
                 <div style={{ marginTop:12, padding:'10px 12px', background:'rgba(58,90,122,0.07)', borderLeft:`3px solid ${T.info}`, borderRadius:3, fontSize:12, color:T.inkMid }}>
-                    <b style={{ color:T.info }}>Note:</b> Automated delivery (S3, SFTP, Snowflake) is on the roadmap. Schedules created today can be triggered manually from the export page.
+                    Each run's file is kept {EXPORT_FILE_DAYS} days in Recent activity below; the email holds no records — only a link to this page. People a completed GDPR erasure names are left out. A pick who is not an active Admin with an email address when it runs is skipped and named on the run.
                 </div>
+                {existing && (
+                    <div style={{ marginTop:10, fontSize:12, color: stopped ? T.danger : T.inkMid }}>
+                        {`Made by ${'makerName' in existing ? (existing.makerName || 'a member no longer here') : 'a maker not known'}. If its maker is no longer an active Admin, it stops until another Admin saves it.`}
+                        {stopped && <b style={{ marginLeft:6 }}>{existing.makerStanding != null ? 'Saving makes you its maker.' : 'Saving starts it again.'}</b>}
+                    </div>
+                )}
             </div>
             {saveError && <div role="alert" style={{ flexShrink:0, padding:'10px 22px', background:'rgba(156,58,46,0.08)', borderTop:`1px solid ${T.border}`, fontSize:12.5, color:T.danger, fontWeight:600 }}>✕ {saveError}</div>}
             <DataModalFoot>
@@ -100,6 +218,28 @@ const NewExportModal = ({ onClose, onSave, existing }) => {
             </DataModalFoot>
         </DataModal>
     );
+};
+
+// The Next run column (state §0.342): Paused; "— (stops)" once its maker is no longer an active Admin; "—" when it cannot
+// run; a slot being tried again; a missed slot due now (it runs once, late); else its next slot in the member's time.
+export const nextRunWords = (s, now, zone) => {
+    if (!s || s.enabled !== true) return 'Paused';
+    if (s.failureKind === 'maker' || s.makerStanding != null) return '— (stops)';
+    const state = scheduleStateOf(s, now);
+    const cadence = readExportCadence(s).cadence;
+    if (!cadence || (!state.running && state.label !== 'Failing')) return '—';
+    if (s.retrying && Number.isInteger(s.retrying.attempt)) return `Trying again on the job's next pass (attempt ${s.retrying.attempt + 1} of ${s.retrying.of})`;
+    const due = exportDueSlot(cadence, now);
+    if (due && exportSlotDue(due, s.activeSince, s.lastSlotAt)) return `Due now (missed ${backupWhen(due, zone)}) — runs once on the job's next pass`;
+    const next = nextExportSlot(cadence, now, s.activeSince);
+    return next ? backupWhen(next, zone) : '—';
+};
+
+// A Run now's answer in words, for its press notice (kept until its ✕): the run as settled, by exportRun.js's words.
+export const runNowWords = (data, now) => {
+    if (!data || !data.run) return 'It ran — reload the page to see its run.';
+    const st = runStatusOf(data.run, now);
+    return `It ran: ${st.label}.${st.words ? ` ${st.words}` : ''}`;
 };
 
 export const ExportDetail = ({ onBack }) => {
@@ -130,6 +270,14 @@ export const ExportDetail = ({ onBack }) => {
     // draws it — the row's Pause / Enable and Delete wait, titled "Saving…", while its request is out.
     const busyScheds = React.useRef(new Set());
     const [busyIds, setBusyIds] = React.useState([]);
+    // The team (read before this panel is drawn — listLoads.js PANEL_LISTS export) and the caller, by app id (state §0.342).
+    const { settings, currentUserId, showConfirm, setPressNotices } = useApp();
+    const roster = settings?.users || [];
+    const me = currentUserId || null;
+    const [zone] = React.useState(browserZone);
+    // A run's file not downloaded ({ id, words }): kept until closed, or until THAT run's file is downloaded.
+    const [downloadError, setDownloadError] = React.useState(null);
+    const downloading = React.useRef(null);
 
     // ── load all three endpoints on mount ─────────────────────
     React.useEffect(() => {
@@ -165,8 +313,9 @@ export const ExportDetail = ({ onBack }) => {
         return () => { cancelled = true; };
     }, []);
 
-    const failing    = schedules.find(s => s.status === 'failing');
-    const activeCount = schedules.filter(s => s.enabled).length;
+    const now        = new Date();
+    const failing    = schedules.filter(s => scheduleStateOf(s, now).tone === 'danger');
+    const runningCount = schedules.filter(s => scheduleStateOf(s, now).running).length;
     const openDsr    = dsrItems.filter(d => d.status !== 'completed').length;
     const th         = { padding:'9px 12px', fontSize:10, fontWeight:700, letterSpacing:0.6, textTransform:'uppercase', color:T.inkMuted, fontFamily:T.sans, textAlign:'left' };
 
@@ -199,6 +348,23 @@ export const ExportDetail = ({ onBack }) => {
             setActionError(unknown ? maybeSaid(`"${sched.name}"`, sched.enabled ? 'paused' : 'enabled', failureWords(e))
                 : `"${sched.name}" was not ${sched.enabled ? 'paused' : 'enabled'} — ${failureWords(e)}`);
         } finally { busyScheds.current.delete(sched.id); setBusyIds([...busyScheds.current]); }
+    };
+
+    // ── Pause / Enable, asked first (state §0.342 U23, U29) ──
+    // An Enable that could not run says why and sends nothing (the server's own rule); a press over a schedule whose maker
+    // is no longer an active Admin takes it over — asked first, naming its own button. Then handleToggle's flag alone.
+    const askToggle = (sched) => {
+        if (busyScheds.current.has(sched.id)) return;
+        if (!sched.enabled) {
+            const r = exportScheduleRefusal({ id: sched.id, enabled: true }, sched, { roster, me });
+            if (r) { errorSched.current = sched.id; setActionError(`"${sched.name}" was not enabled — ${r.words}`); return; }
+        }
+        if (sched.makerStanding != null) {
+            showConfirm(`${sched.makerName ? `${sched.makerName}, who made "${sched.name}",` : `The maker of "${sched.name}"`} ${sched.makerStanding}. ${sched.enabled ? 'Pausing' : 'Enabling'} it makes you its maker.`,
+                () => handleToggle(sched), false, { confirm: sched.enabled ? 'Pause and take over' : 'Enable and take over' });
+            return;
+        }
+        handleToggle(sched);
     };
 
     // ── delete schedule ───────────────────────────────────────
@@ -250,7 +416,9 @@ export const ExportDetail = ({ onBack }) => {
                 setShowModal(false); setEditingSched(null);
                 return '';
             }
-            return heardRefusal(res.status, refused) ? `The schedule was not saved — ${refusalWords(res, refused)}` : maybeSaid('The schedule', 'saved', refusalWords(res, refused));
+            if (!heardRefusal(res.status, refused)) return maybeSaid('The schedule', 'saved', refusalWords(res, refused));
+            const words = `The schedule was not saved — ${refusalWords(res, refused)}`;
+            return typeof refused?.field === 'string' ? { words, field: refused.field } : words;
         }
         const data = await res.json().catch(() => null);
         if (isEdit) setSchedules(prev => prev.map(s => s.id === payload.id ? (data?.schedule || { ...s, ...payload }) : s));
@@ -396,6 +564,64 @@ export const ExportDetail = ({ onBack }) => {
         }
     };
 
+    // ── Run now (state §0.342; Jeff: "Yes, once", "Skip the presser") ──
+    // The schedule's run, now, on the server (export-schedules.mjs ?run=1, { id, runId } alone) — on a paused schedule too,
+    // never counted as its slot. One request per schedule at a time, with its Pause / Enable, Edit and Delete. Its run id is
+    // kept once an answer proved nothing (state §0.264, Part 5): the press again sends it, and the server's "already in
+    // use" for this org (409 'idInUse') is that earlier press, which ran. Said in a press notice kept until its ✕; after an
+    // org switch, nothing (state §0.175).
+    const heldRunNow = React.useRef({});
+    const handleRunNow = async (sched) => {
+        if (busyScheds.current.has(sched.id)) return;
+        const askedOrg = requestOrg();
+        busyScheds.current.add(sched.id);
+        setBusyIds([...busyScheds.current]);
+        const runId = heldRunNow.current[sched.id] || ('run_' + crypto.randomUUID());
+        const say = (words) => setPressNotices(list => [...list, pressNoticeOf(`Run now — "${sched.name}"`, words)]);
+        try {
+            let res;
+            try { res = await dbFetch('/.netlify/functions/export-schedules?run=1', { method:'POST', body: JSON.stringify({ id: sched.id, runId }) }); }
+            catch (e) { heldRunNow.current[sched.id] = runId; if (stillOrg(askedOrg)) say(maybeSaid('It', 'run', failureWords(e))); return; }
+            if (!res.ok) {
+                const refused = await res.json().catch(() => null);
+                if (landedBefore(res.status, refused)) {
+                    delete heldRunNow.current[sched.id];
+                    const runRes = await dbFetch('/.netlify/functions/export-runs').catch(() => null);
+                    const runData = runRes && runRes.ok ? await runRes.json().catch(() => null) : null;
+                    if (!stillOrg(askedOrg)) return;
+                    if (Array.isArray(runData?.runs)) setRuns(runData.runs);
+                    say('It already ran from an earlier press — see Recent activity.');
+                    return;
+                }
+                if (heardRefusal(res.status, refused)) delete heldRunNow.current[sched.id];
+                else heldRunNow.current[sched.id] = runId;
+                if (stillOrg(askedOrg)) say(heardRefusal(res.status, refused) ? `It did not run — ${refusalWords(res, refused)}` : maybeSaid('It', 'run', refusalWords(res, refused)));
+                return;
+            }
+            delete heldRunNow.current[sched.id];
+            const data = await res.json().catch(() => null);   // landed is landed (state §0.264)
+            if (!stillOrg(askedOrg)) return;
+            if (data?.run) setRuns(prev => [data.run, ...prev.filter(r => r.id !== data.run.id)].slice(0, 20));
+            if (data?.schedule) setSchedules(prev => prev.map(s => (s.id === sched.id ? data.schedule : s)));
+            say(runNowWords(data, new Date()));
+        } finally { busyScheds.current.delete(sched.id); setBusyIds([...busyScheds.current]); }
+    };
+
+    // ── a run's Download (state §0.342) ──
+    // A scheduled run's stored file by a short signed link (export-runs.mjs ?link=1: the server writes the audit row
+    // first), followed only when https, after the org check (signedDownload.js). One at a time.
+    const handleDownload = async (r) => {
+        if (downloading.current) return;
+        downloading.current = r.id;
+        const askedOrg = requestOrg();
+        try {
+            const why = await downloadByLink(`/.netlify/functions/export-runs?id=${encodeURIComponent(r.id)}&link=1&zone=${encodeURIComponent(zone)}`, askedOrg);
+            if (why === null) return;
+            if (why) setDownloadError({ id: r.id, words: `"${r.name}" was not downloaded — ${why}` });
+            else setDownloadError(b => (b && b.id === r.id ? null : b));
+        } finally { downloading.current = null; }
+    };
+
     // ── format helpers ────────────────────────────────────────
     const fmtTs = (iso) => {
         if (!iso) return '—';
@@ -436,22 +662,17 @@ export const ExportDetail = ({ onBack }) => {
 
     return (
         <div style={{ fontFamily:T.sans }}>
-            {showModal    && <NewExportModal onClose={() => { setShowModal(false); setEditingSched(null); }} existing={editingSched} onSave={saveSchedule}/>}
+            {showModal    && <NewExportModal onClose={() => { setShowModal(false); setEditingSched(null); }} existing={editingSched} onSave={saveSchedule} roster={roster} me={me} zone={zone}/>}
             {showDsrModal && <NewDsrModal onClose={() => setShowDsrModal(false)} onSave={saveDsr}/>}
 
             <DataCrumb page="Export" onBack={onBack}/>
             <DataTitle
                 title="Export"
                 sub="Scheduled and ad-hoc exports; GDPR data subject requests"
-                badge={`${activeCount} active schedule${activeCount !== 1 ? 's' : ''} · ${openDsr} open DSR`}
-                updatedBy={runs[0] ? runByWords(runs[0]) : null}
+                badge={`${runningCount} running schedule${runningCount !== 1 ? 's' : ''} · ${openDsr} open DSR`}
+                updatedBy={runs[0] ? runByWords(runs[0], schedules) : null}
                 updatedAt={runs[0] ? fmtTs(runs[0].createdAt) : null}
                 actions={[
-                    <DataBtn key="adhoc" label={adhocLoading ? 'Exporting…' : 'Run ad-hoc export'} disabled={adhocLoading} onClick={() => {
-                        // Show inline ad-hoc panel by toggling a flag
-                        setAdHocScope('accounts'); setAdHocFmt('CSV'); setAdhocError(null);
-                        setShowModal(false);
-                    }}/>,
                     <DataBtn key="new" label="+ New scheduled export" primary onClick={() => { setEditingSched(null); setShowModal(true); }}/>,
                 ]}
             />
@@ -467,16 +688,20 @@ export const ExportDetail = ({ onBack }) => {
                 </div>
             )}
 
-            {/* Failing callout */}
-            {failing && (
-                <div style={{ padding:'11px 16px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, marginBottom:16, fontSize:13 }}>
-                    <b style={{ color:T.danger }}>"{failing.name}" is failing.</b>
-                    <span style={{ color:T.inkMid, marginLeft:6 }}>Last run: {fmtTs(failing.lastRunAt)}. {failing.lastError || ''}</span>
+            {/* Every schedule failing or stopped (state §0.342): each named, with why. */}
+            {failing.length > 0 && (
+                <div role="alert" style={{ padding:'11px 16px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, marginBottom:16, fontSize:13 }}>
+                    {failing.map(f => { const st = scheduleStateOf(f, now); return (
+                        <div key={f.id} style={{ marginBottom:4 }}>
+                            <b style={{ color:T.danger }}>"{f.name}" — {st.label}.</b>
+                            <span style={{ color:T.inkMid, marginLeft:6 }}>Last run: {fmtTs(f.lastRunAt)}. {st.words || f.lastError || ''}</span>
+                        </div>
+                    ); })}
                 </div>
             )}
 
             {/* ── Ad-hoc export panel ── */}
-            <DataCard title="Ad-hoc export" desc="Download a one-time export of any entity directly to your browser.">
+            <DataCard title="Ad-hoc export" desc="Download a one-time export of any entity directly to your browser. People a completed GDPR erasure names are left out.">
                 <div style={{ display:'flex', gap:12, alignItems:'flex-end', flexWrap:'wrap' }}>
                     <div>
                         <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5 }}>Entity</label>
@@ -497,13 +722,18 @@ export const ExportDetail = ({ onBack }) => {
                     </div>
                     <DataBtn label={adhocLoading ? 'Exporting…' : '↓ Download now'} primary disabled={adhocLoading} onClick={handleAdHoc}/>
                 </div>
-                {adhocError && <div style={{ marginTop:10, fontSize:12, color:T.danger, fontWeight:600 }}>{adhocError}</div>}
+                {adhocError && (
+                    <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:12, marginTop:10, fontSize:12, color:T.danger, fontWeight:600 }}>
+                        <span style={{ flex:1, minWidth:0 }}>{adhocError}</span>
+                        <button onClick={() => setAdhocError(null)} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>Close</button>
+                    </div>
+                )}
             </DataCard>
 
             {/* ── Scheduled exports table ── */}
             <DataCard
                 title={`Scheduled exports (${schedules.length})`}
-                desc="Recurring exports — manual trigger only in this release; automated delivery coming soon."
+                desc={`Each runs at its time (UTC) and on Run now; its file is kept here ${EXPORT_FILE_DAYS} days and the Admins picked are emailed a link to this page. Times in your time (${zone}).`}
                 headAction={<DataBtn label="+ New" onClick={() => { setEditingSched(null); setShowModal(true); }}/>}
             >
                 {schedules.length === 0 ? (
@@ -513,27 +743,32 @@ export const ExportDetail = ({ onBack }) => {
                 ) : (
                     <div style={{ overflowX:'auto' }}>
                         <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans }}>
-                            <thead><tr style={{ background:T.surface2 }}>{['Name','Scope','Cadence','Destination','Format','Last run','Status',''].map((h,i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
+                            <thead><tr style={{ background:T.surface2 }}>{['Name','Entity','When it runs','Email to','Format','Last run','Next run','Status',''].map((h,i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
                             <tbody>
                                 {schedules.map((s,i) => {
-                                    const tone  = !s.enabled ? 'neutral' : s.status === 'failing' ? 'danger' : 'ok';
-                                    const label = !s.enabled ? 'Paused' : s.status === 'failing' ? 'Failing' : 'Active';
-                                    const isBusy = busyIds.includes(s.id);   // its Pause / Enable or Delete is out (§0.247 review fix)
+                                    const st = scheduleStateOf(s, now);
+                                    const read = readExportCadence(s);
+                                    const to = (Array.isArray(s.recipientIds) ? s.recipientIds : []).map(id => roster.find(m => m && m.id === id)?.name || 'A member no longer here');
+                                    const isBusy = busyIds.includes(s.id);   // its Pause / Enable, Run now or Delete is out (§0.247 review fix; §0.342 U33)
+                                    const busyLink = { cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1 };
                                     return (
                                         <tr key={s.id} style={{ borderBottom: i < schedules.length-1 ? `1px solid ${T.border}` : 'none', opacity: s.enabled ? 1 : 0.62 }}>
                                             <td style={{ padding:'10px 12px', fontWeight:600 }}>{s.name}</td>
                                             <td style={{ padding:'10px 12px', fontSize:12, color:T.inkMid }}>{s.scope}</td>
-                                            <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{s.cadence}</td>
-                                            <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11, maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{s.destination}</td>
+                                            <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }} title={read.notes.join(' ') || undefined}>{s.cadence || '—'}</td>
+                                            <td style={{ padding:'10px 12px', fontSize:12, maxWidth:200, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }} title={to.join(', ') || undefined}>{to.length ? to.join(', ') : 'No one'}</td>
                                             <td style={{ padding:'10px 12px' }}><DPill tone="neutral">{s.format}</DPill></td>
                                             <td style={{ padding:'10px 12px', color:T.inkMid, fontSize:12 }}>{s.lastRunAt ? fmtTs(s.lastRunAt) : '—'}{s.lastSize ? ' · ' + s.lastSize : ''}</td>
-                                            <td style={{ padding:'10px 12px' }}><DPill tone={tone}>{label}</DPill></td>
+                                            <td style={{ padding:'10px 12px', color:T.inkMid, fontSize:12 }}>{nextRunWords(s, now, zone)}</td>
+                                            <td style={{ padding:'10px 12px' }} title={st.words || undefined}><DPill tone={st.tone === 'muted' ? 'neutral' : st.tone}>{st.label}</DPill></td>
                                             <td style={{ padding:'10px 12px' }}>
                                                 <div style={{ display:'flex', gap:8, justifyContent:'flex-end' }}>
-                                                    <span onClick={() => handleToggle(s)} style={{ fontSize:11, color:T.info, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>
+                                                    <span onClick={() => handleRunNow(s)} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy}
+                                                        title={isBusy ? 'Saving…' : s.enabled ? 'Runs once now; its next scheduled run is unchanged' : 'Runs once now; the schedule stays paused'}>Run now</span>
+                                                    <span onClick={() => askToggle(s)} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>
                                                         {s.enabled ? 'Pause' : 'Enable'}
                                                     </span>
-                                                    <span onClick={() => { setEditingSched(s); setShowModal(true); }} style={{ fontSize:11, color:T.info, cursor:'pointer', fontWeight:600 }}>Edit</span>
+                                                    <span onClick={() => { if (!busyScheds.current.has(s.id)) { setEditingSched(s); setShowModal(true); } }} style={{ fontSize:11, color:T.info, fontWeight:600, ...busyLink }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Edit</span>
                                                     <span onClick={() => handleDeleteSched(s)} style={{ fontSize:11, color:T.danger, cursor:isBusy?'not-allowed':'pointer', opacity:isBusy?0.5:1, fontWeight:600 }} aria-disabled={isBusy} title={isBusy ? 'Saving…' : undefined}>Delete</span>
                                                 </div>
                                             </td>
@@ -547,26 +782,40 @@ export const ExportDetail = ({ onBack }) => {
             </DataCard>
 
             {/* ── Recent runs ── */}
-            <DataCard title="Recent activity" desc="Ad-hoc and scheduled runs (last 20).">
+            <DataCard title="Recent activity" desc={`Ad-hoc and scheduled runs — the newest 20, and every run whose file is still kept. A scheduled run's file can be downloaded here for ${EXPORT_FILE_DAYS} days.`}>
+                {downloadError && (
+                    <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 14px', marginBottom:12, background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, fontSize:12.5, color:T.danger, fontWeight:600 }}>
+                        <span style={{ flex:1, minWidth:0 }}>✕ {downloadError.words}</span>
+                        <button onClick={() => setDownloadError(null)} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>Close</button>
+                    </div>
+                )}
                 {runs.length === 0 ? (
                     <div style={{ padding:'24px 0', textAlign:'center', fontSize:12.5, color:T.inkMuted }}>No export runs yet.</div>
                 ) : (
+                    <div style={{ overflowX:'auto' }}>
                     <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12.5, fontFamily:T.sans }}>
-                        <thead><tr style={{ background:T.surface2 }}>{['When','Name','By','Rows','Format','Size','Duration'].map((h,i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
+                        <thead><tr style={{ background:T.surface2 }}>{['When','Name','By','Status','Rows','Format','Size','Duration','File'].map((h,i) => <th key={i} style={th}>{h}</th>)}</tr></thead>
                         <tbody>
-                            {runs.map((r,i) => (
+                            {runs.map((r,i) => { const st = runStatusOf(r, now); const file = runFileOf(r); return (
                                 <tr key={r.id} style={{ borderBottom: i < runs.length-1 ? `1px solid ${T.border}` : 'none' }}>
                                     <td style={{ padding:'10px 12px', color:T.inkMuted }}>{fmtTs(r.createdAt)}</td>
                                     <td style={{ padding:'10px 12px', fontWeight:500 }}>{r.name}</td>
-                                    <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{runByWords(r)}</td>
+                                    <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{runByWords(r, schedules)}</td>
+                                    <td style={{ padding:'10px 12px' }} title={st.words || undefined}><DPill tone={st.tone}>{st.label}</DPill></td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{(r.rowCount || 0).toLocaleString()}</td>
                                     <td style={{ padding:'10px 12px' }}><DPill tone="neutral">{r.format}</DPill></td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11.5 }}>{fmtSize(r.sizeBytes)}</td>
                                     <td style={{ padding:'10px 12px', fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{r.durationMs ? r.durationMs + 'ms' : '—'}</td>
+                                    <td style={{ padding:'10px 12px', fontSize:11.5 }}>
+                                        {file.download
+                                            ? <span onClick={() => handleDownload(r)} style={{ color:T.info, cursor:'pointer', fontWeight:600 }}>Download</span>
+                                            : <span style={{ color:T.inkMuted }}>{file.label}</span>}
+                                    </td>
                                 </tr>
-                            ))}
+                            ); })}
                         </tbody>
                     </table>
+                    </div>
                 )}
             </DataCard>
 
@@ -615,7 +864,7 @@ export const ExportDetail = ({ onBack }) => {
 // with 90 day deletion policy", "skipping a wider set of erased people", "Leave them out"): a snapshot already taken keeps
 // the person until the backup retention deletes it, on a pass of the job (review §0.341 #5); once the request is completed, every new backup
 // and every restore leave them out by the one rule (backupRestore.js erasedPlan), and the request stays as it is.
-export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). Once this request is marked Completed, every new backup and every restore leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. A completed erasure stays as it is: it cannot be deleted or reopened.';
+export const ERASURE_BACKUP_WORDS = 'Backups already taken keep this person until the backup retention deletes them (Settings → Data → Backup & restore: 7, 14, 30, 60 or 90 days — each is deleted on a pass of the backup job once it is older than that, the newest kept until a newer one is stored or it is 90 days old; a deletion that fails is tried again on every pass). An export file a run stored before then keeps them until it is deleted, 7 days after its run, and is not handed out once this request is marked Completed (an Accounts file excepted — it names no person). Once this request is marked Completed, every new backup, every restore and every export from this page (a scheduled run, a Run now, a Download now) leave out each contact, lead, Dispatch customer, technician and member whose email address is its Subject — with the logged emails, activities and tasks that are theirs alone, and a Dispatch customer\'s locations and jobs — and clear a link or address naming them on a record that stays; while an active member holds the address, nothing holding it is left out. So log the person\'s email address as the Subject — one address, like jane@example.com. A completed erasure stays as it is: it cannot be deleted or reopened.';
 
 const NewDsrModal = ({ onClose, onSave }) => {
     const [subject, setSubject] = React.useState('');

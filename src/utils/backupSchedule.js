@@ -46,8 +46,8 @@ const NOT_ONE_ADDRESS = /[\s,;\u0000-\u001f\u007f]/;
 const ADDRESS_MAX = 254;
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const isWeekday = (v) => Number.isInteger(v) && v >= 0 && v <= 6;
-const isTime = (v) => typeof v === 'string' && TIME_RE.test(v);
+export const isWeekday = (v) => Number.isInteger(v) && v >= 0 && v <= 6;
+export const isTime = (v) => typeof v === 'string' && TIME_RE.test(v);
 const isFrequency = (v) => FREQUENCIES.includes(v);
 
 /** A retention the job can act on: one of the five, as a number. */
@@ -210,7 +210,7 @@ export function scheduleWords(stored) {
 }
 
 // An instant handed in: a valid Date, or text naming its zone (Z or an offset). Anything else is null.
-function instantOf(v) {
+export function instantOf(v) {
     if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
     if (typeof v !== 'string' || !INSTANT_RE.test(v)) return null;
     const d = new Date(v);
@@ -218,7 +218,7 @@ function instantOf(v) {
 }
 
 // The UTC day `at` falls on, as the instant of its midnight: dayInZone's day in 'UTC', read by its parts.
-function utcMidnightOf(at) {
+export function utcMidnightOf(at) {
     const [y, m, d] = dayInZone(at, 'UTC').split('-').map(Number);
     return Date.UTC(y, m - 1, d);
 }

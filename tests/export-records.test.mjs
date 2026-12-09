@@ -78,7 +78,9 @@ test('FILE: every writer in the browser saves csvFile — the tabs, Settings →
     assert.ok(read('src/App.jsx').includes("const blob = new Blob([csvFile(headers, rows)], { type: 'text/csv;charset=utf-8;' });"));
     assert.ok(read('src/Tabs/settings/people/UsersDetail.jsx').includes("const blob = new Blob([csvFile(checkedFields, rows)], { type:'text/csv' });"));
     assert.ok(read('src/Tabs/settings/audit/AuditDetail.jsx').includes('content = csvFile(EXPORT_COLS, events.map(e => EXPORT_COLS.map(c => exportEventOf(e)[c])));'));
-    assert.ok(read('netlify/functions/export-runs.mjs').includes('payload     = BYTE_ORDER_MARK + rowsToCsv(rows);'));
+    // Moved in §0.342: the server's file is buildExportFile's (_exportRun.mjs) — the ad-hoc Download, Run now and a slot alike.
+    assert.ok(read('netlify/functions/_exportRun.mjs').includes("    const payload = format === 'JSON' ? JSON.stringify(rowsForJson(rows), null, 2) : BYTE_ORDER_MARK + rowsToCsv(rows);"));
+    assert.ok(read('netlify/functions/export-runs.mjs').includes('            const file       = await buildExportFile(orgId, data.scope, format);'));
 });
 
 // ── RECORD ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -279,7 +281,11 @@ test('RUNS: JSON leaves out the org\'s id; the formats are CSV and JSON; the mak
         [{ id: 'r1', triggeredBy: 'user_1', byName: 'Pat Smith' }, { id: 'r2', triggeredBy: 'user_2', byName: null }, { id: 'r3', triggeredBy: 'user_3', byName: null }, { id: 'r4', triggeredBy: null }],
         'REGRESSION: a maker who is no member named by their Clerk id');
     assert.deepEqual(runs.namedRuns([{ id: 'r1', triggeredBy: 'user_1' }], null), [{ id: 'r1', triggeredBy: 'user_1', byName: null }]);
-    assert.equal(count(read('netlify/functions/export-runs.mjs'), '    return namedRuns(rows, roster);'), 1, 'the GET and POST name by the one map');
+    // Moved in §0.342 to _exportRun.mjs (export-runs.mjs re-exports it): the GET, the POST and a Run now name by the one map.
+    assert.equal(count(read('netlify/functions/_exportRun.mjs'), '    return namedRuns(rows, roster);'), 1, 'the GET and POST name by the one map');
+    assert.equal(count(read('netlify/functions/export-runs.mjs'), 'namedRuns(rows, roster)'), 0, 'no second copy');
+    // A slot's run is the job's: never looked up as a member (its schedule names it on the screen).
+    assert.deepEqual(runs.namedRuns([{ id: 'xr_1', triggeredBy: 'export-job' }], roster), [{ id: 'xr_1', triggeredBy: 'export-job' }]);
     assert.equal(maker.runByWords({ triggeredBy: null }), 'system');
     assert.equal(maker.runByWords({ triggeredBy: 'user_1' }), 'Not known', 'a name never read: never the Clerk id');
     assert.equal(maker.runByWords({ triggeredBy: 'user_1', byName: null }), 'Unknown member');
@@ -289,9 +295,12 @@ test('RUNS: JSON leaves out the org\'s id; the formats are CSV and JSON; the mak
 test('RUNS: the POST refuses a body naming the run and a format it does not make, names the run and file by the screen\'s day within one of the server\'s, and names the maker', () => {
     const s = read('netlify/functions/export-runs.mjs');
     const post = between(s, "if (Object.prototype.hasOwnProperty.call(data, 'name')) {", 'filename:    `accelerep-export-${data.scope}-${day}.${ext}`,');
+    // Moved in §0.342: the file by the one rule (buildExportFile), its record before it is handed over, the run read back
+    // through the answers' shape (never its key), then named.
     order(post, 'An export run is named by the server, so a request may not name "name".', 'if (!RUN_FORMATS.includes(format)) {',
-        'const day        = moveDayOf(data.today, new Date().toISOString().slice(0, 10));', 'payload     = JSON.stringify(rowsForJson(rows), null, 2);',
-        'payload     = BYTE_ORDER_MARK + rowsToCsv(rows);', 'const name       = `Ad-hoc · ${data.scope} · ${day}`;', 'try { [shown] = await runsNamed([run], orgId); }');
+        'const day        = moveDayOf(data.today, new Date().toISOString().slice(0, 10));', 'const file       = await buildExportFile(orgId, data.scope, format);',
+        'const name       = `Ad-hoc · ${data.scope} · ${day}`;', "await recordAuditAs(orgId, userId, { action: 'export.run',",
+        '[shown] = await runsOut(orgId, { ids: [run.id], limit: 1 });', 'try { [shown] = await runsNamed([shown], orgId); }');
     // The GET names each maker; a failed name read still answers the runs, drawn "Not known" (the review: it was a 500
     // that emptied the page's schedules, runs and requests).
     order(s, '            let shown = rows;',

@@ -82,7 +82,7 @@ test('RUN: the scan finds a counted wait in each shape, and passes a deadline, r
 
 test('THE GUARD (§0.313): no integration suite waits on the database by a count of tries', () => {
     const suites = readdirSync(DIR).filter((f) => f.endsWith('.itest.mjs')).sort();
-    assert.ok(suites.length >= 65, `the suites, found ${suites.length}`);
+    assert.ok(suites.length >= 66, `the suites, found ${suites.length}`);
     const found = suites.flatMap((f) => countedWaits(readFileSync(new URL(f, DIR), 'utf8').replace(/\r\n/g, '\n'))
         .filter((w) => !(ALLOWED.has(f) && w.text === ALLOWED.get(f)[0])).map((w) => `${f}:${w.at}`));
     assert.deepEqual(found, [], 'REGRESSION (§0.313): a wait on the database bounded by a count of tries — bound it by a deadline, or name it in ALLOWED with its reason');

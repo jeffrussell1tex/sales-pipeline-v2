@@ -976,7 +976,8 @@ test('the four settings panels throw the words, reading the body only after the 
         'integrations/AutomationsDetail.jsx': "import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid } from '../../../utils/refusalWords.js';",
         'integrations/WebhooksDetail.jsx': "import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';",
     };
-    for (const [file, reads, writes, ownReads] of [['data/ExportDetail.jsx', 0, 2, 3], ['integrations/ApiKeysDetail.jsx', 1, 1, 0], ['integrations/AutomationsDetail.jsx', 2, 2, 0], ['integrations/WebhooksDetail.jsx', 1, 2, 0]]) {
+    // Moved in §0.342: ExportDetail's Run now reads its refused body too (heardRefusal, landedBefore — its run id kept): 3 → 4.
+    for (const [file, reads, writes, ownReads] of [['data/ExportDetail.jsx', 0, 2, 4], ['integrations/ApiKeysDetail.jsx', 1, 1, 0], ['integrations/AutomationsDetail.jsx', 2, 2, 0], ['integrations/WebhooksDetail.jsx', 1, 2, 0]]) {
         const s = code(read(S + file));
         assert.ok(s.includes(IMPORTS[file]), `${file}: the one helper`);
         assert.equal(s.split('throw new Error(await readRefusal(res));').length - 1, reads, `${file}: ${reads} read refusals said in the server's words`);
@@ -1136,7 +1137,9 @@ test('5a: a create refused says the server\'s words and parses no body; an org s
 // same answers are run (ok, refused, crashed, offline) and three more (no https link, a stored-file refusal, a switch).
 test('5b: a snapshot\'s file is followed only from an https link the server sent; a refusal follows nothing and says why', async () => {
     const bd = code(read('src/Tabs/settings/data/BackupDetail.jsx'));
-    const fnText = between(bd, 'const downloadSnapshot = async (id, askedOrg, zone) => {', '\n};') + '\n};';
+    // Moved in §0.342: the one link rule (signedDownload.js downloadByLink) under BackupDetail's one-line caller.
+    const fnText = between(code(read('src/utils/signedDownload.js')), 'const downloadByLink = async (path, askedOrg) => {', '\n};') + '\n};\n'
+        + bd.split('\n').find((l) => l.startsWith('export const downloadSnapshot = ')).replace(/^export /, '');
     const unstoppedText = bd.split('\n').find((l) => l.startsWith('const unstopped = '));
     assert.ok(unstoppedText, 'the words helper');
     const run = async (got, { switched = false, zone = 'America/Chicago' } = {}) => {
