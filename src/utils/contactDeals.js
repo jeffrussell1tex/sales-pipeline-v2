@@ -43,9 +43,9 @@ export const legacyEntryNames = (entry, name) => {
 export const dealNamesContact = (o, contact) => {
     if (!o || !contact) return false;
     if (contact.id && Array.isArray(o.contactIds) && o.contactIds.includes(contact.id)) return true;
-    const name = fullName(contact);
-    if (!name || typeof o.contacts !== 'string') return false;
-    return legacyContactNames(o).some((n) => legacyEntryNames(n, name));
+    // No text, or a nameless contact, names nothing: legacyContactNames reads none from what is not text, and
+    // legacyEntryNames refuses an empty name — the one rule of it (a second check here decided nothing; scoped harness, 9 Dec).
+    return legacyContactNames(o).some((n) => legacyEntryNames(n, fullName(contact)));
 };
 
 /** The contact's open deals, each once. */

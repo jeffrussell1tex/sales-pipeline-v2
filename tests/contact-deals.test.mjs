@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { isOpenDeal, dealNamesContact, activeDealsOf } from '../src/utils/contactDeals.js';
+import { isOpenDeal, dealNamesContact, activeDealsOf, legacyEntryNames } from '../src/utils/contactDeals.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
@@ -92,6 +92,12 @@ test('a contact with no name and no id names no deal — an empty name is not a 
     const nameless = { id: '', firstName: '', lastName: '' };
     assert.equal(dealNamesContact({ contactIds: [''], contacts: ', Grace Kim' }, nameless), false);
     assert.deepEqual(activeDealsOf(nameless, [{ stage: 'Discovery', contactIds: [], contacts: ', ,' }]), []);
+    // The rule itself, as both its readers (this file's and the erasure plan's) take it: an empty name names no
+    // entry — an empty one neither, nor a "(role)" alone.
+    assert.equal(legacyEntryNames('', ''), false);
+    assert.equal(legacyEntryNames('   ', ''), false);
+    assert.equal(legacyEntryNames(null, ''), false);
+    assert.equal(legacyEntryNames('Grace Kim', ''), false);
 });
 
 test('a contact missing a first or last name still matches the name it has', () => {
