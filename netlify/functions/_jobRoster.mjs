@@ -21,7 +21,9 @@
 //   3. a manager is an active Manager of THAT org;
 //   4. anything computed over many rows (a stage's average) is computed per org.
 //
-// Pure — no db, no imports — so tests/job-roster.test.mjs imports and RUNS it.
+// Pure — no db; its one import is the record-owner rule (src/utils/recordOwner.js, §0.349) — so
+// tests/job-roster.test.mjs imports and RUNS it.
+import { recordsOf } from '../../src/utils/recordOwner.js';
 
 /** Rows grouped by org. A row with no org belongs to none: dropped, never guessed. */
 export function byOrg(rows) {
@@ -123,8 +125,7 @@ export function teamRepsOf(mgr, users) {
     return mgr.team ? reps.filter(u => u.team === mgr.team) : [];
 }
 
-/** A member's own records: their app id as the owner, in their own org. */
+/** A member's own records: their app id as the owner, in their own org — the record-owner rule (§0.349). */
 export function ownedBy(user, rows) {
-    if (!user?.id || !user.orgId) return [];
-    return (rows || []).filter(r => r?.orgId === user.orgId && r.ownerId === user.id);
+    return user?.orgId ? recordsOf(user, rows, { orgId: user.orgId }) : [];
 }

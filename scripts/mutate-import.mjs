@@ -13,7 +13,7 @@ import { readFileSync } from 'fs';
 import { armRestoreOnExit, withMutant } from './_mutant.mjs';
 import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, PARTS } from './_likely.mjs';
 
-const SUITES = 'tests/alert-share.test.mjs tests/webhook-subs.test.mjs tests/rule-webhook.test.mjs tests/audit-stream-send.test.mjs tests/outbound.test.mjs tests/outbound-url.test.mjs tests/rule-mail.test.mjs tests/lead-converted.test.mjs tests/backup-screen.test.mjs tests/backup-store.test.mjs tests/backup-tables.test.mjs tests/backup-schedule.test.mjs tests/account-records.test.mjs tests/log-fields.test.mjs tests/server-days.test.mjs tests/export-records.test.mjs tests/column-fit.test.mjs tests/print-links.test.mjs tests/csv-cells.test.mjs tests/merge-once.test.mjs tests/slack-verbatim.test.mjs tests/markup-escapes.test.mjs tests/every-pipeline.test.mjs tests/written-selects.test.mjs tests/restore-levels.test.mjs tests/license-writes.test.mjs tests/license-levels.test.mjs tests/license-rank.test.mjs tests/block-types.test.mjs tests/held-options.test.mjs tests/job-deal.test.mjs tests/customer-account.test.mjs tests/restore-created.test.mjs tests/forecast-save.test.mjs tests/quote-recipient.test.mjs tests/itest-waits.test.mjs tests/board-drop.test.mjs tests/bulk-client.test.mjs tests/import-receipt.test.mjs tests/csv-mapping.test.mjs tests/partial-sanitize.test.mjs tests/bulk-upsert.test.mjs tests/function-imports.test.mjs tests/import-rows.test.mjs tests/delete-and-stage.test.mjs tests/stage-batch.test.mjs tests/date-local.test.mjs tests/user-identity-schema.test.mjs tests/ownership-registry.test.mjs tests/role-vocabulary.test.mjs tests/leads-scope.test.mjs tests/lead-requests.test.mjs tests/settings-hygiene.test.mjs tests/api-surface.test.mjs tests/session-status.test.mjs tests/loss-analysis.test.mjs tests/report-scope.test.mjs tests/report-period.test.mjs tests/opp-text.test.mjs tests/pipeline-report.test.mjs tests/stage-order.test.mjs tests/reports-controls.test.mjs tests/history-feed.test.mjs tests/fetch-status.test.mjs tests/house-dialogs.test.mjs tests/current-quarter.test.mjs tests/settings-cards.test.mjs tests/coaching-notes.test.mjs tests/forecast-call.test.mjs tests/rep-deals.test.mjs tests/honest-panels.test.mjs tests/audit-stream.test.mjs tests/settings-counts.test.mjs tests/connected-apps.test.mjs tests/slack-webhook.test.mjs tests/activity-view.test.mjs tests/inbound-text.test.mjs tests/pipeline-alerts.test.mjs tests/slack-alerts.test.mjs tests/calendar-return.test.mjs tests/job-heartbeat.test.mjs tests/digest-prefs.test.mjs tests/mutant-restore.test.mjs tests/check-fnscope.test.mjs tests/roster-provision.test.mjs tests/self-profile.test.mjs tests/settings-cascade-errors.test.mjs tests/dispatch-stubs.test.mjs tests/plan-visits.test.mjs tests/agreement-renewals.test.mjs tests/customer-notifications.test.mjs tests/crew-scoring.test.mjs tests/work-week.test.mjs tests/job-editor-save.test.mjs tests/crew-next-step.test.mjs tests/job-equipment.test.mjs tests/list-view-closed.test.mjs tests/pipeline-time-window.test.mjs tests/lead-intake.test.mjs tests/email-templates.test.mjs tests/score-lead.test.mjs tests/lead-scoring-defaults.test.mjs tests/automation-events.test.mjs tests/auth-gated-loads.test.mjs tests/lead-score-popover.test.mjs tests/single-token-file.test.mjs tests/train-now.test.mjs tests/report-query.test.mjs tests/week-drop.test.mjs tests/report-delivery.test.mjs tests/blue-era-sweep.test.mjs tests/plate-row.test.mjs tests/report-prompt.test.mjs tests/quote-templates.test.mjs tests/audit-coverage.test.mjs tests/itest-targets-test-db.test.mjs tests/invoices.test.mjs tests/roles.test.mjs tests/dispatch-gate.test.mjs tests/qa-seed.test.mjs tests/buying-committee.test.mjs tests/quote-rules.test.mjs tests/approval-stats.test.mjs tests/approval-routing.test.mjs tests/approval-notices.test.mjs tests/job-roster.test.mjs tests/org-scoping.test.mjs tests/calendar-oauth-state.test.mjs tests/settings-uniqueness.test.mjs tests/settings-org-load.test.mjs tests/org-roles.test.mjs tests/settings-leave-guard.test.mjs tests/member-status.test.mjs tests/invitations.test.mjs tests/foreign-ids.test.mjs tests/user-import.test.mjs tests/team-membership.test.mjs tests/in-org-gates.test.mjs tests/save-buttons.test.mjs tests/audit-close.test.mjs tests/org-switch.test.mjs tests/org-switch-reset.test.mjs tests/late-answers.test.mjs tests/src-scope.test.mjs tests/contact-deals.test.mjs tests/hook-deps.test.mjs tests/activity-save.test.mjs tests/deal-modal-saves.test.mjs tests/layers.test.mjs tests/one-delete-path.test.mjs tests/select-where-tickable.test.mjs tests/border-sides.test.mjs tests/escape-layers.test.mjs tests/document-link-names.test.mjs tests/document-refusals.test.mjs tests/document-access.test.mjs tests/document-sharing.test.mjs tests/layer-boundary.test.mjs tests/escape-order.test.mjs tests/meeting-prep.test.mjs tests/deal-fields.test.mjs tests/ai-score.test.mjs tests/open-states.test.mjs tests/security-closes.test.mjs tests/deal-engagement.test.mjs tests/owner-kept.test.mjs tests/search-match.test.mjs tests/app-name.test.mjs tests/member-names.test.mjs tests/pick-link.test.mjs tests/account-parent.test.mjs tests/deal-account.test.mjs tests/db-write.test.mjs tests/rail-links.test.mjs tests/task-links.test.mjs tests/leave-out.test.mjs tests/link-ids.test.mjs tests/import-parents.test.mjs tests/task-alerts.test.mjs tests/dispatch-links.test.mjs tests/member-identity.test.mjs tests/quota-plan.test.mjs tests/sales-links.test.mjs tests/member-links.test.mjs tests/merged-away-lists.test.mjs tests/merge-undo.test.mjs tests/merged-away-cleanup.test.mjs tests/member-profile-save.test.mjs tests/mutate-scope.test.mjs tests/resize-targets.test.mjs tests/rounded-scrollers.test.mjs tests/dispatch-customer.test.mjs tests/import-links.test.mjs tests/merge-links.test.mjs tests/merge-place.test.mjs tests/settings-links.test.mjs tests/plan-links.test.mjs tests/settings-revs.test.mjs tests/settings-saves.test.mjs tests/pain-points.test.mjs tests/tab-layers.test.mjs tests/customer-docs.test.mjs tests/quote-pdf-pages.test.mjs tests/deal-data.test.mjs tests/app-links.test.mjs tests/ai-models.test.mjs tests/deal-history.test.mjs tests/five-findings.test.mjs tests/quote-totals.test.mjs tests/sales-tax.test.mjs tests/quote-tax-screens.test.mjs tests/quote-tax-docs.test.mjs tests/percent-ranges.test.mjs tests/put-upserts.test.mjs tests/products-write.test.mjs tests/refusals-said.test.mjs tests/legacy-dispatch-import.test.mjs tests/refusal-sweep.test.mjs tests/maker-deals.test.mjs tests/maker-quotes.test.mjs tests/maker-reports.test.mjs tests/deal-create.test.mjs tests/window-closes.test.mjs tests/lead-convert.test.mjs tests/mutate-likely.test.mjs tests/deal-score.test.mjs tests/deal-score-server.test.mjs tests/ai-explain.test.mjs tests/win-alert.test.mjs tests/next-steps.test.mjs tests/unknown-save.test.mjs tests/stale-deletes.test.mjs tests/owner-writes.test.mjs tests/quote-stale.test.mjs tests/tech-moves.test.mjs tests/merged-delete.test.mjs tests/job-changes.test.mjs tests/order-pins.test.mjs tests/gate-matrix.test.mjs tests/create-resend.test.mjs tests/dispatch-panels.test.mjs tests/failed-reads.test.mjs tests/own-key.test.mjs tests/list-loads.test.mjs tests/first-sign-in.test.mjs tests/pipelines.test.mjs tests/row-matrix.test.mjs tests/stages.test.mjs tests/deal-probability.test.mjs tests/export-run.test.mjs tests/export-schedule.test.mjs tests/export-schedule-runs.test.mjs tests/export-screen.test.mjs';
+const SUITES = 'tests/alert-share.test.mjs tests/webhook-subs.test.mjs tests/rule-webhook.test.mjs tests/audit-stream-send.test.mjs tests/outbound.test.mjs tests/outbound-url.test.mjs tests/rule-mail.test.mjs tests/lead-converted.test.mjs tests/backup-screen.test.mjs tests/backup-store.test.mjs tests/backup-tables.test.mjs tests/backup-schedule.test.mjs tests/account-records.test.mjs tests/log-fields.test.mjs tests/server-days.test.mjs tests/export-records.test.mjs tests/column-fit.test.mjs tests/print-links.test.mjs tests/csv-cells.test.mjs tests/merge-once.test.mjs tests/slack-verbatim.test.mjs tests/markup-escapes.test.mjs tests/every-pipeline.test.mjs tests/written-selects.test.mjs tests/restore-levels.test.mjs tests/license-writes.test.mjs tests/license-levels.test.mjs tests/license-rank.test.mjs tests/block-types.test.mjs tests/held-options.test.mjs tests/job-deal.test.mjs tests/customer-account.test.mjs tests/restore-created.test.mjs tests/forecast-save.test.mjs tests/quote-recipient.test.mjs tests/itest-waits.test.mjs tests/board-drop.test.mjs tests/bulk-client.test.mjs tests/import-receipt.test.mjs tests/csv-mapping.test.mjs tests/partial-sanitize.test.mjs tests/bulk-upsert.test.mjs tests/function-imports.test.mjs tests/import-rows.test.mjs tests/delete-and-stage.test.mjs tests/stage-batch.test.mjs tests/date-local.test.mjs tests/user-identity-schema.test.mjs tests/ownership-registry.test.mjs tests/role-vocabulary.test.mjs tests/leads-scope.test.mjs tests/lead-requests.test.mjs tests/settings-hygiene.test.mjs tests/api-surface.test.mjs tests/session-status.test.mjs tests/loss-analysis.test.mjs tests/report-scope.test.mjs tests/report-period.test.mjs tests/opp-text.test.mjs tests/pipeline-report.test.mjs tests/stage-order.test.mjs tests/reports-controls.test.mjs tests/history-feed.test.mjs tests/fetch-status.test.mjs tests/house-dialogs.test.mjs tests/current-quarter.test.mjs tests/settings-cards.test.mjs tests/coaching-notes.test.mjs tests/forecast-call.test.mjs tests/rep-deals.test.mjs tests/honest-panels.test.mjs tests/audit-stream.test.mjs tests/settings-counts.test.mjs tests/connected-apps.test.mjs tests/slack-webhook.test.mjs tests/activity-view.test.mjs tests/inbound-text.test.mjs tests/pipeline-alerts.test.mjs tests/slack-alerts.test.mjs tests/calendar-return.test.mjs tests/job-heartbeat.test.mjs tests/digest-prefs.test.mjs tests/mutant-restore.test.mjs tests/check-fnscope.test.mjs tests/roster-provision.test.mjs tests/self-profile.test.mjs tests/settings-cascade-errors.test.mjs tests/dispatch-stubs.test.mjs tests/plan-visits.test.mjs tests/agreement-renewals.test.mjs tests/customer-notifications.test.mjs tests/crew-scoring.test.mjs tests/work-week.test.mjs tests/job-editor-save.test.mjs tests/crew-next-step.test.mjs tests/job-equipment.test.mjs tests/list-view-closed.test.mjs tests/pipeline-time-window.test.mjs tests/lead-intake.test.mjs tests/email-templates.test.mjs tests/score-lead.test.mjs tests/lead-scoring-defaults.test.mjs tests/automation-events.test.mjs tests/auth-gated-loads.test.mjs tests/lead-score-popover.test.mjs tests/single-token-file.test.mjs tests/train-now.test.mjs tests/report-query.test.mjs tests/week-drop.test.mjs tests/report-delivery.test.mjs tests/blue-era-sweep.test.mjs tests/plate-row.test.mjs tests/report-prompt.test.mjs tests/quote-templates.test.mjs tests/audit-coverage.test.mjs tests/itest-targets-test-db.test.mjs tests/invoices.test.mjs tests/roles.test.mjs tests/dispatch-gate.test.mjs tests/qa-seed.test.mjs tests/buying-committee.test.mjs tests/quote-rules.test.mjs tests/approval-stats.test.mjs tests/approval-routing.test.mjs tests/approval-notices.test.mjs tests/job-roster.test.mjs tests/org-scoping.test.mjs tests/calendar-oauth-state.test.mjs tests/settings-uniqueness.test.mjs tests/settings-org-load.test.mjs tests/org-roles.test.mjs tests/settings-leave-guard.test.mjs tests/member-status.test.mjs tests/invitations.test.mjs tests/foreign-ids.test.mjs tests/user-import.test.mjs tests/team-membership.test.mjs tests/in-org-gates.test.mjs tests/save-buttons.test.mjs tests/audit-close.test.mjs tests/org-switch.test.mjs tests/org-switch-reset.test.mjs tests/late-answers.test.mjs tests/src-scope.test.mjs tests/contact-deals.test.mjs tests/hook-deps.test.mjs tests/activity-save.test.mjs tests/deal-modal-saves.test.mjs tests/layers.test.mjs tests/one-delete-path.test.mjs tests/select-where-tickable.test.mjs tests/border-sides.test.mjs tests/escape-layers.test.mjs tests/document-link-names.test.mjs tests/document-refusals.test.mjs tests/document-access.test.mjs tests/document-sharing.test.mjs tests/layer-boundary.test.mjs tests/escape-order.test.mjs tests/meeting-prep.test.mjs tests/deal-fields.test.mjs tests/ai-score.test.mjs tests/open-states.test.mjs tests/security-closes.test.mjs tests/deal-engagement.test.mjs tests/owner-kept.test.mjs tests/search-match.test.mjs tests/app-name.test.mjs tests/member-names.test.mjs tests/pick-link.test.mjs tests/account-parent.test.mjs tests/deal-account.test.mjs tests/db-write.test.mjs tests/rail-links.test.mjs tests/task-links.test.mjs tests/leave-out.test.mjs tests/link-ids.test.mjs tests/import-parents.test.mjs tests/task-alerts.test.mjs tests/dispatch-links.test.mjs tests/member-identity.test.mjs tests/quota-plan.test.mjs tests/sales-links.test.mjs tests/member-links.test.mjs tests/merged-away-lists.test.mjs tests/merge-undo.test.mjs tests/merged-away-cleanup.test.mjs tests/member-profile-save.test.mjs tests/mutate-scope.test.mjs tests/resize-targets.test.mjs tests/rounded-scrollers.test.mjs tests/dispatch-customer.test.mjs tests/import-links.test.mjs tests/merge-links.test.mjs tests/merge-place.test.mjs tests/settings-links.test.mjs tests/plan-links.test.mjs tests/settings-revs.test.mjs tests/settings-saves.test.mjs tests/pain-points.test.mjs tests/tab-layers.test.mjs tests/customer-docs.test.mjs tests/quote-pdf-pages.test.mjs tests/deal-data.test.mjs tests/app-links.test.mjs tests/ai-models.test.mjs tests/deal-history.test.mjs tests/five-findings.test.mjs tests/quote-totals.test.mjs tests/sales-tax.test.mjs tests/quote-tax-screens.test.mjs tests/quote-tax-docs.test.mjs tests/percent-ranges.test.mjs tests/put-upserts.test.mjs tests/products-write.test.mjs tests/refusals-said.test.mjs tests/legacy-dispatch-import.test.mjs tests/refusal-sweep.test.mjs tests/maker-deals.test.mjs tests/maker-quotes.test.mjs tests/maker-reports.test.mjs tests/deal-create.test.mjs tests/window-closes.test.mjs tests/lead-convert.test.mjs tests/mutate-likely.test.mjs tests/deal-score.test.mjs tests/deal-score-server.test.mjs tests/ai-explain.test.mjs tests/win-alert.test.mjs tests/next-steps.test.mjs tests/unknown-save.test.mjs tests/stale-deletes.test.mjs tests/owner-writes.test.mjs tests/quote-stale.test.mjs tests/tech-moves.test.mjs tests/merged-delete.test.mjs tests/job-changes.test.mjs tests/order-pins.test.mjs tests/gate-matrix.test.mjs tests/create-resend.test.mjs tests/dispatch-panels.test.mjs tests/failed-reads.test.mjs tests/own-key.test.mjs tests/list-loads.test.mjs tests/first-sign-in.test.mjs tests/pipelines.test.mjs tests/row-matrix.test.mjs tests/stages.test.mjs tests/deal-probability.test.mjs tests/export-run.test.mjs tests/export-schedule.test.mjs tests/export-schedule-runs.test.mjs tests/export-screen.test.mjs tests/record-owner.test.mjs';
 
 // LINE ENDINGS. The anchors below are written with \n, and most of the tree is
 // checked out CRLF. A single-line anchor is unaffected; a MULTI-LINE anchor never
@@ -43,8 +43,8 @@ const mutations = [
         "    opportunity: 'ownerId',",
         "    opportunity: 'salesRep',"],
 
-    ['ownership: contacts reverts to createdBy — the column that never existed',
-        'netlify/functions/_ownership.mjs',
+    ['ownership: contacts reverts to createdBy — the column that never existed (the registry lives in the rule since §0.349)',
+        'src/utils/recordOwner.js',
         "    contact:     'assignedRep',   // NOT createdBy — that column does not exist",
         "    contact:     'createdBy',"],
 
@@ -58,10 +58,114 @@ const mutations = [
         '    if (!isAppUserId(callerId)) {',
         '    if (false) {'],
 
-    ['ownership: the usr_ prefix check accepts the bare prefix',
-        'netlify/functions/_ownership.mjs',
+    ['ownership: the usr_ prefix check accepts the bare prefix (the one copy, in the rule since §0.349)',
+        'src/utils/recordOwner.js',
         "v.startsWith(APP_USER_ID_PREFIX) && v.length > APP_USER_ID_PREFIX.length",
         "v.startsWith(APP_USER_ID_PREFIX)"],
+
+    // ── The record-owner rule (state §0.349, guide §18b179) ────────────────
+    // Which records are a member's is their owner id: src/utils/recordOwner.js.
+    // Each entry undoes one of its rules; tests/record-owner.test.mjs MR1/MR2.
+
+    ['record owner: counts by name again — a namesake\'s record is hers',
+        'src/utils/recordOwner.js',
+        '    return owner === me && inOrg(record, opts);',
+        "    return (owner === me || (!!member?.name && record?.salesRep === member.name)) && inOrg(record, opts);"],
+
+    ['record owner: the org check dropped — another org\'s row carrying the id counts',
+        'src/utils/recordOwner.js',
+        '    return !!opts.orgId && record?.orgId === opts.orgId;',
+        '    return true;'],
+
+    ['record owner: an org named as null (not loaded) reads every org',
+        'src/utils/recordOwner.js',
+        '    return !!opts.orgId && record?.orgId === opts.orgId;',
+        '    return !opts.orgId || record?.orgId === opts.orgId;'],
+
+    ['record owner: null meets null — an unknown caller owns every unassigned row',
+        'src/utils/recordOwner.js',
+        '    if (!me || !owner) return false;',
+        '    if (!me || !owner) return me === owner;'],
+
+    ['record owner: a Mine list shows the open pool to an unknown caller',
+        'src/utils/recordOwner.js',
+        '    if (!me || !record || !inOrg(record, opts)) return false;',
+        '    if (!record || !inOrg(record, opts)) return false;'],
+
+    ['record owner: memberIdSet keeps a null',
+        'src/utils/recordOwner.js',
+        '        if (id) out.add(id);',
+        '        out.add(id);'],
+
+    ['record owner: an empty set matches every owned row',
+        'src/utils/recordOwner.js',
+        '    if (!(idSet instanceof Set) || idSet.size === 0) return false;',
+        '    if (!(idSet instanceof Set)) return false;\n    if (idSet.size === 0) return !!ownerIdOf(record);'],
+
+    ['record owner: a set holding no app id is matched as one',
+        'src/utils/recordOwner.js',
+        '    if (!owner || !isAppUserId(owner)) return false;',
+        '    if (!owner) return false;'],
+
+    ['record owner: a Mine list loses the open pool (unassigned flipped)',
+        'src/utils/recordOwner.js',
+        '    return owner === null || owner === me;',
+        '    return owner === me;'],
+
+    ['record owner: isUnassigned flipped',
+        'src/utils/recordOwner.js',
+        'export const isUnassigned = (record) => ownerIdOf(record) === null;',
+        'export const isUnassigned = (record) => ownerIdOf(record) !== null;'],
+
+    ['record owner: a Clerk id is taken as a member id',
+        'src/utils/recordOwner.js',
+        '    return isAppUserId(id) ? id : null;',
+        '    return id || null;'],
+
+    ['record owner: an owner of blanks is an owner',
+        'src/utils/recordOwner.js',
+        '    return id ? id : null;',
+        '    return v ? v : null;'],
+
+    ['record owner: a member\'s record drawn by the stored name, not the current one',
+        'src/utils/recordOwner.js',
+        "        if (m) return { id, name: (typeof m.name === 'string' && m.name.trim()) || '—', kind: 'member' };",
+        "        if (m) return { id, name: stored, kind: 'member' };"],
+
+    ['record owner: a removed member\'s record reads as nobody\'s',
+        'src/utils/recordOwner.js',
+        "        return { id, name: stored, kind: 'former' };",
+        "        return { id: null, name: '', kind: 'none' };"],
+
+    ['record owner: "Unassigned" as a choice leaves out a removed member and a typed name',
+        'src/utils/recordOwner.js',
+        "ownerShownOf(record, byId, entity).kind !== 'member';",
+        "ownerShownOf(record, byId, entity).kind === 'none';"],
+
+    ['record owner: a file\'s cell carries the drawn suffix',
+        'src/utils/recordOwner.js',
+        "    return shown?.kind === 'none' ? '' : shown?.name || '';",
+        '    return ownerWords(shown);'],
+
+    ['record owner: a removed member is said as a member',
+        'src/utils/recordOwner.js',
+        "        case 'former': return shown.name ? `${shown.name} (former member)` : 'A former member';",
+        "        case 'former': return shown.name;"],
+
+    ['record owner: a name typed for no member leaves the file\'s cell empty (§0.349 review)',
+        'src/utils/recordOwner.js',
+        "    return shown?.kind === 'none' ? '' : shown?.name || '';",
+        "    return shown?.kind === 'member' || shown?.kind === 'former' ? shown.name : '';"],
+
+    ['record owner: a stored name read untrimmed — blanks read as a typed name (§0.349 review)',
+        'src/utils/recordOwner.js',
+        "    const stored = typeof raw === 'string' ? raw.trim() : '';",
+        "    const stored = typeof raw === 'string' ? raw : '';"],
+
+    ['record owner: the roster keeps a Clerk id',
+        'src/utils/recordOwner.js',
+        '        const id = memberIdOf(u);\n        if (id && !out.has(id)) out.set(id, u);',
+        '        const id = u?.id;\n        if (id && !out.has(id)) out.set(id, u);'],
 
     ['ownership: documents is registered (Clerk id vs app id, silently unequal)',
         'netlify/functions/_ownership.mjs',
@@ -168,13 +272,13 @@ const mutations = [
 
     ['job roster: ownedBy drops the org — another org\'s row carrying the id counts',
         'netlify/functions/_jobRoster.mjs',
-        '    return (rows || []).filter(r => r?.orgId === user.orgId && r.ownerId === user.id);',
-        '    return (rows || []).filter(r => r?.ownerId === user.id);'],
+        '    return user?.orgId ? recordsOf(user, rows, { orgId: user.orgId }) : [];',
+        '    return user?.orgId ? recordsOf(user, rows) : [];'],
 
     ['job roster: ownedBy counts a record that only carries the member\'s name',
         'netlify/functions/_jobRoster.mjs',
-        '    return (rows || []).filter(r => r?.orgId === user.orgId && r.ownerId === user.id);',
-        '    return (rows || []).filter(r => r?.orgId === user.orgId && (r.ownerId === user.id || r.assignedTo === user.name));'],
+        '    return user?.orgId ? recordsOf(user, rows, { orgId: user.orgId }) : [];',
+        '    return user?.orgId ? (rows || []).filter(r => r?.orgId === user.orgId && (r.ownerId === user.id || r.assignedTo === user.name)) : [];'],
 
     ['job roster: byOrg files an org-less row under no org at all',
         'netlify/functions/_jobRoster.mjs',

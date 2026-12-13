@@ -128,11 +128,22 @@ One commit per verified batch; doc patch in the same commit.
   409 `already` only where all else it named is as seen (rule 15).
 - The `null === null` collision: an unresolvable caller and an unassigned row
   both read `null` — guard with `!!row.ownerId` wherever it matters.
+- Which records are a member's is one rule (§0.349, guide §18b179; THE
+  GUARD, tests/record-owner.test.mjs): their owner id, through
+  `src/utils/recordOwner.js` — `isOwnedBy` / `recordsOf` for a figure
+  (unassigned is nobody's), `isMineOrOpen` for a Mine list with the open
+  pool, `hasNoMemberOwner` for an "Unassigned" choice; a set of members
+  only by `memberIdSet`; whose, drawn, the owner's current name by id
+  (`ownerShownOf`, `ownerWords`). A stored name is a label, never a key: a
+  new decision by one fails THE GUARD unless held — its ledger a ceiling,
+  lowered by each batch (B2-B13) that moves sites onto the rule.
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
-- Managers: server-side `canSeeAll` hands them the whole org; client
-  `managedReps` narrowing is the only Manager scoping. Do not delete the
-  Manager branch of `isRepVisible`.
+- Managers: server-side `canSeeAll` hands them the whole org; three narrow
+  them, each by name — roles.js's `managedReps` branch on deal reads (inert:
+  no row holds the list), Reports to their team's names, Sales Manager to
+  their team (guide "Roles live in Clerk"; Q11 A, 13 Dec: left as they are).
+  Do not delete the Manager branch of `isRepVisible`.
 - A member's save never carries the login link, status or access: the
   server keeps the stored ones, and `active` changes only by the
   `{ id, active }` request; a Manager's save reaches only a Sales Rep's
@@ -214,8 +225,9 @@ One commit per verified batch; doc patch in the same commit.
   create too: a deal create, single or bulk, naming an entry in its notes,
   stage history or close-date history is refused (400, nothing written; a
   batch whole, naming its rows) — an empty list, as every screen sends, is
-  taken (`createListRefused`, src/utils/dealCreate.js). A delete's Undo
-  keeps the stored owner by id (`restoredOwner`), never the caller.
+  taken (`createListRefused`, src/utils/dealCreate.js). A deal's delete
+  has no Undo (§0.178); a contact's keeps the stored owner by id
+  (`restoredOwner`), never the caller.
   Since §0.239 a deal's close-date moves too (guide §18b122): each move
   decided and appended in the write's own SQL from the date as stored
   (`closeDatesWith`; an import's stage moves likewise, `importStagesWith`),

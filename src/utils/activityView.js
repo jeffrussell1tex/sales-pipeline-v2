@@ -10,6 +10,7 @@
 // replacing it (activities.mjs → assertOwnership → mayMutate).
 
 import { canEditCrm, canSeeAll } from './roles.js';
+import { isAppUserId } from './recordOwner.js';
 
 const SEP = ' — ';   // the em-dash join email-inbound.mjs writes
 
@@ -48,7 +49,7 @@ export function previewOf(activity) {
 // are open to any writing role, as on the server.
 // The two lists come from the one role module (src/utils/roles.js): canEditCrm is
 // the write list requireWrite allows, canSeeAll the ownership bypass.
-const isAppUserId = (v) => typeof v === 'string' && v.startsWith('usr_') && v.length > 4;
+// The app-id check is recordOwner.js's, the one copy (§0.349).
 
 export function canEditActivity(activity, { userRole, currentUserId } = {}) {
     if (!activity || !canEditCrm(userRole)) return false;

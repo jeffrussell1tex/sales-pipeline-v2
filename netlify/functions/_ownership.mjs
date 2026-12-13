@@ -53,10 +53,9 @@
 // So the space is asserted rather than assumed. A value reaching the policy that
 // is not one of ours is a PROGRAMMING error, and it fails closed AND loudly
 // rather than quietly comparing unequal.
-export const APP_USER_ID_PREFIX = 'usr_';
-
-export const isAppUserId = (v) =>
-    typeof v === 'string' && v.startsWith(APP_USER_ID_PREFIX) && v.length > APP_USER_ID_PREFIX.length;
+// The check itself lives in src/utils/recordOwner.js since §0.349 — the one copy, read by the screens too.
+import { APP_USER_ID_PREFIX, isAppUserId, OWNER_NAME_KEYS } from '../../src/utils/recordOwner.js';
+export { APP_USER_ID_PREFIX, isAppUserId };
 
 // ── The registry ─────────────────────────────────────────────────────────────
 //
@@ -78,15 +77,9 @@ export const OWNER_ID_COLUMNS = Object.freeze({
 // a picker into an id, and so the registry test can assert these still exist.
 // There is deliberately NO name-based policy function: if one existed, something
 // would eventually call it, and the two policies would drift the way bulkUpsert
-// and _ownership drifted (18b20).
-export const OWNER_NAME_COLUMNS = Object.freeze({
-    opportunity: 'salesRep',
-    account:     'accountOwner',
-    lead:        'assignedTo',
-    contact:     'assignedRep',   // NOT createdBy — that column does not exist
-    task:        'assignedTo',
-    activity:    'author',        // NOT repName — that column does not exist either
-});
+// and _ownership drifted (18b20). The list itself is recordOwner.js's
+// OWNER_NAME_KEYS since §0.349 — the screens draw a record's owner by it.
+export const OWNER_NAME_COLUMNS = OWNER_NAME_KEYS;
 
 // The Drizzle table export each entity lives on, in db/schema.ts.
 export const ENTITY_TABLES = Object.freeze({

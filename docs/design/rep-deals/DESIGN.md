@@ -389,6 +389,8 @@ Each batch below lists its own tests.
 
 **Leaves:** every HELD site.
 
+**As built (13 Dec, §0.349).** src/utils/recordOwner.js, the three copies pointed to it, and THE GUARD — 140 entries holding 182 sites, each with its batch (state §0.349). Deferred to the batches that first use them: `repChoices`, `memberChoices`, the team and territory member ids, the held-value reader; MR1's cases on those move with them. D7 held to "inside a find-like callback or a returned value", so pipelineReport.js:128 (a loop's `continue` in dead code, removed in B8) is not one. The ceiling pins both the entries and the sites (§0.349's review: a raised n would pass a new site). Sites the ledger hands to a batch beyond its Files list (the review): B3 the quota board's territory slice (SalesManagerTab.jsx:459, :690 — Q9 A, the territory's member list); B4 Tasks' Mine (TasksTab.jsx:279, the lines B4 edits); B12a the leads gate (leads.mjs:283) and `keepsOwner`'s blank-name keep (_ownership.mjs:157), both in B12a's server list; B12e the contact rail's owner (ContactRail.jsx:46, `ownerNameOf`); B12f the lead window's next action (LeadsTab.jsx:922, :938 — unassigned by `lead.assignee`) and the Distribute load bars (:341).
+
 ### B2 — Home
 
 **Files:** HomeTab.jsx :411-448, :487-507, :955, :277 (and the greeting counts it feeds, :394-395, :580-584), `QuotaBar` :44-72; App.jsx `myIdHere`; the stale App.jsx:218-221 comment fixed.
