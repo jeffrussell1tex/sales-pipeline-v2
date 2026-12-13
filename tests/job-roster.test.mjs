@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import {
     byOrg, rosterOf, rostersByOrg, ownerOf, managerOf, perOrg, dealKey, activitiesByDeal, teamRepsOf, ownedBy,
 } from '../netlify/functions/_jobRoster.mjs';
+import { teamIdOfMember, teamMemberIds } from '../src/utils/teamMembership.js';
 import { SCHEDULED_JOBS } from '../src/utils/jobHealth.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -133,14 +134,38 @@ test('activitiesByDeal: a deal\'s activities are its OWN org\'s, newest first �
     assert.notEqual(dealKey(A, 'deal_1'), dealKey(B, 'deal_1'));
 });
 
+// Each org's teams list (settings.extra.teams), as the digest reads it for a Manager (state §0.351).
+const TEAMS_A = [{ id: 't_ent_a', name: 'Enterprise' }, { id: 't_mid_a', name: 'Midmarket' }];
+const TEAMS_B = [{ id: 't_ent_b', name: 'Enterprise' }];
+
 test('teamRepsOf: the Monday digest lists the manager\'s OWN org\'s reps — every one for an Admin, the team\'s for a Manager', () => {
     assert.deepEqual(ids(teamRepsOf(A_AVERY, PEOPLE)), ids([A_KAREN, A_DANA]), 'REGRESSION (§0.159): an Admin\'s digest listed every org\'s reps');
-    assert.deepEqual(ids(teamRepsOf(A_MAYA, PEOPLE)), ids([A_KAREN, A_DANA]), 'REGRESSION (§0.159): a Manager\'s team was matched by its name in every org');
-    assert.deepEqual(ids(teamRepsOf(B_MAYA, PEOPLE)), ids([B_KAREN, B_BRAM]));
-    assert.deepEqual(ids(teamRepsOf({ ...A_MAYA, team: 'Midmarket' }, PEOPLE)), [], 'a team with no reps in the org lists none');
-    assert.deepEqual(teamRepsOf({ ...A_MAYA, team: null }, PEOPLE), [], 'a Manager on no team lists none');
+    assert.deepEqual(ids(teamRepsOf(A_MAYA, PEOPLE, TEAMS_A)), ids([A_KAREN, A_DANA]), 'REGRESSION (§0.159): a Manager\'s team was matched by its name in every org');
+    assert.deepEqual(ids(teamRepsOf(B_MAYA, PEOPLE, TEAMS_B)), ids([B_KAREN, B_BRAM]));
+    assert.deepEqual(ids(teamRepsOf({ ...A_MAYA, team: 'Midmarket' }, PEOPLE, TEAMS_A)), [], 'a team with no reps in the org lists none');
+    assert.deepEqual(teamRepsOf({ ...A_MAYA, team: null }, PEOPLE, TEAMS_A), [], 'a Manager on no team lists none');
     assert.deepEqual(teamRepsOf({ ...A_AVERY, orgId: '' }, PEOPLE), [], 'a manager with no org lists none');
     assert.ok(teamRepsOf(A_AVERY, PEOPLE).every(u => u.role === 'User'), 'reps are role User — the column, not the profile\'s userType');
+});
+
+test('teamRepsOf is Sales Manager\'s team rule (state §0.351; Jeff, 13 Dec: "Move it in B3"; Q9 A): a member\'s profile teamId, their stored team name only where they hold none', () => {
+    const stale = person(A, 'stale', 'Sam Stale', 'User', 'Enterprise', { profile: { teamId: 't_mid_a' } });   // Midmarket by id, a stale "Enterprise"
+    const byId  = person(A, 'byid',  'Ida Byid',  'User', 'Midmarket',  { profile: { teamId: 't_ent_a' } });   // Enterprise by id, a stale "Midmarket"
+    const people = [...PEOPLE, stale, byId];
+    assert.deepEqual(ids(teamRepsOf(A_MAYA, people, TEAMS_A)), ids([A_KAREN, A_DANA, byId]), 'REGRESSION: by the team\'s name a rep on another team by id was in the email and not on the tab');
+    const midMgr = person(A, 'mo', 'Mo Mid', 'Manager', 'Enterprise', { profile: { teamId: 't_mid_a' } });
+    assert.deepEqual(ids(teamRepsOf(midMgr, people, TEAMS_A)), ids([stale]), 'a Manager by their teamId — their own stale name decides nothing');
+    assert.deepEqual(teamRepsOf(A_MAYA, people, null), [], 'no teams list read: a Manager stored by name alone stands on no team (as the tab reads it)');
+    assert.deepEqual(ids(teamRepsOf(midMgr, people, null)), ids([stale]), 'no teams list: by id still');
+    const asText = '[{"id":"t_ent_a","name":"Enterprise"},{"id":"t_mid_a","name":"Midmarket"}]';
+    assert.deepEqual(teamRepsOf(A_MAYA, people, asText), [], 'a list stored as text is no list — the screen reads it so too: a Manager by name alone stands on no team');
+    assert.deepEqual(ids(teamRepsOf(midMgr, people, asText)), ids([stale]), 'a Manager by id still has their reps by id');
+    // the tab's answer for the same roster as users.mjs hands it (profile spread to the top): one rule
+    const flat = people.filter(u => u.orgId === A).map(u => ({ ...u, ...(u.profile || {}) }));
+    for (const mgr of [A_MAYA, midMgr]) {
+        const tab = teamMemberIds(teamIdOfMember({ ...mgr, ...(mgr.profile || {}) }, TEAMS_A), flat, TEAMS_A);
+        assert.deepEqual(ids(teamRepsOf(mgr, people, TEAMS_A)), [...tab].filter(id => flat.find(u => u.id === id).role === 'User').sort(), mgr.name);
+    }
 });
 
 test('ownedBy: a member\'s own records — their app id as the owner, in their own org; another member\'s name earns nothing', () => {
@@ -190,7 +215,12 @@ test('digest: a member\'s digest reads what they own; the team digest\'s reps ar
     assert.ok(s.includes("import { teamRepsOf } from './_jobRoster.mjs';"));
     assert.equal((s.match(/eq\(tasks\.orgId, user\.orgId\), eq\(tasks\.ownerId, user\.id\)/g) || []).length, 2, 'the task digest and the overdue nudge');
     assert.equal((s.match(/eq\(opportunities\.orgId, user\.orgId\), eq\(opportunities\.ownerId, user\.id\)/g) || []).length, 1, 'the deal digest');
-    assert.ok(s.includes('                    const visibleReps = teamRepsOf(mgr, allUsers);'));
+    // since §0.351 a Manager's team over the org's teams list, read in the manager's org (row-matrix names it unreached: a
+    // scheduled job past its off switch — this is the pin that it is held to the org)
+    for (const line of ["                    const [teamsRow] = mgr.role === 'Admin' ? []",
+        "                        : await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);",
+        '                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams);']) assert.ok(s.includes(line), line);
+    assert.ok(s.indexOf('const [teamsRow]') > -1 && s.indexOf('const [teamsRow]') < s.indexOf('const visibleReps = teamRepsOf('), 'the list read before the reps');
     assert.equal((s.match(/o\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s open and closed deals');
     assert.equal((s.match(/a\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s activities, and this week\'s');
     assert.equal((s.match(/t\.ownerId === rep\.id/g) || []).length, 1, 'a rep\'s tasks');

@@ -479,6 +479,8 @@ Each batch below lists its own tests.
 - :566-567 (SPIFF, per Q14) and :1245 (the 1:1 task written by name, a write).
 - **Flag:** :1560 Stuck Deals reads every deal with no rep test, so a team Manager sees the whole org's stuck deals. Filed; Jeff decides.
 
+**As built (§0.351, 13 Dec):** as above, with Jeff's answers and these choices. The lists read `recordsOf(rep, rows, { orgId })` (a roster row carries no org — `activeOrgId` is handed in), `wonOf` `isOwnedBy(o, u, { orgId: activeOrgId })`, `rLost` the stats' `lostOpps`; the viewer `rosterById(allUsers).get(myIdHere)` (one id with `currentUserId` inside the tab, which mounts once the role is known). Teams: Q9 A from the member's side — their team id, the stored name only where none (`teamMemberIds` reads no team list; Jeff, 13 Dec: "Member's side only" — this section's `teamMemberIds` signature, "Clerk-id entries via namesMember", is superseded). Territories: Jeff, 13 Dec, "List, then name" — the territory's list (`holdsMember`), else the profile's name (`territoryNamesOf`, `standsInTerritory`; no `territoryMemberIds`); "Under every list" — a rep on two lists in each group; "One rule everywhere" — every territory label that rule. Stuck Deals: "Fix in B3" — the reps' own deals, in the org, named as their owner is now. The digest: "Move it in B3" — `teamRepsOf` by the same team rule. Open: a Manager's board for a rep on two lists (state §0.351 Left). The browser check as above, plus a Manager's view.
+
 ### B4 — The Viewing slice (Q5)
 
 **Files:** App.jsx :863-880, :885-909, :1966-1968, :39; SalesManagerTab.jsx :1391, :1636 → `setViewingRep(rs.rep.id)`; PipelineTab.jsx :375-388; TasksTab.jsx :267-279, :496, :529-533 (critique).

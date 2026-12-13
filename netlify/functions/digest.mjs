@@ -26,7 +26,7 @@ import { users, opportunities, tasks, activities, digestSends, settings } from '
 import { quarterAttainment } from '../../src/utils/pipelineReport.js';
 import { currentQuarter, fiscalStartOf } from '../../src/utils/quarters.js';
 import { parseLocalDate } from '../../src/utils/dateLocal.js';
-import { gte, eq, and } from 'drizzle-orm';
+import { gte, eq, and, sql } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { sendSms, smsTemplates, normalizePhone } from './send-sms.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
@@ -382,7 +382,11 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                     // `teamId` half read `mgr.teamId`, a key the row does not have — it lives
                     // in profile.teamId — and never matched; TeamsDetail writes profile.teamId
                     // and the team's name together, so inside one org the name is the match.)
-                    const visibleReps = teamRepsOf(mgr, allUsers);
+                    // Since §0.351 a Manager's team is Sales Manager's rule — each rep's teamId, else their
+                    // stored name — read over the org's teams list; a read that fails throws (§0.292).
+                    const [teamsRow] = mgr.role === 'Admin' ? []
+                        : await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);
+                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams);
                     if (visibleReps.length === 0) continue;
                     if (await sentOn(mgr, 'managerTeamDigest', day)) continue;   // went this day: a retry sends it no second time
 

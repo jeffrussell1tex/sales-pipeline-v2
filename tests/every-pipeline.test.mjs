@@ -10,7 +10,8 @@
 // 10 health points off, the team insight never sent: now the quarter's wins by close day against that quarter of the
 // plan, one rule with Sales Manager's (`quarterAttainment`, src/utils/pipelineReport.js). Since §0.350 (B2 of the
 // rep-deals rule) Home's own figures read the member's deals by owner id from every loaded deal — every pipeline
-// still, never the Viewing slice — its quota card the third `quarterAttainment` reader (EP2, EP5, EP7).
+// still, never the Viewing slice — its quota card the third `quarterAttainment` reader (EP2, EP5, EP7). Since §0.351 (B3)
+// Sales Manager's rep stats read each rep's deals by owner id in the org too — the digest's input (EP2).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,6 +61,12 @@ test('EP2 one rule: Sales Manager\'s rep stats, the Monday digest and Home\'s qu
     const sm = code('src/Tabs/SalesManagerTab.jsx');
     assert.ok(/import \{[^}]*\bquarterAttainment\b[^}]*\} from '\.\.\/utils\/pipelineReport(\.js)?';/.test(sm), 'Sales Manager imports the rule');
     assert.ok(sm.includes('const { quota, closedArr, attainPct } = quarterAttainment(rep, allRepOpps, period);'), 'buildRepStats reads it');
+    // its input since §0.351 (B3): the rep's deals by owner id in this org, as the digest hands its own in (below)
+    inOrder(sm, [
+        '    const theirs      = (rows) => recordsOf(rep, rows, { orgId });',
+        '    const allRepOpps  = theirs(opportunities);',
+        '    const { quota, closedArr, attainPct } = quarterAttainment(rep, allRepOpps, period);',
+    ]);
     const dg = code('netlify/functions/digest.mjs');
     assert.ok(/import \{[^}]*\bquarterAttainment\b[^}]*\} from '\.\.\/\.\.\/src\/utils\/pipelineReport\.js';/.test(dg), 'the digest imports the rule');
     assert.ok(!/rep\.annualQuota|rep\.quotaType|rep\[q\s*\+\s*'Quota'\]/.test(dg), 'REGRESSION: the top-level quota keys no users row has');
@@ -67,6 +74,7 @@ test('EP2 one rule: Sales Manager\'s rep stats, the Monday digest and Home\'s qu
         'const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, mgr.orgId));',
         'const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);',
         'const period   = currentQuarter(fiscalStartOf(fiscalRow?.fiscalYearStart), parseLocalDate(day));',
+        'const allRepOpps = allOpps.filter(o => o.ownerId === rep.id);',
         'const { attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);',
     ]);
     // Home, the third reader (state §0.350): the member's own deals by owner id, every loaded deal, this fiscal quarter.

@@ -27,6 +27,8 @@ import {
     NOUNS, MERGES, notInOrg, NOT_AN_ID, liveIds, linksAsked, linksDecided, listEntryIds, productIdsOf, assigneesOf,
 } from '../src/utils/linkIds.js';
 import { LOGIN_NOT_IN_ORG } from '../src/utils/techLogin.js';
+import { rosterById } from '../src/utils/recordOwner.js';
+import { teamMemberIds, teamIdOfMember } from '../src/utils/teamMembership.js';
 import { refusalWords } from '../src/utils/refusalWords.js';
 // The claim's sanitize, run here, cuts the SPIFF's name to its column (state §0.335): the column's length, as db/schema.ts has it.
 import { fitColumn, COLUMN_MAX } from '../src/utils/columnFit.js';
@@ -896,31 +898,39 @@ test("a Manager's claims list is their own team's reps' claims, as the quota boa
     assert.equal(inView(true, [])({ repName: 'Wes West' }), true, 'an Admin sees every claim');
 });
 
-test("a Manager's claims list is their team's because the reps the Admin tab is handed are (re-check S1 — each break below survived every suite): visibleReps, run as written on made-up members — a Manager sees their own team's Sales Reps, by team id or by the team's name where a member has no id, and none on no team; an Admin every Sales Rep; and the Admin tab is handed exactly these, with the caller's own isAdmin", () => {
+test("a Manager's claims list is their team's because the reps the Admin tab is handed are (re-check S1 — each break below survived every suite): visibleReps, run as written on made-up members — a Manager sees their own team's Sales Reps, by each rep's team id or by the team's name where a rep holds no id (Q9 A, §0.351), and none on no team; the viewer found by their id, never by name; an Admin every Sales Rep; and the Admin tab is handed exactly these, with the caller's own isAdmin", () => {
     const m = smt();
     const COMMON = between(m, '    const allUsers      = (settings.users||[])', '\n    );\n');
+    // Moved in §0.351 (B3 of the rep-deals rule): the viewer by their org-checked app id (myIdHere); a Manager's reps by
+    // teamMemberIds (teamMembership.js) — each rep's team id, the stored team name only where a rep holds none.
     order(COMMON,
         ind(4, "const allUsers      = (settings.users||[]).filter(u => u.name && u.userType !== 'ReadOnly');"),
-        ind(4, 'const currentUserObj = allUsers.find(u => u.name === currentUser);'),
+        ind(4, 'const currentUserObj = rosterById(allUsers).get(myIdHere) || null;'),
         ind(4, "const allReps       = allUsers.filter(u => u.userType === 'User');"),
+        ind(4, 'const myTeamIds     = teamMemberIds(teamIdOfMember(currentUserObj, settings.teams), allUsers, settings.teams);'),
         ind(4, 'const visibleReps   = isAdmin ? allReps : allReps.filter(u =>'),
-        ind(8, '(currentUserObj?.teamId && u.teamId === currentUserObj?.teamId) ||'),
-        ind(8, '(currentUserObj?.team   && u.team   === currentUserObj?.team)'),
+        ind(8, 'myTeamIds.has(u.id)'),
         ind(4, ');'));
     once(m, ind(4, 'const visibleReps   = isAdmin ? allReps : allReps.filter(u =>'));
-    const repsFor = (settings, currentUser, isAdmin) => new Function('settings', 'currentUser', 'isAdmin', `${COMMON}\nreturn visibleReps.map(u => u.name);`)(settings, currentUser, isAdmin);
+    const repsFor = (settings, myIdHere, isAdmin) => new Function('settings', 'myIdHere', 'isAdmin', 'rosterById', 'teamMemberIds', 'teamIdOfMember',
+        `${COMMON}\nreturn visibleReps.map(u => u.name);`)(settings, myIdHere, isAdmin, rosterById, teamMemberIds, teamIdOfMember);
     const users = [
-        { name: 'Ada Admin', userType: 'Admin' },
-        { name: 'Max East', userType: 'Manager', teamId: 't_east', team: 'East' },
-        { name: 'Nan Solo', userType: 'Manager' },
-        { name: 'Karen Russell', userType: 'User', teamId: 't_east', team: 'East' },
-        { name: 'Ravi Shah', userType: 'User', team: 'East' },
-        { name: 'Wes West', userType: 'User', teamId: 't_west', team: 'West' },
-        { name: 'Rita Readonly', userType: 'ReadOnly', teamId: 't_east', team: 'East' },
+        { id: 'usr_ada', name: 'Ada Admin', userType: 'Admin' },
+        { id: 'usr_max', name: 'Max East', userType: 'Manager', teamId: 't_east', team: 'East' },
+        { id: 'usr_nan', name: 'Nan Solo', userType: 'Manager' },
+        { id: 'usr_karen', name: 'Karen Russell', userType: 'User', teamId: 't_east', team: 'East' },
+        { id: 'usr_ravi', name: 'Ravi Shah', userType: 'User', team: 'East' },
+        { id: 'usr_wes', name: 'Wes West', userType: 'User', teamId: 't_west', team: 'West' },
+        { id: 'usr_stale', name: 'Sam Stale', userType: 'User', teamId: 't_west', team: 'East' },
+        { id: 'usr_rita', name: 'Rita Readonly', userType: 'ReadOnly', teamId: 't_east', team: 'East' },
     ];
-    assert.deepEqual(repsFor({ users }, 'Max East', false), ['Karen Russell', 'Ravi Shah'], "REGRESSION: a Manager's reps are not their own team's — West's claims in their list, each with a Delete for good");
-    assert.deepEqual(repsFor({ users }, 'Nan Solo', false), [], 'a Manager on no team: no reps, so no claims');
-    assert.deepEqual(repsFor({ users }, 'Ada Admin', true), ['Karen Russell', 'Ravi Shah', 'Wes West'], 'an Admin: every Sales Rep');
+    const teams = [{ id: 't_east', name: 'East' }, { id: 't_west', name: 'West' }];
+    assert.deepEqual(repsFor({ users, teams }, 'usr_max', false), ['Karen Russell', 'Ravi Shah'], "REGRESSION: a Manager's reps are not their own team's — West's claims in their list, each with a Delete for good (Sam: West by id, a stale \"East\")");
+    assert.deepEqual(repsFor({ users, teams }, 'usr_nan', false), [], 'a Manager on no team: no reps, so no claims');
+    assert.deepEqual(repsFor({ users, teams }, null, false), [], 'a viewer whose row is not this org\'s yet: no reps');
+    const twin = { id: 'usr_twin', name: 'Max East', userType: 'Manager', teamId: 't_west', team: 'West' };
+    assert.deepEqual(repsFor({ users: [twin, ...users], teams }, 'usr_max', false), ['Karen Russell', 'Ravi Shah'], 'REGRESSION: the viewer found by name — the first "Max East" is on West');
+    assert.deepEqual(repsFor({ users, teams }, 'usr_ada', true), ['Karen Russell', 'Ravi Shah', 'Wes West', 'Sam Stale'], 'an Admin: every Sales Rep');
     const call = between(m, "{subTab === 'admin'    && <AdminTab", 'settingsLoaded={settingsLoaded}');
     order(call,
         ind(16, 'opportunities={opportunities} currentUser={currentUser} isAdmin={isAdmin}'),

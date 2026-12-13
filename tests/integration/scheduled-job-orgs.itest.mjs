@@ -97,18 +97,24 @@ const member = (org, key, name, role, team, profile = {}) => ({
 });
 // Org A first, org B after: a lookup that lets the last row of any org win
 // resolves org A's names to org B's people.
-const A_KAREN  = member(ORG_A, 'karen',  'Karen Russell', 'User',    'Enterprise', { ...dealDigest, mobile: PHONE_A, smsNotifications: { enabled: true, taskReminders: true } });
-const A_KAREN2 = member(ORG_A, 'karen2', 'Karen Russell', 'User',    'Midmarket',  { ...dealDigest });
+// A team as the app stores it since §0.222: an entry of the org's teams list (settings.extra.teams), its id on each
+// member's profile with its name beside it. The team digest reads a Manager's team by that id, the stored name only where
+// a member holds none (§0.351, Sales Manager's rule): org A's Dana holds the name alone, so she is on Maya's team only by
+// org A's own teams list, read in org A; org B's Bram likewise by org B's list — so a read in the wrong org, or none,
+// leaves one of them out.
+const TEAM_A_ENT = 'team_itest_alerts_a_ent', TEAM_A_MID = 'team_itest_alerts_a_mid', TEAM_B_ENT = 'team_itest_alerts_b_ent';
+const A_KAREN  = member(ORG_A, 'karen',  'Karen Russell', 'User',    'Enterprise', { ...dealDigest, mobile: PHONE_A, smsNotifications: { enabled: true, taskReminders: true }, teamId: TEAM_A_ENT });
+const A_KAREN2 = member(ORG_A, 'karen2', 'Karen Russell', 'User',    'Midmarket',  { ...dealDigest, teamId: TEAM_A_MID });
 const A_DANA   = member(ORG_A, 'dana',   'Dana Diaz',     'User',    'Enterprise');
-const A_MAYA   = member(ORG_A, 'maya',   'Maya Manager',  'Manager', 'Enterprise', { managedReps: ['Karen Russell'] });
+const A_MAYA   = member(ORG_A, 'maya',   'Maya Manager',  'Manager', 'Enterprise', { managedReps: ['Karen Russell'], teamId: TEAM_A_ENT });
 const A_AVERY  = member(ORG_A, 'avery',  'Avery Admin',   'Admin',   null);
-const B_KAREN  = member(ORG_B, 'karen',  'Karen Russell', 'User',    'Enterprise', { ...dealDigest, mobile: PHONE_B, smsNotifications: { enabled: true, taskReminders: true } });
+const B_KAREN  = member(ORG_B, 'karen',  'Karen Russell', 'User',    'Enterprise', { ...dealDigest, mobile: PHONE_B, smsNotifications: { enabled: true, taskReminders: true }, teamId: TEAM_B_ENT });
 const B_BRAM   = member(ORG_B, 'bram',   'Bram Bravo',    'User',    'Enterprise');
-const B_MAYA   = member(ORG_B, 'maya',   'Maya Manager',  'Manager', 'Enterprise', { managedReps: ['Karen Russell'] });
+const B_MAYA   = member(ORG_B, 'maya',   'Maya Manager',  'Manager', 'Enterprise', { managedReps: ['Karen Russell'], teamId: TEAM_B_ENT });
 const B_AVERY  = member(ORG_B, 'avery',  'Avery Admin',   'Admin',   null);
 // A Manager of org A whose address is a placeholder (§0.306): mailed nothing — no alert, no digest — though she leads the
 // Midmarket team (Karen-two) and has a task due today; her deal is still logged, posted and handed to the rules.
-const A_PIA    = { ...member(ORG_A, 'pia', 'Pia Placeholder', 'Manager', 'Midmarket'), email: 'pia@placeholder.local' };
+const A_PIA    = { ...member(ORG_A, 'pia', 'Pia Placeholder', 'Manager', 'Midmarket', { teamId: TEAM_A_MID }), email: 'pia@placeholder.local' };
 // A Dispatcher of org A stored with no address at all (§0.307): the overdue rule and the task text ask none — a job asks an address
 // only of the email it sends.
 const A_ED     = { ...member(ORG_A, 'ed', 'Ed Noaddress', 'Dispatcher', null, { mobile: PHONE_ED, smsNotifications: { enabled: true, taskReminders: true } }), email: '' };
@@ -192,7 +198,10 @@ before(async () => {
     await db.insert(activities).values(ACTS);
     await db.insert(tasks).values(TASKS);
     await db.insert(automations).values(RULES);
-    await db.insert(settings).values({ id: ORG_A, orgId: ORG_A, extra: { funnelStages: [{ name: 'Lead in', weight: 10 }, { name: 'Demo', weight: 30 }, { name: 'Bid', weight: 60 }, { name: 'Signed', weight: 90 }, { name: 'Closed Won', weight: 100 }, { name: 'Closed Lost', weight: 0 }] } });
+    // Org B's row holds its teams list alone: no stage list, so the alert job reads the app's (the stages column's [] —
+    // as with no row), and no fiscal start, so January.
+    await db.insert(settings).values({ id: ORG_B, orgId: ORG_B, extra: { teams: [{ id: TEAM_B_ENT, name: 'Enterprise' }] } });
+    await db.insert(settings).values({ id: ORG_A, orgId: ORG_A, extra: { teams: [{ id: TEAM_A_ENT, name: 'Enterprise' }, { id: TEAM_A_MID, name: 'Midmarket' }], funnelStages: [{ name: 'Lead in', weight: 10 }, { name: 'Demo', weight: 30 }, { name: 'Bid', weight: 60 }, { name: 'Signed', weight: 90 }, { name: 'Closed Won', weight: 100 }, { name: 'Closed Lost', weight: 0 }] } });
 });
 
 after(async () => { await cleanup(); });
@@ -373,12 +382,14 @@ test('digest: the Monday team digest lists the manager\'s OWN org\'s reps — ev
     assert.equal(repsTracked(avA.html), 3, 'REGRESSION (§0.159): an Admin\'s digest listed EVERY org\'s reps');
     assert.ok(avA.html.includes('Dana Diaz') && !avA.html.includes('Bram Bravo'));
     assert.match(avA.subject, /\$150K pipeline$/, 'org A\'s open deals, each counted once under its owner — by name the two Karens\' deals counted twice');
-    assert.equal(repsTracked(mmA.html), 2, 'the Enterprise team of org A: Karen Russell and Dana Diaz');
+    assert.equal(repsTracked(mmA.html), 2, 'the Enterprise team of org A: Karen Russell by its id, Dana Diaz by its name over org A\'s own teams list (§0.351)');
+    assert.ok(mmA.html.includes('Dana Diaz'), 'REGRESSION (§0.351): the teams list read in another org, or not read — a member held by the team\'s name alone left out');
     assert.match(mmA.subject, /\$140K pipeline$/);
     assert.equal(repsTracked(avB.html), 2);
     assert.ok(avB.html.includes('Bram Bravo') && !avB.html.includes('Dana Diaz'));
     assert.match(avB.subject, /\$100K pipeline$/);
     assert.equal(repsTracked(mmB.html), 2, 'REGRESSION (§0.159): a Manager\'s team was matched by its NAME across orgs');
+    assert.ok(mmB.html.includes('Bram Bravo'), 'REGRESSION (§0.351): org B\'s teams list not read in org B — Bram, held by the team\'s name alone, left out');
     assert.deepEqual(teamDigestOf(A_PIA.email), [], 'REGRESSION (§0.306): a placeholder address sent a team digest — she leads Midmarket');
     assert.match(mmB.subject, /\$100K pipeline$/);
 });

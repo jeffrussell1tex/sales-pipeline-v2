@@ -131,7 +131,8 @@ test('SalesManagerTab takes its quarter from quarters.js with the org fiscal sta
 
 test('Closed and Quota are quarter-to-date: won by close day inside the quarter, against that quarter\'s figure', () => {
     assert.match(smt, /import \{ closeDayInRange, quarterAttainment \} from '\.\.\/utils\/pipelineReport';/);
-    assert.match(smt, /function buildRepStats\(rep, opportunities, activities, tasks, period\)/, 'the stats take the quarter');
+    // Moved in §0.351 (B3): the stats take the org too — whose records count is the owner id in this org (recordsOf).
+    assert.match(smt, /export function buildRepStats\(rep, opportunities, activities, tasks, period, orgId\)/, 'the stats take the quarter');
     assert.match(smt, /const wonInQ\s+= wonOpps\.filter\(o => closeDayInRange\(o, period\.from, period\.to\)\);/);
     // Since §0.328 closed, quota and attainment are one rule with the Monday digest's — quarterAttainment, RUN in
     // tests/every-pipeline.test.mjs EP1: the in-quarter wins by close day, against that quarter of THIS fiscal year's plan.
@@ -139,8 +140,8 @@ test('Closed and Quota are quarter-to-date: won by close day inside the quarter,
     const pr = readFileSync(new URL('../src/utils/pipelineReport.js', import.meta.url), 'utf8');
     assert.ok(pr.includes("const quota = userQuotaFor(member, `Q${period.q}`, period.fiscalYear);") && pr.includes("o?.stage === 'Closed Won' && closeDayInRange(o, period.from, period.to)"), 'the rule: this quarter\'s plan, the wins by close day inside it');
     assert.doesNotMatch(smt, /rep\.annualQuota \|\| 0/, 'the old annual-or-summed-quarterlies block');
-    assert.match(smt, /buildRepStats\(rep, opportunities, activities, tasks, curQ\)/, 'the memo hands the current quarter in');
-    assert.match(smt, /\[visibleReps, opportunities, activities, tasks, curQ\.key\]/, 'and re-runs when the quarter turns');
+    assert.match(smt, /buildRepStats\(rep, opportunities, activities, tasks, curQ, activeOrgId\)/, 'the memo hands the current quarter in');
+    assert.match(smt, /\[visibleReps, opportunities, activities, tasks, curQ\.key, activeOrgId, settings\.territories\]/, 'and re-runs when the quarter turns');
     // The quarter is computed before the memo that consumes it (a TDZ otherwise).
     assert.ok(smt.includes('const curQ      = currentQuarter(fiscalStart);') && smt.indexOf('const curQ      = currentQuarter(fiscalStart);') < smt.indexOf('const repStats = useMemo('), 'curQ is declared above repStats');
 });
@@ -153,7 +154,10 @@ test('the Administration board shows a fiscal year\'s plan and measures that yea
     const bars = smt.match(/closeDayInRange\(o, fyRange\.from, fyRange\.to\)/g) || [];
     assert.equal(bars.length, 1, 'one reader for every row — wonOf, the territory rows and the rows with none alike');
     assert.match(smt, /<div>FY attainment<\/div>/, 'the column says which year it measures');
-    assert.doesNotMatch(smt, /o\.stage==='Closed Won'&&\(o\.salesRep===u\.name\|\|o\.assignedTo===u\.name\)\)\.reduce/, 'an all-time won sum on the board');
+    // Moved in §0.351 (B3): the rep's wins by owner id; the all-time shape forbidden is the by-id one (the by-name one is
+    // THE GUARD's, tests/record-owner.test.mjs) — the board's one reader keeps closeDayInRange between the owner and the sum.
+    assert.ok(smt.includes("o.stage==='Closed Won'&&isOwnedBy(o, u, { orgId: activeOrgId })&&closeDayInRange(o, fyRange.from, fyRange.to)).reduce("), 'the year\'s wins by owner id');
+    assert.doesNotMatch(smt, /isOwnedBy\(o, u[^)]*\)\)\.reduce/, 'an all-time won sum on the board');
 });
 
 test('the header\'s three inert buttons are gone and no other control took their place', () => {

@@ -58,6 +58,7 @@ import {
     APP_USER_ID_PREFIX, isAppUserId, ownerIdOf, memberIdOf, isUnassigned, isOwnedBy, recordsOf, isMineOrOpen,
     memberIdSet, inMembers, OWNER_NAME_KEYS, rosterById, ownerShownOf, hasNoMemberOwner, ownerWords, ownerExportName,
 } from '../src/utils/recordOwner.js';
+import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../src/utils/teamMembership.js';
 import { ownedBy } from '../netlify/functions/_jobRoster.mjs';
 import { OWNER_NAME_COLUMNS, isAppUserId as isAppUserIdServer, APP_USER_ID_PREFIX as PREFIX_SERVER } from '../netlify/functions/_ownership.mjs';
 
@@ -375,6 +376,250 @@ test('MR3 Home reads the rule: its own figures by owner id in this org, the card
     assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/HomeTab.jsx ')), ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser'], 'Home holds the SPIFF list alone (B13)');
 });
 
+// ── MR4: Sales Manager reads the rule (B3, state §0.351; DESIGN.md B3, Q1, Q9 A; Jeff, 13 Dec: "Start B3", "List, then
+// name", "Under every list", "Fix in B3") ──────────────────────────────────────────────────────────────────────────
+// The roster rows are shaped as users.mjs flatten hands them to an Admin or a Manager: no orgId, the plan and the team id at
+// the top — the org comes from activeOrgId (DESIGN.md B1's MR1 case "a roster with no orgId").
+const builtManager = (() => {
+    let cached = null;
+    return () => {
+        if (cached) return cached;
+        const out = buildSync({ stdin: { contents: "export { default as SalesManagerTab, buildRepStats } from './src/Tabs/SalesManagerTab.jsx'; export { AppProvider } from './src/AppContext.jsx';", resolveDir: ROOT, loader: 'jsx' },
+            bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
+            banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
+        const m = { exports: {} };
+        new Function('require', 'module', 'exports', out.outputFiles[0].text)((id) => (id === '@clerk/clerk-react' ? CLERK : requireHere(id)), m, m.exports);
+        cached = m.exports;
+        return cached;
+    };
+})();
+const SM_MAX = { id: 'usr_a_max', clerkUserId: 'user_c_max', name: 'Max East', userType: 'Manager', role: 'Manager', teamId: 't_east', team: 'East' };
+const SM_KAREN = { id: A_KAREN.id, clerkUserId: 'user_c_karen', name: 'Karen Russell', userType: 'User', role: 'User', teamId: 't_east', team: 'East', territory: 'North', quotaPlans: planOf(100000) };
+const SM_KAREN_2 = { id: A_KAREN_2.id, clerkUserId: 'user_c_k2', name: 'Karen Russell', userType: 'User', role: 'User', teamId: 't_west', team: 'East', territory: '' };   // West by id, a stale "East"
+const SM_DANA = { id: A_DANA.id, clerkUserId: 'user_c_dana', name: 'Dana Newname', userType: 'User', role: 'User', teamId: '', team: 'East', territory: 'North' };   // no team id: East by name
+const SM_WES = { id: 'usr_a_wes', name: 'Wes West', userType: 'User', role: 'User', teamId: 't_west', team: 'West' };
+const SM_RITA = { id: 'usr_a_rita', name: 'Rita Readonly', userType: 'ReadOnly', teamId: 't_east', team: 'East' };
+const SM_ROSTER = [SM_MAX, SM_KAREN, SM_KAREN_2, SM_DANA, SM_WES, SM_RITA];
+const SM_TEAMS = [{ id: 't_east', name: 'East' }, { id: 't_west', name: 'West' }];
+const SM_TERRITORIES = [
+    { id: 'tr_n', name: 'North', repIds: [] },                                   // on no one's list: Karen by her profile's name
+    { id: 'tr_s', name: 'South', repIds: [A_DANA.id], ownerId: SM_WES.id },      // Dana by her id; Wes owns it, not on it
+    { id: 'tr_c', name: 'Coast', repIds: ['user_c_k2', A_DANA.id] },             // Karen 2 by her Clerk id; Dana on a second list
+];
+const smCtx = (extra = {}) => ({
+    settings: { users: SM_ROSTER, teams: SM_TEAMS, territories: SM_TERRITORIES, fiscalYearStart: '' }, setSettings: () => {},
+    opportunities: KAREN_ROWS.deals, activities: [], tasks: KAREN_ROWS.tasks,
+    currentUser: SM_MAX.name, userRole: 'Admin', currentUserId: SM_MAX.id, myIdHere: SM_MAX.id, activeOrgId: A, settingsOrgId: A,
+    coachingNotes: [], spiffClaims: [], isMobile: false, activeTab: 'salesManager', setActiveTab: () => {}, setViewingRep: () => {}, loads: {},
+    ...extra,
+});
+const drawManager = (subTab, ctx) => {
+    const { SalesManagerTab, AppProvider } = builtManager();
+    const was = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k) => (k === 'tab:salesmgr:subTab' ? subTab : null), setItem: () => {} };
+    try { return renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(SalesManagerTab))); }
+    finally { if (was === undefined) delete globalThis.localStorage; else globalThis.localStorage = was; }
+};
+const textOfHtml = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+// the ledger's row for a rep, from their name to the next "Coach →"
+const ledgerRow = (text, name, nth = 0) => { let at = -1; for (let i = 0; i <= nth; i++) at = text.indexOf(` ${name} `, at + 1); return at < 0 ? null : text.slice(at, text.indexOf('Coach →', at)); };
+
+test('MR4 Sales Manager: a rep\'s Closed, Quota and attainment are Home\'s — quarterAttainment over their own deals by id in this org, the roster row carrying no org', () => {
+    const { buildRepStats } = builtManager();
+    const stats = buildRepStats(SM_KAREN, KAREN_ROWS.deals, [], KAREN_ROWS.tasks, homeQ, A);
+    const home = quarterAttainment(SM_KAREN, recordsOf(SM_KAREN.id, KAREN_ROWS.deals, inA), homeQ);
+    assert.deepEqual({ quota: stats.quota, closedArr: stats.closedArr, attainPct: stats.attainPct }, home, 'the same figure Home draws for her');
+    assert.deepEqual(home, { quota: 100000, closedArr: 1000, attainPct: 1 });
+    assert.equal(stats.pipelineArr, 50000, 'her open deal alone — not her namesake\'s, an unassigned one or one typed for her');
+    assert.deepEqual(stats.wonOpps.map((d) => d.id), ['K1 won', 'K1 old'], 'all-time wins: hers by id');
+    assert.equal(stats.overdueCnt, 1, 'her overdue task alone — the open pool is nobody\'s here (Q1), the other org\'s row never');
+    assert.deepEqual(buildRepStats(SM_KAREN, KAREN_ROWS.deals, [], KAREN_ROWS.tasks, homeQ, null).closedArr, 0, 'no org known: nothing counts (fails closed)');
+    assert.equal(buildRepStats({ ...SM_KAREN, id: null }, KAREN_ROWS.deals, [], [], homeQ, A).closedArr, 0, 'a rep with no app id owns nothing — never the unassigned rows');
+});
+
+test('MR4 Sales Manager for a renamed rep: her deals, logs and tasks under her old name count; a log or task typed with her name and owned by no one does not; a lost deal by id feeds the win rate', () => {
+    const { buildRepStats } = builtManager();
+    const rows = {
+        deals: [won('D won', A_DANA.id, 'Dana Oldname', 30000), { ...won('D lost', A_DANA.id, 'Dana Oldname', 5000), stage: 'Closed Lost', lostDate: homeQ.from },
+            { ...won('N lost', null, 'Dana Newname', 7000), stage: 'Closed Lost', lostDate: homeQ.from }],
+        activities: [
+            { id: 'a1', orgId: A, ownerId: A_DANA.id, author: 'Dana Oldname', type: 'Call', date: homeToday },
+            { id: 'a2', orgId: A, ownerId: null, author: 'Dana Newname', type: 'Call', date: homeToday },
+            { id: 'a3', orgId: B, ownerId: A_DANA.id, author: 'Dana Newname', type: 'Call', date: homeToday },
+        ],
+        tasks: [task('T-d', A_DANA.id, { ...overdue, assignedTo: 'Dana Oldname' }), task('T-named', null, { ...overdue, assignedTo: 'Dana Newname' }),
+            task('T-named2', null, { ...overdue, assignedTo: 'Dana Newname' })],   // by her name now: two; by her old name: one; by id: hers alone
+    };
+    const s = buildRepStats(SM_DANA, rows.deals, rows.activities, rows.tasks, homeQ, A);
+    assert.equal(s.wonOpps.length, 1, 'by name her win under "Dana Oldname" was lost');
+    assert.deepEqual(s.lostOpps.map((d) => d.id), ['D lost'], 'her lost deal by id; the one typed with her name and owned by no one is nobody\'s');
+    assert.equal(s.act7d, 1, 'her log, not one typed for her or another org\'s');
+    assert.equal(s.daysSinceAct, 0);
+    assert.equal(s.overdueCnt, 1, 'her one overdue task, under her old name — not the two typed with her name now and owned by no one');
+});
+
+test('MR4 Sales Manager for an Admin: every Sales Rep, each figure by owner id — RENDERED (Forecast ledger)', () => {
+    const t = textOfHtml(drawManager('forecast', smCtx()));
+    const karen = ledgerRow(t, 'Karen Russell');
+    assert.ok(karen && karen.includes('$100K') && karen.includes('$1K') && karen.includes('$50K'), `her quota, her $1K closed (by name it read $31K) and her $50K pipeline: ${karen}`);
+    assert.ok(karen.includes('1%'), 'her attainment');
+    const k2 = ledgerRow(t, 'Karen Russell', 1);
+    assert.ok(k2 && k2.includes('$2K') && k2.includes('$60K'), `her namesake's own figures, never pooled: ${k2}`);
+    for (const n of ['Dana Newname', 'Wes West']) assert.ok(t.includes(` ${n} `), `an Admin sees every Sales Rep: ${n}`);
+    assert.ok(!t.includes('Rita Readonly') && !t.includes(' Max East '), 'only Sales Reps');
+    assert.match(t, /Team Total \$100K \$3K /, 'the team\'s closed is the sum of the rows — the unassigned, the typed-for-her and the other org\'s wins counted for no one');
+});
+
+test('MR4 Sales Manager for a Manager: their team by each rep\'s team id, the stored team name only where a rep has none (Q9 A); the viewer by their id — RENDERED', () => {
+    const mgr = smCtx({ userRole: 'Manager' });
+    const t = textOfHtml(drawManager('forecast', mgr));
+    assert.ok(ledgerRow(t, 'Karen Russell'), 'Karen: East by id');
+    assert.ok(t.includes(' Dana Newname '), 'Dana: no team id, East by name');
+    assert.ok(!ledgerRow(t, 'Karen Russell', 1), 'REGRESSION: Karen 2 is on West by id — her stale "East" put her on Max\'s team');
+    assert.ok(!t.includes(' Wes West '), 'West\'s rep');
+    // the viewer is found by id: a namesake of Max by name changes nothing; no id known, no team
+    const twin = { ...SM_WES, id: 'usr_a_twin', name: 'Max East', teamId: 't_west', team: 'West', userType: 'Manager' };
+    const twinT = textOfHtml(drawManager('forecast', smCtx({ userRole: 'Manager', settings: { ...mgr.settings, users: [twin, ...SM_ROSTER] } })));
+    assert.ok(ledgerRow(twinT, 'Karen Russell') && !twinT.includes(' Wes West '), 'REGRESSION: the viewer found by name — the first "Max East" is on West');
+    const none = textOfHtml(drawManager('forecast', smCtx({ userRole: 'Manager', myIdHere: null })));
+    assert.ok(!none.includes(' Dana Newname ') && !ledgerRow(none, 'Karen Russell'), 'no viewer id: no team, no reps');
+});
+
+test('MR4 Administration: a rep\'s yearly won by owner id; the territories by each territory\'s own list, then the name on a rep\'s profile, a rep on two lists under both (Jeff: "List, then name", "Under every list") — RENDERED', () => {
+    const t = textOfHtml(drawManager('admin', smCtx()));
+    const at = (s) => t.indexOf(s);
+    assert.ok(at(' Coast 2 reps ') > 0 && at(' North 1 rep ') > 0 && at(' South 1 rep ') > 0, `the groups: ${t.slice(at('FY attainment'), at('Total Assigned'))}`);
+    const coast = t.slice(at(' Coast 2 reps '), at(' North 1 rep '));
+    const north = t.slice(at(' North 1 rep '), at(' South 1 rep '));
+    assert.ok(at(' Wes West No territory ') > at(' South 1 rep '), 'the reps with no territory follow the groups');
+    const south = t.slice(at(' South 1 rep '), at(' Wes West No territory '));
+    assert.ok(coast.includes('Karen Russell') && coast.includes('Dana Newname'), 'Coast: Karen 2 by her Clerk id, Dana by her id');
+    assert.ok(north.includes('Karen Russell') && !north.includes('Dana Newname'), 'North: Karen on no list, by her profile\'s name — not Dana, whose profile says North but whose lists say South and Coast');
+    assert.ok(south.includes('Dana Newname') && !south.includes('Wes West'), 'South: Dana — Wes owns it, he is not on it');
+    assert.match(t, /1 rep has no territory: Wes West /, 'on no list and no name on his profile');
+    assert.ok(north.includes('1.0%'), 'her yearly won by id: $1K of $100K — by name her namesake\'s, the unassigned, the typed-for-her and the other org\'s made it 27.0%');
+});
+
+test('MR4 Administration\'s territory chips: a chip draws the reps that territory\'s list holds (a Clerk-id entry too), else its name on a profile — RENDERED', () => {
+    const chip = (name) => textOfHtml(drawManager('admin', smCtx({ settings: { ...smCtx().settings, __qbTerrFilter: name } })));
+    const coast = chip('Coast');
+    const rows = (t) => t.slice(t.indexOf('FY attainment'), t.indexOf('Total Assigned'));
+    assert.ok(rows(coast).includes('Karen Russell') && rows(coast).includes('Dana Newname'), 'Coast: Karen 2 by her Clerk id, Dana by her id');
+    assert.equal(rows(coast).split('Karen Russell').length - 1, 1, 'one Karen — the one on its list');
+    assert.ok(!rows(coast).includes('Wes West'), 'no one else');
+    const north = rows(chip('North'));
+    assert.ok(north.includes('Karen Russell') && !north.includes('Dana Newname'), 'North: Karen by her profile\'s name — not Dana, whose lists say South and Coast though her profile says North');
+    assert.ok(rows(chip('South')).includes('Dana Newname'), 'South: Dana, on two lists, under this chip too (Jeff: "Under every list")');
+});
+
+test('MR4 Administration\'s totals: a rep on two lists counts in each group\'s header and once in the board\'s total (Jeff: "Under every list") — RENDERED', () => {
+    const users = SM_ROSTER.map((u) => (u === SM_DANA ? { ...u, quotaPlans: planOf(50000) } : u));
+    const t = textOfHtml(drawManager('admin', smCtx({ settings: { ...smCtx().settings, users } })));
+    assert.ok(t.includes(' Coast 2 reps · $50,000 ') && t.includes(' South 1 rep · $50,000 '), 'each group\'s header counts her plan');
+    assert.ok(t.includes(' North 1 rep · $100,000 '), 'Karen\'s');
+    assert.ok(t.includes('Total Assigned · FY2026 $150,000 '), 'the board\'s total: Karen\'s and Dana\'s, once each — never $200,000');
+    assert.ok(t.includes(' $150,000 assigned'), 'and the header\'s');
+});
+
+test('MR4 Administration for a Manager: their team\'s reps (Q9 A), each in the territories their lists name — RENDERED', () => {
+    const t = textOfHtml(drawManager('admin', smCtx({ userRole: 'Manager' })));
+    const rows = t.slice(t.indexOf('FY attainment'), t.indexOf('Total Assigned'));
+    assert.equal(rows.split('Karen Russell').length - 1, 1, 'Karen (East by id), once; not Karen 2 (West by id)');
+    assert.ok(rows.includes('Dana Newname'), 'Dana (East by name)');
+    assert.ok(!rows.includes('Wes West') && !rows.includes('No territory'), 'not West\'s rep');
+    assert.ok(!t.includes('has no territory'), 'the warning is an Admin\'s');
+    assert.ok(t.includes('Total Assigned · FY2026 $100,000 '), 'their team\'s total, each rep once');
+});
+
+test('MR4 a rep\'s territory label is the board\'s rule everywhere — the Forecast row, the Team card, a board row\'s subtitle (Jeff, 13 Dec: "One rule everywhere") — RENDERED', () => {
+    const f = textOfHtml(drawManager('forecast', smCtx()));
+    assert.ok(f.includes(' Dana Newname South, Coast '), 'Dana: both lists, never her profile\'s North');
+    assert.ok(ledgerRow(f, 'Karen Russell').includes(' North '), 'Karen: on no list, her profile\'s');
+    assert.ok(ledgerRow(f, 'Karen Russell', 1).startsWith(' Karen Russell Coast '), 'Karen 2: by her Clerk id on Coast\'s list — her profile names none');
+    assert.ok(f.includes(' Wes West West '), 'Wes: no territory, his team');
+    const team = textOfHtml(drawManager('team', smCtx()));
+    assert.ok(team.includes(' Dana Newname AE · South, Coast '), 'the Team card');
+    const noTeam = SM_ROSTER.map((u) => (u === SM_DANA ? { ...u, team: '' } : u));
+    const a = textOfHtml(drawManager('admin', smCtx({ settings: { ...smCtx().settings, users: noTeam } })));
+    assert.ok(a.includes(' Dana Newname Coast Q1 ') && a.includes(' Dana Newname South Q1 '), 'a board row names the group it sits under — not her profile\'s North');
+});
+
+test('MR4 Stuck Deals: the deals of the reps on screen, by owner id, each named as its owner is now (Jeff: "Fix in B3") — RENDERED', () => {
+    const stuck = (id, owner, salesRep, orgId = A) => ({ ...open(id, owner, salesRep, 1000, orgId), stageChangedDate: '2020-01-01' });
+    const deals = [stuck('S-karen', A_KAREN.id, 'Karen Oldname'), stuck('S-wes', SM_WES.id, 'Wes West'), stuck('S-un', null, 'Nobody'),
+        stuck('S-max', SM_MAX.id, 'Max East'), stuck('S-B', A_KAREN.id, 'Karen Russell', B)];
+    const t = textOfHtml(drawManager('audit', smCtx({ userRole: 'Manager', opportunities: deals })));
+    assert.ok(t.includes('S-karen Karen Russell'), 'Karen\'s, named as she is now — not the stored "Karen Oldname"');
+    assert.ok(!t.includes('Karen Oldname'));
+    for (const d of ['S-wes', 'S-un', 'S-max', 'S-B']) assert.ok(!t.includes(d), `REGRESSION: a team Manager saw the whole org's stuck deals: ${d}`);
+    assert.match(t, /Stuck Deals 1 \$1K at stake/, 'the tile counts the same deals');
+});
+
+test('MR4 Sales Manager reads the rule: every list by owner id in this org, the viewer by id, the team and territory readers — no Sales Manager site keyed on a name but the SPIFF claims (B13)', () => {
+    const sm = read('src/Tabs/SalesManagerTab.jsx');
+    assert.ok(sm.includes("import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';"));
+    assert.ok(sm.includes("import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';"));
+    assert.ok(sm.includes('export function buildRepStats(rep, opportunities, activities, tasks, period, orgId) {'));
+    for (const line of ['    const theirs      = (rows) => recordsOf(rep, rows, { orgId });', '    const allRepOpps  = theirs(opportunities);',
+        '    const repActs     = theirs(activities);', '    const repTasks   = theirs(tasks);', "    const lostOpps    = allRepOpps.filter(o => o.stage === 'Closed Lost');",
+        '    const currentUserObj = rosterById(allUsers).get(myIdHere) || null;',
+        '    const myTeamIds     = teamMemberIds(teamIdOfMember(currentUserObj, settings.teams), allUsers, settings.teams);',
+        "        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),",
+        "            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.territoryLabel, period.label,",
+        "{rs.territoryLabel || rs.rep.team || (rs.rep.userType === 'User' ? 'AE' : rs.rep.userType) }",
+        "{rs.territoryLabel ? 'AE · '+rs.territoryLabel : rs.rep.team || 'AE'}",
+        '                                    subtitle={u.team||terr} disabled={busy} onChange={onQuotaChange} />',
+        '                    const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)',
+        "isOwnedBy(o, u, { orgId: activeOrgId })&&closeDayInRange(o, fyRange.from, fyRange.to)).reduce(",
+        '            .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && ']) assert.ok(sm.includes(line), line);
+    assert.ok(sm.includes('                activeOrgId={activeOrgId}'), 'AdminTab is handed the org');
+    assert.ok(!/rs\.rep\.territory|u\.territory/.test(sm), 'no label reads the profile\'s territory field: every one the board\'s rule (Jeff, 13 Dec: "One rule everywhere")');
+    assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/SalesManagerTab.jsx ')), ["src/Tabs/SalesManagerTab.jsx D2 .has(String(c.repName ?? '').trim().toLowerCase())"], 'Sales Manager holds the SPIFF claims alone (B13)');
+});
+
+// ── MR5: who stands on a team or a territory (Q9 A; teamMembership.js, B3) ─────────────────────────────────────────
+test('MR5 a team\'s members: by each member\'s team id, the stored name only where a member has none — never the team\'s own list; a member with no app id left out', () => {
+    const ids = (teamId) => [...teamMemberIds(teamId, SM_ROSTER, SM_TEAMS)].sort();
+    assert.deepEqual(ids('t_east'), [A_DANA.id, A_KAREN.id, SM_MAX.id, SM_RITA.id].sort(), 'East: by id, and Dana by name — not Karen 2 (West by id, "East" by name)');
+    assert.deepEqual(ids('t_west'), [A_KAREN_2.id, SM_WES.id].sort());
+    assert.deepEqual(ids(''), [], 'no team id names no one');
+    assert.deepEqual(ids(null), []);
+    assert.deepEqual([...teamMemberIds('t_gone', SM_ROSTER, SM_TEAMS)], [], 'a team the list no longer has: members by id only — none here, and no name to fall back on');
+    const renamed = [{ id: 't_east', name: 'East Coast' }, SM_TEAMS[1]];
+    assert.deepEqual([...teamMemberIds('t_east', SM_ROSTER, renamed)].sort(), [A_KAREN.id, SM_MAX.id, SM_RITA.id].sort(), 'a renamed team keeps its members by id; a name-only member stays on the old name until their next save (Q9 A)');
+    assert.deepEqual([...teamMemberIds('t_east', [{ id: 'user_clerk_only', teamId: 't_east' }, { teamId: 't_east' }], SM_TEAMS)], [], 'no app id, no member');
+    const listed = [{ id: 't_east', name: 'East', repIds: [A_KAREN_2.id, 'user_c_k2'] }];
+    assert.ok(!teamMemberIds('t_east', SM_ROSTER, listed).has(A_KAREN_2.id), 'the team\'s own list is not read (Q9 A): a member on another team by id stays there');
+});
+
+test('MR5 the team a member stands on: their team id, else the team their stored name names; none for neither', () => {
+    assert.equal(teamIdOfMember(SM_MAX, SM_TEAMS), 't_east');
+    assert.equal(teamIdOfMember({ ...SM_MAX, teamId: '' }, SM_TEAMS), 't_east', 'a Manager stored by name alone: the team of that name');
+    assert.equal(teamIdOfMember({ ...SM_MAX, teamId: '  ', team: ' West ' }, SM_TEAMS), 't_west', 'trimmed');
+    assert.equal(teamIdOfMember({ ...SM_MAX, teamId: '', team: 'Nowhere' }, SM_TEAMS), null, 'a name no team has');
+    assert.equal(teamIdOfMember({ ...SM_MAX, teamId: '', team: '' }, SM_TEAMS), null);
+    assert.equal(teamIdOfMember({ ...SM_MAX, teamId: '', team: 'East' }, ['East']), null, 'an old plain-string team has no id');
+    assert.equal(teamIdOfMember(null, SM_TEAMS), null);
+});
+
+test('MR5 the territories a member stands in: every list that holds them (app id or Clerk id), on no list the name on their profile; an owner is not a member by owning', () => {
+    const names = (u) => territoryNamesOf(u, SM_TERRITORIES);
+    assert.deepEqual(names(SM_KAREN), ['North'], 'on no list: her profile\'s name');
+    assert.deepEqual(names(SM_KAREN_2), ['Coast'], 'by her Clerk id');
+    assert.deepEqual(names(SM_DANA), ['South', 'Coast'], 'on two lists: both — never her profile\'s North');
+    assert.deepEqual(names(SM_WES), [], 'owns South, on no list, no name: no territory');
+    assert.deepEqual(names({ ...SM_WES, territory: '  Gone  ' }), ['Gone'], 'a name no saved territory has still groups them, trimmed');
+    assert.deepEqual(names(null), []);
+    assert.deepEqual(territoryNamesOf(SM_DANA, [{ name: 'South', repIds: [A_DANA.id] }, { name: 'South', repIds: [A_DANA.id] }, 'Coast', null]), ['South'], 'once each; a plain string or a null entry is no list');
+    assert.equal(standsInTerritory(SM_DANA, 'Coast', SM_TERRITORIES), true);
+    assert.equal(standsInTerritory(SM_DANA, 'North', SM_TERRITORIES), false, 'listed elsewhere: her profile\'s name does not decide');
+    assert.equal(standsInTerritory(SM_KAREN, ' North ', SM_TERRITORIES), true, 'on no list: by the name, trimmed');
+    assert.equal(standsInTerritory(SM_KAREN, 'Coast', SM_TERRITORIES), false);
+    assert.equal(standsInTerritory(SM_WES, 'South', SM_TERRITORIES), false, 'the owner is not on it');
+    assert.equal(standsInTerritory(SM_KAREN, '', SM_TERRITORIES), false);
+    assert.equal(standsInTerritory(null, 'North', SM_TERRITORIES), false);
+});
+
 // ── MR6: in the harness's SUITES ─────────────────────────────────────────────────────────────────────────────────
 test('MR6 this file is in the mutation harness\'s SUITES', () => {
     const suites = read('scripts/mutate-import.mjs').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
@@ -689,18 +934,19 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.350, B2: 136 entries holding 178 sites — Home's four moved onto the rule. §0.349, B1: 140 holding 182,
+// THE CEILING (§0.351, B3: 125 entries holding 167 sites — Sales Manager's thirteen moved onto the rule and the Monday
+// digest's team match onto teamMemberIds (Jeff, 13 Dec: "Move it in B3"), and three added with Jeff's words: Q9 A's
+// team-name fallback "held by the guard" (two sites, teamMembership.js) and the territory's "List, then name" (one). §0.350, B2: 136 entries holding 178 sites — Home's four moved onto the rule. §0.349, B1: 140 holding 182,
 // measured — 123 and 163 before the review widened the scan to
 // see a member's team and territory looked up, M through its wrappers, a literal or handed-in name key and a bare !N;
 // none of the 19 sites it added is new code). A batch that moves sites onto the rule removes their entries and lowers
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 136, sites: 178 };
+const CEILING = { entries: 125, sites: 167 };
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
-    ['netlify/functions/_jobRoster.mjs D4 u.team === mgr.team', { n: 1, until: 'kept', why: 'the Monday team digest\'s reps by the manager\'s team name, inside one org (team and teamId written together since §0.222) — kept' }],
     ['netlify/functions/_jobRoster.mjs D5 .get(rep.name)', { n: 1, until: 'kept', why: 'a rep\'s manager by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['netlify/functions/_jobRoster.mjs D5 .set(rep)', { n: 1, until: 'kept', why: 'a rep\'s manager by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['netlify/functions/_ownership.mjs D1 sent === held', { n: 1, until: 'kept', why: 'keepsOwner: the name sent back unchanged keeps the stored owner id — a write, kept' }],
@@ -785,18 +1031,7 @@ const HELD = new Map([
     ['src/Tabs/ReportsTab.jsx D7 !owner', { n: 1, until: 'B10', why: 'Activity History\'s pickers, Opportunity history and Email to owner by name — B10: by id' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId!==clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 a.author === rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 a.salesRep === rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 o.assignedTo === rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 o.assignedTo===rs.rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 o.assignedTo===u.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 o.salesRep === rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 o.salesRep===rs.rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 o.salesRep===u.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D1 t.assignedTo === rep.name', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
     ['src/Tabs/SalesManagerTab.jsx D2 .has(String(c.repName ?? \'\').trim().toLowerCase())', { n: 1, until: 'B13', why: 'the SPIFF claims a rep holds, matched by name — a claim holds only repName until B13' }],
-    ['src/Tabs/SalesManagerTab.jsx D4 u.name === currentUser', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
-    ['src/Tabs/SalesManagerTab.jsx D4 u.team === currentUserObj?.team', { n: 1, until: 'B3', why: 'Sales Manager\'s rep cards, quota board and coaching by stored name, the viewer found by name — B3: by owner id' }],
     ['src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx D4 u.name === uid', { n: 1, until: 'kept', why: 'a crew\'s member list may hold a legacy name (§0.221) — kept' }],
     ['src/Tabs/settings/people/memberPickers.js D4 u.name === name', { n: 1, until: 'kept', why: 'a held manager stored by name only, said as itself (§0.320) — kept' }],
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D1 u.territory === oldName', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
@@ -819,6 +1054,12 @@ const HELD = new Map([
     ['src/utils/roles.js D2 .includes(deal.salesRep)', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['src/utils/roles.js D7 !deal.salesRep', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['src/utils/teamMembership.js D1 u.team !== renamed.name', { n: 1, until: 'kept', why: 'a team rename carries members by the old team name — a member\'s team, not a record\'s owner; kept' }],
+    // Q9 A's fallbacks (§0.351, B3 — Jeff, 13 Dec: "All Recommended", Q9 A "held by the guard"; the territory's, "List, then
+    // name"): a member who holds no team id stands on the team their stored name names; on no territory's list, in the
+    // territory their profile names. Kept: the screens' own team and territory, no record's owner.
+    ['src/utils/teamMembership.js D4 textOf(t.name) === String(u.team ?? \'\').trim()', { n: 1, until: 'kept', why: 'Q9 A: the team of a member with no team id, by the name they hold (teamIdOfMember) — kept' }],
+    ['src/utils/teamMembership.js D1 String(u.team ?? \'\').trim() === teamName', { n: 1, until: 'kept', why: 'Q9 A: a member with no team id on the team their stored name names (teamMemberIds) — kept' }],
+    ['src/utils/teamMembership.js D1 String(u.territory ?? \'\').trim() === want', { n: 1, until: 'kept', why: 'Jeff, 13 Dec: "List, then name" — a member on no territory\'s list stands in the one their profile names (standsInTerritory) — kept' }],
     // seen since §0.349's review widened the scan (team and territory looked up, M through its wrappers, a
     // literal or handed-in name key, a bare !N)
     ['netlify/functions/_jobRoster.mjs D5 .set(u.team)', { n: 1, until: 'kept', why: 'the manager copied on a rep\'s alert, mapped by team name inside one org (team and teamId written together since §0.222) — kept with managerOf (Q11 A)' }],
@@ -831,8 +1072,6 @@ const HELD = new Map([
     ['src/Tabs/PipelineTab.jsx D2 .includes(u.territory)', { n: 1, until: 'B5', why: 'Pipeline\'s Territory filter on the member found by the deal\'s stored name — B5: territoryMemberIds (Q9)' }],
     ['src/Tabs/ReportsTab.jsx D7 !l.assignedTo', { n: 1, until: 'B8', why: 'the leads report\'s Unassigned count by the display name — B8: hasNoMemberOwner (DESIGN.md B8, :1784)' }],
     ['src/Tabs/ReportsTab.jsx D5 [u.territory]', { n: 3, until: 'B9', why: 'the territory grid\'s rep map by territory, its deals then read by rep name — B9: the owner\'s territory by id (Q9; DESIGN.md B9, :4066-4077)' }],
-    ['src/Tabs/SalesManagerTab.jsx D4 u.territory?.trim()===terrFilter', { n: 1, until: 'B3', why: 'the quota board\'s territory slice by each member\'s own territory name — B3: the territory\'s member list (territoryMemberIds, Q9 A; added to B3 by B1\'s ledger, DESIGN.md B1 as built)' }],
-    ['src/Tabs/SalesManagerTab.jsx D4 u.territory?.trim()===terr', { n: 1, until: 'B3', why: 'the quota board\'s territory slice by each member\'s own territory name — B3: the territory\'s member list (territoryMemberIds, Q9 A; added to B3 by B1\'s ledger, DESIGN.md B1 as built)' }],
     ['src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx D4 (u.id||u.name) === id', { n: 1, until: 'kept', why: 'a crew\'s member list may hold a legacy name (§0.221) — kept, as :183' }],
     ['src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx D2 .includes(u.id||u.name)', { n: 1, until: 'kept', why: 'a crew\'s member list may hold a legacy name (§0.221) — kept, as :183' }],
     ['src/utils/automationEvents.js D4 String(u.name).trim().toLowerCase() === name.toLowerCase()', { n: 1, until: 'kept', why: 'a rule\'s Assign-to saved by name before ids reads as the one member of that name, else held as itself, disabled (§0.320) — stored config, no record decided — kept' }],
@@ -884,11 +1123,12 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // Kept (Q11 A, Q14 A and the design's "kept at the end"): the Manager narrowing by managedReps, the name-only
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
-    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B3 >= 1, JSON.stringify(by));
+    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B4 >= 1, JSON.stringify(by));
     assert.equal(by.B2, undefined, 'B2 (Home) is built: its entries are gone (state §0.350)');
+    assert.equal(by.B3, undefined, 'B3 (Sales Manager) is built: its entries are gone (state §0.351)');
     for (const [key, h] of HELD) {
         if (key.startsWith('src/Tabs/HomeTab.jsx ')) assert.equal(h.until, 'B13', key);
-        if (key.startsWith('src/Tabs/SalesManagerTab.jsx ')) assert.ok(['B3', 'B13'].includes(h.until), key);
+        if (key.startsWith('src/Tabs/SalesManagerTab.jsx ')) assert.equal(h.until, 'B13', key);
         if (key.startsWith('netlify/functions/spiff-claims.mjs ')) assert.equal(h.until, 'B13', key);
         if (key.startsWith('src/utils/roles.js ')) assert.equal(h.until, 'kept', `${key} — Q11 A keeps the Manager narrowing`);
     }

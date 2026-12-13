@@ -70,7 +70,7 @@ test('REGRESSION: managers and reps are selected by the role COLUMN — userType
     assert.ok(code.includes('            if (!reachable(user)) continue;'), 'a member with no address, or a placeholder, is mailed no digest (§0.306)');
     // Since §0.159 the reps come from _jobRoster.mjs's teamRepsOf — role User, and
     // only the manager's OWN org's (the old line read every org's; job-roster.test.mjs RUNS it).
-    assert.match(code, /const visibleReps = teamRepsOf\(mgr, allUsers\);/, 'the reps a manager sees are chosen by teamRepsOf');
+    assert.match(code, /const visibleReps = teamRepsOf\(mgr, allUsers, teamsRow\?\.teams\);/, 'the reps a manager sees are chosen by teamRepsOf (over the org\'s teams since §0.351)');
     const roster = readFileSync(new URL('../netlify/functions/_jobRoster.mjs', import.meta.url), 'utf8');
     assert.match(roster, /u\?\.orgId === mgr\.orgId && u\.role === 'User'/, 'the reps a manager sees are role User, of the manager\'s org');
 });

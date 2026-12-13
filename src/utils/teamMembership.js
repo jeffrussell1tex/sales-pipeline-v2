@@ -3,8 +3,8 @@
 // TeamModal) writes them together: the member's id in the team's `repIds` (the
 // Teams page's list and counts), the team's id in the member's profile `teamId`
 // (coaching notes addressed to a team — _coaching.mjs) and the team's name in the
-// member's `team` (the Monday digest matches a Manager's reps by it — _jobRoster.mjs
-// teamRepsOf; state §0.211). The invite path wrote
+// member's `team` (the Monday digest matched a Manager's reps by it — _jobRoster.mjs
+// teamRepsOf, state §0.211; since §0.351 by teamMemberIds, as Sales Manager does). The invite path wrote
 // the name alone, so an invited member joined on no team's list and with no
 // teamId. Pure, so the rules run under node --test.
 //
@@ -12,6 +12,7 @@
 // every holder of a renamed team, no new team may share a name, and the Teams page reads a list's entries as the
 // members they name — by app id, or by the Clerk id a list held before members had app ids (teamPaired and below).
 import { nameKey, NAME_MAX } from './memberName.js';
+import { memberIdOf } from './recordOwner.js';
 
 // The id of the team called `name` — exact, as the screens offer the names (the
 // import matches them to the workspace's spelling first). Null when there is no
@@ -157,6 +158,71 @@ export const namesMember = (id, u) => !!u && !unset(id) && (id === u.id || (!!u.
 export const holdsMember = (ids, u) => Array.isArray(ids) && ids.some((id) => namesMember(id, u));
 // The list without the member, by either id.
 export const withoutMember = (ids, u) => (Array.isArray(ids) ? ids.filter((id) => !namesMember(id, u)) : []);
+
+// ── Who stands on a team or a territory on a screen (state §0.351, B3 of the rep-deals rule; DESIGN.md Q9 A — Jeff, 13
+// Dec: "All Recommended"; the territories, Jeff, 13 Dec: "List, then name", "Under every list") ───────────────────────
+// A team's members are decided from each MEMBER's side — their `teamId`; the stored team name only for a member whose
+// teamId is empty (an old tab's save, an import's row: teamPaired's N5), compared with the team's name as the list
+// gives it now. The team's own list is not read (Q9 A), so a member on one team by id is never on another by a name.
+// The name fallback is the one decision here keyed on a name, and THE GUARD holds it (kept; tests/record-owner.test.mjs).
+const textOf = (v) => (typeof v === 'string' ? v.trim() : '');
+
+// The team a member stands on: their teamId, else the id of the team their stored name names (a name the screens
+// offered — THE GUARD holds this read, kept). null when neither: a member on no team stands with no one.
+export function teamIdOfMember(u, teams) {
+    if (!u) return null;
+    const own = textOf(u.teamId);
+    if (own) return own;
+    const team = (Array.isArray(teams) ? teams : []).find((t) => !!t && typeof t === 'object' && !!textOf(t.name) && textOf(t.name) === String(u.team ?? '').trim());
+    return textOf(team?.id) || null;
+}
+
+// The app ids of a team's members (Q9 A). An empty team id names no one; a member with no app id is left out.
+export function teamMemberIds(teamId, users, teams) {
+    const out = new Set();
+    const id = textOf(teamId);
+    if (!id) return out;
+    const teamName = textOf(teamNamesOf(teams).get(id));
+    for (const u of users || []) {
+        const uid = memberIdOf(u);
+        if (!uid) continue;
+        const own = textOf(u.teamId);
+        if (own ? own === id : (!!teamName && String(u.team ?? '').trim() === teamName)) out.add(uid);
+    }
+    return out;
+}
+
+// The territories whose own list holds a member — by app id, or by a Clerk id read as that member (namesMember) — by
+// name, trimmed, once each. A territory's owner is not one of its members by owning it.
+function listedTerritories(u, territories) {
+    const out = [];
+    for (const t of Array.isArray(territories) ? territories : []) {
+        if (!t || typeof t !== 'object') continue;
+        const name = textOf(t.name);
+        if (name && holdsMember(t.repIds, u) && !out.includes(name)) out.push(name);
+    }
+    return out;
+}
+
+// The territories a member stands in, by name (the quota board's groups): every territory whose list holds them (a
+// member on two lists stands in both — Jeff: "Under every list"); on no list at all, the territory named on their own
+// profile, whether or not a territory of that name is saved (Jeff: "List, then name"). None: no territory.
+export function territoryNamesOf(u, territories) {
+    const listed = listedTerritories(u, territories);
+    if (listed.length || !u) return listed;
+    const own = textOf(u.territory);
+    return own ? [own] : [];
+}
+
+// Whether a member stands in the territory called `name` — territoryNamesOf's answer, the one place the stored name
+// decides: a member on no list stands in the territory their profile names (THE GUARD holds it, kept).
+export function standsInTerritory(u, name, territories) {
+    const want = textOf(name);
+    if (!u || !want) return false;
+    const listed = listedTerritories(u, territories);
+    if (listed.length) return listed.includes(want);
+    return String(u.territory ?? '').trim() === want;
+}
 
 // The member saves a team's save sends (state §0.222 — OPEN_ITEMS §4.3: the Teams page cleared the team of every
 // holder of its id its list did not hold by app id, so a save of UKG's team, a colour change too, cleared its

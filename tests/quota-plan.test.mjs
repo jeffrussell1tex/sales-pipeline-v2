@@ -412,8 +412,9 @@ test('the board: a year this year until picked, pinned by the first draft, back 
     assert.ok(m.includes('    const yearLocked = hasQuotaDrafts || busy || !settingsLoaded;'), 'no year change under open drafts, a save or unloaded settings');
     assert.ok(m.includes('<select aria-label="Quota fiscal year" value={planYear} disabled={yearLocked}'));
     assert.ok(m.includes('            {!settingsLoaded ? ('), 'no rows until this org\'s settings are in — a months company would get quarter inputs');
-    assert.ok(m.includes('                {filteredReps.filter(u=>!u.territory?.trim()).map(u => ('), 'reps with no territory show for a Manager too');
-    assert.ok(!m.includes('{isAdmin && filteredReps.filter(u=>!u.territory?.trim())'), 'REGRESSION: a Manager\'s reps with no territory were hidden');
+    // Moved in §0.351 (B3): "no territory" is on no territory's list and no name on the profile (onNoTerritory — tests/record-owner.test.mjs MR4 runs it).
+    assert.ok(m.includes('                {filteredReps.filter(onNoTerritory).map(u => ('), 'reps with no territory show for a Manager too');
+    assert.ok(!/isAdmin && filteredReps\.filter\(onNoTerritory\)/.test(m) && !m.includes('{isAdmin && filteredReps.filter(u=>!u.territory?.trim())'), 'REGRESSION: a Manager\'s reps with no territory were hidden');
 });
 
 test('the board saves once: the rows checked first, then one PUT ?quotas=true naming the year, and the rows the answer gives back; a second save while one is out shares its outcome; no answer is never "not stored"', () => {

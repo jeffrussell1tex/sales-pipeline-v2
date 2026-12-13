@@ -14,6 +14,8 @@ import { T } from '../tokens.js';
 import { useRegisterSave } from './settings/shared/useRegisterSave.js';
 import { writeSettings, takeLatestSettings } from './settings/shared/saveSettings.js';
 import { listChanged, revsAfter } from '../utils/settingsRevs.js';
+import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
+import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';
 
 // ── V1 Design tokens ──────────────────────────────────────────
 
@@ -40,15 +42,21 @@ const Avatar = ({ name, size=28 }) => {
 // (closeDayInRange, §0.75) against that quarter of THIS fiscal year's plan
 // (userQuotaFor, state §0.203 — 0 when the year has none; quarterAttainment since §0.328). They used to be every Closed
 // Won deal the rep ever had against the ANNUAL quota, under a header that names
-// a quarter (state §0.80; Jeff's call). wonOpps stays all-time: the Team tab's
-// win rate reads it.
-function buildRepStats(rep, opportunities, activities, tasks, period) {
+// a quarter (state §0.80; Jeff's call). wonOpps and lostOpps stay all-time: the
+// Team tab's win rate reads them.
+// Whose a record is (state §0.351, B3 of the rep-deals rule): its owner id, in this org — recordsOf (recordOwner.js),
+// the input the Monday digest hands quarterAttainment (digest.mjs). A rep's deals, logs and tasks by the stored name
+// dropped a renamed rep's records and pooled two members of one name; an unassigned record is nobody's (Q1).
+// Exported for its test (tests/record-owner.test.mjs MR4).
+export function buildRepStats(rep, opportunities, activities, tasks, period, orgId) {
     const today    = new Date();
     const todayStr = isoLocal(today);
 
-    const allRepOpps  = (opportunities||[]).filter(o => o.salesRep === rep.name || o.assignedTo === rep.name);
+    const theirs      = (rows) => recordsOf(rep, rows, { orgId });
+    const allRepOpps  = theirs(opportunities);
     const activeOpps  = allRepOpps.filter(o => !['Closed Won','Closed Lost'].includes(o.stage));
     const wonOpps     = allRepOpps.filter(o => o.stage === 'Closed Won');
+    const lostOpps    = allRepOpps.filter(o => o.stage === 'Closed Lost');
     const wonInQ      = wonOpps.filter(o => closeDayInRange(o, period.from, period.to));
     const pipelineArr = activeOpps.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
 
@@ -67,7 +75,7 @@ function buildRepStats(rep, opportunities, activities, tasks, period) {
     const bestCaseEstimated = best.estimated;
 
     // Activity recency
-    const repActs     = (activities||[]).filter(a => a.salesRep === rep.name || a.author === rep.name);
+    const repActs     = theirs(activities);
     const lastActDate = [...repActs].sort((a,b) => (b.date||'').localeCompare(a.date||''))[0]?.date || null;
     // Calendar days (state §0.240): measured from the day's noon, every count here ran one
     // low before noon and today's read -1.
@@ -83,7 +91,7 @@ function buildRepStats(rep, opportunities, activities, tasks, period) {
     }).length;
 
     // Overdue tasks
-    const repTasks   = (tasks||[]).filter(t => t.assignedTo === rep.name);
+    const repTasks   = theirs(tasks);
     const overdueCnt = repTasks.filter(t => !t.completed && t.status !== 'Completed' && t.dueDate && new Date(t.dueDate+'T12:00:00') < today).length;
 
     // Health score
@@ -100,7 +108,7 @@ function buildRepStats(rep, opportunities, activities, tasks, period) {
     // Trend (positive = improving)
     const trend = attainPct !== null && attainPct >= 80 ? 'up' : attainPct !== null && attainPct < 40 ? 'down' : 'flat';
 
-    return { rep, quota, closedArr, commit, bestCase, bestCaseEstimated, pipelineArr, attainPct, score, healthColor, healthLabel, trend, daysSinceAct, act7d, stuck, overdueCnt, wonOpps, wonInQ, activeOpps };
+    return { rep, quota, closedArr, commit, bestCase, bestCaseEstimated, pipelineArr, attainPct, score, healthColor, healthLabel, trend, daysSinceAct, act7d, stuck, overdueCnt, wonOpps, wonInQ, lostOpps, activeOpps };
 }
 
 // ── QuotaRow ─────────────────────────────────────────────────
@@ -276,7 +284,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
     const exportLedger = () => exportToCSV(`forecast-${period.key}.csv`,
         ['Rep', 'Team', 'Territory', 'Quarter', 'Quota', 'Closed', 'Commit', 'Best case', 'Best case basis', 'Open pipeline', 'Attainment %', 'Health', 'Days since activity', 'Stuck deals', 'Overdue tasks'],
         [
-            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.rep.territory || '', period.label, rs.quota, rs.closedArr, rs.commit, Math.round(rs.bestCase),
+            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.territoryLabel, period.label, rs.quota, rs.closedArr, rs.commit, Math.round(rs.bestCase),
                 rs.bestCaseEstimated ? 'estimate (60% of open pipeline)' : 'rep call', rs.pipelineArr, rs.attainPct ?? '', rs.healthLabel, rs.daysSinceAct ?? '', rs.stuck, rs.overdueCnt]),
             ['Team total', '', '', period.label, teamQuota, teamClosed, teamCommit, Math.round(teamBest), '', teamPipe, teamAttain ?? '', '', '', '', ''],
         ],
@@ -368,7 +376,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                             <Avatar name={rs.rep.name} size={30} />
                             <div>
                                 <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                <div style={{ fontSize:10.5, color:T.inkMuted }}>{rs.rep.territory || rs.rep.team || (rs.rep.userType === 'User' ? 'AE' : rs.rep.userType) }</div>
+                                <div style={{ fontSize:10.5, color:T.inkMuted }}>{rs.territoryLabel || rs.rep.team || (rs.rep.userType === 'User' ? 'AE' : rs.rep.userType) }</div>
                             </div>
                         </div>
 
@@ -449,20 +457,27 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
 // `fyRange` is the board's fiscal year { from, to } (planYear's): a rep's FY
 // attainment is that year's won by close day against that year's plan — not
 // every deal ever (state §0.80), and never another year's plan (§0.203).
-function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSaveState, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps,
+function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSaveState, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
                    planYear, setQuotaYear, thisYear, breakdown, fiscalStart, settingsLoaded,
                    quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending }) {
-    const unassignedReps = isAdmin ? visibleReps.filter(u => !u.territory?.trim()) : [];
-    const visibleTerritories = [...new Set(visibleReps.filter(u=>u.territory?.trim()).map(u=>u.territory.trim()))].sort();
+    // The territories a rep stands in (state §0.351; DESIGN.md Q9 A — Jeff, 13 Dec: "List, then name", "Under every list"):
+    // every territory whose own list holds them, else the one named on their profile (teamMembership.js). A rep on two
+    // lists is drawn in both groups — each group's header counts them, the board's total once. Every place below reads
+    // these two: the groups, the filter chips, the "no territory" warning and rows — and a row's subtitle names the group it
+    // sits under (Jeff, 13 Dec: "One rule everywhere").
+    const onTerritory   = (u, terr) => standsInTerritory(u, terr, settings.territories);
+    const onNoTerritory = (u) => territoryNamesOf(u, settings.territories).length === 0;
+    const unassignedReps = isAdmin ? visibleReps.filter(onNoTerritory) : [];
+    const visibleTerritories = [...new Set(visibleReps.flatMap(u => territoryNamesOf(u, settings.territories)))].sort();
     const terrFilter = settings.__qbTerrFilter || 'all';
     const setTerrFilter = v => setSettings(prev => ({...prev, __qbTerrFilter:v}));
-    const filteredReps = isAdmin && terrFilter !== 'all' ? visibleReps.filter(u=>u.territory?.trim()===terrFilter) : visibleReps;
-    const renderTerritories = isAdmin && terrFilter === 'all' ? visibleTerritories : (terrFilter !== 'all' ? [terrFilter] : [...new Set(visibleReps.filter(u=>u.territory?.trim()).map(u=>u.territory.trim()))].sort());
+    const filteredReps = isAdmin && terrFilter !== 'all' ? visibleReps.filter(u => onTerritory(u, terrFilter)) : visibleReps;
+    const renderTerritories = isAdmin && terrFilter === 'all' ? visibleTerritories : (terrFilter !== 'all' ? [terrFilter] : visibleTerritories);
     // The year's plans (state §0.203): what is saved for planYear, and each row as typed.
     const savedYearly = (u) => quotaPlanOf(u, planYear).annual;
     const rowOf = (u) => quotaDraftRow(u, planYear, breakdown, quotaDrafts[u.id]);
     const wonOf = (u) => planYear > thisYear ? null
-        : (opportunities||[]).filter(o=>o.stage==='Closed Won'&&(o.salesRep===u.name||o.assignedTo===u.name)&&closeDayInRange(o, fyRange.from, fyRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
+        : (opportunities||[]).filter(o=>o.stage==='Closed Won'&&isOwnedBy(o, u, { orgId: activeOrgId })&&closeDayInRange(o, fyRange.from, fyRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
     const filteredTotal = filteredReps.reduce((s,u)=>s+savedYearly(u),0);
     const notAddingUp = filteredReps.filter(u => rowOf(u).unallocated !== 0).length;
     const hasQuotaDrafts = Object.keys(quotaDrafts).length > 0;
@@ -687,7 +702,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
             ) : (
                 <>
                 {renderTerritories.map(terr => {
-                    const terrReps = filteredReps.filter(u=>u.territory?.trim()===terr);
+                    const terrReps = filteredReps.filter(u => onTerritory(u, terr));
                     if (!terrReps.length) return null;
                     const dotColor = terrColorMap[terr] || T.inkMuted;
                     const terrTotal = terrReps.reduce((s,u)=>s+savedYearly(u),0);
@@ -704,13 +719,13 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                             )}
                             {terrReps.map(u => (
                                 <QuotaRow key={u.id} u={u} row={rowOf(u)} breakdown={breakdown} fiscalStart={fiscalStart} won={wonOf(u)} dotColor={dotColor}
-                                    subtitle={u.team||u.territory||'—'} disabled={busy} onChange={onQuotaChange} />
+                                    subtitle={u.team||terr} disabled={busy} onChange={onQuotaChange} />
                             ))}
                         </div>
                     );
                 })}
                 {/* Reps with no territory — a Manager's too (state §0.203) */}
-                {filteredReps.filter(u=>!u.territory?.trim()).map(u => (
+                {filteredReps.filter(onNoTerritory).map(u => (
                     <QuotaRow key={u.id} u={u} row={rowOf(u)} breakdown={breakdown} fiscalStart={fiscalStart} won={wonOf(u)} dotColor={T.inkMuted}
                         subtitle="No territory" disabled={busy} onChange={onQuotaChange} />
                 ))}
@@ -892,7 +907,7 @@ export default function SalesManagerTab() {
         currentUser, userRole,
         getQuarter, getQuarterLabel,
         exportToCSV, exportingCSV, showConfirm, softDelete, setUndoToast,
-        coachingNotes, coachingNotesError, showCoachingNote, deleteCoachingNote, currentUserId,
+        coachingNotes, coachingNotesError, showCoachingNote, deleteCoachingNote, currentUserId, myIdHere,
         activeTab, setActiveTab, setViewingRep,
         setEditingTask, setTaskRailId, setTaskRailMode,
         spiffClaims, setSpiffClaims,
@@ -914,11 +929,15 @@ export default function SalesManagerTab() {
 
     // ── Common data ───────────────────────────────────────────
     const allUsers      = (settings.users||[]).filter(u => u.name && u.userType !== 'ReadOnly');
-    const currentUserObj = allUsers.find(u => u.name === currentUser);
+    // The viewer by their app id once their row is this org's (myIdHere — state §0.350), never by name (state §0.351).
+    const currentUserObj = rosterById(allUsers).get(myIdHere) || null;
     const allReps       = allUsers.filter(u => u.userType === 'User');
+    // A Manager's reps are their team's (DESIGN.md Q9 A): by each rep's teamId, the stored team name only where a rep's
+    // teamId is empty (teamMemberIds) — a rep on another team by id is not theirs, whatever name it carries; a Manager on
+    // no team sees no reps. An Admin sees every Sales Rep.
+    const myTeamIds     = teamMemberIds(teamIdOfMember(currentUserObj, settings.teams), allUsers, settings.teams);
     const visibleReps   = isAdmin ? allReps : allReps.filter(u =>
-        (currentUserObj?.teamId && u.teamId === currentUserObj?.teamId) ||
-        (currentUserObj?.team   && u.team   === currentUserObj?.team)
+        myTeamIds.has(u.id)
     );
 
     // Quarter info — the org's FISCAL quarter from quarters.js, the helper Home
@@ -940,10 +959,12 @@ export default function SalesManagerTab() {
     // How the company breaks its reps' yearly quotas down — quarters or months (Settings → Fiscal year).
     const quotaBreakdown = cleanQuotaPeriods(settings.quotaPeriods);
 
+    // A rep's territory label is the board's rule (state §0.351; Jeff, 13 Dec: "One rule everywhere"): every territory whose
+    // list holds them, else their profile's — the Forecast row, the Team card and the export read it, never `rep.territory`.
     const repStats = useMemo(() =>
-        visibleReps.map(rep => buildRepStats(rep, opportunities, activities, tasks, curQ)),
-        // curQ is a fresh object every render; its key names the quarter.
-        [visibleReps, opportunities, activities, tasks, curQ.key]   // eslint-disable-line react-hooks/exhaustive-deps
+        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),
+        // curQ is a fresh object every render; its key names the quarter. The org decides whose records count.
+        [visibleReps, opportunities, activities, tasks, curQ.key, activeOrgId, settings.territories]   // eslint-disable-line react-hooks/exhaustive-deps
     );
 
     // Lifted out of AdminTab: saveForecastCall and the saves below live here but the
@@ -1334,7 +1355,7 @@ export default function SalesManagerTab() {
                                 <Avatar name={rs.rep.name} size={30} />
                                 <div style={{ flex:1, minWidth:0 }}>
                                     <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                    <div style={{ fontSize:10, color:T.inkMuted }}>{rs.rep.territory ? 'AE · '+rs.rep.territory : rs.rep.team || 'AE'}</div>
+                                    <div style={{ fontSize:10, color:T.inkMuted }}>{rs.territoryLabel ? 'AE · '+rs.territoryLabel : rs.rep.team || 'AE'}</div>
                                 </div>
                                 <span style={{ fontSize:9, fontWeight:700, color:rs.healthColor, letterSpacing:0.5 }}>{rs.healthLabel}</span>
                             </div>
@@ -1414,7 +1435,7 @@ export default function SalesManagerTab() {
                 const flagged = repStats.map(rs => {
                     const fl = [];
                     const rWon  = rs.wonOpps;
-                    const rLost = (opportunities||[]).filter(o => (o.salesRep===rs.rep.name||o.assignedTo===rs.rep.name) && o.stage==='Closed Lost');
+                    const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)
                     const cl    = rWon.length + rLost.length;
                     const wr    = cl > 0 ? Math.round(rWon.length / cl * 100) : null;
 
@@ -1434,7 +1455,7 @@ export default function SalesManagerTab() {
                     if (rs.activeOpps.length === 0 && rWon.length === 0)
                         fl.push({ t:'info',    s:'No open or closed deals in this period' });
 
-                    return fl.length > 0 ? { name:rs.rep.name, fl } : null;
+                    return fl.length > 0 ? { id:rs.rep.id, name:rs.rep.name, fl } : null;
                 }).filter(Boolean);
 
                 return (
@@ -1454,8 +1475,8 @@ export default function SalesManagerTab() {
                                 </div>
                             ) : (
                                 <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
-                                    {flagged.map(({ name, fl }) => (
-                                        <div key={name} style={{ border:`1px solid ${T.border}`, borderRadius:T.r+1, overflow:'hidden' }}>
+                                    {flagged.map(({ id, name, fl }) => (
+                                        <div key={id} style={{ border:`1px solid ${T.border}`, borderRadius:T.r+1, overflow:'hidden' }}>
                                             <div style={{ padding:'7px 14px', background:T.surface2, borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', gap:8 }}>
                                                 <Avatar name={name} size={20} />
                                                 <span style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{name}</span>
@@ -1556,9 +1577,11 @@ export default function SalesManagerTab() {
         // Reps trending down (score < 40)
         const needsCoaching = repStats.filter(r => r.score < 40);
 
-        // Stuck deals (14+ days no stage change)
+        // Stuck deals (14+ days no stage change) — the deals of the reps on screen, by owner id in this org, as every
+        // other figure here (state §0.351; Jeff, 13 Dec: "Fix in B3"): a team Manager saw the whole org's.
+        const repIds = memberIdSet(visibleReps);
         const stuckDeals = (opportunities||[])
-            .filter(o => !['Closed Won','Closed Lost'].includes(o.stage) && o.stageChangedDate)
+            .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && !['Closed Won','Closed Lost'].includes(o.stage) && o.stageChangedDate)
             .map(o => {
                 const days = daysSince(o.stageChangedDate, today);   // calendar days (§0.240)
                 return { ...o, daysSince:days };
@@ -1656,7 +1679,7 @@ export default function SalesManagerTab() {
                             <div key={o.id} style={{ display:'grid', gridTemplateColumns:'1fr 80px 30px 60px', alignItems:'center', gap:8, padding:'9px 16px', borderBottom:i<stuckDeals.length-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
                                 <div>
                                     <div style={{ fontSize:12, fontWeight:600, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{o.opportunityName || o.account}</div>
-                                    <div style={{ fontSize:10, color:T.inkMuted }}>{o.salesRep}</div>
+                                    <div style={{ fontSize:10, color:T.inkMuted }}>{ownerWords(ownerShownOf(o, rosterById(settings.users), 'opportunity'))}</div>
                                 </div>
                                 <div style={{ fontSize:11, color:T.inkMuted }}>{o.stage}</div>
                                 <div style={{ fontSize:11, fontWeight:600, color:T.warn }}>{o.daysSince}d</div>
@@ -1745,6 +1768,7 @@ export default function SalesManagerTab() {
                 settings={settings} setSettings={setSettings}
                 opportunities={opportunities} currentUser={currentUser} isAdmin={isAdmin}
                 visibleReps={visibleReps} fyRange={fyRange}
+                activeOrgId={activeOrgId}
                 planYear={planYear} setQuotaYear={setQuotaYear} thisYear={curQ.fiscalYear} breakdown={quotaBreakdown} fiscalStart={fiscalStart} settingsLoaded={settingsLoaded}
                 quotaDrafts={quotaDrafts} onQuotaChange={onQuotaChange}
                 tiersDraft={tiersDraft} setTiersDraft={draftTiers} spiffsDraft={spiffsDraft} setSpiffsDraft={draftSpiffs}

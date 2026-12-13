@@ -21,9 +21,10 @@
 //   3. a manager is an active Manager of THAT org;
 //   4. anything computed over many rows (a stage's average) is computed per org.
 //
-// Pure — no db; its one import is the record-owner rule (src/utils/recordOwner.js, §0.349) — so
-// tests/job-roster.test.mjs imports and RUNS it.
+// Pure — no db; its imports are the record-owner rule (src/utils/recordOwner.js, §0.349) and, since §0.351, the team
+// rule Sales Manager reads (src/utils/teamMembership.js — teamRepsOf) — so tests/job-roster.test.mjs imports and RUNS it.
 import { recordsOf } from '../../src/utils/recordOwner.js';
+import { teamIdOfMember, teamMemberIds } from '../../src/utils/teamMembership.js';
 
 /** Rows grouped by org. A row with no org belongs to none: dropped, never guessed. */
 export function byOrg(rows) {
@@ -114,15 +115,21 @@ export function activitiesByDeal(acts) {
 
 /**
  * The reps a Monday team digest lists: role-User members of the manager's OWN
- * org — every one for an Admin, the manager's team for a Manager. TeamsDetail
- * writes `team` and profile.teamId together, so inside one org the team's name
- * is the match. Another org's reps never, whatever their team is called.
+ * org — every one for an Admin, the manager's team for a Manager, by Sales
+ * Manager's rule (state §0.351; Jeff, 13 Dec: "Move it in B3"; Q9 A): the team
+ * a member stands on is their profile's teamId, their stored team name only
+ * where they hold none (teamMembership.js teamIdOfMember / teamMemberIds) —
+ * `teams` the org's settings.extra.teams, as stored. It matched the team's
+ * name alone, so a rep whose stored name was stale was in the email and not on
+ * the tab. Another org's reps never, whatever their team is called.
  */
-export function teamRepsOf(mgr, users) {
+const asMember = (u) => ({ id: u?.id, teamId: u?.profile?.teamId, team: u?.team });
+export function teamRepsOf(mgr, users, teams) {
     if (!mgr?.orgId) return [];
     const reps = (users || []).filter(u => u?.orgId === mgr.orgId && u.role === 'User');
     if (mgr.role === 'Admin') return reps;
-    return mgr.team ? reps.filter(u => u.team === mgr.team) : [];
+    const ids = teamMemberIds(teamIdOfMember(asMember(mgr), teams), reps.map(asMember), teams);
+    return reps.filter(u => ids.has(u.id));
 }
 
 /** A member's own records: their app id as the owner, in their own org — the record-owner rule (§0.349). */

@@ -140,12 +140,19 @@ One commit per verified batch; doc patch in the same commit.
   §0.350 Home (B2): its own figures the member's by id (`myIdHere`, null
   until their row is this org's) from every loaded record, never the
   Viewing slice; the plate theirs and the open pool; the feed by id.
+  Since §0.351 Sales Manager (B3): each rep's figures their own records by
+  id in the org, the digest's input; the viewer by `myIdHere`; a Manager's
+  reps by team id (`teamMemberIds`); a territory's reps its list, else the
+  name on the profile, a rep on two lists under each, every territory label
+  that rule (`territoryNamesOf`); Stuck Deals the reps' own deals.
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow
-  them, each by name — roles.js's `managedReps` branch on deal reads (inert:
-  no row holds the list), Reports to their team's names, Sales Manager to
-  their team (guide "Roles live in Clerk"; Q11 A, 13 Dec: left as they are).
+  them — roles.js's `managedReps` branch on deal reads, by name (inert: no
+  row holds the list), Reports to their team's names, Sales Manager (and the
+  Monday team digest) to their team by each rep's team id, the stored team
+  name only where a rep holds none (§0.351, Q9 A) (guide "Roles live in
+  Clerk"; Q11 A, 13 Dec: left as they are).
   Do not delete the Manager branch of `isRepVisible`.
 - A member's save never carries the login link, status or access: the
   server keeps the stored ones, and `active` changes only by the
