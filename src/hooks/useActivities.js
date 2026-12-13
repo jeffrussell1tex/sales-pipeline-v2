@@ -96,7 +96,9 @@ export function useActivities(deps) {
         // already stored, it landed with the first: the list read again. One that proves nothing may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
         if (!r.ok && r.landed) { loadActivities(); return { ok: true }; }
         if (!r.ok) return { ok: false, error: r.unknown ? maybeSaid('The activity', 'saved', r.error) : r.error, unknown: r.unknown };
-        setActivities(prev => [...prev, activity]);
+        // The row as stored (state §0.350): the form's copy carries no org or owner, so Home — which reads a member's
+        // activities by owner id in this org — left a fresh log out until a reload.
+        setActivities(prev => [...prev, r.data?.activity || activity]);
         adoptScores(r.data);
         return { ok: true };
     };

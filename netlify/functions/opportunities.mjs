@@ -347,8 +347,8 @@ export const handler = async (event) => {
             // it became (§0.155, guide §18b48). A Technician reads none; a rep (and
             // ReadOnly) her own deals by OWNER ID, the unassigned ones only where the
             // Admin's switch allows (OFF when absent, §0.151); Admin, Manager and a
-            // Dispatcher the org, a Manager narrowed to the reps named in Clerk (still
-            // by NAME). A READ scope only — canSeeAll stays the WRITE authority (§18b45).
+            // Dispatcher the org, a Manager narrowed to the reps named in their own users
+            // row's managedReps (_callerRole.mjs; still by NAME; no row holds one — Q11 A). A READ scope only — canSeeAll stays the WRITE authority (§18b45).
             //
             // What the rule carries (roles.js): visibility once compared DISPLAY NAMES;
             // the identity split broke that lookup and every rep saw only the

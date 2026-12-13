@@ -215,10 +215,12 @@ function App() {
     // before its declaration (18b0 — the failure is a minified-build TDZ crash,
     // not a lint warning).
     //
-    // currentUser is the display NAME, still what every ownership column stores
-    // and what ~30 comparisons across the app use. currentUserId is the app id
-    // (`usr_<uuid>`), the same value the server compares in mayMutate(); it is
-    // exposed now and consumed in the next commit.
+    // currentUser is the display NAME — a label: each owned row stores the owner's
+    // app id (`ownerId`) beside the name, and which records are a member's is that
+    // id (state §0.349, guide §18b179); the screens that still compare the name are
+    // held by THE GUARD until their batch. currentUserId is the app id (`usr_<uuid>`),
+    // the value the server compares in mayMutate(); myIdHere (the context, below) is
+    // the same id once the row is the active org's.
     //
     // myProfile is null until `?me=true` resolves. During that window currentUser
     // falls back to the Clerk name, which is the pre-existing behaviour, and
@@ -879,9 +881,11 @@ loadMyProfile(organization?.id || null);
         return opps;
     };
 
-    // Every pipeline's deals the caller may see, through the Viewing slice — what Home, Reports and Quick log count
-    // (state §0.328; Jeff, 3 Dec: "Every pipeline"): a quota has no pipeline in it, and Sales Manager, the digest and an
-    // emailed report count every one. The Pipeline board alone follows the pipeline picked under its Filter, and names it.
+    // Every pipeline's deals the caller may see, through the Viewing slice — what Reports and Quick log count, and Home's
+    // pinned reports and deal links (state §0.328; Jeff, 3 Dec: "Every pipeline"): a quota has no pipeline in it, and Sales
+    // Manager, the digest and an emailed report count every one. Home's own figures read the member's deals by owner id from
+    // every loaded deal, never through the slice (§0.350, Q5). The Pipeline board alone follows the pipeline picked under its
+    // Filter, and names it.
     const visibleAllPipelines = applyViewingFilter(
         (opportunities || []).filter(opp => isRepVisible(opp.salesRep))
     );
@@ -1883,6 +1887,9 @@ loadMyProfile(organization?.id || null);
         // The same row, only once it is THIS org's (roleKnown): Home's and Reports' own quota read it —
         // a rep's member list is names only — and never the last org's figures mid-switch (state §0.203).
         myProfileHere: roleKnown ? myProfile : null,
+        // My app id, the same check (state §0.350): which records are mine is my owner id in THIS org — never the
+        // last org's id mid-switch, null (nothing mine) until my row is this org's (src/utils/recordOwner.js).
+        myIdHere: roleKnown ? (myProfile?.id || null) : null,
         setMyProfile, // the pin list on it is edited from the report library (state §0.135)
         userRole,
         clerkUser,

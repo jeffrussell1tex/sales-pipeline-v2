@@ -200,8 +200,9 @@ const callsOf = (src, name) => {
     return out;
 };
 
-const READERS = [['userQuotaFor', 3], ['teamQuotaFor', 4], ['quotaPlanOf', 2]];
-test('THE GUARD: every quota reader names its fiscal year — userQuotaFor takes 3 arguments, teamQuotaFor 4 and quotaPlanOf 2, everywhere in src and the functions, under its own name', () => {
+// quarterAttainment too (state §0.350): handed no period it reads no quota — Home, Sales Manager and the digest name one.
+const READERS = [['userQuotaFor', 3], ['teamQuotaFor', 4], ['quotaPlanOf', 2], ['quarterAttainment', 3]];
+test('THE GUARD: every quota reader names its fiscal year — userQuotaFor takes 3 arguments, teamQuotaFor 4, quotaPlanOf 2 and quarterAttainment 3 (its period carries the year), everywhere in src and the functions, under its own name', () => {
     let seen = 0;
     for (const f of [...walk(SRC), ...walk(FUNCTIONS)]) {
         const src = code(readFileSync(f, 'utf8'));
@@ -213,7 +214,7 @@ test('THE GUARD: every quota reader names its fiscal year — userQuotaFor takes
             }
         }
     }
-    assert.ok(seen >= 14, `the guard saw ${seen} calls`);
+    assert.ok(seen >= 16, `the guard saw ${seen} calls`);
     // the guard's own reader, on fixtures
     const n = (s) => callsOf(s, 'userQuotaFor').map((c) => c.args);
     assert.deepEqual(n("x(userQuotaFor(u, `Q${q.q}`, q.fiscalYear)); userQuotaFor(u, 'FY')"), [3, 2]);
@@ -461,8 +462,8 @@ test('Home and Reports read the member\'s own plan for the year they show', () =
     const home = code(read('src/Tabs/HomeTab.jsx'));
     order(home,
         '    const myUserObj      = myProfileHere;',
-        '    const quarterlyQuota = userQuotaFor(myUserObj, `Q${quarter}`, todayQk?.fiscalYear);',
         '    const quotaReady     = !!myProfileHere && !!activeOrgId && settingsOrgId === activeOrgId;',
+        '    const { quota: quarterlyQuota, closedArr: myClosedWonARR, attainPct } = quarterAttainment(myUserObj, myOpps, period);',
         '                            ready={quotaReady}');
     assert.ok(home.includes("{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : 'No quota set'}"), 'no quota is said — never "of $0"');
     const rep = code(read('src/Tabs/ReportsTab.jsx'));
@@ -541,8 +542,9 @@ test('no quota is said, never "0%" or "of $0": Reports Performance and the score
         '    const has = ready && quota > 0;',
         '    const closedPct = has ? Math.min(100, (closedArr / quota) * 100) : 0;',
         '    const commitPct = has ? Math.min(100 - closedPct, (commitArr / quota) * 100) : 0;',
-        "                    Closed {has ? Math.round(closedPct) + '%' : '—'}",
-        "                    + Commit {has ? Math.round(closedPct + commitPct) + '%' : '—'}");
+        '    const withCommitPct = has ? Math.round(((closedArr + commitArr) / quota) * 100) : 0;',
+        "                    Closed {has ? attainPct + '%' : '—'}",
+        "                    + Commit {has ? withCommitPct + '%' : '—'}");   // the bars stop at full, the words say the real figure (state §0.350, Q6)
 });
 
 test('every whole-profile write of a member keeps the quota plans the row holds when it lands — the PUT, the create\'s conflict, the member\'s own save, the first sign-in\'s link, a re-invitation, a role change', () => {

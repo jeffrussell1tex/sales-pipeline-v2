@@ -10,6 +10,11 @@
 //             case name with no owner, an unassigned row, another org's row carrying the member's id, a null caller, a
 //             Clerk id handed in, a removed member, a name typed for no member; a file's cell carries no suffix
 //   ROSTER    the job roster's ownedBy and the rule agree (MR2); the copies the rule replaced import it
+//   HOME      Home drawn from MR1's org (MR3, B2 — state §0.350): the quota card is quarterAttainment over the member's
+//             own deals by id — a renamed member's win counts, a namesake's and an unassigned one do not, another org's
+//             row carrying the id neither; the plate, the overdue count and done-this-week are hers and the open pool;
+//             deals advanced, Worth Your Attention and the feed hers alone; the Viewing slice moves none of it (Q5);
+//             the words say the real percent, the bars stop at full (Q6)
 //   SUITES    this file is in the harness's SUITES (MR6)
 //   GUARD     every .js, .jsx and .mjs under src/ and netlify/functions is parsed (@babel/parser) and walked with its
 //             bindings; a decision keyed on a record's stored name (class N) or on a member's name, team or
@@ -42,6 +47,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
+import { createRequire } from 'node:module';
+import { buildSync } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { quarterOf, currentQuarter, fiscalStartOf } from '../src/utils/quarters.js';
+import { isoLocal } from '../src/utils/dateLocal.js';
+import { quarterAttainment } from '../src/utils/pipelineReport.js';
 import {
     APP_USER_ID_PREFIX, isAppUserId, ownerIdOf, memberIdOf, isUnassigned, isOwnedBy, recordsOf, isMineOrOpen,
     memberIdSet, inMembers, OWNER_NAME_KEYS, rosterById, ownerShownOf, hasNoMemberOwner, ownerWords, ownerExportName,
@@ -210,6 +222,157 @@ test('MR2 ownedBy (the scheduled jobs) and the rule agree, member by member, on 
     assert.ok(!/const isAppUserId\s*=/.test(own) && !/const APP_USER_ID_PREFIX\s*=/.test(own), '_ownership.mjs holds no copy');
     const rule = read('src/utils/recordOwner.js');
     assert.ok(!/^\s*import\s/m.test(rule), 'the rule is pure: no imports');
+});
+
+// ── MR3: Home is the member's own (B2, state §0.350; Jeff, 13 Dec: Q1, Q3, Q5, Q6 A) ─────────────────────────────
+const requireHere = createRequire(import.meta.url);
+const CLERK = { useAuth: () => ({ getToken: async () => '', isSignedIn: true, orgId: A }) };
+const builtHome = (() => {
+    let cached = null;
+    return () => {
+        if (cached) return cached;
+        const out = buildSync({ stdin: { contents: "export { default as HomeTab } from './src/Tabs/HomeTab.jsx'; export { AppProvider } from './src/AppContext.jsx';", resolveDir: ROOT, loader: 'jsx' },
+            bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
+            banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
+        const m = { exports: {} };
+        new Function('require', 'module', 'exports', out.outputFiles[0].text)((id) => (id === '@clerk/clerk-react' ? CLERK : requireHere(id)), m, m.exports);
+        cached = m.exports;
+        return cached;
+    };
+})();
+const homeToday = isoLocal(new Date());
+const homeFs = fiscalStartOf('');
+const homeQ = currentQuarter(homeFs);
+const planOf = (quota) => { const quarters = [0, 0, 0, 0]; quarters[quarterOf(homeToday, homeFs).q - 1] = quota; return { [homeQ.fiscalYear]: { annual: quota, quarters, months: null } }; };
+const withPlan = (m) => ({ ...m, quotaPlans: planOf(100000) });
+const won = (id, owner, salesRep, arr, orgId = A) => ({ id, orgId, ownerId: owner, salesRep, stage: 'Closed Won', arr, wonDate: homeQ.from, pipelineId: 'new' });
+// open, moved today, silent since 2020, forecast to close this quarter: deals advanced, Worth Your Attention, closing
+const open = (id, owner, salesRep, arr, orgId = A) => ({ id, orgId, ownerId: owner, salesRep, opportunityName: id, stage: 'Negotiation', arr,
+    stageChangedDate: homeToday, createdDate: '2020-01-01', forecastedCloseDate: homeQ.to, pipelineId: 'new' });
+const task = (title, owner, extra = {}, orgId = A) => ({ id: title, title, orgId, ownerId: owner, type: 'Call', ...extra });
+const overdue = { dueDate: '2020-01-01', status: 'Open' };
+const doneNow = { status: 'Completed', completed: true, completedDate: homeToday };
+const homeCtx = (me, rows, extra = {}) => ({
+    opportunities: rows.deals, visibleAllPipelines: rows.deals, visibleOpportunities: [], tasks: rows.tasks || [], visibleTasks: rows.tasks || [],
+    activities: rows.activities || [], accounts: [], contacts: [], leads: [], spiffClaims: [], coachingNotes: [], calendarEvents: [],
+    settings: { fiscalYearStart: '', users: ROSTER_A }, stages: [], allPipelines: [{ id: 'new', name: 'New business' }], activePipeline: { id: 'new', name: 'New business' },
+    currentUser: me.name, currentUserId: me.id, userRole: 'User', canSeeAll: false, isMobile: false,
+    myProfile: me, myProfileHere: me, myIdHere: me.id, settingsOrgId: A, activeOrgId: A,
+    loads: {}, getStageColor: () => ({ text: '#000' }), getKpiColor: () => '#000', setPressNotices: () => {}, setActiveTab: () => {},
+    ...extra,
+});
+const drawHome = (ctx) => { const { HomeTab, AppProvider } = builtHome(); return renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(HomeTab))); };
+const tile = (html, label) => html.match(new RegExp(label + '</div><div[^>]*><span[^>]*>(\\d+)</span>'))?.[1];
+const closedOf = (html) => html.match(/>(\$[\d.,]+[KM]?)<\/span><span[^>]*>of \$100K<\/span>/)?.[1];
+
+const KAREN_ROWS = {
+    deals: [
+        won('K1 won', A_KAREN.id, 'Karen Russell', 1000),
+        { ...won('K1 old', A_KAREN.id, 'Karen Russell', 32000), wonDate: '2020-01-01' },   // hers, won in another quarter
+        won('K2 won', A_KAREN_2.id, 'Karen Russell', 2000),     // her namesake's
+        won('UN won', null, '', 4000),                            // unassigned (Q1: nobody's)
+        won('NAMED won', null, 'Karen Russell', 8000),            // her name, no owner
+        won('B won', A_KAREN.id, 'Karen Russell', 16000, B),      // another org's row carrying her id
+        open('K1-open', A_KAREN.id, 'Karen Russell', 50000),
+        open('K2-open', A_KAREN_2.id, 'Karen Russell', 60000),
+        open('UN-open', null, '', 70000),
+    ],
+    tasks: [
+        task('T-mine-overdue', A_KAREN.id, overdue), task('T-open-overdue', null, overdue),
+        task('T-k2-overdue', A_KAREN_2.id, overdue), task('T-B-overdue', A_KAREN.id, overdue, B),
+        task('T-mine-done', A_KAREN.id, doneNow), task('T-k2-done', A_KAREN_2.id, doneNow), task('T-open-done', null, doneNow),
+    ],
+};
+
+test('MR3 Home: the quota card is quarterAttainment over her own deals by id — not her namesake\'s, an unassigned one, one named for her or another org\'s — RENDERED', () => {
+    const me = withPlan(A_KAREN);
+    const html = drawHome(homeCtx(me, KAREN_ROWS));
+    const want = quarterAttainment(me, recordsOf(me, KAREN_ROWS.deals, inA), homeQ);
+    assert.deepEqual(want, { quota: 100000, closedArr: 1000, attainPct: 1 }, 'the rule over the same rows');
+    assert.equal(closedOf(html), '$1K', 'by name it read $31K on this list ($15K on one org\'s): her namesake\'s, the unassigned, the one typed for her and the other org\'s; never her win of another quarter');
+    assert.match(html, /Closed 1%/);
+    // the greeting's pipeline and Closing this quarter: her one open deal
+    assert.match(html, />\$50K<\/span> pipeline/, 'the greeting\'s pipeline is her open deal alone');
+    assert.equal(tile(html, 'Closing Q' + homeQ.q + ' FY' + homeQ.fiscalYear), '1');
+});
+
+test('MR3 Home for an Admin: the plate, the overdue count and done-this-week are hers and the open pool; deals advanced and Worth Your Attention hers (Q3) — RENDERED', () => {
+    const me = withPlan(A_KAREN);
+    const html = drawHome(homeCtx(me, KAREN_ROWS, { userRole: 'Admin', canSeeAll: true }));
+    for (const t of ['T-mine-overdue', 'T-open-overdue']) assert.ok(html.includes(t), `on her plate: ${t}`);
+    for (const t of ['T-k2-overdue', 'T-B-overdue']) assert.ok(!html.includes(t), `an Admin's plate listed every member's tasks: ${t}`);
+    assert.match(html, />2 overdue</, 'the greeting counts her plate');
+    assert.equal(tile(html, 'Tasks done'), '2', 'done this week: hers and the open pool\'s');
+    assert.equal(tile(html, 'Deals advanced'), '1', 'her deal alone — every member\'s and the unassigned before');
+    assert.ok(html.includes('K1-open — '), 'Worth Your Attention: her stalled deal');
+    for (const d of ['K2-open', 'UN-open']) assert.ok(!html.includes(d), `not hers: ${d}`);
+});
+
+test('MR3 Home\'s quota card is the org\'s fiscal quarter — a February year: its plan read and a win inside it counted that the calendar quarter leaves out — RENDERED', () => {
+    const fs2 = fiscalStartOf('2');
+    const q2 = currentQuarter(fs2);
+    const q1 = currentQuarter(fiscalStartOf(''));
+    // The quarters are a month apart: one of the fiscal quarter's ends lies outside the calendar quarter.
+    const day = q2.from < q1.from ? q2.from : q2.to;
+    assert.ok(day < q1.from || day > q1.to, 'the day is outside the calendar quarter');
+    const quarters = [0, 0, 0, 0]; quarters[q2.q - 1] = 100000;
+    const me = { ...A_KAREN, quotaPlans: { [q2.fiscalYear]: { annual: 100000, quarters, months: null } } };
+    const deals = [{ ...won('K1 fiscal', A_KAREN.id, 'Karen Russell', 25000), wonDate: day }];
+    const html = drawHome(homeCtx(me, { deals }, { settings: { fiscalYearStart: '2', users: ROSTER_A } }));
+    assert.ok(html.includes('of $100K'), 'the fiscal quarter\'s plan');
+    assert.equal(closedOf(html), '$25K', 'a win inside the fiscal quarter');
+    assert.match(html, /Closed 25%/);
+});
+
+test('MR3 Home ignores the Viewing slice (Q5): a slice on another member, or none of hers in view, moves none of her figures — RENDERED', () => {
+    const me = withPlan(A_KAREN);
+    const sliced = drawHome(homeCtx(me, KAREN_ROWS, { visibleAllPipelines: KAREN_ROWS.deals.filter((d) => d.ownerId === A_KAREN_2.id), visibleTasks: [] }));
+    assert.equal(closedOf(sliced), '$1K');
+    assert.ok(sliced.includes('T-mine-overdue') && sliced.includes('T-open-overdue'));
+    assert.equal(tile(sliced, 'Deals advanced'), '1');
+});
+
+test('MR3 Home before her row is this org\'s: nothing is hers — never every unassigned record (the null === null collision) — RENDERED', () => {
+    const me = withPlan(A_KAREN);
+    const html = drawHome(homeCtx(me, KAREN_ROWS, { myIdHere: null }));
+    assert.equal(closedOf(html), '$0');
+    assert.ok(!html.includes('T-open-overdue'), 'an unknown member\'s plate holds no open-pool task');
+    assert.equal(tile(html, 'Deals advanced'), '0');
+});
+
+test('MR3 Home for a renamed member: her win under her old name counts, her feed names her as she is now; the words say 140%, the bars stop at full (Q6) — RENDERED', () => {
+    const me = withPlan(A_DANA);
+    const rows = {
+        deals: [won('D won', A_DANA.id, 'Dana Oldname', 140000)],
+        activities: [
+            { id: 'a1', orgId: A, ownerId: A_DANA.id, author: 'Dana Oldname', type: 'Call', date: homeToday, notes: 'ACT-dana-own' },
+            { id: 'a2', orgId: A, ownerId: null, author: 'Dana Newname', type: 'Call', date: homeToday, notes: 'ACT-named-only' },
+            { id: 'a3', orgId: A, ownerId: A_KAREN.id, author: 'Dana Newname', type: 'Call', date: homeToday, notes: 'ACT-karen' },
+        ],
+    };
+    const html = drawHome(homeCtx(me, rows));
+    assert.equal(closedOf(html), '$140K', 'by name her win under "Dana Oldname" was lost');
+    assert.match(html, /Closed 140%/, 'the real figure, as Sales Manager says it');
+    assert.match(html, /\+ Commit 140%/);
+    assert.ok(/width:100%/.test(html.replace(/\s/g, '')), 'the bar stops at full');
+    assert.ok(!/width:140%/.test(html.replace(/\s/g, '')), 'never past it');
+    assert.ok(html.includes('ACT-dana-own') && html.includes('>Dana Newname</span>'), 'her activity, named as she is now');
+    assert.ok(!html.includes('Dana Oldname'), 'the stored name is history, not drawn');
+    for (const n of ['ACT-named-only', 'ACT-karen']) assert.ok(!html.includes(n), `not hers: ${n}`);
+    assert.equal(tile(html, 'Activities'), '1');
+});
+
+test('MR3 Home reads the rule: its own figures by owner id in this org, the card through quarterAttainment — no Home site keyed on a name but the SPIFF list (B13)', () => {
+    const home = read('src/Tabs/HomeTab.jsx');
+    assert.ok(home.includes("import { recordsOf, isMineOrOpen, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';"));
+    assert.ok(home.includes('    const myOwn      = (rows) => recordsOf(myIdHere, rows, { orgId: activeOrgId });'));
+    assert.ok(home.includes('    const mineOrOpen = (t) => isMineOrOpen(t, myIdHere, { orgId: activeOrgId });'));
+    assert.ok(home.includes('    const myOpps         = myOwn(opportunities);'), 'every loaded deal, never the Viewing slice (Q5)');
+    assert.ok(home.includes('quarterAttainment(myUserObj, myOpps, period);'), 'one rule with Sales Manager and the digest');
+    assert.ok(!/\bvisibleTasks\b/.test(home), 'the slice\'s task list is not Home\'s');
+    const app = read('src/App.jsx');
+    assert.ok(app.includes('        myIdHere: roleKnown ? (myProfile?.id || null) : null,'), 'the id checked against the active org, as myProfileHere');
+    assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/HomeTab.jsx ')), ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser'], 'Home holds the SPIFF list alone (B13)');
 });
 
 // ── MR6: in the harness's SUITES ─────────────────────────────────────────────────────────────────────────────────
@@ -526,13 +689,14 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.349, B1: 140 entries holding 182 sites, measured — 123 and 163 before the review widened the scan to
+// THE CEILING (§0.350, B2: 136 entries holding 178 sites — Home's four moved onto the rule. §0.349, B1: 140 holding 182,
+// measured — 123 and 163 before the review widened the scan to
 // see a member's team and territory looked up, M through its wrappers, a literal or handed-in name key and a bare !N;
 // none of the 19 sites it added is new code). A batch that moves sites onto the rule removes their entries and lowers
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 140, sites: 182 };
+const CEILING = { entries: 136, sites: 178 };
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -577,11 +741,7 @@ const HELD = new Map([
     ['src/Tabs/AccountsTab.jsx D7 !a.assignedRep', { n: 1, until: 'B6', why: 'Accounts\' Owner filter by accountOwner or assignedRep name, Unassigned by blank names — B6: by owner id, Unassigned = hasNoMemberOwner (Q10)' }],
     ['src/Tabs/AccountsTab.jsx D8 r.ownerId === currentUserId', { n: 1, until: 'B6', why: 'Accounts\' Mine by a hand id check — B6: isMineOrOpen' }],
     ['src/Tabs/ContactsTab.jsx D8 r.ownerId === currentUserId', { n: 1, until: 'B6', why: 'Contacts\' Mine by a hand id check — B6: isMineOrOpen' }],
-    ['src/Tabs/HomeTab.jsx D1 a.author === currentUser', { n: 1, until: 'B2', why: 'Home\'s own deals and activities by stored name, an unassigned deal every rep\'s — B2: recordsOf by owner id (Q1)' }],
-    ['src/Tabs/HomeTab.jsx D1 a.salesRep === currentUser', { n: 1, until: 'B2', why: 'Home\'s own deals and activities by stored name, an unassigned deal every rep\'s — B2: recordsOf by owner id (Q1)' }],
     ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser', { n: 1, until: 'B13', why: 'Home\'s SPIFF card finds the rep\'s claims by name — a claim holds only repName until B13\'s rep_id' }],
-    ['src/Tabs/HomeTab.jsx D1 o.salesRep === currentUser', { n: 1, until: 'B2', why: 'Home\'s own deals and activities by stored name, an unassigned deal every rep\'s — B2: recordsOf by owner id (Q1)' }],
-    ['src/Tabs/HomeTab.jsx D7 !o.salesRep', { n: 1, until: 'B2', why: 'Home\'s own deals and activities by stored name, an unassigned deal every rep\'s — B2: recordsOf by owner id (Q1)' }],
     ['src/Tabs/LeadsTab.jsx D7 !lead.assignee', { n: 2, until: 'B12f', why: 'the lead window\'s next action decides unassigned by the display name (lead.assignee), where the Distribute pool decides it by owner id — B12f: by id (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
     ['src/Tabs/LeadsTab.jsx D8 l.ownerId === currentUserId', { n: 1, until: 'B6', why: 'Leads\' Mine by a hand id check — B6: isOwnedBy (Leads\' Mine shows only the member\'s own, Q3; LeadsTab.jsx:1143-1144)' }],
     ['src/Tabs/LeadsTab.jsx D8 l.ownerId === id', { n: 1, until: 'B12f', why: 'the Distribute panel\'s load bars count by owner id by hand — B12f: isOwnedBy (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
@@ -724,9 +884,10 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // Kept (Q11 A, Q14 A and the design's "kept at the end"): the Manager narrowing by managedReps, the name-only
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
-    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B2 >= 1, JSON.stringify(by));
+    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B3 >= 1, JSON.stringify(by));
+    assert.equal(by.B2, undefined, 'B2 (Home) is built: its entries are gone (state §0.350)');
     for (const [key, h] of HELD) {
-        if (key.startsWith('src/Tabs/HomeTab.jsx ')) assert.ok(['B2', 'B13'].includes(h.until), key);
+        if (key.startsWith('src/Tabs/HomeTab.jsx ')) assert.equal(h.until, 'B13', key);
         if (key.startsWith('src/Tabs/SalesManagerTab.jsx ')) assert.ok(['B3', 'B13'].includes(h.until), key);
         if (key.startsWith('netlify/functions/spiff-claims.mjs ')) assert.equal(h.until, 'B13', key);
         if (key.startsWith('src/utils/roles.js ')) assert.equal(h.until, 'kept', `${key} — Q11 A keeps the Manager narrowing`);
@@ -842,8 +1003,8 @@ test('teeth: the sites the design names as matched today are in the scan', () =>
         'src/utils/reportScope.js D2 .has(u.name)',
         'netlify/functions/_jobRoster.mjs D5 .get(rep.name)',
         'netlify/functions/_jobRoster.mjs D5 .set(rep)',
-        'src/Tabs/HomeTab.jsx D1 o.salesRep === currentUser',
-        'src/Tabs/HomeTab.jsx D7 !o.salesRep',
+        'src/Tabs/HomeTab.jsx D1 c.repName === currentUser',
+        'src/utils/roles.js D7 !deal.salesRep',   // a real D7 site, held (kept, Q11 A) — Home's went in B2 (state §0.350)
         'src/utils/roles.js D2 .includes(deal.salesRep)',
         'src/App.jsx D3 isRepVisible(opp.salesRep)',
         'netlify/functions/spiff-claims.mjs D3 sameName(c.repName, me)',

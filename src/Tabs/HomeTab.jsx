@@ -2,9 +2,11 @@ import React from 'react';
 import { useApp } from '../AppContext';
 import { canEditCrm } from '../utils/roles.js';
 import { useAuth } from '@clerk/clerk-react';
-import { quarterOf, quarterStartDate, quarterEndDate, fiscalStartOf } from '../utils/quarters';
+import { quarterOf, quarterStartDate, currentQuarter, fiscalStartOf } from '../utils/quarters';
 import { isoLocal, daysSince } from '../utils/dateLocal';
-import { userQuotaFor, closeDayInRange } from '../utils/pipelineReport';
+import { quarterAttainment } from '../utils/pipelineReport';
+// Which records are the member's (state §0.350, guide §18b179): their owner id, checked against this org.
+import { recordsOf, isMineOrOpen, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 import { laneReader } from '../utils/stages.js';
 import { isAddressedTo, isReadBy, sortNotes, audienceLabel } from '../utils/coachingNotes';
 import { T } from '../tokens.js';
@@ -41,10 +43,13 @@ const fmtArr = v => v >= 1000000 ? '$'+(v/1000000).toFixed(1)+'M' : v >= 1000 ? 
 // ─────────────────────────────────────────────────────────────
 // `ready` is false until this org's profile and settings are in (state §0.203): the card waits
 // rather than read the last org's figures or a default year. No quota is said, never "of $0".
-function QuotaBar({ closedArr, commitArr, quota, label, ready = true }) {
+// The bars fill and stop at full; the words say the real figure — 'Closed 140%' — as Sales Manager does (state §0.350,
+// Jeff's Q6 A): `attainPct` is the rule's (quarterAttainment), never the capped bar's.
+function QuotaBar({ closedArr, commitArr, quota, attainPct, label, ready = true }) {
     const has = ready && quota > 0;   // the bars wait for this org too
     const closedPct = has ? Math.min(100, (closedArr / quota) * 100) : 0;
     const commitPct = has ? Math.min(100 - closedPct, (commitArr / quota) * 100) : 0;
+    const withCommitPct = has ? Math.round(((closedArr + commitArr) / quota) * 100) : 0;
 
     return (
         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, padding: '1rem 1.25rem' }}>
@@ -60,11 +65,11 @@ function QuotaBar({ closedArr, commitArr, quota, label, ready = true }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.6875rem', color: T.inkMuted, fontFamily: T.sans }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <span style={{ display: 'inline-block', width: '8px', height: '8px', background: T.ink, borderRadius: '1px' }}/>
-                    Closed {has ? Math.round(closedPct) + '%' : '—'}
+                    Closed {has ? attainPct + '%' : '—'}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <span style={{ display: 'inline-block', width: '8px', height: '8px', background: T.gold, borderRadius: '1px' }}/>
-                    + Commit {has ? Math.round(closedPct + commitPct) + '%' : '—'}
+                    + Commit {has ? withCommitPct + '%' : '—'}
                 </span>
             </div>
         </div>
@@ -159,11 +164,11 @@ export default function HomeTab() {
         currentUser, userRole, canSeeAll, spiffClaims,
         getStageColor,
         getKpiColor,
-        visibleAllPipelines, visibleTasks, stages,   // every pipeline the caller may see (state §0.328)
+        visibleAllPipelines, stages,   // every pipeline the caller may see (state §0.328) — the deal links' list
         calendarEvents, calendarConnected, calendarLoading, calendarError, fetchCalendarEvents, calendarRead,
         setActiveTab, isMobile,
         coachingNotes, coachingNotesError, markCoachingNoteRead, currentUserId, setPressNotices,
-        myProfile, myProfileHere, leads,
+        myProfile, myProfileHere, myIdHere, leads,   // myIdHere: my app id once my row is this org's (state §0.350)
         settingsOrgId, activeOrgId,
         setEditingOpp, setShowModal,
         setEditingTask,
@@ -273,8 +278,18 @@ export default function HomeTab() {
         if (!r.ok && stillOrg(askedOrg)) setPressNotices(list => [...list, pressNoticeOf('Coaching note', r.unknown ? maybeSaid('It', 'marked read', r.error) : `Not marked read: ${r.error}`)]);
     };
 
+    // ── Whose (state §0.350, guide §18b179 — B2 of the rep-deals rule; Jeff, 13 Dec: Q1, Q3, Q5 A) ─────────────
+    // Home is the signed-in member's own, by owner id — my id once my row is this org's (myIdHere), every record
+    // in this org — read from every loaded record, never through the Viewing slice (Q5): my deals and activities
+    // are mine alone, an unassigned deal nobody's (Q1); my tasks are mine and the open pool (Q3). They read the
+    // stored name and the slice: a renamed member's deals fell off, a namesake's counted, an unassigned deal was
+    // every rep's, and an Admin's plate listed every member's tasks.
+    const myOwn      = (rows) => recordsOf(myIdHere, rows, { orgId: activeOrgId });
+    const mineOrOpen = (t) => isMineOrOpen(t, myIdHere, { orgId: activeOrgId });
+    const myTasks    = (tasks || []).filter(mineOrOpen);
+
     // ── Task / calendar data ──────────────────────────────────
-    const openTasks    = visibleTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed');
+    const openTasks    = myTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed');
     const overdueTasks = openTasks.filter(t => t.dueDate && new Date(t.dueDate + 'T12:00:00') < today12);
     const todayTasks   = openTasks.filter(t => t.dueDate === todayStr);
 
@@ -397,28 +412,29 @@ export default function HomeTab() {
     // ── Quota data — THIS fiscal quarter's (state §0.84) ──────────────────────
     // The card divided the annual quota by four (a quarterly-plan user read $0)
     // and summed every Closed Won deal the rep ever had against it. Now: the
-    // quarter's own figure (userQuotaFor — the Sales Manager and Reports rule),
-    // closed = won by close day inside the quarter (closeDayInRange, §0.75), and
+    // quarter's own figure and the deals won by close day inside it — one rule,
+    // quarterAttainment, Sales Manager's and the digest's (§0.84, §0.328, §0.350) — and
     // commit = open deals forecast to close this quarter that are called commit
     // or, with no forecast category, sit in the org's last two open stages (laneReader, §0.301) — not
     // the typed list 'Negotiation','Closing',… which named stages no deal is in.
     //
-    // Fiscal quarter window, not the calendar one. With an October fiscal start the
+    // Fiscal quarter window (currentQuarter), not the calendar one. With an October fiscal start the
     // two happen to coincide because the boundaries line up; with a start month of
     // 2, 3, 5, 6, 8, 9, 11 or 12 they do not. isoLocal rather than toISOString: the
     // latter converts to UTC first, so west of Greenwich it returns tomorrow's date
     // all evening.
-    const quarterStart = isoLocal(todayQk ? quarterStartDate(todayQk.fiscalYear, todayQk.q, fiscalStart) : new Date(now.getFullYear(), (quarter-1)*3, 1));
-    const quarterEnd   = isoLocal(todayQk ? quarterEndDate(todayQk.fiscalYear, todayQk.q, fiscalStart)   : new Date(now.getFullYear(), quarter*3, 0));
+    const period       = currentQuarter(fiscalStart, now);   // { q, fiscalYear, from, to } — the quarter todayQk names
+    const quarterStart = period.from;
+    const quarterEnd   = period.to;
     // The member's own row for this org (state §0.203): a rep's settings.users is the
     // directory, names only, so the card read $0 of $0. This quarter of THIS fiscal year's plan.
     const myUserObj      = myProfileHere;
-    const quarterlyQuota = userQuotaFor(myUserObj, `Q${quarter}`, todayQk?.fiscalYear);
     const quotaReady     = !!myProfileHere && !!activeOrgId && settingsOrgId === activeOrgId;
 
-    // Always scoped to current user — canSeeAll Admins/Managers still see their own home
-    const myOpps         = visibleAllPipelines.filter(o => !o.salesRep || o.salesRep === currentUser);
-    const myClosedWonARR = myOpps.filter(o => o.stage === 'Closed Won' && closeDayInRange(o, quarterStart, quarterEnd)).reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
+    // My own deals, every pipeline (state §0.328), by owner id (§0.350) — an Admin's and a Manager's too.
+    const myOpps         = myOwn(opportunities);
+    // The quarter's quota and wins by close day: Sales Manager's and the digest's rule, Home its third reader (§0.350).
+    const { quota: quarterlyQuota, closedArr: myClosedWonARR, attainPct } = quarterAttainment(myUserObj, myOpps, period);
     const laneOf         = laneReader(settings);
     const myCommitARR    = myOpps.filter(o => {
         if (['Closed Won','Closed Lost'].includes(o.stage)) return false;
@@ -444,9 +460,10 @@ export default function HomeTab() {
     const closingThisQARR = closingThisQ.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
 
     // ── Activity feed ─────────────────────────────────────────
-    // Always filter to current user regardless of role — Home is a personal dashboard
-    const myActivities = (activities||[]).filter(a => a.salesRep === currentUser || a.author === currentUser);
+    // Mine regardless of role — Home is a personal dashboard (by owner id, §0.350)
+    const myActivities = myOwn(activities);
 
+    const roster = rosterById(settings?.users);   // the team, read before Home is drawn (TAB_LISTS.home)
     const recentFeed = [...myActivities]
         .sort((a,b) => (b.date||'').localeCompare(a.date||''))
         .slice(0, 5);
@@ -488,14 +505,14 @@ export default function HomeTab() {
     const prevWeekActs  = myActivities.filter(a => a.date >= prevWeekStartStr && a.date <= prevWeekEndStr);
     const actDelta      = weekActs.length - prevWeekActs.length;
 
-    const weekCompletedTasks = visibleTasks.filter(t => {
+    const weekCompletedTasks = myTasks.filter(t => {
         const done = t.status === 'Completed' || t.completed;
         const comp = t.completedDate || t.updatedAt || '';
         return done && comp >= weekStartStr;
     });
     const stillOpenTasks = openTasks.length;
 
-    const dealsAdvanced = visibleAllPipelines.filter(o => {
+    const dealsAdvanced = myOpps.filter(o => {
         const sc = o.stageChangedDate || '';
         return sc >= weekStartStr && !['Closed Won','Closed Lost'].includes(o.stage);
     });
@@ -504,7 +521,7 @@ export default function HomeTab() {
     // ── "Worth Your Attention" ────────────────────────────────
     const worthAttention = (() => {
         const items = [];
-        const activeOpps = visibleAllPipelines.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
+        const activeOpps = myOpps.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
         const directory = contactIndex(contacts);   // the caller's contacts, indexed once for every deal below
 
         activeOpps.forEach(opp => {
@@ -898,6 +915,7 @@ export default function HomeTab() {
                             closedArr={myClosedWonARR}
                             commitArr={myCommitARR}
                             quota={quarterlyQuota}
+                            attainPct={attainPct}
                             label={`${qLabel} Quota`}
                             ready={quotaReady}
                         />
@@ -952,7 +970,8 @@ export default function HomeTab() {
                             ) : (
                                 <div>
                                     {recentFeed.map((act, idx) => {
-                                        const name     = act.salesRep || act.author || currentUser;
+                                        // whose, by id — the owner's current name (state §0.350, Q4); every row here is mine
+                                        const name     = ownerWords(ownerShownOf(act, roster, 'activity'));
                                         const initials = name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase();
                                         const relOpp   = act.opportunityId ? visibleAllPipelines.find(o => o.id === act.opportunityId) : null;
 

@@ -448,6 +448,8 @@ Each batch below lists its own tests.
 
 **Leaves:** the SPIFF line; the Commit wording if Q7 files it; pinned reports still sliced until B4.
 
+**As built (§0.350, 13 Dec):** as above, with these choices. The plate, the greeting's counts, still open and done this week read every loaded task (`tasks`, never `visibleTasks`, Q5). `myUserObj` and Home's own `quarterStart` / `quarterEnd` stay, from `period`. + Commit's words are `(closed + commit) / quota`, uncapped (Q6 names both words). The legend's harness entry is repointed, not removed. The quota-reader guard (quota-plan.test.mjs) gains `quarterAttainment` and its floor rises to 16, rather than falling to 13. The doc wording the design said EP2/EP3 pin is pinned by a test of its own, EP7 (the review); EP2 pins Home's call. Also, found by the mapping: the deal window's History-tab log takes the stored row (its form's copy had no org or owner, so Home dropped it); the Tasks badge and Home's deal links stay on the slice until B4 (state §0.350 Left).
+
 ### B3 — Sales Manager
 
 **Files:** SalesManagerTab.jsx :49, :70, :86 → `isOwnedBy(row, rep.id)`; :465 `wonOf` by `u.id`; :1417 `rLost` by `rs.rep.id`; :917 `currentUserObj` → `allUsers.find(u => u.id === currentUserId)` (destructure it at :896; the context has it, :894); :918-922 `visibleReps` per Q9.

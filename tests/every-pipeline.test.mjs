@@ -8,7 +8,9 @@
 // caller may see (`visibleAllPipelines`); the Pipeline board alone follows the pipeline picked. And the Monday team
 // digest's attainment read quota keys the users row does not have (top-level annualQuota, q1Quota…) — every rep "—",
 // 10 health points off, the team insight never sent: now the quarter's wins by close day against that quarter of the
-// plan, one rule with Sales Manager's (`quarterAttainment`, src/utils/pipelineReport.js).
+// plan, one rule with Sales Manager's (`quarterAttainment`, src/utils/pipelineReport.js). Since §0.350 (B2 of the
+// rep-deals rule) Home's own figures read the member's deals by owner id from every loaded deal — every pipeline
+// still, never the Viewing slice — its quota card the third `quarterAttainment` reader (EP2, EP5, EP7).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,7 +56,7 @@ test('EP1 quarterAttainment: the quarter\'s wins by close day, every deal handed
     assert.equal(qa({ annualQuota: 400000, q2Quota: 100000, quotaType: 'quarterly' }, deals, period).attainPct, null, 'the keys no row has');
 });
 
-test('EP2 one rule: Sales Manager\'s rep stats and the Monday digest each read quarterAttainment', () => {
+test('EP2 one rule: Sales Manager\'s rep stats, the Monday digest and Home\'s quota card each read quarterAttainment', () => {
     const sm = code('src/Tabs/SalesManagerTab.jsx');
     assert.ok(/import \{[^}]*\bquarterAttainment\b[^}]*\} from '\.\.\/utils\/pipelineReport(\.js)?';/.test(sm), 'Sales Manager imports the rule');
     assert.ok(sm.includes('const { quota, closedArr, attainPct } = quarterAttainment(rep, allRepOpps, period);'), 'buildRepStats reads it');
@@ -66,6 +68,14 @@ test('EP2 one rule: Sales Manager\'s rep stats and the Monday digest each read q
         'const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);',
         'const period   = currentQuarter(fiscalStartOf(fiscalRow?.fiscalYearStart), parseLocalDate(day));',
         'const { attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);',
+    ]);
+    // Home, the third reader (state §0.350): the member's own deals by owner id, every loaded deal, this fiscal quarter.
+    const home = code('src/Tabs/HomeTab.jsx');
+    assert.ok(/import \{[^}]*\bquarterAttainment\b[^}]*\} from '\.\.\/utils\/pipelineReport(\.js)?';/.test(home), 'Home imports the rule');
+    inOrder(home, [
+        '    const period       = currentQuarter(fiscalStart, now);',
+        '    const myOpps         = myOwn(opportunities);',
+        '    const { quota: quarterlyQuota, closedArr: myClosedWonARR, attainPct } = quarterAttainment(myUserObj, myOpps, period);',
     ]);
     // The column names the quarter it measures (to date, against the whole quarter's plan) — the org's own fiscal year.
     assert.ok(dg.includes('<th>Attainment · ${escHtml(period.label)}</th>'), 'the digest names the quarter');   // moved pin (§0.329): escaped
@@ -131,7 +141,7 @@ const built = (entry) => {
     return m.exports;
 };
 
-test('EP5 Home\'s quota card counts a deal won this quarter in a pipeline not picked — RENDERED', () => {
+test('EP5 Home\'s quota card counts a deal of hers won this quarter in a pipeline not picked — and none she does not own — RENDERED', () => {
     const { HomeTab, AppProvider } = built("export { default as HomeTab } from './src/Tabs/HomeTab.jsx'; export { AppProvider } from './src/AppContext.jsx';");
     const today = isoLocal(new Date());
     const fs = fiscalStartOf('');
@@ -139,20 +149,36 @@ test('EP5 Home\'s quota card counts a deal won this quarter in a pipeline not pi
     const cq = currentQuarter(fs);
     const quarters = [0, 0, 0, 0]; quarters[cur.q - 1] = 100000;
     const me = { id: 'usr_me', name: 'Rae Rep', quotaPlans: { [cur.fiscalYear]: { annual: 100000, quarters, months: null } } };
-    const won = { id: 'opp_exp', opportunityName: 'Expansion win', account: 'Acme', salesRep: 'Rae Rep', stage: 'Closed Won', arr: 40000, wonDate: cq.from, pipelineId: 'expansion' };
+    const won = { id: 'opp_exp', orgId: 'org_a', ownerId: 'usr_me', opportunityName: 'Expansion win', account: 'Acme', salesRep: 'Rae Rep', stage: 'Closed Won', arr: 40000, wonDate: cq.from, pipelineId: 'expansion' };
+    // Her name on both, neither hers (state §0.350, Q1): another member's, and nobody's.
+    const theirs = { ...won, id: 'opp_theirs', ownerId: 'usr_other', arr: 7000 };
+    const nobodys = { ...won, id: 'opp_nobody', ownerId: null, arr: 9000 };
+    const deals = [won, theirs, nobodys];
     const ctx = {
-        opportunities: [won], visibleAllPipelines: [won], visibleOpportunities: [],   // the board's pipeline holds none of it
+        opportunities: deals, visibleAllPipelines: deals, visibleOpportunities: [],   // the board's pipeline holds none of it
         accounts: [], contacts: [], tasks: [], activities: [], leads: [], visibleTasks: [], spiffClaims: [], coachingNotes: [], calendarEvents: [],
         settings: { fiscalYearStart: '', users: [] }, stages: [], allPipelines: [{ id: 'new', name: 'New business' }, { id: 'expansion', name: 'Expansion' }],
         activePipeline: { id: 'new', name: 'New business' },
         currentUser: 'Rae Rep', currentUserId: 'usr_me', userRole: 'User', canSeeAll: false, isMobile: false,
-        myProfile: me, myProfileHere: me, settingsOrgId: 'org_a', activeOrgId: 'org_a',
+        myProfile: me, myProfileHere: me, myIdHere: 'usr_me', settingsOrgId: 'org_a', activeOrgId: 'org_a',
         loads: {}, getStageColor: () => '#000', getKpiColor: () => '#000', setPressNotices: () => {}, setActiveTab: () => {},
     };
     const html = renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(HomeTab)));
     assert.ok(html.includes('of $100K'), 'the quarter\'s quota is drawn');
     assert.ok(html.includes('$40K'), 'REGRESSION: the quota card read $0 — the win was in a pipeline other than the one picked under Pipeline → Filter');
     assert.match(html, /Closed 40%/, 'closed 40% of the quarter');
+    assert.ok(!html.includes('$47K') && !html.includes('$49K') && !html.includes('$56K'), 'another member\'s deal named for her, and an unassigned one, count for nobody (Q1)');
+});
+
+test('EP7 the docs say what Home reads (DESIGN.md B2: the wording pinned) — its own figures by owner id, the third quarterAttainment reader', () => {
+    const flat = (f) => read(f).replace(/\r\n/g, '\n').replace(/\n\s*/g, ' ');
+    const claude = flat('CLAUDE.md');
+    assert.ok(claude.includes("Reports and Quick log read `visibleAllPipelines` (Home its pinned reports and deal links; Home's own figures the member's deals by owner id from every loaded deal, §0.350)"), 'CLAUDE.md: who reads visibleAllPipelines');
+    assert.ok(claude.includes("`quarterAttainment` (pipelineReport.js) — Sales Manager's, the Monday digest's and Home's quota card"), 'CLAUDE.md: the three readers');
+    const guide = flat('docs/ACCELEREP_CODING_GUIDE.md');
+    assert.ok(guide.includes("Reports and Quick log read it, and Home its pinned reports and deal links; Home's own figures read the member's deals by owner id from every loaded deal, never through the slice"), 'guide §18b160 rule 1');
+    assert.ok(guide.includes("Sales Manager's rep stats, the Monday team digest and Home's quota card read it"), 'guide §18b160 rule 2');
+    assert.ok(!claude.includes('Home, Reports and Quick log read') && !guide.includes('Home, Reports and Quick log read'), 'the old wording gone');
 });
 
 test('EP6 SUITES: this file runs in the harness', () => {
