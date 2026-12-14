@@ -729,6 +729,11 @@ One commit per verified batch; doc patch in the same commit.
   an Undo (`taskCompleted`, tasks.mjs; Jeff: "Add it to 4c"). Every field read
   off a task or an activity is a column it has, or a fallback, or recorded
   (THE GUARD, tests/log-fields.test.mjs).
+- A figure is read off the whole list, never the rows a panel cuts it to (§0.352, §0.353, guide §18b180; Jeff, 14 Dec:
+  "Fix the other figures in one batch"; THE GUARD, tests/cut-figures.test.mjs): `xAll` holds every row, `x =
+  xAll.slice(0, X_SHOWN)` only draws, and a count, total, tile, header, flag or bar scale reads `xAll`; a panel holding
+  more than it draws says so ("· the 5 most at risk shown"); a list cut for display is only drawn or decides what is
+  drawn — any other read is held with its why; a server cut is counted before it is made (`runReport`'s `groups`, read by `groupsOf`).
 - A day count a member sees is whole calendar days — `calendarDays` /
   `daysSince` (`src/utils/dateLocal.js`), never a stored day read at noon
   or as UTC midnight and divided against now; a close date of today reads

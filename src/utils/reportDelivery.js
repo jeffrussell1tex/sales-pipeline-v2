@@ -18,7 +18,7 @@
 // saved at 15:00 for 08:00 does NOT fire at 15:05 (the hourly job's
 // "clock.hour === d.hour" had that property by accident; the window keeps it
 // on purpose). A schedule stored before §0.140 has no minute and reads as :00.
-import { chartData, formatMetric, formatKey, REPORT_PERIODS } from './reportQuery.js';
+import { chartData, formatMetric, formatKey, REPORT_PERIODS, groupsOf } from './reportQuery.js';
 import { escapeHtml as escHtml, escapeMrkdwn } from './escapeMarkup.js';
 import { dayInZone, parseLocalDate } from './dateLocal.js';
 
@@ -155,7 +155,10 @@ export const noAddresses = (words) => (typeof words === 'string' ? words.replace
  * A report result as a plain table: the dimension labels then the metric
  * labels as the header; one row per group, formatted; a total row when the
  * engine gave one. Capped at MAX_DELIVERY_ROWS with `more` saying how many the
- * app still has.
+ * app still has — of every group the engine found (groupsOf), never of the rows
+ * it was handed: a delivery runs with a limit of 200, so 669 groups read "175
+ * more" (state §0.353). `listed` is how many the engine handed over — what the
+ * app lists too, at the same limit; the line says so when there were more.
  */
 export function deliveryTable(result) {
     const dims = Array.isArray(result?.dims) ? result.dims : [];
@@ -169,7 +172,7 @@ export function deliveryTable(result) {
     const totals = result?.totals && metrics.length
         ? [...dims.map((_, i) => (i === 0 ? 'Total' : '')), ...metrics.map(m => formatMetric(result.totals[m.id], m.format))]
         : null;
-    return { header, body, totals, more: Math.max(0, rows.length - body.length), count: result?.count ?? rows.length };
+    return { header, body, totals, more: Math.max(0, groupsOf(result) - body.length), listed: rows.length, groups: groupsOf(result), count: result?.count ?? rows.length };
 }
 
 // A cell cut to its column by whole characters (state §0.329): a cut between an emoji's two halves left half of it, which
@@ -189,6 +192,17 @@ const pad = (s, n) => {
 // form feed) is one too: a tab stood one column in the count and jumped to the next tab stop in the block.
 const oneLine = (cells) => cells.map(c => String(c ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(/[^\S ]/g, ' '));
 
+/**
+ * The "more rows" words (state §0.353): the rows the app still has; when the engine found more groups than it lists
+ * (a delivery and the app's table each list the top 200), it says how many it lists — never "in the app" for rows the
+ * app does not list.
+ */
+export const moreWords = (table) => {
+    const rows = `${table.more} more row${table.more === 1 ? '' : 's'}`;
+    return Number.isInteger(table.groups) && Number.isInteger(table.listed) && table.groups > table.listed
+        ? `${rows}; the app lists the top ${table.listed}` : `${rows} in the app`;
+};
+
 /** The table as monospace text, for Slack's code block (the email draws deliveryHtmlTable). */
 export function deliveryText(given) {
     if (!given?.header?.length) return 'Nothing in this period.';
@@ -198,7 +212,7 @@ export function deliveryText(given) {
     const out = [line(table.header), line(cols.map(n => '-'.repeat(n)))];
     for (const r of table.body) out.push(line(r));
     if (table.totals) out.push(line(table.totals));
-    if (table.more > 0) out.push(`… ${table.more} more row${table.more === 1 ? '' : 's'} in the app`);
+    if (table.more > 0) out.push(`… ${moreWords(table)}`);
     return out.join('\n');
 }
 
@@ -258,7 +272,7 @@ export function deliveryHtmlTable(table) {
     const tr = (cells, bold = false) => `<tr>${cells.map(c => `<td style="padding:6px 10px;border-bottom:1px solid #e5e7eb;font-size:13px;${bold ? 'font-weight:700;' : ''}color:#1a1a2e">${escHtml(c)}</td>`).join('')}</tr>`;
     const rows = table.body.map(r => tr(r)).join('');
     const totals = table.totals ? tr(table.totals, true) : '';
-    const more = table.more > 0 ? `<p style="font-size:12px;color:#4a4a6a">… ${escHtml(table.more)} more row${table.more === 1 ? '' : 's'} in the app.</p>` : '';
+    const more = table.more > 0 ? `<p style="font-size:12px;color:#4a4a6a">… ${escHtml(moreWords(table))}.</p>` : '';
     return `<table style="border-collapse:collapse;width:100%"><thead><tr>${th}</tr></thead><tbody>${rows}${totals}</tbody></table>${more}`;
 }
 

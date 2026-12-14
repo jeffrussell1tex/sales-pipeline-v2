@@ -227,7 +227,7 @@ test('the name and the normalisation', () => {
 test('ReportsTab: the prompt is read into the builder (every part a chip), the fake AI view is gone, the filters and a custom range are part of the definition and saved with it', () => {
     const s = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(s.includes("import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';"));
-    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport } from '../utils/reportQuery.js';"));
+    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf } from '../utils/reportQuery.js';"));
     const tabAt = s.indexOf('function SavedReportsTab(');
     assert.ok(tabAt > 0);
     assert.ok(s.includes('const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {') && s.indexOf('const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {') < tabAt, 'the banner is module scope, data as props');

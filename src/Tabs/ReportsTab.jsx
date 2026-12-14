@@ -30,7 +30,7 @@ import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';
 // The report builder's query engine and its chart (state §0.133): the preview
 // and an opened saved report are the same runReport() over the tab's scoped
 // sets, drawn by the same component.
-import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport } from '../utils/reportQuery.js';
+import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf } from '../utils/reportQuery.js';
 import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';
 import { mayUseAi, aiAccessWords, AI_KEY_WORDS } from '../utils/aiModels.js';
 import ReportChart from '../components/ReportChart.jsx';
@@ -60,6 +60,19 @@ th { background: #fbf8f3; padding: 6px 10px; font-size: 9px; font-weight: 700; t
 td { padding: 6px 10px; border-bottom: 1px solid #f5efe3; }
 .footer { margin-top: 16px; font-size: 9px; color: #8a8378; border-top: 1px solid #e6ddd0; padding-top: 8px; display: flex; justify-content: space-between; }
 `;
+
+// How many rows Reports' panels draw (state §0.353): a figure beside them reads the whole list, the cut only drawing
+// rows — Deals at risk's header counted its five rows, the Coaching flag looked only at the eight busiest reps. A panel of
+// shares (each row a % of the whole) that holds more than it draws says so (CutNote): its shares no longer add to 100.
+export const RISK_SHOWN = 5;
+export const RHYTHM_SHOWN = 8;
+export const ACT_TYPES_SHOWN = 6;
+export const LOSS_REASONS_SHOWN = 6;
+export const INDUSTRIES_SHOWN = 7;
+// The words under a panel that draws `shown` of `all` rows; nothing when it draws them all.
+export const CutNote = ({ shown, all, words }) => (all > shown
+    ? <div style={{ fontSize:11, color:T.inkMuted, paddingTop:8, fontFamily:T.sans }}>{`The ${shown} ${words} of ${all} shown`}</div>
+    : null);
 
 // A saved report read again by id (state §0.261, Part 6): a create an earlier press had landed, as stored — null when the
 // read fails or the report is not in the caller's list.
@@ -610,9 +623,10 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             }).filter(s => s.entered > 0);
                             const maxEntered = Math.max(...stageFunnelData.map(s => s.entered), 1);
 
-                            // Deals at risk
+                            // Deals at risk — every open deal with a flag, most at risk first; the panel draws RISK_SHOWN and its
+                            // header counts them all (state §0.353).
                             const today2iso = todayLocal();
-                            const dealsRisk = openOpps.map(o=>{
+                            const riskDealsAll = openOpps.map(o=>{
                               const flags=[];
                               const lastAct=reportsActivities.filter(a=>a.opportunityId===o.id).sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
                               const daysStale=lastAct?.date ? daysSince(lastAct.date, today2iso) : null;
@@ -621,7 +635,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                               if(cd&&cd<today2iso) flags.push({l:`Close date passed ${daysSince(cd, today2iso)}d ago`,s:'high'});
                               if(!o.nextSteps) flags.push({l:'No next step',s:'low'});
                               return {...o,flags};
-                            }).filter(o=>o.flags.length>0).sort((a,b)=>(b.flags.filter(f=>f.s==='high').length-a.flags.filter(f=>f.s==='high').length)||((parseFloat(b.arr)||0)-(parseFloat(a.arr)||0))).slice(0,5);
+                            }).filter(o=>o.flags.length>0).sort((a,b)=>(b.flags.filter(f=>f.s==='high').length-a.flags.filter(f=>f.s==='high').length)||((parseFloat(b.arr)||0)-(parseFloat(a.arr)||0)));
+                            const riskDeals = riskDealsAll.slice(0, RISK_SHOWN);
                             // Closed-won by fiscal quarter — the last six COMPLETED quarters, from
                             // the sliced set. This panel was "Forecast accuracy" with forecast ===
                             // actual and an accuracy hardcoded to 100%, so every point read 100%
@@ -876,10 +891,10 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                   </Panel>
 
                                   <Panel p="20px 22px 6px">
-                                    <SecHdr title="Deals at risk" sub={`${dealsRisk.length} open deals have risk flags`}/>
-                                    {dealsRisk.length===0?(
+                                    <SecHdr title="Deals at risk" sub={`${riskDealsAll.length} open deal${riskDealsAll.length===1?' has':'s have'} risk flags${riskDealsAll.length > riskDeals.length ? ` · the ${riskDeals.length} most at risk shown` : ''}`}/>
+                                    {riskDeals.length===0?(
                                       <div style={{ padding:'2rem', textAlign:'center', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>No at-risk deals — great work! 🎉</div>
-                                    ):dealsRisk.map((o,i)=>(
+                                    ):riskDeals.map((o,i)=>(
                                       <div key={o.id} style={{ display:'grid', gridTemplateColumns:'1fr auto', gap:12, alignItems:'center', padding:'10px 0', borderTop:`1px solid ${T.border}` }}>
                                         <div style={{ minWidth:0 }}>
                                           <div style={{ fontSize:13, fontWeight:600, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', fontFamily:T.sans }}>{o.opportunityName||o.account}</div>
@@ -1332,9 +1347,11 @@ export default function ReportsTab({ leadsEnabled = true }) {
                               const t=a.type||'Other'; acc[t]=(acc[t]||0)+1; return acc;
                             },{});
                             const actTotal = reportsActivities.length;
-                            const actRows = Object.entries(actMix).sort((a,b)=>b[1]-a[1]).slice(0,6);
+                            // Each bar scaled to the largest of every type, never of the six drawn (state §0.353).
+                            const actRowsAll = Object.entries(actMix).sort((a,b)=>b[1]-a[1]);
+                            const actRows = actRowsAll.slice(0, ACT_TYPES_SHOWN);
                             const actColors = { 'Call':'#3a5a7a','Email':'#c8b99a','Meeting':'#4d6b3d','Demo':'#b87333','Note':'#8a8378','Other':'#5a4a7a' };
-                            const maxAct = Math.max(...actRows.map(([,c])=>c),1);
+                            const maxAct = Math.max(...actRowsAll.map(([,c])=>c),1);
 
                             const PanelB = ({children,style}) => <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'20px 22px 22px', ...style }}>{children}</div>;
                             const SecHdrB = ({title,sub,right}) => (
@@ -1405,6 +1422,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                           </div>
                                         </div>
                                       ))}
+                                      <CutNote shown={actRows.length} all={actRowsAll.length} words="most logged types"/>
                                     </>
                                   )}
                                 </PanelB>
@@ -1465,8 +1483,9 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             };
                             // The grid is the last 14 calendar days whatever the period selector
                             // says, so it reads the unclipped (sliced) activities, on the local
-                            // clock. Every rep in scope is a row; busiest first; top 8.
-                            const heatRows = repNames3.map(rep=>{
+                            // clock. Every rep in scope is a row of heatRowsAll, busiest first; the grid draws the RHYTHM_SHOWN busiest
+                            // and says so, and the Coaching flag reads every rep — the quietest are the ones it is for (state §0.353).
+                            const heatRowsAll = repNames3.map(rep=>{
                               const cells = heatDays.map(d=>{
                                 const count = reportsActivities.filter(a=>activityRepOf(a)===rep&&dayOf(a.date||a.createdAt)===d.date).length;
                                 const v = count===0?0:count<=2?1:count<=4?2:count<=6?3:count<=9?4:5;
@@ -1474,7 +1493,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                               });
                               const total14 = cells.reduce((s,c)=>s+c.count,0);
                               return {rep,cells,total14};
-                            }).sort((a,b)=>b.total14-a.total14).slice(0,8);
+                            }).sort((a,b)=>b.total14-a.total14);
+                            const heatRows = heatRowsAll.slice(0, RHYTHM_SHOWN);
 
                             // ── Activity → outcome funnel from real data
                             const funnelSteps = [
@@ -1571,7 +1591,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
 
                                 {/* 14-day heatmap */}
                                 <Panel3>
-                                  <SecHdr3 title="Team activity rhythm" sub="Daily activity density by rep, last 14 days"
+                                  <SecHdr3 title="Team activity rhythm" sub={`Daily activity density by rep, last 14 days${heatRowsAll.length > heatRows.length ? ` · the ${heatRows.length} busiest of ${heatRowsAll.length} reps shown` : ''}`}
                                     right={
                                       <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:11, color:T.inkMid, fontFamily:T.sans }}>
                                         <span>Less</span>
@@ -1604,7 +1624,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                       ))}
                                       {/* Coaching callout if any rep has many zero-days */}
                                       {(() => {
-                                        const lowReps = heatRows.filter(r=>r.cells.filter(c=>c.dow!==0&&c.dow!==6&&c.v===0).length>=5).map(r=>r.rep);
+                                        const lowReps = heatRowsAll.filter(r=>r.cells.filter(c=>c.dow!==0&&c.dow!==6&&c.v===0).length>=5).map(r=>r.rep);
                                         if(lowReps.length===0)return null;
                                         return (
                                           <div style={{ marginTop:12, padding:'8px 12px', background:`rgba(156,58,46,0.08)`, border:`1px solid rgba(156,58,46,0.2)`, borderRadius:T.r, fontSize:12, color:T.ink, fontFamily:T.sans }}>
@@ -3628,10 +3648,12 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
             const r = lossBucketOf(o, 'Other');
             lossReasonMap[r] = (lossReasonMap[r]||0)+1;
         });
-        const lossReasons = Object.entries(lossReasonMap)
+        // Each bar scaled to the largest of every reason, never of the six drawn (state §0.353).
+        const lossReasonsAll = Object.entries(lossReasonMap)
             .map(([reason,count])=>({ reason, count, pct:lostOppsD.length>0?count/lostOppsD.length:0 }))
-            .sort((a,b)=>b.count-a.count).slice(0,6);
-        const maxLossCount = Math.max(...lossReasons.map(r=>r.count),1);
+            .sort((a,b)=>b.count-a.count);
+        const lossReasons = lossReasonsAll.slice(0, LOSS_REASONS_SHOWN);
+        const maxLossCount = Math.max(...lossReasonsAll.map(r=>r.count),1);
         const lossBarColors = [T.danger, T.warn, T.inkMid, T.inkMuted, T.inkMuted, T.inkMuted];
 
         // Losses by stage exited: the stage the deal LEFT, from the closing
@@ -3710,6 +3732,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                                 <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:T.ink, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{Math.round(r.pct*100)}%</div>
                             </div>
                         ))}
+                        <CutNote shown={lossReasons.length} all={lossReasonsAll.length} words="most common reasons"/>
                         {biggestLeak && (
                             <div style={{ marginTop:14, padding:'11px 12px', background:T.surface2, borderRadius:T.r, fontSize:12, color:T.inkMid, lineHeight:1.55, fontFamily:T.sans }}>
                                 <strong style={{ color:T.ink }}>Biggest leak:</strong> {Math.round(biggestLeak.pct*100)}% of losses ({biggestLeak.reason.toLowerCase()}).
@@ -4128,10 +4151,12 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
             const ind = o.vertical || accountOfDeal(o, accounts)?.verticalMarket || 'Other';
             industryMap[ind] = (industryMap[ind]||0)+1;
         });
-        const industryRows = Object.entries(industryMap)
+        // Each bar scaled to the largest of every industry, never of the seven drawn (state §0.353).
+        const industryRowsAll = Object.entries(industryMap)
             .map(([industry,opps])=>({ industry, opps, pct:totalOpenOpps>0?opps/totalOpenOpps:0 }))
-            .sort((a,b)=>b.opps-a.opps).slice(0,7);
-        const maxIndustry = Math.max(...industryRows.map(r=>r.opps),1);
+            .sort((a,b)=>b.opps-a.opps);
+        const industryRows = industryRowsAll.slice(0, INDUSTRIES_SHOWN);
+        const maxIndustry = Math.max(...industryRowsAll.map(r=>r.opps),1);
 
         // ── Auto coverage gaps
         const gaps = [];
@@ -4253,6 +4278,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                                             <span style={{ textAlign:'right', fontSize:12, color:T.ink, fontWeight:700, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{Math.round(ind.pct*100)}%</span>
                                         </div>
                                     ))}
+                                    <CutNote shown={industryRows.length} all={industryRowsAll.length} words="largest industries"/>
                                 </PanelD>
 
                                 <PanelD padding="16px 20px 14px">
@@ -4558,7 +4584,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                                         <ReportChart result={builderResult} chartType={builderChart}/>
                                     </div>
                                     <div style={{ fontSize:11, color:T.inkMuted, paddingTop:10, borderTop:`1px solid ${T.border}`, fontFamily:T.sans }}>
-                                        Chart: <strong style={{ color:T.ink }}>{CHART_TYPES.find(c=>c.id===builderChart)?.label||'Bar'}</strong> · {builderResult ? `${builderResult.count} of ${builderResult.scanned} ${builderSource.toLowerCase()} in the period${builderResult.where?.length ? ' and the filters' : ''} · ${builderResult.rows.length} group${builderResult.rows.length===1?'':'s'}` : 'not run'} · grouped by {builderDims.map(d=>d.label).join(', ') || 'nothing'} · measuring {builderMetrics.map(m=>m.label).join(', ')}{builderWhere.length ? ` · only ${builderWhere.map(w=>whereLabel(builderSource, w).toLowerCase()).join(', ')}` : ''}
+                                        Chart: <strong style={{ color:T.ink }}>{CHART_TYPES.find(c=>c.id===builderChart)?.label||'Bar'}</strong> · {builderResult ? `${builderResult.count} of ${builderResult.scanned} ${builderSource.toLowerCase()} in the period${builderResult.where?.length ? ' and the filters' : ''} · ${groupsOf(builderResult)} group${groupsOf(builderResult)===1?'':'s'}` : 'not run'} · grouped by {builderDims.map(d=>d.label).join(', ') || 'nothing'} · measuring {builderMetrics.map(m=>m.label).join(', ')}{builderWhere.length ? ` · only ${builderWhere.map(w=>whereLabel(builderSource, w).toLowerCase()).join(', ')}` : ''}
                                     </div>
                                 </div>
                             ) : (

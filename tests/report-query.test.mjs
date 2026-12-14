@@ -207,7 +207,7 @@ test('formatMetric: money short, days, scores, integers and one decimal; a null 
 
 test('the builder is wired to the engine: sources and charts from the module, fields per source, Update runs the query, the preview is ReportChart, the period is a real select, the decorative controls are gone', () => {
     const s = code(read('src/Tabs/ReportsTab.jsx'));
-    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport } from '../utils/reportQuery.js';"));   // the filters since §0.139
+    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf } from '../utils/reportQuery.js';"));   // the filters since §0.139
     assert.ok(s.includes("import ReportChart from '../components/ReportChart.jsx';"));
     assert.ok(s.includes('        const SOURCES = REPORT_SOURCES;') && s.includes('        const CHART_TYPES = REPORT_CHARTS;'));
     assert.ok(!s.includes("'Quotes'") && !s.includes("id:'heatmap'"), 'no source the tab does not hold, no chart the component does not draw');

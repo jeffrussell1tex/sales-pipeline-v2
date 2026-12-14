@@ -332,15 +332,21 @@ const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
 // construction, so feeding it the scoped list made "Auto-assign all" a silent
 // no-op in Mine — the reported "does nothing" of 1 Sep. Jeff's call: the pool,
 // the count, and the load bars ignore the Mine/All toggle.
-const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassigned }) => {
+// The rail draws the LOAD_SHOWN lightest-loaded reps — the ones to hand a lead to — its bars scaled to every rep's load,
+// and says how many it leaves out (state §0.353): the bars were scaled to the eight drawn, so the 8th-lightest read full
+// beside reps holding five times as many. Exported for its test.
+export const LOAD_SHOWN = 8;
+export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassigned }) => {
     const pool = leads.filter(l => !l.ownerId);
     const unassigned = pool.length;
     // Load bars key on ownerId, never the display name (§18b22): a stale
     // assignedTo string on an owner-less row is not load, and two reps sharing
     // a name must not pool their counts.
-    const loadByRep = reps.map(({ id, name }) => ({ name, count: leads.filter(l => l.ownerId === id).length }))
-        .sort((a,b) => a.count - b.count).slice(0, 8);
-    const maxLoad = Math.max(...loadByRep.map(r => r.count), 1);
+    const loadAll = reps.map(({ id, name }) => ({ id, name, count: leads.filter(l => l.ownerId === id).length }))
+        .sort((a,b) => a.count - b.count);
+    const loadByRep = loadAll.slice(0, LOAD_SHOWN);
+    const maxLoad = Math.max(...loadAll.map(r => r.count), 1);
+    const loadHeld = loadAll.length - loadByRep.length;
     return (
         <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderLeft:`3px solid ${T.gold}`, borderRadius:T.r, padding:'12px 14px' }}>
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
@@ -348,7 +354,7 @@ const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassig
                 <span style={{ fontSize:10, color:T.inkMuted, fontWeight:600, fontFamily:T.sans }}>{unassigned} unassigned</span>
             </div>
             {loadByRep.map(r => (
-                <div key={r.name} style={{ display:'flex', alignItems:'center', gap:8, padding:'5px 0' }}>
+                <div key={r.id} style={{ display:'flex', alignItems:'center', gap:8, padding:'5px 0' }}>
                     <Av name={r.name} size={22}/>
                     <div style={{ fontSize:11.5, color:T.ink, flex:1, fontWeight:500, fontFamily:T.sans, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.name}</div>
                     <div style={{ width:44, height:4, background:T.surface2, borderRadius:2, overflow:'hidden' }}>
@@ -357,6 +363,11 @@ const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassig
                     <div style={{ fontSize:11, color:T.inkMid, fontWeight:600, width:12, textAlign:'right', fontFamily:T.sans }}>{r.count}</div>
                 </div>
             ))}
+            {loadHeld > 0 && (
+                <div style={{ fontSize:10.5, color:T.inkMuted, padding:'3px 0 0 30px', fontFamily:T.sans }}>
+                    The {loadByRep.length} lightest-loaded of {loadAll.length} reps shown
+                </div>
+            )}
             {/* The pool row (Jeff's call, 2 Sep): reps see from anywhere that
                 unassigned leads EXIST — strict Mine hides them by design, so
                 this is the signpost — and clicking jumps to All → Unassigned,

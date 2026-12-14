@@ -357,9 +357,19 @@ const stageRank = (stages) => { const m = new Map(); stages.forEach((s, i) => m.
  *   data: { opportunities, accounts, leads, activities, pipelines, settings }
  *   opts: { today: Date, fiscalStart: number, timezone: string }  — timezone: read each record's instant in that zone
  *         (a scheduled delivery's, whose `today` is its day there — state §0.338); none, the local clock
- * → { source, dims, metrics, rows: [{ keys: [v…], values: { [metric.id]: number|null }, n }], totals, count, scanned, period, dropped, warnings }
+ * → { source, dims, metrics, rows: [{ keys: [v…], values: { [metric.id]: number|null }, n }], totals, count, scanned, groups, period, where, dropped, warnings }
+ *   groups: how many groups there were before `limit` cut `rows` (state §0.353) — read it through groupsOf.
  * Rows are sorted by the first dimension when it is a month or a stage (in order), else by the first metric, descending.
  */
+/**
+ * How many groups a result holds, before its limit cut the rows it hands out (state §0.353): the builder's footer and a
+ * delivery's "more rows" line read it, never `rows.length`. A result with no count (or one below its rows) is its rows.
+ */
+export const groupsOf = (result) => {
+    const rows = Array.isArray(result?.rows) ? result.rows.length : 0;
+    return Number.isInteger(result?.groups) ? Math.max(result.groups, rows) : rows;
+};
+
 export function runReport(def, data, opts = {}) {
     const today = opts.today instanceof Date ? opts.today : new Date();
     const todayDay = isoLocal(today);   // the local calendar day, never a UTC truncation (18b26)
@@ -403,13 +413,16 @@ export function runReport(def, data, opts = {}) {
         rows.sort((a, b) => (rank.has(a.keys[0]) ? rank.get(a.keys[0]) : 99) - (rank.has(b.keys[0]) ? rank.get(b.keys[0]) : 99) || String(a.keys[0]).localeCompare(String(b.keys[0])));
     } else rows.sort((a, b) => (num(b.values[firstMetric.id]) - num(a.values[firstMetric.id])) || String(a.keys.join()).localeCompare(String(b.keys.join())));
     const limit = Number.isFinite(Number(def?.limit)) && Number(def.limit) > 0 ? Number(def.limit) : 0;
+    // How many groups there are before the limit cuts them (state §0.353): a delivery's "more rows" line reads it, never
+    // the rows it was handed.
+    const groupCount = rows.length;
     const truncated = limit > 0 && rows.length > limit;
     if (truncated) { warnings.push(`Showing the top ${limit} of ${rows.length} groups.`); rows = rows.slice(0, limit); }
 
     const totals = Object.fromEntries(metrics.map(m => [m.id, aggregate(m, inPeriod, ctx)]));
     return {
         source, dims, metrics, rows, totals,
-        count: inPeriod.length, scanned: scanned.length,
+        count: inPeriod.length, scanned: scanned.length, groups: groupCount,
         period: range, where, dropped, warnings,
     };
 }
