@@ -91,16 +91,16 @@ test('EP2 one rule: Sales Manager\'s rep stats, the Monday digest and Home\'s qu
 
 // ── The screens ──────────────────────────────────────────────────────────────
 
-test('EP3 App: every pipeline the caller may see, through the Viewing slice; the board\'s pipeline cut from it', () => {
+test('EP3 App: every pipeline the caller may see — the Manager narrowing, never the Viewing slice (§0.354); the board\'s pipeline cut from it', () => {
     const app = code('src/App.jsx');
     inOrder(app, [
-        'const visibleAllPipelines = applyViewingFilter(',
-        '(opportunities || []).filter(opp => isRepVisible(opp.salesRep))',
+        'const visibleAllPipelines = (opportunities || []).filter(opp => isRepVisible(opp.salesRep));',
         'const visibleOpportunities = visibleAllPipelines.filter(opp => inPipeline(opp) === activePipeline.id);',
     ]);
+    assert.ok(!/\bapplyViewingFilter\b/.test(app) && !/\bviewingRep\)\s*base\b/.test(app), 'REGRESSION (§0.354): App narrows a list to the Viewing slice — Home, Reports and Quick log read it');
     assert.ok(/\n {8}visibleAllPipelines, /.test(app), 'handed to the screens (appContextValue)');
     // The whole statement, once: no pipeline cut joins it (a second .filter on its line or the next passes inOrder above).
-    const whole = '    const visibleAllPipelines = applyViewingFilter(\n        (opportunities || []).filter(opp => isRepVisible(opp.salesRep))\n    );\n';
+    const whole = '    const visibleAllPipelines = (opportunities || []).filter(opp => isRepVisible(opp.salesRep));\n';
     assert.equal(app.split(whole).length - 1, 1, 'REGRESSION: visibleAllPipelines cut to one pipeline again');
     // Any cut to the pipeline picked reads it: App reads it twice — the board's cut and saidElsewhere's notice, no third.
     assert.ok(app.includes('if (!to || to.id === activePipeline.id) return;'), 'saidElsewhere names the pipeline picked');

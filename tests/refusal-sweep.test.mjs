@@ -13742,7 +13742,7 @@ const P12FXG5_FLOORS = [
     ['tests/merge-undo.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/merged-away-lists.test.mjs', 'assert.ok(g.files.length >= ', [58], 'the 58 files that import useApp'],
     ['tests/merged-away-lists.test.mjs', 'assert.ok(Object.keys(found).length >= ', [17], 'the 17 functions that read accounts or contacts'],   // 16 -> 17, §0.340
-    ['tests/open-states.test.mjs', 'assert.ok(states.length >= ', [26], 'the 26 open-states'],
+    ['tests/open-states.test.mjs', 'assert.ok(states.length >= ', [24], 'the 24 open-states'],   // moved in §0.354: viewingTeam and viewingTerritory gone (26 -> 24)
     ['tests/open-states.test.mjs', 'assert.ok(files.length > ', [241, 241], 'the 242 sources under src/, both walks'],
     ['tests/org-roles.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under netlify/functions/ and src/'],
     ['tests/quota-plan.test.mjs', 'assert.ok(seen >= ', [14, 10], 'the 14 quota reads, then the 10 members writes'],

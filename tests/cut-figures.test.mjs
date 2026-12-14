@@ -359,7 +359,7 @@ const reportsCtx = ({ users = [], deals = [], activities = [] }) => ({
     settings: { users, fiscalYearStart: '' }, opportunities: deals, visibleAllPipelines: deals, accounts: [], contacts: [], tasks: [], activities, leads: [],
     currentUser: 'Ada Admin', userRole: 'Admin', getQuarter: () => 'Q4', getQuarterLabel: () => 'Q4', getStageColor: () => '#000', exportToCSV: () => {},
     isRepVisible: () => true, visibleAccounts: [], visibleContacts: [], visibleTasks: [], isMobile: false, setViewingAccount: () => {}, showConfirm: () => {},
-    myProfileHere: null, loads: {}, setViewingRep: () => {}, setViewingTeam: () => {}, setViewingTerritory: () => {}, activeOrgId: ORG, settingsOrgId: ORG,
+    myProfileHere: null, loads: {}, setViewingRep: () => {}, activeOrgId: ORG, settingsOrgId: ORG,
 });
 const drawReports = (subTab, ctx) => {
     const { ReportsTab, AppProvider } = built();
@@ -534,4 +534,9 @@ test('CF8 the builder\'s footer and a delivery read one group count (groupsOf); 
     assert.equal(moreWords({ more: 644, groups: 669, listed: 200 }), '644 more rows; the app lists the top 200');
     assert.equal(moreWords({ more: 4, groups: 29, listed: 29 }), '4 more rows in the app');
     assert.equal(moreWords({ more: 1 }), '1 more row in the app', 'a table with no counts: its old words');
+});
+
+test('CF9: this file is graded by the harness (§0.354: left out of SUITES in §0.353, its entries graded without it)', () => {
+    const suites = readFileSync(new URL('scripts/mutate-import.mjs', ROOT), 'utf8').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
+    assert.ok(suites.includes('tests/cut-figures.test.mjs'), 'SUITES runs this file');
 });

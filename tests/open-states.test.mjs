@@ -140,7 +140,7 @@ const openStates = () => HOOKS.flatMap((f) => statesOf(read(f))).filter((s) => O
 
 test('THE GUARD: every open-state is drawn, and opened — or recorded with its reason', () => {
     const states = openStates();
-    assert.ok(states.length >= 26, `the open-states found (${states.length})`);
+    assert.ok(states.length >= 24, `the open-states found (${states.length})`);   // moved in §0.354: viewingTeam and viewingTerritory, which nothing set, are gone (26 -> 24)
     const files = srcFiles().map((f) => [f, read(f)]);
     assert.ok(files.length > 241, `the files walked (${files.length})`);
     const { drawn, opened } = scan(files);

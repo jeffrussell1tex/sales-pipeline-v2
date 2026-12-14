@@ -144,7 +144,12 @@ One commit per verified batch; doc patch in the same commit.
   id in the org, the digest's input; the viewer by `myIdHere`; a Manager's
   reps by team id (`teamMemberIds`); a territory's reps its list, else the
   name on the profile, a rep on two lists under each, every territory label
-  that rule (`territoryNamesOf`); Stuck Deals the reps' own deals.
+  that rule (`territoryNamesOf`); Stuck Deals the reps' own deals. Since
+  §0.354 the Viewing slice (B4): a rep's app id, set by Sales Manager, narrowing
+  the Pipeline board, the Tasks tab and the phone's Tasks badge alone — the
+  rep's own records by id whatever Mine or All says (`slicedTo`,
+  src/utils/viewingSlice.js), each saying so (`ViewingBanner`, their current
+  name); Home, Reports and Quick log never read it (tests/viewing-slice.test.mjs).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow

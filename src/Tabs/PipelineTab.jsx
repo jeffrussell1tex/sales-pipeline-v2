@@ -13,6 +13,8 @@ import KanbanView from '../components/KanbanView';
 import FunnelView from '../components/FunnelView';
 import ListView from '../components/ListView';
 import { T } from '../tokens.js';
+import { slicedTo, viewingNameOf } from '../utils/viewingSlice.js';
+import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 
 // ── Design tokens ─────────────────────────────────────────────
 const stageColor = (s) => T.stages[s] || T.inkMuted;
@@ -350,8 +352,7 @@ export default function PipelineTab() {
         visibleOpportunities: allVisibleOpportunities, getKpiColor,
         setUndoToast, activePipeline, allPipelines,
         handleDeleteDeals, handleSave, completeLostSave,
-        viewingRep, viewingTeam, viewingTerritory,
-        setViewingRep, setViewingTeam, setViewingTerritory,
+        viewingRep, setViewingRep,
         setEditingOpp, setShowModal,
         setActivityInitialContext, setEditingActivity, setShowActivityModal,
         setSpiffClaimContext, setShowSpiffClaimModal,
@@ -374,18 +375,16 @@ export default function PipelineTab() {
     // rows stay visible under Mine, matching the server's read policy.
     const [scope, setScope] = useState(() => localStorage.getItem('tab:pipeline:scope') === 'all' ? 'all' : 'mine');
     const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:pipeline:scope', v); };
-    const visibleOpportunities = React.useMemo(() => scope === 'mine'
-        ? allVisibleOpportunities.filter(r => !r.ownerId || r.ownerId === currentUserId)
-        : allVisibleOpportunities, [scope, allVisibleOpportunities, currentUserId]);
+    // The Viewing slice (state §0.354, Q5 A): with a rep's id set, the board is that rep's own deals by owner id in this
+    // org, whatever Mine or All says (Mine on top of it read an Admin's own deals of the rep's — none), said in its banner.
+    const visibleOpportunities = React.useMemo(() => viewingRep
+        ? slicedTo(allVisibleOpportunities, viewingRep, activeOrgId)
+        : scope === 'mine'
+            ? allVisibleOpportunities.filter(r => !r.ownerId || r.ownerId === currentUserId)
+            : allVisibleOpportunities, [viewingRep, activeOrgId, scope, allVisibleOpportunities, currentUserId]);
 
-    // Viewing-as label for banner
-    const viewingAsLabel = viewingRep || viewingTeam || viewingTerritory
-        ? viewingRep
-            ? `Rep: ${viewingRep}`
-            : viewingTeam
-                ? `Team: ${viewingTeam}`
-                : `Territory: ${viewingTerritory}`
-        : null;
+    // Whose the slice is, by their current name on this org's roster.
+    const viewingName = viewingRep ? viewingNameOf(viewingRep, settings?.users) : null;
 
     const handleAddNew = () => { setEditingOpp(null); setShowModal(true); };
     const handleEdit   = (opp) => { setEditingOpp(opp); setShowModal(true); };
@@ -419,11 +418,10 @@ export default function PipelineTab() {
     const [pipelineQuarterFilter,   setPipelineQuarterFilter]   = useState([]);
     const [pipelineStageFilter,     setPipelineStageFilter]     = useState([]);
     const [pipelineRepFilter,       setPipelineRepFilter]       = useState([]);
-    const [pipelineTeamFilter,      setPipelineTeamFilter]      = useState([]);
     const [pipelineTerritoryFilter, setPipelineTerritoryFilter] = useState([]);
 
     const activeFilterCount = pipelineQuarterFilter.length + pipelineStageFilter.length +
-        pipelineRepFilter.length + pipelineTeamFilter.length + pipelineTerritoryFilter.length;
+        pipelineRepFilter.length + pipelineTerritoryFilter.length;
 
     // ── Saved views ───────────────────────────────────────────
     // Kept per org (state §0.173): a view names the org's reps, stages and
@@ -534,11 +532,6 @@ export default function PipelineTab() {
         })
         .filter(opp => pipelineRepFilter.length === 0 || pipelineRepFilter.includes(opp.salesRep) || pipelineRepFilter.includes(opp.assignedTo))
         .filter(opp => {
-            if (pipelineTeamFilter.length === 0) return true;
-            const u = (settings.users||[]).find(u => u.name === (opp.salesRep || opp.assignedTo));
-            return u && pipelineTeamFilter.includes(u.team);
-        })
-        .filter(opp => {
             if (pipelineTerritoryFilter.length === 0) return true;
             const u = (settings.users||[]).find(u => u.name === (opp.salesRep || opp.assignedTo));
             return u && pipelineTerritoryFilter.includes(u.territory);
@@ -606,29 +599,8 @@ export default function PipelineTab() {
     return (
         <div className="tab-page" style={{ fontFamily: T.sans }} onClick={() => filterOpen && false}>
 
-            {/* ── Viewing-as banner ─────────────────────────────── */}
-            {viewingAsLabel && (
-                <div style={{
-                    display: 'flex', alignItems: 'center', gap: 10,
-                    padding: '6px 14px', marginBottom: 8,
-                    background: 'rgba(58,90,122,0.08)',
-                    border: `1px solid ${T.info}30`,
-                    borderRadius: T.rMd,
-                    fontSize: 12, fontFamily: T.sans,
-                }}>
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={T.info} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                        <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                    <span style={{ color: T.info, fontWeight: 600 }}>Viewing pipeline for {viewingAsLabel}</span>
-                    <button
-                        onClick={() => { setViewingRep(null); setViewingTeam(null); setViewingTerritory(null); }}
-                        style={{ marginLeft: 'auto', fontSize: 11, color: T.info, background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontFamily: T.sans, opacity: 0.7 }}
-                    >
-                        Clear ✕
-                    </button>
-                </div>
-            )}
+            {/* ── The Viewing slice's banner (state §0.354) ────────── */}
+            {viewingRep && <ViewingBanner what="pipeline" name={viewingName} onClear={() => setViewingRep(null)} />}
 
             {/* ── Page header ──────────────────────────────────── */}
             <div style={{ padding: '0 0 12px', display: 'flex', alignItems: 'flex-end', gap: 24 }}>

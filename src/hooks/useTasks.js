@@ -140,7 +140,9 @@ export function useTasks(deps) {
                     loadTasks();
                 } else data = await res.json().catch(() => ({}));
                 if (!stillOrg(askedOrg)) return;
-                if (data) setTasks(prev => [...prev, data.task || newTask]);
+                // An answer that proved nothing keeps the copy sent — in the org it was sent to (the server writes the caller's), so
+                // the rule's org check (isMineOrOpen, the Viewing slice — §0.354) does not drop the member's own new task.
+                if (data) setTasks(prev => [...prev, data.task || { ...newTask, orgId: askedOrg }]);
                 addAudit('create', 'task', newId, taskData.title || newId, taskData.type || '');
                 // SMS: task assigned to someone on creation
                 if (taskData.assignedTo) {

@@ -99,9 +99,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
         getStageColor,
         exportToCSV,
         isRepVisible,
-        viewingRep, setViewingRep,
-        viewingTeam, setViewingTeam,
-        viewingTerritory, setViewingTerritory,
         visibleAllPipelines,   // every pipeline: a quota has none in it (state §0.328)
         visibleAccounts,
         visibleContacts,

@@ -136,8 +136,9 @@ test('every button on the Sales Manager tab has a handler (the batch-6 class, §
 test('Coach → / Coach / Open coaching open the note dialog addressed to that rep; Pipeline / Their pipeline view as them', () => {
     const coach = sm.match(/showCoachingNote\(\{ recipientIds: \[rs\.rep\.id\] \}\)/g) || [];
     assert.equal(coach.length, 3, 'the Forecast ledger, the Team card and the Today tab');
-    const pipe = sm.match(/setViewingRep\(rs\.rep\.name\); setActiveTab\('pipeline'\);/g) || [];
+    const pipe = sm.match(/setViewingRep\(rs\.rep\.id\); setActiveTab\('pipeline'\);/g) || [];   // by app id since §0.354 (was rs.rep.name)
     assert.equal(pipe.length, 2, 'the Team card and the Today tab');
+    assert.ok(!/setViewingRep\(rs\.rep\.name\)/.test(sm), 'REGRESSION (§0.354): the slice set by the rep\'s name');
     assert.ok(sm.includes("const scheduleOneOnOne = (rep) => {"), 'Schedule 1:1 opens a new task in the rail');
     assert.ok(sm.includes("setTaskRailId('new');") && sm.includes("setTaskRailMode('new');"));
     assert.ok(sm.includes("fn: () => scheduleOneOnOne(rs.rep)"));

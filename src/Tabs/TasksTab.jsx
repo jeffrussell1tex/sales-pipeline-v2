@@ -8,6 +8,10 @@ import { maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { isoLocal, shortDayLabel } from '../utils/dateLocal';
 import { T } from '../tokens.js';
+import { isMineOrOpen } from '../utils/recordOwner.js';
+import { slicedTo, viewingNameOf, MEMBER_NOT_READ } from '../utils/viewingSlice.js';
+import { areRead, unreadWords } from '../utils/listLoads.js';
+import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 import { accountLinks, logAccountName } from '../utils/accountRecords.js';
 
 // ── Design tokens ──────────────────────────────────────────────
@@ -264,19 +268,17 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
 }
 
 // ── applyFilters — unchanged logic, new signature ───────────────
-function applyFilters(feed, { source, type, range, account, scope, search, currentUserId }) {
+function applyFilters(feed, { source, type, range, account, scope, search, me, orgId }) {
     const now = new Date(); now.setHours(0, 0, 0, 0);
     return feed.filter(it => {
         if (source === 'open' && it.source !== 'task-open') return false;
         if (source === 'done' && it.source === 'task-open') return false;
         if (type !== 'all' && (it.type || '').toLowerCase() !== type.toLowerCase()) return false;
         if (scope === 'mine' && it.source === 'task-open') {
-            // Keys on the OWNER ID, never the display name (18b22) — a stale
-            // name-string must not hide a row the server granted. Unassigned
-            // (null `ownerId`) stays visible under Mine, matching the server's
-            // read policy. currentUserId is null until `?me=true` resolves and
-            // fails CLOSED for that window, the same direction as getCallerId.
-            if (it.ownerId && it.ownerId !== currentUserId) return false;
+            // Mine is the member's own open task or one nobody owns, by owner id in this org — the rule
+            // (recordOwner.js isMineOrOpen; state §0.354), never the display name (18b22). Not known yet
+            // (no row in this org), nothing is the member's: it fails CLOSED, as getCallerId does.
+            if (!isMineOrOpen(it, me, { orgId })) return false;
         }
         if (account && account !== 'all') {
             const acctName = it.accountName;
@@ -320,7 +322,7 @@ function applyFilters(feed, { source, type, range, account, scope, search, curre
 
 // ── Calendar view (unchanged from original) ─────────────────────
 // Defined at module scope to avoid remount
-function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames, monthNames, calendarConnected, calendarError, calendarLoading, calendarRead, calTodayTasks, unscheduled, calEvts, weekSummary, setCalDayOffset }) {
+function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames, monthNames, calendarConnected, calendarError, calendarLoading, calendarRead, calTodayTasks, unscheduled, calEvts, weekSummary, setCalDayOffset, calendarHiddenFor }) {
     const hours    = Array.from({ length: 11 }, (_, i) => i + 8);
     const nowMins  = new Date().getHours() * 60 + new Date().getMinutes();
     const isToday  = calDayStr === todayStr;
@@ -397,8 +399,10 @@ function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames,
             {/* Week summary rail */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ background: 'rgba(58,90,122,0.07)', border: '1px solid rgba(58,90,122,0.18)', borderRadius: T.rMd, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <div style={{ width: 7, height: 7, borderRadius: '50%', background: calendarError ? T.danger : calendarConnected ? T.ok : T.inkMuted, flexShrink: 0 }}/>
+                    {!calendarHiddenFor && <div style={{ width: 7, height: 7, borderRadius: '50%', background: calendarError ? T.danger : calendarConnected ? T.ok : T.inkMuted, flexShrink: 0 }}/>}
                     <div style={{ flex: 1 }}>
+                        {/* Under the Viewing slice the calendar is the viewer's own, not the rep's: not shown, and said (§0.354). */}
+                        {calendarHiddenFor ? (<div role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>Your calendar is not shown while viewing {calendarHiddenFor}</div>) : (<>
                         {/* A read that failed says so — never "Synced", never "not connected" (state §0.249, review fixes). */}
                         {calendarError
                             ? (<div role="alert" style={{ fontSize: 11, fontWeight: 600, color: T.danger, fontFamily: T.sans }}>{calendarError}</div>)
@@ -408,6 +412,7 @@ function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames,
                             ? (<div role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>Checking the calendar…</div>)
                             : (<div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>Calendar not connected</div>)
                         }
+                        </>)}
                     </div>
                 </div>
                 <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, overflow: 'hidden' }}>
@@ -430,7 +435,7 @@ function CalendarView({ calDay, calDayStr, todayStr, today, weekStart, dayNames,
                                     </div>
                                     <div style={{ flex: 1 }}>
                                         <div style={{ fontSize: 11, color: T.inkMid, fontFamily: T.sans, fontWeight: 500 }}>{dayTasks} task{dayTasks !== 1 ? 's' : ''}</div>
-                                        <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.sans }}>{dayMeetings} meeting{dayMeetings !== 1 ? 's' : ''}</div>
+                                        {!calendarHiddenFor && <div style={{ fontSize: 10, color: T.inkMuted, fontFamily: T.sans }}>{dayMeetings} meeting{dayMeetings !== 1 ? 's' : ''}</div>}
                                     </div>
                                     {dayTasks > 0 && <div style={{ width: 5, height: 5, borderRadius: '50%', background: isTodayDay ? T.info : T.borderStrong, flexShrink: 0 }}/>}
                                 </div>
@@ -456,7 +461,7 @@ function VoiceLogView() {
 export default function TasksTab() {
     const {
         tasks, opportunities, contacts, accounts, activities, settings,
-        currentUserId, userRole,
+        userRole,
         getStageColor,
         visibleTasks,
         handleCompleteTask, setTasks,
@@ -469,11 +474,24 @@ export default function TasksTab() {
         setViewingTask,
         isMobile,
         setPressNotices,
+        viewingRep, setViewingRep, myIdHere, activeOrgId, loads,
     } = useApp();
 
     // Who may change CRM records (src/utils/roles.js): Admin, Manager, a rep. A
     // Dispatcher and ReadOnly view; the server's requireWrite is the boundary.
     const canEdit    = canEditCrm(userRole);
+
+    // The Viewing slice (state §0.354, Q5 A; Jeff, 14 Dec: "Add the banner"): with a rep's id set, this tab is that rep's
+    // own tasks and logs by owner id in this org, whatever Mine or All says, said in its banner; with none, the caller's.
+    const tabTasks      = useMemo(() => slicedTo(visibleTasks, viewingRep, activeOrgId), [visibleTasks, viewingRep, activeOrgId]);
+    const tabActivities = useMemo(() => slicedTo(activities, viewingRep, activeOrgId), [activities, viewingRep, activeOrgId]);
+    // Whose, by their current name — once the team was read. The tab does not wait for the team (a rep's Tasks never
+    // names one): until it is read the banner says "a member" and why (unreadWords), never "Unknown member".
+    const teamRead      = areRead(loads, ['users']);
+    const viewingName   = !viewingRep ? null : teamRead ? viewingNameOf(viewingRep, settings?.users) : MEMBER_NOT_READ;
+    const viewingNote   = viewingRep && !teamRead ? unreadWords(loads, ['users']) : '';
+    // The connected calendar is the viewer's own: under a slice it is not the rep's, so none of it is drawn or counted.
+    const tabEvents     = useMemo(() => (viewingRep ? [] : (calendarEvents || [])), [viewingRep, calendarEvents]);
 
     // ── Persistent view ────────────────────────────────────────
     const [view, setView] = useState(() => localStorage.getItem('tab:tasks:subView') || 'list');
@@ -522,15 +540,16 @@ export default function TasksTab() {
     const allFeedItems = useMemo(() => {
         const items = [];
         const named = (row) => logAccountName(row, links, opportunities, { viaContacts: true });
-        const openTasks = visibleTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed');
+        const openTasks = tabTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed');
         openTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-open', when: t.dueDate ? t.dueDate + 'T' + (t.dueTime || '12:00') + ':00' : new Date().toISOString() }));
-        const completedTasks = visibleTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) === 'Completed');
+        const completedTasks = tabTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) === 'Completed');
         completedTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-completed', when: t.completedAt || t.updatedAt || (t.dueDate ? t.dueDate + 'T12:00:00' : new Date().toISOString()) }));
         // No client-side author filter: the server scopes activities per role
         // (own + unassigned for a rep) since the 28 Aug GET-scoping batch, and
         // a name-based filter here could only HIDE rows the server granted
         // when a stale name-string mismatches (18b22).
-        const visibleActivities = activities || [];
+        // The slice narrows the logs too (tabActivities): a viewed rep's own, by owner id.
+        const visibleActivities = tabActivities;
         visibleActivities.forEach(a => items.push({
             ...a,
             source: 'log',
@@ -540,7 +559,7 @@ export default function TasksTab() {
             when:    a.date ? a.date + 'T12:00:00' : (a.createdAt || new Date().toISOString()),
         }));
         return items;
-    }, [visibleTasks, activities, opportunities, links]);
+    }, [tabTasks, tabActivities, opportunities, links]);
 
     // ── Header counts (unfiltered) ─────────────────────────────
     const headerCounts = useMemo(() => ({
@@ -552,8 +571,9 @@ export default function TasksTab() {
 
     // ── Apply filters ──────────────────────────────────────────
     const filtered = useMemo(() => applyFilters(allFeedItems, {
-        source: 'all', type: 'all', range, account: 'all', scope, search, currentUserId,
-    }), [allFeedItems, range, scope, search, currentUserId]);
+        // Under a slice Mine gives way: the tab is the viewed rep's (state §0.354).
+        source: 'all', type: 'all', range, account: 'all', scope: viewingRep ? 'all' : scope, search, me: myIdHere, orgId: activeOrgId,
+    }), [allFeedItems, range, scope, search, viewingRep, myIdHere, activeOrgId]);
 
     // ── Buckets ────────────────────────────────────────────────
     const openItems = filtered.filter(f => f.source === 'task-open');
@@ -576,17 +596,17 @@ export default function TasksTab() {
     const loggedItems    = filtered.filter(f => f.source === 'log').sort((a, b) => (b.when || '').localeCompare(a.when || ''));
 
     // ── Calendar data ──────────────────────────────────────────
-    const allOpenTasks  = visibleTasks.filter(t => (t.status || 'Open') !== 'Completed');
+    const allOpenTasks  = tabTasks.filter(t => (t.status || 'Open') !== 'Completed');
     const calTodayTasks = useMemo(() => allOpenTasks.filter(t => t.dueDate === calDayStr && t.dueTime), [allOpenTasks, calDayStr]);
     const unscheduled   = useMemo(() => allOpenTasks.filter(t => !t.dueTime), [allOpenTasks]);
-    const calEvts       = useMemo(() => (calendarEvents || []).filter(ev => {
+    const calEvts       = useMemo(() => tabEvents.filter(ev => {
         const d = ev.start?.date || ev.start?.dateTime?.split('T')[0]; return d === calDayStr;
-    }).sort((a, b) => (a.start?.dateTime || '').localeCompare(b.start?.dateTime || '')), [calendarEvents, calDayStr]);
+    }).sort((a, b) => (a.start?.dateTime || '').localeCompare(b.start?.dateTime || '')), [tabEvents, calDayStr]);
     const weekSummary   = useMemo(() => Array.from({ length: 7 }, (_, i) => {
         const d = new Date(weekStart); d.setDate(weekStart.getDate() + i);
         const ds = isoLocal(d);
-        return { d, ds, dayTasks: allOpenTasks.filter(t => t.dueDate === ds).length, dayMeetings: (calendarEvents || []).filter(ev => { const evd = ev.start?.date || ev.start?.dateTime?.split('T')[0]; return evd === ds; }).length };
-    }), [weekStart, allOpenTasks, calendarEvents]);
+        return { d, ds, dayTasks: allOpenTasks.filter(t => t.dueDate === ds).length, dayMeetings: tabEvents.filter(ev => { const evd = ev.start?.date || ev.start?.dateTime?.split('T')[0]; return evd === ds; }).length };
+    }), [weekStart, allOpenTasks, tabEvents]);
 
     // ── Row props ──────────────────────────────────────────────
     // Open a feed item with consistent behavior: a logged activity opens in the
@@ -618,6 +638,9 @@ export default function TasksTab() {
     // ── Render ─────────────────────────────────────────────────
     return (
         <div className="tab-page" style={{ fontFamily: T.sans }}>
+
+            {/* ── The Viewing slice's banner (state §0.354) ── */}
+            {viewingRep && <ViewingBanner what="tasks" name={viewingName} note={viewingNote} onClear={() => setViewingRep(null)} />}
 
             {/* ── Page header — Slim variant ── */}
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 20, paddingBottom: 14 }}>
@@ -728,7 +751,7 @@ export default function TasksTab() {
                         {/* Card header */}
                         <div style={{ padding: '18px 22px 14px', borderBottom: `1px solid ${T.border}` }}>
                             <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-                                <div style={{ fontSize: 10, fontWeight: 700, color: T.ink, textTransform: 'uppercase', letterSpacing: 0.8 }}>What's on your plate</div>
+                                <div style={{ fontSize: 10, fontWeight: 700, color: T.ink, textTransform: 'uppercase', letterSpacing: 0.8 }}>{viewingRep ? `What's on ${viewingName}'s plate` : "What's on your plate"}</div>
                                 {nowItems.filter(t => t.dueDate && t.dueDate < todayStr).length > 0 && (
                                     <span style={{ fontSize: 10.5, fontWeight: 700, color: T.danger, letterSpacing: 0.4, textTransform: 'uppercase' }}>
                                         {nowItems.filter(t => t.dueDate && t.dueDate < todayStr).length} need attention
@@ -745,7 +768,8 @@ export default function TasksTab() {
                         {/* Rows */}
                         {nowItems.length === 0 ? (
                             <div style={{ padding: '60px 22px', textAlign: 'center', color: T.inkMuted, fontSize: 13, fontFamily: T.sans }}>
-                                You're all caught up. Go close something. ✦
+                                {/* Under the Viewing slice the list is the rep's, not the viewer's (§0.354). */}
+                                {viewingRep ? `${viewingName} has nothing due. ✦` : "You're all caught up. Go close something. ✦"}
                             </div>
                         ) : (
                             nowItems.map(t => (
@@ -884,6 +908,7 @@ export default function TasksTab() {
                         calendarError={calendarError}
                         calendarLoading={calendarLoading}
                         calendarRead={calendarRead}
+                        calendarHiddenFor={viewingRep ? viewingName : null}
                         calTodayTasks={calTodayTasks}
                         unscheduled={unscheduled}
                         calEvts={calEvts}

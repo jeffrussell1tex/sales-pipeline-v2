@@ -1407,12 +1407,12 @@ export default function SalesManagerTab() {
                         {/* Buttons */}
                         <div style={{ display:'flex', gap:8, padding:'8px 14px', borderTop:`1px solid ${T.border}` }}>
                             {/* Coach → the note dialog addressed to this rep; Pipeline → the Pipeline
-                                tab viewing as them (the Viewing bar's rep slicer) — state §0.84 */}
+                                tab narrowed to them by their app id (the Viewing slice) — state §0.84, §0.354 */}
                             <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
                                 Coach
                             </button>
-                            <button onClick={() => { setViewingRep(rs.rep.name); setActiveTab('pipeline'); }} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
+                            <button onClick={() => { setViewingRep(rs.rep.id); setActiveTab('pipeline'); }} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
                                 Pipeline
                             </button>
@@ -1662,7 +1662,7 @@ export default function SalesManagerTab() {
                                     {[
                                         { l:'Open coaching',  fn: () => showCoachingNote({ recipientIds: [rs.rep.id] }) },
                                         { l:'Schedule 1:1',   fn: () => scheduleOneOnOne(rs.rep) },
-                                        { l:'Their pipeline', fn: () => { setViewingRep(rs.rep.name); setActiveTab('pipeline'); } },
+                                        { l:'Their pipeline', fn: () => { setViewingRep(rs.rep.id); setActiveTab('pipeline'); } },
                                     ].map(({l,fn}) => (
                                         <button key={l} onClick={fn} style={{ fontSize:10, padding:'3px 8px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>{l}</button>
                                     ))}

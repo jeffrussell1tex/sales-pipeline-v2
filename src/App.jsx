@@ -14,7 +14,8 @@ import { todayLocal, daysSince, calendarDays, inDaysWords } from './utils/dateLo
 import { featureOn, dealScoreView, withDealScores } from './utils/dealScore.js';
 import { quarterOf, fiscalStartOf } from './utils/quarters';
 import { reminderStep, dueStep, taskBellEntries } from './utils/taskAlerts.js';
-import { isDispatcher, isTechnician, canUseDispatch, NON_REP_ROLES } from './utils/roles.js';
+import { isDispatcher, isTechnician, canUseDispatch } from './utils/roles.js';
+import { slicedTo } from './utils/viewingSlice.js';
 import { initialOpportunities, productOptions } from './utils/constants';
 import { orgStages } from './utils/stages.js';
 import { useSettings } from './hooks/useSettings';
@@ -36,7 +37,6 @@ import HomeTab from './Tabs/HomeTab';
 import DocumentsTab from './Tabs/DocumentsTab';
 import SettingsTab from './Tabs/SettingsTab';
 import { LeaveGuardModal } from './Tabs/settings/shared/LeaveGuardModal.jsx';
-import ViewingBar, { SliceDropdown } from './components/ui/ViewingBar';
 import AppHeader from './components/layout/AppHeader';
 import QuickLogFab from './components/layout/QuickLogFab';
 import ModalLayer from './components/layout/ModalLayer';
@@ -192,7 +192,7 @@ function App() {
         globalSearch, setGlobalSearch, showSearchResults, setShowSearchResults,
         showProfilePanel, setShowProfilePanel, myProfile, setMyProfile,
         profileForm, setProfileForm,
-        viewingRep, setViewingRep, viewingTeam, setViewingTeam, viewingTerritory, setViewingTerritory,
+        viewingRep, setViewingRep,
         contactShowAllDeals, setContactShowAllDeals,
         accShowAllClosed, setAccShowAllClosed, accShowAllContacts, setAccShowAllContacts,
         expandedAccounts, setExpandedAccounts, expandedIndustry, setExpandedIndustry,
@@ -860,52 +860,20 @@ loadMyProfile(organization?.id || null);
     };
     _onDealElsewhereRef.current = saidElsewhere;
 
-    // Shared Viewing bar helpers — build option lists for Rep/Team/Territory
-    // The Viewing bar's rep list: reps only — the one non-rep list (src/utils/roles.js).
-    const allRepNames = [...new Set((settings.users || []).filter(u => !NON_REP_ROLES.includes(u.userType)).map(u => u.name).filter(Boolean))].sort();
-    const allTeamNames = [...new Set((settings.users || []).filter(u => u.team).map(u => u.team))].sort();
-    const allTerritoryNames = [...new Set((settings.users || []).filter(u => u.territory).map(u => u.territory))].sort();
-    const hasViewingSlicing = canSeeAll && (allRepNames.length > 1 || allTeamNames.length > 0 || allTerritoryNames.length > 0 || allPipelines.length > 1);
-
-    // Apply Viewing bar rep/team/territory filter on top of role-based access
-    const applyViewingFilter = (opps) => {
-        if (viewingRep) return opps.filter(o => o.salesRep === viewingRep || o.assignedTo === viewingRep);
-        if (viewingTeam) {
-            const names = new Set((settings.users || []).filter(u => u.team === viewingTeam).map(u => u.name));
-            return opps.filter(o => names.has(o.salesRep) || names.has(o.assignedTo));
-        }
-        if (viewingTerritory) {
-            const names = new Set((settings.users || []).filter(u => u.territory === viewingTerritory).map(u => u.name));
-            return opps.filter(o => names.has(o.salesRep) || names.has(o.assignedTo));
-        }
-        return opps;
-    };
-
-    // Every pipeline's deals the caller may see, through the Viewing slice — what Reports and Quick log count, and Home's
-    // pinned reports and deal links (state §0.328; Jeff, 3 Dec: "Every pipeline"): a quota has no pipeline in it, and Sales
-    // Manager, the digest and an emailed report count every one. Home's own figures read the member's deals by owner id from
-    // every loaded deal, never through the slice (§0.350, Q5). The Pipeline board alone follows the pipeline picked under its
-    // Filter, and names it.
-    const visibleAllPipelines = applyViewingFilter(
-        (opportunities || []).filter(opp => isRepVisible(opp.salesRep))
-    );
+    // Every pipeline's deals the caller may see — what Reports and Quick log count, and Home's pinned reports and deal
+    // links (state §0.328; Jeff, 3 Dec: "Every pipeline"): a quota has no pipeline in it, and Sales Manager, the digest and
+    // an emailed report count every one. Home's own figures read the member's deals by owner id from every loaded deal
+    // (§0.350). The Viewing slice narrows none of it (state §0.354, Q5 A): it narrows the Pipeline board and the Tasks tab
+    // alone, by owner id, where it is drawn and said (src/utils/viewingSlice.js). The Pipeline board alone follows the
+    // pipeline picked under its Filter, and names it.
+    const visibleAllPipelines = (opportunities || []).filter(opp => isRepVisible(opp.salesRep));
     const visibleOpportunities = visibleAllPipelines.filter(opp => inPipeline(opp) === activePipeline.id);
     const visibleAccounts = (accounts || [])
         .filter(acc => isRepVisible(acc.accountOwner))
         .filter(acc => !acc.parentAccountId && !acc.parentId);
     const visibleContacts = (contacts || []).filter(c => isRepVisible(c.assignedRep));
-    const visibleTasks = (() => {
-        let base = (tasks || []).filter(t => isRepVisible(t.assignedTo));
-        if (viewingRep) base = base.filter(t => t.assignedTo === viewingRep);
-        else if (viewingTeam) {
-            const names = new Set((settings.users || []).filter(u => u.team === viewingTeam).map(u => u.name));
-            base = base.filter(t => names.has(t.assignedTo));
-        } else if (viewingTerritory) {
-            const names = new Set((settings.users || []).filter(u => u.territory === viewingTerritory).map(u => u.name));
-            base = base.filter(t => names.has(t.assignedTo));
-        }
-        return base;
-    })();
+    // The tasks the caller may see — never through the Viewing slice, which the Tasks tab applies itself (state §0.354).
+    const visibleTasks = (tasks || []).filter(t => isRepVisible(t.assignedTo));
     const visibleActivities = (activities || []).filter(a => {
         if (!a.opportunityId) return true;
         const opp = (opportunities || []).find(o => o.id === a.opportunityId);
@@ -1942,9 +1910,7 @@ loadMyProfile(organization?.id || null);
         accShowAllClosed, setAccShowAllClosed,
         accShowAllContacts, setAccShowAllContacts,
         // Viewing/filtering (managers)
-        viewingRep, setViewingRep,
-        viewingTeam, setViewingTeam,
-        viewingTerritory, setViewingTerritory,
+        viewingRep, setViewingRep,   // a rep's app id: the Pipeline board and the Tasks tab narrow to their records (state §0.354)
         // UI state
         exportingCSV, setExportingCSV,
         getKpiColor,
@@ -1970,9 +1936,6 @@ loadMyProfile(organization?.id || null);
         // Navigation
         activeTab, setActiveTab: navigateTo,   // the guarded switch (state §0.170)
         activePipelineId, setActivePipelineId,
-        allRepNames,
-        allTeamNames,
-        allTerritoryNames,
         // Quotes & Price Book
         loadQuotes, loadProducts,
         handleSaveQuote,
@@ -2134,7 +2097,9 @@ loadMyProfile(organization?.id || null);
                     TASKS
                     {(() => {
                         const now = new Date(); now.setHours(0,0,0,0);
-                        const overdueCount = visibleTasks.filter(t => {
+                        // The Tasks tab's badge counts what the tab shows: under the Viewing slice the rep's own (§0.354;
+                        // Jeff, 14 Dec: "Follow the slice").
+                        const overdueCount = slicedTo(visibleTasks, viewingRep, activeOrgId).filter(t => {
                             const s = t.status || (t.completed ? 'Completed' : 'Open');
                             return (s === 'Open' || s === 'In-Process') && t.dueDate && new Date(t.dueDate + 'T12:00:00') < now;
                         }).length;

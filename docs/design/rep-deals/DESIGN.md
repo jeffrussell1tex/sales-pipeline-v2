@@ -510,6 +510,8 @@ Each batch below lists its own tests.
   - Home, Reports and Quick log show what they show with no slice set.
   - Clear restores.
 
+**As built (§0.354, 14 Dec):** as above, with these. Jeff added the Tasks banner ("Add the banner (Recommended)"), and on the review: under a slice the Tasks calendar shows none of the viewer's own meetings and says so ("Hide mine, say so"), and the phone's Tasks badge follows the slice ("Follow the slice"); New task / New deal under a slice filed ("File it for later"). EP3 was not unchanged: it pinned the `applyViewingFilter(` wrapper, and is re-read (the list loses the slice, not the narrowing). The slice and its words live in src/utils/viewingSlice.js, the banner in src/components/ui/ViewingBanner.jsx; Tasks' Mine reads `isMineOrOpen`; the Tasks tab waits for no team (the banner says "a member" until it is read); Pipeline's dead Team filter went too; the guard is tests/viewing-slice.test.mjs.
+
 ### B5 — Pipeline filters
 
 **Files:**

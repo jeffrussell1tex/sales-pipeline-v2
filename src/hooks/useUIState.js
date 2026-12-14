@@ -27,10 +27,9 @@ export function useUIState() {
     const [myProfile, setMyProfile] = useOrgBoundState(resets, null);
     const [profileForm, setProfileForm] = useOrgBoundState(resets, { firstName: '', lastName: '', email: '', phone: '', title: '' });
 
-    // Viewing/filtering (managers)
+    // The Viewing slice (managers): a rep's app id, set by Sales Manager's Pipeline / Their pipeline — the Pipeline board
+    // and the Tasks tab narrow to that rep's records (state §0.354, src/utils/viewingSlice.js). The org's: a switch clears it.
     const [viewingRep, setViewingRep] = useOrgBoundState(resets, null);
-    const [viewingTeam, setViewingTeam] = useOrgBoundState(resets, null);
-    const [viewingTerritory, setViewingTerritory] = useOrgBoundState(resets, null);
 
     // Detail panels
     const [contactShowAllDeals, setContactShowAllDeals] = useOrgBoundState(resets, false);
@@ -94,8 +93,6 @@ export function useUIState() {
         myProfile, setMyProfile,
         profileForm, setProfileForm,
         viewingRep, setViewingRep,
-        viewingTeam, setViewingTeam,
-        viewingTerritory, setViewingTerritory,
         contactShowAllDeals, setContactShowAllDeals,
         accShowAllClosed, setAccShowAllClosed,
         accShowAllContacts, setAccShowAllContacts,
