@@ -717,7 +717,7 @@ export default function ModalLayer() {
                             onProgress(0, totalProgress);
                             const res = await bulk.postNew('/.netlify/functions/opportunities', oppsWithIds, { onProgress, progressTotal: totalProgress, stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
-                            if (res.landed.length > 0) setOpportunities(prev => [...prev, ...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser)]);
+                            if (res.landed.length > 0) setOpportunities(prev => [...prev, ...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);   // the org it was sent to: Mine and the filters read it (§0.355)
                             created = res.landed.length;
                             const receipt = receiptFromInsert(res);
                             phases.push(receipt);

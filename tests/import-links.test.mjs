@@ -497,7 +497,7 @@ test("THE IMPORTER RULE, RUN (state §0.217, the review): only a row naming no o
     assert.equal(heldAsStamped([{ id: 'e', ownerId: 'usr_k', salesRep: '' }], 'salesRep', 'usr_k', 'Karen Russell')[0].salesRep, 'Karen Russell', 'a deal likewise');
     const ml = code(read('src/components/layout/ModalLayer.jsx'));
     assert.ok(ml.includes("setContacts(prev => [...prev, ...heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser)]);"), "the contact import's copy");
-    assert.ok(ml.includes("setOpportunities(prev => [...prev, ...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser)]);"), "the deal import's copy");
+    assert.ok(ml.includes("setOpportunities(prev => [...prev, ...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);"), "the deal import's copy — carrying the org it was sent to (§0.355)");
 });
 
 test("THE GUARD (state §0.216): the modal plans the contact and deal imports at Preview, an Overwrite sends the cells the file fills, and the Results count the new companies and say the owner names", () => {

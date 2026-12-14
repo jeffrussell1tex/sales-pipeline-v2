@@ -951,7 +951,9 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.354, B4: 115 entries holding 151 sites — the Viewing slice by id where it is drawn, App's name slice and
+// THE CEILING (§0.355, B5: 111 entries holding 147 sites — Pipeline's Rep and Territory filters and Mine moved onto the rule
+// (five), and one added with Jeff's words, 14 Dec: "Hold it in the ledger" — a saved view's old rep name read as the one
+// member of exactly that name (repFilter.js). §0.354, B4: 115 entries holding 151 sites — the Viewing slice by id where it is drawn, App's name slice and
 // its dead Team and Territory branches gone, Tasks' Mine on isMineOrOpen, Pipeline's dead Team filter gone. §0.351, B3: 125 entries holding 167 sites — Sales Manager's thirteen moved onto the rule and the Monday
 // digest's team match onto teamMemberIds (Jeff, 13 Dec: "Move it in B3"), and three added with Jeff's words: Q9 A's
 // team-name fallback "held by the guard" (two sites, teamMembership.js) and the territory's "List, then name" (one). §0.350, B2: 136 entries holding 178 sites — Home's four moved onto the rule. §0.349, B1: 140 holding 182,
@@ -961,7 +963,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 115, sites: 151 };
+const CEILING = { entries: 111, sites: 147 };
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1001,10 +1003,6 @@ const HELD = new Map([
     ['src/Tabs/LeadsTab.jsx D7 !lead.assignee', { n: 2, until: 'B12f', why: 'the lead window\'s next action decides unassigned by the display name (lead.assignee), where the Distribute pool decides it by owner id — B12f: by id (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
     ['src/Tabs/LeadsTab.jsx D8 l.ownerId === currentUserId', { n: 1, until: 'B6', why: 'Leads\' Mine by a hand id check — B6: isOwnedBy (Leads\' Mine shows only the member\'s own, Q3; LeadsTab.jsx:1143-1144)' }],
     ['src/Tabs/LeadsTab.jsx D8 l.ownerId === id', { n: 1, until: 'B12f', why: 'the Distribute panel\'s load bars count by owner id by hand — B12f: isOwnedBy (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
-    ['src/Tabs/PipelineTab.jsx D1 u.name === (opp.salesRep || opp.assignedTo)', { n: 1, until: 'B5', why: 'Pipeline\'s Territory filter finds the member by the deal\'s stored name — B5, territoryMemberIds (its dead Team filter went in B4, §0.354)' }],
-    ['src/Tabs/PipelineTab.jsx D2 .includes(opp.assignedTo)', { n: 1, until: 'B5', why: 'Pipeline\'s Rep filter by stored name (:535) — B5: inMembers over the picked ids' }],
-    ['src/Tabs/PipelineTab.jsx D2 .includes(opp.salesRep)', { n: 1, until: 'B5', why: 'Pipeline\'s Rep filter by stored name (:535) — B5: inMembers over the picked ids' }],
-    ['src/Tabs/PipelineTab.jsx D8 r.ownerId === currentUserId', { n: 1, until: 'B5', why: 'Pipeline\'s Mine by a hand id check — B5: isMineOrOpen (DESIGN.md B5, :377-378)' }],
     ['src/Tabs/ReportsTab.jsx D1 (a.rep||a.salesRep||a.assignedTo||a.author)===r.rep', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D1 (o.salesRep||o.assignedTo)===r.rep', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D1 (o.salesRep||o.assignedTo)===rep', { n: 4, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
@@ -1077,7 +1075,9 @@ const HELD = new Map([
     ['netlify/functions/_ownership.mjs D7 !held.trim()', { n: 1, until: 'B12a', why: 'keepsOwner: a blank name sent keeps an owned row only where its stored name is blank too — B12a: a body ownerId equal to the stored one keeps the owner (DESIGN.md B12a, _ownership.mjs:155-166)' }],
     ['netlify/functions/merge.mjs D1 name === String(surv[key] ?? \'\')', { n: 1, until: 'kept', why: 'mergedOwnerId: the name a merge keeps pairs with the record that held it, its ownerId carried — kept (DESIGN.md B1, kept at the end; wrong only when both records show one text with two owners, §8)' }],
     ['netlify/functions/merge.mjs D1 name === String(arch[key] ?? \'\')', { n: 1, until: 'kept', why: 'mergedOwnerId: the name a merge keeps pairs with the record that held it, its ownerId carried — kept (DESIGN.md B1, kept at the end)' }],
-    ['src/Tabs/PipelineTab.jsx D2 .includes(u.territory)', { n: 1, until: 'B5', why: 'Pipeline\'s Territory filter on the member found by the deal\'s stored name — B5: territoryMemberIds (Q9)' }],
+    // §0.355, B5 (Jeff, 14 Dec: "Hold it in the ledger"): a Pipeline saved view kept in this browser holds its rep by name
+    // (views saved before B5); read as the ONE member of exactly that name, else held — matching no deal, said.
+    ['src/utils/repFilter.js D4 u.name.trim() === name', { n: 1, until: 'kept', why: 'Jeff, 14 Dec: "Hold it in the ledger" — a saved view\'s old rep name read as the one member of exactly that name, else held (repEntryOf); new views hold ids, or a held name as it was saved (savedRepOf) — kept' }],
     ['src/Tabs/ReportsTab.jsx D7 !l.assignedTo', { n: 1, until: 'B8', why: 'the leads report\'s Unassigned count by the display name — B8: hasNoMemberOwner (DESIGN.md B8, :1784)' }],
     ['src/Tabs/ReportsTab.jsx D5 [u.territory]', { n: 3, until: 'B9', why: 'the territory grid\'s rep map by territory, its deals then read by rep name — B9: the owner\'s territory by id (Q9; DESIGN.md B9, :4066-4077)' }],
     ['src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx D4 (u.id||u.name) === id', { n: 1, until: 'kept', why: 'a crew\'s member list may hold a legacy name (§0.221) — kept, as :183' }],
@@ -1131,7 +1131,8 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // Kept (Q11 A, Q14 A and the design's "kept at the end"): the Manager narrowing by managedReps, the name-only
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
-    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B5 >= 1, JSON.stringify(by));
+    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B6 >= 1, JSON.stringify(by));
+    assert.equal(by.B5, undefined, 'B5 (Pipeline filters) is built: its entries are gone (state §0.355)');
     assert.equal(by.B4, undefined, 'B4 (the Viewing slice) is built: its entries are gone (state §0.354)');
     assert.equal(by.B2, undefined, 'B2 (Home) is built: its entries are gone (state §0.350)');
     assert.equal(by.B3, undefined, 'B3 (Sales Manager) is built: its entries are gone (state §0.351)');
@@ -1258,7 +1259,7 @@ test('teeth: the sites the design names as matched today are in the scan', () =>
         'src/App.jsx D3 isRepVisible(opp.salesRep)',
         'netlify/functions/spiff-claims.mjs D3 sameName(c.repName, me)',
         'netlify/functions/public-api.mjs D6 eq(opportunities.salesRep, params.rep)',
-        'src/Tabs/PipelineTab.jsx D8 r.ownerId === currentUserId',
+        'src/Tabs/AccountsTab.jsx D8 r.ownerId === currentUserId',   // Pipeline's went in B5 (state §0.355)
         'netlify/functions/_ownership.mjs D1 sent === held',
     ]) assert.ok(keys.has(key), key);
     assert.ok(!SCAN.hits.some((h) => /rs\.rep\.id/.test(h.key)), 'rs.rep.id — by id — never flagged');

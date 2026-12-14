@@ -5,6 +5,7 @@ import { todayLocal, calendarDays } from '../utils/dateLocal';
 import { T } from '../tokens.js';
 import { commitStagesOf, laneReader } from '../utils/stages.js';
 import { countedProbability } from '../utils/dealProbability.js';
+import { rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 
 // ── Tokens — exact match to PipelineTab ──────────────────────
 
@@ -90,7 +91,7 @@ function TableHeader({ canSeeAll, selectMode }) {
 }
 
 // ── Table row ─────────────────────────────────────────────────
-function TableRow({ opp, canSeeAll, dealScoreOf, onEdit, selectMode, isSelected, onToggleSelect }) {
+function TableRow({ opp, canSeeAll, dealScoreOf, onEdit, selectMode, isSelected, onToggleSelect, repWords }) {
     const [hover, setHover] = useState(false);
 
     // The deal's win chance, the server's (AI scoring batch 2A); none while Deal scoring is off or before it is scored.
@@ -146,8 +147,8 @@ function TableRow({ opp, canSeeAll, dealScoreOf, onEdit, selectMode, isSelected,
 
             {/* Rep — admins/managers only */}
             {canSeeAll && (
-                <div style={{ color: T.inkMid, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 8, fontSize: 11 }}>
-                    {opp.salesRep || opp.assignedTo || '—'}
+                <div title={repWords} style={{ color: T.inkMid, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 8, fontSize: 11 }}>
+                    {repWords}
                 </div>
             )}
 
@@ -322,6 +323,9 @@ export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode 
     const commitStages = commitStagesOf(settings);   // the org's last two open stages (state §0.299)
     const laneOf = laneReader(settings);   // a deal's own forecast category, else its stage (state §0.301)
     const funnelStages = settings?.funnelStages;
+    // Whose a deal is, drawn by its owner id (Q4, state §0.355): the current name, '(former member)', '(not a member)',
+    // else Unassigned — the tab waits for the team before it draws this list.
+    const roster = React.useMemo(() => rosterById(settings?.users), [settings?.users]);
 
     // The tab decides what the list shows. Its "All open" default already
     // excludes closed deals when no stage filter is set; when the Filter popover
@@ -403,6 +407,7 @@ export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode 
                                     selectMode={selectMode}
                                     isSelected={selectedOpps.includes(opp.id)}
                                     onToggleSelect={toggleSelect}
+                                    repWords={canSeeAll ? ownerWords(ownerShownOf(opp, roster, 'opportunity')) : undefined}
                                 />
                             ))
                     ) : (

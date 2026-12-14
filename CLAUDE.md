@@ -150,6 +150,13 @@ One commit per verified batch; doc patch in the same commit.
   rep's own records by id whatever Mine or All says (`slicedTo`,
   src/utils/viewingSlice.js), each saying so (`ViewingBanner`, their current
   name); Home, Reports and Quick log never read it (tests/viewing-slice.test.mjs).
+  Since §0.355 Pipeline (B5): the Rep box offers members by id — active reps
+  and every member owning a deal the role sees here (`repChoices`,
+  src/utils/repFilter.js); "Me" the viewer by id; the Rep and Territory
+  filters `inMembers` in the org, Mine `isMineOrOpen`; the box opens as the
+  filter stands, Reset All reps; a saved view's old name the one member of
+  it, else held — matching no deal, greyed and said; the rep drawn and
+  exported by id (tests/pipeline-filters.test.mjs).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow

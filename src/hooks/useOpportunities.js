@@ -216,8 +216,11 @@ export function useOpportunities(deps) {
                         loadOpportunities();
                     } else data = await res.json().catch(() => ({}));
                     if (!stillOrg(askedOrg)) return;
-                    if (data) setOpportunities(prev => [...prev, data.opportunity || newOpp]);
-                    if (data) deps.onDealElsewhere?.(data.opportunity || newOpp);   // made in a pipeline that is not on screen: said (state §0.297) — not one an earlier press made, its pill since moved
+                    // The copy kept when the answer holds no deal carries the org it was sent to (state §0.355, as the
+                    // task's, §0.354): Mine reads a deal of this org by the rule.
+                    const keptNew = { ...newOpp, orgId: askedOrg };
+                    if (data) setOpportunities(prev => [...prev, data.opportunity || keptNew]);
+                    if (data) deps.onDealElsewhere?.(data.opportunity || keptNew);   // made in a pipeline that is not on screen: said (state §0.297) — not one an earlier press made, its pill since moved
                     addAudit('create', 'opportunity', newId, enrichedData.opportunityName || enrichedData.account || newId, enrichedData.account || '');
                     // SMS: deal assigned to rep on creation
                     if (enrichedData.salesRep) {
@@ -280,7 +283,7 @@ export function useOpportunities(deps) {
             const newId = formData.id || ('id_' + crypto.randomUUID());   // given when the dialog opened: a retry is the same deal
             const { fromLeadId, ...enrichedNew } = enriched;   // as the window's create (state §0.253)
             const newOpp = { ...enrichedNew, id: newId, pipelineId: enrichedNew.pipelineId || activePipeline.id };   // the pipeline picked in the window (state §0.297)
-            setOpportunities(prev => [...prev, newOpp]);
+            setOpportunities(prev => [...prev, { ...newOpp, orgId: askedOrg }]);   // shown in this org's Mine before its answer (§0.355)
             const r = await dbWrite('/.netlify/functions/opportunities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newOpp) });
             if (!stillOrg(askedOrg)) return stopped();
             // Already stored: the dialog's earlier press landed — the list read again. One whose answer proves nothing keeps the

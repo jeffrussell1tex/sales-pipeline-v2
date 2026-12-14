@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
-import { canEditCrm, NON_REP_ROLES } from '../utils/roles.js';
+import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 // "Score all deals": who may ask Claude, and what a deal keeps of an answer (state §0.238).
 import { isoLocal, todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
@@ -15,6 +15,9 @@ import ListView from '../components/ListView';
 import { T } from '../tokens.js';
 import { slicedTo, viewingNameOf } from '../utils/viewingSlice.js';
 import ViewingBanner from '../components/ui/ViewingBanner.jsx';
+// The Rep and Territory filters and Mine by owner id (state §0.355, B5): the rule, the Rep box's side of it, a territory's members.
+import { isMineOrOpen, inMembers, rosterById, ownerShownOf, ownerWords, ownerExportName } from '../utils/recordOwner.js';
+import { ME, ALL, repChoices, repEntriesOf, savedRepOf, viewFiltersOf, repIdsOf, repDraftOf, heldRepWords, heldRepOfView, territoriesKnownOf, territoryIdsOf, heldTerritoryWords, repFilterNote } from '../utils/repFilter.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 const stageColor = (s) => T.stages[s] || T.inkMuted;
@@ -49,13 +52,15 @@ function FilterPanel({
     pipelineStageFilter,   setPipelineStageFilter,
     pipelineRepFilter,     setPipelineRepFilter,
     pipelineTerritoryFilter, setPipelineTerritoryFilter,
-    allReps, allTerritories, stages,
-    getQuarter, getQuarterLabel, currentUser, canSeeAll,
+    repOptions, users, allTerritories, knownTerritories, stages,
+    getQuarter, getQuarterLabel, myIdHere,
 }) {
     const [draftPipeline,   setDraftPipeline]   = useState(activePipeline?.id || null);
     const [draftTimeWindow, setDraftTimeWindow] = useState(pipelineQuarterFilter[0] || 'allTime');
     const [draftStage,      setDraftStage]      = useState(pipelineStageFilter[0]   || '__allOpen__');
-    const [draftRep,        setDraftRep]        = useState(pipelineRepFilter[0]     || (canSeeAll ? '__all__' : '__me__'));
+    // The Rep box opens on the filter as it stands — none reads All reps, for every role (state §0.355; Jeff, 14 Dec:
+    // "Open as it is, Reset to All"): it opened on Me for a rep with no filter set, so an untouched Apply narrowed the board.
+    const [draftRep,        setDraftRep]        = useState(() => repDraftOf(pipelineRepFilter, myIdHere));
     const [draftTerritory,  setDraftTerritory]  = useState(pipelineTerritoryFilter[0] || '__all__');
 
     useEffect(() => {
@@ -63,7 +68,7 @@ function FilterPanel({
             setDraftPipeline(activePipeline?.id || null);
             setDraftTimeWindow(pipelineQuarterFilter[0] || 'allTime');
             setDraftStage(pipelineStageFilter[0] || '__allOpen__');
-            setDraftRep(pipelineRepFilter[0] || (canSeeAll ? '__all__' : '__me__'));
+            setDraftRep(repDraftOf(pipelineRepFilter, myIdHere));
             setDraftTerritory(pipelineTerritoryFilter[0] || '__all__');
         }
     }, [open]);
@@ -72,6 +77,10 @@ function FilterPanel({
     useLocalLayer(open, { onClose });
 
     if (!open) return null;
+
+    // What the boxes hold that their options leave out — drawn as itself, disabled (§0.320).
+    const heldRep  = heldRepWords(draftRep, repOptions, users);
+    const heldTerr = heldTerritoryWords(draftTerritory, allTerritories, knownTerritories);
 
     const today    = new Date();
     const currentQ = getQuarter(isoLocal(today));
@@ -96,8 +105,9 @@ function FilterPanel({
         // "This quarter" on reopen (Jeff, 11 Sep).
         setPipelineQuarterFilter(draftTimeWindow === 'allTime' ? [] : [draftTimeWindow]);
         setPipelineStageFilter(draftStage === '__allOpen__' ? [] : [draftStage]);
-        if (draftRep === '__all__') setPipelineRepFilter([]);
-        else if (draftRep === '__me__') setPipelineRepFilter([currentUser]);
+        // By id (state §0.355): Me stays Me — whoever looks, by their id here; a pick is the member's id; a held entry an
+        // untouched Apply keeps.
+        if (draftRep === ALL) setPipelineRepFilter([]);
         else setPipelineRepFilter([draftRep]);
         setPipelineTerritoryFilter(draftTerritory === '__all__' ? [] : [draftTerritory]);
         onApply();
@@ -108,7 +118,7 @@ function FilterPanel({
         setDraftPipeline(defaultPipelineOf(allPipelines).id);
         setDraftTimeWindow('allTime');
         setDraftStage('__allOpen__');
-        setDraftRep('__me__');
+        setDraftRep(ALL);
         setDraftTerritory('__all__');
     };
 
@@ -163,19 +173,21 @@ function FilterPanel({
                 <div style={{ marginBottom: 14 }}>
                     <label style={fieldLabel}>Rep</label>
                     <select value={draftRep} onChange={e => setDraftRep(e.target.value)} style={selStyle}>
-                        <option value="__me__">Me</option>
-                        <option value="__all__">All reps</option>
-                        {allReps.filter(r => r !== currentUser).map(r => (
-                            <option key={r} value={r}>{r}</option>
+                        <option value={ME}>Me</option>
+                        <option value={ALL}>All reps</option>
+                        {repOptions.map(c => (
+                            <option key={c.value} value={c.value}>{c.label}</option>
                         ))}
+                        {heldRep && <option value={draftRep} disabled>{heldRep}</option>}
                     </select>
                 </div>
-                {allTerritories.length > 0 && (
+                {(allTerritories.length > 0 || heldTerr) && (
                     <div style={{ marginBottom: 16 }}>
                         <label style={fieldLabel}>Territory</label>
                         <select value={draftTerritory} onChange={e => setDraftTerritory(e.target.value)} style={selStyle}>
                             <option value="__all__">All territories</option>
                             {allTerritories.map(t => <option key={t} value={t}>{t}</option>)}
+                            {heldTerr && <option value={draftTerritory} disabled>{heldTerr}</option>}
                         </select>
                     </div>
                 )}
@@ -246,20 +258,20 @@ function ViewIcon({ name, active }) {
 }
 
 // ── Chip button ──────
-function Chip({ label, active, count, onClick, onDelete }) {
+function Chip({ label, active, count, onClick, onDelete, held }) {
     // Each side by itself: a changed `border` shorthand overwrote the side set apart from it
     // when a chip turned active or back (state §0.179).
     const edge = `1px solid ${active ? T.ink : T.border}`;
     return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 0 }}>
-        <button onClick={onClick} style={{
+        <button onClick={onClick} title={held || undefined} style={{
             display: 'inline-flex', alignItems: 'center', gap: 5,
             padding: '5px 10px', paddingRight: onDelete ? 7 : 10,
             borderTop: edge, borderBottom: edge, borderLeft: edge,
             borderRight: onDelete ? 'none' : edge,
             borderRadius: onDelete ? `${T.rSm}px 0 0 ${T.rSm}px` : T.rSm,
             background: active ? T.ink : 'transparent',
-            color: active ? T.surface : T.ink,
+            color: active ? T.surface : held ? T.inkMuted : T.ink,
             fontSize: 12, fontWeight: active ? 600 : 400,
             cursor: 'pointer', fontFamily: T.sans, transition: 'all 120ms', whiteSpace: 'nowrap',
         }}>
@@ -344,12 +356,12 @@ export default function PipelineTab() {
     const {
         opportunities, setOpportunities,
         accounts, contacts, activities, settings,
-        currentUser, currentUserId, userRole, canSeeAll,
+        myIdHere, userRole, canSeeAll,
         stages, exportToCSV, exportingCSV,
         showConfirm, softDelete, addAudit,
         getStageColor, getQuarter, getQuarterLabel,
         dealScoreOf,
-        visibleOpportunities: allVisibleOpportunities, getKpiColor,
+        visibleOpportunities: allVisibleOpportunities, visibleAllPipelines, getKpiColor,
         setUndoToast, activePipeline, allPipelines,
         handleDeleteDeals, handleSave, completeLostSave,
         viewingRep, setViewingRep,
@@ -370,9 +382,9 @@ export default function PipelineTab() {
     // ── Mine/All scope (§0.52) ─────────────────────────────
     // Persisted PREFERENCE only — never data. An unrecognised stored value
     // renders as Mine (§16's unmatched-select rule). The filter keys on
-    // ownerId, never the display name (§18b22); a null currentUserId during
-    // the ?me=true load window fails closed, matching getCallerId. Unassigned
-    // rows stay visible under Mine, matching the server's read policy.
+    // owner id, never the display name — the rule (isMineOrOpen, state §0.355): the member's own deals and
+    // the open pool, in this org; nothing while the member is not known here (the board says so).
+    // Unassigned rows stay visible under Mine, matching the server's read policy.
     const [scope, setScope] = useState(() => localStorage.getItem('tab:pipeline:scope') === 'all' ? 'all' : 'mine');
     const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:pipeline:scope', v); };
     // The Viewing slice (state §0.354, Q5 A): with a rep's id set, the board is that rep's own deals by owner id in this
@@ -380,8 +392,11 @@ export default function PipelineTab() {
     const visibleOpportunities = React.useMemo(() => viewingRep
         ? slicedTo(allVisibleOpportunities, viewingRep, activeOrgId)
         : scope === 'mine'
-            ? allVisibleOpportunities.filter(r => !r.ownerId || r.ownerId === currentUserId)
-            : allVisibleOpportunities, [viewingRep, activeOrgId, scope, allVisibleOpportunities, currentUserId]);
+            ? allVisibleOpportunities.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId }))
+            : allVisibleOpportunities, [viewingRep, activeOrgId, scope, allVisibleOpportunities, myIdHere]);
+
+    // The roster by id: whose a deal is, drawn (Q4) — its owner's current name, '(former member)', '(not a member)'.
+    const roster = React.useMemo(() => rosterById(settings?.users), [settings?.users]);
 
     // Whose the slice is, by their current name on this org's roster.
     const viewingName = viewingRep ? viewingNameOf(viewingRep, settings?.users) : null;
@@ -444,7 +459,7 @@ export default function PipelineTab() {
         persistSavedViews([...savedViews, {
             id: Date.now().toString(), name,
             preset: smartPreset, quarter: pipelineQuarterFilter,
-            stage: pipelineStageFilter, rep: pipelineRepFilter,
+            stage: pipelineStageFilter, rep: pipelineRepFilter.map(savedRepOf),
             territory: pipelineTerritoryFilter,
         }]);
         setSaveDialogOpen(false);
@@ -453,11 +468,14 @@ export default function PipelineTab() {
     const deleteSavedView = (id) => persistSavedViews(savedViews.filter(v => v.id !== id));
 
     const applySavedView = (view) => {
-        setSmartPreset(view.preset || null);
-        setPipelineQuarterFilter(view.quarter   || []);
-        setPipelineStageFilter(view.stage       || []);
-        setPipelineRepFilter(view.rep           || []);
-        setPipelineTerritoryFilter(view.territory || []);
+        // Every filter the view holds, its rep read by id (state §0.355): an old name the one member of exactly that
+        // name, else held — matching no deal, said, the view's other filters applied still (Jeff: "Match nothing, say so").
+        const f = viewFiltersOf(view, settings?.users);
+        setSmartPreset(f.preset);
+        setPipelineQuarterFilter(f.quarter);
+        setPipelineStageFilter(f.stage);
+        setPipelineRepFilter(f.rep);
+        setPipelineTerritoryFilter(f.territory);
     };
 
     // ── Smart presets ─────────────────────────────────────────
@@ -499,15 +517,15 @@ export default function PipelineTab() {
     ];
     window.__pipelineFilterOptions = timeFilterOpts;
 
-    // The Rep slicer lists reps only — the one non-rep list (src/utils/roles.js), as Reports does.
-    const excludedRoles = new Set(NON_REP_ROLES);
-    const allReps2 = canSeeAll ? [...new Set([
-        ...(settings.users||[]).filter(u => u.name && !excludedRoles.has(u.userType)).map(u => u.name),
-        ...visibleOpportunities.filter(o => o.salesRep).map(o => o.salesRep),
-    ])].sort() : [];
-    const allTerritories2 = canSeeAll
-        ? [...new Set((settings.users||[]).filter(u => u.territory).map(u => u.territory))].sort()
-        : [];
+    // The Rep box: members by id — every active rep and every member who owns a deal here, whatever their role (state
+    // §0.355; Jeff, 14 Dec: "Owners of deals" — of every pipeline's deals the role sees, not the one picked); never a
+    // name off a deal. The territories: the saved list's and every one a member stands in (territoriesKnownOf).
+    const repOptions = canSeeAll ? repChoices(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId }) : [];
+    const knownTerritories = territoriesKnownOf(settings?.users, settings?.territories);
+    const allTerritories2 = canSeeAll ? knownTerritories : [];
+    // The members the filters pick, by id: the Rep filter's (Me while known; a held entry no one), the territory's.
+    const repIds = repIdsOf(pipelineRepFilter, myIdHere);
+    const territoryIds = territoryIdsOf(pipelineTerritoryFilter, settings?.users, settings?.territories);
 
     // ── Filtered opps — "All open" preset always excludes closed ─
     const pipelineFilteredOpps = visibleOpportunities
@@ -530,12 +548,11 @@ export default function PipelineTab() {
             if (pipelineStageFilter.includes('__allOpen__')) return opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost';
             return pipelineStageFilter.includes(opp.stage);
         })
-        .filter(opp => pipelineRepFilter.length === 0 || pipelineRepFilter.includes(opp.salesRep) || pipelineRepFilter.includes(opp.assignedTo))
-        .filter(opp => {
-            if (pipelineTerritoryFilter.length === 0) return true;
-            const u = (settings.users||[]).find(u => u.name === (opp.salesRep || opp.assignedTo));
-            return u && pipelineTerritoryFilter.includes(u.territory);
-        });
+        .filter(opp => pipelineRepFilter.length === 0 || inMembers(opp, repIds, { orgId: activeOrgId }))
+        .filter(opp => pipelineTerritoryFilter.length === 0 || inMembers(opp, territoryIds, { orgId: activeOrgId }));
+
+    // What the board says while the Rep filter, or Mine, can show none of what it asks for.
+    const repNote = repFilterNote(pipelineRepFilter, { me: myIdHere, users: settings?.users, mine: scope === 'mine', slice: viewingRep });
 
     const smartFilteredOpps = React.useMemo(() => {
         if (smartPreset === 'stalled')  return pipelineFilteredOpps.filter(o => stalledOpps.some(s => s.id === o.id));
@@ -572,7 +589,7 @@ export default function PipelineTab() {
                 o.probability == null ? '' : o.probability + '%',   // none is none: 0% came back by an import as a 0 (state §0.300)
                 weightedVal,
                 o.forecastedCloseDate || '',
-                o.salesRep || '',
+                ownerExportName(ownerShownOf(o, roster, 'opportunity')),
                 win ? win.score : '',
                 daysInStage,
             ];
@@ -720,12 +737,14 @@ export default function PipelineTab() {
                         setPipelineRepFilter={setPipelineRepFilter}
                         pipelineTerritoryFilter={pipelineTerritoryFilter}
                         setPipelineTerritoryFilter={setPipelineTerritoryFilter}
-                        allReps={allReps2}
+                        repOptions={repOptions}
+                        users={settings?.users}
                         allTerritories={allTerritories2}
+                        knownTerritories={knownTerritories}
                         stages={stagesDrawn(stages, [...visibleOpportunities, ...pipelineStageFilter.filter(s => s !== '__allOpen__').map(stage => ({ stage }))])}
                         getQuarter={getQuarter}
                         getQuarterLabel={getQuarterLabel}
-                        currentUser={currentUser}
+                        myIdHere={myIdHere}
                     />
                 </div>
             </div>
@@ -742,6 +761,7 @@ export default function PipelineTab() {
                 <span style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans, marginRight: 3 }}>Saved</span>
                 {savedViews.map(v => (
                     <Chip key={v.id} label={v.name} active={false}
+                        held={(w => w && `${w}: this view's Rep matches no deal`)(heldRepOfView(v.rep, settings?.users))}
                         onClick={() => applySavedView(v)}
                         onDelete={(e) => { e?.stopPropagation(); deleteSavedView(v.id); }}
                     />
@@ -754,6 +774,8 @@ export default function PipelineTab() {
                     + Save current
                 </button>
             </div>
+
+            {repNote && <div role="status" style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, padding: '0 0 8px' }}>{repNote}</div>}
 
             {/* ── View switcher row ─────────────────────────────── */}
             <div style={{ display: 'flex', alignItems: 'center', borderBottom: `1px solid ${T.border}`, marginBottom: 2 }}>
@@ -820,7 +842,7 @@ export default function PipelineTab() {
                                     <div className="mobile-card-top">
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                             <div className="mobile-card-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{opp.opportunityName || opp.account || 'Unnamed'}</div>
-                                            <div className="mobile-card-sub">{opp.account}{opp.site ? ' · ' + opp.site : ''}{opp.salesRep ? ` · ${opp.salesRep}` : ''}</div>
+                                            <div className="mobile-card-sub">{opp.account}{opp.site ? ' · ' + opp.site : ''}{` · ${ownerWords(ownerShownOf(opp, roster, 'opportunity'))}`}</div>
                                         </div>
                                         <div className="mobile-card-arr">${((parseFloat(opp.arr)||0)/1000).toFixed(0)}K</div>
                                     </div>
