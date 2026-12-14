@@ -4160,7 +4160,7 @@ through `dbFetch`.
 
 1. **The names are the opportunities table's** (db/schema.ts) — the client keeps them (useOpportunities makes `arr` a number and adds `closeQuarter`).
 2. **A fallback is harmless; a missing name read alone is the bug** — `o.arr || o.revenue` reads `arr`; `o.value ? … : ''` reads nothing.
-3. **A list built with more says so** — a map returning `{ ...o, flags }` — and the names it adds are read off that list only.
+3. **A list built with more says so** — a map returning `{ ...o, flags }` — and the names it adds are read off that list only. A cut of it carries the same (`stuckDealsAll.slice(0, 8)` keeps its map's `daysSince`): the guard follows a list's name through each declaration it goes by, each name once (§0.352). A list it reads is one named for deals — `…Deals`, `…Opps`, `…DealsAll` — so a deal list is named so.
 4. **The guard is a parse, not a list** — tests/deal-fields.test.mjs walks src/ and netlify/functions/: every field read off an element of a deal list, or off a variable named for a deal, against the table. The reads left are recorded with their reasons (KNOWN), and a recorded read no longer made fails too.
 
 ## 18b83. A Value One Endpoint Computes Is Written By That Endpoint Alone; A Switch The Server Reads Has A Control (hard rule)

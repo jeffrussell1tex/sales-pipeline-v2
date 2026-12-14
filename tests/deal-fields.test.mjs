@@ -86,8 +86,9 @@ const shapeOf = (fn) => {
 };
 
 // A list a map built: the nearest map in its chain, or in the declaration of the name it
-// goes by. null: the elements are the deals as loaded.
-const builtBy = (list, decls) => {
+// goes by — and that declaration's name in turn (a cut of a built list, `stuckAll.slice(0, 8)`,
+// carries what its map added; §0.352), each name once. null: the elements are the deals as loaded.
+const builtBy = (list, decls, seen = new Set()) => {
     for (let n = list; n; ) {
         if (isCall(n) && isField(n.callee)) {
             const m = n.callee.property.name;
@@ -95,7 +96,9 @@ const builtBy = (list, decls) => {
             n = n.callee.object;
         } else if (n.type === 'LogicalExpression') n = n.left;
         else if (n.type === 'Identifier') {
-            for (const init of decls.get(n.name) || []) { const s = builtBy(init, new Map()); if (s) return s; }
+            if (seen.has(n.name)) return null;
+            seen.add(n.name);
+            for (const init of decls.get(n.name) || []) { const s = builtBy(init, decls, seen); if (s) return s; }
             return null;
         } else return null;
     }
@@ -223,6 +226,10 @@ test('the guard finds the shape as it was, and leaves a fallback, a built list a
     assert.deepEqual(hits('opps.sort((a, b) => b.value - a.value)'), ['a.value', 'b.value']);
     assert.deepEqual(hits('const stuckDeals = (opps || []).map(o => { const d = 3; return { ...o, daysSince: d }; }); stuckDeals.map(o => o.daysSince + o.stage)'), [], 'a list built with daysSince carries it');
     assert.deepEqual(hits('const stuckDeals = opps.map(o => ({ ...o, daysSince: 3 })); stuckDeals.map(o => o.value)'), ['o.value'], '…and nothing else');
+    assert.deepEqual(hits('const stuckAll = opps.map(o => ({ ...o, daysSince: 3 })).sort(); const stuckDeals = stuckAll.slice(0, 8); stuckDeals.map(o => o.daysSince + o.stage)'), [], 'a cut of a built list carries what its map added (§0.352)');
+    assert.deepEqual(hits('const stuckAll = opps.map(o => ({ ...o, daysSince: 3 })); const stuckDeals = stuckAll.slice(0, 8); stuckDeals.map(o => o.value)'), ['o.value'], '…and nothing else');
+    assert.deepEqual(hits('const stuckAll = opps.filter(o => o.stage); const stuckDeals = stuckAll.slice(0, 8); stuckDeals.map(o => o.daysSince)'), ['o.daysSince'], 'a cut of the deals as loaded carries nothing');
+    assert.deepEqual(hits('let aDeals = bDeals.slice(0); let bDeals = aDeals.slice(0); aDeals.map(o => o.stage + o.foo)'), ['o.foo'], 'two names that name each other: each followed once, the guard ends');
     assert.deepEqual(hits('openOpps.map(o => { const flags = []; return { ...o, flags }; }).filter(o => o.flags.length)'), []);
     assert.deepEqual(hits('const riskDeals = opps.map(o => ({ label: o.opportunityName })); riskDeals.map(d => d.label)'), [], 'not deals');
     assert.deepEqual(hits('const riskOpps = opps.map(opp => ({ ...opp, flags: [] })); riskOpps.filter(opp => opp.flags.length)'), [], 'a deal named opp in a built list: judged by the list');

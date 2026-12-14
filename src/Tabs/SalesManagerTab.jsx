@@ -36,6 +36,9 @@ const Avatar = ({ name, size=28 }) => {
     );
 };
 
+// How many stuck deals the Today card lists — the longest-stuck first; the tile and the header count them all (§0.352).
+export const STUCK_SHOWN = 8;
+
 // ── Per-rep stats computation ─────────────────────────────────
 // `period` is the current fiscal quarter from currentQuarter(): { q, fiscalYear, from, to }.
 // Closed and quota are QUARTER-TO-DATE — the deals won inside it by close day
@@ -1579,16 +1582,19 @@ export default function SalesManagerTab() {
 
         // Stuck deals (14+ days no stage change) — the deals of the reps on screen, by owner id in this org, as every
         // other figure here (state §0.351; Jeff, 13 Dec: "Fix in B3"): a team Manager saw the whole org's.
+        // The tile and the card's header count and total every stuck deal; the card lists the longest-stuck
+        // STUCK_SHOWN (state §0.352): the tile counted the list after its cut, so 12 stuck deals read "8".
         const repIds = memberIdSet(visibleReps);
-        const stuckDeals = (opportunities||[])
+        const stuckDealsAll = (opportunities||[])
             .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && !['Closed Won','Closed Lost'].includes(o.stage) && o.stageChangedDate)
             .map(o => {
                 const days = daysSince(o.stageChangedDate, today);   // calendar days (§0.240)
                 return { ...o, daysSince:days };
             })
             .filter(o => o.daysSince >= 14)
-            .sort((a,b) => b.daysSince - a.daysSince)
-            .slice(0, 8);
+            .sort((a,b) => b.daysSince - a.daysSince);
+        const stuckDeals = stuckDealsAll.slice(0, STUCK_SHOWN);
+        const stuckArr   = stuckDealsAll.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
 
         const gapToQuota  = teamQuota - teamCommit;
         const repsAtRisk  = repStats.filter(r => r.score < 40).length;
@@ -1612,7 +1618,7 @@ export default function SalesManagerTab() {
                     { label:'Team Commit',   value:fmtV(teamCommit),  sub:teamQuota > 0 ? `of ${fmtV(teamQuota)} quota` : `no quota set for ${qLabel}`,    color:T.ink  },
                     { label:'Gap to Quota',  value:teamQuota > 0 ? fmtV(gapToQuota) : '—',  sub:teamQuota > 0 ? `${weeksLeft} weeks · ${fmtV(Math.max(gapToQuota/weeksLeft,0))}/wk needed` : `no quota set for ${qLabel}`, color:teamQuota > 0 ? (gapToQuota>0?T.danger:T.ok) : T.inkMuted },
                     { label:'Reps at Risk',  value:repsAtRisk,         sub:repsAtRisk>0?repStats.filter(r=>r.score<40).map(r=>r.rep.name.split(' ')[0]).join(', '):'All reps on track', color:repsAtRisk>0?T.danger:T.ok },
-                    { label:'Stuck Deals',   value:stuckDeals.length,  sub:stuckDeals.length>0?`${fmtV(stuckDeals.reduce((s,o)=>s+(parseFloat(o.arr)||0),0))} at stake`:'Pipeline flowing well', color:stuckDeals.length>0?T.warn:T.ok },
+                    { label:'Stuck Deals',   value:stuckDealsAll.length,    sub:stuckDealsAll.length>0?`${fmtV(stuckArr)} at stake`:'Pipeline flowing well', color:stuckDealsAll.length>0?T.warn:T.ok },
                 ].map(({label,value,sub,color}) => (
                     <div key={label} style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'12px 14px', fontFamily:T.sans }}>
                         <div style={{ fontSize:9, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, marginBottom:4 }}>{label}</div>
@@ -1670,7 +1676,7 @@ export default function SalesManagerTab() {
                         <div style={{ ...cardHdr }}>
                             <div>
                                 <div style={eyebrow}>Stuck Deals</div>
-                                <div style={{ fontSize:13, color:T.ink, fontWeight:600, marginTop:2 }}>{stuckDeals.length} {stuckDeals.length===1?'opportunity':'opportunities'} aging in stage</div>
+                                <div style={{ fontSize:13, color:T.ink, fontWeight:600, marginTop:2 }}>{stuckDealsAll.length} {stuckDealsAll.length===1?'opportunity':'opportunities'} aging in stage{stuckDealsAll.length > stuckDeals.length ? ` · the ${stuckDeals.length} longest shown` : ''}</div>
                             </div>
                         </div>
                         {stuckDeals.length === 0 ? (

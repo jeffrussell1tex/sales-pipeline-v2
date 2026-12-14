@@ -384,7 +384,7 @@ const builtManager = (() => {
     let cached = null;
     return () => {
         if (cached) return cached;
-        const out = buildSync({ stdin: { contents: "export { default as SalesManagerTab, buildRepStats } from './src/Tabs/SalesManagerTab.jsx'; export { AppProvider } from './src/AppContext.jsx';", resolveDir: ROOT, loader: 'jsx' },
+        const out = buildSync({ stdin: { contents: "export { default as SalesManagerTab, buildRepStats, STUCK_SHOWN } from './src/Tabs/SalesManagerTab.jsx'; export { AppProvider } from './src/AppContext.jsx';", resolveDir: ROOT, loader: 'jsx' },
             bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
             banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
         const m = { exports: {} };
@@ -553,6 +553,23 @@ test('MR4 Stuck Deals: the deals of the reps on screen, by owner id, each named 
     assert.ok(!t.includes('Karen Oldname'));
     for (const d of ['S-wes', 'S-un', 'S-max', 'S-B']) assert.ok(!t.includes(d), `REGRESSION: a team Manager saw the whole org's stuck deals: ${d}`);
     assert.match(t, /Stuck Deals 1 \$1K at stake/, 'the tile counts the same deals');
+    assert.ok(t.includes(' 1 opportunity aging in stage S-karen '), 'one stuck deal: the header counts it, nothing said about a cut');
+});
+
+test('MR4 Stuck Deals tile: every stuck deal counted and totalled, the card listing the longest-stuck STUCK_SHOWN (8) — RENDERED (§0.352)', () => {
+    const { STUCK_SHOWN } = builtManager();
+    assert.equal(STUCK_SHOWN, 8);
+    // Twelve of Karen's, stuck from 1 to 12 Jan 2020 — Stuck-01 longest — $1,000 each but Stuck-12 at $5,000, so a total
+    // over the cut list ($8K) reads apart from the whole ($16K); one of Wes's, not on a Manager's screen, never counted.
+    const day = (i) => '2020-01-' + String(i).padStart(2, '0');
+    const deals = Array.from({ length: 12 }, (_, k) => ({ ...open('Stuck-' + String(k + 1).padStart(2, '0'), A_KAREN.id, 'Karen Russell', k === 11 ? 5000 : 1000), stageChangedDate: day(k + 1) }));
+    deals.push({ ...open('Stuck-wes', SM_WES.id, 'Wes West', 90000), stageChangedDate: day(1) });
+    const t = textOfHtml(drawManager('audit', smCtx({ userRole: 'Manager', opportunities: deals })));
+    assert.match(t, /Stuck Deals 12 \$16K at stake/, 'REGRESSION (§0.352): the tile counted and totalled the card\'s cut list — 12 stuck read "8, $8K"');
+    assert.ok(t.includes(' 12 opportunities aging in stage · the 8 longest shown '), 'REGRESSION (§0.352): the header counted the cut list');
+    for (let i = 1; i <= 8; i++) assert.ok(t.includes(`Stuck-${String(i).padStart(2, '0')} Karen Russell`), `the 8 longest-stuck listed: Stuck-0${i}`);
+    for (const id of ['Stuck-09', 'Stuck-10', 'Stuck-11', 'Stuck-12', 'Stuck-wes']) assert.ok(!t.includes(id), `not listed: ${id}`);
+    assert.ok(t.includes('Stuck-01 ') && t.indexOf('Stuck-01 ') < t.indexOf('Stuck-08 '), 'longest-stuck first');
 });
 
 test('MR4 Sales Manager reads the rule: every list by owner id in this org, the viewer by id, the team and territory readers — no Sales Manager site keyed on a name but the SPIFF claims (B13)', () => {
