@@ -47,6 +47,7 @@ import { linkedAccount, outOfList } from '../src/utils/railLinks.js';
 import { chipLabel } from '../src/utils/taskLinks.js';
 import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
+import { isMineOrOpen } from '../src/utils/recordOwner.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -99,6 +100,9 @@ const ACCOUNTS = Object.freeze([
 ]);
 // App.jsx's visibleAccounts for an Admin: the top level, every owner.
 const TOP = ACCOUNTS.filter((a) => !a.parentAccountId && !a.parentId);
+// Since §0.356 Mine is the rule's isMineOrOpen, in the org: the rows run carry it.
+const ORG = 'org_mal_A';
+const inOrg = (rows) => (Array.isArray(rows) ? rows.map((r) => ({ ...r, orgId: ORG })) : rows);
 // Lee Ng twice under Resinall, one merged into the other; an unassigned contact; one on Evonik's live site.
 const CONTACTS = Object.freeze([
     { id: 'con_lee', firstName: 'Lee', lastName: 'Ng', company: 'Resinall', accountId: 'acc_resinall', ownerId: 'usr_karen' },
@@ -130,8 +134,8 @@ const OLD_RAIL_SUBS = [
 const TAB_LIST = [
     ind(4, 'const visibleAccounts = useMemo(() => {'),
     ind(8, 'const live = unarchived(allVisibleAccounts);'),
-    ind(8, "return scope === 'mine' ? live.filter(r => !r.ownerId || r.ownerId === currentUserId) : live;"),
-    ind(4, '}, [scope, allVisibleAccounts, currentUserId]);'),
+    ind(8, "return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;"),
+    ind(4, '}, [scope, allVisibleAccounts, myIdHere, activeOrgId]);'),
 ];
 const TAB_SCOPE = ind(4, "const [scope, setScope] = useState(() => localStorage.getItem('tab:accounts:scope') === 'all' ? 'all' : 'mine');");
 
@@ -140,14 +144,15 @@ test('T1 — the Accounts tab: a merged-away account is not listed, in All or in
     assert.ok(tab.includes("import { unarchived } from '../utils/pickLink.js';"));
     order(tab, ...TAB_LIST);
     once(tab, TAB_LIST[1]);
-    const listed = (scope, currentUserId, allVisibleAccounts) => ids(run(TAB_LIST,
-        ['useMemo', 'unarchived', 'scope', 'allVisibleAccounts', 'currentUserId'],
-        [useMemo, unarchived, scope, allVisibleAccounts, currentUserId], 'visibleAccounts'));
+    const listed = (scope, myIdHere, allVisibleAccounts, activeOrgId = ORG) => ids(run(TAB_LIST,
+        ['useMemo', 'unarchived', 'isMineOrOpen', 'scope', 'allVisibleAccounts', 'myIdHere', 'activeOrgId'],
+        [useMemo, unarchived, isMineOrOpen, scope, inOrg(allVisibleAccounts), myIdHere, activeOrgId], 'visibleAccounts'));
     assert.deepEqual(listed('all', 'usr_karen', TOP), ['acc_resinall', 'acc_evonik', 'acc_open', 'acc_undone'],
         'REGRESSION: "Resinall, Inc." listed beside "Resinall" after the merge (Jeff, 16 Oct: "both still show on the account list")');
     assert.deepEqual(listed('mine', 'usr_karen', TOP), ['acc_resinall', 'acc_open'],
         'REGRESSION: Mine — the default scope — lists "Resinall, Inc." (her own and the unassigned, none merged away)');
-    assert.deepEqual(listed('mine', null, TOP), ['acc_open'], 'no caller yet: the unassigned alone (§0.52)');
+    assert.deepEqual(listed('mine', null, TOP), [], 'a viewer with no member record here: none — said beside the list (§0.356; Jeff, 14 Dec: "None, say why")');
+    assert.deepEqual(listed('mine', 'usr_karen', TOP, 'org_mal_B'), [], 'another org\'s rows: none, her own id or not');
     assert.deepEqual(listed('all', 'usr_karen', [TOP[1]]), [], 'only a merged-away account: nothing listed');
     assert.deepEqual(listed('all', 'usr_karen', undefined), [], 'no list yet');
     // The lines as they stood, on the same rows.
@@ -158,7 +163,7 @@ test('T1 — the Accounts tab: a merged-away account is not listed, in All or in
     // Mine is what the tab opens in unless All was picked (an unrecognised stored value reads as Mine, §0.52).
     once(tab, TAB_SCOPE);
     assert.deepEqual([null, 'all', 'All'].map((v) => scopeOf(TAB_SCOPE, 'tab:accounts:scope', v)), ['mine', 'all', 'mine'], 'Mine is the default scope');
-    assert.equal(count(tab, 'allVisibleAccounts'), 3, "the context's list is read here alone — its alias, this filter and its deps");
+    assert.equal(count(tab, 'allVisibleAccounts'), 5, "the context's list is read here alone — its alias, this filter and its deps, and the Owner and Assign Rep boxes' choices and their deps (§0.356)");
     // The one list feeds the rest of the tab, as it stands; every other read of the app's lists here: THE GUARD (T8).
     for (const line of [
         '        let list = visibleAccounts;',
@@ -176,8 +181,8 @@ test('T1 — the Accounts tab: a merged-away account is not listed, in All or in
 const CT_LIST = [
     ind(4, 'const visibleContacts = useMemo(() => {'),
     ind(8, 'const live = unarchived(allVisibleContacts);'),
-    ind(8, "return scope === 'mine' ? live.filter(r => !r.ownerId || r.ownerId === currentUserId) : live;"),
-    ind(4, '}, [scope, allVisibleContacts, currentUserId]);'),
+    ind(8, "return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;"),
+    ind(4, '}, [scope, allVisibleContacts, myIdHere, activeOrgId]);'),
 ];
 const CT_SCOPE = ind(4, "const [scope, setScope] = useState(() => localStorage.getItem('tab:contacts:scope') === 'all' ? 'all' : 'mine');");
 
@@ -186,14 +191,16 @@ test("T2 — the Contacts tab: a merged-away contact is not listed, in All or in
     assert.ok(tab.includes("import { unarchived } from '../utils/pickLink.js';"));
     order(tab, ...CT_LIST);
     once(tab, CT_LIST[1]);
-    const listed = (scope, currentUserId, allVisibleContacts) => run(CT_LIST,
-        ['useMemo', 'unarchived', 'scope', 'allVisibleContacts', 'currentUserId'],
-        [useMemo, unarchived, scope, allVisibleContacts, currentUserId], 'visibleContacts');
+    const listed = (scope, myIdHere, allVisibleContacts, activeOrgId = ORG) => run(CT_LIST,
+        ['useMemo', 'unarchived', 'isMineOrOpen', 'scope', 'allVisibleContacts', 'myIdHere', 'activeOrgId'],
+        [useMemo, unarchived, isMineOrOpen, scope, inOrg(allVisibleContacts), myIdHere, activeOrgId], 'visibleContacts');
     assert.deepEqual(ids(listed('all', 'usr_karen', CONTACTS)), ['con_lee', 'con_ana', 'con_bo'],
         'REGRESSION: Lee Ng listed twice after the contact merge');
     assert.deepEqual(ids(listed('mine', 'usr_karen', CONTACTS)), ['con_lee', 'con_ana'],
         'REGRESSION: Mine — the default scope — lists the merged-away Lee Ng (her own and the unassigned, none merged away)');
     assert.deepEqual(ids(listed('all', 'usr_karen', undefined)), [], 'no list yet');
+    assert.deepEqual(ids(listed('mine', null, CONTACTS)), [], 'a viewer with no member record here: none — said beside the list (§0.356)');
+    assert.deepEqual(ids(listed('mine', 'usr_karen', CONTACTS, 'org_mal_B')), [], 'another org\'s rows: none');
     // The lines as they stood, on the same rows.
     const before = (scope) => ids(run(OLD_CT_LIST, ['useMemo', 'scope', 'allVisibleContacts', 'currentUserId'],
         [useMemo, scope, CONTACTS, 'usr_karen'], 'visibleContacts'));

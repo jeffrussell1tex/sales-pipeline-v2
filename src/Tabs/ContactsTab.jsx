@@ -6,6 +6,8 @@ import { canEditCrm } from '../utils/roles.js';
 import { activeDealsOf } from '../utils/contactDeals.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { unarchived } from '../utils/pickLink.js';
+import { isMineOrOpen } from '../utils/recordOwner.js';
+import { mineNoteOf } from '../utils/accountOwner.js';
 import { daysSince, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings, contactsLastTouch } from '../utils/accountRecords.js';
 import { T } from '../tokens.js';
@@ -631,7 +633,7 @@ export default function ContactsTab() {
     const {
         contacts, setContacts,
         opportunities, accounts, activities, tasks, settings,
-        currentUser, currentUserId, userRole, canSeeAll,
+        myIdHere, activeOrgId, userRole, canSeeAll,
         showConfirm, softDelete,
         visibleContacts: allVisibleContacts,
         handleDeleteContacts,
@@ -651,9 +653,10 @@ export default function ContactsTab() {
 
     // ── Mine/All scope (§0.52) ─────────────────────────────
     // Persisted PREFERENCE only — never data. An unrecognised stored value
-    // renders as Mine (§16's unmatched-select rule). The filter keys on
-    // ownerId, never the display name (§18b22); a null currentUserId during
-    // the ?me=true load window fails closed, matching getCallerId. Unassigned
+    // renders as Mine (§16's unmatched-select rule). Mine is the rule's
+    // isMineOrOpen (state §0.356, B6 — Q3 A): the member's own by app id and
+    // the unassigned, in the org — nothing for a viewer with no member record
+    // here, said beside the list (Jeff, 14 Dec: "None, say why"). Unassigned
     // rows stay visible under Mine, matching the server's read policy.
     const [scope, setScope] = useState(() => localStorage.getItem('tab:contacts:scope') === 'all' ? 'all' : 'mine');
     const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:contacts:scope', v); };
@@ -664,8 +667,9 @@ export default function ContactsTab() {
     // clears a merged-away contact (useContacts.js; guide §18b99).
     const visibleContacts = useMemo(() => {
         const live = unarchived(allVisibleContacts);
-        return scope === 'mine' ? live.filter(r => !r.ownerId || r.ownerId === currentUserId) : live;
-    }, [scope, allVisibleContacts, currentUserId]);
+        return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;
+    }, [scope, allVisibleContacts, myIdHere, activeOrgId]);
+    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'contacts', one: 'contact' });   // none here, said (§0.356)
 
     // ── State ─────────────────────────────────────────────────
     const [search,          setSearch]          = useState('');
@@ -905,6 +909,8 @@ export default function ContactsTab() {
                     )}
                 </div>
             </div>
+
+            {mineNote && <div role="status" style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, padding: '0 0 8px', flexShrink: 0 }}>{mineNote}</div>}
 
             {/* ── Sort tabs ── */}
             <div style={{ flexShrink: 0 }}>

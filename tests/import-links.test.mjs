@@ -496,7 +496,7 @@ test("THE IMPORTER RULE, RUN (state §0.217, the review): only a row naming no o
     assert.equal(heldAsStamped(landed, 'assignedRep', 'usr_k', ''), landed, 'no name: nothing to hold');
     assert.equal(heldAsStamped([{ id: 'e', ownerId: 'usr_k', salesRep: '' }], 'salesRep', 'usr_k', 'Karen Russell')[0].salesRep, 'Karen Russell', 'a deal likewise');
     const ml = code(read('src/components/layout/ModalLayer.jsx'));
-    assert.ok(ml.includes("setContacts(prev => [...prev, ...heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser)]);"), "the contact import's copy");
+    assert.ok(ml.includes("setContacts(prev => [...prev, ...heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);"), "the contact import's copy — carrying the org it was sent to (§0.356)");
     assert.ok(ml.includes("setOpportunities(prev => [...prev, ...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);"), "the deal import's copy — carrying the org it was sent to (§0.355)");
 });
 

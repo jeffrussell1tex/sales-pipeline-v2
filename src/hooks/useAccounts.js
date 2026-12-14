@@ -291,7 +291,8 @@ export function useAccounts(deps) {
             }
             data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
             if (!stillOrg(askedOrg)) return;
-            const saved = data.account || payload;
+            // A create's copy sent carries the org it was sent to: Mine reads it (§0.356). An edit's holds the stored one.
+            const saved = data.account || (method === 'PUT' ? payload : { ...payload, orgId: askedOrg });
             if (method === 'PUT') {
                 setAccounts(prev => prev.map(acc => acc.id === saved.id ? saved : acc));
                 // The accounts under a moved one, with the tiers the server gave them (D17).

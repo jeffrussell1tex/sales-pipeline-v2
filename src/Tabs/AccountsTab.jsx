@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
-import { canEditCrm } from '../utils/roles.js';
+import { canEditCrm, crmReadScope } from '../utils/roles.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { T } from '../tokens.js';
 import { unarchived } from '../utils/pickLink.js';
@@ -10,6 +10,8 @@ import { daysSince as daysSinceDay, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings } from '../utils/accountRecords.js';
 import { bookLanes, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';
 import { contactsByAccount } from '../utils/mergeWindow.js';
+import { isMineOrOpen, rosterById, ownerShownOf, ownerExportName } from '../utils/recordOwner.js';
+import { UNASSIGNED, ownerChoicesOf, heldOwnerWords, ownerFilterHolds, assignRepChoicesOf, assignRepHolds, heldAssignRepWords, ownerCellOf, ownerSortKey, mineNoteOf } from '../utils/accountOwner.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -270,14 +272,16 @@ function AccountRow({
     account, warmthData, contactCount, onView, onEdit,
     isEven, selectMode, isSelected, onToggleSelect,
     getSubAccounts,
+    roster,
     onOpenDrawer,
     depth = 0,
 }) {
     const [hov, setHov] = useState(false);
     const { warmth, pipeline, activeOpps, daysSince, lastTouch, subAccounts: countedIn } = warmthData;
     const dot = warmthColor(warmth);
-    const effectiveOwner = account.accountOwner || account.assignedRep || '';
-    const ownerInitials = effectiveOwner.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase();
+    // The owner by id, in Q4's words; the Assign Rep only where the account has no owner (state §0.356, Q10 A).
+    const owner = ownerCellOf(account, roster);
+    const ownerInitials = owner.name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase();
 
     // Only top-level rows show sub-account badge
     const subAccounts = depth === 0 ? getSubAccounts(account.id) : [];
@@ -377,10 +381,10 @@ function AccountRow({
 
             {/* Owner */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                {effectiveOwner && (
-                    <div style={{ width: 22, height: 22, borderRadius: '50%', background: avatarBg(effectiveOwner), color: '#fef4e6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 8, fontWeight: 700, flexShrink: 0 }}>{ownerInitials}</div>
+                {owner.name && (
+                    <div style={{ width: 22, height: 22, borderRadius: '50%', background: avatarBg(owner.name), color: '#fef4e6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 8, fontWeight: 700, flexShrink: 0 }}>{ownerInitials}</div>
                 )}
-                <span style={{ fontSize: 11, color: T.inkMid, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{effectiveOwner || '—'}</span>
+                <span title={owner.title || undefined} style={{ fontSize: 11, color: T.inkMid, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{owner.words}</span>
             </div>
 
             {/* Edit */}
@@ -393,9 +397,10 @@ function AccountRow({
 }
 
 // ── Filter Panel ──────────────────────────────────────────────
-function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilters }) {
+function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilters, ownerChoices, assignRepChoices }) {
     const [industry,    setIndustry]    = useState(currentFilters.industry    || '__all__');
     const [owner,       setOwner]       = useState(currentFilters.owner       || '__all__');
+    const [assignRep,   setAssignRep]   = useState(currentFilters.assignRep   || '__all__');
     const [hasPipe,     setHasPipe]     = useState(currentFilters.hasPipe     || '__all__');
     const [accountType,    setAccountType]    = useState(currentFilters.accountType    || '__all__');
     const [accountSegment, setAccountSegment] = useState(currentFilters.accountSegment || '__all__');
@@ -405,6 +410,7 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
         if (open) {
             setIndustry(currentFilters.industry       || '__all__');
             setOwner(currentFilters.owner             || '__all__');
+            setAssignRep(currentFilters.assignRep     || '__all__');
             setHasPipe(currentFilters.hasPipe         || '__all__');
             setAccountType(currentFilters.accountType       || '__all__');
             setAccountSegment(currentFilters.accountSegment || '__all__');
@@ -418,10 +424,12 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
     if (!open) return null;
 
     const industries = [...new Set(accounts.map(a => a.verticalMarket || a.industry).filter(Boolean))].sort();
-    // Combine users from settings (canonical) with any owner names on accounts (catch strays)
-    const settingsUsers = (settings?.users || []).map(u => u.name).filter(Boolean);
-    const accountOwners = accounts.flatMap(a => [a.accountOwner, a.assignedRep]).filter(Boolean);
-    const owners = [...new Set([...settingsUsers, ...accountOwners])].sort();
+    // The Owner box offers members by id, the Assign Rep box the names Assign Rep holds (state §0.356, B6 — Q10 A;
+    // Jeff, 14 Dec: "Pipeline's rule + you", "Add Assign Rep filter"): never a name off an account as an owner. A value
+    // the choices leave out — a member off them, an id no member holds, a name no account holds now — is drawn as itself,
+    // disabled (§0.320).
+    const heldOwner = heldOwnerWords(owner, ownerChoices, settings?.users);
+    const heldAssignRep = heldAssignRepWords(assignRep, assignRepChoices);
 
     const selStyle = {
         width: '100%', padding: '7px 10px',
@@ -444,12 +452,13 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
     })();
 
     const handleApply = () => {
-        onApply({ industry, owner, hasPipe, accountType, accountSegment });
+        onApply({ industry, owner, assignRep, hasPipe, accountType, accountSegment });
         onClose();
     };
     const handleReset = () => {
         setIndustry('__all__');
         setOwner('__all__');
+        setAssignRep('__all__');
         setHasPipe('__all__');
         setAccountType('__all__');
         setAccountSegment('__all__');
@@ -478,8 +487,18 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
                     <label style={lbl}>Owner</label>
                     <select value={owner} onChange={e => setOwner(e.target.value)} style={selStyle}>
                         <option value="__all__">All owners</option>
-                        <option value="__unassigned__">Unassigned</option>
-                        {owners.map(o => <option key={o} value={o}>{o}</option>)}
+                        <option value={UNASSIGNED}>Unassigned</option>
+                        {heldOwner && <option value={owner} disabled>{heldOwner}</option>}
+                        {ownerChoices.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                </div>
+
+                <div style={{ marginBottom: 14 }}>
+                    <label style={lbl}>Assign Rep</label>
+                    <select value={assignRep} onChange={e => setAssignRep(e.target.value)} style={selStyle}>
+                        <option value="__all__">All Assign Reps</option>
+                        {heldAssignRep && <option value={assignRep} disabled>{heldAssignRep}</option>}
+                        {assignRepChoices.map(n => <option key={n} value={n}>{n}</option>)}
                     </select>
                 </div>
 
@@ -645,7 +664,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const {
         accounts, setAccounts,
         opportunities, contacts, activities, tasks, settings,
-        currentUser, currentUserId, userRole, canSeeAll,
+        myIdHere, activeOrgId, userRole,
         exportToCSV, exportingCSV,
         showConfirm, softDelete, setUndoToast,
         getSubAccounts,
@@ -662,12 +681,14 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // Dispatcher and ReadOnly view; the server's requireWrite is the boundary.
     const canEdit    = canEditCrm(userRole);
     const isAdmin    = userRole === 'Admin';   // accounts.mjs deletes an account for an Admin only (state §0.178)
+    const wholeOrg   = crmReadScope(userRole) === 'all';   // the role reads every account here: the Owner box offers its members (§0.356)
 
     // ── Mine/All scope (§0.52) ─────────────────────────────
     // Persisted PREFERENCE only — never data. An unrecognised stored value
-    // renders as Mine (§16's unmatched-select rule). The filter keys on
-    // ownerId, never the display name (§18b22); a null currentUserId during
-    // the ?me=true load window fails closed, matching getCallerId. Unassigned
+    // renders as Mine (§16's unmatched-select rule). Mine is the rule's
+    // isMineOrOpen (state §0.356, B6 — Q3 A): the member's own by app id and
+    // the unassigned, in the org — nothing for a viewer with no member record
+    // here, said beside the list (Jeff, 14 Dec: "None, say why"). Unassigned
     // rows stay visible under Mine, matching the server's read policy.
     const [scope, setScope] = useState(() => localStorage.getItem('tab:accounts:scope') === 'all' ? 'all' : 'mine');
     const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:accounts:scope', v); };
@@ -678,8 +699,15 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // un-archives it, and the list read again lists it (guide §18b99).
     const visibleAccounts = useMemo(() => {
         const live = unarchived(allVisibleAccounts);
-        return scope === 'mine' ? live.filter(r => !r.ownerId || r.ownerId === currentUserId) : live;
-    }, [scope, allVisibleAccounts, currentUserId]);
+        return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;
+    }, [scope, allVisibleAccounts, myIdHere, activeOrgId]);
+    // The team by id (the tab waits for it — TAB_LISTS.accounts): the Owner cell, filter and sort name members by it.
+    const roster = useMemo(() => rosterById(settings?.users), [settings?.users]);
+    // The Owner and Assign Rep boxes offer what every account the role sees here holds, Mine or All (state §0.356).
+    const boxChoices = useMemo(() => {
+        const seen = unarchived(allVisibleAccounts);
+        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen) };
+    }, [settings?.users, allVisibleAccounts, myIdHere, activeOrgId, wholeOrg]);
     // The contacts a row's "N contacts" and the Sub-accounts drawer count: each live contact once, on the account its
     // rail reads it on (state §0.339; mergeWindow.js contactsByAccount) — one merged away is not counted (state §0.206,
     // "Hide contacts too"). They were counted by company text: a contact linked to the account with other text was
@@ -696,7 +724,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const [sortDir,   setSortDir]   = useState('asc');
     const [filterOpen, setFilterOpen]   = useState(false);
     const [panelFilters, setPanelFilters] = useState(() => ({
-        industry: initialIndustryFilter || '__all__', owner: '__all__', hasPipe: '__all__',
+        industry: initialIndustryFilter || '__all__', owner: '__all__', assignRep: '__all__', hasPipe: '__all__',
         accountType: '__all__',
         accountSegment: initialAccountSegmentFilter || '__all__',
     }));
@@ -713,6 +741,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const activePanelFilterCount = [
         panelFilters.industry    !== '__all__',
         panelFilters.owner       !== '__all__',
+        panelFilters.assignRep   !== '__all__',
         panelFilters.hasPipe     !== '__all__',
         panelFilters.accountType   !== '__all__',
         panelFilters.accountSegment !== '__all__',
@@ -745,7 +774,8 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                 (a.name||'').toLowerCase().includes(q) ||
                 (a.verticalMarket||'').toLowerCase().includes(q) ||
                 (a.accountOwner||'').toLowerCase().includes(q) ||
-                (a.assignedRep||'').toLowerCase().includes(q)
+                (a.assignedRep||'').toLowerCase().includes(q) ||
+                ownerCellOf(a, roster).name.toLowerCase().includes(q)   // the owner as the cell names them now (§0.356)
             );
         }
 
@@ -758,10 +788,13 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         if (panelFilters.industry !== '__all__') {
             list = list.filter(a => (a.verticalMarket || a.industry) === panelFilters.industry);
         }
-        if (panelFilters.owner === '__unassigned__') {
-            list = list.filter(a => (!a.accountOwner || a.accountOwner.trim() === '') && (!a.assignedRep || a.assignedRep.trim() === ''));
-        } else if (panelFilters.owner !== '__all__') {
-            list = list.filter(a => a.accountOwner === panelFilters.owner || a.assignedRep === panelFilters.owner);
+        // Owner by owner id alone, Unassigned every account with no member owner (state §0.356 — Q10 A); the Assign
+        // Rep by its own box (Jeff, 14 Dec: "Add Assign Rep filter").
+        if (panelFilters.owner !== '__all__') {
+            list = list.filter(a => ownerFilterHolds(a, panelFilters.owner, { byId: roster, orgId: activeOrgId }));
+        }
+        if (panelFilters.assignRep !== '__all__') {
+            list = list.filter(a => assignRepHolds(a, panelFilters.assignRep));
         }
         if (panelFilters.hasPipe === 'yes') {
             list = list.filter(a => (warmthMap[a.id]?.pipeline || 0) > 0);
@@ -780,7 +813,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         }
 
         return list;
-    }, [visibleAccounts, search, warmthFilter, warmthMap, panelFilters]);
+    }, [visibleAccounts, search, warmthFilter, warmthMap, panelFilters, roster, activeOrgId]);
 
     // Warmth counts (from unfiltered visible list)
     const counts = useMemo(() => {
@@ -813,11 +846,11 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                     const db = warmthMap[b.id]?.daysSince ?? 9999;
                     return dir * (da - db);
                 }
-                case 'owner':    return dir * ((a.accountOwner||a.assignedRep||'').localeCompare(b.accountOwner||b.assignedRep||''));
+                case 'owner':    return dir * ownerSortKey(a, roster).localeCompare(ownerSortKey(b, roster));   // as the cell reads (§0.356)
                 default:         return 0;
             }
         });
-    }, [filtered, sortField, sortDir, warmthMap]);
+    }, [filtered, sortField, sortDir, warmthMap, roster]);
 
     // ── Handlers ──────────────────────────────────────────────
     const handleAddAccount  = () => { setAccountRailId('new'); setAccountRailMode('new'); };
@@ -838,13 +871,16 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // In the order the view draws (accountBook.js exportOrder, state §0.339): it wrote the filter's order whatever
     // the screen showed. Its figures are the row's, sub-accounts included — the file says how many.
     const handleExport = () => {
-        const headers = ['Account Name', 'Industry', 'Owner', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Sub-Accounts Included', 'Phone', 'Website'];
+        // Owner is the owner alone, by id — a file sent back moves no account to its Assign Rep — and the Assign Rep its own
+        // column (state §0.356; Jeff, 14 Dec: "Separate columns").
+        const headers = ['Account Name', 'Industry', 'Owner', 'Assign Rep', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Sub-Accounts Included', 'Phone', 'Website'];
         const rows = exportOrder(view, filtered, sortedFiltered, sortField).map(a => {
             const w = warmthMap[a.id];
             return [
                 a.name,
                 a.verticalMarket || a.industry || '',
-                a.accountOwner || a.assignedRep || '',
+                ownerExportName(ownerShownOf(a, roster, 'account')),
+                a.assignedRep || '',
                 w?.pipeline || 0,
                 w?.activeOpps?.length || 0,
                 w?.lastTouch?.day || '',   // the stored day (state §0.337): "3d ago" was wrong the next day, and no spreadsheet reads it
@@ -866,13 +902,15 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
 
     // ── What the views are handed (they are drawn at module scope, state §0.339) ──────────
     const filtering = !!search || warmthFilter !== 'all' || activePanelFilterCount > 0;
+    // When Mine can show none of what is asked: no member record here, or an Owner filter on another member (§0.356).
+    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users });
     const empty = { filtering, canEdit, onAdd: handleAddAccount };
     const header = {
         selectMode, allSelected: selectedIds.length === filtered.length && filtered.length > 0, onSelectAll: toggleSelectAll,
         sortField, sortDir, onSort: handleSort,
     };
     const sharedRowProps = {
-        getSubAccounts,
+        getSubAccounts, roster,
         selectMode, onToggleSelect: toggleSelect,
         onView: setViewingAccount, onEdit: handleEditAccount,
         onOpenDrawer: (account, subs) => setDrawerAccount({ account, subs }),
@@ -1086,6 +1124,8 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                     settings={settings}
                     currentFilters={panelFilters}
                     onApply={setPanelFilters}
+                    ownerChoices={boxChoices.owners}
+                    assignRepChoices={boxChoices.assignReps}
                 />
             </div>
         </div>
@@ -1097,6 +1137,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
 
             {/* Combined toolbar: tabs + warmth + sort + filter */}
             {toolbarJSX}
+            {mineNote && <div role="status" style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, padding: '0 0 8px' }}>{mineNote}</div>}
 
             {/* Sub-account side drawer */}
             {drawerAccount && (

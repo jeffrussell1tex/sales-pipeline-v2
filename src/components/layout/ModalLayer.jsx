@@ -536,7 +536,7 @@ export default function ModalLayer() {
                             }));
                             const acc = await bulk.postNew('/.netlify/functions/accounts', newAccts, { stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
-                            if (acc.landed.length > 0) setAccounts(prev => [...prev, ...acc.landed]);
+                            if (acc.landed.length > 0) setAccounts(prev => [...prev, ...acc.landed.map(r => ({ ...r, orgId: askedOrg }))]);   // the org it was sent to: Mine reads it (§0.356)
                             companies = acc.landed.length;
                             // A contact whose company failed would point at an account that does not exist, so this
                             // stops rather than importing them orphaned: every contact is counted as not saved, and the
@@ -575,7 +575,7 @@ export default function ModalLayer() {
                         if (contactsWithIds.length > 0) {
                             const res = await bulk.postNew('/.netlify/functions/contacts', contactsWithIds, { onProgress, progressTotal: totalProgress, stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
-                            if (res.landed.length > 0) setContacts(prev => [...prev, ...heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser)]);
+                            if (res.landed.length > 0) setContacts(prev => [...prev, ...heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);   // the org it was sent to: Mine reads it (§0.356)
                             owned = res.landed.some((c) => c.ownerId);
                             phases.push(receiptFromInsert(res));
                         }
@@ -614,14 +614,21 @@ export default function ModalLayer() {
                         const levels = importLevels(newAccounts, () => crypto.randomUUID());
                         const allWithIds = levels.flat();
 
+                        // The accounts the POST landed: the copy holds the owner names the file sent, not the ids the server
+                        // read them as, so the list reads them again as stored and each owner is drawn and filtered by id
+                        // (state §0.356) — once every request is answered, never while the overwrite is in flight (as the
+                        // deal import's: a read begun before it could answer after it and put the old values back).
+                        let created = 0;
+
                         if (allWithIds.length > 0) {
                             onProgress(0, totalProgress);
                             // Each level's landed rows reach the screen as they land — before a failure is said.
                             const sentLevels = await sendLevels(levels,
                                 (rows, offset) => bulk.postNew('/.netlify/functions/accounts', rows, { onProgress, progressOffset: offset, progressTotal: totalProgress, stillOrg: still }),
-                                { stillOrg: still, onLanded: (landed) => setAccounts(prev => [...prev, ...landed]) });
+                                { stillOrg: still, onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))]) });   // the org it was sent to: Mine reads it (§0.356)
                             if (sentLevels.stopped) return stopped();
                             const { res } = sentLevels;
+                            created = res.landed.length;
 
                             // parentAccountId is a plain text column, not a
                             // foreign key, so a sub-account whose parent failed
@@ -644,6 +651,7 @@ export default function ModalLayer() {
                                 ].filter(Boolean).join(' ');
                             }
                             phases.push(receipt);
+                            if (!isClean(receipt) && created) loadAccounts();
                             if (!isClean(receipt)) throw new ImportError(mergeReceipts(...phases), 'account');
                         }
 
@@ -663,6 +671,7 @@ export default function ModalLayer() {
                             if (ow.appliedIds.length && overwritesWithIds.some(r => 'accountOwner' in r)) loadAccounts();
                             phases.push(receiptFromUpdate(ow));
                         }
+                        if (created) loadAccounts();
 
                         return settle(mergeReceipts(...phases), 'account');
                     }}

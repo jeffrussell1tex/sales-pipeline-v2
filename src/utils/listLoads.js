@@ -44,7 +44,7 @@ export const TAB_LISTS = {
     home: ['opportunities', 'contacts', 'tasks', 'activities', 'users'],
     pipeline: ['opportunities', 'activities', 'users'],
     tasks: ['tasks', 'activities', 'opportunities', 'accounts', 'contacts'],
-    accounts: ['accounts', 'opportunities', 'contacts', 'tasks', 'activities'],
+    accounts: ['accounts', 'opportunities', 'contacts', 'tasks', 'activities', 'users'],   // the owner by id: the cell, filter and sort (§0.356)
     contacts: ['contacts', 'opportunities', 'accounts', 'tasks', 'activities'],
     leads: ['leads', 'users'],
     quotes: ['quotes', 'products', 'opportunities'],

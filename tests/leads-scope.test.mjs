@@ -1,5 +1,7 @@
 // The Mine scope on Leads is STRICTLY owned-by-me (Jeff's call, 1 Sep, made
-// on the first rep-path browser pass): `!!l.ownerId && l.ownerId === currentUserId`.
+// on the first rep-path browser pass): since §0.356 (B6, Q3 A) the rule's
+// `isOwnedBy(l, myIdHere, { orgId: activeOrgId })` — the null guard is the rule's
+// own (recordOwner.js: no member, or no owner, is never a match).
 //
 // Two ways this dies silently, both pinned here as source assertions because
 // the rule lives in client code the mutation harness can only see through a
@@ -18,9 +20,12 @@ import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../src/Tabs/LeadsTab.jsx', import.meta.url), 'utf8');
 
-test('Mine scope is strictly owned-by-me, with the 18b22 null-guard, exactly once', () => {
-    const strict = src.split('.filter(l => !!l.ownerId && l.ownerId === currentUserId)').length - 1;
-    assert.equal(strict, 1, 'the Mine filter must be `!!l.ownerId && l.ownerId === currentUserId`, exactly once');
+test('Mine scope is strictly owned-by-me — the rule\'s isOwnedBy, in the org — exactly once (state §0.356)', () => {
+    const strict = src.split('.filter(l => isOwnedBy(l, myIdHere, { orgId: activeOrgId }))').length - 1;
+    assert.equal(strict, 1, 'the Mine filter must be `isOwnedBy(l, myIdHere, { orgId: activeOrgId })`, exactly once');
+    assert.ok(!src.includes('isMineOrOpen'), 'REGRESSION: Leads\' Mine folds the open pool in — it is only yours (Q3 A)');
+    // The normalised lead carries its org, or the org check fails every lead closed and Mine is empty.
+    assert.equal(src.split("    orgId:    l.orgId      || null,").length - 1, 1, 'REGRESSION: norm drops the org — Mine shows no lead');
 });
 
 test('the permissive pre-1-Sep Mine shape (unassigned folded in) must not return', () => {

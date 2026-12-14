@@ -157,6 +157,14 @@ One commit per verified batch; doc patch in the same commit.
   filter stands, Reset All reps; a saved view's old name the one member of
   it, else held — matching no deal, greyed and said; the rep drawn and
   exported by id (tests/pipeline-filters.test.mjs).
+  Since §0.356 Accounts and the Mine lists (B6): an account's owner is its
+  owner id — the Owner box members by id (`ownerChoicesOf`, the viewer too;
+  a Sales Rep only themselves), the filter `isOwnedBy`, Unassigned
+  `hasNoMemberOwner`; the Assign Rep a typed name with a box of its own; the
+  cell, sort and export by id, the export's Assign Rep its own column
+  (src/utils/accountOwner.js); Accounts' and Contacts' Mine `isMineOrOpen`,
+  Leads' `isOwnedBy`, in the org; no member record here, none, said
+  (tests/account-owner.test.mjs).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow

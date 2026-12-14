@@ -253,7 +253,9 @@ test('FIELDS: the Contacts export writes Buyer Persona (an id as its name); the 
     const a = read('src/Tabs/AccountsTab.jsx');
     assert.ok(a.includes("w?.lastTouch?.day || '',   // the stored day"), 'REGRESSION: "3d ago" — wrong the next day');
     // Its figures are the row's (state §0.339): sub-accounts included, the file says how many, in the view's order.
-    assert.ok(a.includes("const headers = ['Account Name', 'Industry', 'Owner', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Sub-Accounts Included', 'Phone', 'Website'];"));
+    // Owner the owner alone, the Assign Rep its own column (state §0.356; Jeff, 14 Dec: "Separate columns").
+    assert.ok(a.includes("const headers = ['Account Name', 'Industry', 'Owner', 'Assign Rep', 'Pipeline Revenue', 'Active Deals', 'Last Contact', 'Warmth', 'Sub-Accounts Included', 'Phone', 'Website'];"));
+    assert.ok(a.includes("                ownerExportName(ownerShownOf(a, roster, 'account')),\n                a.assignedRep || '',\n"));
     assert.ok(a.includes('                w?.subAccounts || 0,'));
 });
 

@@ -516,10 +516,11 @@ test('THE GUARD, class-wide — every file that takes a list from the app is dra
 const TEAM_HELD = ['src/Tabs/HomeTab.jsx', 'src/Tabs/DispatchTab.jsx', 'src/components/documents/DocumentRail.jsx', 'src/components/documents/DocumentUploadRail.jsx', 'src/utils/documentPeople.js', 'src/Tabs/LeadsTab.jsx', 'src/Tabs/PipelineTab.jsx', 'src/Tabs/ReportsTab.jsx', 'src/Tabs/SalesManagerTab.jsx', 'src/components/modals/LeadModal.jsx', 'src/Tabs/settings/people/RolesDetail.jsx', 'src/Tabs/settings/people/TeamsDetail.jsx',
     'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx', 'src/Tabs/settings/integrations/AutomationsDetail.jsx', 'src/utils/reportScope.js',
     'src/Tabs/settings/data/ExportDetail.jsx',   // §0.342: a schedule's Admins to email (PANEL_LISTS export)
-    'src/components/ListView.jsx'];   // §0.355: the Rep column's owner by id — drawn only inside the Pipeline tab, which waits for the team (TAB_LISTS.pipeline)
+    'src/components/ListView.jsx',   // §0.355: the Rep column's owner by id — drawn only inside the Pipeline tab, which waits for the team (TAB_LISTS.pipeline)
+    'src/Tabs/AccountsTab.jsx'];   // §0.356: the Owner cell, filter and sort by owner id — the tab waits for the team (TAB_LISTS.accounts)
 const TEAM_NAMED = {
     'src/Tabs/TasksTab.jsx': 'the Viewing banner\'s name: a team not read reads "a member" and says why (unreadWords) — the tab waits for no team (§0.354)',
-    'src/Tabs/AccountsTab.jsx': 'an owner filter\'s names', 'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
+    'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
     'src/utils/settingsCards.js': 'the same: no team counts nothing, and passes no check (settings-cards)',
     'src/Tabs/QuotesTab.jsx': 'an approver\'s name by id',
     'src/components/layout/AppHeader.jsx': 'a comment, and a rename of one row', 'src/components/layout/ModalLayer.jsx': 'handed to the team import, which waits (TEAM_LISTS)',
@@ -531,7 +532,7 @@ test('THE GUARD — every file that reads the team of the settings copy is held 
     const reads = walk('src/').filter((f) => /settings\?*\.users\b/.test(read(f)));
     assert.deepEqual(reads.filter((f) => !TEAM_HELD.includes(f) && !TEAM_NAMED[f]), [], 'REGRESSION: a screen reads the team and nothing holds it until it was read');
     for (const f of [...TEAM_HELD, ...Object.keys(TEAM_NAMED)]) assert.ok(reads.includes(f), `${f}: gone, or reads no team now — take its name out`);
-    for (const t of ['leads', 'pipeline', 'reports', 'salesManager', 'home', 'dispatch']) assert.ok(TAB_LISTS[t].includes('users'), t);
+    for (const t of ['leads', 'pipeline', 'reports', 'salesManager', 'home', 'dispatch', 'accounts']) assert.ok(TAB_LISTS[t].includes('users'), t);
     assert.ok(!TAB_LISTS.tasks.includes('users'), 'the Tasks tab waits for no team: only the Viewing banner names one, and says when it was not read (§0.354)');
     assert.ok(code('src/components/rails/ContactRail.jsx').includes("|| (formData.ownerId ? unreadWords(loads, ['users']) : '')} />"), 'REGRESSION: an owned contact reads as nobody\'s over a team that was not read');
     const av = code('src/Tabs/AdminView.jsx');

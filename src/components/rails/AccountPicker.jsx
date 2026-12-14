@@ -92,7 +92,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
             }
             const data = await res.json().catch(() => ({}));
             if (!stillOrg(askedOrg)) return;
-            const saved = data.account || newAccount;
+            const saved = data.account || { ...newAccount, orgId: askedOrg };   // the org it was sent to: Mine reads it (§0.356)
             setAccounts && setAccounts(prev => [...prev, saved]);
             pick(saved);
         } catch (e) {

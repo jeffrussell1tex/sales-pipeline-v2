@@ -6,6 +6,8 @@ import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { popoverPlacement } from '../utils/popoverPlacement.js';
 import { T } from '../tokens.js';
 import { canEditCrm } from '../utils/roles.js';
+import { isOwnedBy } from '../utils/recordOwner.js';
+import { mineNoteOf } from '../utils/accountOwner.js';
 import { daysSince } from '../utils/dateLocal';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
@@ -50,6 +52,7 @@ const norm = (l) => ({
     // UNASSIGNED — visible under All only; Mine is strictly owned-by-me
     // (Jeff's call, 1 Sep, from the first rep-path browser pass).
     ownerId:  l.ownerId    || null,
+    orgId:    l.orgId      || null,   // the org it is from: Mine asks it (isOwnedBy, state §0.356)
     notes:    l.notes      || '',
     createdAt: l.createdAt || l.created_at  || null,
     lastTouch: l.lastActivity || l.lastTouch || null,
@@ -1100,7 +1103,7 @@ const CockpitView = ({ leads, reps, saveLead, convertLead, logActivity, showConf
 export default function LeadsTab() {
     const {
         leads: rawLeads, setLeads,
-        settings, currentUser, currentUserId, userRole, canSeeAll,
+        settings, currentUser, myIdHere, activeOrgId, userRole, canSeeAll,
         showConfirm, exportToCSV,
         setEditingOpp, setShowModal, setNewDealSeed,
         setEditingActivity, setShowActivityModal, setActivityInitialContext,
@@ -1131,11 +1134,11 @@ export default function LeadsTab() {
     //
     // Mine is STRICTLY owned-by-me (Jeff's call, 1 Sep, on the first rep-path
     // browser pass — it previously included unassigned rows, which made Mine
-    // and All identical in an org with no other owners). The `!!l.ownerId`
-    // guard is the 18b22 null-collision rule: during the ?me=true load window
-    // currentUserId is null, and without the guard every UNASSIGNED row would
-    // match null === null and render under Mine. Unassigned leads live under
-    // All, the Unassigned chip, and the triage lane.
+    // and All identical in an org with no other owners): the rule's isOwnedBy
+    // by the member's app id here, in the org (state §0.356, B6 — Q3 A) — never
+    // an unassigned lead, nor any while the member is not known (18b22), which
+    // the tab says. Unassigned leads live under All, the Unassigned chip, and
+    // the triage lane.
     const [scope, setScope] = useState(() => {
         try { return localStorage.getItem('tab:leads:scope') === 'all' ? 'all' : 'mine'; } catch { return 'mine'; }
     });
@@ -1152,8 +1155,9 @@ export default function LeadsTab() {
     // all a silent no-op in Mine (Jeff's call, 1 Sep).
     const allLeads = useMemo(() => (rawLeads || []).map(norm), [rawLeads]);
     const leads = useMemo(() => scope === 'mine'
-        ? allLeads.filter(l => !!l.ownerId && l.ownerId === currentUserId)
-        : allLeads, [scope, allLeads, currentUserId]);
+        ? allLeads.filter(l => isOwnedBy(l, myIdHere, { orgId: activeOrgId }))
+        : allLeads, [scope, allLeads, myIdHere, activeOrgId]);
+    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'leads', one: 'lead' });   // none here, said (§0.356)
 
     // Rep names from settings for the Distribute panel
     // {id, name} pairs — id is the usr_ roster id (settings.users is the
@@ -1457,6 +1461,8 @@ export default function LeadsTab() {
                     })}
                 </div>
             </div>
+
+            {mineNote && <div role="status" style={{ fontSize:12, color:T.inkMid, fontFamily:T.sans, padding:'0 0 8px', flexShrink:0 }}>{mineNote}</div>}
 
             {/* Tab body */}
             <div style={{ flex:1, minHeight:0, overflow:'hidden', display:'flex', flexDirection:'column' }}>

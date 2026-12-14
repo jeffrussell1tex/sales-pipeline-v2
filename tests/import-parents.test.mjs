@@ -98,7 +98,14 @@ test("THE GUARD: ModalLayer's account import sends the plan's rows level by leve
     assert.ok(!/importPasses|importParentId|subsAfterParents|allAccountsSoFar/.test(m), 'no parent found by name in the handler — the plan found it at Preview');
     assert.ok(m.includes('const sentLevels = await sendLevels(levels,'), 'the levels sent by sendLevels (run above)');
     assert.ok(m.includes("(rows, offset) => bulk.postNew('/.netlify/functions/accounts', rows, { onProgress, progressOffset: offset, progressTotal: totalProgress, stillOrg: still }),"), 'each level at its offset, stopping on an org switch');
-    assert.ok(m.includes('{ stillOrg: still, onLanded: (landed) => setAccounts(prev => [...prev, ...landed]) });'), 'what saved reaches the screen before a failure is said');
+    assert.ok(m.includes('{ stillOrg: still, onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))]) });'), 'what saved reaches the screen before a failure is said — carrying the org it was sent to (§0.356)');
+    // The owners read back by id once every request has answered — never while the overwrite is in flight (§0.356's review).
+    { const body = m.slice(m.indexOf('onImportAccounts='), m.indexOf('onImportOpportunities='));
+      const sent = body.indexOf('const { res } = sentLevels;'), put = body.indexOf('const ow = await bulk.putBulk('), back = body.indexOf('                        if (created) loadAccounts();\n\n                        return settle(');
+      assert.ok(sent > -1 && put > sent && back > put, 'the read-back after the overwrite');
+      assert.ok(body.includes('                            created = res.landed.length;\n'), 'what landed counted');
+      assert.ok(body.includes('                            if (!isClean(receipt) && created) loadAccounts();\n                            if (!isClean(receipt)) throw'), 'and read back when a failure ends it first');
+      assert.equal((body.slice(sent, put).match(/loadAccounts\(\)/g) || []).length, 1, 'REGRESSION: a read begun before the overwrite puts the old values back'); }
     assert.ok(m.includes('if (sentLevels.stopped) return stopped();'));
     assert.ok(m.includes('const { res } = sentLevels;'), 'one receipt for every level');
     assert.ok(m.includes('const lostParents = res.failed.filter(f => allWithIds.some(r => r.parentAccountId === f.id));'), 'a parent lost at any depth is named');
