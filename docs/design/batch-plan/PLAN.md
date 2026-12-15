@@ -198,7 +198,7 @@ B6 is already committed (d9c8622, §0.356). At the machine: rm -rf dist node_mod
 - `1.8/B4-browser-check` — B4 (Viewing slice, §0.354) browser check: as Jeff - Sales Manager → a rep → Their pipeline; then as Karen *(§1 item 8, line 736)*
 - `1.8/B5-browser-check` — B5 (Pipeline filters, §0.355) browser check: as Karen, then as Jeff *(§1 item 8, line 736)*
 - `6/untraced-console-422` — Trace the untraced console 422 from §0.209's browser check *(§6 line 5539)*
-- `4.2/0.312-a-drop-edges-confirm` — Jeff to confirm two edges of the board drop rule (release above board top = cancel; over a layer = refused) *(§4.2 line 1819 (a))*
+- `4.2/0.312-a-drop-edges-confirm` — Jeff to confirm two edges of the board drop rule (release above board top = cancel; over a layer = refused) *(§4.2 line 1819 (a))* Decided 15 Dec: ANSWERS-2.md Q15 A.
 - `4.2/kanban-closed-deals-check` — Check that closed deals leave the Kanban board now that closing is reachable *(§4.2 line 2352)*
 - `1.8/B4-check` — B4 (Viewing slice, §0.354) browser check — not done yet *(§1 line 736 (item 8: 'Next: B4's and B5's browser checks'); DESIGN.md B4 lines 504-513)*
 - `1.8/B5-check` — B5 (Pipeline filters, §0.355) browser check — not done yet *(§1 line 736 (item 8); DESIGN.md B5 lines 529-533)*
@@ -308,15 +308,15 @@ From Jeff: NOW: Email to owner (directory email vs hide); a rep's Reports lists 
 
 *reports · L · medium*
 
-Split from Figures follow-ups (n=19): the 'Contacts on this deal' panel inside ActivityHistoryTab (ReportsTab.jsx), straight after B10 rewrites that component. The QUEUED Q7 write fix (a landed add/remove/persona written into the app's deal list through setOpportunities; add/remove send one change, never whole contactIds from the screen's copy - opportunities.mjs:499/:612), the dealCommittee filter, a merged-away contact's touches through standsFor (asked here), and the two persona-pick races.
+Split from Figures follow-ups (n=19): the 'Contacts on this deal' panel inside ActivityHistoryTab (ReportsTab.jsx), straight after B10 rewrites that component. The QUEUED Q7 write fix (a landed add/remove/persona written into the app's deal list through setOpportunities; add/remove send one change, never whole contactIds from the screen's copy - opportunities.mjs:499/:612), the dealCommittee filter, a merged-away contact's touches through standsFor (decided 15 Dec: now, ANSWERS-2.md Q2 A), and the two persona-pick races.
 
 After: B10 Activity History by id.
 
-From Jeff: contact-touch-standsfor now or with the contact merge.
+From Jeff: contact-touch-standsfor now or with the contact merge. Decided 15 Dec: ANSWERS-2.md Q2 A (now).
 
 - `4.2/reports-deal-contacts-q7` — Reports' "Contacts on this deal": landed add/remove/persona not written to the app's deal list; add/remove send whole contactIds from the screen's copy (Q7) *(§4.2 line 1828 (remainder at 1861-1867) and line 2009)*
 - `4.7/reports-deal-contacts-dealcommittee` — Reports' 'Contacts on this deal' draws a deal's contact ids raw - a merged-away contact as itself, its kebab saving onto the merged-away row *(§4.7 line 4594)*
-- `4.7/contact-touch-standsfor` — Reports' 'Contacts on this deal' last touch leaves out activities naming a contact merged into the survivor *(§4.7 line 4565)*
+- `4.7/contact-touch-standsfor` — Reports' 'Contacts on this deal' last touch leaves out activities naming a contact merged into the survivor *(§4.7 line 4565)* Decided 15 Dec: ANSWERS-2.md Q2 A.
 - `4.2/persona-second-pick` — A second buyer persona pick while the first is out does nothing and says nothing *(§4.2 line 2502)*
 - `4.2/persona-late-answer-map` — A persona that lands after another deal was picked does not update the map *(§4.2 line 2503)*
 
@@ -457,7 +457,7 @@ From Jeff: At B13's start: the column go (test database, then main by your hand)
 
 *SPIFF · M · medium*
 
-Taken straight after B13 because spiff-claims.mjs is open (lengthens queued item 8 by one batch, said here). spiff-claim-trusts-client covers the claim amount half of unchecked-percents-amounts (critic 22).
+Taken straight after B13 because spiff-claims.mjs is open (lengthens queued item 8 by one batch, said here). spiff-claim-trusts-client covers the claim amount half of unchecked-percents-amounts (critic 22). Dispatcher claim reads (From Jeff, below): decided 15 Dec, ANSWERS-2.md Q4 A.
 
 After: B13 SPIFF claims by rep id.
 
@@ -467,8 +467,8 @@ From Jeff: Dispatcher claim reads.
 - `4.6/spiff-list-stale-copy` — The SPIFF claims list keeps its own copy after an approve *(§4.6 line 4258)*
 - `4.6/spiff-whitespace-500` — A claim stored with a SPIFF or rep of only spaces (or '') is a 500 on save, Approve included *(§4.6 line 4268)*
 - `4.2/s0295c-claim-pair-words` — A SPIFF claim PUT's refusal for a moved pair says the claim's status changed *(§4.2 line 2550)*
-- `4.6/dispatcher-spiff-claims` — A Dispatcher reads every SPIFF claim on a deal the org still has *(§4.6 line 3760 (Left by §0.298 (i)))*
-- `4.6/claims-get-every-role` — The SPIFF claims GET answers every role, Technician, Dispatcher and Read-only included *(§4.6 line 3922)*
+- `4.6/dispatcher-spiff-claims` — A Dispatcher reads every SPIFF claim on a deal the org still has *(§4.6 line 3760 (Left by §0.298 (i)))* Decided 15 Dec: ANSWERS-2.md Q4 A.
+- `4.6/claims-get-every-role` — The SPIFF claims GET answers every role, Technician, Dispatcher and Read-only included *(§4.6 line 3922)* Decided 15 Dec: ANSWERS-2.md Q4 A (out of date as filed: since §0.298's claimsSeen a Technician reads no claim).
 
 ### 23. Sitting: B12a-B13 browser checks, then scoped run and dev push 3 (Jeff)
 
@@ -551,7 +551,7 @@ From Jeff: Nothing beyond the NOW picker answer.
 
 *rep-deals follow-ups (owner shown) · M · medium*
 
-The 'Filed by B6' screens (n=20): an account's owner drawn by id in AppHeader search, MeetingPrepPanel, MergeReviewModal and DuplicateScanView; Accounts' Unassigned under Mine for former-owned accounts; the former-member cell (asked here); the 'N deals have no owner' note.
+The 'Filed by B6' screens (n=20): an account's owner drawn by id in AppHeader search, MeetingPrepPanel, MergeReviewModal and DuplicateScanView; Accounts' Unassigned under Mine for former-owned accounts; the former-member cell (decided 15 Dec: the Assign Rep, ANSWERS-2.md Q5 A); the 'N deals have no owner' note.
 
 After: Rep-deals follow-ups A2: an account Owner picker.
 
@@ -559,7 +559,7 @@ From Jeff: The former-member cell.
 
 - `new/owner-by-id-other-screens` — An account's owner is still drawn by its stored name in AppHeader search (:553, :572), MeetingPrepPanel.jsx:162, MergeReviewModal.jsx:202 and DuplicateScanView.jsx:23 - draw the owner by id (ownerShownOf / ownerWords) *(new (critics 9 and 25; OPEN_ITEMS §1 item 8 'Filed by B6' (a)))*
 - `new/mine-unassigned-former-owned` — Under Mine, Accounts' 'Unassigned' shows no account owned by a former member (hasNoMemberOwner vs isMineOrOpen) *(new (critics 9 and 25; 'Filed by B6' (f)))*
-- `new/former-member-assign-rep-cell` — An account whose owner id names a removed member, with no stored name but with an Assign Rep, reads 'A former member' (Q4): show the Assign Rep there instead, or keep Q4's words *(new (critic 26; OPEN_ITEMS §1 item 8 'Filed by B6'; state §0.356 Left))*
+- `new/former-member-assign-rep-cell` — An account whose owner id names a removed member, with no stored name but with an Assign Rep, reads 'A former member' (Q4): show the Assign Rep there instead, or keep Q4's words *(new (critic 26; OPEN_ITEMS §1 item 8 'Filed by B6'; state §0.356 Left))* Decided 15 Dec: ANSWERS-2.md Q5 A.
 - `new/no-owner-deals-note` — An 'N deals have no owner' note where unassigned deals drop out of every member's figures *(new (critic 29; DESIGN.md §6))*
 
 ### 30. Rep-deals follow-ups A4: the other owner pickers on one role rule
@@ -593,15 +593,15 @@ After: Rep-deals follow-ups A4: the other owner pickers on one role rule.
 
 *reports/sales manager figures · L · medium*
 
-One figure rule each, after the rep-deals run (critic 15: outside Q15's order): the one pace rule (quota-health-pacing) with Reports' Quota pacing sum (new/quota-pacing-sum-rule, split from 4.4/reports-periods-sums) and the digest's pace, the Home card for non-rep roles, Sales Manager's words, the digest copies, the scorecard team ratio and the two Commit figures (Q7 A filed). Re-checks the B2/B3 figures against B8. The Contacts-on-this-deal panel went to its own batch after B10 (n=19).
+One figure rule each, after the rep-deals run (critic 15: outside Q15's order): the one pace rule (quota-health-pacing) with Reports' Quota pacing sum (new/quota-pacing-sum-rule, split from 4.4/reports-periods-sums) and the digest's pace, the Home card for non-rep roles, Sales Manager's words, the digest copies, the scorecard team ratio and the two Commit figures (Q7 A filed). Re-checks the B2/B3 figures against B8. The Contacts-on-this-deal panel went to its own batch after B10 (n=19). Decided 15 Dec: ANSWERS-2.md Q7 both tracks (Actual and Pace side by side in the digest and Sales Manager, the warning and health score judged by Pace; the build reading Claude's, for Jeff to correct before this step is built).
 
 After: B13 SPIFF claims by rep id; B9 Saved-report templates and saved-report saves.
 
 From Jeff: Digest pace.
 
-- `4.2/quota-health-pacing` — Sales Manager (and digest) health score measures quarter-to-date wins against the whole quarter's quota — every rep reads at risk early *(§4.2 line 1902)*
+- `4.2/quota-health-pacing` — Sales Manager (and digest) health score measures quarter-to-date wins against the whole quarter's quota — every rep reads at risk early *(§4.2 line 1902)* Decided 15 Dec: ANSWERS-2.md Q7 both tracks.
 - `4.2/quota-home-card-nonrep` — Home's quota card shows "No quota set" for roles no plan can be set for (Admin, Manager, Dispatcher, Technician) *(§4.2 line 1908)*
-- `4.4/digest-attainment-pace` — The digest's attainment is quarter-to-date against the whole quarter, so early in a quarter every rep reads near 0% *(§4.4 line 3371 (Left by §0.328 (d)))*
+- `4.4/digest-attainment-pace` — The digest's attainment is quarter-to-date against the whole quarter, so early in a quarter every rep reads near 0% *(§4.4 line 3371 (Left by §0.328 (d)))* Decided 15 Dec: ANSWERS-2.md Q7 both tracks.
 - `4.4/sales-manager-words` — Sales Manager words: 'Commit to date' shows closed over quota; Coaching says 'in this period' over all-time deals; Stuck Deals not narrowed *(§4.4 line 3374 (Left by §0.328 (g)))*
 - `new/scorecard-team-ratio` — Reports scorecard's team activity ratio divides each rep's activities by the selected rep's open deals (ReportsTab.jsx:3800, :3821-3822); B9 converts it to ids without fixing it *(new (critic 30; DESIGN.md B9 :3822 note and §6 figures))*
 - `new/digest-health-score-copy` — The Monday digest keeps its own copy of the health score (digest.mjs:431-451, 'mirrors frontend logic') beside SalesManagerTab.jsx:90-95 - one rule *(new (critic 30; DESIGN.md §6 figures))*
@@ -643,13 +643,13 @@ OpportunityModal's save rebuilt once (critic 19): stale-deal-window and the stal
 
 After: B12c The deal window's Sales Rep picker by id.
 
-From Jeff: Stale-screen approach; + New Contact.
+From Jeff: Stale-screen approach; + New Contact. (Stale-screen approach decided 15 Dec: ANSWERS-2.md Q9 A; + New Contact still open.)
 
 - `4.1/deal-modal-1024` — Deal modal is wider than a 1024-px window; History rows' x goes off-screen *(§4.1 line 1782)*
 - `4.2/deal-new-contact-button` — Deal window's Contacts "add new" / "+ New Contact" opens nothing (ModalLayer passes no onOpenNestedContact; falls to setNestedModal nothing draws) *(§4.2 line 1824 and line 2033)*
 - `4.2/history-tab-drops-draft` — Deal window's History tab drops a typed activity when another tab is picked *(§4.2 line 1827)*
-- `4.2/stale-screen-approach` — Decide how a screen loaded before another change saves non-link fields: send only what changed, or a server stale-row check (updatedAt) *(§4.2 line 1921)*
-- `4.2/stale-deal-window` — Deal window sends every other field from its stale copy (all but untouched links, close date, pipeline, stage, probability, forecast category) *(§4.2 line 1927)*
+- `4.2/stale-screen-approach` — Decide how a screen loaded before another change saves non-link fields: send only what changed, or a server stale-row check (updatedAt) *(§4.2 line 1921)* Decided 15 Dec: ANSWERS-2.md Q9 A.
+- `4.2/stale-deal-window` — Deal window sends every other field from its stale copy (all but untouched links, close date, pipeline, stage, probability, forecast category) *(§4.2 line 1927)* Decided 15 Dec: ANSWERS-2.md Q9 A.
 - `4.2/deal-empty-account-text` — A deal with empty Account text but an account id cannot be saved untouched ("Account name is required") *(§4.2 line 1977)*
 - `4.2/retried-deal-create` — Closed Lost dialog's retry of a new deal whose first POST landed fails on the primary key *(§4.2 line 2236)*
 - `4.2/lost-reason-editable` — A lost reason cannot be edited after the save (deal window shows lostReason read-only) *(§4.2 line 2314)*
@@ -670,7 +670,7 @@ After: B12f The lead pickers by id.
 From Jeff: Convert's account offer.
 
 - `4.2/convert-after-org-switch` — A convert's deal answered after an org switch leaves its lead unconverted, nothing said; a thrown request marks nothing either *(§4.2 line 1821)*
-- `4.2/convert-account-typed` — A convert's Account is the lead's company as typed; a company with no saved account is refused at Save *(§4.2 line 1822)*
+- `4.2/convert-account-typed` — A convert's Account is the lead's company as typed; a company with no saved account is refused at Save *(§4.2 line 1822)* Decided 15 Dec: ANSWERS-2.md Q11 A.
 - `4.2/bulk-convert-miscount` — Bulk Convert's note miscounts when a Converted (or unlisted) lead is ticked *(§4.2 line 1823)*
 - `4.3/dead-leads-see-all` — Leads' "See all" has a pointer and no handler *(§4.3 line 2721)*
 - `4.3/lead-row-refusal-on-undo-toast` — Lead row's Save and Delete say a refusal on the one-slot undo toast instead of a press notice *(§4.3 line 3159)*
@@ -693,17 +693,17 @@ Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of t
 
 *When: Before the Pipeline batch.*
 
-Small calls, each with options in OPEN_ITEMS: header open deals vs won only, a Closed Lost column, a Slack bulk stage summary, QA seed history, a create's won date, the AI score prompt's scope, a person shown twice, kanban touch drag (after a touch-screen try), a rejected claim's hold. The calls that gate a batch are in 'questions'.
+Small calls, each with options in OPEN_ITEMS: header open deals vs won only, a Closed Lost column, a Slack bulk stage summary, QA seed history, a create's won date, the AI score prompt's scope, a person shown twice, kanban touch drag (after a touch-screen try), a rejected claim's hold. The calls that gate a batch are in 'questions'. Decided 15 Dec: a create's won date (ANSWERS-2.md Q1 A), a rejected claim's hold (Q3 A), a person shown twice (Q8 A), the header's open deals beside a won-only list (Q12 A), a Closed Lost column (Q13 A), the kanban touch drag (Q14 A, a long press; the touch-screen try still to be made).
 
-- `2.4/call-header-open-deals-won-only` — Small call: header's '0 open deals' beside a won-only list *(§2.4 line 1324)*
-- `2.4/call-closed-lost-column` — Small call: a Closed Lost column on Funnel and Kanban *(§2.4 line 1325)*
+- `2.4/call-header-open-deals-won-only` — Small call: header's '0 open deals' beside a won-only list *(§2.4 line 1324)* Decided 15 Dec: ANSWERS-2.md Q12 A.
+- `2.4/call-closed-lost-column` — Small call: a Closed Lost column on Funnel and Kanban *(§2.4 line 1325)* Decided 15 Dec: ANSWERS-2.md Q13 A.
 - `2.4/call-slack-bulk-stage-summary` — Small call: a Slack summary line for a bulk stage move *(§2.4 line 1329)*
 - `2.4/call-qa-seed-history` — Small call: whether the QA seed writes a history *(§2.4 line 1333)*
-- `4.2/create-stage-won-date` — A deal create takes the body's stageChangedDate and wonDate as sent *(§4.2 line 1826)*
+- `4.2/create-stage-won-date` — A deal create takes the body's stageChangedDate and wonDate as sent *(§4.2 line 1826)* Decided 15 Dec: ANSWERS-2.md Q1 A.
 - `4.2/ai-score-prompt-scope` — What the AI score's prompt may name within an org (contacts/activities of other reps) *(§4.2 line 1991)*
-- `4.2/person-shown-twice` — One person shown twice when a deal's names and ids are out of step and the caller lacks that contact *(§4.2 line 1998)*
-- `4.2/kanban-touch-drag` — The Kanban touch drag looks unable to move a card *(§4.2 line 2501)*
-- `4.2/s0295d-rejected-claim-holds` — A rejected SPIFF claim still holds its deal's SPIFF — a rep files again only once a Manager deletes it *(§4.2 line 2551)*
+- `4.2/person-shown-twice` — One person shown twice when a deal's names and ids are out of step and the caller lacks that contact *(§4.2 line 1998)* Decided 15 Dec: ANSWERS-2.md Q8 A.
+- `4.2/kanban-touch-drag` — The Kanban touch drag looks unable to move a card *(§4.2 line 2501)* Decided 15 Dec: ANSWERS-2.md Q14 A.
+- `4.2/s0295d-rejected-claim-holds` — A rejected SPIFF claim still holds its deal's SPIFF — a rep files again only once a Manager deletes it *(§4.2 line 2551)* Decided 15 Dec: ANSWERS-2.md Q3 A.
 
 ### 38. Pipeline tab follow-ups, board drags and the selection rule
 
@@ -725,7 +725,7 @@ From Jeff: Sticky header fix.
 - `4.2/0.312-b-detached-dragend` — A card put back mid-drag fires dragend on a detached node; drag state stays, later non-file drag under the board moves that deal *(§4.2 line 1819 (b))*
 - `4.2/0.312-c-datatransfer` — Card onDragStart sets no dataTransfer data (Firefox may not start the drag); Settings → Pipelines' two drags likewise *(§4.2 line 1819 (c))*
 - `4.2/0.312-f-sort-caption` — Board caption "Sorted by urgency · last action" claims a sort the board does not do *(§4.2 line 1819 (f))*
-- `4.8/pipeline-list-sticky-header` — The Pipeline list view's sticky header never sticks; the Quarters rail's scroll never engages *(§4.8 line 5391)*
+- `4.8/pipeline-list-sticky-header` — The Pipeline list view's sticky header never sticks; the Quarters rail's scroll never engages *(§4.8 line 5391)* Decided 15 Dec: ANSWERS-2.md Q16 A.
 - `4.2/s0301b-omitted-in-total` — An omitted deal still counts in total and weighted pipeline (Omit removes it from commit/best case only) *(§4.2 line 2516)*
 - `4.2/s0301d-smart-view-total` — With a smart view on, the Pipeline header's total counts closed deals *(§4.2 line 2516)*
 - `4.2/s0300d-list-weighted-closed` — The List's weighted (and export column) counts closed deals where a filter/preset shows them *(§4.2 line 2517)*
@@ -739,17 +739,17 @@ Settings Pipelines and stage colours both read the org's stage list; one pass.
 
 After: Pipeline tab follow-ups, board drags and the selection rule.
 
-From Jeff: Per-pipeline stages/assignment rules; palettes.
+From Jeff: Per-pipeline stages/assignment rules; palettes. Decided 15 Dec: ANSWERS-2.md Q17 A (per-pipeline stages/assignment rules), Q18 B (palettes).
 
-- `2.4/call-stage-avatar-palettes` — Small call: the stage pill and avatar palettes *(§2.4 line 1323)*
-- `4.3/assignment-rules-team-name-rename` — assignmentRules[].team keyed by team NAME is not renamed with the team *(§4.3 line 2616)*
+- `2.4/call-stage-avatar-palettes` — Small call: the stage pill and avatar palettes *(§2.4 line 1323)* Decided 15 Dec: ANSWERS-2.md Q18 B.
+- `4.3/assignment-rules-team-name-rename` — assignmentRules[].team keyed by team NAME is not renamed with the team *(§4.3 line 2616)* Decided 15 Dec: ANSWERS-2.md Q17 A.
 - `4.3/rename-stage-loses-text` — A refused Rename stage loses the name typed *(§4.3 line 2782)*
 - `4.3/pipelines-calendar-optimistic` — Pipelines and Company calendar set the app's copy before the save lands (guide §18b63 rule 3 otherwise forbids) *(§4.3 line 3008)*
 - `4.2/s0302a-stale-stage-copies` — After a stage rename, other tabs'/members' deal copies and saved views keep the old name *(§4.2 line 2515)*
-- `4.2/s0302b-pipeline-stages-rename` — Settings → Pipelines' per-pipeline stages keep a renamed stage's old name *(§4.2 line 2515)*
-- `4.2/s0299e-stage-colour-by-name` — A stage's colour goes by its name (org-named stages grey; Funnel/Reports by place) *(§4.2 line 2523)*
+- `4.2/s0302b-pipeline-stages-rename` — Settings → Pipelines' per-pipeline stages keep a renamed stage's old name *(§4.2 line 2515)* Decided 15 Dec: ANSWERS-2.md Q17 A.
+- `4.2/s0299e-stage-colour-by-name` — A stage's colour goes by its name (org-named stages grey; Funnel/Reports by place) *(§4.2 line 2523)* Decided 15 Dec: ANSWERS-2.md Q18 B.
 - `4.2/s0299e-dead-stage-colours` — OpportunityModal's STAGE_COLORS and App's getStageClass are read by nothing *(§4.2 line 2523)*
-- `4.2/s0297b-pipeline-stages-rules` — A pipeline's own stages and the Assignment rules are read by nothing *(§4.2 line 2528)*
+- `4.2/s0297b-pipeline-stages-rules` — A pipeline's own stages and the Assignment rules are read by nothing *(§4.2 line 2528)* Decided 15 Dec: ANSWERS-2.md Q17 A.
 - `4.2/s0297c-pipeline-rename-move` — No screen renames a pipeline or moves its deals to another at once *(§4.2 line 2529)*
 - `4.2/s0297g-settings-pipeline-card` — Settings' pipeline card counts stored stages; its "Default pipeline set" check asks only that a pipeline exists *(§4.2 line 2533)*
 - `4.2/0.312-e-pipelines-settings-drop` — Settings → Pipelines: 10 px gap between pipeline cards refuses; a card takes any drag (stage drag lights it, moves nothing) *(§4.2 line 1819 (e))*
@@ -781,7 +781,7 @@ Each is your call; nothing is written without you naming it, and nothing destruc
 - `2.2/qa-test-values-0234` — Optionally clear §0.234's TEST Company profile values in Accelerep QA *(§2.2 line 916)*
 - `2.2/qa-test-records-0211-0212` — Optionally delete §0.211's and §0.212's TEST members and teams in Accelerep QA *(§2.2 lines 923, 931)*
 - `2.2/qa-test-records-0209-0210` — Optionally delete §0.209's and §0.210's TEST records in Accelerep QA *(§2.2 line 935)*
-- `1.8/ukg-contacts-removed-owner` — Name an owner for UKG's 238 contacts, all owned by a removed member's id ("Mike Brown", no row in any org) *(§1 item 8, line 736 (census 13 Dec))*
+- `1.8/ukg-contacts-removed-owner` — Name an owner for UKG's 238 contacts, all owned by a removed member's id ("Mike Brown", no row in any org) *(§1 item 8, line 736 (census 13 Dec))* Decided 15 Dec: ANSWERS-2.md Q6 A (one member Jeff names; the member still to be named).
 - `2.4/data-job-jsonb-strings` — Data: rewrite the job editor's jsonb lists stored as strings *(§2.4 line 1280)*
 - `2.4/data-drop-job-heartbeats` — Data: DROP the legacy job_heartbeats table, both databases *(§2.4 line 1285)*
 - `2.4/data-test-org-unowned-deals` — Data: Accelerep Test org's 32 unowned demo deals — keep or clear *(§2.4 line 1287)*
@@ -798,10 +798,10 @@ Each is your call; nothing is written without you naming it, and nothing destruc
 
 *When: Before the merge batches.*
 
-Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Claude strike them. Open ones: Managers merging by API with no screen; past merges paging; twins on import (stays deferred); the §0.207 veto (the §0.206 rollup veto is struck - the App rollup is gone).
+Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Claude strike them. Managers merging by API with no screen decided 15 Dec (ANSWERS-2.md Q19 A: Admins only). Open ones: past merges paging; twins on import (stays deferred); the §0.207 veto (the §0.206 rollup veto is struck - the App rollup is gone).
 
 - `4.7/past-merges-no-paging` — Past merges lists only the latest 50 merges of a kind, no paging; older Undo only by log id *(§4.7 line 4883)*
-- `4.7/manager-merge-api-no-screen` — A Manager may merge and undo by the API, with no screen (merge.mjs role gate admits Managers; Find & merge is Admin-only Settings) *(§4.7 line 4889)*
+- `4.7/manager-merge-api-no-screen` — A Manager may merge and undo by the API, with no screen (merge.mjs role gate admits Managers; Find & merge is Admin-only Settings) *(§4.7 line 4889)* Decided 15 Dec: ANSWERS-2.md Q19 A.
 - `4.7/undo-name-only-deal-second-shape` — Merge Undo can leave a deal with no account id naming only a site once the survivor's own name goes back (second shape, plus reasoned edges) *(§4.7 line 4911)*
 - `2.4/s0207-defaults-veto` — §0.207's merge-Undo defaults — Jeff's to veto *(§2.4 line 1199)*
 - `4.2/undo-parent-gone-keep` — Delete's Undo cannot put an account back under a parent deleted or merged away since — confirm keeping the refusal *(§4.2 line 2053)*
@@ -847,7 +847,7 @@ From Jeff: Refuse new duplicate names; namesApart words.
 - `4.6/picker-create-no-audit` — An account made by the account picker's Create writes no audit row at all *(§4.6 line 4198)*
 - `4.6/accounts-post-dup-name` — The accounts POST checks no name against the org's (duplicate accounts such as INEOS/Ineos) *(§4.6 line 4199)*
 - `4.1/account-rail-escape-stale-stack` — Account rail's Escape listener reads the rail stack of an older render *(§4.1 line 1814)*
-- `4.2/stale-account-rail` — Account rail sends its name (rename cascade copies old name onto deals and contacts) and owner from a stale copy *(§4.2 line 1925)*
+- `4.2/stale-account-rail` — Account rail sends its name (rename cascade copies old name onto deals and contacts) and owner from a stale copy *(§4.2 line 1925)* Decided 15 Dec: ANSWERS-2.md Q9 A.
 - `4.8/account-rail-second-account` — Save on an account rail whose account has left the screen's list creates a second account *(§4.8 line 5206)*
 - `4.8/subaccount-back-empty-rail` — Back from a sub-account's rail to a parent the user can't open shows an empty rail titled '—' *(§4.8 line 5209)*
 - `4.8/twins-picker-create` — The account picker's Create checks only the caller's list, so a rep can create a second account named like another rep's *(§4.8 line 5280)*
@@ -868,13 +868,13 @@ Merged-away rails and lookups; ContactRail is open, so its stale save (stale-con
 
 After: Account rail, its stale save and twin account names.
 
-From Jeff: The stale-screen answer (asked in the deal window batch).
+From Jeff: The stale-screen answer (asked in the deal window batch). Decided 15 Dec: ANSWERS-2.md Q9 A.
 
 - `4.7/match-by-name-live-first-client` — Lookups by name or email can land on a merged-away twin; match live records first (client screens) *(§4.7 line 4730)*
 - `4.7/merged-account-rail-routes` — A merged-away account's rail draws it as live with Edit, and four routes still open one *(§4.7 line 4762)*
 - `4.7/merged-contact-rail-check` — A merged-away contact's rail is as silent; which routes still reach it was not re-read *(§4.7 line 4790)*
 - `4.7/merged-contact-rail-prefills` — A merged-away contact's rail prefills itself into every Log button and + Add Task *(§4.7 line 4346)*
-- `4.2/stale-contact-rail` — Contact rail sends the whole row: stale owner (re-claim of a row unassigned since) and org-chart lists go back *(§4.2 line 1923)*
+- `4.2/stale-contact-rail` — Contact rail sends the whole row: stale owner (re-claim of a row unassigned since) and org-chart lists go back *(§4.2 line 1923)* Decided 15 Dec: ANSWERS-2.md Q9 A.
 - `4.2/log-activity-merged-survivor` — Log Activity from a contact whose account was merged into one the caller's list lacks: untouched Company refused, picker offers Create (would remake survivor) *(§4.2 line 1980)*
 - `4.2/merged-line-names-survivor` — The "merged" line does not name the survivor *(§4.2 line 1985)*
 - `4.4/merged-rail-survivor` — A merged-away account's rail reads its survivor's records *(§4.4 line 3310 (Left by §0.339 (f)))*
@@ -1020,10 +1020,10 @@ Scoped run since push 4, a Karen browser check of Accounts, the rails, a merge a
 
 *When: Before the Members server batch.*
 
-Left after Q11 A struck the managedReps entries: whether Manager writes are scoped to their team (sec-manager-team-writes) and whether a Manager writes any profile, See all pipeline (name the pipeline or open every pipeline), and the unwritten profile keys (two entries; managedReps' half is dormant under Q11 A, profile.alertTime remains). The Reports Pipeline dimension moved to 'Feature: report schedules, prompt gaps and a Pipeline dimension'.
+Left after Q11 A struck the managedReps entries: whether Manager writes are scoped to their team (sec-manager-team-writes) and whether a Manager writes any profile (both decided 15 Dec: ANSWERS-2.md Q20 A, org-wide as today), See all pipeline (name the pipeline or open every pipeline), and the unwritten profile keys (two entries; managedReps' half is dormant under Q11 A, profile.alertTime remains). The Reports Pipeline dimension moved to 'Feature: report schedules, prompt gaps and a Pipeline dimension'.
 
-- `4.6/manager-writes-any-profile` — The users PUT lets a Manager write any org Sales Rep's profile, forecast calls included *(§4.6 line 4248)*
-- `4.6/sec-manager-team-writes` — Manager team-scoped writes (Phase 2) *(§4.6 line 4304)*
+- `4.6/manager-writes-any-profile` — The users PUT lets a Manager write any org Sales Rep's profile, forecast calls included *(§4.6 line 4248)* Decided 15 Dec: ANSWERS-2.md Q20 A.
+- `4.6/sec-manager-team-writes` — Manager team-scoped writes (Phase 2) *(§4.6 line 4304)* Decided 15 Dec: ANSWERS-2.md Q20 A.
 - `4.5/unwritten-profile-keys` — Jobs read profile.managedReps and profile.alertTime, which nothing writes *(§4.5 line 3719 (Left by §0.328 (d)))*
 - `4.4/see-all-pipeline` — Home's 'See all' and Sales Manager's Pipeline buttons open the board on one pipeline without the deals they listed *(§4.4 line 3368 (Left by §0.328 (a)))*
 - `4.4/unwritten-profile-keys` — profile.managedReps and profile.alertTime are read but nothing writes them *(§4.4 line 3371 (Left by §0.328 (d)))*
@@ -1032,13 +1032,13 @@ Left after Q11 A struck the managedReps entries: whether Manager writes are scop
 
 *When: Before the Members server batch; stored-maker before the Quote PDF/templates batch.*
 
-Refuse a member at an erased address; one stored-maker rule (app id, name read live: recommended; it gates the quote templates and the notNow maker-name-stale); field-level member write (you said 'not now'); the words for a member create's title and an all-failed invite; an address on another row.
+Refuse a member at an erased address; one stored-maker rule (app id, name read live: recommended; it gates the quote templates and the notNow maker-name-stale); field-level member write (decided 15 Dec: ANSWERS-2.md Q10 A, built in the Members server batch); the words for a member create's title and an all-failed invite; an address on another row.
 
 - `4.8/invite-all-failed-marker` — The invitations' all-failed 400 holds Send even when every row was simply invalid; a server marker on rows that may have gone would tell them apart *(§4.8 line 5086)*
 - `4.8/member-create-title` — A member create that landed with an unreadable answer is titled 'Failed to Save User'; the window's edit path (handleEditUser) is opened by no screen *(§4.8 line 5434)*
 - `4.2/s0296c-address-on-other-row` — A member whose address is on another login's row has no row here and uses the app as a Sales Rep of nobody *(§4.2 line 2539)*
 - `4.5/stored-maker-rule` — One rule for a stored maker: createdBy/ownerName hold a member name in some tables and a Clerk id in others — decide app id, then a batch per table *(§4.5 line 3707)*
-- `4.6/member-field-level-write` — Member writes put back a racing write: a Pin, Admin's manager save vs ?me, user-role.mjs (P18), PUT ?me role (P19) — a field-level write would close all *(§4.6 lines 3875, 3985)*
+- `4.6/member-field-level-write` — Member writes put back a racing write: a Pin, Admin's manager save vs ?me, user-role.mjs (P18), PUT ?me role (P19) — a field-level write would close all *(§4.6 lines 3875, 3985)* Decided 15 Dec: ANSWERS-2.md Q10 A.
 - `4.4/member-at-erased-address` — A member added after an erasure, at the erased address, keeps every record holding it *(§4.4 line 3308 (Left by §0.341 (c)))*
 
 ### 56. App shell: profile panel, loads and org switch
@@ -1122,7 +1122,7 @@ From Jeff: Badges, deal alerts, dismiss memory, reminder setter.
 
 *members server · L · medium*
 
-users.mjs saves and its email/Clerk sync; another member's mobile/SMS/signature (asked NOW).
+users.mjs saves and its email/Clerk sync; another member's mobile/SMS/signature (asked NOW). Decided 15 Dec: ANSWERS-2.md Q10 A: member saves write only the fields they name, merged on the server at the write, in this batch (4.6/member-field-level-write, listed under Decisions: members and profiles).
 
 After: Bell, badges and the Notifications tab.
 
@@ -2374,8 +2374,8 @@ From Jeff: Features question.
   Waits on sales tax batch B; a type change, not additive.
 - `3.3/field-level-security` — Field-level security, made real (server-enforced per-field rules) *(§3.3 line 1584 (pointer in §2.4 line 1259))*
   Plan-only, XL; design questions before any code.
-- `3.4/manager-settings-permissions` — Manager-scoped settings permissions (per-key gate on PUT /settings) *(§3.4 line 1594)*
-  Plan-only; waits on whether Managers change settings at all.
+- `3.4/manager-settings-permissions` — Manager-scoped settings permissions (per-key gate on PUT /settings) *(§3.4 line 1594)* Decided 15 Dec: ANSWERS-2.md Q21 A.
+  Plan-only; Settings stay Admin-only and the design stays parked (decided 15 Dec: ANSWERS-2.md Q21 A).
 - `3.5/tech-mobile-pass` — The tech mobile experience — one dedicated mobile pass (SPIFF panel included) *(§3.5 line 1618)*
   Deferred by Jeff; XL mobile pass.
 - `3.5/outlook-yahoo-calendar` — Microsoft (Azure) OAuth and Yahoo Calendar *(§3.5 line 1622)*
@@ -2403,7 +2403,7 @@ From Jeff: Features question.
 
 Each is asked when its batch comes up.
 
-1. **On the Accounts tab, an account whose owner id names a removed member, with no owner name left but with an Assign Rep, reads 'A former member' in its Owner cell since B6 (§0.356). Before B6 that cell showed the Assign Rep (AccountsTab.jsx: accountOwner || assignedRep). Show the Assign Rep there again?** *(for Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell)*
+1. **On the Accounts tab, an account whose owner id names a removed member, with no owner name left but with an Assign Rep, reads 'A former member' in its Owner cell since B6 (§0.356). Before B6 that cell showed the Assign Rep (AccountsTab.jsx: accountOwner || assignedRep). Show the Assign Rep there again?** *(for Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell)* Decided 15 Dec: ANSWERS-2.md Q5 A.
    - **Show the Assign Rep in the Owner cell and its sort where the owner is a former member and no name is left (ANSWERS.md Q10 A); the export keeps Owner and Assign Rep as separate columns** (recommended)
    - Keep 'A former member' (as B6 built; this departs from Q10 A's wording)
    Why: ANSWERS.md Q10 A: 'the Owner cell, sort and export still show the Assign Rep where there is no member owner', and a removed member's id is no member owner (hasNoMemberOwner); DESIGN.md B6's browser check says the same. Your 14 Dec 'Separate columns' answer was about the export file only, so it does not decide the cell. B6 changed this case without asking (state §0.356 'Decided without asking'). It affects only the Accounts cell and sort: B11 already puts a former member's rows in the Q2 Unassigned bucket.
@@ -2418,17 +2418,17 @@ Each is asked when its batch comes up.
    - No backfill: old claims stay read by name
    Why: ANSWERS.md Q14 A: the claims are 'filled on a separate go'. The count is read again first because claims may be filed between 13 Dec and B13; the rows the count names are the ones the go covers.
 
-4. **digest-attainment-pace: the digest's attainment is quarter-to-date against the whole quarter, so early in a quarter every rep reads near 0%. Pace it, or say 'to date'?** *(for Figures follow-ups: quota pace, digest copies, Commit)*
+4. **digest-attainment-pace: the digest's attainment is quarter-to-date against the whole quarter, so early in a quarter every rep reads near 0%. Pace it, or say 'to date'?** *(for Figures follow-ups: quota pace, digest copies, Commit)* Decided 15 Dec: ANSWERS-2.md Q7 both tracks (Actual and Pace; the build reading Claude's, for Jeff to correct).
    - **Pace against the part of the quarter gone, by the same rule the batch gives Sales Manager health** (recommended)
    - Keep the figure and say 'to date' in the insight
    Why: The batch makes one pace rule (quota-health-pacing); the digest reads quarterAttainment too, so one rule avoids two numbers.
 
-5. **contact-touch-standsfor: read a merged-away contact's touches through standsFor in Reports' Contacts-on-this-deal panel now, or leave it to 'Contact merge moves every link'?** *(for Reports' Contacts on this deal panel (Q7))*
+5. **contact-touch-standsfor: read a merged-away contact's touches through standsFor in Reports' Contacts-on-this-deal panel now, or leave it to 'Contact merge moves every link'?** *(for Reports' Contacts on this deal panel (Q7))* Decided 15 Dec: ANSWERS-2.md Q2 A.
    - **Now, in the Contacts-on-this-deal panel batch** (recommended)
    - Leave it to 'Contact merge moves every link'
    Why: The merge-side fix moves activities' contactIds for future merges only; past merges stay wrong unless the reader follows standsFor. Item: 'Recommended, only if wanted before batch 3'.
 
-6. **dispatcher-spiff-claims: a Dispatcher reads every SPIFF claim on a deal the org has (guide §18b45). Narrow it?** *(for SPIFF claims endpoint hardening)*
+6. **dispatcher-spiff-claims: a Dispatcher reads every SPIFF claim on a deal the org has (guide §18b45). Narrow it?** *(for SPIFF claims endpoint hardening)* Decided 15 Dec: ANSWERS-2.md Q4 A.
    - **Narrow: Admin, Manager and the claim's own rep** (recommended)
    - Keep the current house rule
    Why: Claude's recommendation: pay data has no use in dispatch work. Decides claims-get-every-role in the same batch.
@@ -2438,28 +2438,28 @@ Each is asked when its batch comes up.
    - Remove it with its nestedModal state
    Why: No recommendation recorded; Claude's. Adding a contact while on a deal is a common step, and the wiring is one prop.
 
-8. **stale-screen-approach: how does a screen loaded before another change save non-link fields?** *(for Deal window fixes and its stale save)*
+8. **stale-screen-approach: how does a screen loaded before another change save non-link fields?** *(for Deal window fixes and its stale save)* Decided 15 Dec: ANSWERS-2.md Q9 A.
    - **Send only what changed (as links, jobChanges.js and productChanges.js do)** (recommended)
    - A server stale-row check (updatedAt) refusing a save made from an old copy
    Why: The item says either; Claude recommends the house precedent, which needs no schema change and no new refusal words. Asked at the first of the stale saves (the deal window), so the account and contact rails' stale saves (Account rail, Merged-away rails) follow the same answer (critic 19).
 
-9. **convert-account-typed: a convert's Account is the lead's company as typed, refused at Save when no account has it. What should the convert offer?** *(for Leads tab and lead requests)*
+9. **convert-account-typed: a convert's Account is the lead's company as typed, refused at Save when no account has it. What should the convert offer?** *(for Leads tab and lead requests)* Decided 15 Dec: ANSWERS-2.md Q11 A (Offer Create with the typed company name; a lead holds no account link).
    - **The account by the lead's link first, else Create with the typed name** (recommended)
    - Create with the name only
    - The account by link only (refuse otherwise, as now)
    Why: No recommendation recorded; Claude's. Matches the link rule (a stored link read by id) and removes the dead end.
 
-10. **pipeline-list-sticky-header: the List view's sticky header never sticks. Fix how?** *(for Pipeline tab follow-ups, board drags and the selection rule)*
+10. **pipeline-list-sticky-header: the List view's sticky header never sticks. Fix how?** *(for Pipeline tab follow-ups, board drags and the selection rule)* Decided 15 Dec: ANSWERS-2.md Q16 A.
    - **Bound the list view's height so the table scrolls under its header** (recommended)
    - Make the header stick to the page
    Why: Recommended in the item; matches the rounded-scroller rule (a box inside scrolls).
 
-11. **s0297b-pipeline-stages-rules: a pipeline's own stages and the Assignment rules are read by nothing. Take them out or build them?** *(for Settings Pipelines, stage saves and stage colours)*
+11. **s0297b-pipeline-stages-rules: a pipeline's own stages and the Assignment rules are read by nothing. Take them out or build them?** *(for Settings Pipelines, stage saves and stage colours)* Decided 15 Dec: ANSWERS-2.md Q17 A.
    - **Take them out** (recommended)
    - Build them (a feature)
    Why: No recommendation recorded; Claude's. Settings that do nothing mislead an Admin; building them is a feature for later. Decides s0302b and the assignment-rules half.
 
-12. **call-stage-avatar-palettes: what should the stage pill and avatar palettes be, now that colours follow the org's stage list?** *(for Settings Pipelines, stage saves and stage colours)*
+12. **call-stage-avatar-palettes: what should the stage pill and avatar palettes be, now that colours follow the org's stage list?** *(for Settings Pipelines, stage saves and stage colours)* Decided 15 Dec: ANSWERS-2.md Q18 B.
    - **Keep today's colours, assigned by the stage's position in the org's list** (recommended)
    - A new palette from the house style guide (warm stone), which you pick
    Why: Claude's recommendation: the fault is colouring by name, not the colours; keeping them changes nothing users know.
