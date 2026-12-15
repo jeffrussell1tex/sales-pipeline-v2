@@ -28,6 +28,7 @@ const WORDS = {
     local: `${L} must be a public host — not a local or private name.`,
     single: `${L} must name a full host, like hooks.example.com.`,
     tooLong: `${L} must be 2,048 characters or fewer.`,
+    space: `${L} must not have a space or a line break inside it — paste the address alone.`,
 };
 const refusedAs = (raw, words, why) => {
     const r = checkDestination(raw);
@@ -49,7 +50,11 @@ test('OU1: each refusal in its words, never the address; what is taken is stored
     refusedAs('   ', WORDS.required, 'blank');
     for (const v of [42, ['https://example.com/'], { toString: () => 'https://example.com/' }, true]) refusedAs(v, WORDS.notText, 'not text');
     refusedAs('hooks.example.com/x', WORDS.noScheme, 'no scheme');
-    refusedAs('https://exa mple.com/', WORDS.invalid, 'a space in the host');
+    // A space or a line break inside (§0.358): the parser encodes a space and drops a tab or a line break, so what was pasted
+    // with the address became part of it. Said as what it is, whatever else is wrong.
+    for (const u of ['https://hooks.example.com/x Copy to clipboard', 'https://hooks.example.com/a b', 'https://hooks.example.com/x\nhttps://b.example.com/', 'https://hooks.example.com/x\ty', 'https://hooks.example.com/x\r\ny',
+        'https://hooks.example.com/x\u00a0y', 'https://exa mple.com/', 'Endpoint: https://hooks.example.com/x', 'http://10.0.0.5/ x']) refusedAs(u, WORDS.space, 'REGRESSION: a space inside the address');
+    takenAs('\n https://hooks.example.com/x%20y \t', 'https://hooks.example.com/x%20y');   // round it, trimmed; one its owner encoded, theirs
     refusedAs('https://', WORDS.invalid, 'no host');
     for (const u of ['http://hooks.example.com/x', 'ftp://hooks.example.com/', 's3://bucket/path', 'javascript:alert(1)'])
         refusedAs(u, WORDS.scheme, 'REGRESSION: https only');
@@ -202,6 +207,9 @@ test('OU8: a held address named again in any spelling of it is the held one; a h
     assert.equal(sameDestination('https://hooks.example.com/x', null), false);
     assert.equal(sameDestination('not a url', 'not a url'), true, 'the same text');
     assert.equal(sameDestination('not a url', 'not a urll'), false);
+    // Held with a space inside (§0.358): refused at every send, so its corrected spelling is one named anew, asked and stored.
+    assert.equal(sameDestination('https://hooks.example.com/x%20y', 'https://hooks.example.com/x y'), false, 'REGRESSION: the corrected address read as the held one and never stored');
+    assert.equal(sameDestination('https://hooks.example.com/x y', ' https://hooks.example.com/x y'), true);
     assert.equal(hostOf('https://intake.example.com:8443/v1?dd-api-key=KEY#f'), 'intake.example.com:8443');
     assert.equal(hostOf('nonsense'), 'invalid url');
     assert.equal(hostOf(null), 'invalid url');

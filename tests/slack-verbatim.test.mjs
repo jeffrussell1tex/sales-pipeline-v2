@@ -336,15 +336,14 @@ test("WIRING: inside the engine — it never dispatches again, its one executeAc
     const { self, exec, posts } = engineUses(src);
     assert.equal(self, 0, 'the engine reads itself, executeAction or the rule post other than by one call — an event it made would lose its outside');
     assert.equal(exec.length, 1, `executeAction calls: ${exec.length}`);
-    assert.equal(exec[0].arguments.length, 7);   // moved pin (§0.348): its seventh, whether the dispatch named a time
+    assert.equal(exec[0].arguments.length, 6);   // moved pin (§0.358): every run has a time, so none is named
     assert.ok(exec[0].arguments[5].type === 'Identifier' && exec[0].arguments[5].name === 'outside', 'its sixth argument is the dispatch\'s outside');
-    assert.equal(src.slice(exec[0].arguments[6].start, exec[0].arguments[6].end), 'deadline !== null', 'its seventh, a time named');
     assert.equal(posts.length, 1, `rule posts: ${posts.length}`);
     const props = posts[0].arguments[0].properties;
     assert.ok(props.every((p) => p.type === 'ObjectProperty' && !p.computed), 'no spread or computed key in the rule post');
     const o = props.filter((p) => p.key.name === 'outside');
     assert.ok(o.length === 1 && o[0].value.type === 'Identifier' && o[0].value.name === 'outside', 'the rule post takes the action\'s outside');
-    assert.ok(src.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false, timed = false) => {'), 'the action takes it, false when not handed');
+    assert.ok(src.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'), 'the action takes it, false when not handed');
     assert.ok(src.includes('        const outside = !!(opts && opts.outside);   // an event from outside the org (state §0.330)'), 'the dispatch reads it');
 });
 

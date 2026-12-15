@@ -124,8 +124,9 @@ export const handler = async (event) => {
         };
     }
 
-    // ── 3. Update lastUsedAt (fire and forget — don't await, keep response fast)
-    db.update(apiKeys)
+    // ── 3. Update lastUsedAt — waited for (state §0.358; guide §18b182): left behind, it was frozen with the function and the
+    // key's last use went unrecorded. A failed write is logged, never the caller's.
+    await db.update(apiKeys)
       .set({ lastUsedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(apiKeys.id, keyRow.id), eq(apiKeys.orgId, keyRow.orgId)))
       .catch(err => console.error('lastUsedAt update failed:', err.message));

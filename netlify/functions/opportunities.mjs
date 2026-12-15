@@ -39,6 +39,8 @@ import { decideProbabilities, probabilityAfterMove } from '../../src/utils/dealP
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 // Who a deal's email goes to: its owner, by app id (state §0.304).
 import { mailsOwner, ownerToMail, ownerLabel } from './_dealMail.mjs';
+import { asItStands } from './_afterRules.mjs';   // the deal as its rules left it (state §0.358)
+import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 
 // The contacts a deal names, each a live contact of this org when a write names it anew (state §0.199;
 // its account is accountLink's, below). Its pipeline, one of the org's (state §0.297): a create that names none is the org's
@@ -139,6 +141,7 @@ async function maybeEmail(deal, actorId, alertType, templateArgs, orgId) {
         await sendEmail({
             to: owner.email,
             ...emailTemplates[alertType]({ ...templateArgs, repName: owner.name || 'there', orgId }),   // its links name the deal's org (state §0.237)
+            signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),   // sent before the webhooks and the rules: a mail service that never answers stopped them all (state §0.358)
         });
         console.log(`${alertType} email sent to owner`, owner.id);
     } catch (err) {
@@ -328,6 +331,8 @@ export const handler = async (event) => {
         return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
     }
     const { userId, orgId, userRole } = auth;
+    // What the GET below shows this caller, of one deal: asked of a deal read again once its rules ran (state §0.358).
+    const mayReadDeal = async (d) => dealVisibleTo(d, await dealReadContext(auth));
 
     // Server-side role enforcement: ReadOnly can never mutate, regardless of
     // what the client UI allows. Runs before any handler logic.
@@ -469,10 +474,12 @@ export const handler = async (event) => {
                 pipeline_id:      inserted.pipelineId,
                 created_date:     inserted.createdDate,
             });
-            dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted)).catch(e => console.warn('auto error:', e.message));
+            // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
+            await dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted));
 
             // The new deal scored, and handed back with its score (AI scoring batch 2A).
-            return { statusCode: 201, headers, body: JSON.stringify({ opportunity: withDealScore(inserted, await rescoreDeals(orgId, [inserted.id])) }) };
+            const scores = await rescoreDeals(orgId, [inserted.id]);
+            return { statusCode: 201, headers, body: JSON.stringify({ opportunity: withDealScore(await asItStands(opportunities, inserted, orgId, mayReadDeal), scores) }) };
         }
 
         // ── PUT (update) ──────────────────────────────────────────────────────
@@ -867,11 +874,13 @@ export const handler = async (event) => {
                 // preferences (state §0.99, item 33). Never throws; 4 s cap.
                 await postDealEvents(orgId, { before: { stage: previousStage }, after: upserted, mover: await getCallerName(userId, orgId), rep: await repLabelOf(upserted, orgId) });
                 const autoEvt = upserted.stage === 'Closed Won' ? 'opportunity.won' : upserted.stage === 'Closed Lost' ? 'opportunity.lost' : 'opportunity.stage_changed';
-                dispatchAutomations(orgId, autoEvt, dealEventData(upserted, { from_stage: previousStage, to_stage: upserted.stage })).catch(e => console.warn('auto error:', e.message));
+                // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
+                await dispatchAutomations(orgId, autoEvt, dealEventData(upserted, { from_stage: previousStage, to_stage: upserted.stage }));
             }
 
             // The deal scored again, and handed back with its score (AI scoring batch 2A).
-            return { statusCode: 200, headers, body: JSON.stringify({ opportunity: withDealScore(upserted, await rescoreDeals(orgId, [upserted.id])) }) };
+            const scores = await rescoreDeals(orgId, [upserted.id]);
+            return { statusCode: 200, headers, body: JSON.stringify({ opportunity: withDealScore(stageChanged ? await asItStands(opportunities, upserted, orgId, mayReadDeal) : upserted, scores) }) };
         }
 
         // ── DELETE ────────────────────────────────────────────────────────────

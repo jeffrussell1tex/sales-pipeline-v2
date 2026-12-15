@@ -1,7 +1,7 @@
 /**
  * dispatch-automations.mjs
  *
- * Automation rules engine — called fire-and-forget by other Netlify functions
+ * Automation rules engine — called, and waited for, by other Netlify functions
  * when CRM events occur (opportunity saved, lead created, a task completed,
  * and — since state §0.124 — the hourly pipeline-alerts job's stalled-deal
  * signals: opportunity.silent / .stuck / .close_lapsed).
@@ -9,6 +9,10 @@
  * Usage:
  *   import { dispatchAutomations } from './dispatch-automations.mjs';
  *   await dispatchAutomations(orgId, 'opportunity.stage_changed', dealEventData(row, { from_stage, to_stage }));
+ *
+ * ALWAYS AWAITED (state §0.358; guide §18b182; THE GUARD, tests/awaited-work.test.mjs): Netlify freezes a function the
+ * moment it answers, so a run started and not waited for ran minutes late — its webhook "no connection within 4 s" — or
+ * never (seen 15 Dec). It never throws, and it is bounded: an event's rules have EVENT_RULES_MS.
  *
  * The vocabulary, the payload builders and the action builders live in
  * src/utils/automationEvents.js (pure) — shared with the Settings panel so the
@@ -48,11 +52,11 @@ import { liveIdsInOrg } from './_links.mjs';
 import { ownerToMail } from './_dealMail.mjs';
 import {
     isAutomationTrigger, mergedOr, taskFromAction, updateFieldPatch, conditionText, eventSubject, triggerOf, dealIdOfEvent, mailRecipient,
-    mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords, TIME_RAN_OUT_WORDS,
+    mailAddressCheck, mailRunWords, runPart, runStatusOf, slackRunWords, TIME_RAN_OUT_WORDS, EVENT_TIME_RAN_OUT_WORDS,
 } from '../../src/utils/automationEvents.js';
-// The hourly alert job's deadline (state §0.348): each action's worst case, priced by the one table the job prices a rule's
-// chain by, and a mail's bound.
-import { actionMs } from '../../src/utils/alertShare.js';
+// A run's deadline — the hourly alert job's (state §0.348), or an event's own (state §0.358): each action's worst case, priced
+// by the one table the job prices a rule's chain by, and a mail's bound.
+import { actionMs, EVENT_RULES_MS } from '../../src/utils/alertShare.js';
 import { DB_STEP_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 import { outcomeOfSend } from '../../src/utils/sendOutcome.js';   // a send known not sent, or that may have gone (state §0.342) — said on the run (§0.343)
 import { escapeHtmlLines } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
@@ -98,7 +102,7 @@ async function ownerRowOf(ownerId, orgId) {
 }
 
 // ── Action execution ──────────────────────────────────────────────────────────
-const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false, timed = false) => {
+const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {
     switch (action.type) {
 
         case 'create_task': {
@@ -172,7 +176,7 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
                 subject,
                 html: `<p>${escapeHtmlLines(body)}</p>`,   // escaped, then its lines (state §0.329)
                 text: body,
-                signal: timed ? AbortSignal.timeout(MAIL_TIMEOUT_MS) : undefined,   // the hourly alert job's mail is bounded (state §0.348); an event's, as ever (no signal: none sent)
+                signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),   // every rule's mail is bounded, as ACTION_MS prices it (the alert job's, state §0.348; an event's, §0.358)
             }).catch((e) => {
                 // Whom, never the address, on the run (state §0.343). The send's own words — a refusal's body, which the sender
                 // logs too, or a send that never reached the service (fetch's own failure, which it does not) — go to the
@@ -246,11 +250,14 @@ const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outsi
 export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
     try {
         const outside = !!(opts && opts.outside);   // an event from outside the org (state §0.330)
-        // A deadline, on `clock` — handed only by the hourly alert job, its org's share of the hour (state §0.348; guide §18b178):
-        // an action starts only while its worst case and the run log it owes fit before it; else it, and every action of the rule
-        // after it, is a skip said in its place. Every event's dispatch hands none: its rules run as they always have.
-        const deadline = opts && Number.isFinite(opts.deadline) ? opts.deadline : null;
+        // A deadline, on `clock`: the hourly alert job hands its org's share of the hour (state §0.348; guide §18b178); every
+        // event's dispatch hands none and has EVENT_RULES_MS from here (state §0.358; guide §18b182), as its request waits for
+        // it. An action starts only while its worst case and the run log it owes fit before it; else it, and every action of
+        // the rule after it, is a skip said in its place.
         const clock = opts && typeof opts.clock === 'function' ? opts.clock : Date.now;
+        const handed = !!opts && Number.isFinite(opts.deadline);
+        const deadline = handed ? opts.deadline : clock() + EVENT_RULES_MS;
+        const lateWords = handed ? TIME_RAN_OUT_WORDS : EVENT_TIME_RAN_OUT_WORDS;
         if (!orgId) { console.warn('dispatchAutomations: no orgId — nothing fired'); return; }
         if (!isAutomationTrigger(triggerEvent)) {
             console.warn(`dispatchAutomations: "${triggerEvent}" is not an automation trigger — nothing fired`);
@@ -304,14 +311,14 @@ export const dispatchAutomations = async (orgId, triggerEvent, data, opts) => {
                 const actions = Array.isArray(rule.actions) ? rule.actions : [];
                 let outOfTime = false;
                 for (const action of actions) {
-                    if (outOfTime || (deadline !== null && deadline - clock() < actionMs(action) + DB_STEP_MS)) {
+                    if (outOfTime || deadline - clock() < actionMs(action) + DB_STEP_MS) {
                         outOfTime = true;
                         skipped++;
-                        notes.push(`${action?.type}: skipped — ${TIME_RAN_OUT_WORDS}`);
+                        notes.push(`${action?.type}: skipped — ${lateWords}`);
                         continue;
                     }
                     try {
-                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside, deadline !== null);
+                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);
                         if (result?.status === 'ok') actionsExecuted++;
                         if (result?.status === 'skipped') { skipped++; notes.push(`${result.type}: skipped — ${result.reason}`); }
                         if (result?.status === 'error')   { failed = true; notes.push(`${result.type}: ${result.reason}`); }   // a webhook not answered 200–299: an error (§0.344 (m), §0.346)

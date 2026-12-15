@@ -190,14 +190,14 @@ Written for the NOW answers. If the 8 Dec full run and the two scoped runs stand
 - `4.4/encryption-key-secret` — Mark SETTINGS_ENCRYPTION_KEY 'Contains secret values' in Netlify (first read how that meets 'same value for all contexts' and whether any build step reads it) *(§4.4 line 3308 (Left by §0.341 (i)(2)))*
 - `4.4/backup-hand-run-qa` — Hand-run the backup job over Accelerep QA alone before the ship *(§4.4 line 3309 (Left by §0.340 (j)))* Done 15 Dec: a scheduled snapshot taken and stored (230 records), the 17 Oct row past retention deleted, nothing mailed (OPEN_ITEMS Left by §0.340 (j)); Jeff's Download the same day: 230 records, QA's alone, no credential.
 
-### 3a. Rule runs awaited, and an address with a space refused (added 15 Dec)
+### 3a. Rule runs awaited, and an address with a space refused (added 15 Dec) — BUILT 15 Dec (§0.358), not pushed
 
 *When: the first batch after prod ship 1, before B7; on prod before any customer goes live (Jeff, 15 Dec: "Yes, record it" — ship 1 first, this right after).*
 
 Found and seen in the real post of 15 Dec (OPEN_ITEMS 4.5): a rule run on a member's own write is started and not awaited (leads.mjs lead.created and lead.converted, lead-intake.mjs, opportunities.mjs opportunity.created and the stage move, tasks.mjs task.completed), so on Netlify the function answers and is frozen — a TEST rule's webhook ran minutes late and failed "no connection within 4 s", or never ran. Recommended: await each run, bounded by a deadline as pipeline-alerts does, with a guard that no rule dispatch goes unawaited; then the real post again on dev (a TEST rule's webhook delivered). With it, the address check refuses whitespace inside an address in words, and a rule stores the checked address as the other two senders do.
 
-- `new/rule-run-unawaited` — A rule run on a member's own write is not awaited, so it runs late, fails or never runs on Netlify (seen 15 Dec) *(§4.5, "Found 15 Dec ... SEEN")*
-- `new/outbound-space-inside` — An outbound address with a space inside it is taken (a pasted label became part of a rule's webhook address) *(§4.5, "An outbound address with a space inside it is taken")*
+- `new/rule-run-unawaited` — A rule run on a member's own write is not awaited, so it runs late, fails or never runs on Netlify (seen 15 Dec) *(§4.5, "Found 15 Dec ... SEEN")* Done in code 15 Dec (§0.358); the real post on dev after dev push 1.
+- `new/outbound-space-inside` — An outbound address with a space inside it is taken (a pasted label became part of a rule's webhook address) *(§4.5, "An outbound address with a space inside it is taken")* Done in code 15 Dec (§0.358).
 
 ### 4. Sitting: rep-deals B4, B5, B6 browser checks (Jeff)
 

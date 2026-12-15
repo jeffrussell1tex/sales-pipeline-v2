@@ -249,6 +249,11 @@ test('WS1 SERVER §0.346: a create naming a webhook — an Admin\'s alone, one p
         const r = await call({ method: 'POST', body: NEW(actions) });
         assert.deepEqual([r.status, r.body.error, r.writes.length], [400, words, 0], words);
     }
+    // An address is stored as the one rule writes it (§0.358), never as typed; what was pasted round or inside it refused.
+    const typed = await call({ method: 'POST', body: NEW([TASK, H('  HTTPS://Hooks.Example.com/x ')]) });
+    assert.deepEqual([typed.status, typed.writes[0].given.actions], [201, [TASK, H('https://hooks.example.com/x')]], 'stored as parsed; every other action as sent');
+    const pasted = await call({ method: 'POST', body: NEW([H('https://hooks.example.com/x Copy to clipboard')]) });
+    assert.deepEqual([pasted.status, pasted.body.error, pasted.writes.length], [400, 'Fire webhook (action 1): Endpoint URL must not have a space or a line break inside it — paste the address alone.', 0], 'REGRESSION: a label pasted with the address became part of it');
     const mgrTask = await call({ method: 'POST', body: NEW([TASK]), role: 'Manager' });
     assert.equal(mgrTask.status, 201, 'a Manager keeps every other rule');
     const mgrBlank = await call({ method: 'POST', body: NEW([H('')]), role: 'Manager' });
@@ -301,6 +306,23 @@ test('WS2 SERVER §0.346: an edit — a Manager keeps, moves or removes a webhoo
     assert.deepEqual([some.status, some.writes.length], [400, 0]);
     const legacy = await call({ method: 'PUT', body: { id: 'auto_w1', name: 'x', actions: [TASK, { type: 'webhook', params: {} }] }, role: 'Manager', stored: [TASK, { type: 'webhook', params: {} }] });
     assert.equal(legacy.status, 200, 'REGRESSION: a rule stored with a webhook of no address could not be edited by a Manager');
+});
+
+test('WS2b SERVER §0.358: an edit stores an address named anew as the one rule writes it; one the rule holds stays exactly as held, whatever it is', async () => {
+    const moved = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [TASK, H(' https://B.example.com')] }, stored: [H(PUBLIC)] });
+    assert.deepEqual([moved.status, moved.writes[0].given.actions], [200, [TASK, H('https://b.example.com/')]]);
+    // What else the action holds stays with it.
+    const more = { type: 'webhook', note: 'n', params: { url: 'HTTPS://b.example.com/y', kept: 'k' } };
+    const kept = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [more] }, stored: [H(PUBLIC)] });
+    assert.deepEqual(kept.writes[0].given.actions, [{ type: 'webhook', note: 'n', params: { url: 'https://b.example.com/y', kept: 'k' } }], 'the address alone rewritten');
+    // Held from before: a raw space, another spelling, no address at all — never asked, never rewritten.
+    for (const url of ['https://hooks.example.com/x Copy to clipboard', 'HTTPS://Hooks.Example.com', 'http://10.0.0.5/']) {
+        const r = await call({ method: 'PUT', body: { id: 'auto_w1', name: 'Renamed', actions: [H(url)] }, stored: [H(url)] });
+        assert.deepEqual([r.status, r.writes[0].given.actions], [200, [H(url)]], url);
+    }
+    // A rule with no webhook: its actions as sent.
+    const plain = await call({ method: 'PUT', body: { id: 'auto_w1', actions: [TASK] }, stored: [TASK] });
+    assert.deepEqual([plain.status, plain.writes[0].given.actions], [200, [TASK]]);
 });
 
 test('WS3 SERVER §0.346: the reads — a Manager reads every webhook as its host alone, an Admin whole; an old run line in fixed words, for both', async () => {
@@ -402,9 +424,9 @@ test('WIRING §0.346: the engine and the endpoint post through the one sender al
     assert.ok(!/\bfetch\s*\(/.test(engine), 'REGRESSION: the engine posts around the one sender');
     assert.ok(engine.includes("import { postOutbound } from './_outbound.mjs';"));
     const hookCase = engine.slice(engine.indexOf("case 'webhook': {"), engine.indexOf("case 'send_slack': {"));
-    // The sender holds the webhook's time; the engine's one bound of its own is the alert job's mail (§0.348), in send_email.
+    // The sender holds the webhook's time; the engine's one bound of its own is a rule's mail (§0.348, every event's since §0.358), in send_email.
     const mailCase = engine.slice(engine.indexOf("case 'send_email': {"), engine.indexOf("case 'webhook': {"));
-    assert.ok(!hookCase.includes('AbortSignal.timeout') && engine.split('AbortSignal.timeout').length - 1 === 1 && mailCase.includes('signal: timed ? AbortSignal.timeout(MAIL_TIMEOUT_MS) : undefined,'), 'the sender holds the time');
+    assert.ok(!hookCase.includes('AbortSignal.timeout') && engine.split('AbortSignal.timeout').length - 1 === 1 && mailCase.includes('signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),'), 'the sender holds the time');
     assert.ok(hookCase.length > 100 && !/\.message\b/.test(hookCase), 'REGRESSION: the network\'s own words on the run');
     assert.ok(hookCase.includes('if (outboundDelivered(ended)) return { type: \'webhook\', status: \'ok\' };'));
     assert.ok(hookCase.includes("return { type: 'webhook', status: 'error', reason: outboundSaid(ended) };"));

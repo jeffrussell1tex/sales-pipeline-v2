@@ -672,6 +672,13 @@ One commit per verified batch; doc patch in the same commit.
   the job export-schedule-runs.mjs every 15 min, its own tick (`JOB_TRIGGERS`), its run in
   export-schedule-runs-background.mjs under its own lease, one read across orgs of timing and flags
   alone. `SCHEDULED_JOBS` is 9.
+- A function waits for the work it starts (§0.358, guide §18b182; THE GUARD, tests/awaited-work.test.mjs):
+  Netlify freezes it when it answers, so a rule run left behind ran minutes late or never (seen 15 Dec).
+  Every `dispatchAutomations` is awaited, in a function of the file's own; an event's rules have
+  `EVENT_RULES_MS` (29 s, src/utils/alertShare.js) where no deadline is handed, an action past it skipped
+  in the event's own words, every mail on the way bounded; a save that fired rules answers the row as they
+  left it, where the caller may read it (`asItStands`, _afterRules.mjs — a deal made or moved, a task done). An address with whitespace
+  inside is refused in words (`checkDestination`), a rule's named anew stored as parsed (`webhookUrlsStored`).
 
 ## Frontend conventions
 

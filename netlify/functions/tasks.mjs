@@ -15,6 +15,7 @@ import {
 } from './_lib.mjs';
 import { deletionAudit } from './_audit.mjs';
 import { checkLinks } from './_links.mjs';
+import { asItStands } from './_afterRules.mjs';   // the task as it stands once its rules ran (state §0.358)
 
 // The links a task stores, each a live row of this org when a write names it anew (state §0.199): its
 // account, deal and contacts — the chips and the Primary one, contactId, one link between them.
@@ -36,7 +37,8 @@ async function taskCompleted(orgId, row) {
         opportunity_id: row.opportunityId,
         completed_date: row.completedDate,
     });
-    dispatchAutomations(orgId, 'task.completed', taskEventData(row)).catch(e => console.warn('auto error:', e.message));
+    // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
+    await dispatchAutomations(orgId, 'task.completed', taskEventData(row));
 }
 
 export const handler = async (event) => {
@@ -45,6 +47,8 @@ export const handler = async (event) => {
     const auth = await verifyAuth(event);
     if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
     const { userId, orgId, userRole, managedReps } = auth;
+    // What the GET below shows this caller, of one task: asked of a task read again once its rules ran (state §0.358).
+    const mayReadTask = async (t) => { const scope = crmReadScope(userRole); return scope === 'all' || (scope === 'own' && (!t.ownerId || t.ownerId === await getCallerId(userId, orgId))); };
 
     // Server-side role enforcement: ReadOnly can never mutate, regardless of
     // what the client UI allows. Runs before any handler logic.
@@ -185,7 +189,7 @@ export const handler = async (event) => {
             // Webhook: task.completed — only fires the first time completed flips to true
             if (!wasCompleted && upserted.completed) await taskCompleted(orgId, upserted);
 
-            return { statusCode: 200, headers, body: JSON.stringify({ task: upserted }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ task: !wasCompleted && upserted.completed ? await asItStands(tasks, upserted, orgId, mayReadTask) : upserted }) };
         }
         if (event.httpMethod === 'DELETE') {
             if (event.queryStringParameters?.clear === 'true') {

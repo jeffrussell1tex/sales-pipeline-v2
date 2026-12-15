@@ -26,6 +26,8 @@ import { mailTosRefused } from '../../src/utils/automationEvents.js';
 // A rule's webhook (state §0.346): its address named anew an Admin's alone, one per rule, checked by the one rule; a
 // Manager reads it as its host alone, and that sent back keeps the stored one; its run lines in fixed words.
 import { webhookRoleRefused, webhookUrlsRefused, webhookUrlsUnmasked, ruleShownTo, webhookAuditWords, runErrorShown } from '../../src/utils/automationEvents.js';
+// An address named anew is stored as the one rule writes it (state §0.358), never as typed.
+import { webhookUrlsStored } from '../../src/utils/automationEvents.js';
 import { webhookSendBackRefused } from '../../src/utils/automationEvents.js';
 import { isAdmin } from '../../src/utils/roles.js';
 
@@ -121,7 +123,7 @@ export const handler = async (event) => {
                 name:         data.name.trim(),
                 triggerEvent: data.triggerEvent.trim(),
                 conditions,
-                actions:      data.actions,
+                actions:      webhookUrlsStored(data.actions, []),
                 active:       data.active ?? true,
                 createdBy:    userId,
                 runCount:     0,
@@ -180,7 +182,7 @@ export const handler = async (event) => {
             if (data.name         !== undefined) updates.name         = data.name;
             if (data.triggerEvent !== undefined) updates.triggerEvent = data.triggerEvent;
             if (data.conditions   !== undefined) updates.conditions   = data.conditions;
-            if (data.actions      !== undefined) updates.actions      = data.actions;
+            if (data.actions      !== undefined) updates.actions      = webhookUrlsStored(data.actions, held.actions);
             if (data.active       !== undefined) updates.active       = data.active;
             // A save by anyone but an Admin that names actions was judged against the actions as read — what they may keep
             // of a webhook's address (state §0.346): the write holds them in its own SQL, so an Admin's change in between

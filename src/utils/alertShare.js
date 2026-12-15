@@ -37,6 +37,13 @@ export const ruleChainMs = (rule) => (Array.isArray(rule?.actions) ? rule.action
  */
 export const rulesMs = (rules) => DB_STEP_MS + (Array.isArray(rules) ? rules : []).reduce((most, r) => Math.max(most, ruleChainMs(r)), 0);
 
+/**
+ * The time one event's rules have when a member's own write, or the web form, fires them (state §0.358; guide §18b182): the
+ * rules' read, one action of every kind at its worst, the run log — so a rule of one of each runs whole however slow every
+ * endpoint is. The request waits for it: Netlify freezes a function the moment it answers, and a synchronous one has 60 s.
+ */
+export const EVENT_RULES_MS = 2 * DB_STEP_MS + Object.values(ACTION_MS).reduce((sum, ms) => sum + ms, 0);
+
 /** The rule's floor in the share: its read, one costliest action, its run log. */
 export const RULE_FLOOR_MS = 2 * DB_STEP_MS + Math.max(...Object.values(ACTION_MS));
 

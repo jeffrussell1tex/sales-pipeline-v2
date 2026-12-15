@@ -357,6 +357,9 @@ export const RUN_SEPARATOR = ' · ';
 // A rule's action the hourly alert job had no time left for in this workspace's share of the hour (state §0.348; guide
 // §18b178): not started, said in its place as a skip — `${type}: skipped — ${TIME_RAN_OUT_WORDS}` — each action after it too.
 export const TIME_RAN_OUT_WORDS = 'the hourly alert job\'s time for this workspace ran out';
+// The same skip on an event a member's own write or the web form fired (state §0.358; guide §18b182): its rules' time is
+// EVENT_RULES_MS (src/utils/alertShare.js), counted from the event.
+export const EVENT_TIME_RAN_OUT_WORDS = 'the time this event\'s rules have ran out';
 export const runPart = (s) => String(s ?? '').split(RUN_SEPARATOR).join(', ');
 // A run's words, a line each, as the engine joins them; a sent mail's line is information, every other one a warning; a
 // skipped action's line says so (the engine's `${type}: skipped — ${reason}`).
@@ -583,6 +586,20 @@ export function webhookUrlsRefused(actions, heldActions) {
         if (!checked.ok) return { status: 400, error: `Fire webhook (action ${n}): ${checked.error}`, field: 'actions' };
     }
     return null;
+}
+
+/**
+ * The actions as a save stores them (state §0.358): a webhook's address named anew as the one rule writes it — trimmed and
+ * parsed, as an audit stream's and a subscription's are — and one the stored rule holds exactly as held. Asked after the
+ * refusals above; an address the rule would refuse is left as written.
+ */
+export function webhookUrlsStored(actions, heldActions) {
+    const anew = new Set(webhooksNamedAnew(actions, heldActions).map(({ n }) => n));
+    if (!anew.size) return actions;
+    return actions.map((a, i) => {
+        const checked = anew.has(i + 1) ? checkDestination(hookUrl(a)) : null;
+        return checked?.ok ? { ...a, params: { ...a.params, url: checked.value } } : a;
+    });
 }
 
 /**

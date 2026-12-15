@@ -229,7 +229,7 @@ test('AS5 §0.348: a text that gets no answer in time, a 5xx or a dropped connec
 });
 
 // ── AS6 the rules spend the share, less what follows them ─────────────────────────────────────────────────────────────
-test('AS6 §0.348: a rule\'s action that no longer fits the time it was handed is skipped, said in fixed words, and so is every action after it; with no time handed, all run', async () => {
+test('AS6 §0.348: a rule\'s action that no longer fits the time it was handed is skipped, said in fixed words, and so is every action after it; with no time handed, the event\'s own (§0.358)', async () => {
     const rule = (actions) => ({ id: 'r1', orgId: 'org_a', name: 'R', triggerEvent: 'opportunity.close_lapsed', conditions: [], active: true, runCount: 0, actions });
     const signals = [];
     const fire = async (actions, opts) => {
@@ -249,14 +249,14 @@ test('AS6 §0.348: a rule\'s action that no longer fits the time it was handed i
     assert.deepEqual([two[0], two[2]], ['partial', `webhook: ${words}`]);
     // An action needs its own worst case and its run log's step: 4.5 s is not room for a webhook (4 s + 1 s).
     assert.deepEqual(await fire([{ type: 'webhook', params: { url: 'https://hooks.example.com/x' } }], { deadline: 4_500, clock: () => 0 }), ['skipped', 0, `webhook: ${words}`]);
-    // No time handed (every event's own dispatch): every action runs, its mail unbounded as ever.
+    // No time handed (every event's own dispatch): the event's own time (tests/awaited-work.test.mjs AW5).
     const none = await fire([{ type: 'update_field', params: { field: 'nextSteps', value: 'X' } }], undefined);
     assert.deepEqual(none.slice(0, 2), ['success', 1]);
-    // A rule's mail: bounded when the job hands it time, as ACTION_MS prices it; an event's own dispatch hands none.
+    // A rule's mail: bounded, as ACTION_MS prices it — the job's, and since §0.358 an event's.
     const mail = [{ type: 'send_email', params: { to: 'ops@example.test', subject: 'S', body: 'B' } }];
     assert.deepEqual((await fire(mail, { deadline: 60_000, clock: () => 0 })).slice(0, 2), ['success', 1]);
     assert.deepEqual((await fire(mail, undefined)).slice(0, 2), ['success', 1]);
-    assert.deepEqual(signals, [true, false], 'the job\'s rule mail carries its bound; an event\'s carries none');
+    assert.deepEqual(signals, [true, true], 'the job\'s rule mail and an event\'s each carry their bound');
     assert.ok(TIME_RAN_OUT_WORDS.length > 20 && !/org_|usr_|@/.test(TIME_RAN_OUT_WORDS), 'fixed words, nothing of the org');
 });
 

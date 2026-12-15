@@ -33,7 +33,7 @@ const shaped = (fields, rows) => (!fields ? rows : rows.map((r) => Object.fromEn
 const chain = (op) => { const p = new Proxy(function () {}, { get: (_, k) => {
     if (k === 'getSQL' && op.real) return () => op.real.getSQL();
     if (k === 'shouldOmitSQLParens') return undefined;
-    const run = () => Promise.resolve().then(() => shaped(op.fields, ((typeof G.rows === 'function' ? G.rows(op) : G.rows[op.table]) || []).map((r) => (r && typeof r === 'object' && !Array.isArray(r) ? { ...r } : r))));   // its own copies: a handler that reverses, or writes on, what it read changes no other's
+    const run = () => Promise.resolve().then(() => (typeof G.rows === 'function' ? G.rows(op) : G.rows[op.table])).then((rows) => shaped(op.fields, (rows || []).map((r) => (r && typeof r === 'object' && !Array.isArray(r) ? { ...r } : r))));   // rows a suite promises land when they do (§0.358)   // its own copies: a handler that reverses, or writes on, what it read changes no other's
     if (k === 'then') return (ok, no) => run().then(ok, no);
     if (k === 'catch') return (no) => run().catch(no);
     if (k === 'finally') return (f) => run().finally(f);

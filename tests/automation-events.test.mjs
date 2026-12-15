@@ -276,26 +276,26 @@ test('the hourly job fires opportunity.silent / .stuck / .close_lapsed right aft
 test('every call site hands the engine the shared payload: deals, leads (both endpoints), and task.completed behind its first-flip gate or a create made done', () => {
     const opps = code(read('netlify/functions/opportunities.mjs'));
     assert.ok(opps.includes("import { dealEventData } from '../../src/utils/automationEvents.js';"));
-    assert.ok(opps.includes("            dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted)).catch(e => console.warn('auto error:', e.message));"));
-    assert.ok(opps.includes("                dispatchAutomations(orgId, autoEvt, dealEventData(upserted, { from_stage: previousStage, to_stage: upserted.stage })).catch(e => console.warn('auto error:', e.message));"));
+    assert.ok(opps.includes("            await dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted));"));
+    assert.ok(opps.includes("                await dispatchAutomations(orgId, autoEvt, dealEventData(upserted, { from_stage: previousStage, to_stage: upserted.stage }));"));
     assert.ok(opps.includes("const autoEvt = upserted.stage === 'Closed Won' ? 'opportunity.won' : upserted.stage === 'Closed Lost' ? 'opportunity.lost' : 'opportunity.stage_changed';"));
     const leads = code(read('netlify/functions/leads.mjs'));
-    assert.ok(leads.includes("            dispatchAutomations(orgId, 'lead.created', leadEventData(inserted)).catch(e => console.warn('auto error:', e.message));"));
-    assert.ok(leads.includes("                dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) }).catch(e => console.warn('auto error:', e.message));"));
+    assert.ok(leads.includes("            await dispatchAutomations(orgId, 'lead.created', leadEventData(inserted));"));
+    assert.ok(leads.includes("                await dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) });"));
     const intake = code(read('netlify/functions/lead-intake.mjs'));
-    assert.ok(intake.includes("        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true }).catch(e => console.warn('lead-intake automations:', e.message));"));
+    assert.ok(intake.includes("        await dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true });"));
     const tasks = code(read('netlify/functions/tasks.mjs'));
     assert.ok(tasks.includes("import { dispatchAutomations } from './dispatch-automations.mjs';"));
     // One firing, taskCompleted: the webhook and the rules together (state §0.339).
     const fn = tasks.indexOf('async function taskCompleted(orgId, row) {');
     const hook = tasks.indexOf("    await dispatchWebhook(orgId, 'task.completed', {");
-    const fire = tasks.indexOf("    dispatchAutomations(orgId, 'task.completed', taskEventData(row)).catch(e => console.warn('auto error:', e.message));");
+    const fire = tasks.indexOf("    await dispatchAutomations(orgId, 'task.completed', taskEventData(row));");
     const handlerAt = tasks.indexOf('export const handler = async (event) => {');
     assert.ok(fn > 0 && hook > fn && fire > hook && fire < handlerAt, 'task.completed: the webhook and the rules, in one function');
     assert.equal(tasks.split('taskCompleted(orgId, ').length - 1, 3, 'defined once, called by the edit and the create alone');
     // an edit: the first flip of the flag, before its 200
     const gate = tasks.indexOf('            if (!wasCompleted && upserted.completed) await taskCompleted(orgId, upserted);');
-    const ret  = tasks.indexOf("return { statusCode: 200, headers, body: JSON.stringify({ task: upserted }) };");
+    const ret  = tasks.indexOf("return { statusCode: 200, headers, body: JSON.stringify({ task: !wasCompleted && upserted.completed ? await asItStands(tasks, upserted, orgId, mayReadTask) : upserted }) };");   // moved pin (§0.358): as it stands once its rules ran
     assert.ok(gate > handlerAt && ret > gate, 'task.completed fires once, on the first flip');
     // a create: a task made already done, never a delete's Undo — after the refusals, before its 201 (§0.339)
     const made = tasks.indexOf('            if (inserted.completed && data.restore !== true) await taskCompleted(orgId, inserted);');
@@ -462,7 +462,7 @@ test('an existing automation can be EDITED — the same modal seeded from the ru
         ['name',         '            if (data.name         !== undefined) updates.name         = data.name;'],
         ['triggerEvent', '            if (data.triggerEvent !== undefined) updates.triggerEvent = data.triggerEvent;'],
         ['conditions',   '            if (data.conditions   !== undefined) updates.conditions   = data.conditions;'],
-        ['actions',      '            if (data.actions      !== undefined) updates.actions      = data.actions;'],
+        ['actions',      '            if (data.actions      !== undefined) updates.actions      = webhookUrlsStored(data.actions, held.actions);'],   // moved pin (§0.358): a webhook address named anew stored as the one rule writes it
     ]) assert.ok(fn.includes(line), `PUT applies ${k}`);
     // Moved in §0.346: a non-Admin's save of actions also holds the actions it was judged on — org-scoped either way.
     assert.ok(fn.includes(": and(eq(automations.id, data.id), eq(automations.orgId, orgId)))"), 'org-scoped');
@@ -532,8 +532,8 @@ test('automationSlackMessage: the rendered message is the section, the context n
 test('the engine posts the Block Kit shape through the send-slack template, with the rule\'s name and the trigger\'s label; the panel says how Tasks triggers fire', () => {
     const s = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(s.includes("import { sendSlackToOrg, slackTemplates } from './send-slack.mjs';"));
-    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false, timed = false) => {'), 'the rule reaches the action (its time since §0.348)');
-    assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside, deadline !== null);'));
+    assert.ok(s.includes('const executeAction = async (action, orgId, triggerEvent, data, rule = {}, outside = false) => {'), 'the rule reaches the action');
+    assert.ok(s.includes('                        const result = await executeAction(action, orgId, triggerEvent, payload, rule, outside);'));
     assert.ok(s.includes('            await sendSlackToOrg(orgId, slackTemplates.automation({ message, ruleName: rule.name, triggerLabel: triggerOf(triggerEvent)?.label || triggerEvent, subject: eventSubject(data), outside }), undefined, said);'), 'one line: the rule\'s name, the trigger\'s label, the record — NO alert type (one would gate it), and the place its ending is told (state §0.344)');
     assert.ok(!s.includes('await sendSlackToOrg(orgId, { text });'), 'REGRESSION: the plain-text post is gone');
     const slack = code(read('netlify/functions/send-slack.mjs'));

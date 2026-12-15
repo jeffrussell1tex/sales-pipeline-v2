@@ -216,12 +216,14 @@ export const handler = async (event) => {
             email: inserted.email, source: inserted.source, status: inserted.status, score: inserted.score,
             estimated_arr: null, assigned_to: null,
         }).catch(e => console.warn('lead-intake webhook:', e.message));
-        // A stranger typed every field: a rule's Slack post for it is read as written (state §0.330).
-        dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true }).catch(e => console.warn('lead-intake automations:', e.message));
         await sendSlackToOrg(org.orgId, slackTemplates.webLead({
             name: [inserted.firstName, inserted.lastName].filter(Boolean).join(' ') || '—',
             company: inserted.company || '—', email: inserted.email || '—', phone: inserted.phone || '—', message: clean.lead.notes || '',
         }), 'webLead').catch(() => false);
+        // The rules last: the org's notice of the lead never waits for one (state §0.358).
+        // A stranger typed every field: a rule's Slack post for it is read as written (state §0.330).
+        // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
+        await dispatchAutomations(org.orgId, 'lead.created', leadEventData(inserted), { outside: true });
 
         return thanks();
     } catch (err) {

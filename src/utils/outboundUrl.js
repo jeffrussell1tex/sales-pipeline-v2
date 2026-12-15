@@ -131,6 +131,9 @@ export function checkDestination(raw) {
     if (typeof raw !== 'string') return refusal('notText', `${LABEL} must be text.`);
     const s = raw.trim();
     if (!s) return refusal('required', `${LABEL} is required.`);
+    // A space, a tab or a line break inside (state §0.358): the parser encodes or drops it, so a label pasted with the address
+    // became part of it and every post went elsewhere. Asked first: it is what went wrong, whatever else did.
+    if (/\s/.test(s)) return refusal('space', `${LABEL} must not have a space or a line break inside it — paste the address alone.`);
     if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return refusal('noScheme', `${LABEL} must start with https://.`);
     let u;
     try { u = new URL(s); } catch { return refusal('invalid', `${LABEL} is not a valid URL.`); }
@@ -154,6 +157,8 @@ export function checkDestination(raw) {
 export function sameDestination(named, held) {
     if (typeof named !== 'string' || typeof held !== 'string') return false;
     if (named.trim() === held.trim()) return true;
+    // One held with a space inside is refused at every send (state §0.358): its owner's corrected address is one named anew.
+    if (/\s/.test(held.trim()) && !/\s/.test(named.trim())) return false;
     try { return new URL(named.trim()).href === new URL(held.trim()).href; } catch { return false; }
 }
 

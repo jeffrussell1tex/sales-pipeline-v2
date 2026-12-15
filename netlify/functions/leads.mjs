@@ -217,7 +217,8 @@ export const handler = async (event) => {
                 estimated_arr: inserted.estimatedARR ? Number(inserted.estimatedARR) : null,
                 assigned_to:   inserted.assignedTo,
             });
-            dispatchAutomations(orgId, 'lead.created', leadEventData(inserted)).catch(e => console.warn('auto error:', e.message));
+            // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
+            await dispatchAutomations(orgId, 'lead.created', leadEventData(inserted));
 
             return { statusCode: 201, headers, body: JSON.stringify({ lead: inserted }) };
         }
@@ -353,7 +354,8 @@ export const handler = async (event) => {
                     converted_at:  upserted.convertedAt,
                 });
                 // A web-form lead's Convert: a stranger typed its fields — a rule's Slack post for it read as written (state §0.330).
-                dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) }).catch(e => console.warn('auto error:', e.message));
+                // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
+                await dispatchAutomations(orgId, 'lead.converted', leadEventData(upserted), { outside: fromWebForm(upserted) });
             }
 
             return { statusCode: 200, headers, body: JSON.stringify({ lead: upserted }) };
