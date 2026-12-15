@@ -808,21 +808,21 @@ Each is your call; nothing is written without you naming it, and nothing destruc
 
 *When: Before the merge batches.*
 
-Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Claude strike them. Managers merging by API with no screen decided 15 Dec (ANSWERS-2.md Q19 A: Admins only). Open ones: past merges paging; twins on import (stays deferred); the §0.207 veto (the §0.206 rollup veto is struck - the App rollup is gone).
+Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Claude strike them. Managers merging by API with no screen decided 15 Dec (ANSWERS-2.md Q19 A: Admins only). Past merges paging decided 15 Dec (ANSWERS-2.md Q32 A: keep the latest 50), and twins on import, no longer deferred (Q23 A: refuse the row in words). The §0.207 defaults decided 15 Dec (ANSWERS-2.md Q33 A: all kept; the §0.206 rollup veto is struck - the App rollup is gone).
 
-- `4.7/past-merges-no-paging` — Past merges lists only the latest 50 merges of a kind, no paging; older Undo only by log id *(§4.7 line 4883)*
+- `4.7/past-merges-no-paging` — Past merges lists only the latest 50 merges of a kind, no paging; older Undo only by log id *(§4.7 line 4883)* Decided 15 Dec: ANSWERS-2.md Q32 A.
 - `4.7/manager-merge-api-no-screen` — A Manager may merge and undo by the API, with no screen (merge.mjs role gate admits Managers; Find & merge is Admin-only Settings) *(§4.7 line 4889)* Decided 15 Dec: ANSWERS-2.md Q19 A.
-- `4.7/undo-name-only-deal-second-shape` — Merge Undo can leave a deal with no account id naming only a site once the survivor's own name goes back (second shape, plus reasoned edges) *(§4.7 line 4911)*
-- `2.4/s0207-defaults-veto` — §0.207's merge-Undo defaults — Jeff's to veto *(§2.4 line 1199)*
-- `4.2/undo-parent-gone-keep` — Delete's Undo cannot put an account back under a parent deleted or merged away since — confirm keeping the refusal *(§4.2 line 2053)*
-- `4.2/undo-refitted-tiers` — Delete's Undo does not put back tiers the delete re-fitted below lifted accounts *(§4.2 line 2099)*
-- `4.2/d22-other-edges-keep` — D22's other edges (pre-§0.198 deals on sites, by-name twins, merge into a top-level site, survivor's own site deals, account edit no Undo, stale-screen 404/400 refusals, accepted L6, deal linked between delete and Undo, forged marked PUT) — recommended keep *(§4.2 line 2159)*
-- `4.8/twins-import` — Account, contact and deal CSV imports plan over the rep's own list, so a name only another rep's account has becomes a new account or company, or refuses a new deal *(§4.8 line 5284)*
-- `4.2/d22-forged-restore-parent` — An Admin's marked PUT naming a parent for a never-lifted top-level account is taken as a restore (open deals left on the new site) *(§4.2 line 2219)*
-- `4.2/contact-scan-safe-to-merge` — The contact duplicate scan still says "These are safe to merge." (matches by company text, not the link) *(§4.2 line 2300)*
+- `4.7/undo-name-only-deal-second-shape` — Merge Undo can leave a deal with no account id naming only a site once the survivor's own name goes back (second shape, plus reasoned edges) *(§4.7 line 4911)* Decided 15 Dec: ANSWERS-2.md Q27 A.
+- `2.4/s0207-defaults-veto` — §0.207's merge-Undo defaults — Jeff's to veto *(§2.4 line 1199)* Decided 15 Dec: ANSWERS-2.md Q33 A.
+- `4.2/undo-parent-gone-keep` — Delete's Undo cannot put an account back under a parent deleted or merged away since — confirm keeping the refusal *(§4.2 line 2053)* Decided 15 Dec: ANSWERS-2.md Q30 A.
+- `4.2/undo-refitted-tiers` — Delete's Undo does not put back tiers the delete re-fitted below lifted accounts *(§4.2 line 2099)* Decided 15 Dec: ANSWERS-2.md Q31 A.
+- `4.2/d22-other-edges-keep` — D22's other edges (pre-§0.198 deals on sites, by-name twins, merge into a top-level site, survivor's own site deals, account edit no Undo, stale-screen 404/400 refusals, accepted L6, deal linked between delete and Undo, forged marked PUT) — recommended keep *(§4.2 line 2159)* Decided 15 Dec: ANSWERS-2.md Q29 A (the forged marked PUT: Q28 A).
+- `4.8/twins-import` — Account, contact and deal CSV imports plan over the rep's own list, so a name only another rep's account has becomes a new account or company, or refuses a new deal *(§4.8 line 5284)* Decided 15 Dec: ANSWERS-2.md Q23 A.
+- `4.2/d22-forged-restore-parent` — An Admin's marked PUT naming a parent for a never-lifted top-level account is taken as a restore (open deals left on the new site) *(§4.2 line 2219)* Decided 15 Dec: ANSWERS-2.md Q28 A.
+- `4.2/contact-scan-safe-to-merge` — The contact duplicate scan still says "These are safe to merge." (matches by company text, not the link) *(§4.2 line 2300)* Decided 15 Dec: ANSWERS-2.md Q34 A.
 - `4.2/contact-import-company-owner` — A new company the contact import makes has no owner *(§4.2 line 2309)*
-- `4.2/undo-refused-deleted-link` — A delete's Undo of a record linking a record deleted since is refused and the record stays deleted *(§4.2 line 2385)*
-- `4.2/link-refusal-words` — The link refusal's words fit another org's record, not a deleted one (deals, Dispatch, claim modal, rule modal, New version) *(§4.2 line 2447)*
+- `4.2/undo-refused-deleted-link` — A delete's Undo of a record linking a record deleted since is refused and the record stays deleted *(§4.2 line 2385)* Decided 15 Dec: ANSWERS-2.md Q25 A.
+- `4.2/link-refusal-words` — The link refusal's words fit another org's record, not a deleted one (deals, Dispatch, claim modal, rule modal, New version) *(§4.2 line 2447)* Decided 15 Dec: ANSWERS-2.md Q26 A.
 
 ### 43. Accounts and Contacts lists and readers
 
@@ -848,24 +848,24 @@ After: Sitting: read-only database counts.
 
 *account rail · L · medium*
 
-AccountRail's save edited once (critic 19): stale-account-rail with the rail fixes and twins-rename. Includes the server's duplicate-name refusal (asked).
+AccountRail's save edited once (critic 19): stale-account-rail with the rail fixes and twins-rename. Includes the server's duplicate-name refusal (asked). Decided 15 Dec: ANSWERS-2.md Q22 A.
 
 After: Accounts and Contacts lists and readers; Deal window fixes and its stale save.
 
-From Jeff: Refuse new duplicate names; namesApart words.
+From Jeff: Refuse new duplicate names; namesApart words. Decided 15 Dec: ANSWERS-2.md Q22 A (refuse new duplicate names); ANSWERS-2.md Q24 A (the names told apart).
 
 - `4.6/picker-create-no-audit` — An account made by the account picker's Create writes no audit row at all *(§4.6 line 4198)*
-- `4.6/accounts-post-dup-name` — The accounts POST checks no name against the org's (duplicate accounts such as INEOS/Ineos) *(§4.6 line 4199)*
+- `4.6/accounts-post-dup-name` — The accounts POST checks no name against the org's (duplicate accounts such as INEOS/Ineos) *(§4.6 line 4199)* Decided 15 Dec: ANSWERS-2.md Q22 A.
 - `4.1/account-rail-escape-stale-stack` — Account rail's Escape listener reads the rail stack of an older render *(§4.1 line 1814)*
 - `4.2/stale-account-rail` — Account rail sends its name (rename cascade copies old name onto deals and contacts) and owner from a stale copy *(§4.2 line 1925)* Decided 15 Dec: ANSWERS-2.md Q9 A.
 - `4.8/account-rail-second-account` — Save on an account rail whose account has left the screen's list creates a second account *(§4.8 line 5206)*
 - `4.8/subaccount-back-empty-rail` — Back from a sub-account's rail to a parent the user can't open shows an empty rail titled '—' *(§4.8 line 5209)*
-- `4.8/twins-picker-create` — The account picker's Create checks only the caller's list, so a rep can create a second account named like another rep's *(§4.8 line 5280)*
-- `4.8/twins-rename` — Renaming an account to another account's name runs no duplicate check *(§4.8 line 5282)*
+- `4.8/twins-picker-create` — The account picker's Create checks only the caller's list, so a rep can create a second account named like another rep's *(§4.8 line 5280)* Decided 15 Dec: ANSWERS-2.md Q22 A.
+- `4.8/twins-rename` — Renaming an account to another account's name runs no duplicate check *(§4.8 line 5282)* Decided 15 Dec: ANSWERS-2.md Q22 A.
 - `4.8/create-off-partial-foot` — With Create off, a partly typed name shows 'isn't a saved account' beside the row that matches it *(§4.8 line 5292)*
 - `4.2/contact-merge-twin-options` — Two top-level twin accounts read alike in the contact merge's Company options *(§4.2 line 2265)*
-- `4.2/merge-refusal-twin-sites` — Two same-name sub-accounts under one parent read alike in a merge's refusal *(§4.2 line 2282)*
-- `4.2/merge-summary-names` — The merge window's summary names a same-name pair alike *(§4.2 line 2287)*
+- `4.2/merge-refusal-twin-sites` — Two same-name sub-accounts under one parent read alike in a merge's refusal *(§4.2 line 2282)* Decided 15 Dec: ANSWERS-2.md Q24 A.
+- `4.2/merge-summary-names` — The merge window's summary names a same-name pair alike *(§4.2 line 2287)* Decided 15 Dec: ANSWERS-2.md Q24 A.
 - `4.4/twin-by-name-narrowed` — An unlinked deal or contact read by name on a rep's narrowed list can land on the one twin they can see *(§4.4 line 3310 (Left by §0.339 (c)))*
 - `4.4/account-rail-tasks` — The account rail lists no tasks *(§4.4 line 3310 (Left by §0.339 (d)))*
 - `4.4/twin-accounts-alike` — Two live accounts of one name with no parent (or a parent off the rep's list) read alike in pickers, while the refusal words say each row names its parent *(§4.4 line 3412)*
@@ -930,11 +930,11 @@ After: Account deletes and Undo.
 
 *When: Before the Documents batch.*
 
-Price Book monospace; hide document links a viewer cannot read; whether non-Admins get the web-form token in the settings GET.
+Price Book monospace; hide document links a viewer cannot read; whether non-Admins get the web-form token in the settings GET. Decided 15 Dec: the document links, ANSWERS-2.md Q35 A (hidden from Technicians only); the web-form token, ANSWERS-2.md Q36 A (Admins only).
 
 - `2.4/call-price-book-monospace` — Small call: Price book panel's monospace money — match it or leave it *(§2.4 line 1322)*
-- `4.6/settings-get-webform-token` — settings.mjs GET answers the web form's token (webToLead.token) to every role *(§4.6 line 3752 (Left by §0.298 (a)))*
-- `4.6/document-links-withheld` — A document's links name records the viewer's lists withhold (linked record id and stored name) *(§4.6 line 3778 (Found by §0.288 (a)))*
+- `4.6/settings-get-webform-token` — settings.mjs GET answers the web form's token (webToLead.token) to every role *(§4.6 line 3752 (Left by §0.298 (a)))* Decided 15 Dec: ANSWERS-2.md Q36 A.
+- `4.6/document-links-withheld` — A document's links name records the viewer's lists withhold (linked record id and stored name) *(§4.6 line 3778 (Found by §0.288 (a)))* Decided 15 Dec: ANSWERS-2.md Q35 A.
 
 ### 49. Documents and what a merge moves (with the document_links index)
 
@@ -944,9 +944,9 @@ The document_links index change (critic 16): documents.mjs:544 targets (document
 
 After: Contact merge moves every link; Sitting: read-only database counts.
 
-From Jeff: Go on adding the new index (test DB, then main); invoices past draft on a merge. The old index drop is asked after prod ship 3.
+From Jeff: Go on adding the new index (test DB, then main); invoices past draft on a merge. The old index drop is asked after prod ship 3. Decided 15 Dec: invoices past draft on a merge, ANSWERS-2.md Q38 A (they stay, counted in the merge's words).
 
-- `4.7/merge-document-links-invoice` — A merge moves no document's links, and an account merge no invoice's account *(§4.7 line 4376)*
+- `4.7/merge-document-links-invoice` — A merge moves no document's links, and an account merge no invoice's account *(§4.7 line 4376)* Decided 15 Dec: ANSWERS-2.md Q38 A (draft invoices move, those past draft stay).
 - `4.6/document-ownerid-clerk` — A document's ownerId is the Clerk id while Tier 1 tables hold users.id *(§4.6 line 4281)*
 - `2.4/schema-document-links-org-idx` — Schema: org_id in document_links_unique_idx *(§2.4 line 1266)*
 - `4.1/doc-rail-org-switch` — An open document rail asks for its versions in the org switched to (two 404s logged) *(§4.1 line 1718)*
@@ -972,8 +972,8 @@ From Jeff: Prove or accept the races.
 - `4.7/delete-racing-undo` — An account delete racing a merge Undo deletes the record live with the restored links (DELETE's own read-then-write gap) *(§4.7 line 4863)*
 - `4.7/undo-unasked-races` — Races the merge Undo does not re-check (parent moved, account added under survivor, deal linked after noDealOn, PUT moving record under survivor) *(§4.7 line 4872)*
 - `4.7/d22-alone-live-namesakes` — D22's 'no other account has the name' counts merged-away accounts in accountParent.js sitesMade's alone (accounts.mjs half) *(§4.7 line 4413)*
-- `4.2/d22-merge-undo-by-name` — D22 edge: a merge's Undo can leave a deal with no account id on a site by its name, uncounted, with no age limit *(§4.2 line 2204-2218 (in "D22's edges", line 2159))*
-- `4.2/d22-merge-undo-site-by-name` — A merge's Undo can still leave an id-less deal on a site by its name (uncounted, no age limit) *(§4.2 line 2204)*
+- `4.2/d22-merge-undo-by-name` — D22 edge: a merge's Undo can leave a deal with no account id on a site by its name, uncounted, with no age limit *(§4.2 line 2204-2218 (in "D22's edges", line 2159))* Decided 15 Dec: ANSWERS-2.md Q27 A (the same case as `4.7/undo-name-only-deal-second-shape`: accepted, nothing to build).
+- `4.2/d22-merge-undo-site-by-name` — A merge's Undo can still leave an id-less deal on a site by its name (uncounted, no age limit) *(§4.2 line 2204)* Decided 15 Dec: ANSWERS-2.md Q27 A (the same case as `4.7/undo-name-only-deal-second-shape`: accepted, nothing to build).
 - `4.2/merge-race-survivor-chain` — A move up the survivor's chain while a merge runs can close a loop the placement never saw *(§4.2 line 2292)*
 
 ### 51. Tasks and activities: QuickLog, rail, endpoints and Undo
@@ -1007,16 +1007,16 @@ After: Merge Undo races and D22 edges.
 
 *typed lists/search · L · medium*
 
-Typed lists and search keys share the ranked-match helpers.
+Typed lists and search keys share the ranked-match helpers. The @mention match (From Jeff, below): decided 15 Dec, ANSWERS-2.md Q39 A (start-of-name kept).
 
 After: Tasks and activities: QuickLog, rail, endpoints and Undo.
 
-From Jeff: @mention match.
+From Jeff: @mention match. Decided 15 Dec: ANSWERS-2.md Q39 A (start-of-name kept).
 
 - `4.8/typed-lists-uncut` — Typed lists still drawn whole, with no cut and no ranking (deal window Contacts ~1,500 rows in UKG, buying committee, Site Name, Sales Rep, DocumentLinkPicker, EntitySelector, and others) *(§4.8 line 5238)*
 - `4.8/search-field-keys` — Search fields take no arrow, Enter or Escape keys; Enter in the deal window's Account submits; Escape closes the activity rail; four rail Typeahead copies *(§4.8 line 5254)*
 - `4.8/dup-warnings-cut-three` — The duplicate warnings cut at three, unranked and silent; 'Open existing' opens the first *(§4.8 line 5261)*
-- `4.8/mention-match` — The deal notes' @mention matches the start of a name only; looser any-word ranked match is Jeff's to decide *(§4.8 line 5265)*
+- `4.8/mention-match` — The deal notes' @mention matches the start of a name only; looser any-word ranked match is Jeff's to decide *(§4.8 line 5265)* Decided 15 Dec: ANSWERS-2.md Q39 A (start-of-name kept).
 
 ### 53. Scoped run and dev push 5 (after Typed lists) (Jeff)
 
@@ -1030,26 +1030,26 @@ Scoped run since push 4, a Karen browser check of Accounts, the rails, a merge a
 
 *When: Before the Members server batch.*
 
-Left after Q11 A struck the managedReps entries: whether Manager writes are scoped to their team (sec-manager-team-writes) and whether a Manager writes any profile (both decided 15 Dec: ANSWERS-2.md Q20 A, org-wide as today), See all pipeline (name the pipeline or open every pipeline), and the unwritten profile keys (two entries; managedReps' half is dormant under Q11 A, profile.alertTime remains). The Reports Pipeline dimension moved to 'Feature: report schedules, prompt gaps and a Pipeline dimension'.
+Left after Q11 A struck the managedReps entries: whether Manager writes are scoped to their team (sec-manager-team-writes) and whether a Manager writes any profile (both decided 15 Dec: ANSWERS-2.md Q20 A, org-wide as today), See all pipeline (name the pipeline or open every pipeline), and the unwritten profile keys (two entries; managedReps' half is dormant under Q11 A, profile.alertTime remains). The Reports Pipeline dimension moved to 'Feature: report schedules, prompt gaps and a Pipeline dimension'. Decided 15 Dec: profile.alertTime, ANSWERS-2.md Q40 A (alerts follow the digest time, and the settings say so); See all pipeline, ANSWERS-2.md Q41 A (name the pipeline, say what is elsewhere).
 
 - `4.6/manager-writes-any-profile` — The users PUT lets a Manager write any org Sales Rep's profile, forecast calls included *(§4.6 line 4248)* Decided 15 Dec: ANSWERS-2.md Q20 A.
 - `4.6/sec-manager-team-writes` — Manager team-scoped writes (Phase 2) *(§4.6 line 4304)* Decided 15 Dec: ANSWERS-2.md Q20 A.
-- `4.5/unwritten-profile-keys` — Jobs read profile.managedReps and profile.alertTime, which nothing writes *(§4.5 line 3719 (Left by §0.328 (d)))*
-- `4.4/see-all-pipeline` — Home's 'See all' and Sales Manager's Pipeline buttons open the board on one pipeline without the deals they listed *(§4.4 line 3368 (Left by §0.328 (a)))*
-- `4.4/unwritten-profile-keys` — profile.managedReps and profile.alertTime are read but nothing writes them *(§4.4 line 3371 (Left by §0.328 (d)))*
+- `4.5/unwritten-profile-keys` — Jobs read profile.managedReps and profile.alertTime, which nothing writes *(§4.5 line 3719 (Left by §0.328 (d)))* Decided 15 Dec: ANSWERS-2.md Q40 A (profile.alertTime; the managedReps half is dormant under Q11 A).
+- `4.4/see-all-pipeline` — Home's 'See all' and Sales Manager's Pipeline buttons open the board on one pipeline without the deals they listed *(§4.4 line 3368 (Left by §0.328 (a)))* Decided 15 Dec: ANSWERS-2.md Q41 A.
+- `4.4/unwritten-profile-keys` — profile.managedReps and profile.alertTime are read but nothing writes them *(§4.4 line 3371 (Left by §0.328 (d)))* Decided 15 Dec: ANSWERS-2.md Q40 A (profile.alertTime; the managedReps half is dormant under Q11 A).
 
 ### 55. Decisions: members and profiles (Jeff)
 
 *When: Before the Members server batch; stored-maker before the Quote PDF/templates batch.*
 
-Refuse a member at an erased address; one stored-maker rule (app id, name read live: recommended; it gates the quote templates and the notNow maker-name-stale); field-level member write (decided 15 Dec: ANSWERS-2.md Q10 A, built in the Members server batch); the words for a member create's title and an all-failed invite; an address on another row.
+Refuse a member at an erased address; one stored-maker rule (app id, name read live: recommended; it gates the quote templates and the notNow maker-name-stale); field-level member write (decided 15 Dec: ANSWERS-2.md Q10 A, built in the Members server batch); the words for a member create's title and an all-failed invite; an address on another row. Decided 15 Dec: ANSWERS-2.md Q48 A (a member at an erased address is refused, in words); ANSWERS-2.md Q49 A (an address on another row: stopped, with a page saying why); ANSWERS-2.md Q50 A (an all-failed invite: the server marks the rows that may have gone); ANSWERS-2.md Q51 A (a member create's title: by what happened).
 
-- `4.8/invite-all-failed-marker` — The invitations' all-failed 400 holds Send even when every row was simply invalid; a server marker on rows that may have gone would tell them apart *(§4.8 line 5086)*
-- `4.8/member-create-title` — A member create that landed with an unreadable answer is titled 'Failed to Save User'; the window's edit path (handleEditUser) is opened by no screen *(§4.8 line 5434)*
-- `4.2/s0296c-address-on-other-row` — A member whose address is on another login's row has no row here and uses the app as a Sales Rep of nobody *(§4.2 line 2539)*
+- `4.8/invite-all-failed-marker` — The invitations' all-failed 400 holds Send even when every row was simply invalid; a server marker on rows that may have gone would tell them apart *(§4.8 line 5086)* Decided 15 Dec: ANSWERS-2.md Q50 A.
+- `4.8/member-create-title` — A member create that landed with an unreadable answer is titled 'Failed to Save User'; the window's edit path (handleEditUser) is opened by no screen *(§4.8 line 5434)* Decided 15 Dec: ANSWERS-2.md Q42 A (the unused edit path, handleEditUser, is removed); ANSWERS-2.md Q51 A (the title).
+- `4.2/s0296c-address-on-other-row` — A member whose address is on another login's row has no row here and uses the app as a Sales Rep of nobody *(§4.2 line 2539)* Decided 15 Dec: ANSWERS-2.md Q49 A.
 - `4.5/stored-maker-rule` — One rule for a stored maker: createdBy/ownerName hold a member name in some tables and a Clerk id in others — decide app id, then a batch per table *(§4.5 line 3707)*
 - `4.6/member-field-level-write` — Member writes put back a racing write: a Pin, Admin's manager save vs ?me, user-role.mjs (P18), PUT ?me role (P19) — a field-level write would close all *(§4.6 lines 3875, 3985)* Decided 15 Dec: ANSWERS-2.md Q10 A.
-- `4.4/member-at-erased-address` — A member added after an erasure, at the erased address, keeps every record holding it *(§4.4 line 3308 (Left by §0.341 (c)))*
+- `4.4/member-at-erased-address` — A member added after an erasure, at the erased address, keeps every record holding it *(§4.4 line 3308 (Left by §0.341 (c)))* Decided 15 Dec: ANSWERS-2.md Q48 A.
 
 ### 56. App shell: profile panel, loads and org switch
 
@@ -1083,7 +1083,7 @@ After: Scoped run and dev push 5 (after Typed lists).
 
 *layers · L · medium*
 
-Escape order, popovers and draggables are one layer stack.
+Escape order, popovers and draggables are one layer stack. From Jeff, below (showPrompt): decided 15 Dec, ANSWERS-2.md Q42 A (remove it). From Jeff, below (draggables band): decided 15 Dec, ANSWERS-2.md Q43 A (the band always below the reminder popups).
 
 After: App shell: profile panel, loads and org switch.
 
@@ -1100,13 +1100,13 @@ From Jeff: showPrompt; draggables band.
 - `4.1/popovers-audit-reppicker-status` — Audit RepPickerPopover and the status picker against the popover rule *(§4.1 line 1795)*
 - `4.1/legacy-modal-dialogs` — Three dialogs on the legacy .modal class (confirm, prompt, coaching note) — move to inline chrome *(§4.1 line 1796)*
 - `4.1/crash-notice-popup-escape` — A popup a checker opens while ModalLayer's crash notice shows is not drawn and takes the Escape of layers below *(§4.1 line 1803)*
-- `4.1/draggable-over-reminders` — A raised draggable window draws over the task reminders while ESCAPE_ORDER sends Escape to the hidden popup *(§4.1 line 1813)*
+- `4.1/draggable-over-reminders` — A raised draggable window draws over the task reminders while ESCAPE_ORDER sends Escape to the hidden popup *(§4.1 line 1813)* Decided 15 Dec: ANSWERS-2.md Q43 A.
 - `4.8/reminder-modal-first-click` — The reminder modal takes the first click on the Reports tab *(§4.8 line 5300)*
-- `4.8/draggable-z-climb` — The draggable windows' z rises for the whole visit (draws above the rails and shortcuts); on a phone every window is MOBILE_Z 600, under other overlays *(§4.8 line 5303)*
+- `4.8/draggable-z-climb` — The draggable windows' z rises for the whole visit (draws above the rails and shortcuts); on a phone every window is MOBILE_Z 600, under other overlays *(§4.8 line 5303)* Decided 15 Dec: ANSWERS-2.md Q43 A.
 - `4.8/new-user-dialog-under` — The New User window's 'Failed to Save User' dialog opens under the window, so a refusal is not seen *(§4.8 line 5361)*
 - `4.8/draggable-sideways-swipe` — A draggable window refuses a sideways swipe on a sideways-scrolling table *(§4.8 line 5381)*
 - `4.8/notices-light-scrollbar` — The notices stack shows a light native scrollbar beside dark cards *(§4.8 line 5408)*
-- `4.8/showprompt-no-caller` — The app's prompt dialog (showPrompt) has no caller *(§4.8 line 5421)*
+- `4.8/showprompt-no-caller` — The app's prompt dialog (showPrompt) has no caller *(§4.8 line 5421)* Decided 15 Dec: ANSWERS-2.md Q42 A.
 
 ### 58. Bell, badges and the Notifications tab
 
@@ -1116,14 +1116,14 @@ Bell and badges; the phone Tasks badge still counts visibleTasks outside a slice
 
 After: Layers, Escape, popovers and draggable windows.
 
-From Jeff: Badges, deal alerts, dismiss memory, reminder setter.
+From Jeff: Badges, deal alerts, dismiss memory, reminder setter. Decided 15 Dec: ANSWERS-2.md Q44 A (badges); ANSWERS-2.md Q45 A (deal alerts); ANSWERS-2.md Q46 A (dismiss memory); ANSWERS-2.md Q47 A (reminder setter).
 
-- `4.5/phone-tasks-badge-scope` — The phone's bottom-nav Tasks badge counts overdue visibleTasks — the whole org for an Admin outside a Viewing slice *(§4.5 line 3648)*
-- `4.5/desktop-header-badges` — Desktop header's Tasks and mention badges are never passed by App, so they never draw — wire or remove *(§4.5 line 3648)*
-- `4.5/task-reminder-setter` — No screen sets a task reminder — add a reminder field on the task rail or retire the popup *(§4.5 line 3659)*
-- `4.5/bell-deal-entries-scope` — The bell's deal entries go to an Admin/Dispatcher for every deal of the org; on an org switch one render uses the last org's lists *(§4.5 line 3669)*
+- `4.5/phone-tasks-badge-scope` — The phone's bottom-nav Tasks badge counts overdue visibleTasks — the whole org for an Admin outside a Viewing slice *(§4.5 line 3648)* Decided 15 Dec: ANSWERS-2.md Q44 A.
+- `4.5/desktop-header-badges` — Desktop header's Tasks and mention badges are never passed by App, so they never draw — wire or remove *(§4.5 line 3648)* Decided 15 Dec: ANSWERS-2.md Q44 A (wire them).
+- `4.5/task-reminder-setter` — No screen sets a task reminder — add a reminder field on the task rail or retire the popup *(§4.5 line 3659)* Decided 15 Dec: ANSWERS-2.md Q47 A (add the field).
+- `4.5/bell-deal-entries-scope` — The bell's deal entries go to an Admin/Dispatcher for every deal of the org; on an org switch one render uses the last org's lists *(§4.5 line 3669)* Decided 15 Dec: ANSWERS-2.md Q45 A.
 - `4.5/bell-task-entry-click` — A bell task entry does nothing when clicked (only deal entries switch tabs) *(§4.5 line 3676)*
-- `4.5/task-popup-dismiss-memory` — A task popup's dismissal or snooze lives in page memory only — a reload pops everything still due again *(§4.5 line 3679)*
+- `4.5/task-popup-dismiss-memory` — A task popup's dismissal or snooze lives in page memory only — a reload pops everything still due again *(§4.5 line 3679)* Decided 15 Dec: ANSWERS-2.md Q46 A.
 - `4.5/notif-maintenance-category` — The Notifications tab files 'Maintenance agreement expiring (Dispatch)' under 'Quote alerts' *(§4.5 line 3708)*
 - `4.5/mention-dot-never-clears` — The Tasks tab's mention dot never clears — feedLastRead has no writer *(§4.5 line 3723)*
 - `new/technician-task-popups` — A Technician's own tasks never pop up, while texts reach them *(new (critic 37; OPEN_ITEMS §4.5 (:3667)))*
@@ -1166,20 +1166,20 @@ The profile page.
 
 After: Members server: users.mjs saves, emails and Clerk sync.
 
-From Jeff: Email editable; manager refusal words.
+From Jeff: Email editable; manager refusal words. Decided 15 Dec: ANSWERS-2.md Q52 A (email managed, read-only in the app); ANSWERS-2.md Q53 A (the refusal names the manager).
 
-- `2.4/call-email-self-editable` — Small call: whether email stays self-editable on the profile *(§2.4 line 1328)*
+- `2.4/call-email-self-editable` — Small call: whether email stays self-editable on the profile *(§2.4 line 1328)* Decided 15 Dec: ANSWERS-2.md Q52 A.
 - `4.2/quota-teams-column-profile` — Teams page's "QUOTA Q" column and member profile page's static "—" *(§4.2 line 1914)*
 - `4.3/users-profile-leave-guard` — Settings → Users profile page has no leave guard *(§4.3 line 3060)*
 - `4.3/profile-stale-roster` — Users profile page shows the member as the roster held them at sign-in (no fresh read on open) *(§4.3 line 3066)*
 - `4.3/profile-phone-shows-mobile` — Profile page Phone shows Mobile when Phone is empty, so clearing Phone shows Mobile again *(§4.3 line 3069)*
-- `4.3/profile-email-managed-wording` — Email box says "Managed via Clerk - contact admin to change." though the member can change it in their profile panel *(§4.3 line 3071)*
+- `4.3/profile-email-managed-wording` — Email box says "Managed via Clerk - contact admin to change." though the member can change it in their profile panel *(§4.3 line 3071)* Decided 15 Dec: ANSWERS-2.md Q52 A.
 - `4.3/profile-audit-lastlogin-unset` — Profile page's "Audit log - Last 5 changes" reads unset settings.auditLog; "Last login" reads unwritten user.lastLoginAt *(§4.3 line 3074)*
 - `4.3/profile-team-move-no-territory` — A team change on the profile page moves no territory or vertical (the Teams page's Assign does) *(§4.3 line 3083)*
 - `4.3/profile-manager-on-repids` — Manager/Admin moved to a team on the profile page lands on repIds; Teams page counts a team-manager-and-rep twice *(§4.3 line 3092)*
 - `4.3/banners-without-close` — Audit log's destination banner and two Users error banners (actionError, userActionError) have no close button *(§4.3 line 3158)*
 - `4.3/pending-invite-no-email` — A pending member with no email is counted on the Users list but never listed on Pending invites *(§4.3 line 3160)*
-- `4.6/manager-refusal-words` — The manager refusal reads like the 404 for the member being edited *(§4.6 line 3957)*
+- `4.6/manager-refusal-words` — The manager refusal reads like the 404 for the member being edited *(§4.6 line 3957)* Decided 15 Dec: ANSWERS-2.md Q53 A.
 - `4.6/manager-chip-relink` — Manager box chip for a pre-§0.212 row needs two steps to relink — × should put the name into the search *(§4.6 line 3961)*
 - `4.6/refused-pick-stays` — A manager (or team) pick refused because it was removed since load stays as a plain chip and the search offers it again *(§4.6 line 3965)*
 - `4.6/manager-list-placement` — The Manager box's list stays put when a banner above the form moves the field *(§4.6 line 3970)*
@@ -1192,7 +1192,7 @@ Teams and Territories pages share the lists' writers.
 
 After: Settings Users profile page.
 
-From Jeff: Territory accounts column.
+From Jeff: Territory accounts column. Decided 15 Dec: ANSWERS-2.md Q54 A (counted live).
 
 - `1.8/territories-clerk-id-tick` — Settings → Territories ticks a member by app id alone, so a Clerk-id entry reads unticked *(§1 item 8, line 736 (Filed by B5))*
 - `4.3/clerk-entry-left-on-old-team` — A member moved by app id keeps a Clerk-id entry on the old team *(§4.3 line 2605)*
@@ -1205,7 +1205,7 @@ From Jeff: Territory accounts column.
 - `4.3/teammodal-sales-reps-count` — TeamModal's "Sales Reps (N selected)" counts Sales Reps only, while Assign can add a Manager to repIds *(§4.3 line 2652)*
 - `4.3/alert-territories-csv` — window.alert for refusals in Territories' CSV import *(§4.3 line 2743)*
 - `4.3/settings-card-teams-count` — Settings card "N teams" counts team names members hold, not the teams *(§4.3 line 2850)*
-- `4.3/territories-accounts-column` — Territories' ACCOUNTS (and Pipeline) column reads a stored 0 / '-' that nothing counts *(§4.3 line 2947)*
+- `4.3/territories-accounts-column` — Territories' ACCOUNTS (and Pipeline) column reads a stored 0 / '-' that nothing counts *(§4.3 line 2947)* Decided 15 Dec: ANSWERS-2.md Q54 A.
 - `4.6/teams-page-deleted-team` — The Teams page hides a member whose team was deleted (not under Unassigned) *(§4.6 line 3902)*
 - `4.4/held-long-name-cut` — A held long territory or segment name's cut copies no longer match the list's name *(§4.4 line 3314 (Left by §0.335 (a)))*
 
@@ -1247,10 +1247,10 @@ From Jeff: Nothing (Q16 answered).
 
 *When: Before the Settings panels batch.*
 
-Empty-brace folders; per-rep email templates; email templates on a lead.
+Empty-brace folders; per-rep email templates; email templates on a lead. Decided 15 Dec: ANSWERS-2.md Q55 B (per-rep email templates: build them); ANSWERS-2.md Q56 A (email templates on a lead: yes, same as contacts).
 
-- `2.4/email-per-rep-templates` — Personal (per-rep) email templates *(§2.4 line 1339)*
-- `2.4/email-templates-on-lead` — Email templates on a lead *(§2.4 line 1340)*
+- `2.4/email-per-rep-templates` — Personal (per-rep) email templates *(§2.4 line 1339)* Decided 15 Dec: ANSWERS-2.md Q55 B (build it; the build reading Claude's, for Jeff to correct). No build step lists it yet: step 65, or a step split off for it.
+- `2.4/email-templates-on-lead` — Email templates on a lead *(§2.4 line 1340)* Decided 15 Dec: ANSWERS-2.md Q56 A (build it). No build step lists it yet: step 65, or with Q55's if that is split off.
 - `4.8/empty-brace-folders` — Three empty folders under src, left by a brace expansion *(§4.8 line 5428)*
 
 ### 65. Settings panel saves, leave guards and refusal words
@@ -1261,7 +1261,7 @@ Panel saves and the refusals-said scans over them.
 
 After: 4b-4 Settings lists: links and delete guards.
 
-From Jeff: Add vs commit.
+From Jeff: Add vs commit. Decided 15 Dec: ANSWERS-2.md Q57 A (a draft until Save).
 
 - `6/refusals-said-known-limits` — tests/refusals-said.test.mjs known limits (scans i and iii) *(§6 line 5775)*
 - `6/settings-panels-raw-message` — 27 lines in 24 Settings panels set a catch's raw e.message — use failureWords(e), join CLEANED, widen scan (iv) to all src *(§6 line 5793)*
@@ -1277,7 +1277,7 @@ From Jeff: Add vs commit.
 - `4.3/panel-save-unhandled-throw` — A panel's own Save may leave a refused save's throw unhandled on the screens B-3b and B-3c converted *(§4.3 line 3015)*
 - `4.3/settings-cards-loading-state` — Settings cards read "0 personas" / "No data" for a second before settings load *(§4.3 line 3023)*
 - `4.3/thirteen-panels-not-putsettings` — Thirteen panels not on putSettings *(§4.3 line 3026)*
-- `4.3/add-vs-commit` — Add-vs-commit across settings panels: should Add save at once? *(§4.3 line 3027)*
+- `4.3/add-vs-commit` — Add-vs-commit across settings panels: should Add save at once? *(§4.3 line 3027)* Decided 15 Dec: ANSWERS-2.md Q57 A (a draft until Save, as today).
 - `4.3/health-tile-still-reading` — Workspace Health tile shows the green all-clear while its count reads are still out *(§4.3 line 3148)*
 
 ### 66. Sales-process settings panels
@@ -1288,11 +1288,11 @@ Sales-process panels; the fiscal-year panel counts (critic 8).
 
 After: Settings panel saves, leave guards and refusal words.
 
-From Jeff: Pain points card and fallback.
+From Jeff: Pain points card and fallback. Decided 15 Dec: ANSWERS-2.md Q58 B (the card: count it); ANSWERS-2.md Q59 A (the fallback: the app default's 7).
 
 - `4.2/quota-fy-panel-counts` — Fiscal year page's side panel counts are invented *(§4.2 line 1913)*
-- `4.3/pain-points-empty-fallback` — An empty pain points library falls back to three different lists *(§4.3 line 2768)*
-- `4.3/pain-points-most-used-fake` — Pain points "Most-used pain points" card shows fixed made-up names and numbers *(§4.3 line 2776)*
+- `4.3/pain-points-empty-fallback` — An empty pain points library falls back to three different lists *(§4.3 line 2768)* Decided 15 Dec: ANSWERS-2.md Q59 A.
+- `4.3/pain-points-most-used-fake` — Pain points "Most-used pain points" card shows fixed made-up names and numbers *(§4.3 line 2776)* Decided 15 Dec: ANSWERS-2.md Q58 B (count it; the build reading Claude's, for Jeff to correct).
 - `4.3/industries-delete-wording` — Industries' "Delete industry" says "Removes tag from all accounts" but only edits the taxonomy *(§4.3 line 2967)*
 - `4.3/spiff-filter-in-settings` — SPIFF claims filter keeps its view state in the settings object *(§4.3 line 3021)*
 - `4.3/kpi-palette-hex-labels` — KPIThresholdsDetail's "Color palette" card prints hex text labels beside token swatches *(§4.3 line 3030)*
@@ -1329,7 +1329,7 @@ Audit log screens and the server rows they read.
 
 After: Connected apps and calendar connect.
 
-From Jeff: Is an export a warning.
+From Jeff: Is an export a warning. Decided 15 Dec: ANSWERS-2.md Q60 A (yes).
 
 - `4.6/audit-plain-puts` — Thirteen files audit only their mass paths; a plain PUT on a deal, account, contact, lead, task or activity writes no server audit row *(§4.6 line 4193)*
 - `4.6/audit-caller-role` — Audit rows carry no caller role *(§4.6 line 4196)*
@@ -1342,7 +1342,7 @@ From Jeff: Is an export a warning.
 - `4.4/client-audit-entry` — Client audit entry (audit-log POST) takes its name, detail, entity id and row id from the body *(§4.4 line 3291 (Found by §0.336's map (f)))*
 - `4.4/audit-stream-pause-audit` — The audit stream's own pause writes no audit row *(§4.4 line 3302 (Left by §0.347 (f)))*
 - `4.4/audit-dest-edit` — A held audit-stream destination on a refused address cannot be edited (only removed and added again) *(§4.4 line 3304 (Left by §0.345 (b)))*
-- `4.4/audit-warn-export` — The Audit log's warn list names export.bulk, which nothing writes *(§4.4 line 3312 (Left by §0.337 (c)))*
+- `4.4/audit-warn-export` — The Audit log's warn list names export.bulk, which nothing writes *(§4.4 line 3312 (Left by §0.337 (c)))* Decided 15 Dec: ANSWERS-2.md Q60 A.
 
 ### 69. Scoped run and dev push 6 (Jeff)
 
@@ -1792,10 +1792,10 @@ On Jeff's go per step, after prod ship 3 has deployed to both sites: a read-only
 
 *When: Before the Dispatch group.*
 
-Plan-discount billing, Queue-panel job editing, whether a Technician sees job money, an erased address in a customer list, and an erasure's Undo.
+Plan-discount billing, Queue-panel job editing, whether a Technician sees job money, an erased address in a customer list, and an erasure's Undo. Decided 15 Dec: a Technician and job money, ANSWERS-2.md Q37 A (money and private fields left out, a plan's price too).
 
 - `2.4/call-queue-panel-job-edit` — Small call: editing a job in the Dispatch Queue panel *(§2.4 line 1326)*
-- `4.6/technician-job-money` — A Technician is handed the money on their own jobs (invoice, costs, line prices, status-link token, PO, notice trail) *(§4.6 line 3779 (Found by §0.288 (b)))*
+- `4.6/technician-job-money` — A Technician is handed the money on their own jobs (invoice, costs, line prices, status-link token, PO, notice trail) *(§4.6 line 3779 (Found by §0.288 (b)))* Decided 15 Dec: ANSWERS-2.md Q37 A.
 - `4.4/erased-customer-list` — A Dispatch customer whose address list names an erased address is left out of backups whole *(§4.4 line 3308 (Left by §0.341 (b)))*
 - `4.4/erasure-undo` — An erasure marked Completed by mistake has no undo *(§4.4 line 3308 (Left by §0.341 (e)))*
 - `4.4/plan-coverage-billing` — Nothing reads a plan's covered job types or discount *(§4.4 line 3530)*
@@ -1993,7 +1993,7 @@ After: Dispatch service plans, technicians and licence levels.
 From Jeff: Preset buttons.
 
 - `3.5/dispatch-jobtypes-trades-panels` — dispatchJobTypes and dispatchTrades settings panels (jobType and trade hard-coded, nothing branches on them) *(§3.5 line 1636)*
-- `4.3/import-preset-buttons-dead` — "Import preset" buttons on Crews and Skills & certifications do nothing *(§4.3 line 2715)*
+- `4.3/import-preset-buttons-dead` — "Import preset" buttons on Crews and Skills & certifications do nothing *(§4.3 line 2715)* Decided 15 Dec: ANSWERS-2.md Q42 A (remove them; this answers the step's 'From Jeff: Preset buttons').
 - `4.3/dead-skills-license-rename` — Dispatch skills' license "Rename" only closes its menu *(§4.3 line 2721)*
 - `4.3/property-types-usecallback` — Property types wraps its save in a useCallback that never holds *(§4.3 line 2762)*
 - `4.3/job-templates-save-unread-equipment` — Job templates' Save offered while the equipment list is unread *(§4.3 line 3153)*
@@ -2010,7 +2010,7 @@ From Jeff: Preset buttons.
 
 *importers · L · low*
 
-Importers; the server's duplicate-name check (§0.294 (i)).
+Importers; the server's duplicate-name check (§0.294 (i)). A rep's import row whose name only another rep's account has (`4.8/twins-import`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q23 A (refused in words).
 
 After: Dispatch settings panels.
 
@@ -2019,7 +2019,7 @@ After: Dispatch settings panels.
 - `4.8/lead-import-resize-handles` — The lead import window's resize handles lie outside it, so its corner resize is likely dead *(§4.8 line 5353)*
 - `4.8/csv-handle-over-scrollbar` — The CSV import window's lower-right resize handle covers the foot of the body's scrollbar *(§4.8 line 5371)*
 - `4.2/account-import-owner-report` — Account import's new rows drop the owner report (ambiguous/unmatched owners) — sendLevels builds its answer without them *(§4.2 line 2244)*
-- `new/import-dup-name-server` — No server duplicate-name check on an account or contact import (two members importing at once) *(new (critic 37; OPEN_ITEMS Left by §0.294 (i)))*
+- `new/import-dup-name-server` — No server duplicate-name check on an account or contact import (two members importing at once) *(new (critic 37; OPEN_ITEMS Left by §0.294 (i)))* Decided 15 Dec: ANSWERS-2.md Q22 A.
 
 ### 107. Scoped run and dev push 8 (Jeff)
 
@@ -2033,7 +2033,7 @@ Scoped run over the quotes and Dispatch group; Karen check of Quotes; a Dispatch
 
 *housekeeping · L · low*
 
-dead-code-328 narrowed: QuotaRepCard goes in the Sales Manager batch and the Viewing bar and SliceDropdown stay (VS4, Q5 A); dead-code-account-rollup narrowed to Reports c.opportunityId (:6193) and the unread visible* lists (getAccountRollup is gone).
+dead-code-328 narrowed: QuotaRepCard goes in the Sales Manager batch and the Viewing bar and SliceDropdown stay (VS4, Q5 A); dead-code-account-rollup narrowed to Reports c.opportunityId (:6193) and the unread visible* lists (getAccountRollup is gone). From Jeff, below (handleEditUser): decided 15 Dec, ANSWERS-2.md Q42 A (remove it).
 
 After: Scoped run and dev push 8.
 
@@ -2043,7 +2043,7 @@ From Jeff: handleEditUser.
 - `6/dead-code-account-rollup` — Dead code: getAccountRollup's allContacts, AccountsTab/useAccounts leftovers, Reports c.opportunityId, unread visible* lists *(§6 line 5505)*
 - `6/0.207-i17b-message` — merge-undo.itest.mjs I17(b) count message says one kept contact where two are *(§6 line 5549)*
 - `6/0.207-stale-4.7-citations` — Five comments and one test title cite OPEN_ITEMS §4.7 for what it no longer holds *(§6 line 5549)*
-- `6/handleEditUser-no-caller` — useUserHandlers `handleEditUser` has no caller — remove or give it a screen *(§6 line 5577)*
+- `6/handleEditUser-no-caller` — useUserHandlers `handleEditUser` has no caller — remove or give it a screen *(§6 line 5577)* Decided 15 Dec: ANSWERS-2.md Q42 A.
 - `6/migrate-blue-era-summary` — scripts/migrate-blue-era.mjs summary still counts the two files §0.198 deleted *(§6 line 5677)*
 - `6/unused-binding-pass` — Class-wide unused-binding pass with a committed parse guard (§0.198 leftovers) *(§6 line 5699)*
 - `6/stray-fixture` — Delete stray tracked fixture `tests/fixtures/scanners/dupes-jsx-attribute - Copy.jsx` *(§6 line 5717)*
@@ -2399,7 +2399,7 @@ From Jeff: Features question.
 - `4.6/quote-email-screen-words` — Where a screen first calls quote-email.mjs, the no-address refusal's words should say it is fixed in Clerk / by an Admin's sync *(§4.6 line 3749 (Left by §0.293 (d)))*
   Plan-only; waits on a screen that calls quote-email.mjs.
 - `4.6/user-window-edit-strip` — The uncalled user-window edit save would send manager/managerId as loaded — strip them if it is ever wired *(§4.6 line 3978)*
-  Plan-only; waits on the uncalled member-form edit path being wired.
+  Plan-only; waits on the uncalled member-form edit path being wired. Decided 15 Dec: ANSWERS-2.md Q42 A (the path is removed, not wired, so this goes with it in step 108).
 - `4.4/bs51-flake` — backup-store BS51 failed once in a full SUITES run: capture its timing if it fails again *(§4.4 line 3306 (Left by §0.343 (x)))*
   Waits on a recurrence to capture timing.
 - `4.4/true-rollback` — A true rollback (put a workspace back as it was) is its own design *(§4.4 line 3309 (Left by §0.340 (k)))*
@@ -2474,17 +2474,17 @@ Each is asked when its batch comes up.
    - A new palette from the house style guide (warm stone), which you pick
    Why: Claude's recommendation: the fault is colouring by name, not the colours; keeping them changes nothing users know.
 
-13. **accounts-post-dup-name: refuse a create whose name another live account of the org holds (case-insensitive)?** *(for Account rail, its stale save and twin account names)*
+13. **accounts-post-dup-name: refuse a create whose name another live account of the org holds (case-insensitive)?** *(for Account rail, its stale save and twin account names)* Decided 15 Dec: ANSWERS-2.md Q22 A (creates, renames, the picker and imports).
    - **Yes, refuse new duplicates; existing pairs untouched** (recommended)
    - No
    Why: No recommendation recorded; Claude's. Twins cause most of the name faults this batch fixes; the dev INEOS/Ineos pair stays a data call. The import's server-side check (new/import-dup-name-server, Importers) follows the same answer.
 
-14. **merge-refusal-twin-sites and merge-summary-names: name a same-name pair apart in the merge refusal and summary?** *(for Account rail, its stale save and twin account names)*
+14. **merge-refusal-twin-sites and merge-summary-names: name a same-name pair apart in the merge refusal and summary?** *(for Account rail, its stale save and twin account names)* Decided 15 Dec: ANSWERS-2.md Q24 A (the summary by the cards' tags; twin sites by their owner, or a number where the owner matches too).
    - **Yes: namesApart (the cards' tags) in both** (recommended)
    - No
    Why: Recommended in both items ('Low, Jeff's call').
 
-15. **Does an invoice past draft (which takes no edit, invoices.mjs:183-186) move on an account merge?** *(for Documents and what a merge moves (with the document_links index))*
+15. **Does an invoice past draft (which takes no edit, invoices.mjs:183-186) move on an account merge?** *(for Documents and what a merge moves (with the document_links index))* Decided 15 Dec: ANSWERS-2.md Q38 A.
    - **No: leave it and count it in the merge's words** (recommended)
    - Yes: move all invoices
    Why: Claude's: moving it is an edit the invoice refuses elsewhere.
@@ -2500,37 +2500,37 @@ Each is asked when its batch comes up.
    - Accept and strike
    Why: Claude's: house rule is never guess; a proof decides each.
 
-18. **mention-match: should @mention match any word of a name, ranked ('@smi' finds Ann Smith)?** *(for Typed lists cut and ranked, and search field keys)*
+18. **mention-match: should @mention match any word of a name, ranked ('@smi' finds Ann Smith)?** *(for Typed lists cut and ranked, and search field keys)* Decided 15 Dec: ANSWERS-2.md Q39 A.
    - **Keep start-of-name** (recommended)
    - Any word, ranked
    Why: Claude's: the item notes a looser match keeps the list open mid-sentence, where Enter inserts a mention.
 
-19. **showprompt-no-caller: the app's prompt dialog has no caller. Keep it or remove it?** *(for Layers, Escape, popovers and draggable windows)*
+19. **showprompt-no-caller: the app's prompt dialog has no caller. Keep it or remove it?** *(for Layers, Escape, popovers and draggable windows)* Decided 15 Dec: ANSWERS-2.md Q42 A.
    - **Remove it with its state and its Escape case** (recommended)
    - Leave it for the next screen that asks for a name
    Why: The item gives both; Claude recommends removal (dead code is re-added when needed).
 
-20. **draggable-over-reminders: a raised draggable window draws over the task reminders while Escape goes to the hidden popup. Draw the popups above a band the draggables stay within?** *(for Layers, Escape, popovers and draggable windows)*
+20. **draggable-over-reminders: a raised draggable window draws over the task reminders while Escape goes to the hidden popup. Draw the popups above a band the draggables stay within?** *(for Layers, Escape, popovers and draggable windows)* Decided 15 Dec: ANSWERS-2.md Q43 A.
    - **Yes** (recommended)
    - No
    Why: Recommended in the item.
 
-21. **desktop-header-badges: the desktop header's Tasks and mention badges are never passed, so never draw. Wire or remove?** *(for Bell, badges and the Notifications tab)*
+21. **desktop-header-badges: the desktop header's Tasks and mention badges are never passed, so never draw. Wire or remove?** *(for Bell, badges and the Notifications tab)* Decided 15 Dec: ANSWERS-2.md Q44 A.
    - **Wire them through taskAlerts.js alertsMe (as the phone badge)** (recommended)
    - Remove them
    Why: Claude's: the phone already has the badge, so desktop matches it by one rule.
 
-22. **bell-deal-entries-scope: the bell's deal entries go to an Admin/Dispatcher for every deal of the org. Whose deals alert whom?** *(for Bell, badges and the Notifications tab)*
+22. **bell-deal-entries-scope: the bell's deal entries go to an Admin/Dispatcher for every deal of the org. Whose deals alert whom?** *(for Bell, badges and the Notifications tab)* Decided 15 Dec: ANSWERS-2.md Q45 A.
    - **A member's own deals by owner id; Managers and Admins the deals their role sees; Dispatchers none** (recommended)
    - Every deal for Admins and Dispatchers (as now)
    Why: Item recommends deciding this and asking each row its org; Claude's choice follows the record-owner rule (§0.349).
 
-23. **task-popup-dismiss-memory: a dismissal or snooze lives in page memory, so a reload pops everything again. Persist it?** *(for Bell, badges and the Notifications tab)*
+23. **task-popup-dismiss-memory: a dismissal or snooze lives in page memory, so a reload pops everything again. Persist it?** *(for Bell, badges and the Notifications tab)* Decided 15 Dec: ANSWERS-2.md Q46 A.
    - **Persist per member and org across reloads (still forgotten on an org switch)** (recommended)
    - Keep as is
    Why: Claude's: re-popping every reload trains members to ignore the popup; Jeff kept 'Forget on a switch'.
 
-24. **task-reminder-setter: no screen sets a task reminder. Add a reminder field on the task rail, or retire the popup? (You filed it for later, 13 Oct.)** *(for Bell, badges and the Notifications tab)*
+24. **task-reminder-setter: no screen sets a task reminder. Add a reminder field on the task rail, or retire the popup? (You filed it for later, 13 Oct.)** *(for Bell, badges and the Notifications tab)* Decided 15 Dec: ANSWERS-2.md Q47 A.
    - **Add a reminder field on the task rail** (recommended)
    - Retire the reminder popup
    - Leave filed
@@ -2541,38 +2541,38 @@ Each is asked when its batch comes up.
    - Pass the pins through (moves member-links T5's order pin and two harness entries)
    Why: Claude's: one query per Pin costs little, and the change moves guarded pins.
 
-26. **call-email-self-editable: should a member's email stay self-editable on the profile?** *(for Settings Users profile page)*
+26. **call-email-self-editable: should a member's email stay self-editable on the profile?** *(for Settings Users profile page)* Decided 15 Dec: ANSWERS-2.md Q52 A.
    - **No: it is the Clerk identity, shown as managed** (recommended)
    - Yes
    Why: Claude's: the item profile-email-managed-wording in the same batch already treats it as managed.
 
-27. **manager-refusal-words: the manager refusal reads like the 404 for the member being edited. Name the manager in it?** *(for Settings Users profile page)*
+27. **manager-refusal-words: the manager refusal reads like the 404 for the member being edited. Name the manager in it?** *(for Settings Users profile page)* Decided 15 Dec: ANSWERS-2.md Q53 A.
    - **Yes: a manager noun in the words** (recommended)
    - Keep
    Why: Recommended in the item; Jeff picks the words.
 
-28. **territories-accounts-column: count at render or drop the columns?** *(for Settings Teams and Territories pages)*
+28. **territories-accounts-column: count at render or drop the columns?** *(for Settings Teams and Territories pages)* Decided 15 Dec: ANSWERS-2.md Q54 A (the open pipeline counted live too).
    - **Count at render the org's live accounts whose territory is this one, and stop storing accounts** (recommended)
    - Drop both columns until counted
    Why: Claude's: a count read off the whole list is the cut-figures rule (§0.352).
 
-29. **add-vs-commit: should Add save at once across settings panels?** *(for Settings panel saves, leave guards and refusal words)*
+29. **add-vs-commit: should Add save at once across settings panels?** *(for Settings panel saves, leave guards and refusal words)* Decided 15 Dec: ANSWERS-2.md Q57 A.
    - **No: Add drafts until Save (one save at a time, tokens as opened)** (recommended)
    - Yes: Add saves at once
    Why: Claude's: matches usePanelRevs and the draft panels since §0.226.
 
-30. **pain-points-most-used-fake: count the deals' pain points, or drop the card?** *(for Sales-process settings panels)*
+30. **pain-points-most-used-fake: count the deals' pain points, or drop the card?** *(for Sales-process settings panels)* Decided 15 Dec: ANSWERS-2.md Q58 B (count it, not the recommended drop).
    - **Drop the card** (recommended)
    - Count it
    Why: The precedent (§0.86) dropped mocked panels.
 
-31. **pain-points-empty-fallback: an empty library falls back to three different lists. Which is the one?** *(for Sales-process settings panels)*
+31. **pain-points-empty-fallback: an empty library falls back to three different lists. Which is the one?** *(for Sales-process settings panels)* Decided 15 Dec: ANSWERS-2.md Q59 A.
    - **The app default's 7** (recommended)
    - The panel's 21 in 6 categories
    - The deal window's 5
    Why: Claude's: a product-wide default that per-org config overrides is the house rule.
 
-32. **audit-warn-export: is an export a warning? The warn list names export.bulk, which nothing writes.** *(for Audit log, server audit rows and Security health)*
+32. **audit-warn-export: is an export a warning? The warn list names export.bulk, which nothing writes.** *(for Audit log, server audit rows and Security health)* Decided 15 Dec: ANSWERS-2.md Q60 A (the events every export writes, not export.download alone).
    - **Yes: name export.download** (recommended)
    - No: remove it from the list
    Why: Claude's: an export moves data out of the org; §0.337 logs every export.
@@ -2687,12 +2687,12 @@ Each is asked when its batch comes up.
    - No
    Why: Recommended in the item.
 
-53. **import-preset-buttons-dead: wire them to a preset list or remove them?** *(for Dispatch settings panels)*
+53. **import-preset-buttons-dead: wire them to a preset list or remove them?** *(for Dispatch settings panels)* Decided 15 Dec: ANSWERS-2.md Q42 A.
    - **Remove them** (recommended)
    - Wire to a preset list
    Why: No preset data exists.
 
-54. **handleEditUser has no caller: remove it, or give it a screen?** *(for Unused bindings, dead code and housekeeping)*
+54. **handleEditUser has no caller: remove it, or give it a screen?** *(for Unused bindings, dead code and housekeeping)* Decided 15 Dec: ANSWERS-2.md Q42 A.
    - **Remove it** (recommended)
    - Give it a screen
    Why: Claude's: the profile page (memberSave.js) is the member edit path.
