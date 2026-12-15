@@ -54,10 +54,11 @@ test('§0.275 ownerMayWrite: mayMutate in SQL — unassigned (blank or spaces) f
 
 // ── bulkUpsert, with a client that answers as Postgres would ──
 const bulkClient = (stored, { skip = new Set() } = {}) => {
-    const seen = { setWhere: null };
+    const seen = { setWhere: null, inserts: 0 };
     const client = {
         select: (projection) => ({ from: () => ({ where: async () => stored.map((r) => Object.fromEntries(Object.keys(projection).map((k) => [k, r[k]]))) }) }),
-        insert: () => ({ values: (chunk) => ({ onConflictDoUpdate: (cfg) => { seen.setWhere = cfg.setWhere; return { returning: async () => chunk.filter((r) => !skip.has(r.id)).map((r) => ({ id: r.id })) }; } }) }),
+        // Capped (§0.357): a chunk loop that never ends inserts again on every pass, a microtask each — nothing else stops it.
+        insert: () => ({ values: (chunk) => (assert.ok(++seen.inserts <= 100, 'REGRESSION: the chunk loop never ended'), { onConflictDoUpdate: (cfg) => { seen.setWhere = cfg.setWhere; return { returning: async () => chunk.filter((r) => !skip.has(r.id)).map((r) => ({ id: r.id })) }; } }) }),
     };
     return { client, seen };
 };

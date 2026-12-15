@@ -180,7 +180,8 @@ const ROWS = new Map([
 ]);
 const reader = () => {
     const calls = [];
-    return { calls, read: async (ids) => { calls.push(ids); return ids.map((id) => ROWS.get(id)).filter(Boolean); } };
+    // Capped (§0.357): a walk that never ends reads again on every hop, a microtask each — no turn ever runs to stop it.
+    return { calls, read: async (ids) => { calls.push(ids); assert.ok(calls.length <= 50, 'REGRESSION: the walk read again and again — a loop walked'); return ids.map((id) => ROWS.get(id)).filter(Boolean); } };
 };
 
 test('liveIds: one read for the ids asked — each once, text only; a row of the org is live as itself, one missing is not', async () => {

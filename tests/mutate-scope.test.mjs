@@ -88,9 +88,9 @@ test('mutate-scope.mjs: the stale check over every entry first, a green baseline
         "if (stale.length || notUnique.length) { console.log('Repoint those before grading anything.'); process.exit(1); }",
         'const baseline = runSuitesOut(suites);',
         'const solo = soloBaseline(suites);',
-        "        const verdict = gradeParts(partsOf(file, { suites, readers, soloMs: solo.soloMs }), runSuites);",
+        "        const v = gradeParts(partsOf(file, { suites, readers, soloMs: solo.soloMs }), runSuites);",
         'armRestoreOnExit();',
-        'process.exit(survived ? 1 : 0);',
+        'process.exit(survived || hung.length ? 1 : 0);',
     ]) assert.equal(s.split('\n').filter((l) => l === line).length, 1, line);
     assert.ok(s.indexOf("console.log('Baseline: green.');") > 0 && s.indexOf("console.log('Baseline: green.');") < s.indexOf('for (const [name, file, from, to] of scope.entries) {'), 'the baseline before any mutant');
     assert.ok(s.includes("    ...git('ls-files', '--others', '--exclude-standard').split("), 'a file the batch added, untracked, is a file it changed');

@@ -4810,7 +4810,7 @@ THE GUARD: tests/lead-convert.test.mjs — both creates and `markLeadConverted` 
 
 1. **A mutant's SUITES run in parts, stopping at the first that fails** (scripts/_likely.mjs): its likely tests — the SUITES tests that read, import or run its file (scripts/_scope.mjs `filesOf`), and the file itself when it is a suite — under `SLOW_MS` alone, then the slower of them, then the rest. The parts split SUITES, each test in exactly one, so a survivor has run every test: the verdict is the full suites'. A wrong guess costs time, never a grade.
 2. **The baseline proves every suite green alone as well as together**, and refuses to grade otherwise — a part is graded as the full run would grade it only then. "Baseline: green." is printed once both are.
-3. **A run reads only its exit code:** node started without a shell (cmd.exe stops a command at 8,191 characters), its output not kept (a kept output overrunning its buffer threw, read as CAUGHT), with no test runner's context (`NODE_TEST_CONTEXT`: a run under one exits 0 over a failure).
+3. **A run reads only its exit code, the watchdog's (§18b181):** node started without a shell (cmd.exe stops a command at 8,191 characters), its output not kept (a kept output overrunning its buffer threw, read as CAUGHT), with no test runner's context (`NODE_TEST_CONTEXT`: a run under one exits 0 over a failure).
 4. **A change to the grading is proven by a sample graded both ways** — each entry by the full SUITES and by the parts, every verdict the same — before it is used.
 
 THE GUARD: tests/mutate-likely.test.mjs — the parts, the verdict, a run's options and a real run, each suite alone, and both runners line by line.
@@ -4941,6 +4941,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b181. Every Mutant's Run Is Bounded — A Run Past Its Time Reads HUNG, Never Caught; A Test Never Awaits What A Mutant Can Leave Pending (hard rule)
+
+**Origin (§0.357, 14 Dec 2026 — OPEN_ITEMS §6 since §0.215; "Left by §0.345" (e), tests/outbound.test.mjs hung under a mutant; batch-plan ANSWERS.md Q3, Q4; Jeff, 14 Dec: "Start the hang fix").** The harness ran node --test with no time limit and read any throw as a failing test. A mutant that loops, or leaves pending a promise a test awaits, stalled the run with its mutant on disk — and Node 24 keeps a test awaiting a promise that never settles alive with nothing else running.
+
+1. **A mutant's runs go through the watchdog** (scripts/_bounded.mjs, spawned by scripts/_likely.mjs `runSuites`): at its limit it ends node's whole process tree — taskkill /T /F on Windows (libuv ends an attached child with its parent, never a detached one), the process group elsewhere — and exits only once node has, so the mutant comes off only after nothing it started runs. Its exits: 0 pass, 1 a failed test, 124 HUNG, 125 UNENDED (no answer: the tree not seen to end, stopped, never started, called wrongly). Nothing that is no test's answer exits 1 — a 1 is CAUGHT.
+2. **Each mutant has `HANG_MS`, 10 minutes, shared by its parts** through one deadline; a part with no time left is HUNG unrun.
+3. **HUNG is its own outcome, never caught**: printed with the mutant's name and listed in the summary; the run exits non-zero on a survivor or a hang, and a hang is fixed — its test made to fail in words — in its own commit first, as a survivor is. UNENDED stops the run, the mutant restored, naming it and the hangs so far. A baseline that hangs is red.
+4. **A test awaits only what answers**: a send a mutant can leave pending is awaited through `settled` (tests/helpers/settled.mjs — setImmediate turns or a deadline read between them, never a timer, §18b126), which fails in words; a fake whose loop never yields a turn caps itself (an assert on its count; React's own stop is 50 nested updates). A loop in the code under test is ended by rule 2 alone.
+
+THE GUARD: tests/mutate-likely.test.mjs (the verdict and HUNG over one deadline; a run's options; a real hang ended whole — a detached process under it too — before the run returns, the same under withMutant; the watchdog's exits; both runners line by line); tests/mutate-scope.test.mjs.
 
 ## 18b180. A Figure Is Read Off The Whole List, Never The Rows A Panel Cuts It To (hard rule)
 

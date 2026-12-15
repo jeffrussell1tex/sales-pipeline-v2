@@ -9,7 +9,9 @@
 //    entry's anchor again, a comment too, moves that mutant off its line — state §0.255).
 // 2. The scope: the batch's own entries (any not at the base exactly — new, renamed, re-anchored or a new mutant),
 //    every entry on a file the batch changed, and every entry on a file a SUITES test it edited reads, imports or runs.
-// 3. The baseline, then each entry in scope: CAUGHT / SURVIVED, and the count.
+// 3. The baseline, then each entry in scope: CAUGHT / SURVIVED / HUNG, and the count. A mutant has HANG_MS for all its
+//    runs (scripts/_likely.mjs); one past it reads HUNG — never caught — and the run exits non-zero naming each; one
+//    whose test processes were not seen to end (UNENDED) stops the run, its mutant taken off first.
 //
 // Run from a COPY of the repo when `netlify dev` is up in the repo (its HMR chases the rewrites); a copy has no .git, so
 // name the repo for git's answers:
@@ -18,7 +20,7 @@
 import { readFileSync, statSync, realpathSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { armRestoreOnExit, withMutant } from './_mutant.mjs';
-import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, PARTS } from './_likely.mjs';
+import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS } from './_likely.mjs';
 import { parseHarness, matchesOf, anchorRe, filesOf, scopeOf, normal } from './_scope.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -63,32 +65,43 @@ if (baseline.red) {
     console.error('\nBASELINE IS RED — refusing to run mutations.\n');
     const fails = baseline.out.split(/\r?\n/).filter((l) => /^(not ok|✖|# fail)/.test(l.trim()));
     console.error(fails.length ? fails.join('\n') : baseline.out.slice(-2000));
+    if (baseline.outcome === HUNG || baseline.outcome === UNENDED) console.error(`The suites did not finish unmutated in ${HANG_MS / 60000} min (${baseline.outcome}) — a test hangs with no mutant on.`);
     process.exit(1);
 }
 // Each suite alone too, timed — a mutant runs its likely tests first (scripts/_likely.mjs).
 const solo = soloBaseline(suites);
 if (solo.red.length) {
-    console.error(`\nBASELINE IS RED ALONE — refusing to run mutations. Green together, red alone:\n${solo.red.join('\n')}`);
+    console.error(`\nBASELINE IS RED ALONE — refusing to run mutations. Green together, red alone:\n${solo.red.map((t) => (solo.hung.includes(t) ? `${t} (did not finish in ${HANG_MS / 60000} min)` : t)).join('\n')}`);
     process.exit(1);
 }
 console.log('Baseline: green.');
-console.log(`Baseline: each of the ${solo.soloMs.size} suites green alone too.\n`);
+console.log(`Baseline: each of the ${solo.soloMs.size} suites green alone too.`);
+console.log(`Each mutant has ${HANG_MS / 60000} min for its runs; one past it reads HUNG, never caught, and the run exits non-zero.\n`);
 const readers = readersOf(suites, { isFile, read });
 armRestoreOnExit();
 const toFileEol = (t, s) => (s.includes('\r\n') ? t.replace(/\r?\n/g, '\r\n') : t.replace(/\r\n/g, '\n'));
 let survived = 0;
+const hung = [];
 const caughtBy = Object.fromEntries(PARTS.map((p) => [p, 0]));
 for (const [name, file, from, to] of scope.entries) {
     const original = readFileSync(file, 'utf8');
     const re = anchorRe(from);
-    const failed = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {
-        const verdict = gradeParts(partsOf(file, { suites, readers, soloMs: solo.soloMs }), runSuites);
-        if (verdict.caught) caughtBy[verdict.by]++;
-        return verdict.caught;
+    const verdict = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {
+        const v = gradeParts(partsOf(file, { suites, readers, soloMs: solo.soloMs }), runSuites);
+        if (v.outcome === CAUGHT) caughtBy[v.by]++;
+        return v;
     });
-    console.log(`${failed ? 'CAUGHT' : 'SURVIVED'}  ${name}`);
-    if (!failed) survived++;
+    console.log(`${verdict.outcome}  ${name}`);
+    if (verdict.outcome === SURVIVED) survived++;
+    if (verdict.outcome === HUNG || verdict.outcome === UNENDED) hung.push(`${name}  (${verdict.outcome}, in the ${verdict.by})`);
+    if (verdict.outcome === UNENDED) {
+        console.error(`\nSTOPPED at "${name}": its run gave no answer to grade — its processes were not seen to end after its time ran out, or the run was stopped, could not be started or could not be read. Its mutant is off the disk (git status says); look for node processes still running before running again.`);
+        console.error(`Hung so far (${hung.length}):\n  ${hung.join('\n  ')}`);
+        process.exit(1);
+    }
 }
-console.log(`\n${scope.entries.length - survived}/${scope.entries.length} mutations caught (scoped: ${scope.own} own, ${scope.changed} changed-file, ${scope.tested} edited-test; 0 stale of ${mutations.length}).`);
+const caught = scope.entries.length - survived - hung.length;
+console.log(`\n${caught}/${scope.entries.length} mutations caught (scoped: ${scope.own} own, ${scope.changed} changed-file, ${scope.tested} edited-test; 0 stale of ${mutations.length}).`);
 console.log(`Caught by: ${PARTS.map((p) => `${caughtBy[p]} the ${p}`).join(' · ')}.`);
-process.exit(survived ? 1 : 0);
+if (hung.length) console.log(`${hung.length} HUNG — past ${HANG_MS / 60000} min, never counted caught; each its own commit's to fix:\n  ${hung.join('\n  ')}`);
+process.exit(survived || hung.length ? 1 : 0);

@@ -19,6 +19,7 @@
 // cleared first. waitForToken's give-up is loud.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { settled } from './helpers/settled.mjs';   // waitForToken bounded: a resolve() dropped never settles (§0.357)
 import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -92,13 +93,13 @@ test('waitForToken resolves at once with a getter, later when one appears, and s
     globalThis.window = { __getClerkToken: () => Promise.resolve('t') };
     const { waitForToken } = await import('../src/utils/storage.js');
     let t0 = Date.now();
-    await waitForToken();
+    await settled(waitForToken(), { withinMs: 1000 });
     assert.ok(Date.now() - t0 < 80, 'a getter already set: no polling');
 
     globalThis.window.__getClerkToken = null;
     setTimeout(() => { globalThis.window.__getClerkToken = () => Promise.resolve('t'); }, 150);
     t0 = Date.now();
-    await waitForToken();
+    await settled(waitForToken(), { withinMs: 3000 });
     const took = Date.now() - t0;
     assert.ok(took >= 100 && took < 1500, `resolved once the getter appeared (${took} ms)`);
 

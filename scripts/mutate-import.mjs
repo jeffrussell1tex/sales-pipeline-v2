@@ -11,7 +11,7 @@
 // Run: node scripts/mutate-import.mjs
 import { readFileSync } from 'fs';
 import { armRestoreOnExit, withMutant } from './_mutant.mjs';
-import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, PARTS } from './_likely.mjs';
+import { readersOf, partsOf, gradeParts, runSuites, runSuitesOut, soloBaseline, repoIsFile, PARTS, CAUGHT, SURVIVED, HUNG, UNENDED, HANG_MS } from './_likely.mjs';
 
 const SUITES = 'tests/pipeline-filters.test.mjs tests/account-owner.test.mjs tests/alert-share.test.mjs tests/webhook-subs.test.mjs tests/rule-webhook.test.mjs tests/audit-stream-send.test.mjs tests/outbound.test.mjs tests/outbound-url.test.mjs tests/rule-mail.test.mjs tests/lead-converted.test.mjs tests/backup-screen.test.mjs tests/backup-store.test.mjs tests/backup-tables.test.mjs tests/backup-schedule.test.mjs tests/account-records.test.mjs tests/log-fields.test.mjs tests/server-days.test.mjs tests/export-records.test.mjs tests/column-fit.test.mjs tests/print-links.test.mjs tests/csv-cells.test.mjs tests/merge-once.test.mjs tests/slack-verbatim.test.mjs tests/markup-escapes.test.mjs tests/every-pipeline.test.mjs tests/written-selects.test.mjs tests/restore-levels.test.mjs tests/license-writes.test.mjs tests/license-levels.test.mjs tests/license-rank.test.mjs tests/block-types.test.mjs tests/held-options.test.mjs tests/job-deal.test.mjs tests/customer-account.test.mjs tests/restore-created.test.mjs tests/forecast-save.test.mjs tests/quote-recipient.test.mjs tests/itest-waits.test.mjs tests/board-drop.test.mjs tests/bulk-client.test.mjs tests/import-receipt.test.mjs tests/csv-mapping.test.mjs tests/partial-sanitize.test.mjs tests/bulk-upsert.test.mjs tests/function-imports.test.mjs tests/import-rows.test.mjs tests/delete-and-stage.test.mjs tests/stage-batch.test.mjs tests/date-local.test.mjs tests/user-identity-schema.test.mjs tests/ownership-registry.test.mjs tests/role-vocabulary.test.mjs tests/leads-scope.test.mjs tests/lead-requests.test.mjs tests/settings-hygiene.test.mjs tests/api-surface.test.mjs tests/session-status.test.mjs tests/loss-analysis.test.mjs tests/report-scope.test.mjs tests/report-period.test.mjs tests/opp-text.test.mjs tests/pipeline-report.test.mjs tests/stage-order.test.mjs tests/reports-controls.test.mjs tests/history-feed.test.mjs tests/fetch-status.test.mjs tests/house-dialogs.test.mjs tests/current-quarter.test.mjs tests/settings-cards.test.mjs tests/coaching-notes.test.mjs tests/forecast-call.test.mjs tests/rep-deals.test.mjs tests/honest-panels.test.mjs tests/audit-stream.test.mjs tests/settings-counts.test.mjs tests/connected-apps.test.mjs tests/slack-webhook.test.mjs tests/activity-view.test.mjs tests/inbound-text.test.mjs tests/pipeline-alerts.test.mjs tests/slack-alerts.test.mjs tests/calendar-return.test.mjs tests/job-heartbeat.test.mjs tests/digest-prefs.test.mjs tests/mutant-restore.test.mjs tests/check-fnscope.test.mjs tests/roster-provision.test.mjs tests/self-profile.test.mjs tests/settings-cascade-errors.test.mjs tests/dispatch-stubs.test.mjs tests/plan-visits.test.mjs tests/agreement-renewals.test.mjs tests/customer-notifications.test.mjs tests/crew-scoring.test.mjs tests/work-week.test.mjs tests/job-editor-save.test.mjs tests/crew-next-step.test.mjs tests/job-equipment.test.mjs tests/list-view-closed.test.mjs tests/pipeline-time-window.test.mjs tests/lead-intake.test.mjs tests/email-templates.test.mjs tests/score-lead.test.mjs tests/lead-scoring-defaults.test.mjs tests/automation-events.test.mjs tests/auth-gated-loads.test.mjs tests/lead-score-popover.test.mjs tests/single-token-file.test.mjs tests/train-now.test.mjs tests/report-query.test.mjs tests/week-drop.test.mjs tests/report-delivery.test.mjs tests/blue-era-sweep.test.mjs tests/plate-row.test.mjs tests/report-prompt.test.mjs tests/quote-templates.test.mjs tests/audit-coverage.test.mjs tests/itest-targets-test-db.test.mjs tests/invoices.test.mjs tests/roles.test.mjs tests/dispatch-gate.test.mjs tests/qa-seed.test.mjs tests/buying-committee.test.mjs tests/quote-rules.test.mjs tests/approval-stats.test.mjs tests/approval-routing.test.mjs tests/approval-notices.test.mjs tests/job-roster.test.mjs tests/org-scoping.test.mjs tests/calendar-oauth-state.test.mjs tests/settings-uniqueness.test.mjs tests/settings-org-load.test.mjs tests/org-roles.test.mjs tests/settings-leave-guard.test.mjs tests/member-status.test.mjs tests/invitations.test.mjs tests/foreign-ids.test.mjs tests/user-import.test.mjs tests/team-membership.test.mjs tests/in-org-gates.test.mjs tests/save-buttons.test.mjs tests/audit-close.test.mjs tests/org-switch.test.mjs tests/org-switch-reset.test.mjs tests/late-answers.test.mjs tests/src-scope.test.mjs tests/contact-deals.test.mjs tests/hook-deps.test.mjs tests/activity-save.test.mjs tests/deal-modal-saves.test.mjs tests/layers.test.mjs tests/one-delete-path.test.mjs tests/select-where-tickable.test.mjs tests/border-sides.test.mjs tests/escape-layers.test.mjs tests/document-link-names.test.mjs tests/document-refusals.test.mjs tests/document-access.test.mjs tests/document-sharing.test.mjs tests/layer-boundary.test.mjs tests/escape-order.test.mjs tests/meeting-prep.test.mjs tests/deal-fields.test.mjs tests/ai-score.test.mjs tests/open-states.test.mjs tests/security-closes.test.mjs tests/deal-engagement.test.mjs tests/owner-kept.test.mjs tests/search-match.test.mjs tests/app-name.test.mjs tests/member-names.test.mjs tests/pick-link.test.mjs tests/account-parent.test.mjs tests/deal-account.test.mjs tests/db-write.test.mjs tests/rail-links.test.mjs tests/task-links.test.mjs tests/leave-out.test.mjs tests/link-ids.test.mjs tests/import-parents.test.mjs tests/task-alerts.test.mjs tests/dispatch-links.test.mjs tests/member-identity.test.mjs tests/quota-plan.test.mjs tests/sales-links.test.mjs tests/member-links.test.mjs tests/merged-away-lists.test.mjs tests/merge-undo.test.mjs tests/merged-away-cleanup.test.mjs tests/member-profile-save.test.mjs tests/mutate-scope.test.mjs tests/resize-targets.test.mjs tests/rounded-scrollers.test.mjs tests/dispatch-customer.test.mjs tests/import-links.test.mjs tests/merge-links.test.mjs tests/merge-place.test.mjs tests/settings-links.test.mjs tests/plan-links.test.mjs tests/settings-revs.test.mjs tests/settings-saves.test.mjs tests/pain-points.test.mjs tests/tab-layers.test.mjs tests/customer-docs.test.mjs tests/quote-pdf-pages.test.mjs tests/deal-data.test.mjs tests/app-links.test.mjs tests/ai-models.test.mjs tests/deal-history.test.mjs tests/five-findings.test.mjs tests/quote-totals.test.mjs tests/sales-tax.test.mjs tests/quote-tax-screens.test.mjs tests/quote-tax-docs.test.mjs tests/percent-ranges.test.mjs tests/put-upserts.test.mjs tests/products-write.test.mjs tests/refusals-said.test.mjs tests/legacy-dispatch-import.test.mjs tests/refusal-sweep.test.mjs tests/maker-deals.test.mjs tests/maker-quotes.test.mjs tests/maker-reports.test.mjs tests/deal-create.test.mjs tests/window-closes.test.mjs tests/lead-convert.test.mjs tests/mutate-likely.test.mjs tests/deal-score.test.mjs tests/deal-score-server.test.mjs tests/ai-explain.test.mjs tests/win-alert.test.mjs tests/next-steps.test.mjs tests/unknown-save.test.mjs tests/stale-deletes.test.mjs tests/owner-writes.test.mjs tests/quote-stale.test.mjs tests/tech-moves.test.mjs tests/merged-delete.test.mjs tests/job-changes.test.mjs tests/order-pins.test.mjs tests/gate-matrix.test.mjs tests/create-resend.test.mjs tests/dispatch-panels.test.mjs tests/failed-reads.test.mjs tests/own-key.test.mjs tests/list-loads.test.mjs tests/first-sign-in.test.mjs tests/pipelines.test.mjs tests/row-matrix.test.mjs tests/stages.test.mjs tests/deal-probability.test.mjs tests/export-run.test.mjs tests/export-schedule.test.mjs tests/export-schedule-runs.test.mjs tests/export-screen.test.mjs tests/record-owner.test.mjs tests/cut-figures.test.mjs tests/viewing-slice.test.mjs';
 
@@ -15390,8 +15390,9 @@ const mutations = [
         "void 0;"],
     ["§0.212 scoped harness: a survivor exits green",
         "scripts/mutate-scope.mjs",
-        "process.exit(survived ? 1 : 0);",
-        "process.exit(0);"],
+        // Repointed (state §0.357): a hang makes the run red too.
+        "process.exit(survived || hung.length ? 1 : 0);",
+        "process.exit(hung.length ? 1 : 0);"],
     // ── §0.212 the resize close (28 Oct, UTC — found by the step's browser check; Jeff: "Fix all three here in step B,
     // with a scan test and harness entries"): a close handler shared by the scroll and the resize asks for a node
     // before it reads its event's target — a resize's target is the window, which contains refuses
@@ -27830,28 +27831,32 @@ const mutations = [
         "];"],
     ["§0.254 harness: a survivor is graded on its first part alone",
         "scripts/_likely.mjs",
-        "for (const p of parts) if (run(p.tests)) return { caught: true, by: p.name };",
-        "for (const p of parts.slice(0, 1)) if (run(p.tests)) return { caught: true, by: p.name };"],
+        // Repointed (state §0.357): a part's run answers an outcome, within the mutant's time.
+        "    for (const p of parts) {",
+        "    for (const p of parts.slice(0, 1)) {"],
     ["§0.254 harness: a mutant run keeps its output — an overrun buffer reads as CAUGHT",
         "scripts/_likely.mjs",
-        "exec(process.execPath, ['--test', ...tests], { stdio: 'ignore', env: runEnv() }); return false;",
-        "exec(process.execPath, ['--test', ...tests], { stdio: 'pipe', env: runEnv() }); return false;"],
+        // Repointed (state §0.357): the run goes through the watchdog, spawnSync's.
+        "{ stdio: 'ignore', env: runEnv(), windowsHide: true,",
+        "{ stdio: 'pipe', env: runEnv(), windowsHide: true,"],
     ["§0.254 harness: a run keeps a test runner's context — under one, it exits 0 over a failing test",
         "scripts/_likely.mjs",
         "    delete out.NODE_TEST_CONTEXT;\n",
         ""],
     ["§0.254 harness: a failing run grades SURVIVED",
         "scripts/_likely.mjs",
-        "    catch { return true; }",
-        "    catch { return false; }"],
+        // Repointed (state §0.357): a run's exit code read by outcomeOf.
+        "    if (r.status === UNENDED_EXIT) return UNENDED;\n    return FAIL;",
+        "    if (r.status === UNENDED_EXIT) return UNENDED;\n    return PASS;"],
     ["§0.254 harness: the baseline's output is held to 1 MB",
         "scripts/_likely.mjs",
         "maxBuffer: 64 * 1024 * 1024",
         "maxBuffer: 1024 * 1024"],
     ["§0.254 harness: a suite red alone goes unnamed — its part grades every mutant CAUGHT",
         "scripts/_likely.mjs",
-        "if (run([t])) red.push(t);",
-        "run([t]);"],
+        // Repointed (state §0.357): a suite's run answers an outcome.
+        "        if (o !== PASS) red.push(t);\n",
+        ""],
     ["§0.254 harness: a suite alone is not timed — every suite counts as fast",
         "scripts/_likely.mjs",
         "soloMs.set(t, now() - at);",
@@ -44049,6 +44054,99 @@ const mutations = [
         "src/Tabs/LeadsTab.jsx",
         "flexShrink:0 }}>{mineNote}</div>}",
         "flexShrink:0 }}></div>}"],
+    // ── §0.357 (14 Dec 2026): every mutant run bounded — a hang ended, its tree with it, and graded HUNG ──
+    // OPEN_ITEMS §6 ("The harness runs each mutant with no time limit"); Jeff, 14 Dec: batch-plan ANSWERS.md Q3, Q4.
+    // Caught by tests/mutate-likely.test.mjs (a real hang: its tree ended, its mutant put back after) and
+    // tests/mutate-scope.test.mjs. A mutant of scripts/_bounded.mjs is also the watchdog its own run goes through: each
+    // entry here leaves a run that finishes in its time as it was.
+    ["§0.357 harness: a hung run's tree is not ended — taskkill ends node --test alone, a process started detached under it left running",
+        "scripts/_bounded.mjs",
+        "run('taskkill', ['/pid', String(pid), '/T', '/F'],",
+        "run('taskkill', ['/pid', String(pid), '/F'],"],
+    ["§0.357 harness: a stopped watchdog (Ctrl-C) reads as a failed test — its mutant graded CAUGHT, the run goes on",
+        "scripts/_bounded.mjs",
+        "const onStop = () => { end(child.pid, { platform }); process.exit(UNENDED_EXIT); };",
+        "const onStop = () => { end(child.pid, { platform }); process.exit(130); };"],
+    ["§0.357 harness: a node that never started reads as a failed test — graded CAUGHT with no test run",
+        "scripts/_bounded.mjs",
+        "child.on('error', () => done(UNENDED_EXIT));",
+        "child.on('error', () => done(1));"],
+    ["§0.357 harness: a watchdog called wrongly reads as a failed test",
+        "scripts/_bounded.mjs",
+        "console.error('_bounded.mjs: the first argument is the limit in ms'); process.exit(UNENDED_EXIT); }",
+        "console.error('_bounded.mjs: the first argument is the limit in ms'); process.exit(2); }"],
+    ["§0.357 harness: off Windows the hung run's pid alone is ended, never its group",
+        "scripts/_bounded.mjs",
+        "try { kill(-pid, 'SIGKILL'); return true; }",
+        "try { kill(pid, 'SIGKILL'); return true; }"],
+    ["§0.357 harness: a timed-out run answers HUNG before its tree is ended — the mutant comes off under it",
+        "scripts/_bounded.mjs",
+        "            timedOut = true;\n            end(child.pid, { platform });\n",
+        "            timedOut = true;\n            done(HUNG_EXIT);\n"],
+    ["§0.357 harness: a tree not seen to end reads HUNG, never UNENDED — the run goes on over it",
+        "scripts/_bounded.mjs",
+        "waiting = setTimeout(() => done(UNENDED_EXIT), killWaitMs);",
+        "waiting = setTimeout(() => done(HUNG_EXIT), killWaitMs);"],
+    ["§0.357 harness: node's own exit code passes through — a test process's 124 reads as hung",
+        "scripts/_bounded.mjs",
+        "export const exitOf = (code) => (code === 0 ? 0 : 1);",
+        "export const exitOf = (code) => (code ?? 1);"],
+    ["§0.357 harness: a hung run is CAUGHT",
+        "scripts/_likely.mjs",
+        "if (o === HUNG || o === UNENDED) return { outcome: o, by: p.name };",
+        "if (o === HUNG || o === UNENDED) return { outcome: CAUGHT, by: p.name };"],
+    ["§0.357 harness: each part is given the mutant's whole time — three parts take three times it",
+        "scripts/_likely.mjs",
+        "const o = run(p.tests, left);",
+        "const o = run(p.tests, limitMs);"],
+    ["§0.357 harness: a part is run when the mutant's time is gone",
+        "scripts/_likely.mjs",
+        "        if (left <= 0) return { outcome: HUNG, by: p.name };\n",
+        ""],
+    ["§0.357 harness: an answer of no known shape passes the part",
+        "scripts/_likely.mjs",
+        "        if (o !== PASS) return { outcome: UNENDED, by: p.name };",
+        "        if (o === FAIL) return { outcome: UNENDED, by: p.name };"],
+    ["§0.357 harness: the watchdog's hung exit reads as a failed test — CAUGHT",
+        "scripts/_likely.mjs",
+        "    if (r.status === HUNG_EXIT) return HUNG;\n",
+        ""],
+    ["§0.357 harness: no exit code (the backstop ran out) reads as a failed test",
+        "scripts/_likely.mjs",
+        "if (!r || r.error || r.status === null || r.status === undefined) return UNENDED;",
+        "if (!r) return UNENDED;"],
+    ["§0.357 harness: a mutant's run has no time limit — node --test run straight",
+        "scripts/_likely.mjs",
+        "    return outcomeOf(spawn(process.execPath, boundedArgs(tests, limitMs), { stdio: 'ignore',",
+        "    return outcomeOf(spawn(process.execPath, ['--test', ...tests], { stdio: 'ignore',"],
+    ["§0.357 harness: the backstop is the watchdog's own limit — it ends the watchdog while it ends the tree",
+        "scripts/_likely.mjs",
+        "const backstopOf = (limitMs) => Math.ceil(limitMs) + KILL_WAIT_MS + BACKSTOP_SLACK_MS;",
+        "const backstopOf = (limitMs) => Math.ceil(limitMs);"],
+    ["§0.357 harness: a baseline that hung reads green",
+        "scripts/_likely.mjs",
+        "return { red: outcome !== PASS, outcome,",
+        "return { red: outcome === FAIL, outcome,"],
+    ["§0.357 harness: a suite that hung alone is not said",
+        "scripts/_likely.mjs",
+        "        if (o === HUNG || o === UNENDED) hung.push(t);\n",
+        ""],
+    ["§0.357 harness: a mutant has no real time — HANG_MS an hour",
+        "scripts/_likely.mjs",
+        "export const HANG_MS = 10 * 60 * 1000;",
+        "export const HANG_MS = 60 * 60 * 1000;"],
+    ["§0.357 scoped harness: a run with a hang exits green",
+        "scripts/mutate-scope.mjs",
+        "process.exit(survived || hung.length ? 1 : 0);",
+        "process.exit(survived ? 1 : 0);"],
+    ["§0.357 scoped harness: a hung mutant goes unnamed",
+        "scripts/mutate-scope.mjs",
+        "if (verdict.outcome === HUNG || verdict.outcome === UNENDED) hung.push(",
+        "if (verdict.outcome === UNENDED) hung.push("],
+    ["§0.357 scoped harness: a tree not seen to end does not stop the run",
+        "scripts/mutate-scope.mjs",
+        "    if (verdict.outcome === UNENDED) {",
+        "    if (false) {"],
 ];
 
 // ── BASELINE ────────────────────────────────────────────────────────────────
@@ -44072,6 +44170,7 @@ if (baseline.red) {
     console.error('and the score would be meaningless. Fix the failing test(s) first:\n');
     const fails = baseline.out.split(/\r?\n/).filter((l) => /^(not ok|✖|# fail)/.test(l.trim()));
     console.error(fails.length ? fails.join('\n') : baseline.out.slice(-2000));
+    if (baseline.outcome === HUNG || baseline.outcome === UNENDED) console.error(`The suites did not finish unmutated in ${HANG_MS / 60000} min (${baseline.outcome}) — a test hangs with no mutant on.`);
     process.exit(1);
 }
 // Each suite alone too, timed (scripts/_likely.mjs): a mutant runs its likely tests first, and a part of SUITES is
@@ -44079,17 +44178,22 @@ if (baseline.red) {
 // is printed once both are.
 const solo = soloBaseline(SUITE_LIST);
 if (solo.red.length) {
-    console.error(`\nBASELINE IS RED ALONE — refusing to run mutations. Green together, red alone:\n${solo.red.join('\n')}`);
+    console.error(`\nBASELINE IS RED ALONE — refusing to run mutations. Green together, red alone:\n${solo.red.map((t) => (solo.hung.includes(t) ? `${t} (did not finish in ${HANG_MS / 60000} min)` : t)).join('\n')}`);
     process.exit(1);
 }
 console.log('Baseline: green.');
-console.log(`Baseline: each of the ${solo.soloMs.size} suites green alone too.\n`);
+console.log(`Baseline: each of the ${solo.soloMs.size} suites green alone too.`);
+// A mutant has HANG_MS for its runs (scripts/_likely.mjs, scripts/_bounded.mjs): one past it reads HUNG — its own
+// outcome, never caught — its test processes ended before its mutant comes off; the run exits non-zero naming each.
+// One whose processes were not seen to end (UNENDED) stops the run (Jeff, 14 Dec: batch-plan ANSWERS.md Q3, Q4).
+console.log(`Each mutant has ${HANG_MS / 60000} min for its runs; one past it reads HUNG, never caught, and the run exits non-zero.\n`);
 const READERS = readersOf(SUITE_LIST, { isFile: repoIsFile, read: (p) => readFileSync(p, 'utf8') });
 
 armRestoreOnExit();   // no exit path leaves a mutant on disk (§0.102)
 
 let survived = 0;
 let stale = 0;
+const hung = [];
 const caughtBy = Object.fromEntries(PARTS.map((p) => [p, 0]));
 for (const [name, file, from, to] of mutations) {
     const original = readFileSync(file, 'utf8');
@@ -44105,16 +44209,23 @@ for (const [name, file, from, to] of mutations) {
     }
     // The mutant goes on and comes off through the sidecar: restored in a finally,
     // and again by the exit hook if this process dies mid-run (§0.102, item 35).
-    const failed = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {
-        const verdict = gradeParts(partsOf(file, { suites: SUITE_LIST, readers: READERS, soloMs: solo.soloMs }), runSuites);
-        if (verdict.caught) caughtBy[verdict.by]++;
-        return verdict.caught;
+    const verdict = withMutant(file, original.replace(re, () => toFileEol(to, original)), () => {
+        const v = gradeParts(partsOf(file, { suites: SUITE_LIST, readers: READERS, soloMs: solo.soloMs }), runSuites);
+        if (v.outcome === CAUGHT) caughtBy[v.by]++;
+        return v;
     });
-    console.log(`${failed ? 'CAUGHT' : 'SURVIVED'}  ${name}`);
-    if (!failed) survived++;
+    console.log(`${verdict.outcome}  ${name}`);
+    if (verdict.outcome === SURVIVED) survived++;
+    if (verdict.outcome === HUNG || verdict.outcome === UNENDED) hung.push(`${name}  (${verdict.outcome}, in the ${verdict.by})`);
+    if (verdict.outcome === UNENDED) {
+        console.error(`\nSTOPPED at "${name}": its run gave no answer to grade — its processes were not seen to end after its time ran out, or the run was stopped, could not be started or could not be read. Its mutant is off the disk (git status says); look for node processes still running before running again.`);
+        console.error(`Hung so far (${hung.length}):\n  ${hung.join('\n  ')}`);
+        process.exit(1);
+    }
 }
 
-console.log(`\n${mutations.length - survived}/${mutations.length} mutations caught.`);
+console.log(`\n${mutations.length - survived - hung.length}/${mutations.length} mutations caught.`);
 console.log(`Caught by: ${PARTS.map((p) => `${caughtBy[p]} the ${p}`).join(' · ')}.`);
 if (stale) console.log(`${stale} anchor(s) STALE — those mutations never ran. Repoint them before trusting the count.`);
-process.exit(survived ? 1 : 0);
+if (hung.length) console.log(`${hung.length} HUNG — past ${HANG_MS / 60000} min, never counted caught; each its own commit's to fix:\n  ${hung.join('\n  ')}`);
+process.exit(survived || hung.length ? 1 : 0);

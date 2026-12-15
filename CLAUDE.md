@@ -84,7 +84,9 @@ Before each push to dev: one scoped run, `node scripts/mutate-scope.mjs
 harness copy, so it may run in the background while the next batch is
 built; it never holds a commit, and it must print `Baseline: green.` first
 (a red baseline reports a false 100% caught) and exit 0 before the push; a
-survivor is fixed in its own commit first. Before each prod ship: the full
+survivor, or a HUNG mutant (each has 10 min, its whole process tree ended at
+the limit; a HUNG is never caught and the run exits non-zero — guide
+§18b181), is fixed in its own commit first. Before each prod ship: the full
 run, `node scripts/mutate-import.mjs`, every entry — about 5 h
 (§0.254: each mutant graded by its likely tests first, guide §18b129; 7,926
 entries in 5 h 15 min, 27 Nov; a scoped run of 6,935 in 4 h 54 min, 26 Nov).
@@ -859,7 +861,10 @@ One commit per verified batch; doc patch in the same commit.
   waits ~15 ms, and every harness mutant reruns all of SUITES (state §0.251;
   THE GUARD, tests/test-waits.test.mjs; guide §18b126). An integration suite's wait on
   the database is bounded by a deadline, never a count of tries (§0.313; THE GUARD,
-  tests/itest-waits.test.mjs).
+  tests/itest-waits.test.mjs). A unit test's await on what a mutant can leave
+  pending goes through `settled` (tests/helpers/settled.mjs), and a fake that
+  loops without a turn caps itself — Node 24 keeps a test awaiting a promise
+  that never settles alive (§0.357, guide §18b181).
 - An order pin in a test holds its earlier line present — `s.includes(x) && s.indexOf(x) < s.indexOf(y)`
   (-1 is before everything; THE GUARD, tests/order-pins.test.mjs) — and a floor on a count of code stands at its
   count, raised by the batch that adds to it (refusal-sweep's G4 and G5 hold the recorded ones; guide §18b136).

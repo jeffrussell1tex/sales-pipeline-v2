@@ -13,6 +13,8 @@
 // New Job's and the Jobs editor's own steps: their own suites; the database's half: tests/integration/dispatch-create.itest.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// The most draws one chain may queue with no turn between (React stops one at 50 nested updates; §0.357).
+const DRAW_CHAIN = 200;
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
@@ -257,7 +259,7 @@ const mountView = ({ customers = [], confirms = true } = {}) => {
     const org = { now: 'org_a' };
     const props = { customers: clone(customers), accounts: [], techs: [], jobs: [], plans: [], planVisits: [], propertyTypes: [] };
     const slots = [];
-    let at = 0, dirty = false, mounted = true, view = null, effects = [], waiting = null;
+    let at = 0, dirty = false, mounted = true, view = null, effects = [], waiting = null, chain = 0;
     const redraw = () => { if (!dirty) { dirty = true; queueMicrotask(draw); } };
     const changed = (a, b) => !a || !b || a.length !== b.length || a.some((v, i) => !Object.is(v, b[i]));
     const React = {
@@ -290,6 +292,10 @@ const mountView = ({ customers = [], confirms = true } = {}) => {
     props.onSaid = parentOnSaid((v) => did.said.push(v));
     props.confirmDiscard = confirms ? (msg, action) => did.asked.push([msg, action]) : undefined;
     function draw() {
+        // A draw queued by a draw, on and on with no turn of the loop between (a mutant's effect that sets what it reads):
+        // React throws "Maximum update depth exceeded"; here the chain is cut and the test fails in words, never spins (§0.357).
+        if (chain++ === 0) setImmediate(() => { chain = 0; });
+        assert.ok(chain <= DRAW_CHAIN, 'REGRESSION: draws kept queueing draws with no turn between — an update loop');
         dirty = false;
         if (!mounted) return;
         at = 0; effects = [];

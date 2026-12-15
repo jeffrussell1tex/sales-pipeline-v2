@@ -12,6 +12,8 @@
 // by the server's own row builder and answer (netlify/functions/dispatch-vehicles.mjs, dispatch-equipment.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+// The most draws one chain may queue with no turn between (React stops one at 50 nested updates; §0.357).
+const DRAW_CHAIN = 200;
 import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
@@ -127,7 +129,7 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
     const did = { sent: [], reads: 0, dirty: [] };
     const org = { now: 'org_a' };
     const slots = [], refs = [], out = [], heldReads = [];
-    let at = 0, dirty = false, drawn = null, effects = [], holding = false;
+    let at = 0, dirty = false, drawn = null, effects = [], holding = false, chain = 0;
     // What a read is answered: the tables as they stand, or `reads(url)`'s own answer.
     const readAnswer = (url) => { const a = m.reads?.(url); if (a) return a; const list = url.split('dispatch-')[1]; return answerOf(200, { [list]: tables[list] }); };
     const changed = (a, b) => !a || a.length !== b.length || a.some((v, i) => !Object.is(v, b[i]));
@@ -156,6 +158,10 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
     const panel = new Function('h', ...Object.keys(env), `${PANEL_CODE}\nreturn DispatchVehiclesDetail;`)(h, ...Object.values(env));
     const props = { settings, onBack: () => {}, setSettingsDirty: (v) => did.dirty.push(v) };
     function draw() {
+        // A draw queued by a draw, on and on with no turn of the loop between (a mutant's effect that sets what it reads):
+        // React throws "Maximum update depth exceeded"; here the chain is cut and the test fails in words, never spins (§0.357).
+        if (chain++ === 0) setImmediate(() => { chain = 0; });
+        assert.ok(chain <= DRAW_CHAIN, 'REGRESSION: draws kept queueing draws with no turn between — an update loop');
         dirty = false; at = 0; effects = [];
         drawn = panel(props);
         for (const run of effects) run();

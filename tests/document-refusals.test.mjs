@@ -21,6 +21,7 @@
 // load, an upload) is caught where it is made.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { settled } from './helpers/settled.mjs';   // every handler's answer bounded: one can reach stopped() (§0.357)
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { createElement } from 'react';
@@ -80,7 +81,7 @@ test('each edit, refused, resolves { ok: false } and says what was not done, in 
         for (const [status, body, words] of REFUSALS) {
             messages.length = 0; sent.length = 0;
             answer = () => respond(status, body);
-            const r = await run();
+            const r = await settled(run());
             assert.equal(r.ok, false, `${what}, ${status}`);
             assert.deepEqual(sent, [request], `${what}: the request is as it was`);
             assert.deepEqual(messages, [{ error: status < 500 ? `${said} — ${words}` : `${maybe}: ${words}` }], `${what}, ${status}`);
@@ -92,7 +93,7 @@ test('a network failure resolves too, and says so', async () => {
     for (const [what, run, , , maybe] of EDITS) {
         messages.length = 0;
         answer = () => { throw new TypeError('Failed to fetch'); };
-        const r = await run();
+        const r = await settled(run());
         assert.equal(r.ok, false, what);
         // Moved pin (§0.249, docs/design/refusal-sweep Q4): NETWORK_ERROR is the house words — it said "Network error —
         // the change was not saved." Moved in §0.261: a request that threw proves nothing — said as maybe.
@@ -108,11 +109,11 @@ test('an edit that lands says nothing, and hands back the answer', async () => {
         if (opts.method === 'POST') return respond(200, { links: [{ id: 'dlk_9', type: 'task', recordId: 'tsk_1' }] });
         return respond(200, { ok: true });
     };
-    assert.deepEqual(await docs.updateDocument('doc_1', { note: 'typed' }), { ok: true, document: { id: 'doc_1', note: 'typed' } });
-    assert.deepEqual(await docs.restoreVersion('doc_1', 2), { ok: true, version: 3 });
-    assert.deepEqual(await docs.linkDocument('doc_1', [{ type: 'task', recordId: 'tsk_1' }]), { ok: true, links: [{ id: 'dlk_9', type: 'task', recordId: 'tsk_1' }] });
-    assert.equal((await docs.removeDocument('doc_1')).ok, true);
-    assert.equal((await docs.unlinkDocument('doc_1', 'dlk_9')).ok, true);
+    assert.deepEqual(await settled(docs.updateDocument('doc_1', { note: 'typed' })), { ok: true, document: { id: 'doc_1', note: 'typed' } });
+    assert.deepEqual(await settled(docs.restoreVersion('doc_1', 2)), { ok: true, version: 3 });
+    assert.deepEqual(await settled(docs.linkDocument('doc_1', [{ type: 'task', recordId: 'tsk_1' }])), { ok: true, links: [{ id: 'dlk_9', type: 'task', recordId: 'tsk_1' }] });
+    assert.equal((await settled(docs.removeDocument('doc_1'))).ok, true);
+    assert.equal((await settled(docs.unlinkDocument('doc_1', 'dlk_9'))).ok, true);
     assert.deepEqual(messages, []);
 });
 
@@ -120,7 +121,7 @@ test('a refusal that lands after an org switch says nothing in the org on screen
     for (const [what, run] of EDITS) {
         messages.length = 0;
         answer = () => { setRequestOrg('org_other'); return respond(403, { error: 'Forbidden' }); };
-        const r = await run();
+        const r = await settled(run());
         setRequestOrg('org_qa');
         assert.equal(r.ok, false, what);
         assert.deepEqual(messages, [], `${what}: the last org's refusal, said under the new org's name`);
@@ -134,16 +135,16 @@ test('a download or a preview refused says so; one that gets its link opens it',
     for (const [run, said] of [[() => docs.downloadDoc('doc_1'), 'Download failed'], [() => docs.previewDoc('doc_1', 2), 'Preview failed']]) {
         messages.length = 0;
         answer = () => respond(403, { error: 'Forbidden' });
-        assert.equal((await run()).ok, false);
+        assert.equal((await settled(run())).ok, false);
         assert.deepEqual(messages, [{ error: `${said} — Forbidden` }]);
         messages.length = 0;
         answer = () => { throw new TypeError('Failed to fetch'); };
-        assert.equal((await run()).ok, false, 'a network failure resolves');
+        assert.equal((await settled(run())).ok, false, 'a network failure resolves');
         // Moved pin (§0.247, docs/design/refusal-sweep Part 8): the raw "Failed to fetch" became failureWords' plain words.
         assert.deepEqual(messages, [{ error: `${said} — The server could not be reached.` }], 'REGRESSION: "Failed to fetch" said');
         messages.length = 0;
         answer = () => respond(200, { url: 'https://files.example/doc_1' });
-        assert.equal((await run()).ok, true);
+        assert.equal((await settled(run())).ok, true);
         assert.deepEqual(messages, []);
     }
     assert.deepEqual(clicked, ['https://files.example/doc_1']);
@@ -250,21 +251,21 @@ test('the document rail closes on a delete that landed, and says when the histor
 // "HTTP 403" — and what the rail says of each failure (failureWords) is plain words, never a parse error's.
 test('a refused version history throws the server\'s words, else its status; the rail says plain words', async () => {
     const { failureWords } = await import('../src/utils/refusalWords.js');
-    const failed = async () => { try { await docs.fetchVersions('doc_1'); return null; } catch (e) { return [e.message, failureWords(e)]; } };
+    const failed = async () => { try { await settled(docs.fetchVersions('doc_1')); return null; } catch (e) { return [e.message, failureWords(e)]; } };
     sent.length = 0;
     answer = () => respond(403, { error: 'Forbidden: not shared with you' });
-    assert.deepEqual(await failed(), ['Forbidden: not shared with you', 'Forbidden: not shared with you'], 'REGRESSION: "HTTP 403"');
+    assert.deepEqual(await settled(failed()), ['Forbidden: not shared with you', 'Forbidden: not shared with you'], 'REGRESSION: "HTTP 403"');
     assert.deepEqual(sent, [`GET ${DOCS}?action=versions&id=doc_1`]);
     answer = () => respond(500, { error: 'Internal error', requestId: 'req-243' });
-    assert.deepEqual(await failed(), ['Internal error (ref req-243)', 'Internal error (ref req-243)']);
+    assert.deepEqual(await settled(failed()), ['Internal error (ref req-243)', 'Internal error (ref req-243)']);
     answer = () => respond(502, undefined);
-    assert.deepEqual(await failed(), ['The server returned 502.', 'The server returned 502.'], 'a page that was not JSON');
+    assert.deepEqual(await settled(failed()), ['The server returned 502.', 'The server returned 502.'], 'a page that was not JSON');
     answer = () => { throw new TypeError('Failed to fetch'); };
-    assert.deepEqual((await failed())[1], 'The server could not be reached.');
+    assert.deepEqual((await settled(failed()))[1], 'The server could not be reached.');
     answer = () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token '<'"); } });
-    assert.deepEqual((await failed())[1], 'Its answer could not be read.', 'a 200 whose body is not JSON');
+    assert.deepEqual((await settled(failed()))[1], 'Its answer could not be read.', 'a 200 whose body is not JSON');
     answer = () => respond(200, { versions: [{ v: 1 }, { v: 2 }] });
-    assert.deepEqual(await docs.fetchVersions('doc_1'), [{ v: 1 }, { v: 2 }]);
+    assert.deepEqual(await settled(docs.fetchVersions('doc_1')), [{ v: 1 }, { v: 2 }]);
 });
 
 test('the link picker stays open on a refused link; a record\'s Link existing stops at one', () => {

@@ -48,6 +48,7 @@
 // static import of a name the sender lacked would kill the file before the scans ran.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { settled } from './helpers/settled.mjs';   // a send expected to answer, bounded (§0.357)
 import { PIPELINE_COLORS } from '../src/utils/pipelines.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
@@ -677,16 +678,16 @@ test('S3 — putSettings: no tokens named, no ifRevs (Q6); named, one per key; a
     const STALE = { error: STALE_ERROR, code: 'stale', stale: ['teams'] };
     await withServer(async ({ sent, queue, setRequestOrg }) => {
         queue.push({ status: 200, body: { success: true, revs: { teams: 'T1' } } });
-        assert.deepEqual(await putSettings({ teams: [] }), { success: true, revs: { teams: 'T1' } }, 'the answer whole');
+        assert.deepEqual(await settled(putSettings({ teams: [] })), { success: true, revs: { teams: 'T1' } }, 'the answer whole');
         assert.deepEqual([sent[0].url, sent[0].method], ['/.netlify/functions/settings', 'PUT']);
         assert.deepEqual(sent[0].body, { teams: [] }, 'REGRESSION (Q6): a panel B-3 has not converted names tokens — refused for every key that has one');
 
         queue.push({ status: 200, body: {} });
-        await putSettings({ teams: [], integrationRequests: {} }, { teams: 'x', spiffs: 'y' });
+        await settled(putSettings({ teams: [], integrationRequests: {} }, { teams: 'x', spiffs: 'y' }));
         assert.deepEqual(sent[1].body.ifRevs, { teams: 'x' }, 'one per key a token covers');
         for (const revs of [null, {}, { teams: 7 }]) {
             queue.push({ status: 200, body: {} });
-            await putSettings({ teams: [] }, revs);
+            await settled(putSettings({ teams: [] }, revs));
             assert.deepEqual(sent.at(-1).body.ifRevs, { teams: null }, `${JSON.stringify(revs)}: checked, the token none`);
         }
 
@@ -781,28 +782,28 @@ test('S3 — writeSettings never throws: lands with its tokens; stale with the k
     await withServer(async ({ sent, queue, setRequestOrg }) => {
         const send = () => writeSettings({ teams: [] }, { teams: 'T1' });
         queue.push({ status: 200, body: { success: true, revs: { teams: 'T2', junk: 7 } } });
-        assert.deepEqual(await send(), { ok: true, status: 200, error: null, data: { success: true, revs: { teams: 'T2', junk: 7 } }, revs: { teams: 'T2' } },
+        assert.deepEqual(await settled(send()), { ok: true, status: 200, error: null, data: { success: true, revs: { teams: 'T2', junk: 7 } }, revs: { teams: 'T2' } },
             'REGRESSION: a landed save answers no tokens — the screen\'s next save is refused');
         assert.deepEqual(sent[0].body, { teams: [], ifRevs: { teams: 'T1' } });
         // Moved in §0.264 (the unknown-save rule, Part 5): every refused answer says `unknown` — false only for the
         // server's own refusal (a 4xx in its words); a 5xx, a page, a wordless 4xx and no answer may have saved.
         queue.push({ status: 409, body: { error: STALE_ERROR, code: 'stale', stale: ['teams'] } });
-        assert.deepEqual(await send(), { ok: false, status: 409, error: STALE_ERROR, unknown: false, stale: ['teams'] }, 'REGRESSION: a stale refusal not told apart');
+        assert.deepEqual(await settled(send()), { ok: false, status: 409, error: STALE_ERROR, unknown: false, stale: ['teams'] }, 'REGRESSION: a stale refusal not told apart');
         queue.push({ status: 500 });
-        assert.deepEqual(await send(), { ok: false, status: 500, error: 'The server returned 500.', unknown: true }, 'no stale on another refusal');
+        assert.deepEqual(await settled(send()), { ok: false, status: 500, error: 'The server returned 500.', unknown: true }, 'no stale on another refusal');
         queue.push({ status: 500, body: { error: 'Internal server error', requestId: 'r0' } });
-        assert.deepEqual(await send(), { ok: false, status: 500, error: 'Internal server error (ref r0)', unknown: true }, 'a 5xx in words proves nothing either (state §0.264)');
+        assert.deepEqual(await settled(send()), { ok: false, status: 500, error: 'Internal server error (ref r0)', unknown: true }, 'a 5xx in words proves nothing either (state §0.264)');
         queue.push({ status: 404, body: { error: 'Not in your org.', requestId: 'r1' } });
-        assert.deepEqual(await send(), { ok: false, status: 404, error: 'Not in your org. (ref r1)', unknown: false }, 'dbWrite\'s words');
+        assert.deepEqual(await settled(send()), { ok: false, status: 404, error: 'Not in your org. (ref r1)', unknown: false }, 'dbWrite\'s words');
         queue.push({ status: 400, body: {} });
-        assert.deepEqual(await send(), { ok: false, status: 400, error: 'The server returned 400.', unknown: true }, 'a wordless 4xx proves nothing (state §0.264)');
+        assert.deepEqual(await settled(send()), { ok: false, status: 400, error: 'The server returned 400.', unknown: true }, 'a wordless 4xx proves nothing (state §0.264)');
         queue.push({ status: 403, body: { error: 'Forbidden' } });
-        assert.deepEqual(await send(), { ok: false, status: 403, error: 'You do not have permission to make this change.', unknown: false });
+        assert.deepEqual(await settled(send()), { ok: false, status: 403, error: 'You do not have permission to make this change.', unknown: false });
         // A 403 with no words of the server's (a gateway's): its status, never the permission sentence (state §0.264).
         queue.push({ status: 403, body: {} });
-        assert.deepEqual(await send(), { ok: false, status: 403, error: 'The server returned 403.', unknown: true });
+        assert.deepEqual(await settled(send()), { ok: false, status: 403, error: 'The server returned 403.', unknown: true });
         queue.push(new Error('offline'));
-        assert.deepEqual(await send(), { ok: false, status: 0, error: NETWORK_ERROR, unknown: true }, 'REGRESSION: a network failure thrown');
+        assert.deepEqual(await settled(send()), { ok: false, status: 0, error: NETWORK_ERROR, unknown: true }, 'REGRESSION: a network failure thrown');
         // A switch at the send, at the body read, or while the network fails: it never settles.
         for (const at of ['send', 'body', 'network']) {
             setRequestOrg('org_A');
@@ -826,7 +827,7 @@ test('S3 — takeLatestSettings: one read; the values and their tokens as one se
         const setSettings = (f) => { sets += 1; state = f(state); };
         const latest = { teams: [{ id: 'new' }], users: [{ id: 'NOT_THE_ROSTER' }], revs: { teams: 'TL' } };
         queue.push({ status: 200, body: { settings: latest } });
-        assert.deepEqual(await takeLatestSettings(setSettings), latest, 'answers the latest settings');
+        assert.deepEqual(await settled(takeLatestSettings(setSettings)), latest, 'answers the latest settings');
         assert.deepEqual(sent.map((s) => [s.url, s.method]), [['/.netlify/functions/settings', 'GET']], 'one read');
         assert.deepEqual(state.teams, [{ id: 'new' }]);
         assert.deepEqual(state.revs, { teams: 'TL' }, 'REGRESSION: an old token kept beside the latest values — spiffs\' stale draft would pass');
@@ -834,7 +835,7 @@ test('S3 — takeLatestSettings: one read; the values and their tokens as one se
         assert.ok(Array.isArray(state.taskTypes) && state.taskTypes.length, 'the defaults under it, as the load builds it');
         for (const a of [{ status: 500, body: { error: 'x' } }, { status: 200, body: { settings: null } }, new Error('offline')]) {
             queue.push(a);
-            assert.equal(await takeLatestSettings(setSettings), null, 'unread: null');
+            assert.equal(await settled(takeLatestSettings(setSettings)), null, 'unread: null');
         }
         assert.equal(sets, 1, 'a read that failed sets nothing');
         for (const at of ['send', 'body']) {
@@ -868,14 +869,14 @@ test('S3 — addToSettingsList (Q5): lands; refused as stale, made again on the 
 
         begin();
         queue.push({ status: 200, body: { success: true, revs: { teams: 'T1' } } });
-        assert.deepEqual(await add(), { ok: true });
+        assert.deepEqual(await settled(add()), { ok: true });
         assert.deepEqual(sent.map((s) => s.body), [{ teams: [EAST_WITH], ifRevs: { teams: 'T0' } }]);
         assert.deepEqual(state.teams, [EAST_WITH]);
         assert.deepEqual(state.revs, { teams: 'T1', spiffs: 'S0' }, 'REGRESSION: the landed list without its token, or the held tokens replaced whole');
 
         begin();
         queue.push(STALE, latestOf([EAST, THEIRS], 'TL'), { status: 200, body: { success: true, revs: { teams: 'T2' } } });
-        assert.deepEqual(await add(), { ok: true }, 'REGRESSION: a stale refusal not made again (Q5)');
+        assert.deepEqual(await settled(add()), { ok: true }, 'REGRESSION: a stale refusal not made again (Q5)');
         assert.deepEqual(sent.map((s) => s.method), ['PUT', 'GET', 'PUT'], 'refused, the latest read, made again');
         assert.deepEqual(sent[2].body.teams, [EAST_WITH, THEIRS], 'REGRESSION: made again on the old list — the other tab\'s team taken off');
         assert.deepEqual(sent[2].body.ifRevs, { teams: 'TL' }, 'REGRESSION: made again with the old token — refused again');
@@ -885,32 +886,32 @@ test('S3 — addToSettingsList (Q5): lands; refused as stale, made again on the 
 
         begin();
         queue.push(STALE, latestOf([EAST_WITH], 'TL'));
-        assert.deepEqual(await add(), { ok: true, already: true }, 'the latest lists them already');
+        assert.deepEqual(await settled(add()), { ok: true, already: true }, 'the latest lists them already');
         assert.deepEqual(sent.map((s) => s.method), ['PUT', 'GET'], 'one send');
 
         begin();
         queue.push(STALE, latestOf([EAST, THEIRS], 'TL'), STALE, latestOf([EAST], 'TL2'));
         // Moved in §0.264 (the unknown-save rule, Part 5): each answer says `unknown` — a stale refusal is the server's own.
-        assert.deepEqual(await add(), { ok: false, status: 409, stale: true, twice: true, unknown: false }, 'REGRESSION: a second refusal not said (J-B6)');
+        assert.deepEqual(await settled(add()), { ok: false, status: 409, stale: true, twice: true, unknown: false }, 'REGRESSION: a second refusal not said (J-B6)');
         assert.deepEqual(sent.map((s) => s.method), ['PUT', 'GET', 'PUT', 'GET']);
         assert.deepEqual([state.teams, state.revs], [[EAST], { teams: 'TL2' }], 'the latest on screen');
 
         begin();
         queue.push(STALE, { status: 500, body: { error: 'x' } });
-        assert.deepEqual(await add(), { ok: false, status: 409, error: STALE_ERROR, stale: ['teams'], unknown: false }, 'the latest unread: the refusal');
+        assert.deepEqual(await settled(add()), { ok: false, status: 409, error: STALE_ERROR, stale: ['teams'], unknown: false }, 'the latest unread: the refusal');
 
         begin();
         queue.push({ status: 404, body: { error: 'That member is not in your organization.' } });
-        assert.deepEqual(await add(), { ok: false, status: 404, error: 'That member is not in your organization.', unknown: false });
+        assert.deepEqual(await settled(add()), { ok: false, status: 404, error: 'That member is not in your organization.', unknown: false });
         assert.equal(sent.length, 1, 'REGRESSION: a refusal that is not stale tried again');
         // An answer that proves nothing (state §0.264): `unknown`, never tried again — the list may hold them already.
         begin();
         queue.push({ status: 502 });
-        assert.deepEqual(await add(), { ok: false, status: 502, error: 'The server returned 502.', unknown: true });
+        assert.deepEqual(await settled(add()), { ok: false, status: 502, error: 'The server returned 502.', unknown: true });
         assert.equal(sent.length, 1, 'REGRESSION: an answer that proved nothing tried again');
         begin();
         queue.push(new Error('offline'));
-        assert.deepEqual(await add(), { ok: false, status: 0, error: 'The server could not be reached.', unknown: true });
+        assert.deepEqual(await settled(add()), { ok: false, status: 0, error: 'The server could not be reached.', unknown: true });
 
         // A switch at each request — the first send, the read of the latest, the second send: it never settles, and
         // sets nothing after the switch.

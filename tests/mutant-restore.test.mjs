@@ -122,7 +122,9 @@ test('the harness goes through the sidecar and never writes a mutant itself', ()
 const lockError = (code) => Object.assign(new Error(`${code}: unknown error, open 'target.js'`), { code, errno: -4094, syscall: 'open' });
 const flakyWrite = (failures, code = 'UNKNOWN') => {
     const calls = [];
-    const write = (file, text) => { calls.push([file, text]); if (calls.length <= failures) throw lockError(code); };
+    // Capped (§0.357): a retry loop that lost its bound calls again forever, synchronously — the cap throws an error no
+    // retry takes, so it ends, failing the test.
+    const write = (file, text) => { calls.push([file, text]); if (calls.length > 1000) throw Object.assign(new Error('REGRESSION: written again and again — the retry lost its bound'), { code: 'CAP' }); if (calls.length <= failures) throw lockError(code); };
     return { calls, write };
 };
 
