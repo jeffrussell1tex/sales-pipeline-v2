@@ -578,7 +578,7 @@ One commit per verified batch; doc patch in the same commit.
   on a survivor that goes back a site, or on the site merged away once
   the survivor's own name goes back after a merge that gave it that
   site's name (Jeff, 18 Oct: "Ship as is, file the edge"; OPEN_ITEMS
-  §4.7, batch 3; guide §18b100 rule 5). It is refused (409, nothing
+  §4.7; guide §18b100 rule 5). It is refused (409, nothing
   written) when the merge was undone, either record was deleted, the
   survivor was merged into another record since, or the record merged
   away is no longer merged into it; its claim and un-archive each abort
