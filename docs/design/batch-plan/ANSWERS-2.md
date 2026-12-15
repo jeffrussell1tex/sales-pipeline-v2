@@ -1,6 +1,6 @@
 # The second round of questions — Jeff's answers (15 Dec 2026)
 
-To the 120 questions of docs/design/batch-plan/QUESTIONS-2.md (sent as AcceleRep-Open-Questions.docx, 15 Dec; Jeff: "I will answer all of those for you in one go"). Numbered as in QUESTIONS-2.md, not as ANSWERS.md's Q1-Q17 of 14 Dec. **Jeff, 15 Dec, answered Q1-Q60**: "Q1: Recommended", "Q2: A" … "Q17: A" — the recommended option (A) on each — but **Q7, in Jeff's own words: "Can we show both tracks? Actual and Pace?"**; then, having asked to see Q18's two options side by side, **"Q18: B"** — the house palette, not the recommended option; then **"Q19: A", "Q20: A", "Q21: A"**. Then **Q22-Q60: "A" on each but "Q55: B" and "Q58: B"** — neither the recommended option. Q61-Q120 are still open.
+To the 120 questions of docs/design/batch-plan/QUESTIONS-2.md (sent as AcceleRep-Open-Questions.docx, 15 Dec; Jeff: "I will answer all of those for you in one go"). Numbered as in QUESTIONS-2.md, not as ANSWERS.md's Q1-Q17 of 14 Dec. **Jeff, 15 Dec, answered Q1-Q86**: "Q1: Recommended", "Q2: A" … "Q17: A" — the recommended option (A) on each — but **Q7, in Jeff's own words: "Can we show both tracks? Actual and Pace?"**; then, having asked to see Q18's two options side by side, **"Q18: B"** — the house palette, not the recommended option; then **"Q19: A", "Q20: A", "Q21: A"**. Then **Q22-Q60: "A" on each but "Q55: B" and "Q58: B"** — neither the recommended option. Then **Q61-Q86: "A" on each but "Q66: B" and "Q75: B"** — neither the recommended option. Q87-Q120 are still open.
 
 ## Q1 — Who sets a new deal's stage date and won date
 
@@ -729,3 +729,319 @@ Chosen: **A. Yes, a warning** — The warning list names the events every export
 Not chosen: "B. No".
 
 Decides: `4.4/audit-warn-export`.
+
+## Q61 — Give the dev site its own database
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `2.3/separate-dev-prod-db`
+
+**Should the dev site move to its own database copy before the first paying customer?**
+
+Chosen: **A. Yes, dev on its own branch** — Live keeps 'main'. You create a branch in Neon and point the dev site's database setting in Netlify (and your local .env) at it. After that, every schema change is applied twice, dev first. (Jeff: "A")
+
+Not chosen: "B. Keep sharing one database".
+
+Decides: `2.3/separate-dev-prod-db`.
+
+## Q62 — Database guard against two members with one name
+
+Before selling · needed before plan step 75 (Additive unique indexes (one schema step)) · items: `2.4/schema-users-name-unique-idx`
+
+**Should the database itself refuse a second member with the same name in an org?**
+
+Chosen: **A. Add it with the other unique indexes** — Added in the step already planned after prod ship 3 for the other additive indexes, once a read-only count shows no pairs. You run the apply step. A clash is answered with the same 'name taken' message. (Jeff: "A")
+
+Not chosen: "B. Leave the check as it is".
+
+Decides: `2.4/schema-users-name-unique-idx`.
+
+## Q63 — What the AI deal explanation may read within your org
+
+Deals and pipeline · needed before plan step 76 (AI calls, lead scoring and the recommendation log) · items: `4.2/ai-score-prompt-scope`
+
+**Should the AI explanation keep reading everything on the deal, or only what the person asking may see?**
+
+Chosen: **A. Whole deal (as now)** — One explanation per deal, built from all its contacts and recent notes, shared and cached for everyone who may ask. (Jeff: "A")
+
+Not chosen: "B. Only what the caller sees"; "C. Only what the deal's rep sees".
+
+Decides: `4.2/ai-score-prompt-scope`.
+
+## Q64 — Overdue-task reminders in the Recommendation report
+
+AI · needed before plan step 76 (AI calls, lead scoring and the recommendation log) · items: `4.5/overdue-ledger-ignored`
+
+**Leave those rows out of the report, or judge them by whether the task got completed?**
+
+Chosen: **A. Leave them out** — Overdue reminders are not counted as recommendations, as renewal rows are not. (Jeff: "A")
+
+Not chosen: "B. Judge by completion".
+
+Decides: `4.5/overdue-ledger-ignored`.
+
+## Q65 — Renewal notice recorded for someone with it turned off
+
+Dispatch · needed before plan step 78 (Texts, digest, alert job and the server's days) · items: `4.5/renewal-ledger-pref-off`
+
+**When someone has renewal notices turned off, should the job still record the notice as handled?**
+
+Chosen: **A. Record nothing when it's off** — Skip those people entirely. If they turn notices on, the next run at their alert hour sends the notice. (Jeff: "A")
+
+Not chosen: "B. Keep as is".
+
+Decides: `4.5/renewal-ledger-pref-off`.
+
+## Q66 — Whose 'today' counts overdue tasks in the team digest
+
+Automations · needed before plan step 78 (Texts, digest, alert job and the server's days) · items: `4.5/team-digest-overdue-day`
+
+**Which day should the team digest use to decide a rep's task is overdue?**
+
+Chosen: **B. Each rep's own day** — Count each rep's overdue tasks by their own time zone. More exact for teams spread across zones, at the cost of a little more code per rep. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. The manager's day (Recommended)"; "C. Keep UTC".
+
+Build reading (Claude's, for Jeff to correct before plan step 78): each rep's overdue tasks are counted against that rep's own day — the day in the time zone on their profile — at the moment the digest is built; the rest of the digest (its record, its quarter) keeps the Admin's or Manager's day, as now. A rep with no time zone saved is counted by the reader's day. A task no member owns is not a rep's and is not changed by this.
+
+Decides: `4.5/team-digest-overdue-day`.
+
+## Q67 — No momentum alert for orgs with very few stages
+
+Automations · needed before plan step 78 (Texts, digest, alert job and the server's days) · items: `4.5/momentum-few-stages`
+
+**Should orgs with two or fewer open stages get momentum alerts?**
+
+Chosen: **A. Leave as is** — With a pipeline that short, fast movement means little. Those orgs simply get no momentum alerts. (Jeff: "A")
+
+Not chosen: "B. Hold back only the last stage"; "C. Say it beside the switch".
+
+Decides: `4.5/momentum-few-stages`.
+
+## Q68 — Deal alert email refused by the mail service
+
+Automations · needed before plan step 78 (Texts, digest, alert job and the server's days) · items: `4.4/alert-mail-4xx-ledger`
+
+**When the mail service refuses a rep's alert email, should the app record the alert and carry on with the rest?**
+
+Chosen: **A. Record and carry on, except 'too many'** — A refusal is known not sent: record the alert, count it on the run, and still send the text, Slack post, rules and manager copy. A 'too many requests' refusal is still retried at the next run, since it is temporary. (Jeff: "A")
+
+Not chosen: "B. Record and carry on, every refusal"; "C. Keep retrying".
+
+Decides: `4.4/alert-mail-4xx-ledger`.
+
+## Q69 — Text alert when a Sales Rep hands a task to a teammate
+
+Notifications · needed before plan step 78 (Texts, digest, alert job and the server's days) · items: `4.5/rep-handoff-not-texted`
+
+**Should a teammate get the same text when a Sales Rep hands them a task?**
+
+Chosen: **A. Yes, text them** — The server is changed so that the save handing a task on can trigger one text to the new owner. A rep still cannot text anyone at will. It needs a server change and its tests, and more texts are sent, each with a small cost. (Jeff: "A")
+
+Not chosen: "B. No, keep it as now".
+
+Decides: `4.5/rep-handoff-not-texted`.
+
+## Q70 — Should a rule's webhook be signed
+
+Automations · needed before plan step 81 (Slack, markup and the rule engine) · items: `4.4/rule-webhook-unsigned`
+
+**Should rule webhooks be signed like Settings → Webhooks?**
+
+Chosen: **A. Leave unsigned, keep the note** — As now: the editor says the post isn't signed and points to Settings → Webhooks for signed posts. (Jeff: "A")
+
+Not chosen: "B. Sign with a secret per rule"; "C. Sign with one secret per org".
+
+Decides: `4.4/rule-webhook-unsigned`.
+
+## Q71 — Encrypt the webhook signing secrets
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `4.4/webhook-secret-plaintext`
+
+**Should webhook signing secrets be encrypted the way the audit stream's are?**
+
+Chosen: **A. Encrypt them** — A new column holds the encrypted secret. Every existing row (one today) is read and written back encrypted, then the old plain column is retired. A batch with a set deploy order and a database step of yours. (Jeff: "A")
+
+Not chosen: "B. Leave plain text".
+
+Decides: `4.4/webhook-secret-plaintext`.
+
+## Q72 — Slack turning merged values into links
+
+Automations · needed before plan step 81 (Slack, markup and the rule engine) · items: `4.4/slack-rule-autolink`, `4.4/visitor-words-past-lead`
+
+**Should values merged into a rule's Slack message be kept from turning into links, and if so how?**
+
+Chosen: **A. Accept it for now** — Leave as is. Merged values are usually the org's own records, and the stranger case needs an Admin to have merged a visitor's name or company into a deal or task rule message. (Jeff: "A")
+
+Not chosen: "B. Plain text for every merged value"; "C. Mark deals and tasks from the web form".
+
+Decides: `4.4/slack-rule-autolink`, `4.4/visitor-words-past-lead`.
+
+## Q73 — Visitor's bold, strike and code marks in Slack
+
+Automations · needed before plan step 81 (Slack, markup and the rule engine) · items: `4.4/slack-formatting-marks`
+
+**Should the app neutralise Slack formatting marks in text that came from outside, or in report cells?**
+
+Chosen: **A. Accept it** — Leave as is. It only changes how the words look, never adds a link or a ping. (Jeff: "A")
+
+Not chosen: "B. Break the marks".
+
+Decides: `4.4/slack-formatting-marks`.
+
+## Q74 — Email Admins and Managers on a new web lead
+
+Automations · needed before plan step 83 (Inbound email, web form, lead intake and the one address rule) · items: `2.4/webleads-email-admins`
+
+**Should the app email the org's Admins and Managers when a new lead comes in from the web form?**
+
+Chosen: **A. Use a rule, say so on the card** — Build nothing new. The web-form card in Connected apps tells the Admin to add a 'lead created' rule that emails a typed address, which already works today. (Jeff: "A")
+
+Not chosen: "B. Build it, on by default"; "C. Build it, off by default".
+
+Decides: `2.4/webleads-email-admins`.
+
+## Q75 — Custom fields on the web form
+
+Automations · needed before plan step 83 (Inbound email, web form, lead intake and the one address rule) · items: `2.4/webleads-custom-fields`
+
+**Should Admins be able to add their own fields to the web form?**
+
+Chosen: **B. Build it as its own feature** — Admins add fields on the web-form card, and the answers are stored on the lead and shown in the lead window. This needs a new optional column on leads (dev and prod share the database) plus screen work. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. Not now (Recommended)".
+
+Build reading (Claude's, for Jeff to correct before plan step 83): an Admin adds fields on the web-form card in Connected apps — a label, a kind, required or not — kept in that org's settings alone; the form draws them after the six; the answers are stored on the lead in one new column (additive and nullable: dev and prod share the database) with each field's label as it read that day, and shown in the lead window. A visitor's answer is a stranger's text everywhere it is drawn, exported or posted. Open for the build: which kinds (short text, a choice list, a number), how many fields, whether a rule's condition, a merge field, a webhook or a CSV export carries them, and what becomes of stored answers when a field is removed. It is a feature of its own, so step 83 may need a step split off for it.
+
+Decides: `2.4/webleads-custom-fields`.
+
+## Q76 — Imported leads trigger no rules or webhooks
+
+Automations · needed before plan step 83 (Inbound email, web form, lead intake and the one address rule) · items: `4.5/import-leads-no-events`
+
+**Should imported leads trigger the 'lead created' rules and webhooks?**
+
+Chosen: **A. No, say so on the import** — Keep the import quiet. The import screen and the rule editor say imported leads don't run 'lead created' rules or webhooks. (Jeff: "A")
+
+Not chosen: "B. Yes, through a background job"; "C. One summary event".
+
+Decides: `4.5/import-leads-no-events`.
+
+## Q77 — 'Lead converted' firing again after a delete
+
+Automations · needed before plan step 83 (Inbound email, web form, lead intake and the one address rule) · items: `4.4/lead-converted-edges`
+
+**Should the app keep a separate permanent record of converted leads so this event can never fire twice?**
+
+Chosen: **A. Accept it for now** — Leave it. A second firing needs a delete and then a restore or re-create, which is rare. Revisit if an org relies on the event. (Jeff: "A")
+
+Not chosen: "B. Keep a separate conversion record".
+
+Decides: `4.4/lead-converted-edges`.
+
+## Q78 — A member creating a lead with the web form's id prefix
+
+Automations · needed before plan step 83 (Inbound email, web form, lead intake and the one address rule) · items: `4.4/lead-converted-edges`
+
+**Should a member's create or import be refused when the lead's id starts with the web form's prefix?**
+
+Chosen: **A. Refuse it** — The leads create, single and import, rejects such an id with a clear message and saves nothing. Backup restores keep real web-form leads' ids as they are. (Jeff: "A")
+
+Not chosen: "B. Leave it".
+
+Decides: `4.4/lead-converted-edges`.
+
+## Q79 — Two webhook events that never fire
+
+Integrations · needed before plan step 84 (Webhooks screen, events and outbound edges) · items: `4.4/webhook-unfired-events`, `3.5/webhooks-task-overdue-never-fires`, `4.5/spiff-claimed-webhook`
+
+**Fire them, or take them off the list?**
+
+Chosen: **A. Fire spiff.claimed, drop task.overdue** — Send spiff.claimed when a claim is made; remove task.overdue from the list for now. (Jeff: "A")
+
+Not chosen: "B. Fire both"; "C. Take both off".
+
+Decides: `4.4/webhook-unfired-events`, `3.5/webhooks-task-overdue-never-fires`, `4.5/spiff-claimed-webhook`.
+
+## Q80 — Limit webhook subscriptions per org
+
+Integrations · needed before plan step 84 (Webhooks screen, events and outbound edges) · items: `4.4/webhook-sub-cap`
+
+**Cap subscriptions per org and refuse an address the org already uses?**
+
+Chosen: **A. Cap 25, refuse duplicates** — A 26th subscription and a repeated address are refused in words. (Jeff: "A")
+
+Not chosen: "B. No limit".
+
+Decides: `4.4/webhook-sub-cap`.
+
+## Q81 — Reopening an erasure marked Completed by mistake
+
+Data protection · needed before plan step 86 (Settings Data: export and the Backup page) · items: `4.4/erasure-undo`
+
+**Should an Admin be able to reopen a Completed erasure, and if so, how?**
+
+Chosen: **A. Admin may reopen, with a reason** — An Admin can move it back to In progress after typing why. An audit row records who, when and why, and later backups and exports include those records again. Backups taken while it was Completed stay without them. (Jeff: "A")
+
+Not chosen: "B. Only on request to you"; "C. Leave as is (never reopened)".
+
+Decides: `4.4/erasure-undo`.
+
+## Q82 — An erased address inside a customer's address list
+
+Data protection · needed before plan step 87 (Backup and export background jobs) · items: `4.4/erased-customer-list`
+
+**When one address in a Dispatch customer's address list is erased, should backups leave out the whole customer, or keep the customer with only that address removed?**
+
+Chosen: **A. Keep the customer, remove the address** — The backup copy keeps the customer, its other addresses, locations and jobs, with the erased address cut out of the list. The customer's contact name and phone stay as stored, so if they belong to the erased person, those stay in the backup. (Jeff: "A")
+
+Not chosen: "B. Keep as is (leave the whole customer out)".
+
+Decides: `4.4/erased-customer-list`.
+
+## Q83 — Restore: owner and merge links from the file
+
+Backups and restore · needed before plan step 88 (Restore: a deal's values, links and ids) · items: `4.4/restore-owner-merged`, `4.6/restore-merged-into-id`
+
+**What should a restore do with these ids?**
+
+Chosen: **A. Keep only if live, else clear and count** — Keep an owner or merge link only where it names a member or record of this org; otherwise clear it and say how many were cleared (the rule other restored links follow). A deal's merged-away contact is replaced by the contact it was merged into, as a new deal's is. (Jeff: "A")
+
+Not chosen: "B. Owner as filed; merge links checked"; "C. Keep as filed".
+
+Decides: `4.4/restore-owner-merged`, `4.6/restore-merged-into-id`.
+
+## Q84 — Restore message for a member who is their own manager
+
+Backups and restore · needed before plan step 89 (Restore: members, run limits and Dispatch coverage) · items: `4.6/restore-self-manager-words`
+
+**Count those apart with their own words (e.g. 'N members named as their own manager were cleared')?**
+
+Chosen: **A. Yes** — Its own line in the restore's message. (Jeff: "A")
+
+Not chosen: "B. No".
+
+Decides: `4.6/restore-self-manager-words`.
+
+## Q85 — Restore errors that can never succeed
+
+Backups and restore · needed before plan step 89 (Restore: members, run limits and Dispatch coverage) · items: `4.7/restore-error-classes`
+
+**Treat those errors as refused rows (said as such, no retry advice)?**
+
+Chosen: **A. Yes, refused** — Counted and named as refused rows; no 'try again'. (Jeff: "A")
+
+Not chosen: "B. No".
+
+Decides: `4.7/restore-error-classes`.
+
+## Q86 — SDK cards on the API keys page
+
+Integrations · needed before plan step 90 (Public API, API keys panel and API docs) · items: `4.4/sdk-cards`
+
+**Are those packages yours? If not, what should the page show?**
+
+Chosen: **A. Not mine: remove the cards** — Take the SDK cards off. (Jeff: "A")
+
+Not chosen: "B. Not mine: mark as planned"; "C. Mine: keep".
+
+Decides: `4.4/sdk-cards`.

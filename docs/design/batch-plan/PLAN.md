@@ -703,14 +703,14 @@ Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of t
 
 *When: Before the Pipeline batch.*
 
-Small calls, each with options in OPEN_ITEMS: header open deals vs won only, a Closed Lost column, a Slack bulk stage summary, QA seed history, a create's won date, the AI score prompt's scope, a person shown twice, kanban touch drag (after a touch-screen try), a rejected claim's hold. The calls that gate a batch are in 'questions'. Decided 15 Dec: a create's won date (ANSWERS-2.md Q1 A), a rejected claim's hold (Q3 A), a person shown twice (Q8 A), the header's open deals beside a won-only list (Q12 A), a Closed Lost column (Q13 A), the kanban touch drag (Q14 A, a long press; the touch-screen try still to be made).
+Small calls, each with options in OPEN_ITEMS: header open deals vs won only, a Closed Lost column, a Slack bulk stage summary, QA seed history, a create's won date, the AI score prompt's scope, a person shown twice, kanban touch drag (after a touch-screen try), a rejected claim's hold. The calls that gate a batch are in 'questions'. Decided 15 Dec: a create's won date (ANSWERS-2.md Q1 A), a rejected claim's hold (Q3 A), a person shown twice (Q8 A), the header's open deals beside a won-only list (Q12 A), a Closed Lost column (Q13 A), the kanban touch drag (Q14 A, a long press; the touch-screen try still to be made). Decided 15 Dec: ANSWERS-2.md Q63 A (the AI score prompt's scope: the whole deal, as now).
 
 - `2.4/call-header-open-deals-won-only` — Small call: header's '0 open deals' beside a won-only list *(§2.4 line 1324)* Decided 15 Dec: ANSWERS-2.md Q12 A.
 - `2.4/call-closed-lost-column` — Small call: a Closed Lost column on Funnel and Kanban *(§2.4 line 1325)* Decided 15 Dec: ANSWERS-2.md Q13 A.
 - `2.4/call-slack-bulk-stage-summary` — Small call: a Slack summary line for a bulk stage move *(§2.4 line 1329)*
 - `2.4/call-qa-seed-history` — Small call: whether the QA seed writes a history *(§2.4 line 1333)*
 - `4.2/create-stage-won-date` — A deal create takes the body's stageChangedDate and wonDate as sent *(§4.2 line 1826)* Decided 15 Dec: ANSWERS-2.md Q1 A.
-- `4.2/ai-score-prompt-scope` — What the AI score's prompt may name within an org (contacts/activities of other reps) *(§4.2 line 1991)*
+- `4.2/ai-score-prompt-scope` — What the AI score's prompt may name within an org (contacts/activities of other reps) *(§4.2 line 1991)* Decided 15 Dec: ANSWERS-2.md Q63 A (the whole deal, as now; nothing to build).
 - `4.2/person-shown-twice` — One person shown twice when a deal's names and ids are out of step and the caller lacks that contact *(§4.2 line 1998)* Decided 15 Dec: ANSWERS-2.md Q8 A.
 - `4.2/kanban-touch-drag` — The Kanban touch drag looks unable to move a card *(§4.2 line 2501)* Decided 15 Dec: ANSWERS-2.md Q14 A.
 - `4.2/s0295d-rejected-claim-holds` — A rejected SPIFF claim still holds its deal's SPIFF — a rep files again only once a Manager deletes it *(§4.2 line 2551)* Decided 15 Dec: ANSWERS-2.md Q3 A.
@@ -1419,7 +1419,7 @@ After: Failed reads in the app: automations, residue and test gaps.
 
 *schema · M · medium*
 
-The additive indexes gathered (critic 17/24): one login one technician, jobs/invoices/documents unique, the lead-request claim, the backup audit index, the schema comment. Needs the read-only counts sitting's duplicate counts first. In this batch: the code that turns each violation into a refusal in words (by its SQLSTATE, never naming a not-yet-built index as an ON CONFLICT target, so it runs before and after the apply) and the indexes on the TEST database. The apply to the shared main waits until prod ship 3 has put that code on both sites (the §0.318 precedent: built after production shipped the code) - its own step, 'Schema steps after prod ship 3'. The document_links change went to Documents.
+The additive indexes gathered (critic 17/24): one login one technician, jobs/invoices/documents unique, the lead-request claim, the backup audit index, the schema comment. Needs the read-only counts sitting's duplicate counts first. In this batch: the code that turns each violation into a refusal in words (by its SQLSTATE, never naming a not-yet-built index as an ON CONFLICT target, so it runs before and after the apply) and the indexes on the TEST database. The apply to the shared main waits until prod ship 3 has put that code on both sites (the §0.318 precedent: built after production shipped the code) - its own step, 'Schema steps after prod ship 3'. The document_links change went to Documents. Decided 15 Dec: ANSWERS-2.md Q62 A (the users name unique index, `2.4/schema-users-name-unique-idx`, joins this batch's indexes; a clash is answered 'name taken').
 
 After: Sitting: read-only database counts; External reads of the failed-read shape.
 
@@ -1439,7 +1439,7 @@ Recommendation log (owner id column, DESIGN.md §6) and the AI calls.
 
 After: Additive unique indexes (one schema step).
 
-From Jeff: Go on the reclog column; overdue rows.
+From Jeff: Go on the reclog column; overdue rows. Decided 15 Dec: ANSWERS-2.md Q64 A (overdue rows: left out of the report); the go on the reclog column is still asked.
 
 - `6/train-now-one-invocation` — A large org's Train now runs the nightly lead engine inside one function invocation *(§6 line 5753)*
 - `4.6/reclog-rep-by-name` — The recommendation log names its rep by display name (no owner id) *(§4.6 line 4203)*
@@ -1448,7 +1448,7 @@ From Jeff: Go on the reclog column; overdue rows.
 - `4.2/anthropic-auth-header` — Switch both Anthropic calls from legacy x-api-key to Authorization: Bearer *(§4.2 line 2359)*
 - `4.2/ai-model-greyout-test` — The Features panel's grey-out of a model the key cannot call has no test *(§4.2 line 2361)*
 - `4.2/recommendation-get-reminder-rows` — Recommendation report GET counts task-reminders' taskReminder rows in the total *(§4.2 line 2371)*
-- `4.5/overdue-ledger-ignored` — Overdue-task ledger rows are judged 'ignored' and counted in the member's Recommendation report *(§4.5 line 3598 (Left by §0.307 (d)))*
+- `4.5/overdue-ledger-ignored` — Overdue-task ledger rows are judged 'ignored' and counted in the member's Recommendation report *(§4.5 line 3598 (Left by §0.307 (d)))* Decided 15 Dec: ANSWERS-2.md Q64 A (left out, as renewal rows are).
 - `4.5/reclog-owner-id-column` — recommendation_log keys a rep by name: rep scope lost on rename, and the hourly signals' weekly dedup re-fires after a rename — add an owner id column *(§4.5 lines 3599, 3600, 3601 (Left by §0.306 (a), §0.305 (d), §0.304 (b)))*
 - `4.6/reclog-days-500` — recommendation-log.mjs GET with a non-number days is a 500 (invalid date thrown building the statement) *(§4.6 line 3758 (Left by §0.298 (g)))*
 - `4.6/reclog-post-any-actiontype` — recommendation-log.mjs POST takes any actionType — a rep who knows a task id can stop another member's task reminder for good *(§4.6 line 3785 (Found by §0.288 (h)))*
@@ -1457,22 +1457,22 @@ From Jeff: Go on the reclog column; overdue rows.
 
 *When: Before 'Texts, digest, alert job and the server's days'.*
 
-Before the digest batch if possible (4xx ledger, renewal pref-off, whose day, tiny-funnel momentum). The rest are accept-or-fix calls: unsigned rule webhooks, a web-form lead's other actions, lead.converted edges, Slack autolink and marks, visitor words, blank-To doubles, imported leads' events, web leads email Admins and custom fields.
+Before the digest batch if possible (4xx ledger, renewal pref-off, whose day, tiny-funnel momentum). The rest are accept-or-fix calls: unsigned rule webhooks, a web-form lead's other actions, lead.converted edges, Slack autolink and marks, visitor words, blank-To doubles, imported leads' events, web leads email Admins and custom fields. Decided 15 Dec: ANSWERS-2.md Q65 A (renewal pref-off: record nothing when it is off); ANSWERS-2.md Q66 B (whose day: each rep's own; the build reading Claude's, for Jeff to correct); ANSWERS-2.md Q67 A (tiny-funnel momentum: left as is); ANSWERS-2.md Q68 A (4xx ledger: record and carry on, except 'too many'); unsigned rule webhooks, ANSWERS-2.md Q70 A (left unsigned, the note kept); Slack autolink and visitor words, ANSWERS-2.md Q72 A (accepted for now); Slack formatting marks, ANSWERS-2.md Q73 A (accepted); web leads email Admins, ANSWERS-2.md Q74 A (use a rule, said on the card); custom fields on the web form, ANSWERS-2.md Q75 B (built as its own feature; the build reading Claude's, for Jeff to correct); imported leads' events, ANSWERS-2.md Q76 A (none fired, said on the import screen and in the rule editor); lead.converted firing again after a delete, ANSWERS-2.md Q77 A (accepted for now); a member's lead with the web form's id prefix, ANSWERS-2.md Q78 A (refused).
 
-- `2.4/webleads-email-admins` — Web leads: email Admins and Managers on a new web lead *(§2.4 line 1335)*
-- `2.4/webleads-custom-fields` — Web form: custom form fields *(§2.4 line 1338)*
-- `4.5/renewal-ledger-pref-off` — Renewal ledger row written for a recipient whose notification preference is off *(§4.5 line 3595 (Left by §0.311 (c)))*
-- `4.5/team-digest-overdue-day` — Monday team digest counts each rep's overdue tasks by the run's UTC date while its record holds the manager's own date *(§4.5 line 3596 (Left by §0.310 (d)))*
+- `2.4/webleads-email-admins` — Web leads: email Admins and Managers on a new web lead *(§2.4 line 1335)* Decided 15 Dec: ANSWERS-2.md Q74 A (no new email; the web-form card says to add a 'lead created' rule with a typed address; needed before step 83).
+- `2.4/webleads-custom-fields` — Web form: custom form fields *(§2.4 line 1338)* Decided 15 Dec: ANSWERS-2.md Q75 B (build it as its own feature, not the recommended "Not now"; the build reading Claude's, for Jeff to correct before step 83, which may need a step split off for it).
+- `4.5/renewal-ledger-pref-off` — Renewal ledger row written for a recipient whose notification preference is off *(§4.5 line 3595 (Left by §0.311 (c)))* Decided 15 Dec: ANSWERS-2.md Q65 A (record nothing when it is off). To build in step 78.
+- `4.5/team-digest-overdue-day` — Monday team digest counts each rep's overdue tasks by the run's UTC date while its record holds the manager's own date *(§4.5 line 3596 (Left by §0.310 (d)))* Decided 15 Dec: ANSWERS-2.md Q66 B (each rep's own day; the build reading Claude's, for Jeff to correct). To build in step 78.
 - `4.5/blank-to-doubles-stage-email` — A blank-To automation on a stage move doubles the deal's own stage email to the owner *(§4.5 line 3600 (Left by §0.305 (b)))*
-- `4.5/momentum-few-stages` — An org with two or fewer open stages gets no momentum alert *(§4.5 line 3602 (Left by §0.303 (d)))*
-- `4.5/import-leads-no-events` — Imported leads fire no lead.created webhook or automation *(§4.5 line 3725)*
-- `4.4/alert-mail-4xx-ledger` — A rep's alert mail refused outright (4xx) leaves no ledger row, so it is retried at all four passes *(§4.4 line 3299 (Left by §0.348 (c)))*
-- `4.4/rule-webhook-unsigned` — A rule's webhook post is unsigned (Settings → Webhooks signs) *(§4.4 line 3303 (Left by §0.346 (b)))*
+- `4.5/momentum-few-stages` — An org with two or fewer open stages gets no momentum alert *(§4.5 line 3602 (Left by §0.303 (d)))* Decided 15 Dec: ANSWERS-2.md Q67 A (left as is; nothing to build).
+- `4.5/import-leads-no-events` — Imported leads fire no lead.created webhook or automation *(§4.5 line 3725)* Decided 15 Dec: ANSWERS-2.md Q76 A (they stay quiet; the import screen and the rule editor say so; needed before step 83).
+- `4.4/alert-mail-4xx-ledger` — A rep's alert mail refused outright (4xx) leaves no ledger row, so it is retried at all four passes *(§4.4 line 3299 (Left by §0.348 (c)))* Decided 15 Dec: ANSWERS-2.md Q68 A (record and carry on, except 'too many'). To build in step 78.
+- `4.4/rule-webhook-unsigned` — A rule's webhook post is unsigned (Settings → Webhooks signs) *(§4.4 line 3303 (Left by §0.346 (b)))* Decided 15 Dec: ANSWERS-2.md Q70 A (left unsigned, the editor's note kept; nothing to build).
 - `4.4/webform-lead-other-actions` — A web-form lead's other rule actions (task, Slack post) still run on a stranger's lead *(§4.4 line 3306 (Left by §0.343 (e)))*
-- `4.4/lead-converted-edges` — lead.converted edges: a lead created Converted is undated; a restore or re-create fires again; a member can give a lead the web-form id mark; a lead whose date a past save cleared *(§4.4 line 3306 (Left by §0.343 (r), (s), (t), (u)))*
-- `4.4/slack-rule-autolink` — A rule's Slack message on the org's own event auto-links a merged value *(§4.4 line 3326 (Left by §0.334 (g)))*
-- `4.4/visitor-words-past-lead` — A web-form visitor's words still reach rule messages past the lead (deal after Convert, rule-made task) *(§4.4 line 3348 (Left by §0.330 (a)))*
-- `4.4/slack-formatting-marks` — A stranger's mrkdwn formatting still renders, and a typed ``` closes a report's code block *(§4.4 line 3351 (Left by §0.330 (d)); line 3358 (Left by §0.329 (d)))*
+- `4.4/lead-converted-edges` — lead.converted edges: a lead created Converted is undated; a restore or re-create fires again; a member can give a lead the web-form id mark; a lead whose date a past save cleared *(§4.4 line 3306 (Left by §0.343 (r), (s), (t), (u)))* Decided 15 Dec: ANSWERS-2.md Q77 A (a restore or re-create firing again is accepted for now; no separate conversion record); ANSWERS-2.md Q78 A (a member's create or import with the web form's id prefix is refused in words, a backup restore exempt; needed before step 83).
+- `4.4/slack-rule-autolink` — A rule's Slack message on the org's own event auto-links a merged value *(§4.4 line 3326 (Left by §0.334 (g)))* Decided 15 Dec: ANSWERS-2.md Q72 A (accepted for now; nothing to build).
+- `4.4/visitor-words-past-lead` — A web-form visitor's words still reach rule messages past the lead (deal after Convert, rule-made task) *(§4.4 line 3348 (Left by §0.330 (a)))* Decided 15 Dec: ANSWERS-2.md Q72 A (accepted for now; no origin mark on deals or tasks).
+- `4.4/slack-formatting-marks` — A stranger's mrkdwn formatting still renders, and a typed ``` closes a report's code block *(§4.4 line 3351 (Left by §0.330 (d)); line 3358 (Left by §0.329 (d)))* Decided 15 Dec: ANSWERS-2.md Q73 A (accepted, in outside text and report cells alike; nothing to build).
 
 ### 78. Texts, digest, alert job and the server's days
 
@@ -1482,7 +1482,7 @@ The alert job's texts (mention-sms), the digest and alert job, and the server's 
 
 After: AI calls, lead scoring and the recommendation log; Decisions: automations, mail and Slack.
 
-From Jeff: Decisions: automations, mail and Slack first if possible.
+From Jeff: Decisions: automations, mail and Slack first if possible. Decided 15 Dec, those this step waits on: ANSWERS-2.md Q65 A (renewal notices turned off), Q66 B (the team digest's day), Q67 A (short pipelines: nothing to build), Q68 A (a refused alert email), Q69 A (a rep's task handoff).
 
 - `3.5/automations-signal-only-job` — Automations: a rule fires only when the job raises the signal *(§3.5 line 1650)*
 - `3.5/automations-days-overdue-utc` — Automations: days_overdue counts UTC days, like every deal signal *(§3.5 line 1652)*
@@ -1491,7 +1491,7 @@ From Jeff: Decisions: automations, mail and Slack first if possible.
 - `4.5/digest-record-write-fail` — A digest whose digest_sends record fails to write after the email went is sent again on a rerun of that hour *(§4.5 line 3596 (Left by §0.310 (b)))*
 - `4.5/digest-localhour-offsets` — localHourToUtc fires half-hour zones 30 min late, never fires a spring-forward skipped hour, and reads the wall clock not the run's now *(§4.5 line 3596 (Left by §0.310 (c)))*
 - `4.5/renewal-recipients-test-gap` — Renewal notices' recipients are pinned in text only — the integration suite seeds no agreements *(§4.5 line 3599 (Left by §0.306 (c)))*
-- `4.5/rep-handoff-not-texted` — A Sales Rep's handoff of a task or deal to a teammate is never texted (mention-sms 403s the caller as not the owner) *(§4.5 line 3602 (Left by §0.303 (b)))*
+- `4.5/rep-handoff-not-texted` — A Sales Rep's handoff of a task or deal to a teammate is never texted (mention-sms 403s the caller as not the owner) *(§4.5 line 3602 (Left by §0.303 (b)))* Decided 15 Dec: ANSWERS-2.md Q69 A (a task's handoff texts the new owner once).
 - `4.5/stage-texts-window-only` — Stage and win texts are sent only from the deal window — board drag, Lost dialog and import send none *(§4.5 line 3602 (Left by §0.303 (c)))*
 - `4.5/gate-matrix-own-text` — Gate matrix's own-record text requests answer 200 whether or not the own-act skip fires *(§4.5 line 3602 (Left by §0.303 (e)))*
 - `4.5/stage-text-no-author` — A stage text whose last move has no author id is still reported as the caller's after a save that moved nothing *(§4.5 line 3602 (Left by §0.303 (g)))*
@@ -1600,15 +1600,15 @@ Webhooks; confirm-webhook-delete covers that half of delete-no-confirm-settings;
 
 After: Inbound email, web form, lead intake and the one address rule.
 
-From Jeff: Unfired events; subscription cap.
+From Jeff: Unfired events; subscription cap. Decided 15 Dec: ANSWERS-2.md Q79 A (unfired events); ANSWERS-2.md Q80 A (subscription cap).
 
-- `3.5/webhooks-task-overdue-never-fires` — Webhooks vocabulary lists task.overdue and nothing fires it *(§3.5 line 1651)*
+- `3.5/webhooks-task-overdue-never-fires` — Webhooks vocabulary lists task.overdue and nothing fires it *(§3.5 line 1651)* Decided 15 Dec: ANSWERS-2.md Q79 A.
 - `4.3/confirm-webhook-delete` — Webhook endpoint "Delete endpoint" sends the DELETE with no confirm *(§4.3 line 2737)*
 - `4.3/menu-row-disabled-state` — Integrations' MenuRow has no disabled state (Webhooks' Pause/Resume and Delete look pressable while busy) *(§4.3 line 3151)*
 - `4.3/webhooks-delete-dims-one` — Webhooks' Delete dims one row at a time (one deleting id) *(§4.3 line 3152)*
-- `4.5/spiff-claimed-webhook` — The spiff.claimed webhook is offered and never sent *(§4.5 line 3734)*
-- `4.4/webhook-sub-cap` — No cap on webhook subscriptions per org, and a duplicate address is accepted *(§4.4 line 3302 (Left by §0.347 (b)))*
-- `4.4/webhook-unfired-events` — Two listed webhook events (task.overdue, spiff.claimed) are never fired *(§4.4 line 3302 (Left by §0.347 (c)))*
+- `4.5/spiff-claimed-webhook` — The spiff.claimed webhook is offered and never sent *(§4.5 line 3734)* Decided 15 Dec: ANSWERS-2.md Q79 A.
+- `4.4/webhook-sub-cap` — No cap on webhook subscriptions per org, and a duplicate address is accepted *(§4.4 line 3302 (Left by §0.347 (b)))* Decided 15 Dec: ANSWERS-2.md Q80 A.
+- `4.4/webhook-unfired-events` — Two listed webhook events (task.overdue, spiff.claimed) are never fired *(§4.4 line 3302 (Left by §0.347 (c)))* Decided 15 Dec: ANSWERS-2.md Q79 A.
 - `4.4/webhook-address-edit` — A webhook subscription's address cannot be edited on the screen (the PUT accepts one) *(§4.4 line 3302 (Left by §0.347 (e)))*
 - `new/outbound-ip-literal-spelling` — checkDestination's IP-literal check runs on the URL parser's own spelling; an address Node would read differently is not known *(new (critic 37; OPEN_ITEMS Left by §0.345 (d) (:3304)))*
 - `new/outbound-dns-timeout-pause` — A DNS timeout on our own side counts toward a webhook subscription's pause (c-ares ETIMEOUT) *(new (critic 37; OPEN_ITEMS Left by §0.345 (f) (:3304)))*
@@ -1674,14 +1674,14 @@ backup.mjs restore of deal values and links.
 
 After: Backup and export background jobs.
 
-From Jeff: Owner/merged ids on restore.
+From Jeff: Owner/merged ids on restore. Decided 15 Dec: ANSWERS-2.md Q83 A.
 
 - `4.7/restore-under-merged-parent` — A backup restore can land a live account under a merged-away parent; the rail names that parent as live *(§4.7 line 4796)*
 - `4.7/restore-cleanup-unanswered-rows` — Backup restore: rows written whose answer was lost are never link-cleaned (re-run calls them already here) *(§4.7 line 4646)*
 - `4.7/restore-text-profile` — Backup restore: a member profile given as JSON text is stored as a jsonb string and never cleaned *(§4.7 line 4657)*
 - `4.7/restore-empty-id` — Backup restore: a row with id '' is counted restored but never cleaned *(§4.7 line 4676)*
 - `4.6/restore-other-links` — A backup restore keeps the file's values for links its clean-up does not list *(§4.6 line 4075)*
-- `4.6/restore-merged-into-id` — A restored merged-away account or contact lands with a dangling mergedIntoId *(§4.6 line 4134)*
+- `4.6/restore-merged-into-id` — A restored merged-away account or contact lands with a dangling mergedIntoId *(§4.6 line 4134)* Decided 15 Dec: ANSWERS-2.md Q83 A.
 - `4.6/restore-keeps-file-ids` — A backup restore keeps the ids in its file *(§4.6 line 4279)*
 - `4.2/restore-team-notes-unchecked` — A backup restore puts a deal's team notes back unchecked (restoredHistories covers only the two histories) *(§4.2 line 1825)*
 - `4.2/restore-activity-contactid` — After a backup restore clears an activity's first contact, its contactId mirror stays empty *(§4.2 line 2468)*
@@ -1692,7 +1692,7 @@ From Jeff: Owner/merged ids on restore.
 - `4.2/s0297f-restore-pipelines` — A backup restore lands deals and a pipelines list unchecked; the pipelines table it carries is read by nothing *(§4.2 line 2532)*
 - `4.6/restore-double-encodes-dispatch` — The restore double-encodes the lists of a hand-made Dispatch file (backup.mjs JSONB_KEYS) *(§4.6 line 3924)*
 - `4.4/restore-clears-clerk-ids` — A restore's clean-up clears a settings-list Clerk id that names a live member *(§4.4 line 3238 (Left by §0.326 (a)))*
-- `4.4/restore-owner-merged` — Restore stores Tier-1 rows' ownerId and mergedIntoId as the file has them *(§4.4 line 3537)*
+- `4.4/restore-owner-merged` — Restore stores Tier-1 rows' ownerId and mergedIntoId as the file has them *(§4.4 line 3537)* Decided 15 Dec: ANSWERS-2.md Q83 A.
 
 ### 89. Restore: members, run limits and Dispatch coverage
 
@@ -1702,16 +1702,16 @@ Restore members and run limits; LinkedIn as filed (§0.334 (k)). backups-dispatc
 
 After: Restore: a deal's values, links and ids.
 
-From Jeff: Member login/role; self-manager words; error classes.
+From Jeff: Member login/role; self-manager words; error classes. Decided 15 Dec: ANSWERS-2.md Q84 A (self-manager words); ANSWERS-2.md Q85 A (error classes).
 
-- `4.7/restore-error-classes` — Backup restore: decide whether SQLSTATE classes 42 and 54 count as refused (54000, 42703 said 'Restore the file again', which never lands) *(§4.7 line 4663)*
+- `4.7/restore-error-classes` — Backup restore: decide whether SQLSTATE classes 42 and 54 count as refused (54000, 42703 said 'Restore the file again', which never lands) *(§4.7 line 4663)* Decided 15 Dec: ANSWERS-2.md Q85 A.
 - `4.7/restore-outage-time-limit` — Backup restore: during an outage the row fallback can outlast the function's time limit (how long unverified) *(§4.7 line 4668)*
 - `4.7/restore-refused-cause-log` — Backup restore: a refused row's cause goes to console.warn only (Netlify log visibility unverified) *(§4.7 line 4672)*
 - `4.6/restore-member-login-role` — A restore keeps a restored member's login link and role from the file *(§4.6 line 4123)*
 - `4.6/restore-name-note-words` — The restore's naming note miscounts a kept-out row and says 'by their address' for the id fallback *(§4.6 line 4170)*
 - `4.6/restore-renamed-member-records` — A restore renames only the member; restored records still carry the old name, now another member's *(§4.6 line 4179)*
 - `4.3/restore-team-name-id-pair` — Backup restore does not pair a restored member's team name with its id *(§4.3 line 2619)*
-- `4.6/restore-self-manager-words` — A restore's member named as their own manager is counted as 'links that named no record of this organization' — wrong words *(§4.6 line 3952)*
+- `4.6/restore-self-manager-words` — A restore's member named as their own manager is counted as 'links that named no record of this organization' — wrong words *(§4.6 line 3952)* Decided 15 Dec: ANSWERS-2.md Q84 A.
 - `4.4/restore-sync-limit` — A restore by id runs inside the synchronous function: past about 15,000 rows it would pass the 60 s limit *(§4.4 line 3309 (Left by §0.340 (m)))*
 - `4.4/backups-dispatch-partial` — Backups: plans, plan visits and time off are still not carried (the entry 'Backups carry no Dispatch' is partly stale) *(§4.4 line 3499)*
 - `new/restore-linkedin-as-filed` — A backup restore keeps a LinkedIn address as filed, and the website is not refused *(new (critic 37; OPEN_ITEMS Left by §0.334 (k) (:3330)))*
@@ -1724,7 +1724,7 @@ API answers and the pages describing them.
 
 After: Restore: members, run limits and Dispatch coverage.
 
-From Jeff: SDK cards.
+From Jeff: SDK cards. Decided 15 Dec: ANSWERS-2.md Q86 A.
 
 - `6/public-api-db-pagination` — Public API pagination in the database *(§6 line 5734)*
 - `4.6/public-api-nan-limit` — The public API's limit/page let a non-number through; ?limit=abc answers every row *(§4.6 line 4313)*
@@ -1738,7 +1738,7 @@ From Jeff: SDK cards.
 - `4.2/s0297e-api-pipeline-id` — Public API and webhooks hand out the stored pipeline id; API filters by it (a deal drawn in the default one not answered for its id) *(§4.2 line 2531)*
 - `4.5/public-api-rep-text` — The public API's ?rep= matches the stored Sales Rep text, not the owner *(§4.5 line 3601 (Left by §0.304 (c)))*
 - `4.4/api-docs-upserts` — API page says 'Upserts by id' for the accounts and contacts PUTs (not read whether true) *(§4.4 line 3306 (Left by §0.343 (w)))*
-- `4.4/sdk-cards` — API keys page's SDK cards name packages not known to be the product's *(§4.4 line 3328 (Left by §0.334 (i)))*
+- `4.4/sdk-cards` — API keys page's SDK cards name packages not known to be the product's *(§4.4 line 3328 (Left by §0.334 (i)))* Decided 15 Dec: ANSWERS-2.md Q86 A.
 
 ### 91. Integration suites test the real role gate
 
@@ -1785,19 +1785,19 @@ Scoped run over the server hardening and integrations group, dev push, then the 
 
 On Jeff's go per step, after prod ship 3 has deployed to both sites: a read-only duplicate count per index (ad-hoc DB script, naming its host), then each additive index applied to main by Jeff's hand; then the old document_links_unique_idx dropped (read pg_indexes first to confirm the org_id index exists). Each read back from pg_indexes after.
 
-- `new/unique-indexes-main-apply` — Apply the additive unique indexes (one login one technician; jobs/invoices/documents; the pending lead request; the backup audit index) to the shared Neon main, each after a fresh duplicate count shows zero - only once prod ship 3 runs the code that answers each violation in words *(new (z_rev2_problems n=13; CLAUDE.md §0.318 precedent))*
+- `new/unique-indexes-main-apply` — Apply the additive unique indexes (one login one technician; jobs/invoices/documents; the pending lead request; the backup audit index) to the shared Neon main, each after a fresh duplicate count shows zero - only once prod ship 3 runs the code that answers each violation in words *(new (z_rev2_problems n=13; CLAUDE.md §0.318 precedent))* Decided 15 Dec: ANSWERS-2.md Q62 A (the users name unique index is applied here too, once a read-only count shows no pairs; Jeff runs the apply).
 - `new/document-links-old-index-drop` — Drop document_links_unique_idx (documentId, recordType, recordId) once prod ship 3 runs the code naming the org_id index in its onConflictDoNothing *(new (z_rev2_problems n=14; documents.mjs:544, db/schema.ts:1392))*
 
 ### 96. Decisions: Dispatch and data protection (Jeff)
 
 *When: Before the Dispatch group.*
 
-Plan-discount billing, Queue-panel job editing, whether a Technician sees job money, an erased address in a customer list, and an erasure's Undo. Decided 15 Dec: a Technician and job money, ANSWERS-2.md Q37 A (money and private fields left out, a plan's price too).
+Plan-discount billing, Queue-panel job editing, whether a Technician sees job money, an erased address in a customer list, and an erasure's Undo. Decided 15 Dec: a Technician and job money, ANSWERS-2.md Q37 A (money and private fields left out, a plan's price too). Decided 15 Dec: an erased address in a customer list, ANSWERS-2.md Q82 A (keep the customer, remove the address; needed before step 87); an erasure's Undo, ANSWERS-2.md Q81 A (an Admin may reopen, with a reason; needed before step 86).
 
 - `2.4/call-queue-panel-job-edit` — Small call: editing a job in the Dispatch Queue panel *(§2.4 line 1326)*
 - `4.6/technician-job-money` — A Technician is handed the money on their own jobs (invoice, costs, line prices, status-link token, PO, notice trail) *(§4.6 line 3779 (Found by §0.288 (b)))* Decided 15 Dec: ANSWERS-2.md Q37 A.
-- `4.4/erased-customer-list` — A Dispatch customer whose address list names an erased address is left out of backups whole *(§4.4 line 3308 (Left by §0.341 (b)))*
-- `4.4/erasure-undo` — An erasure marked Completed by mistake has no undo *(§4.4 line 3308 (Left by §0.341 (e)))*
+- `4.4/erased-customer-list` — A Dispatch customer whose address list names an erased address is left out of backups whole *(§4.4 line 3308 (Left by §0.341 (b)))* Decided 15 Dec: ANSWERS-2.md Q82 A.
+- `4.4/erasure-undo` — An erasure marked Completed by mistake has no undo *(§4.4 line 3308 (Left by §0.341 (e)))* Decided 15 Dec: ANSWERS-2.md Q81 A.
 - `4.4/plan-coverage-billing` — Nothing reads a plan's covered job types or discount *(§4.4 line 3530)*
 
 ### 97. Quotes server and Quotes tab
@@ -2125,16 +2125,16 @@ Full harness on the pushed tree, exit 0; ship master.
 
 *When: Before the first paying customer.*
 
-A planning sitting: Clerk B2B add-on vs 20 members; dev on its own Neon branch, decided with the Clerk Production move and whether UKG's data is kept; scalability targets; how an org is closed and purged; deploy-version reload; CORS allow list; server error bodies in logs; the users name unique index (you said 'record now, decide later'); webhook secrets stored in plain text vs encrypted.
+A planning sitting: Clerk B2B add-on vs 20 members; dev on its own Neon branch, decided with the Clerk Production move and whether UKG's data is kept; scalability targets; how an org is closed and purged; deploy-version reload; CORS allow list; server error bodies in logs; the users name unique index (you said 'record now, decide later'); webhook secrets stored in plain text vs encrypted. Decided 15 Dec: ANSWERS-2.md Q61 A (dev on its own Neon branch, before the first paying customer); ANSWERS-2.md Q62 A (the users name unique index: added with the other unique indexes, steps 75 and 95); webhook secrets, ANSWERS-2.md Q71 A (encrypted).
 
 - `2.3/clerk-seats-pricing` — Pricing decision: Clerk B2B add-on vs. the 20-member limit, and the Seat usage card's '50 seats' *(§2.3 line 1128)*
 - `2.3/clerk-production-migration` — Clerk Production instance migration, with an org_id sweep planned before cutover *(§2.3 line 1131)*
 - `2.3/scalability-check` — Scalability check: set targets, a read-only scalability map, then volume/load tests on a staging copy *(§2.3 line 1163)*
-- `2.3/separate-dev-prod-db` — Separate the dev and prod databases (dev on its own Neon branch) *(§2.3 line 1186)*
+- `2.3/separate-dev-prod-db` — Separate the dev and prod databases (dev on its own Neon branch) *(§2.3 line 1186)* Decided 15 Dec: ANSWERS-2.md Q61 A.
 - `5/deploy-version-reload` — A tab loaded before a deploy keeps old screens that save to new functions; send bundle version, refuse/offer reload *(§5 line 5444)*
 - `6/cors-allow-list` — CORS allow-list (parked) *(§6 line 5736)*
-- `2.4/schema-users-name-unique-idx` — Schema: unique index on users (org + normalized name) to close §0.196's race *(§2.4 line 1273)*
-- `4.4/webhook-secret-plaintext` — Webhook signing secret is stored in plain text *(§4.4 line 3302 (Left by §0.347 (d)))*
+- `2.4/schema-users-name-unique-idx` — Schema: unique index on users (org + normalized name) to close §0.196's race *(§2.4 line 1273)* Decided 15 Dec: ANSWERS-2.md Q62 A (built with step 75's indexes, applied to main in step 95).
+- `4.4/webhook-secret-plaintext` — Webhook signing secret is stored in plain text *(§4.4 line 3302 (Left by §0.347 (d)))* Decided 15 Dec: ANSWERS-2.md Q71 A (encrypt them: a new column, every row written back encrypted, the plain column retired; a batch with a set deploy order and a database step of Jeff's, which has no step of its own in this plan yet).
 - `4.4/server-error-body-logs` — serverErrorBody logs drizzle's whole message (bound values) at 62 call sites in 58 functions *(§4.4 line 3302 (Left by §0.347 (g)))*
 - `4.4/close-org` — Closing an org is not built: no cancellation record, no purge of live rows, files or audit log, and schedules and backups keep running *(§4.4 line 3307 (Left by §0.342 (a)); line 3308 (Left by §0.341 (a)))*
 
@@ -2363,7 +2363,7 @@ From Jeff: Features question.
 - `6/color-audit-regenerate` — Regenerate docs/design/color-audit.md §5 if the audit resumes *(§6 line 5728)*
   Waits on the colour audit resuming (on hold).
 - `6/date-typed-columns` — Date-typed columns (several dates are varchar) *(§6 line 5735)*
-  A type change on the shared DB; decide alongside separating dev and prod.
+  A type change on the shared DB; decide alongside separating dev and prod. The separation is decided 15 Dec: ANSWERS-2.md Q61 A (dev on its own Neon branch); the column types themselves are still to be decided.
 - `6/itest-flake-watch` — Integration suite flaked once (two roster tests at 10-12 s) — capture text if it recurs *(§6 line 5750)*
   Waits on a recurrence.
 - `4.6/maker-name-stale` — A stored maker's name (quotes, deals, products) goes stale when the member is renamed *(§4.6 line 4341)*
@@ -2582,30 +2582,30 @@ Each is asked when its batch comes up.
    - No / unsure: keep it
    Why: A Jeff check; the fallback is safe to remove only if every token carries the v2 org claim.
 
-34. **Go on the additive unique indexes, each after a read-only duplicate count shows zero: one login one technician; jobs/invoices/documents unique indexes; a rep's pending request for a lead (4.8/lead-request-claim); the backup audit index (4.4/backup-audit-index); plus the schema comment. On the TEST database during this batch; on the shared main by your hand only after prod ship 3, once the code that answers each violation in words runs on dev and prod.** *(for Additive unique indexes (one schema step))*
+34. **Go on the additive unique indexes, each after a read-only duplicate count shows zero: one login one technician; jobs/invoices/documents unique indexes; a rep's pending request for a lead (4.8/lead-request-claim); the backup audit index (4.4/backup-audit-index); plus the schema comment. On the TEST database during this batch; on the shared main by your hand only after prod ship 3, once the code that answers each violation in words runs on dev and prod.** *(for Additive unique indexes (one schema step))* Decided 15 Dec: ANSWERS-2.md Q62 A (the users name unique index joins this list; the go on the others is still asked here).
    - **Go on all: TEST database now, main by your hand after prod ship 3** (recommended)
    - Go on some (name them)
    - Not now
    Why: Dev and prod share main: an index applied before prod runs the new code turns prod's old paths (e.g. a restore's technician cleanup, a second pending lead request) into raw 500s. CLAUDE.md's §0.318 precedent built the index after production shipped the code. A duplicate already stored would fail the build, hence the counts first.
 
-35. **Go on a nullable owner id column on recommendation_log (test DB, then main by your hand)? And overdue-ledger-ignored: judge those rows by completion, or leave them out as renewal rows are?** *(for AI calls, lead scoring and the recommendation log)*
+35. **Go on a nullable owner id column on recommendation_log (test DB, then main by your hand)? And overdue-ledger-ignored: judge those rows by completion, or leave them out as renewal rows are?** *(for AI calls, lead scoring and the recommendation log)* Decided 15 Dec for the overdue rows: ANSWERS-2.md Q64 A (left out); the go on the column is still asked.
    - **Go on the column; leave overdue rows out** (recommended)
    - Go on the column; judge by completion
    - No column (keep the rep name)
    Why: Column: additive and nullable, ends the name key (§0.349 rule). Overdue rows: Claude's choice for consistency with the renewal rows; no recommendation recorded.
 
-36. **webhook-unfired-events: task.overdue and spiff.claimed are listed but never fired. Fire or take off?** *(for Webhooks screen, events and outbound edges)*
+36. **webhook-unfired-events: task.overdue and spiff.claimed are listed but never fired. Fire or take off?** *(for Webhooks screen, events and outbound edges)* Decided 15 Dec: ANSWERS-2.md Q79 A.
    - **Fire spiff.claimed at the claim's create; take task.overdue off until a scheduled overdue scan exists** (recommended)
    - Fire both
    - Take both off
-   Why: Claude's: spiff.claimed has one firing point (spiff-claims.mjs create); task.overdue has no moment to fire from today.
+   Why: Claude's: spiff.claimed has one firing point (spiff-claims.mjs create); task.overdue is found today only by the scheduled alert job (pipeline-alerts.mjs), and only for orgs with an active task.overdue automation rule (corrected 15 Dec: it read "has no moment to fire from today").
 
-37. **webhook-sub-cap: add a cap on subscriptions per org and refuse a duplicate address?** *(for Webhooks screen, events and outbound edges)*
+37. **webhook-sub-cap: add a cap on subscriptions per org and refuse a duplicate address?** *(for Webhooks screen, events and outbound edges)* Decided 15 Dec: ANSWERS-2.md Q80 A.
    - **Yes: cap 25, refuse an address the org already holds** (recommended)
    - No
    Why: The entry suggests 25.
 
-38. **restore-owner-merged: what does a restore do with a file's ownerId and mergedIntoId?** *(for Restore: a deal's values, links and ids)*
+38. **restore-owner-merged: what does a restore do with a file's ownerId and mergedIntoId?** *(for Restore: a deal's values, links and ids)* Decided 15 Dec: ANSWERS-2.md Q83 A.
    - **Keep each only where it names a live member / record of this org, else clear and count it** (recommended)
    - Always clear
    - Keep as filed
@@ -2617,17 +2617,17 @@ Each is asked when its batch comes up.
    - Leave filed
    Why: CLAUDE.md §0.340 states that rule for a restored member; it may already close this.
 
-40. **restore-self-manager-words: count self-manager clears apart, in their own words?** *(for Restore: members, run limits and Dispatch coverage)*
+40. **restore-self-manager-words: count self-manager clears apart, in their own words?** *(for Restore: members, run limits and Dispatch coverage)* Decided 15 Dec: ANSWERS-2.md Q84 A.
    - **Yes** (recommended)
    - No
    Why: Recommended in the item.
 
-41. **restore-error-classes: do SQLSTATE classes 42 and 54 count as refused (54000 and 42703 said 'Restore the file again', which never lands)?** *(for Restore: members, run limits and Dispatch coverage)*
+41. **restore-error-classes: do SQLSTATE classes 42 and 54 count as refused (54000 and 42703 said 'Restore the file again', which never lands)?** *(for Restore: members, run limits and Dispatch coverage)* Decided 15 Dec: ANSWERS-2.md Q85 A.
    - **Yes: refused** (recommended)
    - No
    Why: Claude's: a retry can never land, so 'try again' misleads.
 
-42. **sdk-cards: are @accelerep/sdk, the PyPI/RubyGems packages and github.com/accelerep/go yours?** *(for Public API, API keys panel and API docs)*
+42. **sdk-cards: are @accelerep/sdk, the PyPI/RubyGems packages and github.com/accelerep/go yours?** *(for Public API, API keys panel and API docs)* Decided 15 Dec: ANSWERS-2.md Q86 A.
    - **Not mine: take the cards off** (recommended)
    - Not mine: mark them planned
    - Mine: keep
