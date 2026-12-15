@@ -187,7 +187,7 @@ Written for the NOW answers. If the 8 Dec full run and the two scoped runs stand
 - `4.4/jobs-first-prod-runs` — Read the background jobs' first real runs on prod after the ship (alert job heartbeat and lease; backup background run) *(§4.4 line 3297 (Left by §0.348 (a)); line 3308 (Left by §0.341 (d)))*
 - `4.4/outbound-real-tls` — Before any prod ship: a real post from the deployed dev site to a receiver Jeff controls (audit stream, a TEST subscription, a TEST rule's webhook) *(§4.4 line 3304 (Left by §0.345 (a)); line 3303 (§0.346 (a)); line 3302 (§0.347 (a)))* Done 15 Dec: the audit stream and a TEST subscription delivered over real https (each 200); a TEST rule's webhook did not post — the unawaited rule run (OPEN_ITEMS 4.5, High), its post unproven until that is fixed.
 - `4.4/encryption-key-secret` — Mark SETTINGS_ENCRYPTION_KEY 'Contains secret values' in Netlify (first read how that meets 'same value for all contexts' and whether any build step reads it) *(§4.4 line 3308 (Left by §0.341 (i)(2)))*
-- `4.4/backup-hand-run-qa` — Hand-run the backup job over Accelerep QA alone before the ship *(§4.4 line 3309 (Left by §0.340 (j)))*
+- `4.4/backup-hand-run-qa` — Hand-run the backup job over Accelerep QA alone before the ship *(§4.4 line 3309 (Left by §0.340 (j)))* Done 15 Dec: a scheduled snapshot taken and stored (230 records), the 17 Oct row past retention deleted, nothing mailed (OPEN_ITEMS Left by §0.340 (j)); the Download in Settings → Backup still to check.
 
 ### 4. Sitting: rep-deals B4, B5, B6 browser checks (Jeff)
 
