@@ -227,12 +227,12 @@ From the harness copy: node scripts/mutate-scope.mjs --base 8992b24 (last pushed
 
 *When: Any time; the scoped-harness trace before push 2.*
 
-Yes/no: the scoped harness traces edited tests (recommended); amend the bash-heredoc memory note; correct CLAUDE.md's persistent-data line to 'the save, then the app's copy'; close the 'accept it' guard-shape entries.
+Yes/no: the scoped harness traces edited tests (recommended); amend the bash-heredoc memory note; correct CLAUDE.md's persistent-data line to 'the save, then the app's copy'; close the 'accept it' guard-shape entries. Decided 15 Dec: ANSWERS-2.md Q115 A (CLAUDE.md's persistent-data line: correct it); ANSWERS-2.md Q116 A (the guard-shape entries: close all four as accepted, one standing rule in the guide); ANSWERS-2.md Q117 A (the scoped harness traces edited tests).
 
-- `6/scoped-harness-traced-reads` — Scoped harness reads tests' files statically; 48+ suites build paths at run time and are read short *(§6 line 5617)*
+- `6/scoped-harness-traced-reads` — Scoped harness reads tests' files statically; 48+ suites build paths at run time and are read short *(§6 line 5617)* Decided 15 Dec: ANSWERS-2.md Q117 A (build it before step 14's scoped run). No build step lists it yet.
 - `6/memory-note-amendment` — Approve the bash-heredoc-backslashes memory-note amendment (Write tool and \uXXXX) *(§6 line 5712)*
-- `4.6/claudemd-persistent-data-order` — CLAUDE.md's persistent-data line has the order wrong (save first, then the app's copy) *(§4.6 line 4309)*
-- `4.4/guard-shape-limits-accept` — Guard scan shape limits marked 'Recommended: accept it': close as accepted (or keep as notes) *(§4.4 lines 3319, 3332, 3347, 3367 (Left by §0.335 (f), §0.334 (n), §0.331 (b), §0.329 (m)))*
+- `4.6/claudemd-persistent-data-order` — CLAUDE.md's persistent-data line has the order wrong (save first, then the app's copy) *(§4.6 line 4309)* Decided 15 Dec: ANSWERS-2.md Q115 A (update the line).
+- `4.4/guard-shape-limits-accept` — Guard scan shape limits marked 'Recommended: accept it': close as accepted (or keep as notes) *(§4.4 lines 3319, 3332, 3347, 3367 (Left by §0.335 (f), §0.334 (n), §0.331 (b), §0.329 (m)))* Decided 15 Dec: ANSWERS-2.md Q116 A (close as accepted).
 
 ### 7. B7 Reports gate and slicer by member id
 
@@ -703,12 +703,12 @@ Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of t
 
 *When: Before the Pipeline batch.*
 
-Small calls, each with options in OPEN_ITEMS: header open deals vs won only, a Closed Lost column, a Slack bulk stage summary, QA seed history, a create's won date, the AI score prompt's scope, a person shown twice, kanban touch drag (after a touch-screen try), a rejected claim's hold. The calls that gate a batch are in 'questions'. Decided 15 Dec: a create's won date (ANSWERS-2.md Q1 A), a rejected claim's hold (Q3 A), a person shown twice (Q8 A), the header's open deals beside a won-only list (Q12 A), a Closed Lost column (Q13 A), the kanban touch drag (Q14 A, a long press; the touch-screen try still to be made). Decided 15 Dec: ANSWERS-2.md Q63 A (the AI score prompt's scope: the whole deal, as now).
+Small calls, each with options in OPEN_ITEMS: header open deals vs won only, a Closed Lost column, a Slack bulk stage summary, QA seed history, a create's won date, the AI score prompt's scope, a person shown twice, kanban touch drag (after a touch-screen try), a rejected claim's hold. The calls that gate a batch are in 'questions'. Decided 15 Dec: a create's won date (ANSWERS-2.md Q1 A), a rejected claim's hold (Q3 A), a person shown twice (Q8 A), the header's open deals beside a won-only list (Q12 A), a Closed Lost column (Q13 A), the kanban touch drag (Q14 A, a long press; the touch-screen try still to be made). Decided 15 Dec: ANSWERS-2.md Q63 A (the AI score prompt's scope: the whole deal, as now). Decided 15 Dec: ANSWERS-2.md Q120 A (QA seed history: no, leave it).
 
 - `2.4/call-header-open-deals-won-only` — Small call: header's '0 open deals' beside a won-only list *(§2.4 line 1324)* Decided 15 Dec: ANSWERS-2.md Q12 A.
 - `2.4/call-closed-lost-column` — Small call: a Closed Lost column on Funnel and Kanban *(§2.4 line 1325)* Decided 15 Dec: ANSWERS-2.md Q13 A.
 - `2.4/call-slack-bulk-stage-summary` — Small call: a Slack summary line for a bulk stage move *(§2.4 line 1329)*
-- `2.4/call-qa-seed-history` — Small call: whether the QA seed writes a history *(§2.4 line 1333)*
+- `2.4/call-qa-seed-history` — Small call: whether the QA seed writes a history *(§2.4 line 1333)* Decided 15 Dec: ANSWERS-2.md Q120 A (no; nothing to build).
 - `4.2/create-stage-won-date` — A deal create takes the body's stageChangedDate and wonDate as sent *(§4.2 line 1826)* Decided 15 Dec: ANSWERS-2.md Q1 A.
 - `4.2/ai-score-prompt-scope` — What the AI score's prompt may name within an org (contacts/activities of other reps) *(§4.2 line 1991)* Decided 15 Dec: ANSWERS-2.md Q63 A (the whole deal, as now; nothing to build).
 - `4.2/person-shown-twice` — One person shown twice when a deal's names and ids are out of step and the caller lacks that contact *(§4.2 line 1998)* Decided 15 Dec: ANSWERS-2.md Q8 A.
@@ -808,7 +808,7 @@ Each is your call; nothing is written without you naming it, and nothing destruc
 
 *When: Before the merge batches.*
 
-Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Claude strike them. Managers merging by API with no screen decided 15 Dec (ANSWERS-2.md Q19 A: Admins only). Past merges paging decided 15 Dec (ANSWERS-2.md Q32 A: keep the latest 50), and twins on import, no longer deferred (Q23 A: refuse the row in words). The §0.207 defaults decided 15 Dec (ANSWERS-2.md Q33 A: all kept; the §0.206 rollup veto is struck - the App rollup is gone).
+Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Claude strike them. Managers merging by API with no screen decided 15 Dec (ANSWERS-2.md Q19 A: Admins only). Past merges paging decided 15 Dec (ANSWERS-2.md Q32 A: keep the latest 50), and twins on import, no longer deferred (Q23 A: refuse the row in words). The §0.207 defaults decided 15 Dec (ANSWERS-2.md Q33 A: all kept; the §0.206 rollup veto is struck - the App rollup is gone). The owner of a company a contact import makes decided 15 Dec (ANSWERS-2.md Q100 A: the importer, by member id).
 
 - `4.7/past-merges-no-paging` — Past merges lists only the latest 50 merges of a kind, no paging; older Undo only by log id *(§4.7 line 4883)* Decided 15 Dec: ANSWERS-2.md Q32 A.
 - `4.7/manager-merge-api-no-screen` — A Manager may merge and undo by the API, with no screen (merge.mjs role gate admits Managers; Find & merge is Admin-only Settings) *(§4.7 line 4889)* Decided 15 Dec: ANSWERS-2.md Q19 A.
@@ -820,7 +820,7 @@ Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Cl
 - `4.8/twins-import` — Account, contact and deal CSV imports plan over the rep's own list, so a name only another rep's account has becomes a new account or company, or refuses a new deal *(§4.8 line 5284)* Decided 15 Dec: ANSWERS-2.md Q23 A.
 - `4.2/d22-forged-restore-parent` — An Admin's marked PUT naming a parent for a never-lifted top-level account is taken as a restore (open deals left on the new site) *(§4.2 line 2219)* Decided 15 Dec: ANSWERS-2.md Q28 A.
 - `4.2/contact-scan-safe-to-merge` — The contact duplicate scan still says "These are safe to merge." (matches by company text, not the link) *(§4.2 line 2300)* Decided 15 Dec: ANSWERS-2.md Q34 A.
-- `4.2/contact-import-company-owner` — A new company the contact import makes has no owner *(§4.2 line 2309)*
+- `4.2/contact-import-company-owner` — A new company the contact import makes has no owner *(§4.2 line 2309)* Decided 15 Dec: ANSWERS-2.md Q100 A.
 - `4.2/undo-refused-deleted-link` — A delete's Undo of a record linking a record deleted since is refused and the record stays deleted *(§4.2 line 2385)* Decided 15 Dec: ANSWERS-2.md Q25 A.
 - `4.2/link-refusal-words` — The link refusal's words fit another org's record, not a deleted one (deals, Dispatch, claim modal, rule modal, New version) *(§4.2 line 2447)* Decided 15 Dec: ANSWERS-2.md Q26 A.
 
@@ -1042,12 +1042,12 @@ Left after Q11 A struck the managedReps entries: whether Manager writes are scop
 
 *When: Before the Members server batch; stored-maker before the Quote PDF/templates batch.*
 
-Refuse a member at an erased address; one stored-maker rule (app id, name read live: recommended; it gates the quote templates and the notNow maker-name-stale); field-level member write (decided 15 Dec: ANSWERS-2.md Q10 A, built in the Members server batch); the words for a member create's title and an all-failed invite; an address on another row. Decided 15 Dec: ANSWERS-2.md Q48 A (a member at an erased address is refused, in words); ANSWERS-2.md Q49 A (an address on another row: stopped, with a page saying why); ANSWERS-2.md Q50 A (an all-failed invite: the server marks the rows that may have gone); ANSWERS-2.md Q51 A (a member create's title: by what happened).
+Refuse a member at an erased address; one stored-maker rule (app id, name read live: recommended; it gates the quote templates and the notNow maker-name-stale); field-level member write (decided 15 Dec: ANSWERS-2.md Q10 A, built in the Members server batch); the words for a member create's title and an all-failed invite; an address on another row. Decided 15 Dec: ANSWERS-2.md Q48 A (a member at an erased address is refused, in words); ANSWERS-2.md Q49 A (an address on another row: stopped, with a page saying why); ANSWERS-2.md Q50 A (an all-failed invite: the server marks the rows that may have gone); ANSWERS-2.md Q51 A (a member create's title: by what happened). Decided 15 Dec: ANSWERS-2.md Q88 A (the stored-maker rule: app id, name read live; one table per batch, quote templates first).
 
 - `4.8/invite-all-failed-marker` — The invitations' all-failed 400 holds Send even when every row was simply invalid; a server marker on rows that may have gone would tell them apart *(§4.8 line 5086)* Decided 15 Dec: ANSWERS-2.md Q50 A.
 - `4.8/member-create-title` — A member create that landed with an unreadable answer is titled 'Failed to Save User'; the window's edit path (handleEditUser) is opened by no screen *(§4.8 line 5434)* Decided 15 Dec: ANSWERS-2.md Q42 A (the unused edit path, handleEditUser, is removed); ANSWERS-2.md Q51 A (the title).
 - `4.2/s0296c-address-on-other-row` — A member whose address is on another login's row has no row here and uses the app as a Sales Rep of nobody *(§4.2 line 2539)* Decided 15 Dec: ANSWERS-2.md Q49 A.
-- `4.5/stored-maker-rule` — One rule for a stored maker: createdBy/ownerName hold a member name in some tables and a Clerk id in others — decide app id, then a batch per table *(§4.5 line 3707)*
+- `4.5/stored-maker-rule` — One rule for a stored maker: createdBy/ownerName hold a member name in some tables and a Clerk id in others — decide app id, then a batch per table *(§4.5 line 3707)* Decided 15 Dec: ANSWERS-2.md Q88 A.
 - `4.6/member-field-level-write` — Member writes put back a racing write: a Pin, Admin's manager save vs ?me, user-role.mjs (P18), PUT ?me role (P19) — a field-level write would close all *(§4.6 lines 3875, 3985)* Decided 15 Dec: ANSWERS-2.md Q10 A.
 - `4.4/member-at-erased-address` — A member added after an erasure, at the erased address, keeps every record holding it *(§4.4 line 3308 (Left by §0.341 (c)))* Decided 15 Dec: ANSWERS-2.md Q48 A.
 
@@ -1136,7 +1136,7 @@ users.mjs saves and its email/Clerk sync; another member's mobile/SMS/signature 
 
 After: Bell, badges and the Notifications tab.
 
-From Jeff: pin-extra-read.
+From Jeff: pin-extra-read. Decided 15 Dec: ANSWERS-2.md Q118 A (keep the extra read).
 
 - `4.6/first-signin-email-name` — A first sign-in with no name in Clerk names the row by the full email address *(§4.6 line 4153)*
 - `4.6/users-sync-name-drift` — users-sync reports every numbered member as name drift on every sync *(§4.6 line 4167)*
@@ -1152,7 +1152,7 @@ From Jeff: pin-extra-read.
 - `4.2/users-name-255` — users.mjs does not cut a name to 255 *(§4.2 line 2334)*
 - `4.6/users-invitations-seats-answer` — users.mjs GET ?invitations=pending and ?seats=true answer rep/Dispatcher/Technician/ReadOnly 200 with the name directory; only a Manager gets 403 *(§4.6 line 3780 (Found by §0.288 (c)))*
 - `4.6/users-invite-null-500` — users.mjs invite with a null entry or non-string email is a 500 after earlier entries were invited; a null body is a 500 *(§4.6 line 3784 (Found by §0.288 (g)))*
-- `4.6/pin-extra-read` — The member's own Pin reads the member's row again (one extra query per Pin) *(§4.6 line 3892)*
+- `4.6/pin-extra-read` — The member's own Pin reads the member's row again (one extra query per Pin) *(§4.6 line 3892)* Decided 15 Dec: ANSWERS-2.md Q118 A (keep it; nothing to build).
 - `4.6/users-put-name-unknown-noop` — users PUT: bare {id,name} over stored First/Last stored as the old name with a 200; unknown keys dropped silently; a no-change PUT writes a user.updated row *(§4.6 line 3928 (P20))*
 - `4.6/delete-clears-managerid` — Deleting a member (or revoking an invitation) leaves their id in other members' profile.managerId *(§4.6 line 3938)*
 - `4.6/email-lowercase` — The users PUT trims an email but does not lowercase it *(§4.6 line 3947 (P33))*
@@ -1247,11 +1247,11 @@ From Jeff: Nothing (Q16 answered).
 
 *When: Before the Settings panels batch.*
 
-Empty-brace folders; per-rep email templates; email templates on a lead. Decided 15 Dec: ANSWERS-2.md Q55 B (per-rep email templates: build them); ANSWERS-2.md Q56 A (email templates on a lead: yes, same as contacts).
+Empty-brace folders; per-rep email templates; email templates on a lead. Decided 15 Dec: ANSWERS-2.md Q55 B (per-rep email templates: build them); ANSWERS-2.md Q56 A (email templates on a lead: yes, same as contacts). Decided 15 Dec: ANSWERS-2.md Q119 A (empty-brace folders: delete all three).
 
 - `2.4/email-per-rep-templates` — Personal (per-rep) email templates *(§2.4 line 1339)* Decided 15 Dec: ANSWERS-2.md Q55 B (build it; the build reading Claude's, for Jeff to correct). No build step lists it yet: step 65, or a step split off for it.
 - `2.4/email-templates-on-lead` — Email templates on a lead *(§2.4 line 1340)* Decided 15 Dec: ANSWERS-2.md Q56 A (build it). No build step lists it yet: step 65, or with Q55's if that is split off.
-- `4.8/empty-brace-folders` — Three empty folders under src, left by a brace expansion *(§4.8 line 5428)*
+- `4.8/empty-brace-folders` — Three empty folders under src, left by a brace expansion *(§4.8 line 5428)* Decided 15 Dec: ANSWERS-2.md Q119 A (delete all three).
 
 ### 65. Settings panel saves, leave guards and refusal words
 
@@ -1792,13 +1792,13 @@ On Jeff's go per step, after prod ship 3 has deployed to both sites: a read-only
 
 *When: Before the Dispatch group.*
 
-Plan-discount billing, Queue-panel job editing, whether a Technician sees job money, an erased address in a customer list, and an erasure's Undo. Decided 15 Dec: a Technician and job money, ANSWERS-2.md Q37 A (money and private fields left out, a plan's price too). Decided 15 Dec: an erased address in a customer list, ANSWERS-2.md Q82 A (keep the customer, remove the address; needed before step 87); an erasure's Undo, ANSWERS-2.md Q81 A (an Admin may reopen, with a reason; needed before step 86).
+Plan-discount billing, Queue-panel job editing, whether a Technician sees job money, an erased address in a customer list, and an erasure's Undo. Decided 15 Dec: a Technician and job money, ANSWERS-2.md Q37 A (money and private fields left out, a plan's price too). Decided 15 Dec: an erased address in a customer list, ANSWERS-2.md Q82 A (keep the customer, remove the address; needed before step 87); an erasure's Undo, ANSWERS-2.md Q81 A (an Admin may reopen, with a reason; needed before step 86). Decided 15 Dec: Queue-panel job editing, ANSWERS-2.md Q96 A (keep the one editor; nothing to build); plan-discount billing, ANSWERS-2.md Q98 B (build it, not the recommended wait; the build reading, a batch of its own at step 104's place, is Claude's, for Jeff to correct before the build).
 
-- `2.4/call-queue-panel-job-edit` — Small call: editing a job in the Dispatch Queue panel *(§2.4 line 1326)*
+- `2.4/call-queue-panel-job-edit` — Small call: editing a job in the Dispatch Queue panel *(§2.4 line 1326)* Decided 15 Dec: ANSWERS-2.md Q96 A (nothing to build).
 - `4.6/technician-job-money` — A Technician is handed the money on their own jobs (invoice, costs, line prices, status-link token, PO, notice trail) *(§4.6 line 3779 (Found by §0.288 (b)))* Decided 15 Dec: ANSWERS-2.md Q37 A.
 - `4.4/erased-customer-list` — A Dispatch customer whose address list names an erased address is left out of backups whole *(§4.4 line 3308 (Left by §0.341 (b)))* Decided 15 Dec: ANSWERS-2.md Q82 A.
 - `4.4/erasure-undo` — An erasure marked Completed by mistake has no undo *(§4.4 line 3308 (Left by §0.341 (e)))* Decided 15 Dec: ANSWERS-2.md Q81 A.
-- `4.4/plan-coverage-billing` — Nothing reads a plan's covered job types or discount *(§4.4 line 3530)*
+- `4.4/plan-coverage-billing` — Nothing reads a plan's covered job types or discount *(§4.4 line 3530)* Decided 15 Dec: ANSWERS-2.md Q98 B (built at step 104's place).
 
 ### 97. Quotes server and Quotes tab
 
@@ -1808,7 +1808,7 @@ quotes.mjs and QuotesTab in one pass. Of 4.8/churn-inline-components (notNow), i
 
 After: Scoped run and dev push 7, then prod ship 3.
 
-From Jeff: Catalog price.
+From Jeff: Catalog price. Decided 15 Dec: ANSWERS-2.md Q87 A.
 
 - `3.2/quote-to-job-deep-link` — A deep link from the quote card to its job *(§3.2 line 1538)*
 - `3.2/quote-activity-from-status` — The quote Activity list is derived from the current status, so earlier steps vanish *(§3.2 line 1572)*
@@ -1824,7 +1824,7 @@ From Jeff: Catalog price.
 - `4.8/quote-margin-deal-discount` — Est. margin and the average discount leave out the deal discount *(§4.8 line 5118)*
 - `4.8/quote-error-org-switch` — quoteModalError follows the user to another org *(§4.8 line 5199)*
 - `4.8/quote-edit-fallback-row` — A quote edit whose answer names no quote puts the sent body in the list (lines, totals and maker lost until a reload) *(§4.8 line 5438)*
-- `4.2/quote-price-from-catalog` — Quotes: the server prices from the line's own list price; products.minPrice never enforced (rep can lower price at 0% discount, no approval) *(§4.2 line 2476)*
+- `4.2/quote-price-from-catalog` — Quotes: the server prices from the line's own list price; products.minPrice never enforced (rep can lower price at 0% discount, no approval) *(§4.2 line 2476)* Decided 15 Dec: ANSWERS-2.md Q87 A.
 - `4.2/quote-two-lines-one-product` — Quotes: the server takes two lines of one product (editor refuses; compare/analytics assume one) *(§4.2 line 2483)*
 - `4.4/quote-line-job-overflow` — A quote line's total can overflow the job's decimal(10,2); and a held quantity with more than two decimals is shown as stored *(§4.4 line 3318 (Left by §0.335 (e)); line 3330 (Left by §0.334 (l)))*
 - `4.4/samepercent-json` — A held discount stored as a list or object is refused again: add a JSON hold in samePercent *(§4.4 line 3331 (Left by §0.334 (m)))*
@@ -1837,22 +1837,22 @@ PDF/email, Price Book, templates and the invoices screen (invoices.mjs reads the
 
 After: Quotes server and Quotes tab.
 
-From Jeff: Rep helper; stored-maker rule (Decisions: members and profiles); invoice default tax.
+From Jeff: Rep helper; stored-maker rule (Decisions: members and profiles); invoice default tax. Decided 15 Dec: ANSWERS-2.md Q88 A (stored-maker rule); ANSWERS-2.md Q89 A (rep helper); ANSWERS-2.md Q91 B (invoice default tax: no).
 
-- `3.2/invoice-default-tax-no-quote` — An invoice whose job came from no quote is rated 0 unless the request names a rate *(§3.2 line 1542)*
+- `3.2/invoice-default-tax-no-quote` — An invoice whose job came from no quote is rated 0 unless the request names a rate *(§3.2 line 1542)* Decided 15 Dec: ANSWERS-2.md Q91 B (no tax unless a rate is named, as now; nothing to build — the build reading Claude's, for Jeff to correct before this step).
 - `3.2/per-org-payment-terms` — Per-org default payment terms (today the quote's, else DEFAULT_PAYMENT_TERMS) *(§3.2 line 1544)*
 - `3.2/invoices-grid-clips` — The Invoices table's fixed grid clips Total and Status at narrow widths *(§3.2 line 1574)*
 - `3.2/quote-templates-line-items` — Quote templates: a line-items editor *(§3.2 line 1576)*
 - `3.2/quote-templates-empty-state` — Quote templates: an empty state instead of the invented DEFAULT_QUOTE_TEMPLATES an Admin's Save persists *(§3.2 line 1577)*
-- `4.2/customer-docs-rep-rule` — A customer's documents name the rep by no one rule (PDF, quote email, on-screen preview, print copy) *(§4.2 line 1820)*
+- `4.2/customer-docs-rep-rule` — A customer's documents name the rep by no one rule (PDF, quote email, on-screen preview, print copy) *(§4.2 line 1820)* Decided 15 Dec: ANSWERS-2.md Q89 A (the preview and print copy match the PDF; the email keeps the sender).
 - `4.3/company-profile-preview-identity` — Company profile's live preview names the org differently from its quotes ("Your Company", city line format) *(§4.3 line 2569)*
 - `4.8/quote-pdf-printable` — The quote PDF draws the org's name, status, figures and footer without printable() *(§4.8 line 5110)*
 - `4.8/quote-untaxed-mark` — The quote PDF and email don't mark an untaxed line *(§4.8 line 5115)*
-- `4.8/quote-pdf-after-switch` — A quote PDF answered after another quote was opened still downloads *(§4.8 line 5116)*
-- `4.8/quote-template-blocks-clip` — A quote template's starting blocks are cut off at 260 px and never scroll *(§4.8 line 5333)*
+- `4.8/quote-pdf-after-switch` — A quote PDF answered after another quote was opened still downloads *(§4.8 line 5116)* Decided 15 Dec: ANSWERS-2.md Q90 A.
+- `4.8/quote-template-blocks-clip` — A quote template's starting blocks are cut off at 260 px and never scroll *(§4.8 line 5333)* Decided 15 Dec: ANSWERS-2.md Q92 A.
 - `4.2/product-custom-off-no-price` — A product switched off custom with no list price keeps 0 (reads list-priced at $0) *(§4.2 line 2488)*
 - `4.2/price-book-inactive-reload` — A product set inactive leaves the Price Book after a reload and cannot be set active again *(§4.2 line 2489)*
-- `4.5/quote-template-mock-maker` — A quote template's Duplicate stamps createdBy/createdByName from a mock member (CURRENT_USER 'Bea Chen') *(§4.5 line 3707)*
+- `4.5/quote-template-mock-maker` — A quote template's Duplicate stamps createdBy/createdByName from a mock member (CURRENT_USER 'Bea Chen') *(§4.5 line 3707)* Decided 15 Dec: ANSWERS-2.md Q88 A (the maker's app id; quote templates are the first table).
 - `4.6/billing-contact-unchecked` — A quote's billingContact is free text mailed as written — never checked against contacts nor through emailOrNull (a placeholder address is mailed) *(§4.6 line 3763 (Left by §0.314 (b)))*
 - `4.4/product-delete-encode` — Product Delete sends its id unencoded and claims success when nothing matched *(§4.4 line 3327 (Left by §0.334 (h)))*
 
@@ -1864,13 +1864,13 @@ Held select values, with Accounts' Industry/Segment/Type (Filed by B6 (e)).
 
 After: Quote PDF, email, Price Book, quote templates and invoices.
 
-From Jeff: Words; inactive holders.
+From Jeff: Words; inactive holders. Decided 15 Dec: ANSWERS-2.md Q93 A (inactive holders; the words are still asked).
 
 - `4.4/held-selects-display-only` — About 30 display-only selects still draw a held value as their first option or None: draw it as itself, disabled *(§4.4 line 3242 (Left by §0.327 (d)); origin line 3221 (Left by §0.320 (a)))*
 - `4.4/held-selects-guard-widen` — Widen THE GUARD (held-options) to compare each select's value with its options *(§4.4 line 3221 (Left by §0.320 (a)))*
 - `4.4/cselect-held-rule` — The house custom select CSelect draws a held value as its placeholder: add the held option as a disabled row *(§4.4 line 3243 (Left by §0.327 (e)))*
 - `4.4/held-words` — Pick one family of words for held options and move the older ones over (including the stale 'Deleted template' read) *(§4.4 line 3244 (Left by §0.327 (f)); also line 3221 (Left by §0.320 (b)), line 3227 (Left by §0.321 (f)))*
-- `4.4/inactive-held-choice` — An inactive service plan or technician a customer holds is drawn '(inactive)' as a live choice: grey it out, or keep it *(§4.4 line 3221 (Left by §0.320 (c)))*
+- `4.4/inactive-held-choice` — An inactive service plan or technician a customer holds is drawn '(inactive)' as a live choice: grey it out, or keep it *(§4.4 line 3221 (Left by §0.320 (c)))* Decided 15 Dec: ANSWERS-2.md Q93 A (grey it out).
 - `4.4/time-off-grid-bare-id` — Work Schedules grid names a removed time-off type by its bare id *(§4.4 line 3229 (Left by §0.322 (b)))*
 - `new/held-industry-segment-type` — Accounts' Industry, Segment and Type filter selects draw a held value as 'All' instead of as itself, disabled (§0.320 held-option rule) *(new (critics 9 and 25; 'Filed by B6' (e)))*
 
@@ -1895,13 +1895,13 @@ New Job create path and the customer rule.
 
 After: Dispatch board bugs.
 
-From Jeff: Twice-created; merged customer name.
+From Jeff: Twice-created; merged customer name. Decided 15 Dec: ANSWERS-2.md Q94 A (twice-created); ANSWERS-2.md Q95 A (merged customer name).
 
 - `3.5/dispatch-job-create-transaction` — A dispatch job create in one transaction (one server endpoint for customer, location, job) *(§3.5 line 1638)*
 - `4.8/newjob-ids-by-sent` — New Job's ids are keyed by what it sends: a press corrected after a lost answer makes a second job or customer *(§4.8 line 5085)*
 - `4.8/newjob-first-address-default` — The first address New Job makes for an existing customer is marked default, even beside one another member set since *(§4.8 line 5085)*
-- `4.8/newjob-twice-created` — A New Job sent twice at once writes 'Job created' twice, and the second press's number overwrites the first's *(§4.8 line 5085)*
-- `4.4/merged-customer-name` — Dispatch customer keeps the name of an account merged away; decide what a merge does when a survivor ends with two customers *(§4.4 line 3166)*
+- `4.8/newjob-twice-created` — A New Job sent twice at once writes 'Job created' twice, and the second press's number overwrites the first's *(§4.8 line 5085)* Decided 15 Dec: ANSWERS-2.md Q94 A (fixed in this batch).
+- `4.4/merged-customer-name` — Dispatch customer keeps the name of an account merged away; decide what a merge does when a survivor ends with two customers *(§4.4 line 3166)* Decided 15 Dec: ANSWERS-2.md Q95 A (the customer keeps its name; the merge's words name it).
 - `4.4/itest-unused-seed` — dispatch-customer.itest still seeds D_RES and its quote, unused *(§4.4 line 3392 (Left by §0.318 (c)))*
 - `4.4/placeholder-customer-server` — Resolve a won deal placeholder's customer on the server (screen and server disagree on twins and on deal-text vs account-name) *(§4.4 line 3393 and line 3441)*
 - `4.4/newjob-retry-location` — A New Job retry with a changed address leaves the first location on the customer *(§4.4 line 3407)*
@@ -1943,7 +1943,7 @@ Dispatch forms and the Technician view; the four DispatchTab native time inputs 
 
 After: Office job writes and the Jobs editor.
 
-From Jeff: Time-off lock.
+From Jeff: Time-off lock. Decided 15 Dec: ANSWERS-2.md Q97 A.
 
 - `4.8/dispatch-forms-typed-dropped` — Text typed into a vehicle, unit, plan or customer form while its Save is out is dropped when the save lands *(§4.8 line 5085)*
 - `4.8/dispatch-panels-left-unsaid` — Dispatch panels left while a press is out say nothing of its answer *(§4.8 line 5085)*
@@ -1958,27 +1958,27 @@ From Jeff: Time-off lock.
 - `4.4/time-off-delete-confirm` — Work Schedules' time-off Delete has no confirm *(§4.4 line 3565)*
 - `4.4/technician-section-component` — TechnicianView defines Section inside itself, so every card remounts (typed notes lost) *(§4.4 line 3571)*
 - `4.4/jobs-during-block` — jobsDuringBlock may include completed or placeholder jobs in time off's unassign list: read it *(§4.4 line 3583)*
-- `4.4/time-off-save-lock` — Time off has no one-save-at-a-time lock *(§4.4 line 3584)*
+- `4.4/time-off-save-lock` — Time off has no one-save-at-a-time lock *(§4.4 line 3584)* Decided 15 Dec: ANSWERS-2.md Q97 A.
 - `4.4/recordvisit-200` — recordVisit treats a 200 with no visit as a refusal ('(HTTP 200)') *(§4.4 line 3585)*
 
 ### 104. Dispatch service plans, technicians and licence levels
 
 *dispatch · L · low*
 
-Plans and technicians; the two 4b-4 waits moved to 4b-4.
+Plans and technicians; the two 4b-4 waits moved to 4b-4. Decided 15 Dec: ANSWERS-2.md Q98 B (plan billing, `4.4/plan-coverage-billing`, is built at this step's place as a batch of its own; the build reading Claude's, for Jeff to correct before the build).
 
 After: Dispatch forms, guards and the Technician view; 4b-4 Settings lists: links and delete guards.
 
-From Jeff: Plan template column; dangling deletes.
+From Jeff: Plan template column; dangling deletes. Decided 15 Dec: ANSWERS-2.md Q99 A (dangling deletes).
 
 - `4.4/licence-drop-race` — A technician or job given a licence level between a licence save's read and its write keeps a dropped or renamed level *(§4.4 line 3233 (Left by §0.324 (b)) and line 3236 (Left by §0.325 (a)))*
 - `4.4/closed-job-level-rename` — After a rename onto a dropped level's name, a closed job reads as the other level *(§4.4 line 3234 (Left by §0.324 (c)))*
 - `4.4/equipmentids-note` — DispatchTab's job-template note calls equipmentIds FK ids; they are kinds *(§4.4 line 3462)*
 - `4.4/crewbuilder-unused` — CrewBuilderView's unscheduledJobs / scheduledJobs are computed and never read *(§4.4 line 3484)*
-- `4.4/dispatch-delete-dangling` — Deletes leave Dispatch links dangling (technician, vehicle, unit, plan, job) *(§4.4 line 3486)*
+- `4.4/dispatch-delete-dangling` — Deletes leave Dispatch links dangling (technician, vehicle, unit, plan, job) *(§4.4 line 3486)* Decided 15 Dec: ANSWERS-2.md Q99 A.
 - `4.4/renewal-no-plan` — A customer's plan that names no plan still counts as covered for renewals *(§4.4 line 3510)*
 - `4.4/plan-template-varchar` — A plan's visit template id is varchar(50): a longer list id is a 500 *(§4.4 line 3520)*
-- `4.4/plans-delete-counts` — The plans DELETE counts only customers (jobs and plan visits hold a plan too) *(§4.4 line 3527)*
+- `4.4/plans-delete-counts` — The plans DELETE counts only customers (jobs and plan visits hold a plan too) *(§4.4 line 3527)* Decided 15 Dec: ANSWERS-2.md Q99 A.
 - `4.4/crew-vehicle-id` — Crew builder prints a technician's vehicle id, not its name *(§4.4 line 3537)*
 - `4.4/tech-vehicle-pairing` — The technician↔vehicle pairing is kept twice with nothing keeping the two in step *(§4.4 line 3537)*
 
@@ -2010,7 +2010,7 @@ From Jeff: Preset buttons.
 
 *importers · L · low*
 
-Importers; the server's duplicate-name check (§0.294 (i)). A rep's import row whose name only another rep's account has (`4.8/twins-import`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q23 A (refused in words).
+Importers; the server's duplicate-name check (§0.294 (i)). A rep's import row whose name only another rep's account has (`4.8/twins-import`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q23 A (refused in words). A new company the contact import makes (`4.2/contact-import-company-owner`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q100 A (owned by the importer, by member id).
 
 After: Dispatch settings panels.
 
@@ -2045,7 +2045,7 @@ From Jeff: handleEditUser.
 - `6/0.207-stale-4.7-citations` — Five comments and one test title cite OPEN_ITEMS §4.7 for what it no longer holds *(§6 line 5549)*
 - `6/handleEditUser-no-caller` — useUserHandlers `handleEditUser` has no caller — remove or give it a screen *(§6 line 5577)* Decided 15 Dec: ANSWERS-2.md Q42 A.
 - `6/migrate-blue-era-summary` — scripts/migrate-blue-era.mjs summary still counts the two files §0.198 deleted *(§6 line 5677)*
-- `6/unused-binding-pass` — Class-wide unused-binding pass with a committed parse guard (§0.198 leftovers) *(§6 line 5699)*
+- `6/unused-binding-pass` — Class-wide unused-binding pass with a committed parse guard (§0.198 leftovers) *(§6 line 5699)* Decided 15 Dec: ANSWERS-2.md Q114 A (App's Log-from-calendar, on this item's list in OPEN_ITEMS, stays: it is wired in step 118).
 - `6/stray-fixture` — Delete stray tracked fixture `tests/fixtures/scanners/dupes-jsx-attribute - Copy.jsx` *(§6 line 5717)*
 - `6/canEdit-unread` — App.jsx `canEdit` declared and never read *(§6 line 5749)*
 - `6/app-stray-blank-lines` — App.jsx stray blank lines left by §0.187 *(§6 line 5767)*
@@ -2062,7 +2062,7 @@ The rest of the harness scripts (stale setError mutants, the full harness's AMBI
 
 After: Unused bindings, dead code and housekeeping.
 
-From Jeff: Self-pin floor; the setError re-point.
+From Jeff: Self-pin floor; the setError re-point. Decided 15 Dec: ANSWERS-2.md Q118 A (both: raise the floor to its count, re-point the two mutants).
 
 - `6/count-floors-room` — Raise five count floors that still have room, and judge the rest *(§6 line 5470)*
 - `6/order-pin-scan-limits` — Order-pin scan matches presence checks by spelling, not binding *(§6 line 5471)*
@@ -2072,12 +2072,12 @@ From Jeff: Self-pin floor; the setError re-point.
 - `6/mutate-scope-isFile-dup` — mutate-scope.mjs `isFile` duplicates _likely.mjs `repoIsFile` *(§6 line 5494)*
 - `6/bare-pin-repeated-line` — A bare pin passes when a later edit repeats its line — scan for pinned literals occurring more than once *(§6 line 5570)*
 - `6/harness-anchor-ambiguous-full` — Full harness mutates an anchor's first match unwarned — print AMBIGUOUS and make every entry unique *(§6 line 5580)*
-- `6/self-pin-floor` — Self-pin scan floor lagged the pin count (was 17 with 20 pins) *(§6 line 5659)*
+- `6/self-pin-floor` — Self-pin scan floor lagged the pin count (was 17 with 20 pins) *(§6 line 5659)* Decided 15 Dec: ANSWERS-2.md Q118 A (raise it to its count; read 15 Dec, the floor is 33 with 55 pins).
 - `6/indexOf-order-pins` — Ordering pins of indexOf vs indexOf pass when the first text is gone *(§6 line 5665)*
 - `6/approval-routing-gauge-slice` — approval-routing.test.mjs reads 'the gauge' to QuotesTab's end *(§6 line 5672)*
 - `6/role-list-scan-frozen` — Second-role-list scan misses `Object.freeze([...])`; APPROVER_ROLES sits outside roles.js *(§6 line 5768)*
 - `6/harness-label-counts` — Harness labels and test messages name older counts *(§6 line 5800)*
-- `4.3/harness-stale-seterror-mutants` — Two older harness entries (Slack Save and request, §0.98, §0.170) mutate to a setError B-3c removed *(§4.3 line 2824)*
+- `4.3/harness-stale-seterror-mutants` — Two older harness entries (Slack Save and request, §0.98, §0.170) mutate to a setError B-3c removed *(§4.3 line 2824)* Decided 15 Dec: ANSWERS-2.md Q118 A (re-point them, each proved caught).
 - `4.8/late-scan-local-helpers` — The late-answer scan doesn't follow shared-state sets through local helpers (DocumentUploadRail submit's close(), useCoachingNotes reload(), useDocuments report()) *(§4.8 line 5085)*
 - `4.8/documents-writers-outside-scan` — useDocuments' createDocument and addDocumentVersion are outside the late-answer scan's writer set *(§4.8 line 5085)*
 - `4.8/part5-test-stubs` — Part 5's tests stub dbWrite's answer without 'unknown' (the Sales Manager's saveExtra reads writeSettings') *(§4.8 line 5086)*
@@ -2101,9 +2101,9 @@ From Jeff: Clerk CI user.
 
 Error tracking.
 
-From Jeff: Vendor/plan.
+From Jeff: Vendor/plan. Decided 15 Dec: ANSWERS-2.md Q101 A (Sentry, free tier to start).
 
-- `2.3/error-tracking-alerts` — Before customers: add error tracking and alerts *(§2.3 line 1194)*
+- `2.3/error-tracking-alerts` — Before customers: add error tracking and alerts *(§2.3 line 1194)* Decided 15 Dec: ANSWERS-2.md Q101 A.
 
 ### 112. Scoped run and dev push 9 (Jeff)
 
@@ -2125,36 +2125,36 @@ Full harness on the pushed tree, exit 0; ship master.
 
 *When: Before the first paying customer.*
 
-A planning sitting: Clerk B2B add-on vs 20 members; dev on its own Neon branch, decided with the Clerk Production move and whether UKG's data is kept; scalability targets; how an org is closed and purged; deploy-version reload; CORS allow list; server error bodies in logs; the users name unique index (you said 'record now, decide later'); webhook secrets stored in plain text vs encrypted. Decided 15 Dec: ANSWERS-2.md Q61 A (dev on its own Neon branch, before the first paying customer); ANSWERS-2.md Q62 A (the users name unique index: added with the other unique indexes, steps 75 and 95); webhook secrets, ANSWERS-2.md Q71 A (encrypted).
+A planning sitting: Clerk B2B add-on vs 20 members; dev on its own Neon branch, decided with the Clerk Production move and whether UKG's data is kept; scalability targets; how an org is closed and purged; deploy-version reload; CORS allow list; server error bodies in logs; the users name unique index (you said 'record now, decide later'); webhook secrets stored in plain text vs encrypted. Decided 15 Dec: ANSWERS-2.md Q61 A (dev on its own Neon branch, before the first paying customer); ANSWERS-2.md Q62 A (the users name unique index: added with the other unique indexes, steps 75 and 95); webhook secrets, ANSWERS-2.md Q71 A (encrypted). Decided 15 Dec: ANSWERS-2.md Q102 A (Clerk's add-on: bought when a customer needs more than 20 members); ANSWERS-2.md Q103 B (scalability targets: 100 orgs, 50 users and 100,000 records each); ANSWERS-2.md Q104 A (a tab opened before a deploy: refused, with a reload offered); ANSWERS-2.md Q105 A (the CORS allow list stays parked); ANSWERS-2.md Q106 A (failure logs: the code and the request id only); ANSWERS-2.md Q107 A (an org is closed and purged by the app, at 90 days); ANSWERS-2.md Q108 A (who closes an org: only Jeff, on the customer's written request); ANSWERS-2.md Q109 B (the audit log is kept while the account is active and deleted with the rest at cancellation; the policy's wording waits on Jeff's legal review); ANSWERS-2.md Q110 B (design some of the six parked design questions now, listed under 'Not now'); still from Jeff: which ones.
 
-- `2.3/clerk-seats-pricing` — Pricing decision: Clerk B2B add-on vs. the 20-member limit, and the Seat usage card's '50 seats' *(§2.3 line 1128)*
+- `2.3/clerk-seats-pricing` — Pricing decision: Clerk B2B add-on vs. the 20-member limit, and the Seat usage card's '50 seats' *(§2.3 line 1128)* Decided 15 Dec: ANSWERS-2.md Q102 A (20 members per org at first, the add-on when a signed customer needs more; the '50 seats' is out of date, removed in §0.168).
 - `2.3/clerk-production-migration` — Clerk Production instance migration, with an org_id sweep planned before cutover *(§2.3 line 1131)*
-- `2.3/scalability-check` — Scalability check: set targets, a read-only scalability map, then volume/load tests on a staging copy *(§2.3 line 1163)*
+- `2.3/scalability-check` — Scalability check: set targets, a read-only scalability map, then volume/load tests on a staging copy *(§2.3 line 1163)* Decided 15 Dec: ANSWERS-2.md Q103 B (the targets: 100 orgs, 50 users and 100,000 records each, 250 online at once; the build reading Claude's, for Jeff to correct before the build). The map and the tests have no step of their own in this plan yet.
 - `2.3/separate-dev-prod-db` — Separate the dev and prod databases (dev on its own Neon branch) *(§2.3 line 1186)* Decided 15 Dec: ANSWERS-2.md Q61 A.
-- `5/deploy-version-reload` — A tab loaded before a deploy keeps old screens that save to new functions; send bundle version, refuse/offer reload *(§5 line 5444)*
-- `6/cors-allow-list` — CORS allow-list (parked) *(§6 line 5736)*
+- `5/deploy-version-reload` — A tab loaded before a deploy keeps old screens that save to new functions; send bundle version, refuse/offer reload *(§5 line 5444)* Decided 15 Dec: ANSWERS-2.md Q104 A (refuse an old version, offer the reload; its build has no step of its own in this plan yet).
+- `6/cors-allow-list` — CORS allow-list (parked) *(§6 line 5736)* Decided 15 Dec: ANSWERS-2.md Q105 A (it stays parked).
 - `2.4/schema-users-name-unique-idx` — Schema: unique index on users (org + normalized name) to close §0.196's race *(§2.4 line 1273)* Decided 15 Dec: ANSWERS-2.md Q62 A (built with step 75's indexes, applied to main in step 95).
 - `4.4/webhook-secret-plaintext` — Webhook signing secret is stored in plain text *(§4.4 line 3302 (Left by §0.347 (d)))* Decided 15 Dec: ANSWERS-2.md Q71 A (encrypt them: a new column, every row written back encrypted, the plain column retired; a batch with a set deploy order and a database step of Jeff's, which has no step of its own in this plan yet).
-- `4.4/server-error-body-logs` — serverErrorBody logs drizzle's whole message (bound values) at 62 call sites in 58 functions *(§4.4 line 3302 (Left by §0.347 (g)))*
-- `4.4/close-org` — Closing an org is not built: no cancellation record, no purge of live rows, files or audit log, and schedules and backups keep running *(§4.4 line 3307 (Left by §0.342 (a)); line 3308 (Left by §0.341 (a)))*
+- `4.4/server-error-body-logs` — serverErrorBody logs drizzle's whole message (bound values) at 62 call sites in 58 functions *(§4.4 line 3302 (Left by §0.347 (g)))* Decided 15 Dec: ANSWERS-2.md Q106 A (the code and the request id only; its build has no step of its own in this plan yet).
+- `4.4/close-org` — Closing an org is not built: no cancellation record, no purge of live rows, files or audit log, and schedules and backups keep running *(§4.4 line 3307 (Left by §0.342 (a)); line 3308 (Left by §0.341 (a)))* Decided 15 Dec: ANSWERS-2.md Q107 A (built in the app: a cancelled mark, everything stopped at once, the data deleted at 90 days; a large batch with no step of its own in this plan yet); ANSWERS-2.md Q108 A (only Jeff marks one cancelled, on the customer's written request); ANSWERS-2.md Q109 B (the audit log is the customer's data: no age limit, deleted with the rest; the build reading Claude's, for Jeff to correct before the build; the policy's new wording waits on Jeff's legal review).
 
 ### 115. Feature: report schedules, prompt gaps and a Pipeline dimension
 
 *features · L · low*
 
-Optional features last (the features question: after the security batches; critics 11/15). Takes 4.4/reports-pipeline-dim (a new reportQuery dimension and filter over pipelineReader), an optional feature like the rest.
+Optional features last (the features question: after the security batches; critics 11/15). Takes 4.4/reports-pipeline-dim (a new reportQuery dimension and filter over pipelineReader), an optional feature like the rest. Decided 15 Dec: ANSWERS-2.md Q111 A (all of them, after prod ship 4, in this plan's order; this answers each 'From Jeff: Features question' in steps 115-117 and 120-125).
 
 After: Prod ship 4.
 
 From Jeff: Features question.
 
-- `3.5/reports-prompt-interpreter-gaps` — Reports: the prompt interpreter's gaps (no top N, no team/territory filter, no compare-to, quarter grouping reads as months) *(§3.5 line 1656)*
+- `3.5/reports-prompt-interpreter-gaps` — Reports: the prompt interpreter's gaps (no top N, no team/territory filter, no compare-to, quarter grouping reads as months) *(§3.5 line 1656)* Decided 15 Dec: ANSWERS-2.md Q111 A.
 - `3.5/reports-schedule-recipients-roster` — Reports: schedule recipients are roster members only *(§3.5 line 1658)*
 - `3.5/reports-one-hour-slot` — Reports: one hour slot per schedule *(§3.5 line 1659)*
 - `3.5/reports-email-table-cadence` — Reports: the email is a table, not the chart, and names the cadence, not the time *(§3.5 line 1660)*
 - `3.5/reports-next-send-card` — Reports: no 'next send' time on the card *(§3.5 line 1661)*
 - `4.5/report-delivery-link` — A report delivery's 'Open in Accelerep' opens the front page, not the report — add a report link kind and a Reports-tab reader *(§4.5 line 3689)*
-- `4.4/reports-pipeline-dim` — Reports cannot be cut to one pipeline: add a Pipeline dimension and filter *(§4.4 line 3369 (Left by §0.328 (b)))*
+- `4.4/reports-pipeline-dim` — Reports cannot be cut to one pipeline: add a Pipeline dimension and filter *(§4.4 line 3369 (Left by §0.328 (b)))* Decided 15 Dec: ANSWERS-2.md Q111 A.
 
 ### 116. Feature: quota board
 
@@ -2168,7 +2168,7 @@ From Jeff: Features question.
 
 - `4.2/quota-fy-picker` — Reports has no fiscal-year picker; custom dates carry no quota (prorated not built) *(§4.2 line 1896)*
 - `4.2/quota-phone-layout` — Quota board on a phone, and Home's quota card on a phone, are not laid out *(§4.2 line 1905)*
-- `4.2/quota-monthly-attainment` — Month-by-month attainment *(§4.2 line 1919)*
+- `4.2/quota-monthly-attainment` — Month-by-month attainment *(§4.2 line 1919)* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 - `4.2/quota-csv-import` — Quota CSV import *(§4.2 line 1919)*
 - `4.2/quota-copy-last-year` — "Copy last year's plans" button *(§4.2 line 1920)*
 - `4.2/quota-last-quarter-reminder` — Last-quarter quota reminder *(§4.2 line 1920)*
@@ -2182,7 +2182,7 @@ Optional.
 From Jeff: Features question.
 
 - `3.6/calendar-own-meeting-load` — Calendar view: Tasks → Calendar loads its own meetings for the day/week on screen (today reads what Home fetched) *(§3.6 line 1681)*
-- `3.6/calendar-week-view` — Calendar view: a Week view *(§3.6 line 1684)*
+- `3.6/calendar-week-view` — Calendar view: a Week view *(§3.6 line 1684)* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 - `3.6/calendar-all-day-drawn` — Calendar view: draw all-day meetings (today counted in 'This week', not drawn) *(§3.6 line 1685)*
 - `3.6/calendar-real-last-synced` — Calendar view: the real last-synced time ('Synced · Google · 2m ago' is fixed text) *(§3.6 line 1687)*
 - `3.6/calendar-home-link` — Calendar view: Home's meeting line links to it *(§3.6 line 1688)*
@@ -2200,14 +2200,14 @@ Optional; Google verification follows it.
 
 After: Feature: Calendar view and Home's meetings.
 
-From Jeff: Company calendar role; picker; log from calendar.
+From Jeff: Company calendar role; picker; log from calendar. Decided 15 Dec: ANSWERS-2.md Q112 A (company calendar role: a member's own calendar only, no fallback); ANSWERS-2.md Q113 A (picker: not now, the main calendar only); ANSWERS-2.md Q114 A (log from calendar: wire it).
 
 - `3.6/calendar-clickable-grid` — Calendar view: a block opens what it shows, an empty hour offers a new meeting *(§3.6 line 1689)*
-- `3.6/google-real-meetings` — Real Google meetings: New meeting (start/end, place, invitees, invites sent), edit and delete following it (event id kept), success/failure message, permission widened from read-only to events *(§3.6 line 1693)*
-- `3.6/company-calendar-role-check` — Decide who may add to a company calendar — calendar-add-event falls back to it with no role check *(§3.6 line 1703)*
-- `3.6/google-calendar-picker` — Only the primary Google calendar is read, 100 events at most — a calendar picker *(§3.6 line 1707)*
-- `4.1/log-from-calendar-dead` — Log from calendar is dead code (state and two handlers with no caller) — wire it or remove it *(§4.1 line 1801)*
-- `4.4/calendar-add-event` — calendar-add-event writes into the Admin's connected calendar for any member with no connection of their own (latent) *(§4.4 line 3293 (Found by §0.336's map (h)))*
+- `3.6/google-real-meetings` — Real Google meetings: New meeting (start/end, place, invitees, invites sent), edit and delete following it (event id kept), success/failure message, permission widened from read-only to events *(§3.6 line 1693)* Decided 15 Dec: ANSWERS-2.md Q111 A (build it, after prod ship 4).
+- `3.6/company-calendar-role-check` — Decide who may add to a company calendar — calendar-add-event falls back to it with no role check *(§3.6 line 1703)* Decided 15 Dec: ANSWERS-2.md Q112 A (own calendar only, no fallback to the company's).
+- `3.6/google-calendar-picker` — Only the primary Google calendar is read, 100 events at most — a calendar picker *(§3.6 line 1707)* Decided 15 Dec: ANSWERS-2.md Q113 A (not built in this step; looked at again after real meetings ship).
+- `4.1/log-from-calendar-dead` — Log from calendar is dead code (state and two handlers with no caller) — wire it or remove it *(§4.1 line 1801)* Decided 15 Dec: ANSWERS-2.md Q114 A (wire it, in this step).
+- `4.4/calendar-add-event` — calendar-add-event writes into the Admin's connected calendar for any member with no connection of their own (latent) *(§4.4 line 3293 (Found by §0.336's map (h)))* Decided 15 Dec: ANSWERS-2.md Q112 A (the fallback goes; a member with no calendar connected is told to connect one).
 
 ### 119. Google verification (Jeff)
 
@@ -2228,7 +2228,7 @@ After: Settings Data: export and the Backup page; Webhooks screen, events and ou
 
 From Jeff: Features question.
 
-- `4.4/export-webhook-destination` — Scheduled export by Webhook is not offered; it was waiting on the destination check (now built in §0.345) *(§4.4 line 3307 (Left by §0.342 (e)))*
+- `4.4/export-webhook-destination` — Scheduled export by Webhook is not offered; it was waiting on the destination check (now built in §0.345) *(§4.4 line 3307 (Left by §0.342 (e)))* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 
 ### 121. Feature: invoice PDF and email
 
@@ -2240,8 +2240,8 @@ After: Quote PDF, email, Price Book, quote templates and invoices.
 
 From Jeff: Features question.
 
-- `3.2/invoice-pdf` — An invoice PDF *(§3.2 line 1536)*
-- `3.2/invoice-email` — An invoice email *(§3.2 line 1537)*
+- `3.2/invoice-pdf` — An invoice PDF *(§3.2 line 1536)* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
+- `3.2/invoice-email` — An invoice email *(§3.2 line 1537)* Decided 15 Dec: ANSWERS-2.md Q111 A.
 
 ### 122. Feature: Dispatch board drags, times and touch
 
@@ -2255,7 +2255,7 @@ From Jeff: Features question.
 
 - `3.5/dispatch-board-day-month-drag` — Dispatch board: the day and month boards do not drag *(§3.5 line 1641)*
 - `3.5/dispatch-board-drop-time` — Dispatch board: a drop cannot change the time *(§3.5 line 1642)*
-- `3.5/dispatch-board-touch` — Dispatch board: no touch *(§3.5 line 1646)*
+- `3.5/dispatch-board-touch` — Dispatch board: no touch *(§3.5 line 1646)* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 
 ### 123. Feature: quote brand look (logo, PDF font)
 
@@ -2268,7 +2268,7 @@ After: Quote PDF, email, Price Book, quote templates and invoices.
 From Jeff: Features question.
 
 - `6/companyProfile-key-remove` — Remove the writerless `companyProfile` settings key *(§6 line 5784)*
-- `3.5/quote-org-brand` — A quote in the org's brand (logo upload/store, colours and fonts on PDF and preview, header printed) *(§3.5 line 1606)*
+- `3.5/quote-org-brand` — A quote in the org's brand (logo upload/store, colours and fonts on PDF and preview, header printed) *(§3.5 line 1606)* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 - `4.8/quote-pdf-unicode-font` — The quote PDF prints text outside WinAnsi as other glyphs (emoji garbled, CJK never wraps) *(§4.8 line 5104)*
 
 ### 124. Feature: org list of activity types
@@ -2279,7 +2279,7 @@ Critic 11.
 
 From Jeff: Features question.
 
-- `4.4/activity-type-list` — An activity's type is free text: add an org list of activity types *(§4.4 line 3324 (Left by §0.334 (e)))*
+- `4.4/activity-type-list` — An activity's type is free text: add an org list of activity types *(§4.4 line 3324 (Left by §0.334 (e)))* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 
 ### 125. Feature: unsubscribe on rule mail
 
@@ -2291,7 +2291,7 @@ After: Automations editor and PUT.
 
 From Jeff: Features question.
 
-- `4.4/rule-mail-unsubscribe` — No opt-out or unsubscribe for a lead that a rule mails *(§4.4 line 3306 (Left by §0.343 (h)))*
+- `4.4/rule-mail-unsubscribe` — No opt-out or unsubscribe for a lead that a rule mails *(§4.4 line 3306 (Left by §0.343 (h)))* Decided 15 Dec: ANSWERS-2.md Q111 A (this answers the step's 'From Jeff: Features question').
 
 ## Struck by D0 (already done, out of date, or split)
 
@@ -2342,21 +2342,21 @@ From Jeff: Features question.
   Waits until a handler is seen to throw one.
 - `2.3/customer-onboarding` — New customer onboarding flow *(§2.3 line 1195)*
   XL feature with no design recorded; its own project once Jeff designs it.
-- `2.3/billing-integration` — Billing integration *(§2.3 line 1195)*
+- `2.3/billing-integration` — Billing integration *(§2.3 line 1195)* The Clerk seat pricing it is tied to is decided 15 Dec: ANSWERS-2.md Q102 A.
   XL feature with no design; tied to the Clerk seat pricing decision.
 - `1.2/batch3-comparisons` — AI scoring batch 3's comparisons (the first three points and the ranking, Home's next steps with them) once an org has 10 won deals with a history *(§1 item 2, lines 446-495 (closing line 494-495))*
   Waits on an outside event: an org's 10th won deal with a stage history (none has one).
-- `5/quote-version-compare` — Quote versions: Build compares only current against previous *(§5 line 5449)*
+- `5/quote-version-compare` — Quote versions: Build compares only current against previous *(§5 line 5449)* Decided 15 Dec: ANSWERS-2.md Q110 B (design some now; which of the six is still Jeff's to name, so this stays here until named).
   Design question; no action until decided.
-- `5/crm-entity-numbering` — CRM entity numbering (accounts the best candidate) *(§5 line 5450)*
+- `5/crm-entity-numbering` — CRM entity numbering (accounts the best candidate) *(§5 line 5450)* Decided 15 Dec: ANSWERS-2.md Q110 B (design some now; which of the six is still Jeff's to name, so this stays here until named).
   Design question; no action until decided.
-- `5/equipment-share-model` — Equipment's `share` (shared vs per-van) is shown, not modelled *(§5 line 5452)*
+- `5/equipment-share-model` — Equipment's `share` (shared vs per-van) is shown, not modelled *(§5 line 5452)* Decided 15 Dec: ANSWERS-2.md Q110 B (design some now; which of the six is still Jeff's to name, so this stays here until named).
   Design question; no action until decided.
-- `5/planweek-greedy` — `planWeek` is greedy, not globally optimal *(§5 line 5453)*
+- `5/planweek-greedy` — `planWeek` is greedy, not globally optimal *(§5 line 5453)* Decided 15 Dec: ANSWERS-2.md Q110 B (design some now; which of the six is still Jeff's to name, so this stays here until named).
   Design question; no action until decided.
-- `5/email-signatures-scope` — Email signatures appear on quote emails only *(§5 line 5454)*
+- `5/email-signatures-scope` — Email signatures appear on quote emails only *(§5 line 5454)* Decided 15 Dec: ANSWERS-2.md Q110 B (design some now; which of the six is still Jeff's to name, so this stays here until named).
   Design question; no action until decided.
-- `5/spiff-panel-mobile` — Where the SPIFF panel goes in the mobile stack *(§5 line 5455)*
+- `5/spiff-panel-mobile` — Where the SPIFF panel goes in the mobile stack *(§5 line 5455)* Decided 15 Dec: ANSWERS-2.md Q110 B (design some now; which of the six is still Jeff's to name, so this stays here until named).
   Design question; goes with the deferred mobile pass.
 - `5/public-api-merged-sign` — Public API gives an outside app no sign a record was merged *(§5 line 5456)*
   Design question; wanted 'when an app syncs'.
@@ -2367,7 +2367,7 @@ From Jeff: Features question.
 - `6/itest-flake-watch` — Integration suite flaked once (two roster tests at 10-12 s) — capture text if it recurs *(§6 line 5750)*
   Waits on a recurrence.
 - `4.6/maker-name-stale` — A stored maker's name (quotes, deals, products) goes stale when the member is renamed *(§4.6 line 4341)*
-  Waits on the stored-maker rule (Decisions: members and profiles); its column goes with that rule's per-table batches.
+  Waits on the stored-maker rule (Decisions: members and profiles); its column goes with that rule's per-table batches. Decided 15 Dec: ANSWERS-2.md Q88 A (the rule is settled; one table per batch, after quote templates).
 - `2.4/send-to-customer` — 'Send to customer' marks a quote Sent and emails nothing — wire quote-email.mjs (later feature) *(§2.4 line 1261)*
   Waits on Resend being checked on each site; a later feature.
 - `2.4/signal-migration-on-hold` — The signal migration — ON HOLD *(§2.4 line 1315)*
@@ -2536,7 +2536,7 @@ Each is asked when its batch comes up.
    - Leave filed
    Why: Claude's: the popup machinery exists and is otherwise unreachable.
 
-25. **pin-extra-read: the member's own Pin reads their row again (one extra query per Pin). Pass the merge's pins through?** *(for Members server: users.mjs saves, emails and Clerk sync)*
+25. **pin-extra-read: the member's own Pin reads their row again (one extra query per Pin). Pass the merge's pins through?** *(for Members server: users.mjs saves, emails and Clerk sync)* Decided 15 Dec: ANSWERS-2.md Q118 A (keep the extra read).
    - **Keep the extra read** (recommended)
    - Pass the pins through (moves member-links T5's order pin and two harness entries)
    Why: Claude's: one query per Pin costs little, and the change moves guarded pins.
@@ -2633,46 +2633,46 @@ Each is asked when its batch comes up.
    - Mine: keep
    Why: Claude's: naming packages the product does not own is a risk to customers.
 
-43. **quote-price-from-catalog: may reps set a line's list price (minPrice is never enforced today)?** *(for Quotes server and Quotes tab)*
+43. **quote-price-from-catalog: may reps set a line's list price (minPrice is never enforced today)?** *(for Quotes server and Quotes tab)* Decided 15 Dec: ANSWERS-2.md Q87 A.
    - **No: price a product line from the catalog; a lower price goes through the discount and approval rules** (recommended)
    - Yes: reps set list price
    Why: Claude's: the approval tiers exist for discounts; an editable list price skips them.
 
-44. **customer-docs-rep-rule and quote-pdf-after-switch: one helper naming the rep for the PDF, quote email, preview and print copy? And drop a PDF answered after another quote was opened?** *(for Quote PDF, email, Price Book, quote templates and invoices)*
+44. **customer-docs-rep-rule and quote-pdf-after-switch: one helper naming the rep for the PDF, quote email, preview and print copy? And drop a PDF answered after another quote was opened?** *(for Quote PDF, email, Price Book, quote templates and invoices)* Decided 15 Dec: ANSWERS-2.md Q89 A (the rep rule: one for the PDF, preview and print copy; the email keeps the sender); ANSWERS-2.md Q90 A (the late PDF is dropped).
    - **Yes to both** (recommended)
    - Helper only
    - Neither
    Why: The helper mirrors orgIdentity.js; guide §18b125 rule 9 may call for dropping the late file.
 
-45. **stored-maker-rule (gates quote-template-mock-maker): one rule for a stored maker? And quote-template-blocks-clip: let the blocks window grow?** *(for Quote PDF, email, Price Book, quote templates and invoices)*
+45. **stored-maker-rule (gates quote-template-mock-maker): one rule for a stored maker? And quote-template-blocks-clip: let the blocks window grow?** *(for Quote PDF, email, Price Book, quote templates and invoices)* Decided 15 Dec: ANSWERS-2.md Q88 A (the maker rule); ANSWERS-2.md Q92 A (the blocks window grows).
    - **App id (usr_…), name read live where shown; drop the max height and scroll** (recommended)
    - App id rule only
    - Leave both
-   Why: Both recommended in their items; the maker rule's other tables stay notNow (maker-name-stale).
+   Why: Both recommended in their items; the maker rule's other tables follow, one per batch (maker-name-stale; ANSWERS-2.md Q88 A).
 
-46. **invoice-default-tax-no-quote: should an invoice with no quote take the org's default tax rate (defaultTaxRateOf)?** *(for Quote PDF, email, Price Book, quote templates and invoices)*
+46. **invoice-default-tax-no-quote: should an invoice with no quote take the org's default tax rate (defaultTaxRateOf)?** *(for Quote PDF, email, Price Book, quote templates and invoices)* Decided 15 Dec: ANSWERS-2.md Q91 B (no, not the recommended yes).
    - **Yes** (recommended)
    - No: no rate
    Why: Claude's: quotes already take it on create; an invoice should not silently be untaxed.
 
-47. **held-words and inactive-held-choice: which words for held options, and is an inactive plan or technician a customer holds greyed out?** *(for Held select values)*
+47. **held-words and inactive-held-choice: which words for held options, and is an inactive plan or technician a customer holds greyed out?** *(for Held select values)* Decided 15 Dec for the inactive holders: ANSWERS-2.md Q93 A (greyed out); the words are still asked here.
    - **'X (not in your …)' everywhere; grey out inactive holders** (recommended)
    - 'Not in this list'; grey out
    - Keep the old words; keep inactive pickable
    Why: CLAUDE.md records 'The words are X (not in your …)' (§0.327) and 'Grey them out' (§0.320).
 
-48. **newjob-twice-created (you left it filed): fix it now?** *(for New Job in one transaction and dispatch customers)*
+48. **newjob-twice-created (you left it filed): fix it now?** *(for New Job in one transaction and dispatch customers)* Decided 15 Dec: ANSWERS-2.md Q94 A.
    - **Yes, in this batch** (recommended)
    - Leave filed
    Why: The batch rebuilds that create path as one transaction; the fix falls out of it.
 
-49. **merged-customer-name: when a merge leaves a survivor two customers, rename, combine or leave, and say so?** *(for New Job in one transaction and dispatch customers)*
+49. **merged-customer-name: when a merge leaves a survivor two customers, rename, combine or leave, and say so?** *(for New Job in one transaction and dispatch customers)* Decided 15 Dec: ANSWERS-2.md Q95 A.
    - **Leave the data; the merge says so (such merges are refused since §0.318)** (recommended)
    - Rename to the survivor
    - Combine
    Why: Claude's: the unique index already prevents new cases.
 
-50. **time-off-save-lock: add a one-save-at-a-time lock to time off, with the words it needs?** *(for Dispatch forms, guards and the Technician view)*
+50. **time-off-save-lock: add a one-save-at-a-time lock to time off, with the words it needs?** *(for Dispatch forms, guards and the Technician view)* Decided 15 Dec: ANSWERS-2.md Q97 A.
    - **Yes** (recommended)
    - No
    Why: Claude's: the house one-close rule; every other Dispatch form has one.
@@ -2682,7 +2682,7 @@ Each is asked when its batch comes up.
    - Widen the column (test DB then main)
    Why: CLAUDE.md: schema changes must be additive and nullable; §0.335's column-fit rule covers this.
 
-52. **dispatch-delete-dangling: refuse a technician delete while jobs or blocks name them, and count jobs and visits in a plan delete's refusal?** *(for Dispatch service plans, technicians and licence levels)*
+52. **dispatch-delete-dangling: refuse a technician delete while jobs or blocks name them, and count jobs and visits in a plan delete's refusal?** *(for Dispatch service plans, technicians and licence levels)* Decided 15 Dec: ANSWERS-2.md Q99 A.
    - **Yes** (recommended)
    - No
    Why: Recommended in the item.
@@ -2697,39 +2697,39 @@ Each is asked when its batch comes up.
    - Give it a screen
    Why: Claude's: the profile page (memberSave.js) is the member edit path.
 
-55. **self-pin-floor: raise the floor to the measured pin count (edits sales-links.test.mjs)?** *(for Harness scripts and test guards)*
+55. **self-pin-floor: raise the floor to the measured pin count (edits sales-links.test.mjs)?** *(for Harness scripts and test guards)* Decided 15 Dec: ANSWERS-2.md Q118 A (yes).
    - **Yes** (recommended)
    - No
    Why: House rule: a floor stands at its count (guide §18b136).
 
-56. **Re-point the two stale setError mutants (4.3/harness-stale-seterror-mutants) to the card's own note? (The second half of the first plan's q64.)** *(for Harness scripts and test guards)*
+56. **Re-point the two stale setError mutants (4.3/harness-stale-seterror-mutants) to the card's own note? (The second half of the first plan's q64.)** *(for Harness scripts and test guards)* Decided 15 Dec: ANSWERS-2.md Q118 A (yes).
    - **Yes** (recommended)
    - No
    Why: Called 'Jeff's call' in the item; a mutant on a line no longer drawn grades nothing.
 
-57. **Which optional feature batches go into the plan, and when: report schedules, prompt gaps and a Reports Pipeline dimension, quota board, Calendar view / real Google meetings, scheduled export by webhook, invoice PDF and email, Dispatch board drags, the quote brand look, the org list of activity types, unsubscribe on rule mail?** *(for Feature: report schedules, prompt gaps and a Pipeline dimension)*
+57. **Which optional feature batches go into the plan, and when: report schedules, prompt gaps and a Reports Pipeline dimension, quota board, Calendar view / real Google meetings, scheduled export by webhook, invoice PDF and email, Dispatch board drags, the quote brand look, the org list of activity types, unsubscribe on rule mail?** *(for Feature: report schedules, prompt gaps and a Pipeline dimension)* Decided 15 Dec: ANSWERS-2.md Q111 A (all, after prod ship 4, in the order given).
    - **All, after prod ship 4, in the order given** (recommended)
    - Name the ones wanted now; the rest stay filed
    - None now
    Why: Claude's: the fault fixes and the security work protect paying customers first (critic 15); critic 11 put the 'waits nothing' features with the other optional ones instead of notNow.
 
-58. **company-calendar-role-check: who may add to a company calendar (calendar-add-event falls back to it with no role check)?** *(for Feature: real Google meetings)*
+58. **company-calendar-role-check: who may add to a company calendar (calendar-add-event falls back to it with no role check)?** *(for Feature: real Google meetings)* Decided 15 Dec: ANSWERS-2.md Q112 A (a member's own calendar only, no fallback for any role; not the 'Admin and Manager' recommended below).
    - **Admin and Manager** (recommended)
    - Admin only
    - Any member
    Why: Claude's: a company calendar is org-wide, so it should not be any member's; Managers schedule team events.
 
-59. **google-calendar-picker: only the primary Google calendar is read (100 events at most). Add a calendar picker?** *(for Feature: real Google meetings)*
+59. **google-calendar-picker: only the primary Google calendar is read (100 events at most). Add a calendar picker?** *(for Feature: real Google meetings)* Decided 15 Dec: ANSWERS-2.md Q113 A (not now, the main calendar only).
    - **Not now; primary only** (recommended)
    - Add a picker
    Why: Claude's: the batch is already XL; a picker can follow once real meetings ship.
 
-60. **log-from-calendar-dead: 'Log from calendar' does nothing. Wire or remove?** *(for Feature: real Google meetings)*
+60. **log-from-calendar-dead: 'Log from calendar' does nothing. Wire or remove?** *(for Feature: real Google meetings)* Decided 15 Dec: ANSWERS-2.md Q114 A (wire it to the real meetings).
    - **Wire it to the real meetings** (recommended)
    - Remove it
    Why: No recommendation recorded; Claude's. Logging a real meeting is the point of the batch.
 
-61. **Create a Clerk test user for CI (dev instance), and pick the error-tracking vendor/plan for 'Error tracking and alerts'?** *(for E2E happy path (Playwright))*
+61. **Create a Clerk test user for CI (dev instance), and pick the error-tracking vendor/plan for 'Error tracking and alerts'?** *(for E2E happy path (Playwright))* Decided 15 Dec for the error-tracking vendor and plan: ANSWERS-2.md Q101 A (Sentry, free tier to start). The Clerk test user for CI was not asked in that round and is still Jeff's.
    - **Both now** (recommended)
    - E2E user only
    - Later

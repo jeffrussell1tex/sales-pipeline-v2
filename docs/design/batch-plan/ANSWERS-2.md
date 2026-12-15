@@ -1,6 +1,6 @@
 # The second round of questions — Jeff's answers (15 Dec 2026)
 
-To the 120 questions of docs/design/batch-plan/QUESTIONS-2.md (sent as AcceleRep-Open-Questions.docx, 15 Dec; Jeff: "I will answer all of those for you in one go"). Numbered as in QUESTIONS-2.md, not as ANSWERS.md's Q1-Q17 of 14 Dec. **Jeff, 15 Dec, answered Q1-Q86**: "Q1: Recommended", "Q2: A" … "Q17: A" — the recommended option (A) on each — but **Q7, in Jeff's own words: "Can we show both tracks? Actual and Pace?"**; then, having asked to see Q18's two options side by side, **"Q18: B"** — the house palette, not the recommended option; then **"Q19: A", "Q20: A", "Q21: A"**. Then **Q22-Q60: "A" on each but "Q55: B" and "Q58: B"** — neither the recommended option. Then **Q61-Q86: "A" on each but "Q66: B" and "Q75: B"** — neither the recommended option. Q87-Q120 are still open.
+To the 120 questions of docs/design/batch-plan/QUESTIONS-2.md (sent as AcceleRep-Open-Questions.docx, 15 Dec; Jeff: "I will answer all of those for you in one go"). Numbered as in QUESTIONS-2.md, not as ANSWERS.md's Q1-Q17 of 14 Dec. **Jeff, 15 Dec, answered Q1-Q120**: "Q1: Recommended", "Q2: A" … "Q17: A" — the recommended option (A) on each — but **Q7, in Jeff's own words: "Can we show both tracks? Actual and Pace?"**; then, having asked to see Q18's two options side by side, **"Q18: B"** — the house palette, not the recommended option; then **"Q19: A", "Q20: A", "Q21: A"**. Then **Q22-Q60: "A" on each but "Q55: B" and "Q58: B"** — neither the recommended option. Then **Q61-Q86: "A" on each but "Q66: B" and "Q75: B"** — neither the recommended option. Then **Q87-Q120: "A" on each but "Q91: B", "Q98: B", "Q103: B", "Q109: B" and "Q110: B"** — none of the five the recommended option. All 120 are answered; one thing is still to be named, Q110's: which design questions to take up.
 
 ## Q1 — Who sets a new deal's stage date and won date
 
@@ -1045,3 +1045,421 @@ Chosen: **A. Not mine: remove the cards** — Take the SDK cards off. (Jeff: "A"
 Not chosen: "B. Not mine: mark as planned"; "C. Mine: keep".
 
 Decides: `4.4/sdk-cards`.
+
+## Q87 — May reps set a quote line's list price?
+
+Quotes and invoices · needed before plan step 97 (Quotes server and Quotes tab) · items: `4.2/quote-price-from-catalog`
+
+**Should a product line's price come from the catalog, with any lower price going through discount and approval?**
+
+Chosen: **A. Price from catalog** — The server uses the product's catalog price; a lower price is a discount and follows the approval tiers. (Jeff: "A")
+
+Not chosen: "B. Reps set list price".
+
+Decides: `4.2/quote-price-from-catalog`.
+
+## Q88 — One rule for 'who made this'
+
+Members · needed before plan step 98 (Quote PDF, email, Price Book, quote templates and invoices) · items: `4.5/stored-maker-rule`, `4.6/maker-name-stale`
+
+**Should every 'made by' be stored as the member's app id, with their current name looked up when it is shown?**
+
+Chosen: **A. App id, name read live** — One rule everywhere: store the member's id (a new optional column beside each stored name, safe on the shared database) and show their current name. Done one table per batch, quote templates first. (Jeff: "A")
+
+Not chosen: "B. App id only where a login id is stored"; "C. Leave as is".
+
+Decides: `4.5/stored-maker-rule`, `4.6/maker-name-stale`.
+
+## Q89 — Which rep a quote's documents name
+
+Quotes and invoices · needed before plan step 98 (Quote PDF, email, Price Book, quote templates and invoices) · items: `4.2/customer-docs-rep-rule`
+
+**Should the preview and print copy name a rep, and by which rule?**
+
+Chosen: **A. Preview and print match the PDF** — Preview and print name the deal's rep (the quote's maker where the deal has none), by one shared rule with the PDF; the email keeps the sender, as you chose. (Jeff: "A")
+
+Not chosen: "B. Everything names the deal's rep"; "C. Leave as is".
+
+Decides: `4.2/customer-docs-rep-rule`.
+
+## Q90 — A quote PDF that arrives after you moved on
+
+Quotes and invoices · needed before plan step 98 (Quote PDF, email, Price Book, quote templates and invoices) · items: `4.8/quote-pdf-after-switch`
+
+**Drop a PDF whose quote is no longer the one on screen?**
+
+Chosen: **A. Drop it** — The late file is discarded silently, as other late answers are. (Jeff: "A")
+
+Not chosen: "B. Keep downloading".
+
+Decides: `4.8/quote-pdf-after-switch`.
+
+## Q91 — Default tax on invoices with no quote
+
+Quotes and invoices · needed before plan step 98 (Quote PDF, email, Price Book, quote templates and invoices) · items: `3.2/invoice-default-tax-no-quote`
+
+**Should such invoices take the org's default tax rate?**
+
+Chosen: **B. No** — Keep no tax unless named. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. Yes, org default (Recommended)".
+
+Build reading (Claude's, for Jeff to correct before plan step 98): nothing changes in what is built — an invoice for a job with no quote stays untaxed unless a rate is named on it, whatever the org's default rate. The entry is closed as decided.
+
+Decides: `3.2/invoice-default-tax-no-quote`.
+
+## Q92 — Quote template 'Starting blocks' list is cut off
+
+Quotes and invoices · needed before plan step 98 (Quote PDF, email, Price Book, quote templates and invoices) · items: `4.8/quote-template-blocks-clip`
+
+**Let the window grow to show all eight blocks?**
+
+Chosen: **A. Let it grow** — Remove the height cap; the list takes about 416 px. (Jeff: "A")
+
+Not chosen: "B. Keep the cap, make it scroll".
+
+Decides: `4.8/quote-template-blocks-clip`.
+
+## Q93 — Inactive plans and technicians still pickable
+
+Dispatch · needed before plan step 99 (Held select values) · items: `4.4/inactive-held-choice`
+
+**Grey it out (shown but not pickable), or keep it pickable?**
+
+Chosen: **A. Grey it out** — Shown as held, disabled, like other held values since your 'Grey them out' answer. (Jeff: "A")
+
+Not chosen: "B. Keep pickable".
+
+Decides: `4.4/inactive-held-choice`.
+
+## Q94 — New Job pressed twice
+
+Dispatch · needed before plan step 101 (New Job in one transaction and dispatch customers) · items: `4.8/newjob-twice-created`
+
+**Fix it in the batch that rebuilds New Job as one transaction?**
+
+Chosen: **A. Fix it then** — Fixed as part of the New Job rebuild. (Jeff: "A")
+
+Not chosen: "B. Leave filed".
+
+Decides: `4.8/newjob-twice-created`.
+
+## Q95 — Dispatch customer name after an account merge
+
+Dispatch · needed before plan step 101 (New Job in one transaction and dispatch customers) · items: `4.4/merged-customer-name`
+
+**Should a merge rename the moved customer to the survivor's name?**
+
+Chosen: **A. Leave the name, say it** — The customer keeps its own name; the merge's words name the customer that moved. (Jeff: "A")
+
+Not chosen: "B. Rename to survivor".
+
+Decides: `4.4/merged-customer-name`.
+
+## Q96 — Editing a job from the Dispatch Queue panel
+
+Dispatch · needed before plan step 102 (Office job writes and the Jobs editor) · items: `2.4/call-queue-panel-job-edit`
+
+**Should the Queue panel keep sending you to the Jobs editor to change a job's details, or let you edit them right there?**
+
+Chosen: **A. Keep 'Edit job →' (one editor)** — Nothing changes. Every job edit goes through the Jobs editor, which already has all the safety rules for saves that come back stale or unclear. (Jeff: "A")
+
+Not chosen: "B. Edit in the Queue panel too"; "C. Edit a few fields in place".
+
+Decides: `2.4/call-queue-panel-job-edit`.
+
+## Q97 — One time-off save at a time
+
+Dispatch · needed before plan step 103 (Dispatch forms, guards and the Technician view) · items: `4.4/time-off-save-lock`
+
+**Add a one-save-at-a-time lock to time off, with words saying a save is in progress?**
+
+Chosen: **A. Yes** — A second save cannot start until the first has finished; the window says a save is in progress. (Jeff: "A")
+
+Not chosen: "B. No".
+
+Decides: `4.4/time-off-save-lock`.
+
+## Q98 — Service plans' covered work and discount
+
+Dispatch · needed before plan step 104 (Dispatch service plans, technicians and licence levels) · items: `4.4/plan-coverage-billing`
+
+**Should covered work and the plan discount actually change what a plan customer is billed?**
+
+Chosen: **B. Build plan billing now** — When the job's invoice is made, a covered job type bills at no charge and other work gets the plan's discount. A medium to large batch touching jobs, invoices and the quote-to-job path. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. Say it isn't applied yet, build later (Recommended)"; "C. Leave as is".
+
+Build reading (Claude's, for Jeff to correct before plan step 104): plan billing is built as a batch of its own at step 104's place in the order, not ahead of the fixes before it, and until it ships the form still promises what the app does not do. When a job's invoice is made for a customer with an active plan, work of a job type the plan covers bills at no charge, drawn on the invoice as covered, and the rest takes the plan's discount. Open for the build: whether a covered job's parts and extra items are free too or its labour alone; whether the plan is read as it stood when the job was done or when the invoice is made; what a job that came from a quote bills (the quote's price, or the plan's); how the plan's discount sits with a line's or the quote's own; and whether a used-up or lapsed plan still covers.
+
+Decides: `4.4/plan-coverage-billing`.
+
+## Q99 — Deleting a technician or plan still in use
+
+Dispatch · needed before plan step 104 (Dispatch service plans, technicians and licence levels) · items: `4.4/dispatch-delete-dangling`, `4.4/plans-delete-counts`
+
+**Refuse a technician delete while jobs or time off name them, and count jobs and visits in a plan delete's refusal?**
+
+Chosen: **A. Yes, refuse** — Both deletes refused in words naming what still holds them. (Jeff: "A")
+
+Not chosen: "B. No".
+
+Decides: `4.4/dispatch-delete-dangling`, `4.4/plans-delete-counts`.
+
+## Q100 — Owner of companies a contact import creates
+
+Imports · needed before plan step 106 (Importers) · items: `4.2/contact-import-company-owner`
+
+**Who should own a company that a contact import creates?**
+
+Chosen: **A. The importer** — The new account belongs to the person who ran the import, by their member id, like the contacts on it. (Jeff: "A")
+
+Not chosen: "B. No one, as now"; "C. The importer, and account imports too".
+
+Decides: `4.2/contact-import-company-owner`.
+
+## Q101 — Error tracking service before customers
+
+Before selling · needed before plan step 111 (Error tracking and alerts) · items: `2.3/error-tracking-alerts`
+
+**Which error-tracking service and plan should be used?**
+
+Chosen: **A. Sentry, free tier to start** — A widely used tracker for React and Node functions; start on its free plan and upgrade with volume (check current pricing). (Jeff: "A")
+
+Not chosen: "B. Netlify's own logs plus alerts"; "C. Decide later".
+
+Decides: `2.3/error-tracking-alerts`.
+
+## Q102 — Clerk member limit: buy the add-on or sell to 20
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `2.3/clerk-seats-pricing`
+
+**How should member seats be handled for the first customers?**
+
+Chosen: **A. Buy the add-on when a customer needs it** — Sell to 20 members per org at first, and buy the add-on the day a signed customer needs more. No cost until then. (Jeff: "A")
+
+Not chosen: "B. Buy the add-on before the first sale"; "C. Cap plans at 20 members".
+
+Decides: `2.3/clerk-seats-pricing`.
+
+## Q103 — Scalability targets
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `2.3/scalability-check`
+
+**What size should the app be proven to handle before selling?**
+
+Chosen: **B. Growth: 100 orgs, 50 users, 100k records** — 100 orgs of up to 50 users and 100,000 records each, with 250 online at once. More likely to need the big lists loaded page by page from the server first. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. Starter: 25 orgs, 25 users, 25k records (Recommended)"; "C. You name the numbers".
+
+Build reading (Claude's, for Jeff to correct before plan step 114): the target is 100 orgs of up to 50 users and 100,000 records each, 250 people online at once, proven on a separate test copy, never the shared database. 50 users per org is past Clerk's 20-member limit (Q102: the add-on when a customer needs it), so the load test stands in for members rather than making them. If the measure shows the whole-list loads fail at 100,000 records, loading them page by page from the server becomes a step before selling.
+
+Decides: `2.3/scalability-check`.
+
+## Q104 — Old browser tabs saving after a deploy
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `5/deploy-version-reload`
+
+**How should the app handle a tab opened before a deploy?**
+
+Chosen: **A. Refuse old versions, offer reload** — Each request names its page version. An outdated one is refused with 'A new version is out — reload' and nothing is written. Safest, but anything typed in an old tab has to be redone after the reload. (Jeff: "A")
+
+Not chosen: "B. Banner only, saves still accepted"; "C. Leave as is".
+
+Decides: `5/deploy-version-reload`.
+
+## Q105 — Limit which websites may call the app's server
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `6/cors-allow-list`
+
+**Should the app's own functions answer only the app's own addresses?**
+
+Chosen: **A. Leave it parked** — Nothing changes. Sign-in tokens already refuse other websites. Revisit if a security review or a customer asks. (Jeff: "A")
+
+Not chosen: "B. Allow-list now".
+
+Decides: `6/cors-allow-list`.
+
+## Q106 — What the server log records when something fails
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `4.4/server-error-body-logs`
+
+**Should failure logs stop including the failed save's values?**
+
+Chosen: **A. Log the code and request id only** — One change in the shared helper. No customer data in the logs, but there is less to go on when diagnosing a failure. (Jeff: "A")
+
+Not chosen: "B. Keep the whole message".
+
+Decides: `4.4/server-error-body-logs`.
+
+## Q107 — How a cancelled workspace's data is deleted
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `4.4/close-org`
+
+**How should closing a workspace and deleting its data work?**
+
+Chosen: **A. Build it in the app** — A workspace gets a 'cancelled' mark. Its jobs, exports and backups stop at once, and a scheduled job deletes its records, files and backups at 90 days, each step recorded. A large, careful batch. (Jeff: "A")
+
+Not chosen: "B. A deletion script you run"; "C. Change the policy instead".
+
+Decides: `4.4/close-org`.
+
+## Q108 — Who may close a workspace
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `4.4/close-org`
+
+**Who may mark a workspace as cancelled?**
+
+Chosen: **A. Only you, on the customer's written request** — The customer's Admin asks you, you confirm and mark it. There is no in-app button for customers. (Jeff: "A")
+
+Not chosen: "B. The customer's Admin, in Settings".
+
+Decides: `4.4/close-org`.
+
+## Q109 — Keeping audit logs past 24 months
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `4.4/close-org`
+
+**How should the audit log's age limit work?**
+
+Chosen: **B. Treat it as the customer's data** — The audit log is kept while the account is active and deleted with the rest at cancellation. The policy says so plainly. Needs your legal review of the wording. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. Delete after 24 months, every workspace (Recommended)"; "C. Change the period in the policy".
+
+Build reading (Claude's, for Jeff to correct before plan step 114): no age limit is built; the audit log is kept while the account is active and deleted with the rest of a cancelled workspace's data at 90 days (Q107, Q108). The privacy policy's 'usage logs ... up to 24 months' sentence changes to say so plainly. The new wording waits on Jeff's legal review, and is not published before it.
+
+Decides: `4.4/close-org`.
+
+## Q110 — Parked design questions
+
+Before selling · needed before plan step 114 (Decisions: before selling (Jeff)) · items: `5/quote-version-compare`, `5/crm-entity-numbering`, `5/equipment-share-model`, `5/planweek-greedy`, `5/email-signatures-scope`, `5/spiff-panel-mobile`
+
+**Keep them all parked, or pick any to design now?**
+
+Chosen: **B. Design some now** — Name the ones to design; each becomes its own design step. (Jeff: "B"; not the recommended option)
+
+Not chosen: "A. Keep all parked (Recommended)".
+
+Open: Jeff has still to name which of the six to design — quote versions compared beyond the last two; numbering CRM records; shared or per-van equipment; the week planner weighing the whole week; email signatures beyond quote emails; the SPIFF panel on a phone. Each named becomes a design step of its own; the rest stay parked. Until then none is moved.
+
+Decides: `5/quote-version-compare`, `5/crm-entity-numbering`, `5/equipment-share-model`, `5/planweek-greedy`, `5/email-signatures-scope`, `5/spiff-panel-mobile`.
+
+## Q111 — Which optional features to build, and when
+
+Features · needed before plan step 115 (Feature: report schedules, prompt gaps and a Pipeline dimension) · items: `4.4/reports-pipeline-dim`, `3.5/reports-prompt-interpreter-gaps`, `4.2/quota-monthly-attainment`, `3.6/calendar-week-view`, `3.6/google-real-meetings`, `4.4/export-webhook-destination`, `3.2/invoice-pdf`, `3.2/invoice-email`, `3.5/dispatch-board-touch`, `3.5/quote-org-brand`, `4.4/activity-type-list`, `4.4/rule-mail-unsubscribe`
+
+**Build all of them after the fourth prod ship in that order, name only some, or none for now?**
+
+Chosen: **A. All, after prod ship 4** — Built in the order listed once the fixes have shipped. (Jeff: "A")
+
+Not chosen: "B. Name the ones wanted"; "C. None now".
+
+Decides: `4.4/reports-pipeline-dim`, `3.5/reports-prompt-interpreter-gaps`, `4.2/quota-monthly-attainment`, `3.6/calendar-week-view`, `3.6/google-real-meetings`, `4.4/export-webhook-destination`, `3.2/invoice-pdf`, `3.2/invoice-email`, `3.5/dispatch-board-touch`, `3.5/quote-org-brand`, `4.4/activity-type-list`, `4.4/rule-mail-unsubscribe`.
+
+## Q112 — Who may add events to a company calendar
+
+Calendar · needed before plan step 118 (Feature: real Google meetings) · items: `3.6/company-calendar-role-check`, `4.4/calendar-add-event`
+
+**When a member with no calendar connected adds a meeting, whose calendar may the app write it into?**
+
+Chosen: **A. Own calendar only** — No fallback: a member with no calendar connected is told to connect one, and no event is written. (Jeff: "A")
+
+Not chosen: "B. Admin and Manager"; "C. Admin only"; "D. Any member".
+
+Decides: `3.6/company-calendar-role-check`, `4.4/calendar-add-event`.
+
+## Q113 — Google calendar picker
+
+Calendar · needed before plan step 118 (Feature: real Google meetings) · items: `3.6/google-calendar-picker`
+
+**Add a picker to choose which Google calendars are read?**
+
+Chosen: **A. Not now, main calendar only** — Keep reading the main calendar; revisit after real meetings ship. (Jeff: "A")
+
+Not chosen: "B. Add a picker".
+
+Decides: `3.6/google-calendar-picker`.
+
+## Q114 — 'Log from calendar' is unfinished
+
+Calendar · needed before plan step 118 (Feature: real Google meetings) · items: `4.1/log-from-calendar-dead`
+
+**Wire it to the real Google meetings when that feature is built, or remove it?**
+
+Chosen: **A. Wire it** — Logging a real meeting as an activity, with the meetings batch. (Jeff: "A")
+
+Not chosen: "B. Remove it".
+
+Decides: `4.1/log-from-calendar-dead`.
+
+## Q115 — Fix CLAUDE.md's save-order line
+
+Tooling · needed before plan step 7 (B7 Reports gate and slicer by member id) · items: `4.6/claudemd-persistent-data-order`
+
+**May I change that CLAUDE.md line to say: save to the server first, then update the screen's copy from what was saved?**
+
+Chosen: **A. Update the line** — Change the one line to match the guide (save, then the copy). No code changes. (Jeff: "A")
+
+Not chosen: "B. Leave it".
+
+Decides: `4.6/claudemd-persistent-data-order`.
+
+## Q116 — Close the guard-scan blind spots as accepted
+
+Tooling · needed before plan step 7 (B7 Reports gate and slicer by member id) · items: `4.4/guard-shape-limits-accept`
+
+**Should these four blind-spot entries be closed as accepted, under one standing rule: when code starts using a pattern a scan can't read, extend the scan then?**
+
+Chosen: **A. Close as accepted** — Remove the four entries and record the standing rule once in the coding guide. No code changes. (Jeff: "A")
+
+Not chosen: "B. Keep them filed"; "C. Extend the scans now".
+
+Decides: `4.4/guard-shape-limits-accept`.
+
+## Q117 — Scoped test run: trace the files each test reads
+
+Tooling · needed before plan step 14 (Scoped run and dev push 2 (Jeff)) · items: `6/scoped-harness-traced-reads`
+
+**Should the scoped run run each edited test once with a file tracer (a recorder of every file the test opens) and add those files to what it checks?**
+
+Chosen: **A. Trace edited tests** — At the start of each scoped run, each edited test runs once with the tracer and what it reads is added. That costs a few extra minutes per run and one script change. (Jeff: "A")
+
+Not chosen: "B. Leave as is"; "C. Full run when one is edited".
+
+Decides: `6/scoped-harness-traced-reads`.
+
+## Q118 — Internal test-tooling calls: take Claude's recommendation
+
+Tooling · needed before plan step 59 (Members server: users.mjs saves, emails and Clerk sync) · items: `4.3/harness-stale-seterror-mutants`, `4.6/pin-extra-read`, `6/self-pin-floor`
+
+**May Claude take its recommended option on these three internal test calls without asking each one: re-point the two old mutants to the code that replaced them, keep the extra read on a member's Pin, and raise that test's minimum to the number it finds?**
+
+Chosen: **A. Yes, take the recommendations** — The two mutants are re-pointed, each proved caught. The Pin keeps its extra read. The minimum is raised to its count (55 today). Nothing changes for users. (Jeff: "A")
+
+Not chosen: "B. Ask me each one".
+
+Decides: `4.3/harness-stale-seterror-mutants`, `4.6/pin-extra-read`, `6/self-pin-floor`.
+
+## Q119 — Delete three empty leftover folders
+
+Tooling · needed before plan step 65 (Settings panel saves, leave guards and refusal words) · items: `4.8/empty-brace-folders`
+
+**May they be deleted?**
+
+Chosen: **A. Delete all three** — Removes the empty folders. Nothing in the app or in git changes. (Jeff: "A")
+
+Not chosen: "B. Leave them".
+
+Decides: `4.8/empty-brace-folders`.
+
+## Q120 — Seed approval history into the QA org
+
+Tooling · needed before plan step 108 (Unused bindings, dead code and housekeeping) · items: `2.4/call-qa-seed-history`
+
+**Should the QA seed write a made-up approval history into the audit log (a submission for each pending and approved quote, and a decision for each approved one)?**
+
+Chosen: **A. No, leave it** — The audit log keeps only real events. When a browser check needs the cards, it submits and decides a test quote in QA, which your standing go for QA saves already allows. (Jeff: "A")
+
+Not chosen: "B. Yes, dated at each seed".
+
+Decides: `2.4/call-qa-seed-history`.
