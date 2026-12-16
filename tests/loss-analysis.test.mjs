@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, CLOSED_STAGES } from '../src/utils/lossAnalysis.js';
+import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, lostToOf, lostToRowsOf, CLOSED_STAGES } from '../src/utils/lossAnalysis.js';
 
 const lost = (name, lostCategory, stageHistory, extra = {}) =>
     ({ opportunityName: name, stage: 'Closed Lost', lostCategory, lostReason: null, stageHistory, ...extra });
@@ -109,6 +109,17 @@ test('a close with no exit stage is not a row', () => {
 });
 
 // ── every reader in ReportsTab goes through the module ─────────────────────
+
+test('who a deal was lost to: what follows "lost to", whole words, any length; none is none', () => {
+    const of = (lostReason) => lostToOf({ lostReason });
+    assert.equal(of('Lost to Acme'), 'Acme');
+    assert.equal(of('We LOST TO  Acme Inc.\nthey were cheaper'), 'Acme Inc');
+    assert.equal(of('Lost to ' + 'x'.repeat(60)), 'x'.repeat(60));
+    for (const none of ['Lost touch with them', 'Lost total interest', 'We lost to', 'Lost to .', 'Price', '', null, undefined, 7]) assert.equal(of(none), null, String(none));
+    assert.deepEqual(lostToRowsOf([{ lostReason: 'Lost to Zed' }, { lostReason: 'lost to acme' }, { lostReason: 'Lost to Acme' }, { lostReason: 'Lost to constructor' }, {}]),
+        [{ name: 'acme', losses: 2 }, { name: 'constructor', losses: 1 }, { name: 'Zed', losses: 1 }]);
+    assert.deepEqual(lostToRowsOf(undefined), []);
+});
 
 test('ReportsTab has no bare read of lostReason / closedLostReason left, and uses the helpers', () => {
     const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8');

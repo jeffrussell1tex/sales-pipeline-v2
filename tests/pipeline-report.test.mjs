@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, closeDayOf, openPipelineByRep, cycleDaysOf, medianOf, closeDayInRange, lastQuarters } from '../src/utils/pipelineReport.js';
+import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, closeDayOf, periodDayOf, cycleDaysOf, medianOf, closeDayInRange, lastQuarters } from '../src/utils/pipelineReport.js';
 
 // ── quotas (state §0.203: a plan per fiscal year; a quarter reads its own year's plan) ──────────────
 
@@ -105,6 +105,18 @@ test('closeDayOf prefers the explicit close day and falls back honestly', () => 
     assert.equal(closeDayOf({ stage: 'Closed Won' }), '');
 });
 
+test('periodDayOf (Q11): a closed deal the day it closed, an open one its forecast, else the day it was created', () => {
+    const d = { forecastedCloseDate: '2026-12-31', createdDate: '2026-01-05', stageChangedDate: '2026-08-01' };
+    assert.equal(periodDayOf({ ...d, stage: 'Closed Won', wonDate: '2026-03-10' }), '2026-03-10', 'REGRESSION: a deal won in March but forecast for December counted in December');
+    assert.equal(periodDayOf({ ...d, stage: 'Closed Lost', lostDate: '2026-04-02', wonDate: '2026-03-10' }), '2026-04-02');
+    assert.equal(periodDayOf({ ...d, stage: 'Closed Won' }), '2026-08-01', 'no won date: the day its stage moved');
+    assert.equal(periodDayOf({ ...d, stage: 'Proposal' }), '2026-12-31', 'open: its forecast, never the day its stage moved');
+    assert.equal(periodDayOf({ ...d, stage: 'Proposal', forecastedCloseDate: '' }), '2026-01-05');
+    assert.equal(periodDayOf({ stage: 'Proposal', createdAt: '2027-01-01T01:30:00.000Z' }, 'America/Chicago'), '2026-12-31', 'an instant in the zone named');
+    assert.equal(periodDayOf({ stage: 'Closed Won', createdDate: '2026-01-05' }), '', 'a closed deal with no close day is in no period');
+    assert.equal(periodDayOf(null), '');
+});
+
 // ── closed-won by quarter ───────────────────────────────────────────────────
 
 const AT = new Date(2026, 8, 2); // 2 Sep 2026
@@ -156,21 +168,6 @@ test('ReportsTab: no $175,000, no att: 1.0, no Lost: 0; the helpers are what ren
 });
 
 // ── Batch 4b: open pipeline by owner, and the last constants (the reps in scope: tests/report-scope.test.mjs) ─
-
-test('openPipelineByRep: open deals by rep, biggest first, closed and unowned skipped, top N', () => {
-    const opps = [
-        { salesRep: 'A', stage: 'Proposal', arr: '100' },
-        { salesRep: 'A', stage: 'Discovery', arr: 50 },
-        { salesRep: 'B', stage: 'Proposal', arr: 400 },
-        { salesRep: 'B', stage: 'Closed Won', arr: 9999 },
-        { salesRep: 'C', stage: 'Closed Lost', arr: 9999 },
-        { stage: 'Proposal', arr: 9999 },
-        { salesRep: 'D', stage: 'Qualification', arr: 10 },
-    ];
-    assert.deepEqual(openPipelineByRep(opps), [{ rep: 'B', value: 400, count: 1 }, { rep: 'A', value: 150, count: 2 }, { rep: 'D', value: 10, count: 1 }]);
-    assert.deepEqual(openPipelineByRep(opps, 1).map(r => r.rep), ['B']);
-    assert.deepEqual(openPipelineByRep([]), []);
-});
 
 test('ReportsTab: the last fabricated constants are gone and the Activity comparison is real', () => {
     const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8');

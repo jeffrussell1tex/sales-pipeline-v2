@@ -57,7 +57,7 @@ test('the six template Save buttons save a real report that names its template, 
 
 test('Duplicate lists the real saved reports and copies one; Email to owner mails an address, not a name', () => {
     assert.match(src, /const DUPES = \(savedReportsList\|\|\[\]\)\.map\(/);
-    assert.doesNotMatch(src, /const DUPES = pinnedCards/);
+    assert.doesNotMatch(src, /const DUPES = keyFigures/);
     assert.doesNotMatch(src, /updated:'Today'/);
     assert.ok(src.includes("updated:dayOf(r.updatedAt||r.createdAt)||'—'"), 'the row date is the local day of an instant, not a UTC slice (18b26)');
     assert.ok(!src.includes("createdAt||'').slice(0,10)"), 'no UTC slice of an instant');

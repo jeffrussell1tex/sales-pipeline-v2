@@ -29,6 +29,7 @@ import { teamPaired } from '../../src/utils/teamMembership.js';
 // Text that fits its column (state §0.335): a member's name refused in words, a team's or territory's name cut.
 import { fitColumn, memberNameDecided } from '../../src/utils/columnFit.js';
 import { notInOrg, NOT_AN_ID } from '../../src/utils/linkIds.js';
+import { pinsDecided } from '../../src/utils/linkIds.js';
 // A manager's name and id, '' and none one value (state §0.212): the PUT keeps the two paired.
 import { sameValue } from '../../src/utils/memberSave.js';
 
@@ -499,11 +500,15 @@ export const handler = async (event) => {
             const clean = withRole(sanitize({ ...(await mergeForUpdate(own)), userType: storedRole }), storedRole);
             // A pin names a saved report of this org (state §0.205 — "Any of this org's, refuse"; any of them, a
             // colleague's private one too — Home shows only those its reader may open): asked only of a pin named anew;
-            // the pins the row holds are never asked again (one whose report was deleted since stands).
+            // the pins the row holds are never asked again (one whose report was deleted since is let go below).
             if ('pinnedReports' in own) {
                 const [stored] = await db.select({ profile: users.profile }).from(users).where(and(eq(users.orgId, orgId), eq(users.id, data.id)));
                 const pinned = await checkLinks(PIN_LINKS, own, { pinnedReports: stored?.profile?.pinnedReports ?? null }, orgId);
                 if (pinned.error) return { statusCode: pinned.status, headers, body: JSON.stringify({ error: pinned.error, field: pinned.field }) };
+                // The pins of reports deleted since let go, and one past the most refused in words (state §0.362).
+                const kept = pinsDecided(own.pinnedReports, stored?.profile?.pinnedReports, await liveIdsInOrg('report', own.pinnedReports, orgId));
+                if (kept.error) return { statusCode: 400, headers, body: JSON.stringify({ error: kept.error, field: 'pinnedReports' }) };
+                clean.profile = { ...clean.profile, pinnedReports: kept.pins };
             }
             // One name per member of an org (state §0.196): a First/Last that spells
             // another member's name is refused — every assignment by it would be a 409.

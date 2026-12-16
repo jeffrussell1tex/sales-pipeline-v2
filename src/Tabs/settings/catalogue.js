@@ -25,7 +25,7 @@ export const SETTINGS_ITEMS = [
     { id:'lead-visibility', scope:'workspace', category:'Sales process', name:'Lead & deal visibility', desc:'Whether sales reps can see unassigned leads and deals — Admins and Managers always see all', status:'ok', statusDetail:null },
     { id:'account-segments', scope:'workspace', category:'Sales process', name:'Account segments', desc:'Account segment tiers (SMB, Mid-market, Enterprise…)', status:'ok', statusDetail:null },
     { id:'buyer-personas',    scope:'workspace', category:'Sales process', name:'Buyer personas',  desc:'Contact persona tags used in the contact form (e.g. Champion, Economic Buyer, End User)', status:'ok', statusDetail:null },
-    { id:'competitors',      scope:'workspace', category:'Sales process', name:'Competitors',     desc:'Competitor names shown in the opportunity form for win/loss tracking', status:'ok', statusDetail:null },
+    { id:'competitors',      scope:'workspace', category:'Sales process', name:'Competitors',     desc:'The competitor names your team keeps — a list for reference; deals don’t hold a competitor yet', status:'ok', statusDetail:null },
     { id:'reasons-won',      scope:'workspace', category:'Sales process', name:'Reasons won',     desc:'Win reason options shown when a deal is marked Closed Won',    status:'ok',      statusDetail:null },
     { id:'reasons-lost',     scope:'workspace', category:'Sales process', name:'Reasons lost',    desc:'Loss reason options shown when a deal is marked Closed Lost',  status:'ok',      statusDetail:null },
     { id:'industries',       scope:'workspace', category:'Sales process', name:'Industries',      desc:'Primary and sub-industry taxonomy',                           status:'ok',      statusDetail:null },

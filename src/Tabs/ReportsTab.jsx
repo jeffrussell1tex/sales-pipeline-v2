@@ -5,9 +5,11 @@ import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timeline
 // Every read of a lost deal's reason or exit stage goes through here (0.66):
 // the reports used to read the free-text notes instead of the picked category,
 // and the closing history entry's own stage instead of the stage it came from.
-import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf } from '../utils/lossAnalysis';
+import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, lostToRowsOf } from '../utils/lossAnalysis';
 import { gateIdsOf, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords } from '../utils/reportScope.js';
-import { isOwnedBy, recordsOf, ownerIdOf, memberIdSet } from '../utils/recordOwner.js';
+import { isOwnedBy, recordsOf, ownerIdOf, memberIdOf, memberIdSet, rosterById, ownerShownOf, hasNoMemberOwner } from '../utils/recordOwner.js';
+import { memberChoices } from '../utils/repFilter.js';
+import { territoryNamesOf } from '../utils/teamMembership.js';
 import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange } from '../utils/reportPeriod';
 import { withOwnPlans } from '../utils/quotaPlan.js';
 import { fiscalStartOf } from '../utils/quarters';
@@ -16,7 +18,7 @@ import { accountLinks, belongsToAccount } from '../utils/accountRecords.js';
 import { mailtoHref, webHref } from '../utils/linkHrefs.js';
 import { printPage, openPrint } from '../utils/printWindow.js';
 import { productsListOf, contactNamesText } from '../utils/oppText';
-import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, openPipelineByRep, closeDayOf, cycleDaysOf, medianOf, closeDayInRange, lastQuarters } from '../utils/pipelineReport';
+import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, closeDayOf, periodDayOf, cycleDaysOf, medianOf, closeDayInRange, lastQuarters, quarterAttainment } from '../utils/pipelineReport';
 import { probabilityText, countedProbability } from '../utils/dealProbability.js';
 import { openStagesOf, stagePalette } from '../utils/stageOrder';
 import { laneReader, categoryLabel } from '../utils/stages.js';
@@ -69,6 +71,7 @@ export const RISK_SHOWN = 5;
 export const RHYTHM_SHOWN = 8;
 export const ACT_TYPES_SHOWN = 6;
 export const LOSS_REASONS_SHOWN = 6;
+export const LOST_TO_SHOWN = 5;
 export const INDUSTRIES_SHOWN = 7;
 // The words under a panel that draws `shown` of `all` rows; nothing when it draws them all.
 export const CutNote = ({ shown, all, words }) => (all > shown
@@ -207,7 +210,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                 const fiscalStart = fiscalStartOf(settings.fiscalYearStart);
                 const reportRange = periodRange(reportTimePeriod, fiscalStart, { from: reportDateFrom, to: reportDateTo });
                 const reportsTimedOpps = reportRange
-                    ? reportsOpps.filter(o => inRange(dayOf(o.forecastedCloseDate || o.createdDate), reportRange))
+                    ? reportsOpps.filter(o => inRange(periodDayOf(o), reportRange))
                     : reportsOpps;
 
                 // Apply period filter to activities (by date field)
@@ -225,13 +228,13 @@ export default function ReportsTab({ leadsEnabled = true }) {
                 // applied to the same sliced set the current figures come from.
                 // reportCompareTo: 'previous_quarter' | 'previous_year' | 'none'
                 const priorRangeR = priorRange(reportTimePeriod, reportCompareTo, fiscalStart, { from: reportDateFrom, to: reportDateTo });
-                const comparedOpps = priorRangeR ? reportsOpps.filter(o => inRange(dayOf(o.forecastedCloseDate || o.createdDate), priorRangeR)) : null;
+                const comparedOpps = priorRangeR ? reportsOpps.filter(o => inRange(periodDayOf(o), priorRangeR)) : null;
                 const comparedActivities = priorRangeR ? reportsActivities.filter(a => inRange(dayOf(a.date || a.createdAt), priorRangeR)) : null;
 
                 // Helper: compute a delta label vs comparison period, or null if no comparison
                 const cmpDelta = (currentVal, cmpOppsFilter) => {
                     if (!comparedOpps || reportCompareTo === 'none') return null;
-                    const priorVal = comparedOpps.filter(cmpOppsFilter).reduce((s,o) => s + (parseFloat(o.arr)||0) + (o.implementationCost||0), 0);
+                    const priorVal = comparedOpps.filter(cmpOppsFilter).reduce((s,o) => s + (parseFloat(o.arr)||0), 0);
                     if (priorVal === 0) return null;
                     const pct = ((currentVal - priorVal) / priorVal) * 100;
                     return { pct, label: (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%', good: pct >= 0 };
@@ -241,8 +244,14 @@ export default function ReportsTab({ leadsEnabled = true }) {
                 const lostOpps = reportsTimedOpps.filter(o => o.stage === 'Closed Lost');
                 const openOpps = reportsTimedOpps.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
 
-                const totalWonRevenue = wonOpps.reduce((s, o) => s + (parseFloat(o.arr)||0) + (o.implementationCost||0), 0);
-                const totalPipelineValue = openOpps.reduce((s, o) => s + (parseFloat(o.arr)||0) + (o.implementationCost||0), 0);
+                // ARR only, as every other screen counts (state §0.362, Q8): a deal's implementation cost is in no total.
+                const totalWonRevenue = wonOpps.reduce((s, o) => s + (parseFloat(o.arr)||0), 0);
+                const totalPipelineValue = openOpps.reduce((s, o) => s + (parseFloat(o.arr)||0), 0);
+                // Attainment counts the wins of the members whose quota it divides by (state §0.362, Q2): an unassigned
+                // deal's, or a removed member's, is in Closed won above and in nobody's attainment.
+                const sellerIds = memberIdSet(scopeSellers);
+                const teamWonOf = (list) => recordsIn(list, sellerIds, inThisOrg).reduce((s, o) => s + (parseFloat(o.arr)||0), 0);
+                const teamWonRevenue = teamWonOf(wonOpps);
                 const avgDealSize = wonOpps.length > 0 ? totalWonRevenue / wonOpps.length : 0;
                 const winRate = (wonOpps.length + lostOpps.length) > 0 ? (wonOpps.length / (wonOpps.length + lostOpps.length) * 100) : 0;
 
@@ -487,8 +496,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             // Omitted deals are in neither
                             const commitVal   = wonOpps.reduce((s,o)=>s+(parseFloat(o.arr)||0),0) + commitOpps.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
                             const bestCaseVal = commitVal + bestCaseOpps.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
-                            const attainPct   = quota > 0 ? Math.round((totalWonRevenue / quota) * 100) : 0;
-                            const gapToQuota  = Math.max(0, quota - totalWonRevenue);
+                            const attainPct   = quota > 0 ? Math.round((teamWonRevenue / quota) * 100) : 0;
+                            const gapToQuota  = Math.max(0, quota - teamWonRevenue);
                             const coverage    = gapToQuota > 0 ? (totalPipelineValue / gapToQuota) : null;
 
                             // Pipeline movement, last 7 days — real flows from the sliced set
@@ -861,7 +870,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             // quarter read ~¼ attainment (0.68 item 8).
                             const getUserQuota = (u) => quotaHidden ? 0 : userQuotaFor(u, reportTimePeriod, currentFiscalYear(fiscalStart));
                             const totalQuota2 = quotaHidden ? 0 : teamQuotaFor(scopeSellers, reportTimePeriod, currentFiscalYear(fiscalStart));
-                            const closedWonValue2 = wonOpps.reduce((s,o)=>s+(parseFloat(o.arr)||0)+(parseFloat(o.implementationCost)||0),0);
+                            // Against a quota, the sellers' wins; with none to set it against, every win in view.
+                            const closedWonValue2 = totalQuota2>0 ? teamWonRevenue : totalWonRevenue;
                             const attainPct2 = totalQuota2>0?(closedWonValue2/totalQuota2*100):0;
 
                             // A row a member who sells in scope (state §0.361), their deals by owner id: never a name found on a
@@ -873,7 +883,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                               const rWon  = recordsOf(u, wonOpps, inThisOrg);
                               const rLost = recordsOf(u, lostOpps, inThisOrg);
                               const rOpen = recordsOf(u, openOpps, inThisOrg);
-                              const closed = rWon.reduce((s,o)=>s+(parseFloat(o.arr)||0)+(parseFloat(o.implementationCost)||0),0);
+                              const closed = rWon.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
                               const commit = rOpen.filter(o=> laneOf(o) === 'commit').reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
                               const attain = quota>0?closed/quota:0;
                               const commitPct = quota>0?commit/quota:0;
@@ -913,9 +923,10 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                     : null;
 
                                   // Comparison deltas for KPIs
-                                  const cmpWonRev   = comparedOpps ? comparedOpps.filter(o=>o.stage==='Closed Won').reduce((s,o)=>s+(parseFloat(o.arr)||0)+(o.implementationCost||0),0) : null;
+                                  const cmpWon      = comparedOpps ? comparedOpps.filter(o=>o.stage==='Closed Won') : null;
+                                  const cmpWonRev   = !cmpWon ? null : totalQuota2>0 ? teamWonOf(cmpWon) : cmpWon.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
                                   const cmpWinRate  = comparedOpps ? (() => { const cWon=comparedOpps.filter(o=>o.stage==='Closed Won').length; const cLost=comparedOpps.filter(o=>o.stage==='Closed Lost').length; return (cWon+cLost)>0?cWon/(cWon+cLost)*100:null; })() : null;
-                                  const cmpAvgDeal  = comparedOpps ? (() => { const cw=comparedOpps.filter(o=>o.stage==='Closed Won'); return cw.length>0?cw.reduce((s,o)=>s+(parseFloat(o.arr)||0)+(o.implementationCost||0),0)/cw.length:null; })() : null;
+                                  const cmpAvgDeal  = cmpWon?.length ? cmpWon.reduce((s,o)=>s+(parseFloat(o.arr)||0),0)/cmpWon.length : null;
 
                                   const fmtDeltaKpi = (cur, prior, inverted=false) => {
                                     if(prior===null||prior===undefined||prior===0) return null;
@@ -1709,7 +1720,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 const convRate  = total4 ? converted / total4 : 0;
                                 const estPipeline = open.reduce((s,l) => s+(parseFloat(l.estimatedARR)||0), 0);
                                 const avgScore  = total4 ? Math.round(allLeads.reduce((s,l) => s+(l.score||0), 0) / total4) : 0;
-                                const unassigned = allLeads.filter(l => !l.assignedTo).length;
 
                                 // Stale: never touched (no firstTouchDate) or not updated in 7+ days
                                 const isStaleL = l => {
@@ -1769,22 +1779,25 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                     avgScore: s.count ? Math.round(s.scoreSum/s.count) : 0,
                                     avgRev:   s.count ? Math.round(s.rev/s.count) : 0,
                                 })).sort((a,b) => b.count - a.count);
-                                // reps — keyed by assignedTo
-                                const repMap = {};
+                                // reps — a row a member who owns one, by owner id and current name; no member's owner is the one
+                                // Unassigned (state §0.362, Q2), never a name stored on the lead.
+                                const rosterHere = rosterById(roster);
+                                const repMap = new Map();
                                 allLeads.forEach(l => {
-                                    const key = l.assignedTo || 'Unassigned';
-                                    if (!repMap[key]) repMap[key] = { rep:key, assigned:0, converted:0, rev:0, working:0, stale:0 };
-                                    repMap[key].assigned++;
-                                    if (l.status === 'Converted') repMap[key].converted++;
-                                    repMap[key].rev += parseFloat(l.estimatedARR)||0;
-                                    if (['Working','Qualified','Contacted'].includes(l.status)) repMap[key].working++;
-                                    if (isStaleL(l)) repMap[key].stale++;
+                                    const id = hasNoMemberOwner(l, rosterHere, 'lead') ? null : ownerIdOf(l);
+                                    if (!repMap.has(id)) repMap.set(id, { id, rep: id === null ? 'Unassigned' : ownerShownOf(l, rosterHere, 'lead').name, assigned:0, converted:0, rev:0, working:0, stale:0 });
+                                    const row = repMap.get(id);
+                                    row.assigned++;
+                                    if (l.status === 'Converted') row.converted++;
+                                    row.rev += parseFloat(l.estimatedARR)||0;
+                                    if (['Working','Qualified','Contacted'].includes(l.status)) row.working++;
+                                    if (isStaleL(l)) row.stale++;
                                 });
-                                const reps = Object.values(repMap)
+                                const reps = [...repMap.values()]
                                     .map(r => ({ ...r, rate: r.assigned ? r.converted/r.assigned : 0 }))
                                     .sort((a,b) => (b.assigned-a.assigned)||(b.rev-a.rev));
                                 return { open:open.length, hot, warm, cool, cold, converted, dead, convRate,
-                                    estPipeline, avgScore, unassigned, stale, funnel, sources, reps,
+                                    estPipeline, avgScore, stale, funnel, sources, reps,
                                     avgSpeedToLead, avgVelocity };
                             })();
 
@@ -2020,9 +2033,9 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                             ))}
                                         </div>
                                         {agg4.reps.slice(0,10).map((r, i, arr) => {
-                                            const isUnassigned = r.rep === 'Unassigned';
+                                            const isUnassigned = r.id === null;
                                             return (
-                                                <div key={r.rep} style={{ display:'grid', gridTemplateColumns:'1.2fr 0.6fr 0.7fr 0.6fr 0.8fr', padding:'9px 0', borderBottom:i===arr.length-1?'none':`1px solid ${T.surface2}`, alignItems:'center' }}>
+                                                <div key={r.id ?? 'unassigned'} style={{ display:'grid', gridTemplateColumns:'1.2fr 0.6fr 0.7fr 0.6fr 0.8fr', padding:'9px 0', borderBottom:i===arr.length-1?'none':`1px solid ${T.surface2}`, alignItems:'center' }}>
                                                     <div style={{ display:'flex', alignItems:'center', gap:7 }}>
                                                         {isUnassigned && <span style={{ width:6, height:6, background:T.danger, borderRadius:'50%', flexShrink:0 }}/>}
                                                         <span style={{ fontSize:12.5, color:isUnassigned?T.danger:T.ink, fontWeight:isUnassigned?700:600, fontFamily:T.sans }}>{r.rep}</span>
@@ -2047,9 +2060,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                         {reportSubTab === 'actions' && (
                             <RecommendationReport
                                 currentUser={currentUser}
-                                canSeeAll={canSeeAll}
-                                scopedRepIds={gateIds}
-                                settings={settings}
+                                canSeeAll={isAdmin || isManager}
+                                members={membersIn(roster, gateIds)}
                             />
                         )}
 
@@ -2083,7 +2095,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 reportsOpps={reportsOpps}
                                 reportsTimedActivities={reportsTimedActivities}
                                 activities={reportsActivities}
-                                scopedRepIds={gateIds}
+                                sellers={scopeSellers}
+                                scopeMembers={membersIn(roster, scopeIds)}
                                 settings={settings}
                                 currentUser={currentUser}
                                 savedReportsList={savedReportsList}
@@ -2150,6 +2163,17 @@ const LibraryCard = ({ r, mayTouch, pinned, onOpen, onPin, onShare, onDeliver, o
         </div>
     );
 };
+
+// One of the library's four live figures (state §0.362). It is no report and no pin: nothing opens it, nothing unpins it,
+// so it wears neither — it was drawn as a pinned card with a pin nobody could take off. Module scope (guide §16).
+const KeyFigureTile = ({ c }) => (
+    <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px 12px', display:'flex', flexDirection:'column', gap:8, fontFamily:T.sans }}>
+        <div style={{ fontSize:9.5, fontWeight:700, color:T.inkMuted, letterSpacing:0.8, textTransform:'uppercase' }}>{c.basedOn}</div>
+        <div style={{ fontSize:14.5, fontWeight:600, color:T.ink, letterSpacing:-0.1, lineHeight:1.25 }}>{c.name}</div>
+        <div style={{ fontSize:22, fontWeight:700, color:T.ink, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"' }}>{c.headline}</div>
+        <div style={{ fontSize:11, color:T.inkMuted }}>{c.subhead}</div>
+    </div>
+);
 
 // §0.141 — the words under a reading the built-in interpreter did while Claude
 // is off for the workspace. Module scope: the picker and the banner share them.
@@ -2354,10 +2378,120 @@ const DeliveryDialog = ({ report, users, slackConfigured, currentUserId, busy, n
     );
 };
 
-function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, scopedRepIds = null, settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [] }) {
+// ── The saved reports' own pieces, at module scope (guide §16): declared inside SavedReportsTab they were a new
+// component on every render, so each card and panel remounted.
+const ebS = c => ({ fontSize:10, fontWeight:700, color:c||T.inkMuted, letterSpacing:0.8, textTransform:'uppercase', fontFamily:T.sans });
+const PanelD = ({ children, padding='18px 20px', style:s }) => (
+    <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
+);
+const SecHdrD = ({ title, subtitle, right, gap=12 }) => (
+    <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:gap }}>
+        <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ fontSize:15, fontFamily:T.serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2, lineHeight:1.1 }}>{title}</div>
+            {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
+        </div>
+        {right}
+    </div>
+);
+const KpiD = ({ label, value, sub, danger }) => (
+    <div style={{ border:`1px solid ${danger?'rgba(156,58,46,0.35)':T.border}`, borderRadius:T.r+1, padding:'14px 18px', background:danger?'rgba(156,58,46,0.04)':T.surface }}>
+        <div style={{ ...ebS(danger?T.danger:T.inkMuted), marginBottom:4 }}>{label}</div>
+        <div style={{ fontSize:28, fontWeight:700, color:danger?T.danger:T.ink, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{value}</div>
+        {sub && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:5, fontFamily:T.sans }}>{sub}</div>}
+    </div>
+);
+const StageChipD = ({ stage, colors }) => (
+    <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11, color:T.inkMid, fontWeight:500, fontFamily:T.sans }}>
+        <span style={{ width:6, height:6, background:colors[stage]||T.inkMuted, borderRadius:'50%', flexShrink:0 }}/>
+        {stage}
+    </span>
+);
+const HBarD = ({ value, max, color=T.gold, height=5 }) => {
+    const pct = max>0 ? Math.min(100,Math.max(0,(value/max)*100)) : 0;
+    return <div style={{ height, background:T.surface2, borderRadius:height/2, overflow:'hidden', flex:1 }}><div style={{ height:'100%', width:pct+'%', background:color, borderRadius:height/2 }}/></div>;
+};
+const TemplateCardS = ({ t, onOpen }) => {
+    const [hov, setHov] = React.useState(false);
+    return (
+        <div onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)}
+            onClick={() => onOpen(t.id)}
+            style={{ background:hov?T.surface2:T.surface, border:`${hov?'1px solid':'1px dashed'} ${T.borderStrong}`, borderRadius:T.r, padding:'14px 16px', display:'flex', gap:12, alignItems:'flex-start', cursor:'pointer', transition:'background 120ms' }}>
+            <div style={{ width:36, height:36, borderRadius:T.r, background:T.surface2, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, fontSize:18 }}>{t.icon}</div>
+            <div style={{ flex:1, minWidth:0 }}>
+                <div style={{ ...ebS(T.inkMuted), fontSize:9.5, marginBottom:3 }}>{t.basedOn}</div>
+                <div style={{ fontSize:13.5, fontWeight:600, color:T.ink, letterSpacing:-0.1 }}>{t.name}</div>
+                <div style={{ fontSize:11.5, color:T.inkMuted, lineHeight:1.45, marginTop:3 }}>{t.description}</div>
+            </div>
+            <div style={{ fontSize:11, fontWeight:600, color:T.goldInk, letterSpacing:0.3, textTransform:'uppercase', whiteSpace:'nowrap', paddingTop:2 }}>Start →</div>
+        </div>
+    );
+};
+const SectionS = ({ title, subtitle, count, children }) => (
+    <div style={{ marginBottom:28 }}>
+        <div style={{ display:'flex', alignItems:'flex-end', gap:10, marginBottom:12 }}>
+            <div style={{ flex:1 }}>
+                <div style={{ fontSize:16, fontFamily:T.serif, fontStyle:'italic', fontWeight:400, color:T.ink, lineHeight:1.1, letterSpacing:-0.2, display:'flex', alignItems:'baseline', gap:10 }}>
+                    {title}
+                    <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans, fontStyle:'normal', fontWeight:500 }}>{count}</span>
+                </div>
+                {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
+            </div>
+        </div>
+        {children}
+    </div>
+);
+const GhostBtnD = ({onClick, children}) => (
+    <button onClick={onClick} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'6px 11px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>{children}</button>
+);
+const FieldChip = ({label, kind, onRemove}) => (
+    <div style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'3px 8px 3px 6px', background:T.surface2, border:`1px solid ${T.border}`, borderLeft:`3px solid ${kind==='metric'?T.info:T.goldInk}`, borderRadius:2, fontSize:12, color:T.ink, fontFamily:T.sans }}>
+        <span style={{ fontSize:9.5, color:T.inkMuted, fontWeight:600 }}>{kind==='metric'?'#':'A'}</span>
+        {label}
+        {onRemove && <button onClick={onRemove} style={{ border:'none', background:'transparent', cursor:'pointer', padding:0, display:'flex', color:T.inkMuted, fontSize:11, lineHeight:1 }}>×</button>}
+    </div>
+);
+const TabStrip = ({tabs, active, counts, onChange}) => (
+    <div style={{ display:'flex', borderBottom:`1px solid ${T.border}` }}>
+        {tabs.map(t => {
+            const a = active===t;
+            const n = counts[t] || 0;
+            return <button key={t} onClick={()=>onChange(t)} style={{ background:'transparent', border:'none', padding:'9px 14px', fontSize:12, fontWeight:a?600:500, color:a?T.ink:T.inkMuted, borderBottom:a?`2px solid ${T.ink}`:'2px solid transparent', marginBottom:-1, cursor:'pointer', fontFamily:T.sans }}>{t}{n>0?<span style={{ marginLeft:5, background:a?T.ink:T.surface2, color:a?T.surface:T.inkMid, fontSize:10, padding:'1px 5px', borderRadius:8, fontWeight:600 }}>{n}</span>:null}</button>;
+        })}
+    </div>
+);
+const UpdateBtn = ({dirty, onPress}) => (
+    <button onClick={onPress} style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'6px 12px', background:dirty?T.ink:T.surface, color:dirty?T.surface:T.inkMid, border:`1px solid ${dirty?T.ink:T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:T.sans, position:'relative' }}>
+        ↺ Update preview
+        {dirty && <span style={{ position:'absolute', top:-3, right:-3, width:6, height:6, borderRadius:'50%', background:T.warn, border:`1.5px solid ${T.surface}` }}/>}
+    </button>
+);
+const BuilderHeader = ({title, breadcrumb, onSave, isSaved, savingHere, savedHere, saveState, refusal, onCloseRefusal, onPicker, onCancel}) => (
+    <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:12, paddingBottom:12, borderBottom:`1px solid ${T.border}` }}>
+        <div style={{ flex:1 }}>
+            <div style={{ ...ebS(T.inkMuted), marginBottom:6, display:'flex', gap:6 }}>
+                <span>Reports</span><span style={{ opacity:0.4 }}>/</span><span>{isSaved ? 'Saved' : 'New'}</span><span style={{ opacity:0.4 }}>/</span>
+                <span style={{ color:T.ink }}>{breadcrumb}</span>
+            </div>
+            <div style={{ fontSize:22, fontFamily:T.serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.4, lineHeight:1.1 }}>{title}</div>
+            <div style={{ fontSize:12, color:T.inkMuted, marginTop:4, fontFamily:T.sans }}>Changes are drafted — click Update preview to render.</div>
+        </div>
+        <div style={{ display:'flex', alignItems:'center', gap:8, flexShrink:0, marginLeft:20 }}>
+            <GhostBtnD onClick={onPicker}>← Back to picker</GhostBtnD>
+            <GhostBtnD onClick={onCancel}>✕ Cancel</GhostBtnD>
+            {refusal && <span role="alert" style={{ display:'inline-flex', alignItems:'center', gap:8, fontSize:11, color:T.danger, fontWeight:600, fontFamily:T.sans }}>✕ {refusal}<button onClick={onCloseRefusal} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>Close</button></span>}
+            {savedHere && <span style={{ fontSize:11, color:T.ok, fontWeight:600, fontFamily:T.sans }}>✓ Saved to library</span>}
+            <button onClick={onSave} disabled={saveState==='saving'}
+                style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:saveState==='saving'?T.borderStrong:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:saveState==='saving'?'default':'pointer', fontFamily:T.sans }}>
+                {savingHere?'Saving…':'✓ Save to library'}
+            </button>
+        </div>
+    </div>
+);
+
+function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [] }) {
     const [srchQ, setSrchQ] = React.useState('');
     const [activeTemplate, setActiveTemplate] = React.useState(null);
-    const [selectedRepSC, setSelectedRepSC] = React.useState(currentUser||'');
+    const [selectedRepSC, setSelectedRepSC] = React.useState(null);   // the scorecard's member, by app id
     const [showCreateReport, setShowCreateReport] = React.useState(false);
     const [createMode, setCreateMode] = React.useState('picker');
     const [aiPrompt, setAiPrompt] = React.useState('');
@@ -2499,9 +2633,10 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
 
     // ── Sharing, pins and delivery (state §0.135) ────────────────────────────
     const { userId: clerkUserId } = useAuth();
-    const { myProfile, myProfileHere, setMyProfile, currentUserId, userRole } = useApp();
+    const { myProfile, myProfileHere, setMyProfile, currentUserId, userRole, myIdHere, activeOrgId, visibleAllPipelines } = useApp();
+    const inOrgS = { orgId: activeOrgId };
     const quotaHidden = isDispatcher(userRole);   // sent nobody's quota: their own is not read as the org's (state §0.361)
-    const quotaUsersS = quotaHidden ? (settings?.users || []) : withOwnPlans(settings?.users, myProfileHere);   // the member's own plans (state §0.203)
+    const planOf = (u) => (quotaHidden ? null : u);   // whose plan is read: for a Dispatcher nobody's, their own included
     const mayTouch = (r) => userRole === 'Admin' || r.ownerId === clerkUserId;
     const [libError, setLibError] = React.useState('');
     const [deliveryFor, setDeliveryFor] = React.useState(null);     // the report whose schedule dialog is open
@@ -2649,11 +2784,21 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     // Where a save was pressed (state §0.246, Q9): the six templates, the Duplicate list and the builder share one save
     // state, so a refusal is said only on the screen whose Save was pressed — kept there until its Close, never shown
     // beside a Save on another screen, and one answered after the member moved on waits on the screen it came from.
-    const [saveErrorAt, setSaveErrorAt] = React.useState(null);
-    const savePlace = showCreateReport ? `create:${createMode}` : (activeTemplate || 'library');
+    const [saveAt, setSaveAt] = React.useState(null);
+    const [savedShown, setSavedShown] = React.useState(null);   // what that screen showed at the press
+    const savePlace = showCreateReport ? `create:${createMode}${createMode === 'blank' && editingReportId ? ':' + editingReportId : ''}` : (activeTemplate || 'library');
     const savePlaceRef = React.useRef(savePlace);
     savePlaceRef.current = savePlace;
-    const refusalHere = saveState === 'error' && saveErrorAt === savePlace;
+    const savingHere = saveState === 'saving' && saveAt === savePlace;
+    const refusalHere = saveState === 'error' && saveAt === savePlace;
+    // What the screen shows: the builder's whole draft, else the screen alone. A landed save closes only the screen it was
+    // pressed on, still showing what was saved (state §0.362).
+    const saveShown = showCreateReport && createMode === 'blank'
+        ? JSON.stringify([savePlace, editingReportId, builderName, builderSource, builderDims, builderMetrics, builderChart, builderPeriod, builderFrom, builderTo, builderWhere])
+        : savePlace;
+    const saveShownRef = React.useRef(saveShown);
+    saveShownRef.current = saveShown;
+    const savedHere = saveState === 'saved' && savedShown === saveShown;   // never over a draft changed since the press
 
     // Save report handler — used by both blank and AI builder Save to library buttons
     // Since §0.261 (the unknown-save rule, Part 3 — Jeff's Q1, Q2; Part 6): a new report keeps its id once an answer
@@ -2664,6 +2809,9 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     const heldReportIds = React.useRef({});
     const handleSaveReport = React.useCallback(async ({ id: existingId = null, name, source, dims, metrics, chartType, description, config = null, filters = null }) => {
         const at = savePlaceRef.current;   // the screen pressed from — read now, not when the answer lands
+        const shown = saveShownRef.current;
+        setSaveAt(at);
+        setSavedShown(shown);
         setSaveState('saving');
         setSaveError(null);
         // Who made it is the server's (state §0.250, guide §18b125 rule 2): the body names no maker, neither id nor name.
@@ -2712,8 +2860,10 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
             setSaveState('saved');
             // The success's timer clears only a success, never a later refusal (Q10).
             setTimeout(() => setSaveState(s => (s === 'saved' ? 'idle' : s)), 3000);
-            setShowCreateReport(false);
-            setCreateMode('picker');
+            if (saveShownRef.current === shown) {
+                setShowCreateReport(false);
+                setCreateMode('picker');
+            }
         } catch (err) {
             if (!stillOrg(askedOrg)) return;
             const unknown = err?.unknown !== false;
@@ -2721,53 +2871,12 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
             // Kept until its Close (SaveRefusalNote, BuilderHeader's line) — never on a timer.
             setSaveState('error');
             setSaveError(unknown ? maybeSaid('The report', 'saved', failureWords(err)) : `The report was not saved — ${failureWords(err)}`);
-            setSaveErrorAt(at);
         }
     }, [currentUser, clerkUserId]);
     // A refusal's Close: its words go, and the button reads as before (only while it still says the refusal).
     const closeSaveRefusal = () => { setSaveError(null); setSaveState(s => (s === 'error' ? 'idle' : s)); };
 
-    // ── Design tokens
-    const ebS = c => ({ fontSize:10, fontWeight:700, color:c||T.inkMuted, letterSpacing:0.8, textTransform:'uppercase', fontFamily:T.sans });
-    const avBgS = name => { const p=['#9c6b4a','#7a5a3c','#5a6e5a','#6b5a7a','#8a5a5a','#5a7a8a','#7a6b5a','#4a6b5a']; let h=0; for(const c of(name||''))h=(h*31+c.charCodeAt(0))|0; return p[Math.abs(h)%p.length]; };
-    const AvatarS = ({ name, size=20 }) => { const init=(name||'').split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase(); return <div style={{ width:size,height:size,borderRadius:'50%',background:avBgS(name),color:'#fef4e6',display:'flex',alignItems:'center',justifyContent:'center',fontSize:Math.round(size*0.38),fontWeight:700,flexShrink:0 }}>{init}</div>; };
-
-    // ── Mini preview primitives
-    const MiniBar = ({ data, colors, h=38 }) => {
-        const max = Math.max(...data.map(Math.abs), 1);
-        return <div style={{ display:'flex', alignItems:'flex-end', gap:2, height:h }}>{data.map((v,i) => <div key={i} style={{ flex:1, height:`${(Math.abs(v)/max)*100}%`, background:(colors&&colors[i])||(v<0?T.danger:T.ink), borderRadius:1, minHeight:2 }}/>)}</div>;
-    };
-    const MiniBarH = ({ data, colors, h=38 }) => {
-        const max = Math.max(...data.map(Math.abs), 1);
-        return <div style={{ display:'flex', flexDirection:'column', gap:2, height:h, justifyContent:'center' }}>{data.map((v,i) => <div key={i} style={{ height:Math.max(3,h/data.length-3), width:`${(v/max)*100}%`, background:(colors&&colors[i])||T.ink, borderRadius:1 }}/>)}</div>;
-    };
-    const MiniLineS = ({ data, h=38 }) => {
-        const w=120, valid=data.filter(v=>v!=null);
-        const max=Math.max(...valid,1), min=Math.min(...valid,0), range=Math.max(max-min,0.01);
-        const xF=i=>(i/(data.length-1))*w, yF=v=>h-((v-min)/range)*h;
-        const path=data.map((v,i)=>`${i===0?'M':'L'}${xF(i)},${yF(v)}`).join(' ');
-        return <svg width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ display:'block', height:h }}><path d={path+` L${w},${h} L0,${h} Z`} fill={T.ink} opacity={0.1}/><path d={path} fill="none" stroke={T.ink} strokeWidth={1.5} strokeLinejoin="round"/><circle cx={xF(data.length-1)} cy={yF(data[data.length-1])} r={2.5} fill={T.ink}/></svg>;
-    };
-    const MiniStackedS = ({ segments, h=38 }) => {
-        const total = segments.reduce((s,g)=>s+g.v,0)||1;
-        return <div style={{ height:h, display:'flex', alignItems:'center' }}><div style={{ height:14, width:'100%', display:'flex', borderRadius:2, overflow:'hidden' }}>{segments.map((g,i)=><div key={i} style={{ width:`${(g.v/total)*100}%`, background:g.c }}/>)}</div></div>;
-    };
-    const MiniFunnelS = ({ steps, h=38 }) => (
-        <div style={{ height:h, display:'flex', flexDirection:'column', gap:2, justifyContent:'center' }}>
-            {steps.map((s,i)=><div key={i} style={{ height:7, width:`${s*100}%`, background:['#b0a088','#b07a55','#3a5530'][i]||T.ink, borderRadius:1 }}/>)}
-        </div>
-    );
-    const PreviewS = ({ preview, h=38 }) => {
-        if(!preview) return null;
-        if(preview.kind==='bars') return preview.horizontal ? <MiniBarH data={preview.data} colors={preview.colors} h={h}/> : <MiniBar data={preview.data} colors={preview.colors} h={h}/>;
-        if(preview.kind==='line')    return <MiniLineS data={preview.data} h={h}/>;
-        if(preview.kind==='stacked') return <MiniStackedS segments={preview.segments} h={h}/>;
-        if(preview.kind==='funnel')  return <MiniFunnelS steps={preview.steps} h={h}/>;
-        if(preview.kind==='number')  return <div style={{ height:h, display:'flex', alignItems:'center', gap:6 }}><div style={{ fontSize:24, fontWeight:700, color:T.ink, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"' }}>{preview.big}</div><div style={{ fontSize:10.5, color:T.inkMuted, lineHeight:1.2 }}>{preview.sub}</div></div>;
-        return null;
-    };
-
-    // ── Compute real pinned headline metrics from live data
+    // ── The key figures, from live data
     const fmtS = v => { const n=parseFloat(v)||0; return n>=1e6?'$'+(n/1e6).toFixed(1)+'M':n>=1e3?'$'+Math.round(n/1e3)+'K':'$'+Math.round(n); };
     const allWon  = (reportsOpps||[]).filter(o=>o.stage==='Closed Won');
     const allOpen = (reportsOpps||[]).filter(o=>o.stage!=='Closed Won'&&o.stage!=='Closed Lost');
@@ -2776,8 +2885,8 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     const fiscalStartP = fiscalStartOf(settings?.fiscalYearStart);
     const paceFY  = currentFiscalYear(fiscalStartP);
     const paceRange = fiscalRange(paceFY, 'FY', fiscalStartP);
-    const totalQ  = quotaUsersS.reduce((s,u)=>s+userQuotaFor(u,'FY',paceFY), 0);
-    const closedWonRev = allWon.filter(o=>closeDayInRange(o, paceRange.from, paceRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
+    const totalQ  = quotaHidden ? 0 : teamQuotaFor(sellers, 'FY', paceFY);
+    const closedWonRev = recordsIn(allWon, memberIdSet(sellers), inOrgS).filter(o=>closeDayInRange(o, paceRange.from, paceRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
     const attainPctS   = totalQ>0 ? Math.round(closedWonRev/totalQ*100) : null;
     const sevenDaysAgo = new Date(); sevenDaysAgo.setDate(sevenDaysAgo.getDate()-7);
     const sevenISO = isoLocal(sevenDaysAgo);
@@ -2792,11 +2901,11 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     const closingMonth = allOpen.filter(o=>{ const cd=o.forecastedCloseDate||o.closeDate||''; return cd&&cd>=todayLocal()&&cd<=isoLocal(now30); });
     const closingARR = closingMonth.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
 
-    const pinnedCards = [
-        { id:'p1', name:'Quota pacing', basedOn:'Performance', headline:attainPctS===null?'—':attainPctS+'%', subhead:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no quota set for FY${paceFY}`:`${fmtS(closedWonRev)} of ${fmtS(totalQ)} FY${paceFY} quota`, preview:{ kind:'number', big:attainPctS===null?'—':attainPctS+'%', sub:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no FY${paceFY} quota`:`of FY${paceFY} quota, closed-won` } },
-        { id:'p2', name:'Pipeline added this week', basedOn:'Pipeline & Forecast', headline:fmtS(addedRecent), subhead:`${allOpen.filter(o=>o.createdDate&&o.createdDate>=sevenISO).length} new deals · 7d`, preview:{ kind:'number', big:fmtS(addedRecent), sub:'added, last 7 days' } },
-        { id:'p3', name:'Stuck deals (14d+ no activity)', basedOn:'Pipeline & Forecast', headline:stuckDeals.length+' deals', subhead:fmtS(stuckARR)+' at risk', preview:{ kind:'number', big:String(stuckDeals.length), sub:fmtS(stuckARR)+' pipeline' } },
-        { id:'p4', name:'Closing next 30 days', basedOn:'Pipeline & Forecast', headline:fmtS(closingARR), subhead:`${closingMonth.length} deals open`, preview:{ kind:'number', big:fmtS(closingARR), sub:`${closingMonth.length} deals` } },
+    const keyFigures = [
+        { id:'p1', name:'Quota pacing', basedOn:'Performance', headline:attainPctS===null?'—':attainPctS+'%', subhead:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no quota set for FY${paceFY}`:`${fmtS(closedWonRev)} of ${fmtS(totalQ)} FY${paceFY} quota` },
+        { id:'p2', name:'Pipeline added this week', basedOn:'Pipeline & Forecast', headline:fmtS(addedRecent), subhead:`${allOpen.filter(o=>o.createdDate&&o.createdDate>=sevenISO).length} new deals · 7d` },
+        { id:'p3', name:'Stuck deals (14d+ no activity)', basedOn:'Pipeline & Forecast', headline:stuckDeals.length+' deals', subhead:fmtS(stuckARR)+' at risk' },
+        { id:'p4', name:'Closing next 30 days', basedOn:'Pipeline & Forecast', headline:fmtS(closingARR), subhead:`${closingMonth.length} deals open` },
     ];
     const templates = [
         { id:'t1', name:'Deal review — weekly', basedOn:'Pipeline & Forecast', icon:'📅', description:'1:1-ready view: commits, at-risk, and new deals since last review' },
@@ -2808,63 +2917,12 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     ];
 
     const matchSrch = name => !srchQ.trim() || name.toLowerCase().includes(srchQ.toLowerCase());
-    const filteredPinned   = pinnedCards.filter(r=>matchSrch(r.name));
     const filteredTemplates= templates.filter(t=>matchSrch(t.name));
     const filteredSaved    = savedReportsList.filter(r=>matchSrch(r.name));
+    // Other members' reports: the shared ones, and — an Admin is sent the whole org's — the ones they have not shared (state §0.362).
+    const sharedSaved      = filteredSaved.filter(r=>r.ownerId!==clerkUserId && r.isShared);
+    const unsharedSaved    = filteredSaved.filter(r=>r.ownerId!==clerkUserId && !r.isShared);
 
-    // ── Card sub-components (defined inside component so they close over TS)
-    const PinnedCardS = ({ r }) => {
-        const [hov, setHov] = React.useState(false);
-        return (
-            <div onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)}
-                style={{ background:T.surface, border:`1px solid ${hov?T.borderStrong:T.border}`, borderRadius:T.r, padding:'14px 16px 12px', display:'flex', flexDirection:'column', gap:8, cursor:'pointer', minHeight:168, transition:'border-color 120ms' }}>
-                <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-                    <div style={{ ...ebS(T.inkMuted), fontSize:9.5 }}>{r.basedOn}</div>
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={T.goldInk} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v4M8 2h8l-1 7 3 3v2H6v-2l3-3-1-7z"/></svg>
-                </div>
-                <div style={{ fontSize:14.5, fontWeight:600, color:T.ink, letterSpacing:-0.1, lineHeight:1.25 }}>{r.name}</div>
-                <div style={{ display:'flex', alignItems:'baseline', gap:8 }}>
-                    <div style={{ fontSize:22, fontWeight:700, color:T.ink, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"' }}>{r.headline}</div>
-                    <div style={{ fontSize:11, color:T.inkMuted }}>{r.subhead}</div>
-                </div>
-                <div style={{ marginTop:'auto' }}><PreviewS preview={r.preview} h={42}/></div>
-                <div style={{ display:'flex', alignItems:'center', gap:8, fontSize:10.5, color:T.inkMuted, paddingTop:8, borderTop:`1px solid ${T.border}` }}>
-                    <span style={{ background:'rgba(77,107,61,0.1)', color:T.ok, fontSize:10, fontWeight:700, padding:'1px 6px', borderRadius:2 }}>LIVE</span>
-                    <span>{r.subhead}</span>
-                </div>
-            </div>
-        );
-    };
-    const TemplateCardS = ({ t }) => {
-        const [hov, setHov] = React.useState(false);
-        return (
-            <div onMouseEnter={()=>setHov(true)} onMouseLeave={()=>setHov(false)}
-                onClick={() => setActiveTemplate(t.id)}
-                style={{ background:hov?T.surface2:T.surface, border:`${hov?'1px solid':'1px dashed'} ${T.borderStrong}`, borderRadius:T.r, padding:'14px 16px', display:'flex', gap:12, alignItems:'flex-start', cursor:'pointer', transition:'background 120ms' }}>
-                <div style={{ width:36, height:36, borderRadius:T.r, background:T.surface2, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, fontSize:18 }}>{t.icon}</div>
-                <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ ...ebS(T.inkMuted), fontSize:9.5, marginBottom:3 }}>{t.basedOn}</div>
-                    <div style={{ fontSize:13.5, fontWeight:600, color:T.ink, letterSpacing:-0.1 }}>{t.name}</div>
-                    <div style={{ fontSize:11.5, color:T.inkMuted, lineHeight:1.45, marginTop:3 }}>{t.description}</div>
-                </div>
-                <div style={{ fontSize:11, fontWeight:600, color:T.goldInk, letterSpacing:0.3, textTransform:'uppercase', whiteSpace:'nowrap', paddingTop:2 }}>Start →</div>
-            </div>
-        );
-    };
-    const SectionS = ({ title, subtitle, count, children }) => (
-        <div style={{ marginBottom:28 }}>
-            <div style={{ display:'flex', alignItems:'flex-end', gap:10, marginBottom:12 }}>
-                <div style={{ flex:1 }}>
-                    <div style={{ fontSize:16, fontFamily:T.serif, fontStyle:'italic', fontWeight:400, color:T.ink, lineHeight:1.1, letterSpacing:-0.2, display:'flex', alignItems:'baseline', gap:10 }}>
-                        {title}
-                        <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans, fontStyle:'normal', fontWeight:500 }}>{count}</span>
-                    </div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-            </div>
-            {children}
-        </div>
-    );
 
 
     // ── Deal Review template — live data computed here ──
@@ -2874,31 +2932,6 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const ebD = c => ({ fontSize:10, fontWeight:700, letterSpacing:0.8, textTransform:'uppercase', color:c||T.inkMuted, fontFamily:T.sans });
         const stageColors = stagePalette(openStagesOf(settings));
 
-        const PanelD = ({ children, padding='18px 20px', style:s }) => (
-            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
-        );
-        const SecHdrD = ({ title, subtitle, right }) => (
-            <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:10 }}>
-                <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ fontSize:15, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2, lineHeight:1.1 }}>{title}</div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-                {right}
-            </div>
-        );
-        const KpiD = ({ label, value, sub, danger }) => (
-            <div style={{ border:`1px solid ${danger?'rgba(156,58,46,0.35)':T.border}`, borderRadius:T.r+1, padding:'14px 18px', background:danger?'rgba(156,58,46,0.04)':T.surface }}>
-                <div style={{ ...ebD(danger?T.danger:T.inkMuted), marginBottom:4 }}>{label}</div>
-                <div style={{ fontSize:28, fontWeight:700, color:danger?T.danger:T.ink, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{value}</div>
-                {sub && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:5, fontFamily:T.sans }}>{sub}</div>}
-            </div>
-        );
-        const StageChipD = ({ stage }) => (
-            <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11, color:T.inkMid, fontWeight:500, fontFamily:T.sans }}>
-                <span style={{ width:6, height:6, background:stageColors[stage]||T.inkMuted, borderRadius:'50%', flexShrink:0 }}/>
-                {stage}
-            </span>
-        );
 
         const now7 = new Date(); now7.setDate(now7.getDate()-7);
         const iso7 = isoLocal(now7);
@@ -2910,6 +2943,11 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
             const days = lastAct?.date ? daysSince(lastAct.date) : 999;
             return days >= 14;
         });
+        // "Your commits this month": the caller's own, by owner id, from every deal loaded — never the slice — due to close
+        // this calendar month.
+        const myCommits = recordsOf(myIdHere, visibleAllPipelines, inOrgS)
+            .filter(o => laneOf(o) === 'commit' && dayOf(o.forecastedCloseDate).slice(0,7) === todayLocal().slice(0,7));
+        const myCommitTotal = myCommits.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
         const newSinceOpps = allOpen.filter(o => o.createdDate && o.createdDate >= iso7);
         const changedOpps  = (reportsOpps||[]).filter(o => o.stageChangedDate && o.stageChangedDate >= iso7);
 
@@ -2947,12 +2985,12 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <div style={{ display:'flex', gap:8, alignItems:'center', flexShrink:0, marginLeft:24 }}>
                         {refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}
                         <button onClick={()=>setActiveTemplate(null)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 12px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>← Back to library</button>
-                        <button onClick={()=>handleSaveReport({ name:'Deal review — weekly', source:'Pipeline & Forecast', dims:[], metrics:[], chartType:'template', description:'Saved from the Deal review — weekly template', config:{ templateId:'t1' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{saveState==='saving'?'Saving…':saveState==='saved'?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
+                        <button onClick={()=>handleSaveReport({ name:'Deal review — weekly', source:'Pipeline & Forecast', dims:[], metrics:[], chartType:'template', description:'Saved from the Deal review — weekly template', config:{ templateId:'t1' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{savingHere?'Saving…':savedHere?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
                     </div>
                 </div>
 
                 <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:14 }}>
-                    <KpiD label="Your commits this month"    value={fmtShort(commitTotal)} sub={`${commitOpps.length} deal${commitOpps.length!==1?'s':''} · must close`}/>
+                    <KpiD label="Your commits this month"    value={fmtShort(myCommitTotal)} sub={`${myCommits.length} deal${myCommits.length!==1?'s':''} · must close`}/>
                     <KpiD label="At risk — no activity >14d" value={fmtShort(riskTotal)}   sub={`${atRiskOpps.length} deal${atRiskOpps.length!==1?'s':''} · needs action`} danger={true}/>
                     <KpiD label="New since last review"      value={fmtShort(newTotal)}    sub={`${newSinceOpps.length} opp${newSinceOpps.length!==1?'s':''} · added this week`}/>
                 </div>
@@ -2960,7 +2998,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                 <div style={{ display:'grid', gridTemplateColumns:'1.35fr 1fr', gap:14 }}>
                     <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
                         <PanelD padding="18px 20px 14px">
-                            <SecHdrD title="Commits" subtitle={`${commitOpps.length} deal${commitOpps.length!==1?'s':''} · marked commit, or with no forecast category in the last two stages`} right={<span style={{ fontSize:12, color:T.inkMid, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{fmtShort(commitTotal)}</span>}/>
+                            <SecHdrD gap={10} title="Commits" subtitle={`${commitOpps.length} deal${commitOpps.length!==1?'s':''} · marked commit, or with no forecast category in the last two stages`} right={<span style={{ fontSize:12, color:T.inkMid, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{fmtShort(commitTotal)}</span>}/>
                             {commitOpps.length === 0
                                 ? <div style={{ padding:'16px 0', fontSize:12.5, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>No deals marked as commit. Set Forecast Category on an opportunity to see them here.</div>
                                 : commitOpps.map((o,i) => (
@@ -2968,7 +3006,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                         <div>
                                             <div style={{ fontSize:13.5, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{o.opportunityName||o.account}</div>
                                             <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, display:'flex', alignItems:'center', gap:10, fontFamily:T.sans }}>
-                                                <StageChipD stage={o.stage}/>
+                                                <StageChipD stage={o.stage} colors={stageColors}/>
                                                 {o.nextSteps && <><span style={{ opacity:0.5 }}>·</span><span>Next: {String(o.nextSteps).slice(0,60)}</span></>}
                                             </div>
                                         </div>
@@ -2982,7 +3020,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                         </PanelD>
 
                         <PanelD padding="18px 20px 14px">
-                            <SecHdrD title="At risk" subtitle={`${atRiskOpps.length} open deal${atRiskOpps.length!==1?'s':''}, no activity in 14+ days`} right={atRiskOpps.length>0?<span style={{ fontSize:12, color:T.danger, fontFeatureSettings:'"tnum"', fontWeight:600, fontFamily:T.sans }}>{fmtShort(riskTotal)} exposed</span>:null}/>
+                            <SecHdrD gap={10} title="At risk" subtitle={`${atRiskOpps.length} open deal${atRiskOpps.length!==1?'s':''}, no activity in 14+ days`} right={atRiskOpps.length>0?<span style={{ fontSize:12, color:T.danger, fontFeatureSettings:'"tnum"', fontWeight:600, fontFamily:T.sans }}>{fmtShort(riskTotal)} exposed</span>:null}/>
                             {atRiskOpps.length === 0
                                 ? <div style={{ padding:'16px 0', fontSize:12.5, color:T.ok, fontStyle:'italic', fontFamily:T.sans }}>✓ No at-risk deals — all open opportunities have recent activity.</div>
                                 : atRiskOpps.slice(0,6).map((o,i) => (
@@ -2992,7 +3030,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                             <div>
                                                 <div style={{ fontSize:13.5, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{o.opportunityName||o.account}</div>
                                                 <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, display:'flex', alignItems:'center', gap:10, fontFamily:T.sans }}>
-                                                    <StageChipD stage={o.stage}/><span style={{ opacity:0.5 }}>·</span>
+                                                    <StageChipD stage={o.stage} colors={stageColors}/><span style={{ opacity:0.5 }}>·</span>
                                                     <span style={{ color:T.danger, fontWeight:500 }}>Last activity {lastActLabel(o)}</span>
                                                 </div>
                                                 {o.notes && <div style={{ fontSize:11.5, color:T.inkMid, marginTop:4, fontStyle:'italic', fontFamily:T.sans }}>"{String(o.notes).slice(0,80)}{o.notes.length>80?'…':''}"</div>}
@@ -3007,7 +3045,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
 
                     <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
                         <PanelD padding="18px 20px 14px">
-                            <SecHdrD title="New since last review" subtitle={`${newSinceOpps.length} opp${newSinceOpps.length!==1?'s':''} added since last week`} right={newTotal>0?<span style={{ fontSize:12, color:T.ok, fontFeatureSettings:'"tnum"', fontWeight:600, fontFamily:T.sans }}>+{fmtShort(newTotal)}</span>:null}/>
+                            <SecHdrD gap={10} title="New since last review" subtitle={`${newSinceOpps.length} opp${newSinceOpps.length!==1?'s':''} added since last week`} right={newTotal>0?<span style={{ fontSize:12, color:T.ok, fontFeatureSettings:'"tnum"', fontWeight:600, fontFamily:T.sans }}>+{fmtShort(newTotal)}</span>:null}/>
                             {newSinceOpps.length === 0
                                 ? <div style={{ padding:'16px 0', fontSize:12.5, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>No new opportunities created in the last 7 days.</div>
                                 : newSinceOpps.slice(0,5).map((o,i) => (
@@ -3015,7 +3053,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                         <div>
                                             <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{o.opportunityName||o.account}</div>
                                             <div style={{ fontSize:11, color:T.inkMuted, marginTop:3, display:'flex', alignItems:'center', gap:8, fontFamily:T.sans }}>
-                                                <StageChipD stage={o.stage}/>
+                                                <StageChipD stage={o.stage} colors={stageColors}/>
                                                 {o.account && <><span style={{ opacity:0.5 }}>·</span><span>{o.account}</span></>}
                                             </div>
                                         </div>
@@ -3026,7 +3064,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                         </PanelD>
 
                         <PanelD padding="18px 20px 14px">
-                            <SecHdrD title="Stage changes this week" subtitle="Deals that moved forward or back"/>
+                            <SecHdrD gap={10} title="Stage changes this week" subtitle="Deals that moved forward or back"/>
                             {changedOpps.length === 0
                                 ? <div style={{ padding:'16px 0', fontSize:12.5, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>No stage changes in the last 7 days.</div>
                                 : changedOpps.slice(0,6).map((o,i) => {
@@ -3038,8 +3076,8 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                             <div>
                                                 <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{o.opportunityName||o.account}</div>
                                                 <div style={{ fontSize:11, color:T.inkMuted, marginTop:4, display:'flex', alignItems:'center', gap:6, fontFamily:T.sans }}>
-                                                    {prevStage && <><StageChipD stage={prevStage}/><span style={{ fontSize:9, color:T.inkMuted }}>→</span></>}
-                                                    <StageChipD stage={o.stage}/>
+                                                    {prevStage && <><StageChipD stage={prevStage} colors={stageColors}/><span style={{ fontSize:9, color:T.inkMuted }}>→</span></>}
+                                                    <StageChipD stage={o.stage} colors={stageColors}/>
                                                 </div>
                                             </div>
                                             <div style={{ textAlign:'right', fontSize:12, fontWeight:700, fontFeatureSettings:'"tnum"', fontFamily:T.sans, color:isLoss?T.danger:isWin?T.ok:T.inkMuted }}>
@@ -3064,18 +3102,6 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const stageColorMap = stagePalette(openStagesOf(settings));
         const fmtShort = v => { const n=parseFloat(v)||0; if(n>=1e6) return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3) return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n); };
 
-        const PanelD = ({ children, padding='18px 20px', style:s }) => (
-            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
-        );
-        const SecHdrD = ({ title, subtitle, right }) => (
-            <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:12 }}>
-                <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ fontSize:15, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2, lineHeight:1.1 }}>{title}</div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-                {right}
-            </div>
-        );
 
         // ── Build funnel from real data (same cohort logic as Pipeline tab)
         // The org's open stages (settings.funnelStages, else the app defaults) —
@@ -3169,7 +3195,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <div style={{ display:'flex', gap:8, alignItems:'center', flexShrink:0, marginLeft:24 }}>
                         {refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}
                         <button onClick={()=>setActiveTemplate(null)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 12px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>← Back to library</button>
-                        <button onClick={()=>handleSaveReport({ name:'Stage conversion deep-dive', source:'Pipeline & Forecast', dims:[], metrics:[], chartType:'template', description:'Saved from the Stage conversion deep-dive template', config:{ templateId:'t5' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{saveState==='saving'?'Saving…':saveState==='saved'?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
+                        <button onClick={()=>handleSaveReport({ name:'Stage conversion deep-dive', source:'Pipeline & Forecast', dims:[], metrics:[], chartType:'template', description:'Saved from the Stage conversion deep-dive template', config:{ templateId:'t5' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{savingHere?'Saving…':savedHere?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
                     </div>
                 </div>
 
@@ -3319,42 +3345,28 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const ebD = c => ({ fontSize:10, fontWeight:700, letterSpacing:0.8, textTransform:'uppercase', color:c||T.inkMuted, fontFamily:T.sans });
         const fmtShort = v => { const n=parseFloat(v)||0; if(n>=1e6) return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3) return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n); };
 
-        const PanelD = ({ children, padding='18px 20px', style:s }) => (
-            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
-        );
-        const SecHdrD = ({ title, subtitle, right }) => (
-            <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:12 }}>
-                <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ fontSize:15, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2, lineHeight:1.1 }}>{title}</div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-                {right}
-            </div>
-        );
 
         // ── Fiscal quarter helper
         const fiscalStart = fiscalStartOf(settings.fiscalYearStart);
-
-        // Visible reps
-        const repsD = quotaUsersS.filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager');
-
-        // All won opps with a close date
-        const wonWithDate = (reportsOpps||[]).filter(o=>o.stage==='Closed Won'&&closeDayOf(o));
 
         // The last six fiscal quarters, current last, from quarters.js. The loop
         // this replaces rebuilt them by hand and ended each at 00:00 on its last
         // day, so a quarter-end close fell in no quarter (0.68 tier 2, F19).
         const quarters = lastQuarters(fiscalStart, { count: 6 }).map(q => ({ ...q, isCurrentQ: q.isCurrent }));
 
-        // For each quarter, compute actual (Closed Won) and forecast (team quota)
-        const qData = quarters.map(qt => {
-            const won = wonWithDate.filter(o => closeDayInRange(o, qt.from, qt.to));
-            const actual   = won.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
-            // The team's quota for THAT quarter of THAT quarter's fiscal year (state §0.203) —
-            // never this year's plan for last year's quarter. It was one flattened average for all six.
-            const forecast = repsD.reduce((s,u)=>s+userQuotaFor(u, `Q${qt.q}`, qt.fiscalYear),0);
+        // Who sells in scope, each with their own deals by id and each quarter by the one attainment rule: THAT quarter
+        // of THAT quarter's fiscal year (state §0.203). The team's two figures are those rows added up, so a won deal
+        // nobody owns is in neither (DESIGN.md Q2).
+        const repQs = sellers.map(u => {
+            const deals = recordsOf(u, reportsOpps, inOrgS);
+            return { u, deals, qs: quarters.map(qt => quarterAttainment(planOf(u), deals, qt)) };
+        });
+        const qData = quarters.map((qt, i) => {
+            const actual   = repQs.reduce((s,r)=>s+r.qs[i].closedArr,0);
+            const forecast = repQs.reduce((s,r)=>s+r.qs[i].quota,0);
             const accuracy = forecast > 0 ? actual/forecast : null;
-            return { ...qt, actual, forecast, accuracy, wonCount:won.length };
+            const wonCount = repQs.reduce((s,r)=>s+r.deals.filter(o=>o.stage==='Closed Won'&&closeDayInRange(o, qt.from, qt.to)).length,0);
+            return { ...qt, actual, forecast, accuracy, wonCount };
         });
 
         const completedQs = qData.filter(q=>!q.isCurrentQ&&q.accuracy!=null);
@@ -3367,17 +3379,11 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const accBg    = v => v==null?'transparent':v>=0.95&&v<=1.05?'rgba(77,107,61,0.10)':v<0.9||v>1.1?'rgba(156,58,46,0.10)':'rgba(184,115,51,0.10)';
 
         // Per-rep accuracy table
-        const repRows = repsD.map(u => {
-            const repWon = wonWithDate.filter(o=>(o.salesRep||o.assignedTo)===u.name);
-            const qCells = quarters.map(qt => {
-                const won = repWon.filter(o=>closeDayInRange(o, qt.from, qt.to));
-                const actual   = won.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
-                const forecast = userQuotaFor(u, `Q${qt.q}`, qt.fiscalYear);
-                return forecast>0 ? actual/forecast : null;
-            });
+        const repRows = repQs.map(({ u, qs }) => {
+            const qCells = qs.map(q => q.quota>0 ? q.closedArr/q.quota : null);
             const completedCells = qCells.slice(0,-1).filter(v=>v!=null);
             const avg = completedCells.length>0 ? completedCells.reduce((s,v)=>s+v,0)/completedCells.length : null;
-            return { name:u.name, cells:qCells, avg };
+            return { id:memberIdOf(u), name:u.name||'—', cells:qCells, avg };
         }).filter(r=>r.cells.some(v=>v!=null));
 
         return (
@@ -3392,7 +3398,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <div style={{ display:'flex', gap:8, alignItems:'center', flexShrink:0, marginLeft:24 }}>
                         {refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}
                         <button onClick={()=>setActiveTemplate(null)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 12px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>← Back to library</button>
-                        <button onClick={()=>handleSaveReport({ name:'Forecast vs actual', source:'Pipeline & Forecast', dims:[], metrics:[], chartType:'template', description:'Saved from the Forecast vs actual template', config:{ templateId:'t6' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{saveState==='saving'?'Saving…':saveState==='saved'?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
+                        <button onClick={()=>handleSaveReport({ name:'Forecast vs actual', source:'Pipeline & Forecast', dims:[], metrics:[], chartType:'template', description:'Saved from the Forecast vs actual template', config:{ templateId:'t6' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{savingHere?'Saving…':savedHere?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
                     </div>
                 </div>
 
@@ -3482,7 +3488,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                             <div style={{ ...ebD(T.inkMuted), textAlign:'right' }}>Avg</div>
                         </div>
                         {repRows.map((r,ri) => (
-                            <div key={ri} style={{ display:'grid', gridTemplateColumns:`160px repeat(${quarters.length},1fr) 70px`, gap:8, alignItems:'center', padding:'8px 0', borderBottom:ri<repRows.length-1?`1px solid ${T.border}`:'none' }}>
+                            <div key={r.id} style={{ display:'grid', gridTemplateColumns:`160px repeat(${quarters.length},1fr) 70px`, gap:8, alignItems:'center', padding:'8px 0', borderBottom:ri<repRows.length-1?`1px solid ${T.border}`:'none' }}>
                                 <div style={{ display:'flex', alignItems:'center', gap:8, minWidth:0 }}>
                                     <div style={{ width:20, height:20, borderRadius:'50%', background:'#9c6b4a', color:'#fef4e6', display:'flex', alignItems:'center', justifyContent:'center', fontSize:8, fontWeight:700, flexShrink:0 }}>
                                         {(r.name||'').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()}
@@ -3518,22 +3524,6 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const serif = T.serif;
         const ebD = c => ({ fontSize:10, fontWeight:700, letterSpacing:0.8, textTransform:'uppercase', color:c||T.inkMuted, fontFamily:T.sans });
         const fmtShort = v => { const n=parseFloat(v)||0; if(n>=1e6) return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3) return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n); };
-        const PanelD = ({ children, padding='18px 20px', style:s }) => (
-            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
-        );
-        const SecHdrD = ({ title, subtitle, right }) => (
-            <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:12 }}>
-                <div style={{ flex:1 }}>
-                    <div style={{ fontSize:15, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2 }}>{title}</div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-                {right}
-            </div>
-        );
-        const HBarD = ({ value, max, color, height=7 }) => {
-            const pct = max>0 ? Math.min(100,Math.max(0,(value/max)*100)) : 0;
-            return <div style={{ height, background:T.surface2, borderRadius:height/2, overflow:'hidden', flex:1 }}><div style={{ height:'100%', width:pct+'%', background:color, borderRadius:height/2 }}/></div>;
-        };
         const stageColorMap = stagePalette(openStagesOf(settings));
 
         // ── Compute from real data
@@ -3573,20 +3563,10 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const lostByStageRows = lostByStageRowsOf(lostOppsD, openStagesOf(settings));
         const maxLostStage = Math.max(...lostByStageRows.map(r=>r.count),1);
 
-        // Competitor table: lostCategory field or parse "Lost to X" from lostReason
-        const compMap = {};
-        lostOppsD.forEach(o => {
-            const comp = o.competitor || (o.lostReason&&o.lostReason.toLowerCase().includes('lost to')?o.lostReason.replace(/lost to /i,'').trim():null);
-            if (comp && comp.length < 40) compMap[comp] = (compMap[comp]||{losses:0,wins:0});
-            if (comp) compMap[comp].losses++;
-        });
-        wonOppsD.forEach(o => {
-            const comp = o.competitor;
-            if (comp) { compMap[comp] = compMap[comp]||{losses:0,wins:0}; compMap[comp].wins++; }
-        });
-        const competitors = Object.entries(compMap)
-            .map(([name,d])=>({ name, wins:d.wins, losses:d.losses, rate:d.wins+d.losses>0?d.wins/(d.wins+d.losses):0 }))
-            .sort((a,b)=>(b.wins+b.losses)-(a.wins+a.losses)).slice(0,5);
+        // Who beat us: the name after "lost to" in a lost deal's reason (state §0.362, Q10). A deal stores no competitor, so
+        // there is nothing to count a win against: losses only.
+        const lostToAll = lostToRowsOf(lostOppsD);
+        const lostTo = lostToAll.slice(0, LOST_TO_SHOWN);
 
         // Biggest leak insight
         const biggestLeak = lossReasons[0];
@@ -3599,12 +3579,12 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <div style={{ flex:1 }}>
                         <div style={{ ...ebD(T.goldInk), display:'flex', alignItems:'center', gap:6, marginBottom:6 }}>✦ Template · Performance</div>
                         <div style={{ fontSize:26, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.5, lineHeight:1.1, marginBottom:6 }}>Win / loss analysis</div>
-                        <div style={{ fontSize:13, color:T.inkMid, fontFamily:T.sans }}>Closed deals with reason breakdown, competitor comparison, and cycle length — who we beat, who beat us, and why.</div>
+                        <div style={{ fontSize:13, color:T.inkMid, fontFamily:T.sans }}>Closed deals with reason breakdown, who we lost to, and cycle length — how often we win, who beat us, and why.</div>
                     </div>
                     <div style={{ display:'flex', gap:8, alignItems:'center', flexShrink:0, marginLeft:24 }}>
                         {refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}
                         <button onClick={()=>setActiveTemplate(null)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 12px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>← Back to library</button>
-                        <button onClick={()=>handleSaveReport({ name:'Win / loss analysis', source:'Performance', dims:[], metrics:[], chartType:'template', description:'Saved from the Win / loss analysis template', config:{ templateId:'t2' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{saveState==='saving'?'Saving…':saveState==='saved'?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
+                        <button onClick={()=>handleSaveReport({ name:'Win / loss analysis', source:'Performance', dims:[], metrics:[], chartType:'template', description:'Saved from the Win / loss analysis template', config:{ templateId:'t2' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{savingHere?'Saving…':savedHere?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
                     </div>
                 </div>
 
@@ -3638,7 +3618,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                     <span style={{ width:3, height:18, background:lossBarColors[i]||T.inkMuted, borderRadius:1.5, flexShrink:0 }}/>
                                     <span style={{ fontSize:13, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{r.reason}</span>
                                 </div>
-                                <HBarD value={r.count} max={maxLossCount} color={lossBarColors[i]||T.inkMuted}/>
+                                <HBarD value={r.count} max={maxLossCount} color={lossBarColors[i]||T.inkMuted} height={7}/>
                                 <div style={{ textAlign:'right', fontSize:12, color:T.inkMuted, fontFeatureSettings:'"tnum"', fontWeight:600 }}>{r.count}</div>
                                 <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:T.ink, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{Math.round(r.pct*100)}%</div>
                             </div>
@@ -3652,32 +3632,24 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                         )}
                     </PanelD>
 
-                    {/* Right — head-to-head + by stage */}
+                    {/* Right — who we lost to + by stage */}
                     <PanelD padding="18px 20px 18px">
-                        <SecHdrD title="Head-to-head" subtitle="Win rate vs named competitors"/>
-                        {competitors.length === 0 ? (
-                            <div style={{ fontSize:12, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans, marginBottom:16 }}>No competitor data. Add a competitor field to opportunities to track head-to-head win rates.</div>
+                        <SecHdrD title="Who we lost to" subtitle="Lost deals whose reason says “Lost to …”"/>
+                        {lostTo.length === 0 ? (
+                            <div style={{ fontSize:12, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans, marginBottom:16 }}>No lost deal names a competitor. Write “Lost to” and the name in the notes when you mark a deal Closed Lost.</div>
                         ) : (
                             <>
-                                {/* Column headers */}
-                                <div style={{ display:'grid', gridTemplateColumns:'100px 1fr 44px 44px 50px', gap:10, padding:'0 0 8px', borderBottom:`1px solid ${T.border}` }}>
-                                    {['Competitor','Win rate','Won','Lost','Rate'].map((h,i)=>(
-                                        <div key={h} style={{ ...ebD(T.inkMuted), textAlign:i>1?'right':'left' }}>{h}</div>
-                                    ))}
+                                <div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) 44px', gap:10, padding:'0 0 8px', borderBottom:`1px solid ${T.border}` }}>
+                                    <div style={ebD(T.inkMuted)}>Competitor</div>
+                                    <div style={{ ...ebD(T.inkMuted), textAlign:'right' }}>Lost</div>
                                 </div>
-                                {competitors.map((c,i)=>(
-                                    <div key={i} style={{ display:'grid', gridTemplateColumns:'100px 1fr 44px 44px 50px', gap:10, alignItems:'center', padding:'10px 0', borderBottom:i<competitors.length-1?`1px solid ${T.border}`:'none' }}>
-                                        <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{c.name}</div>
-                                        <div style={{ height:14, background:T.surface2, borderRadius:2, overflow:'hidden', display:'flex' }}>
-                                            <div style={{ width:`${c.wins+c.losses>0?(c.wins/(c.wins+c.losses))*100:0}%`, background:T.ok }}/>
-                                            <div style={{ flex:1, background:T.danger, opacity:0.8 }}/>
-                                        </div>
-                                        <div style={{ textAlign:'right', fontSize:12, color:T.ok, fontFeatureSettings:'"tnum"', fontWeight:600 }}>{c.wins}</div>
+                                {lostTo.map((c,i)=>(
+                                    <div key={c.name} style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) 44px', gap:10, alignItems:'center', padding:'10px 0', borderBottom:i<lostTo.length-1?`1px solid ${T.border}`:'none' }}>
+                                        <div title={c.name} style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{c.name}</div>
                                         <div style={{ textAlign:'right', fontSize:12, color:T.danger, fontFeatureSettings:'"tnum"', fontWeight:600 }}>{c.losses}</div>
-                                        <div style={{ textAlign:'right', fontSize:13, fontWeight:700, fontFeatureSettings:'"tnum"', fontFamily:T.sans,
-                                            color:c.rate>=0.5?T.ok:c.rate>=0.4?T.warn:T.danger }}>{Math.round(c.rate*100)}%</div>
                                     </div>
                                 ))}
+                                <CutNote shown={lostTo.length} all={lostToAll.length} words="names we lost to most"/>
                             </>
                         )}
 
@@ -3705,34 +3677,23 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const serif = T.serif;
         const ebD = c => ({ fontSize:10, fontWeight:700, letterSpacing:0.8, textTransform:'uppercase', color:c||T.inkMuted, fontFamily:T.sans });
         const fmtShort = v => { const n=parseFloat(v)||0; if(n>=1e6) return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3) return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n); };
-        const PanelD = ({ children, padding='18px 20px', style:s }) => (
-            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
-        );
-        const SecHdrD = ({ title, subtitle, right }) => (
-            <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:12 }}>
-                <div style={{ flex:1 }}>
-                    <div style={{ fontSize:15, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2 }}>{title}</div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-                {right}
-            </div>
-        );
 
-        // ── Rep selector state (declared at component top level)
-        const repsListSC = membersIn(settings.users, scopedRepIds).filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager').map(u=>u.name);
-        // Fall back to currentUser if repsListSC is empty
-        const repNameSC = repsListSC.includes(selectedRepSC) ? selectedRepSC : (repsListSC[0]||currentUser||'');
-        const repUserSC = quotaUsersS.find(u=>u.name===repNameSC);
+        // Whose scorecard: the member picked, by id; else the viewer, when they sell; else the first of the box.
+        const repChoicesSC = memberChoices(sellers);
+        const repIdSC = [selectedRepSC, myIdHere, repChoicesSC[0]?.value].find(id => id && repChoicesSC.some(c => c.value === id)) || null;
+        const repSC = sellers.find(u => memberIdOf(u) === repIdSC) || null;
+        const repNameSC = repSC ? (repSC.name || '—') : 'No reps to show';
+        const repUserSC = planOf(repSC);
         const fiscalStartSC = fiscalStartOf(settings.fiscalYearStart);
         const fyNowSC = currentFiscalYear(fiscalStartSC);
         const fyRangeSC = fiscalRange(fyNowSC, 'FY', fiscalStartSC);
 
         // ── Rep data
-        const repOpps = (reportsOpps||[]).filter(o=>(o.salesRep||o.assignedTo)===repNameSC);
+        const repOpps = recordsOf(repSC, reportsOpps, inOrgS);
         const repWon  = repOpps.filter(o=>o.stage==='Closed Won');
         const repLost = repOpps.filter(o=>o.stage==='Closed Lost');
         const repOpen = repOpps.filter(o=>o.stage!=='Closed Won'&&o.stage!=='Closed Lost');
-        const repActs = (activities||[]).filter(a=>a.author===repNameSC||a.assignedTo===repNameSC);
+        const repActs = recordsOf(repSC, activities, inOrgS);
 
         // Quota
         // This fiscal year's plan against this fiscal year's wins (state §0.203); every win
@@ -3744,15 +3705,16 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const attainColor = attainPct>=1?T.ok:attainPct>=0.8?T.ink:T.warn;
 
         // Team metrics for comparison
-        const allRepsData = membersIn(settings.users, scopedRepIds).filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager').map(u=>{
-            const rw = (reportsOpps||[]).filter(o=>(o.salesRep||o.assignedTo)===u.name&&o.stage==='Closed Won');
-            const rl = (reportsOpps||[]).filter(o=>(o.salesRep||o.assignedTo)===u.name&&o.stage==='Closed Lost');
+        const allRepsData = sellers.map(u=>{
+            const theirs = recordsOf(u, reportsOpps, inOrgS);
+            const rw = theirs.filter(o=>o.stage==='Closed Won');
+            const rl = theirs.filter(o=>o.stage==='Closed Lost');
             const total = rw.length+rl.length;
             const wr = total>0?rw.length/total:null;
             const avgD = rw.length>0?rw.reduce((s,o)=>s+(parseFloat(o.arr)||0),0)/rw.length:null;
             const cycles = rw.map(cycleDaysOf).filter(v=>v!=null);
             const cyc = cycles.length>0?cycles.sort((a,b)=>a-b)[Math.floor(cycles.length/2)]:null;
-            const acts = (activities||[]).filter(a=>a.author===u.name||a.assignedTo===u.name);
+            const acts = recordsOf(u, activities, inOrgS);
             const actRatio = repOpen.length>0?(acts.length/Math.max(repOpen.length,1)):null;
             return { wr, avgD, cyc, actRatio };
         });
@@ -3784,10 +3746,8 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         // plan's own figure; the loop this replaces flattened it to annual/4 and
         // labelled the bars Q1..Q4 with no year).
         const qtrsH = lastQuarters(fiscalStartSC, { count: 6 }).map(qt => {
-            const wonInQ = repWon.filter(o => closeDayInRange(o, qt.from, qt.to));
-            const actualV = wonInQ.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
-            const qQuota = userQuotaFor(repUserSC, `Q${qt.q}`, qt.fiscalYear);
-            return { label: qt.label, acc: qQuota>0?actualV/qQuota:null, actual: actualV, isCurrentQ: qt.isCurrent };
+            const { quota, closedArr } = quarterAttainment(repUserSC, repWon, qt);
+            return { label: qt.label, acc: quota>0?closedArr/quota:null, isCurrentQ: qt.isCurrent };
         });
         const completedH=qtrsH.filter(q=>!q.isCurrentQ&&q.acc!=null);
         const avgAttain=completedH.length>0?completedH.reduce((s,q)=>s+q.acc,0)/completedH.length:null;
@@ -3816,18 +3776,18 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <div style={{ display:'flex', gap:8, alignItems:'center', flexShrink:0, marginLeft:24 }}>
                         {refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}
                         <button onClick={()=>setActiveTemplate(null)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 12px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>← Back to library</button>
-                        <button onClick={()=>handleSaveReport({ name:'Rep scorecard', source:'Performance', dims:[], metrics:[], chartType:'template', description:'Saved from the Rep scorecard template', config:{ templateId:'t3' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{saveState==='saving'?'Saving…':saveState==='saved'?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
+                        <button onClick={()=>handleSaveReport({ name:'Rep scorecard', source:'Performance', dims:[], metrics:[], chartType:'template', description:'Saved from the Rep scorecard template', config:{ templateId:'t3' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{savingHere?'Saving…':savedHere?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
                     </div>
                 </div>
 
                 {/* Rep selector */}
-                <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:14 }}>
+                {repSC && <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:14 }}>
                     <div style={{ ...ebD(T.inkMuted) }}>Rep</div>
-                    <select value={repNameSC} onChange={e=>setSelectedRepSC(e.target.value)}
+                    <select value={repIdSC} onChange={e=>setSelectedRepSC(e.target.value)}
                         style={{ padding:'5px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, background:T.surface, color:T.ink, fontSize:12.5, fontFamily:T.sans, cursor:'pointer', outline:'none' }}>
-                        {repsListSC.map(n=><option key={n} value={n}>{n}</option>)}
+                        {repChoicesSC.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
                     </select>
-                </div>
+                </div>}
 
                 {/* Hero panel — quota ring + metrics */}
                 <PanelD padding="20px 24px 22px" style={{ marginBottom:14 }}>
@@ -3853,7 +3813,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                     {repNameSC.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()}
                                 </div>
                                 <div style={{ fontSize:16, fontWeight:700, color:T.ink, letterSpacing:-0.1, fontFamily:T.sans }}>{repNameSC}</div>
-                                {repUserSC?.title && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>{repUserSC.title}</div>}
+                                {repSC?.title && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>{repSC.title}</div>}
                                 <div style={{ fontSize:11, color:T.inkMuted, marginTop:1, fontFamily:T.sans }}>{repWon.length} won · {repLost.length} lost · {repOpen.length} open</div>
                             </div>
                         </div>
@@ -3971,46 +3931,19 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const serif = T.serif;
         const ebD = c => ({ fontSize:10, fontWeight:700, letterSpacing:0.8, textTransform:'uppercase', color:c||T.inkMuted, fontFamily:T.sans });
         const fmtShort = v => { const n=parseFloat(v)||0; if(n>=1e6) return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3) return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n); };
-        const PanelD = ({ children, padding='18px 20px', style:s }) => (
-            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding, ...s }}>{children}</div>
-        );
-        const SecHdrD = ({ title, subtitle, right }) => (
-            <div style={{ display:'flex', alignItems:'flex-end', gap:14, marginBottom:12 }}>
-                <div style={{ flex:1 }}>
-                    <div style={{ fontSize:15, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.2 }}>{title}</div>
-                    {subtitle && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>}
-                </div>
-                {right}
-            </div>
-        );
-        const HBarD = ({ value, max, color=T.gold, height=5 }) => {
-            const pct = max>0 ? Math.min(100,(value/max)*100) : 0;
-            return <div style={{ height, background:T.surface2, borderRadius:height/2, overflow:'hidden', flex:1 }}><div style={{ height:'100%', width:pct+'%', background:color }}/></div>;
-        };
 
-        // ── Build territory → rep map from settings.users
-        const terrMap = {}; // territory → [repName]
-        (settings.users||[]).forEach(u => {
-            if (u.territory && u.name) {
-                terrMap[u.territory] = terrMap[u.territory]||[];
-                terrMap[u.territory].push(u.name);
-            }
-        });
-        const territories = Object.keys(terrMap).sort();
-
-        // ── Rep → territory lookup
-        const repToTerr = {};
-        Object.entries(terrMap).forEach(([terr,reps]) => reps.forEach(r => repToTerr[r]=terr));
+        // The territories each member in scope stands in (teamMembership.js territoryNamesOf: the lists, else their own
+        // profile's), by member id.
+        const standsIn = new Map(scopeMembers.map(u => [memberIdOf(u), territoryNamesOf(u, settings.territories)]));
 
         // ── Open opps
         const openOppsT = (reportsOpps||[]).filter(o=>o.stage!=='Closed Won'&&o.stage!=='Closed Lost');
 
-        // Assign each opp to a territory via its salesRep
-        const oppWithTerr = openOppsT.map(o => ({
-            ...o,
-            territory: o.territory || repToTerr[o.salesRep||o.assignedTo] || null,
-            arr: parseFloat(o.arr)||0,
-        })).filter(o => o.territory);
+        // A deal's territory is the one it names itself; else every one its owner stands in (an owner on two lists: the
+        // deal is on both rows, and counted once in the tile).
+        const territoriesOf = (o) => { const own = String(o.territory||'').trim(); return own ? [own] : (standsIn.get(ownerIdOf(o)) || []); };
+        const oppWithTerr = openOppsT.map(o => ({ terrs: territoriesOf(o), arr: parseFloat(o.arr)||0 })).filter(o => o.terrs.length > 0);
+        const territories = [...new Set([...standsIn.values(), ...oppWithTerr.map(o => o.terrs)].flat())].sort();
 
         // Deal-size tiers
         const TIERS = [
@@ -4027,10 +3960,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         territories.forEach(t => { grid[t]=[0,0,0,0]; pipelineByTerr[t]=0; });
         oppWithTerr.forEach(o => {
             const ti = getTier(o.arr);
-            if (ti>=0 && grid[o.territory]) {
-                grid[o.territory][ti]++;
-                pipelineByTerr[o.territory] = (pipelineByTerr[o.territory]||0) + o.arr;
-            }
+            if (ti>=0) o.terrs.forEach(t => { grid[t][ti]++; pipelineByTerr[t] += o.arr; });
         });
 
         const maxCell = Math.max(...territories.flatMap(t=>grid[t]),1);
@@ -4103,7 +4033,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <div style={{ display:'flex', gap:8, alignItems:'center', flexShrink:0, marginLeft:24 }}>
                         {refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}
                         <button onClick={()=>setActiveTemplate(null)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 12px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>← Back to library</button>
-                        <button onClick={()=>handleSaveReport({ name:'Territory coverage', source:'Activity', dims:[], metrics:[], chartType:'template', description:'Saved from the Territory coverage template', config:{ templateId:'t4' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{saveState==='saving'?'Saving…':saveState==='saved'?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
+                        <button onClick={()=>handleSaveReport({ name:'Territory coverage', source:'Activity', dims:[], metrics:[], chartType:'template', description:'Saved from the Territory coverage template', config:{ templateId:'t4' } })} disabled={saveState==='saving'} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:'pointer', fontFamily:T.sans, opacity:saveState==='saving'?0.6:1 }}>{savingHere?'Saving…':savedHere?'✓ Saved':refusalHere?'Error — retry':'+ Save as my report'}</button>
                     </div>
                 </div>
 
@@ -4232,57 +4162,6 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
         const SOURCES = REPORT_SOURCES;
         const CHART_TYPES = REPORT_CHARTS;
 
-        // Shared sub-components (all inline, no hooks at top level here since we're not conditionally calling any)
-        const GhostBtnD = ({onClick, children}) => (
-            <button onClick={onClick} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'6px 11px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>{children}</button>
-        );
-        const FieldChip = ({label, kind, onRemove}) => (
-            <div style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'3px 8px 3px 6px', background:T.surface2, border:`1px solid ${T.border}`, borderLeft:`3px solid ${kind==='metric'?T.info:T.goldInk}`, borderRadius:2, fontSize:12, color:T.ink, fontFamily:T.sans }}>
-                <span style={{ fontSize:9.5, color:T.inkMuted, fontWeight:600 }}>{kind==='metric'?'#':'A'}</span>
-                {label}
-                {onRemove && <button onClick={onRemove} style={{ border:'none', background:'transparent', cursor:'pointer', padding:0, display:'flex', color:T.inkMuted, fontSize:11, lineHeight:1 }}>×</button>}
-            </div>
-        );
-        const TabStrip = ({tabs, active, onChange}) => (
-            <div style={{ display:'flex', borderBottom:`1px solid ${T.border}` }}>
-                {tabs.map(t => {
-                    const a = active===t;
-                    const n = t==='Data' ? builderDims.length+builderMetrics.length : t==='Filters' ? builderWhere.length+(builderPeriod!=='all'?1:0) : 0;
-                    return <button key={t} onClick={()=>onChange(t)} style={{ background:'transparent', border:'none', padding:'9px 14px', fontSize:12, fontWeight:a?600:500, color:a?T.ink:T.inkMuted, borderBottom:a?`2px solid ${T.ink}`:'2px solid transparent', marginBottom:-1, cursor:'pointer', fontFamily:T.sans }}>{t}{n>0?<span style={{ marginLeft:5, background:a?T.ink:T.surface2, color:a?T.surface:T.inkMid, fontSize:10, padding:'1px 5px', borderRadius:8, fontWeight:600 }}>{n}</span>:null}</button>;
-                })}
-            </div>
-        );
-        const UpdateBtn = () => (
-            <button onClick={()=>{setBuilderResult(runBuilder());setBuilderDirty(false);setBuilderRendered(true);}} style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'6px 12px', background:builderDirty?T.ink:T.surface, color:builderDirty?T.surface:T.inkMid, border:`1px solid ${builderDirty?T.ink:T.border}`, borderRadius:T.r, fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:T.sans, position:'relative' }}>
-                ↺ Update preview
-                {builderDirty && <span style={{ position:'absolute', top:-3, right:-3, width:6, height:6, borderRadius:'50%', background:T.warn, border:`1.5px solid ${T.surface}` }}/>}
-            </button>
-        );
-
-        // Page header shared by all non-picker modes
-        const BuilderHeader = ({title, breadcrumb, onSave}) => (
-            <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:12, paddingBottom:12, borderBottom:`1px solid ${T.border}` }}>
-                <div style={{ flex:1 }}>
-                    <div style={{ ...ebD(T.inkMuted), marginBottom:6, display:'flex', gap:6 }}>
-                        <span>Reports</span><span style={{ opacity:0.4 }}>/</span><span>{editingReportId ? 'Saved' : 'New'}</span><span style={{ opacity:0.4 }}>/</span>
-                        <span style={{ color:T.ink }}>{breadcrumb}</span>
-                    </div>
-                    <div style={{ fontSize:22, fontFamily:serif, fontStyle:'italic', fontWeight:400, color:T.ink, letterSpacing:-0.4, lineHeight:1.1 }}>{title}</div>
-                    <div style={{ fontSize:12, color:T.inkMuted, marginTop:4, fontFamily:T.sans }}>Changes are drafted — click Update preview to render.</div>
-                </div>
-                <div style={{ display:'flex', alignItems:'center', gap:8, flexShrink:0, marginLeft:20 }}>
-                    <GhostBtnD onClick={()=>setCreateMode('picker')}>← Back to picker</GhostBtnD>
-                    <GhostBtnD onClick={closeCreate}>✕ Cancel</GhostBtnD>
-                    {refusalHere && <span role="alert" style={{ display:'inline-flex', alignItems:'center', gap:8, fontSize:11, color:T.danger, fontWeight:600, fontFamily:T.sans }}>✕ {saveError}<button onClick={closeSaveRefusal} style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>Close</button></span>}
-                    {saveState==='saved' && <span style={{ fontSize:11, color:T.ok, fontWeight:600, fontFamily:T.sans }}>✓ Saved to library</span>}
-                    <button onClick={onSave} disabled={saveState==='saving'}
-                        style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'7px 14px', background:saveState==='saving'?T.borderStrong:T.ink, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, color:T.surface, cursor:saveState==='saving'?'default':'pointer', fontFamily:T.sans }}>
-                        {saveState==='saving'?'Saving…':'✓ Save to library'}
-                    </button>
-                </div>
-            </div>
-        );
-
         // ── PICKER ──────────────────────────────────────────────────
         if (createMode === 'picker') {
             // §0.139 — the prompt is read into a definition and the builder opens on it.
@@ -4409,7 +4288,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
 
         // ── DUPLICATE list ───────────────────────────────────────────
         if (createMode === 'duplicate') {
-            // The real saved reports (this listed the four pinned cards as "by you ·
+            // The real saved reports (this listed the four key figures as "by you ·
             // updated Today" and Duplicate opened an empty canvas — 0.68 tier 2 E1).
             const DUPES = (savedReportsList||[]).map(r=>({ id:r.id, name:r.name, owner:r.ownerName||'—', updated:dayOf(r.updatedAt||r.createdAt)||'—', src:r }));
             return (
@@ -4434,7 +4313,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                     <div style={{ fontSize:12.5, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{r.name}</div>
                                     <div style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>by {r.owner} · updated {r.updated}</div>
                                 </div>
-                                <button onClick={()=>handleSaveReport({ name: fitWithTail(r.src.name, ' (copy)', COLUMN_MAX['saved_reports.name']), source:r.src.source, dims:r.src.dims||[], metrics:r.src.metrics||[], chartType:r.src.chartType, description:r.src.description, config:r.src.config||null })}
+                                <button onClick={()=>handleSaveReport({ name: fitWithTail(r.src.name, ' (copy)', COLUMN_MAX['saved_reports.name']), source:r.src.source, dims:r.src.dims||[], metrics:r.src.metrics||[], chartType:r.src.chartType, description:r.src.description, config:r.src.config||null, filters:r.src.filters||null })}
                                     disabled={saveState==='saving'}
                                     style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 10px', background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:11.5, fontWeight:600, color:T.inkMid, cursor:saveState==='saving'?'default':'pointer', opacity:saveState==='saving'?0.6:1, fontFamily:T.sans }}>
                                     Duplicate →
@@ -4467,7 +4346,8 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
             return (
                 <div style={{ fontFamily:T.sans, color:T.ink }}>
                     <PromptBanner interpretation={aiInterpretation} onEdit={()=>{ setAiPrompt(aiInterpretation.prompt); setCreateMode('picker'); }} onDismiss={()=>setAiInterpretation(null)}/>
-                    <BuilderHeader title={builderName.trim() || 'Untitled report'} breadcrumb={editingReportId ? 'Saved report' : aiInterpretation ? 'AI-generated' : 'Blank canvas'}
+                    <BuilderHeader isSaved={!!editingReportId} savingHere={savingHere} savedHere={savedHere} saveState={saveState} refusal={refusalHere ? saveError : null} onCloseRefusal={closeSaveRefusal}
+                        onPicker={()=>setCreateMode('picker')} onCancel={closeCreate} title={builderName.trim() || 'Untitled report'} breadcrumb={editingReportId ? 'Saved report' : aiInterpretation ? 'AI-generated' : 'Blank canvas'}
                         onSave={()=>handleSaveReport({ id: editingReportId, name: builderName.trim() || 'Untitled report', source:builderSource, dims:builderDims, metrics:builderMetrics, chartType:builderChart, filters:{ period: builderPeriod, from: builderPeriod==='custom' ? builderFrom : '', to: builderPeriod==='custom' ? builderTo : '', where: builderWhere }, description:`${builderSource} · ${builderDims.map(d=>d.label).join(', ') || 'totals'} · ${builderMetrics.map(m=>m.label).join(', ')}${builderWhere.length ? ' · ' + builderWhere.map(w=>whereLabel(builderSource, w)).join(', ') : ''}` })}/>
 
                     {/* Body */}
@@ -4475,15 +4355,13 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                         {/* Left — preview */}
                         <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
                             <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                                <UpdateBtn/>
+                                <UpdateBtn dirty={builderDirty} onPress={()=>{setBuilderResult(runBuilder());setBuilderDirty(false);setBuilderRendered(true);}}/>
                                 <span style={{ fontSize:11, color:builderDirty?T.warn:T.inkMuted, fontFamily:T.sans }}>
                                     {builderDirty?'· Unsaved changes — click to render':'· Up to date'}
                                 </span>
                                 <div style={{ flex:1 }}/>
                             </div>
-                            {/* The name lives HERE, not in BuilderHeader: that header is a component
-                                declared inline, and a form control inside it would remount and lose
-                                focus on every keystroke (guide §16, the inline rule). */}
+                            {/* The report's name. */}
                             <input value={builderName} onChange={e=>setBuilderName(e.target.value)} placeholder="Name this report" aria-label="Report name"
                                 style={{ fontSize:14, fontWeight:600, fontFamily:T.sans, color:T.ink, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'7px 10px', width:'100%', maxWidth:520, boxSizing:'border-box' }}/>
                             {builderRendered ? (
@@ -4526,7 +4404,8 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                 </div>
                             </div>
 
-                            <TabStrip tabs={['Data','Filters','Chart']} active={builderTab} onChange={setBuilderTab}/>
+                            <TabStrip tabs={['Data','Filters','Chart']} active={builderTab} onChange={setBuilderTab}
+                                counts={{ Data: builderDims.length+builderMetrics.length, Filters: builderWhere.length+(builderPeriod!=='all'?1:0) }}/>
                             <div style={{ flex:1, overflow:'auto', padding:'14px' }}>
                                 {builderTab==='Data' && (
                                     <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
@@ -4596,7 +4475,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                             )}
                                         </div>
                                         <div style={{ fontSize:11, color:T.inkMuted, lineHeight:1.45, fontFamily:T.sans }}>
-                                            Deals count by forecasted close date (or creation when none), activities by their date, leads and accounts by creation. Deals, activities and leads are those of the members Reports is showing — everyone's, or your team's, until a Rep, Team or Territory is picked above. Accounts are the ones they own and every account holding one of those deals; a Sales Rep's are their own.
+                                            Closed deals count by the day they closed, open ones by forecasted close date (or creation when none), activities by their date, leads and accounts by creation. Deals, activities and leads are those of the members Reports is showing — everyone's, or your team's, until a Rep, Team or Territory is picked above. Accounts are the ones they own and every account holding one of those deals; a Sales Rep's are their own.
                                         </div>
                                         {/* §0.139 — row filters: the engine's allowlist for this source, in words */}
                                         <WhereEditor source={builderSource} where={builderWhere} onChange={w=>{ setBuilderWhere(w); setBuilderDirty(true); }}/>
@@ -4639,10 +4518,10 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                 <button onClick={()=>{setShowCreateReport(true);setCreateMode('picker');setAiPrompt('');setAiInterpretation(null);setBuilderTab('Data');setBuilderDirty(true);setBuilderRendered(false);}} style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'7px 14px', background:T.ink, color:T.surface, border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ Create report</button>
             </div>
 
-            {filteredPinned.length > 0 && (
-                <SectionS title="Pinned" subtitle="Live metrics — updated from your pipeline data" count={`${filteredPinned.length} views`}>
+            {!srchQ.trim() && (
+                <SectionS title="Key figures" subtitle="Live, over the deals Reports is showing">
                     <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12 }}>
-                        {filteredPinned.map(r=><PinnedCardS key={r.id} r={r}/>)}
+                        {keyFigures.map(c=><KeyFigureTile key={c.id} c={c}/>)}
                     </div>
                 </SectionS>
             )}
@@ -4662,10 +4541,20 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     </div>
                 </SectionS>
             )}
-            {filteredSaved.some(r=>r.ownerId!==clerkUserId) && (
-                <SectionS title="Shared with you" subtitle="Reports other members shared with the team — open them, pin them; only the owner or an Admin changes them" count={`${filteredSaved.filter(r=>r.ownerId!==clerkUserId).length} report${filteredSaved.filter(r=>r.ownerId!==clerkUserId).length!==1?'s':''}`}>
+            {sharedSaved.length > 0 && (
+                <SectionS title="Shared with you" subtitle="Reports other members shared with the team — open them, pin them; only the owner or an Admin changes them" count={`${sharedSaved.length} report${sharedSaved.length!==1?'s':''}`}>
                     <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12 }}>
-                        {filteredSaved.filter(r=>r.ownerId!==clerkUserId).map(r=>(
+                        {sharedSaved.map(r=>(
+                            <LibraryCard key={r.id} r={r} mayTouch={mayTouch(r)} pinned={isPinned(r)}
+                                onOpen={openCard} onPin={togglePin} onShare={toggleShare} onDeliver={openDelivery} onDelete={confirmDelete}/>
+                        ))}
+                    </div>
+                </SectionS>
+            )}
+            {unsharedSaved.length > 0 && (
+                <SectionS title="Other members' reports" subtitle="Not shared with the team — you see them because you are an Admin" count={`${unsharedSaved.length} report${unsharedSaved.length!==1?'s':''}`}>
+                    <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12 }}>
+                        {unsharedSaved.map(r=>(
                             <LibraryCard key={r.id} r={r} mayTouch={mayTouch(r)} pinned={isPinned(r)}
                                 onOpen={openCard} onPin={togglePin} onShare={toggleShare} onDeliver={openDelivery} onDelete={confirmDelete}/>
                         ))}
@@ -4696,36 +4585,36 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
             {filteredTemplates.length > 0 && (
                 <SectionS title="Start from a template" subtitle="Pre-built report layouts you can customize" count={`${filteredTemplates.length} templates`}>
                     <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:10 }}>
-                        {filteredTemplates.map(t=><TemplateCardS key={t.id} t={t}/>)}
+                        {filteredTemplates.map(t=><TemplateCardS key={t.id} t={t} onOpen={setActiveTemplate}/>)}
                     </div>
                 </SectionS>
             )}
-            {filteredPinned.length===0 && filteredSaved.length===0 && filteredTemplates.length===0 && srchQ && (
+            {filteredSaved.length===0 && filteredTemplates.length===0 && srchQ && (
                 <div style={{ padding:'3rem', textAlign:'center', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>No reports match "{srchQ}"</div>
             )}
         </div>
     );
 }
-function RecommendationReport({ currentUser, canSeeAll, scopedRepIds = null, settings }) {
+function RecommendationReport({ currentUser, canSeeAll, members = [] }) {
     // `isMobile` was read from the parent's scope, which this component does not
     // have — it threw on render at the grid below.
     const { isMobile } = useApp();
     const [data, setData] = React.useState(null);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState(null);
-    const [selectedRep, setSelectedRep] = React.useState('');
+    const [selectedRep, setSelectedRep] = React.useState('');   // a member's app id; '' = all reps
     const [days, setDays] = React.useState(30);
 
-    const allReps = canSeeAll
-        ? [...new Set(membersIn(settings.users, scopedRepIds).filter(u => u.name).map(u => u.name))].sort()
-        : [currentUser];
+    // Picked by member id; the log holds names alone, so what is asked for is that member's name now (Q14 A). A member with
+    // no name is not offered: asking for an empty one asks for every rep.
+    const named = members.filter(u => typeof u?.name === 'string' && u.name.trim());
+    const repName = canSeeAll ? (named.find(u => memberIdOf(u) === selectedRep)?.name || '') : currentUser;
 
     const fetchData = React.useCallback(async () => {
         setLoading(true); setError(null);
         try {
-            const rep = canSeeAll ? (selectedRep || '') : currentUser;
             const params = new URLSearchParams({ days });
-            if (rep) params.append('rep', rep);
+            if (repName) params.append('rep', repName);
             // dbFetch resolves to the RESPONSE for any status (18b1/18b3); the
             // endpoint returns { logs, summary } as a JSON body. Storing the
             // Response left data.summary undefined forever, so this report read
@@ -4742,7 +4631,7 @@ function RecommendationReport({ currentUser, canSeeAll, scopedRepIds = null, set
         } finally {
             setLoading(false);
         }
-    }, [selectedRep, days, currentUser, canSeeAll]);
+    }, [repName, days]);
 
     React.useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -4774,7 +4663,7 @@ function RecommendationReport({ currentUser, canSeeAll, scopedRepIds = null, set
                     <select value={selectedRep} onChange={e => setSelectedRep(e.target.value)}
                         style={{ fontSize: '0.8125rem', padding: '0.375rem 0.75rem', border: '1px solid #e6ddd0', borderRadius: '6px', fontFamily: 'inherit', color: '#2a2622' }}>
                         <option value="">All reps</option>
-                        {allReps.map(r => <option key={r} value={r}>{r}</option>)}
+                        {memberChoices(named).map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                     </select>
                 )}
                 <select value={days} onChange={e => setDays(Number(e.target.value))}
@@ -5158,6 +5047,10 @@ const EntitySelector = ({ label, selected, filtered, search, setSearch, open, se
         )}
     </div>
 );
+
+// The history a "Save as report" is for: its held id and its button's words are kept under it (state §0.362).
+const SAVE_REPORT_WORDS = { idle: 'Save as report', saving: 'Saving…', saved: '✓ Saved', error: 'Error — retry' };
+const historyReportKey = (entityName, entityType) => `${entityType}\n${entityName || ''}`;
 
 function ActivityHistoryTab({ accounts, contacts, activities, opportunities, linkDeals, tasks, currentUser, userRole, settings, canSeeAll, onSaveReport }) {
     // Same: read from the parent's closure, absent here.
@@ -5743,6 +5636,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
 
     // ── Action buttons ─────────────────────────────────────────
     const [saveReportState, setSaveReportState] = React.useState('idle'); // idle | saving | saved | error
+    // Which history that state is about (state §0.362): another one's button reads "Save as report".
+    const [saveReportAt, setSaveReportAt] = React.useState(null);
+    const saveReportStateOf = (entityName, entityType) => (saveReportAt === historyReportKey(entityName, entityType) ? saveReportState : 'idle');
     // A refused "Save as report" (state §0.246, Q9): one banner at the top of Activity history for its three buttons,
     // in the house words, kept until its Close — never on a timer.
     const [saveReportError, setSaveReportError] = React.useState('');
@@ -5755,12 +5651,13 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     const handleSaveAsReport = React.useCallback(async (entityName, entityType) => {
         setSaveReportState('saving');
         setSaveReportError('');
-        const key = `${entityType}\n${entityName || ''}`;
+        const key = historyReportKey(entityName, entityType);
+        setSaveReportAt(key);
         const held = heldReportIds.current[key];
         const id = held || ('rpt_' + crypto.randomUUID());
         const name = entityName ? `${entityType} history — ${entityName}` : `${entityType} history report`;
         const payload = {
-            id, name, source: entityType === 'Account' ? 'Accounts' : 'Contacts',
+            id, name, source: entityType === 'Account' ? 'Accounts' : entityType === 'Opportunity' ? 'Opportunities' : 'Contacts',
             dims: [{id:'date',label:'Date',kind:'dim'},{id:'type',label:'Type',kind:'dim'}],
             metrics: [{id:'count',label:'Events',kind:'metric'}],
             chartType: 'table', description: `Activity history for ${entityName || entityType}`,
@@ -5853,8 +5750,8 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
             <button
                 onClick={() => handleSaveAsReport(entityName, entityType)}
                 disabled={saveReportState === 'saving'}
-                style={{ padding:'6px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:500, color: saveReportState==='saved' ? T.ok : saveReportState==='error' ? T.danger : T.ink, cursor:'pointer', fontFamily:T.sans, opacity: saveReportState==='saving' ? 0.6 : 1 }}>
-                {saveReportState==='saving' ? 'Saving…' : saveReportState==='saved' ? '✓ Saved' : saveReportState==='error' ? 'Error — retry' : 'Save as report'}
+                style={{ padding:'6px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:500, color: saveReportStateOf(entityName, entityType)==='saved' ? T.ok : saveReportStateOf(entityName, entityType)==='error' ? T.danger : T.ink, cursor:'pointer', fontFamily:T.sans, opacity: saveReportState==='saving' ? 0.6 : 1 }}>
+                {SAVE_REPORT_WORDS[saveReportStateOf(entityName, entityType)]}
             </button>
             <button
                 onClick={() => handleExportPDF(entityName, entityType, events||[])}
@@ -6026,6 +5923,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                 const { shown: shownOpps, more: oppsMore } = matchSearch(visibleOpps, oppSearch, { text: o => `${o.account || ''} ${o.opportunityName || o.name || ''}` });
 
                 const selectedOpp = visibleOpps.find(o => o.id === selectedOppId) || null;
+                const oppSaveState = selectedOpp ? saveReportStateOf(selectedOpp.opportunityName || selectedOpp.account, 'Opportunity') : 'idle';
                 // The deal's own account, by its link — one merged into another as the account it was merged into — and, for an
                 // old deal with none, the later live account of its name (state §0.209; pickLink.js accountOfDeal).
                 const selectedAccount = selectedOpp ? accountOfDeal(selectedOpp, accounts) : null;
@@ -6197,9 +6095,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                 onClick={() => selectedOpp && handleSaveAsReport(selectedOpp.opportunityName || selectedOpp.account, 'Opportunity')}
                                 disabled={!selectedOpp || saveReportState === 'saving'}
                                 style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5,
-                                    color: saveReportState==='saved' ? T.ok : saveReportState==='error' ? T.danger : T.inkMid,
+                                    color: oppSaveState==='saved' ? T.ok : oppSaveState==='error' ? T.danger : T.inkMid,
                                     cursor:'pointer', fontFamily:T.sans, opacity: saveReportState==='saving' ? 0.6 : 1 }}>
-                                {saveReportState==='saving' ? 'Saving…' : saveReportState==='saved' ? '✓ Saved' : saveReportState==='error' ? 'Error — retry' : 'Save as report'}
+                                {SAVE_REPORT_WORDS[oppSaveState]}
                             </button>
                             <button disabled={!selectedOpp} onClick={() => selectedOpp && handleOppExportPDF(selectedOpp, allEvents)} style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Export PDF</button>
                             <button

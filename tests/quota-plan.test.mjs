@@ -214,7 +214,7 @@ test('THE GUARD: every quota reader names its fiscal year — userQuotaFor and t
             }
         }
     }
-    assert.ok(seen >= 16, `the guard saw ${seen} calls`);
+    assert.ok(seen >= 15, `the guard saw ${seen} calls`);
     // the guard's own reader, on fixtures
     const n = (s) => callsOf(s, 'userQuotaFor').map((c) => c.args);
     assert.deepEqual(n("x(userQuotaFor(u, `Q${q.q}`, q.fiscalYear)); userQuotaFor(u, 'FY')"), [3, 2]);
@@ -472,20 +472,19 @@ test('Home and Reports read the member\'s own plan for the year they show', () =
     assert.ok(home.includes("{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : 'No quota set'}"), 'no quota is said — never "of $0"');
     const rep = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(rep.includes('    const quotaUsers = withOwnPlans(settings.users, myProfileHere);'));
-    assert.ok(rep.includes('    const quotaUsersS = quotaHidden ? (settings?.users || []) : withOwnPlans(settings?.users, myProfileHere);'));
-    assert.ok(rep.includes('            const forecast = repsD.reduce((s,u)=>s+userQuotaFor(u, `Q${qt.q}`, qt.fiscalYear),0);'), 'a past quarter reads its own year');
-    assert.ok(rep.includes('            const qQuota = userQuotaFor(repUserSC, `Q${qt.q}`, qt.fiscalYear);'));
+    // Forecast vs actual and the scorecard's history read the one attainment rule, each quarter its own year's plan — RUN in tests/report-scope.test.mjs.
+    assert.ok(rep.includes('            return { u, deals, qs: quarters.map(qt => quarterAttainment(planOf(u), deals, qt)) };'), 'a past quarter reads its own year');
+    assert.ok(rep.includes('            const { quota, closedArr } = quarterAttainment(repUserSC, repWon, qt);'));
     for (const line of [
         '                const roster = withOwnRole(quotaUsers, myIdHere, userRole);',
         '                const scopeSellers = sellersIn(roster, visibleAllPipelines, scopeIds, inThisOrg);',
-        "    const totalQ  = quotaUsersS.reduce((s,u)=>s+userQuotaFor(u,'FY',paceFY), 0);",
-        "        const repsD = quotaUsersS.filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager');",
-        '        const repUserSC = quotaUsersS.find(u=>u.name===repNameSC);',
+        "    const totalQ  = quotaHidden ? 0 : teamQuotaFor(sellers, 'FY', paceFY);",
+        '                                sellers={scopeSellers}',
+        '        const repUserSC = planOf(repSC);',
     ]) assert.ok(rep.includes(line), `a rep reads their own plan here, not the member list's $0: ${line.trim()}`);
-    assert.ok(rep.includes('                const forecast = userQuotaFor(u, `Q${qt.q}`, qt.fiscalYear);'), 'the per-rep accuracy cell: a past quarter reads its own year');
     assert.ok(rep.includes('        const fiscalStartSC = fiscalStartOf(settings.fiscalYearStart);') && rep.indexOf('        const fiscalStartSC = fiscalStartOf(settings.fiscalYearStart);') < rep.indexOf('        const repQuota = userQuotaFor(repUserSC, \'FY\', fyNowSC);'), 'the start is declared before the ring reads it (a TDZ otherwise)');
     assert.ok(rep.includes('        const attainPct = repQuota>0 ? repClosedFY/repQuota : 0;'), 'this year\'s wins against this year\'s plan');
-    assert.ok(rep.includes("    const closedWonRev = allWon.filter(o=>closeDayInRange(o, paceRange.from, paceRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);"), 'quota pacing counts this fiscal year\'s wins');
+    assert.ok(rep.includes("    const closedWonRev = recordsIn(allWon, memberIdSet(sellers), inOrgS).filter(o=>closeDayInRange(o, paceRange.from, paceRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);"), 'quota pacing counts this fiscal year\'s wins');
     assert.ok(!rep.includes('getOppFiscalQtr'), 'the dead quarter copy is gone');
     assert.ok(!/u\.quotaType\|\|'annual'|quotaType\|\|'annual'/.test(rep), 'no per-member mode is read');
 });

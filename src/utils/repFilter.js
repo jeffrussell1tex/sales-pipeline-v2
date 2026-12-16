@@ -25,6 +25,26 @@ const heldName = (entry) => (typeof entry !== 'string' ? null
     : entry.startsWith(SHARED) ? entry.slice(SHARED.length)
     : entry.startsWith(HELD) ? entry.slice(HELD.length) : null);
 
+// Members who share a name (named before §0.196) are told apart: by their email (one per member in an org), else
+// by their place among the namesakes — never two choices that read alike.
+function toldApart(out) {
+    const count = new Map();
+    for (const c of out) count.set(c.label, (count.get(c.label) || 0) + 1);
+    const seen = new Map();
+    return out.map(({ value, label, email }) => {
+        const k = count.get(label);
+        if (k < 2) return { value, label };
+        const i = (seen.get(label) || 0) + 1; seen.set(label, i);
+        return { value, label: email ? `${label} (${email})` : `${label} (member ${i} of ${k} of this name)` };
+    });
+}
+
+// Every member of a list as a box's choices, by name — for a box whose members another rule picked (Reports' scorecard:
+// who sells in scope; Recommendations: the gate's).
+export const memberChoices = (members) => toldApart([...rosterById(members)]
+    .map(([id, m]) => ({ value: id, label: nameOf(m), email: textOf(m.email) }))
+    .sort((a, b) => a.label.localeCompare(b.label)));
+
 // The Rep box's choices, { value: app id, label: current name }, by name: every active rep (a role off the non-rep
 // list, as today), and every member who owns one of the deals handed in — every pipeline's deals the viewer's role
 // sees, in this org — whatever their role or standing (Jeff: "Owners of deals" — UKG's Admin-owned deals stay
@@ -45,17 +65,7 @@ export function repChoices(users, deals, { me, orgId } = {}) {
         if (rep || owners.has(id)) out.push({ value: id, label: nameOf(m), email: textOf(m.email) });
     }
     out.sort((a, b) => a.label.localeCompare(b.label));
-    // Members who share a name (named before §0.196) are told apart: by their email (one per member in an org), else
-    // by their place among the namesakes — never two choices that read alike.
-    const count = new Map();
-    for (const c of out) count.set(c.label, (count.get(c.label) || 0) + 1);
-    const seen = new Map();
-    return out.map(({ value, label, email }) => {
-        const k = count.get(label);
-        if (k < 2) return { value, label };
-        const i = (seen.get(label) || 0) + 1; seen.set(label, i);
-        return { value, label: email ? `${label} (${email})` : `${label} (member ${i} of ${k} of this name)` };
-    });
+    return toldApart(out);
 }
 
 // One entry of the filter or of a saved view, read. ME, an app id and a held entry stand as they are; a name (a view

@@ -244,6 +244,7 @@ const HELD = [
     ['src/Tabs/DispatchTab.jsx', 'candidates.filter', 'const overridden = candidates', 'the shortlist\'s blockers a dispatcher pressed past, for the audit row; a held crew off the shortlist is OPEN_ITEMS §4.8'],
     ['src/Tabs/ReportsTab.jsx', 'actRows.length', '<CutNote shown={actRows.length} all={actRowsAll.length}', 'says how many rows the activity mix draws, beside the count of all'],
     ['src/Tabs/ReportsTab.jsx', 'lossReasons.length', '<CutNote shown={lossReasons.length} all={lossReasonsAll.length}', 'says how many rows Why we lost draws, beside the count of all'],
+    ['src/Tabs/ReportsTab.jsx', 'lostTo.length', '<CutNote shown={lostTo.length} all={lostToAll.length}', 'says how many names Who we lost to draws, beside the count of all'],
     ['src/Tabs/ReportsTab.jsx', 'industryRows.length', '<CutNote shown={industryRows.length} all={industryRowsAll.length}', 'says how many rows the industry mix draws, beside the count of all'],
     ['src/Tabs/ReportsTab.jsx', 'topOpenByARR.map', 'const maxArr3 = Math.max(...topOpenByARR.map(', 'the coverage matrix draws the 9 largest open deals and scales them among themselves (largest first: the whole list\'s largest too)'],
     ['src/Tabs/ReportsTab.jsx', 'oppActs.map', 'const maxAct3 = Math.max(...oppActs.map(', 'the coverage matrix\'s activity bars, scaled among the 9 deals it draws'],
@@ -506,6 +507,20 @@ test('CF6 Reports → Custom, Win / loss analysis, Why we lost: it draws the LOS
     for (const r of ['Legal', 'Security']) assert.ok(!panel.slice(0, panel.indexOf('The 6 most')).includes(r), `not drawn: ${r}`);
     const six = drawWith(mod, 'custom', reportsCtx({ users: [REP], deals: lost({ Price: 2, Timing: 1, Competitor: 1, Budget: 1, Champion: 1, Fit: 1 }) }));
     assert.ok(six.includes('Why we lost') && !six.includes('most common reasons of'), 'six reasons: nothing said of a cut');
+});
+
+test('CF6b Reports → Custom, Win / loss analysis, Who we lost to: every lost deal whose reason says "lost to" is counted, a name of any length, no win and no rate — RENDERED', async () => {
+    const mod = await builtSeeded('t2');
+    const L = (id, lostReason, more) => ({ id, orgId: ORG, ownerId: REP.id, salesRep: REP.name, opportunityName: id, account: 'Acme', stage: 'Closed Lost', lostReason, arr: '1000', pipelineId: 'p1', ...more });
+    const LONG = 'Consolidated Industrial Scheduling Partners of North America';
+    const panelOf = (deals) => { const t = drawWith(mod, 'custom', reportsCtx({ users: [REP], deals })); const i = t.indexOf('Who we lost to'); assert.ok(i >= 0, 'the panel is drawn'); return t.slice(i, t.indexOf('Losses by stage exited', i)); };
+    const p = panelOf([L('a', 'Lost to Rival One'), L('b', 'We lost to rival one.'), L('c', `Lost to ${LONG}`), L('d', 'Lost touch with the buyer'), L('e', null, { lostCategory: 'Competitor' }), { ...L('w', null), stage: 'Closed Won', competitor: 'Rival One' }]);
+    assert.ok(p.includes(`Competitor Lost Rival One 2 ${LONG} 1 `), `REGRESSION (§0.362): a name of 40 characters or more threw, and the report drew nothing — ${p}`);
+    assert.ok(!/Win rate|Won|Rate|%|buyer/.test(p), p);
+    assert.ok(!p.includes('names we lost to most'), 'two names: nothing said of a cut');
+    const six = panelOf(['A', 'B', 'C', 'D', 'E', 'F'].map((n) => L(n, `Lost to Rival ${n}`)));
+    assert.ok(six.includes('The 5 names we lost to most of 6 shown') && !six.includes('Rival F'), six);
+    assert.ok(panelOf([L('n', 'Price')]).includes('No lost deal names a competitor.'));
 });
 
 test('CF7 Reports → Custom, Territory analysis, Industry mix: it draws the INDUSTRIES_SHOWN (7) largest and says how many of how many — RENDERED', async () => {

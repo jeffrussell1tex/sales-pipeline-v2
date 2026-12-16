@@ -376,10 +376,30 @@ test("SELF (Karen): a Pin naming org B's saved report is 404 naming pinnedReport
     assert.deepEqual(await one(users, USR.karen), was);
 });
 
-test("SELF (Karen): a Pin naming a colleague's private report stands — any saved report of the org; the one she holds, deleted since, never asked again — 200, stored — a guard: it passes before and after", async () => {
+test("SELF (Karen): a Pin naming a colleague's private report stands — any saved report of the org; the one she holds, deleted since, never asked again and let go — 200, stored (state §0.362: it was kept, where nothing could unpin it)", async () => {
     const r = await call('users', WHO.karen, 'PUT', { id: USR.karen, pinnedReports: [REP_KAREN, REP_GONE, REP_RAVI] }, ME);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual((await one(users, USR.karen)).profile.pinnedReports, [REP_KAREN, REP_GONE, REP_RAVI]);
+    assert.deepEqual((await one(users, USR.karen)).profile.pinnedReports, [REP_KAREN, REP_RAVI]);
+});
+
+test('SELF (Karen): a 51st pin is 400 in words, nothing written; an Unpin at the most is taken (state §0.362 — it was cut off, the answer 200)', async () => {
+    const was = await one(users, USR.karen);
+    const many = Array.from({ length: 51 }, (_, i) => ID(`rpt_cap_${i}`));
+    await db.insert(savedReports).values(many.map((id) => ({ id, orgId: A, ownerId: WHO.karen.clerk, ownerName: 'Karen Mlinks', name: 'Cap', isShared: false })));
+    try {
+        const r = await call('users', WHO.karen, 'PUT', { id: USR.karen, pinnedReports: many }, ME);
+        assert.equal(r.status, 400, JSON.stringify(r.body));
+        assert.deepEqual(r.body, { error: 'Your Home holds up to 50 pinned reports — unpin one first.', field: 'pinnedReports' });
+        assert.deepEqual(await one(users, USR.karen), was, 'nothing written');
+        const full = await call('users', WHO.karen, 'PUT', { id: USR.karen, pinnedReports: many.slice(0, 50) }, ME);
+        assert.equal(full.status, 200, JSON.stringify(full.body));
+        const less = await call('users', WHO.karen, 'PUT', { id: USR.karen, pinnedReports: many.slice(1, 50) }, ME);
+        assert.equal(less.status, 200, JSON.stringify(less.body));
+        assert.deepEqual((await one(users, USR.karen)).profile.pinnedReports, many.slice(1, 50));
+    } finally {
+        await db.delete(savedReports).where(and(eq(savedReports.orgId, A), inArray(savedReports.id, many)));
+        await call('users', WHO.karen, 'PUT', { id: USR.karen, pinnedReports: [REP_KAREN, REP_RAVI] }, ME);
+    }
 });
 
 test('SELF (Karen): pins that are no list, or a pin that is no id, are 400 naming pinnedReports — not read as no pins — and her pins as they were', async () => {

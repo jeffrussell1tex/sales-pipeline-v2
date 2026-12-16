@@ -1410,15 +1410,17 @@ const reportSaves = (which) => {
     if (which === 'library') {
         const fn = callbackOf(r, 'handleSaveReport', '[currentUser, clerkUserId]');
         st.at = stateOf(null);
+        st.shown = { current: 't3' };   // saveShownRef: what that screen shows (state §0.362)
         st.place = { current: 't3' };   // savePlaceRef: the screen shown — the Rep scorecard template unless a case moves it
         st.call = new Function(...names, 'setSaveState', 'setSaveError', 'setSavedReportsList', 'setShowCreateReport', 'setCreateMode',
-            'setSaveErrorAt', 'savePlaceRef',
+            'setSaveAt', 'savePlaceRef', 'saveShownRef', 'setSavedShown',
             `${fn}\nreturn handleSaveReport;`)(...common, st.state.set, setWords, st.list.set, (v) => st.closed.push(v), (v) => st.modes.push(v),
-            st.at.set, st.place);
+            st.at.set, st.place, st.shown, (v) => { st.savedShown = v; });
     } else {
         const fn = callbackOf(r, 'handleSaveAsReport', '[currentUser, clerkUserId, onSaveReport]');
-        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport',
-            `${fn}\nreturn handleSaveAsReport;`)(...common, st.state.set, setWords, (rep) => st.handed.push(rep));
+        st.at = stateOf(null);
+        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport', 'historyReportKey', 'setSaveReportAt',
+            `${fn}\nreturn handleSaveAsReport;`)(...common, st.state.set, setWords, (rep) => st.handed.push(rep), (n, t) => `${t}|${n || ''}`, st.at.set);
     }
     st.flush = () => { while (st.timers.length) st.timers.shift()[0](); };
     return st;
@@ -1465,6 +1467,7 @@ test('Part 5a: a landed report save shows "saved", takes the stored row, closes 
     await st.call(TEMPLATE_SAVE);
     assert.equal(st.sent[0][2].id, 'rpt_u0', 'a new report\'s id');
     assert.deepEqual([st.state.value, st.list.value, st.closed, st.modes, st.said], ['saved', [STORED, LIB_A], [false], ['picker'], []]);
+    assert.equal(st.savedShown, 't3', 'what the screen showed at the press (state §0.362)');
     assert.deepEqual(st.timers.map(([, ms]) => ms), [3000], 'a success keeps its short timer');
     st.flush();
     assert.equal(st.state.value, 'idle', 'a success alone clears');
@@ -1477,6 +1480,14 @@ test('Part 5a: a landed report save shows "saved", takes the stored row, closes 
     race.flush();
     assert.equal(race.state.value, 'error', 'REGRESSION (Q10): a success\'s timer reset a later refusal to idle');
     assert.equal(race.words.value, 'The report may have been saved — reload the page to see whether it was: The server returned 502.');   // moved in §0.262
+    // Landed after the member moved to another screen, or typed on in the builder: saved, and nothing closed (state §0.362).
+    for (const now of ['library', 't1', 'create:picker', 'the draft, typed on']) {
+        const late = reportSaves('library');
+        late.onSend = () => { late.shown.current = now; };
+        late.answers.push(answerOf(200, { report: STORED }));
+        await late.call(TEMPLATE_SAVE);
+        assert.deepEqual([late.state.value, late.at.value, late.list.value, late.closed, late.modes], ['saved', 't3', [STORED, LIB_A], [], []], `REGRESSION: a landed save closed ${now}`);
+    }
     // A save again after a refusal clears its words as it starts.
     const retry = reportSaves('library');
     retry.answers.push(PAGE_502(), answerOf(200, { report: STORED }));
@@ -1557,6 +1568,7 @@ test('Part 5a: Activity history\'s "Save as report" — a refusal says why, kept
     await st.call('Acme', 'Account');
     assert.deepEqual(st.sent[0][2].name, 'Account history — Acme');
     assert.deepEqual([st.state.value, st.handed, st.said], ['saved', [STORED], []]);
+    assert.equal(st.at.value, 'Account|Acme', 'the state is that history\'s, told at the press (state §0.362)');
     st.flush();
     assert.equal(st.state.value, 'idle', 'a success alone clears');
     const race = reportSaves('history');
@@ -1598,16 +1610,16 @@ test('Part 5a: WIRING — no refusal on a timer; SaveRefusalNote at module scope
     assert.equal(count(r, "{refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}"), 6, 'by each template\'s Save');
     // Said only on the screen whose Save was pressed (Q9; review, 11 Nov): the screen is read at the press, the refusal
     // tied to it, and every place that draws a refusal or "Error — retry" asks refusalHere — never the shared state alone.
-    order(r, "const [saveErrorAt, setSaveErrorAt] = React.useState(null);",
-        "const savePlace = showCreateReport ? `create:${createMode}` : (activeTemplate || 'library');",
+    order(r, "const [saveAt, setSaveAt] = React.useState(null);",
+        "const savePlace = showCreateReport ? `create:${createMode}${createMode === 'blank' && editingReportId ? ':' + editingReportId : ''}` : (activeTemplate || 'library');",
         'const savePlaceRef = React.useRef(savePlace);', 'savePlaceRef.current = savePlace;',
-        "const refusalHere = saveState === 'error' && saveErrorAt === savePlace;",
-        'const handleSaveReport = React.useCallback(', 'const at = savePlaceRef.current;', "setSaveState('saving');",
-        "setSaveError(unknown ? maybeSaid('The report', 'saved', failureWords(err)) : `The report was not saved — ${failureWords(err)}`);", 'setSaveErrorAt(at);');   // moved in §0.262
+        "const refusalHere = saveState === 'error' && saveAt === savePlace;",
+        'const handleSaveReport = React.useCallback(', 'const at = savePlaceRef.current;', 'setSaveAt(at);', "setSaveState('saving');",
+        "setSaveError(unknown ? maybeSaid('The report', 'saved', failureWords(err)) : `The report was not saved — ${failureWords(err)}`);");   // moved in §0.262; §0.362: the tag set at the press
     assert.equal(count(r, "saveState==='error'"), 0, 'REGRESSION (Q9): a refusal drawn beside a Save on another screen');
     assert.equal(count(r, "saveState === 'error' &&"), 1, 'refusalHere alone');
     assert.equal(count(r, "refusalHere?'Error — retry'"), 6, 'each template\'s Save reads "Error — retry" only for its own refusal');
-    assert.equal(count(r, 'setSaveErrorAt('), 1);
+    assert.equal(count(r, 'setSaveAt('), 1);
     for (const t of ['t1', 't2', 't3', 't4', 't5', 't6']) {
         const at = r.indexOf(`config:{ templateId:'${t}' } })} disabled={saveState==='saving'}`);
         assert.ok(at > 0, t);
@@ -1616,8 +1628,9 @@ test('Part 5a: WIRING — no refusal on a timer; SaveRefusalNote at module scope
     }
     const dupes = between(r, "if (createMode === 'duplicate') {", "if (createMode === 'blank') {");
     order(dupes, "{refusalHere && <div style={{ marginBottom:10 }}><SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/></div>}", '{DUPES.map(', "disabled={saveState==='saving'}");
-    const header = between(r, 'const BuilderHeader = ({title, breadcrumb, onSave}) => (', '\n        );');
-    order(header, "{refusalHere && <span role=\"alert\"", '✕ {saveError}', '<button onClick={closeSaveRefusal}', '>Close</button></span>}');
+    const header = between(r, '\nconst BuilderHeader = ({', '\n);');
+    order(header, "{refusal && <span role=\"alert\"", '✕ {refusal}', '<button onClick={onCloseRefusal}', '>Close</button></span>}');
+    assert.ok(r.includes('refusal={refusalHere ? saveError : null} onCloseRefusal={closeSaveRefusal}'), 'the builder hands it its own refusal alone');
     assert.ok(r.includes("const closeSaveRefusal = () => { setSaveError(null); setSaveState(s => (s === 'error' ? 'idle' : s)); };"));
     const history = r.slice(r.indexOf('function ActivityHistoryTab('));
     order(history, "const [saveReportError, setSaveReportError] = React.useState('');",
@@ -8702,9 +8715,9 @@ test('Part 12b: Reports\' Send now — the ok check first: a run that reached no
 
 const p12bActions = async (answer) => {
     const did = { data: [], errors: [], loading: [] };
-    const h = p12aFn(P12B_REPORTS, '    const fetchData = React.useCallback(async () => {', '\n    }, [selectedRep, days, currentUser, canSeeAll]);', '\n    }, []);',
-        ['React', 'setLoading', 'setError', 'canSeeAll', 'selectedRep', 'currentUser', 'days', 'dbFetch', 'readRefusal', 'failureWords', 'setData'], 'fetchData')(
-        { useCallback: (f) => f }, (v) => did.loading.push(v), (v) => did.errors.push(v), true, '', 'Jeff', 30, async () => { if (answer instanceof Error) throw answer; return answer; },
+    const h = p12aFn(P12B_REPORTS, '    const fetchData = React.useCallback(async () => {', '\n    }, [repName, days]);', '\n    }, []);',
+        ['React', 'setLoading', 'setError', 'repName', 'days', 'dbFetch', 'readRefusal', 'failureWords', 'setData'], 'fetchData')(
+        { useCallback: (f) => f }, (v) => did.loading.push(v), (v) => did.errors.push(v), '', 30, async () => { if (answer instanceof Error) throw answer; return answer; },
         readRefusal, failureWords, (v) => did.data.push(v));
     await h();
     return { ...did, said: did.errors.filter(Boolean) };
@@ -8729,7 +8742,7 @@ test('Part 12b: WIRING — Reports: the pin keeps its first read (it reads `fiel
         // Moved in §0.262: only the server's own refusal is "Pin not saved".
         "if (!res.ok) { setLibError(heardRefusal(res.status, data) ? `Pin not saved — ${refusalWords(res, data)}` : maybeSaid('The report', unpin ? 'unpinned' : 'pinned', refusalWords(res, data))); return; }");
     const lib = between(s, '    const patchReport = async (id, patch) => {', '    const openCard = ');
-    const actions = between(s, '    const fetchData = React.useCallback(async () => {', '\n    }, [selectedRep, days, currentUser, canSeeAll]);');
+    const actions = between(s, '    const fetchData = React.useCallback(async () => {', '\n    }, [repName, days]);');
     const prompt = between(s, '    const applyPrompt = async (text) => {', '\n    };');
     for (const [name, part] of [['the library', lib], ['the Actions report', actions], ['the prompt', prompt]]) {
         assert.ok(!/HTTP \$\{|'HTTP '/.test(part), `REGRESSION: "HTTP N" in ${name}`);

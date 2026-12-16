@@ -13,10 +13,12 @@ import { createRequire } from 'node:module';
 import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { gateIdsOf, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords } from '../src/utils/reportScope.js';
+import { gateIdsOf, roleGateOf, reportDataIn, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords } from '../src/utils/reportScope.js';
 import { accountsInReport, runReport } from '../src/utils/reportQuery.js';
 import { isoLocal } from '../src/utils/dateLocal.js';
 import { currentFiscalYear } from '../src/utils/reportPeriod.js';
+import { quarterOf, quarterStartDate, quarterEndDate } from '../src/utils/quarters.js';
+import { quarterAttainment, lastQuarters } from '../src/utils/pipelineReport.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -148,7 +150,8 @@ const require = createRequire(import.meta.url);
 const CLERK = { useAuth: () => ({ getToken: async () => '', isSignedIn: true }), useUser: () => ({ user: null }), useOrganization: () => ({}) };
 // The picks and the period are the tab's own state: their starting values are read from globalThis.__rs, the only change made.
 const STARTS = [['const [repPick, setReportsRep] = useState(null);', 'rep'], ['const [teamPick, setReportsTeam] = useState(null);', 'team'],
-    ['const [territoryPick, setReportsTerritory] = useState(null);', 'territory']];
+    ['const [territoryPick, setReportsTerritory] = useState(null);', 'territory'],
+    ['const [activeTemplate, setActiveTemplate] = React.useState(null);', 'template'], ['const [selectedRepSC, setSelectedRepSC] = React.useState(null);', 'card']];
 let tab = null;
 const built = () => {
     if (tab) return tab;
@@ -156,6 +159,10 @@ const built = () => {
     const start = (line, to) => { assert.equal(contents.split(line).length, 2, line); contents = contents.replace(line, to); };
     for (const [line, k] of STARTS) start(line, line.replace('useState(null)', `useState(globalThis.__rs.${k} ?? null)`));
     start("const [reportTimePeriod, setReportTimePeriod] = useState('all');", "const [reportTimePeriod, setReportTimePeriod] = useState(globalThis.__rs.period ?? 'all');");
+    // What the builder runs over, handed to the test that asks for it.
+    const builder = contents.match(/^ {4}const builderData = \(\) => .*$/m)[0];
+    start("const [srchQ, setSrchQ] = React.useState('');", "const [srchQ, setSrchQ] = React.useState(globalThis.__rs.search ?? '');");
+    start(builder, `${builder}\n    globalThis.__rs.data?.(builderData());`);
     const out = buildSync({ stdin: { contents: `${contents}\nexport { AppProvider } from '../AppContext.jsx';`, resolveDir: fileURLToPath(new URL('src/Tabs/', ROOT)), loader: 'jsx' },
         bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
         banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
@@ -325,7 +332,208 @@ test('a Dispatcher: the whole org and every slice, over a list that carries no q
     assert.ok(admin.includes(' $68K won · no quota set '), 'an Admin: none is set');
 });
 
+// ── ARR only, the close day, the members whose quota it is (state §0.362) ────
+
+const YEAR_DAY = (y, md = '06-15') => `${y}-${md}`;
+
+test('Team attainment counts the wins of the members whose quota it divides by; an unassigned win stays in Closed won — RENDERED', () => {
+    const t = draw('performance', ADA, 'Admin', { period: 'FY' });
+    assert.ok(t.includes('Team attainment 27% $8K of $28K '), 'REGRESSION: the nobody\'s $60,000 read as the team\'s (241%) — ' + after(t, 'Team attainment', 80));
+    const p = draw('pipeline', ADA, 'Admin', { period: 'FY' });
+    assert.ok(p.includes(' 27% won of quota ') && / Closed won \$6[78](\.\d)?K /.test(p) && / \$20(\.4)?K gap to quota/.test(p), after(p, 'Quarter forecast vs quota', 400));
+    const gone = draw('performance', ADA, 'Admin', { period: 'FY' }, { visibleAllPipelines: [...DEALS, won('g1', { id: 'usr_rs_removed' }, 9000)] });
+    assert.ok(gone.includes('Team attainment 27% '), 'a removed member\'s win is in nobody\'s attainment');
+    assert.ok(draw('performance', ADA, 'Admin', { period: 'all' }).includes(' $68K won · these dates have no quota '), 'no quota to set it against: every win in view');
+});
+
+test('an implementation cost is in no figure, as a number or as the text a save answers — RENDERED', () => {
+    const open = won('o1', KAY, 4000, { stage: 'Proposal', wonDate: null });
+    const last = won('p1', SAM, 1000, { wonDate: YEAR_DAY(YEAR - 1), forecastedCloseDate: YEAR_DAY(YEAR - 1), createdDate: YEAR_DAY(YEAR - 1) });
+    const all = [...DEALS, open, last];
+    for (const cost of [5000, '25000.00', '0.00']) for (const sub of ['performance', 'pipeline']) for (const period of ['FY', 'all']) {
+        const plain = draw(sub, ADA, 'Admin', { period }, { visibleAllPipelines: all });
+        const costed = draw(sub, ADA, 'Admin', { period }, { visibleAllPipelines: all.map((d) => ({ ...d, implementationCost: cost })) });
+        assert.equal(costed, plain, `${sub}, ${period}, ${JSON.stringify(cost)}`);
+    }
+});
+
+test('a closed deal is in the period it closed in, an open one in its forecast\'s, else the one it was created in — RENDERED', () => {
+    const early = won('e1', KAY, 3000, { wonDate: YEAR_DAY(YEAR), forecastedCloseDate: YEAR_DAY(YEAR + 1), createdDate: YEAR_DAY(YEAR) });
+    const late = won('e2', KAY, 900000, { wonDate: YEAR_DAY(YEAR - 1), forecastedCloseDate: YEAR_DAY(YEAR), createdDate: YEAR_DAY(YEAR - 1) });
+    const lostLast = won('e3', KAY, 100, { stage: 'Closed Lost', wonDate: null, lostDate: YEAR_DAY(YEAR - 1), forecastedCloseDate: YEAR_DAY(YEAR) });
+    const t = draw('performance', ADA, 'Admin', { period: 'FY', rep: KAY.id }, { visibleAllPipelines: [early, late, lostLast] });
+    assert.ok(t.includes('Team attainment 75% ') && t.includes('100%') && !t.includes('/ 1 lost'), 'REGRESSION: by their forecasts — ' + after(t, 'Team attainment', 160));
+    const openRow = (id, more) => won(id, KAY, 2000, { stage: 'Proposal', wonDate: null, ...more });
+    const p = draw('pipeline', ADA, 'Admin', { period: 'FY' }, { visibleAllPipelines: [openRow('a', { forecastedCloseDate: YEAR_DAY(YEAR) }), openRow('b', { forecastedCloseDate: YEAR_DAY(YEAR + 1), stageChangedDate: YEAR_DAY(YEAR) }), openRow('c', { forecastedCloseDate: '', createdDate: YEAR_DAY(YEAR) })] });
+    assert.ok(/ Total pipeline \$4(\.0)?K /.test(p), 'by the forecast (never the day its stage moved), else the day created — ' + after(p, 'Total pipeline', 60));
+});
+
+test('the comparison counts the year before by the day each deal closed, the sellers\' wins alone; a quarter reads as Sales Manager\'s does — RENDERED', () => {
+    const at = (id, owner, arr, y, more) => won(id, owner, arr, { wonDate: YEAR_DAY(y), createdDate: YEAR_DAY(y), forecastedCloseDate: YEAR_DAY(y), ...more });
+    const deals = [at('now', KAY, 3000, YEAR), at('then', KAY, 2000, YEAR - 1, { forecastedCloseDate: YEAR_DAY(YEAR), implementationCost: '500.00' }), at('nobody', null, 50000, YEAR - 1)];
+    const t = after(draw('performance', ADA, 'Admin', { period: 'FY' }, { visibleAllPipelines: deals }), 'Team attainment', 120);
+    assert.ok(t.startsWith('Team attainment 11% +50.0%') || /^Team attainment 11% [^%]*50/.test(t), t);
+    const q = quarterOf(TODAY, 1), period = { q: q.q, fiscalYear: q.fiscalYear, from: isoLocal(quarterStartDate(q.fiscalYear, q.q, 1)), to: isoLocal(quarterEndDate(q.fiscalYear, q.q, 1)) };
+    const mine = [won('a', KAY, 400, { forecastedCloseDate: YEAR_DAY(YEAR + 1), implementationCost: 900 }), won('b', KAY, 9000, { wonDate: YEAR_DAY(YEAR - 1), forecastedCloseDate: TODAY })];
+    const one = quarterAttainment(KAY, mine, period);
+    assert.equal(one.attainPct, 40);
+    assert.ok(board(draw('performance', ADA, 'Admin', { period: `Q${q.q}`, rep: KAY.id }, { visibleAllPipelines: mine })).includes(`Kay New Sales Rep ${one.attainPct}% `), 'REGRESSION: one rep, two attainments');
+});
+
+test('Leads by rep: a row a member, by id and current name; every lead no member owns is the one Unassigned — RENDERED', () => {
+    const leads = [...LEADS, rec('l4', SAM2, { name: 'Lead Sam2', assignedTo: 'Sam Same', createdAt: TODAY }), rec('l5', { id: 'usr_rs_removed' }, { name: 'Lead Gone', assignedTo: 'Gone Rep', status: 'Converted', createdAt: TODAY })];
+    const t = after(draw('leads', ADA, 'Admin', {}, { leads }), 'Rep lead performance', 400);
+    const body = t.slice(t.indexOf('Est. Revenue Unassigned') + 13);
+    assert.match(body, /^Unassigned 2 1 — \S+ /, 'the lead that carries her name but no owner, and a removed member\'s — ' + t);
+    assert.match(body, / Kay New 1 /);
+    assert.equal(times(body, 'Sam Same 1 '), 2, 'two members of one name, two rows');
+    assert.ok(!body.includes('Kay Old') && !body.includes('Gone Rep'), body);
+});
+
+// ── the saved-report templates (state §0.362, B9) ────────────────────────────
+
+const PAST = lastQuarters(1, { count: 6 })[0];   // five quarters back: always last fiscal year's, or the one before
+const inQ = (id, owner, q, arr, more) => won(id, owner, arr, { wonDate: q.from, createdDate: q.from, forecastedCloseDate: q.from, ...more });
+const plans = (...pairs) => ({ quotaPlans: Object.fromEntries(pairs.map(([fy, n]) => [fy, { annual: n * 4, quarters: [n, n, n, n], months: null }])) });
+const tpl = (template, me, role, picks = {}, over = {}) => draw('custom', me, role, { template, ...picks }, over);
+const byRep = (t) => { const i = t.indexOf('Accuracy by rep'); return i < 0 ? '' : t.slice(i).split(' Avg ')[1] || ''; };
+const CLOSER = { ...ADA, ...plan(5000) };
+
+test('Forecast vs actual: a row a member who sells in scope, their wins by id, a nobody\'s win on no row and in no total — RENDERED', () => {
+    const deals = [...DEALS, won('ad', CLOSER, 2500, { salesRep: 'Ada Admin' })];
+    const over = { ...listed([CLOSER, ...USERS.slice(1)]), visibleAllPipelines: deals };
+    const t = tpl('t6', ADA, 'Admin', {}, over);
+    const rows = byRep(t);
+    for (const [who, pct] of [['Kay New', 700], ['Ada Admin', 50]]) assert.match(rows, new RegExp(who + '( —| 0%)* ' + pct + '% '), who + ': ' + rows);
+    assert.match(rows, /Sam Same( —| 0%)* 25% .*Sam Same( —| 0%)* 2% /, 'REGRESSION: each of the two had both\'s wins');
+    assert.ok(t.includes('Current quarter quota $12K '), 'every seller\'s quarter, an Admin\'s who owns a deal with them');
+    assert.ok(t.includes('Booked so far $10K 84% of quota · 4 deals'), 'REGRESSION: the unassigned $60,000 was counted as booked by the team — ' + after(t, 'Booked so far', 60));
+    const sam = tpl('t6', ADA, 'Admin', { rep: SAM.id }, over);
+    assert.ok(sam.includes('Current quarter quota $2K ') && sam.includes('Booked so far $500 25% of quota · 1 deals'), 'REGRESSION: one rep\'s wins against the whole team\'s quota');
+    assert.ok(!byRep(sam).includes('Kay New'));
+    const max = tpl('t6', MAX, 'Manager', {}, over);
+    assert.ok(max.includes('Current quarter quota $1K ') && max.includes('Booked so far $7K '), 'a Manager: their team');
+});
+
+test('Forecast vs actual and the scorecard: a past quarter by that year\'s plan — RENDERED', () => {
+    const kay = { ...KAY, ...plans([PAST.fiscalYear, 100], [YEAR, 1000]) };
+    const over = { ...listed([ADA, kay]), visibleAllPipelines: [inQ('p', KAY, PAST, 50)] };
+    assert.match(byRep(tpl('t6', ADA, 'Admin', {}, over)), /Kay New 50% /, 'REGRESSION: last year\'s quarter measured by this year\'s plan');
+    assert.ok(tpl('t3', ADA, 'Admin', { card: KAY.id }, over).includes('50% ' + PAST.label), after(tpl('t3', ADA, 'Admin', { card: KAY.id }, over), 'Attainment history', 120));
+});
+
+test('A Dispatcher is told quotas are not shown, their own plan on their own row read nowhere — RENDERED', () => {
+    const dis = { ...DIS, ...plan(9000) };
+    const over = { ...listed(DIRECTORY), myProfileHere: dis, visibleAllPipelines: [...DEALS, won('dd', DIS, 800)] };
+    const t6 = tpl('t6', DIS, 'Dispatcher', {}, over);
+    assert.ok(t6.includes('Current quarter quota — quotas are shown to Admins and Managers') && t6.includes('Accuracy by rep is measured against quotas') && t6.includes('Booked so far $8K'), after(t6, 'Current quarter quota', 120));
+    const t3 = tpl('t3', DIS, 'Dispatcher', { card: DIS.id }, over);
+    assert.ok(t3.includes('— Not shown DD Dee Dispatch 1 won · 0 lost · 0 open'), after(t3, 'Not shown', 80));
+});
+
+test('Rep scorecard: picked by member id — namesakes apart, a renamed rep whole, the viewer first when they sell — RENDERED', () => {
+    const options = (html) => [...html.matchAll(/<option value="([^"]+)"( selected="")?>([^<]+)<\/option>/g)].filter((m) => m[1].startsWith('usr_')).map((m) => [m[1], m[3], !!m[2]]);
+    const html = tpl('t3', ADA, 'Admin', { card: SAM2.id }, { html: true });
+    const box = options(html.slice(html.indexOf('>Rep</div>')));
+    assert.deepEqual(box, [[KAY.id, 'Kay New', false], [OLLIE.id, 'Ollie Off', false], [SAM.id, 'Sam Same (member 1 of 2 of this name)', false], [SAM2.id, 'Sam Same (member 2 of 2 of this name)', true]]);
+    const card = (card, over) => tpl('t3', ADA, 'Admin', { card }, over);
+    assert.ok(card(KAY.id).includes('KN Kay New 1 won · 0 lost · 0 open') && card(KAY.id).includes('Call 2 100%'), 'REGRESSION: her deals and calls stored under her old name were missing');
+    assert.ok(card(SAM.id).includes('SS Sam Same 1 won · ') && card(SAM.id).includes('Call 1 100%') && card(SAM.id).includes('Won s1 ') && !card(SAM.id).includes('Won s2 '), 'REGRESSION: both members of the name');
+    assert.ok(card('usr_rs_gone').includes('KN Kay New 1 won'), 'a pick not in scope: the first of the box');
+    assert.ok(tpl('t3', SAM, 'User', {}, listed(NAMES)).includes('SS Sam Same 1 won'), 'a rep: their own');
+    assert.ok(tpl('t3', SAM2, 'Manager', {}).includes('SS Sam Same 1 won') && tpl('t3', SAM2, 'Manager', {}).includes('Won s2 '), 'the viewer first when they sell');
+    const none = tpl('t3', MAX, 'ReadOnly', {}, listed([{ ...MAX, userType: 'ReadOnly' }]));
+    assert.ok(none.includes('No reps to show 0 won · 0 lost · 0 open') && !none.includes(' Rep NR '), 'nobody in scope sells: said, with no box');
+});
+
+test('Rep scorecard: the team\'s activity ratio still divides by the picked rep\'s open deals, each rep\'s logs by id — RENDERED', () => {
+    const open = (id, owner) => won(id, owner, 10, { stage: 'Proposal', wonDate: null });
+    const t = tpl('t3', ADA, 'Admin', { card: KAY.id }, { visibleAllPipelines: [...DEALS, open('o1', KAY), open('o2', KAY)] });
+    assert.ok(after(t, 'Activity ratio', 60).startsWith('Activity ratio 1.00× +100% · team 0.50×'), after(t, 'Activity ratio', 60));   // (2 + 1 + 1 + 0) / 2 open, over four
+});
+
+test('Territory coverage: a deal\'s own territory, else every one its owner stands in by id; the members in scope — RENDERED', () => {
+    const open = (id, owner, more) => won(id, owner, 1000, { stage: 'Proposal', wonDate: null, ...more });
+    const east = { id: 'ter_e', name: 'Eastside', repIds: [SAM2.id, KAY.id] };
+    const own = { ...KAY, territory: 'Old patch' };   // on two lists: the profile is not read
+    const over = { settings: { users: [ADA, MAX, own, SAM, SAM2], teams: TEAMS, territories: [...TERRITORIES, east], fiscalYearStart: '1' },
+        visibleAllPipelines: [open('o1', KAY, { salesRep: 'Kay Old' }), open('o2', SAM, { salesRep: 'Sam Same' }), open('o3', SAM2, { salesRep: 'Sam Same' }), open('o4', KAY, { territory: ' Elsewhere ' }), open('o5', null, { salesRep: 'Kay New' })] };
+    const grid = (t) => after(t, 'Coverage heatmap', 900).split(' Pipeline ')[1].split(' Industry mix')[0];
+    const t = tpl('t4', ADA, 'Admin', {}, over);
+    assert.equal(grid(t).trim(), 'Eastside 2 0 0 0 $2K Elsewhere 1 0 0 0 $1K North 1 0 0 0 $1K South 1 0 0 0 $1K', grid(t));
+    assert.ok(t.includes('Open opportunities 4 across 4 territories'), 'a deal on two rows is one deal; nobody\'s stands in none');
+    assert.equal(grid(tpl('t4', ADA, 'Admin', { rep: SAM.id }, over)).trim(), 'South 1 0 0 0 $1K', 'the slice');
+    assert.equal(grid(tpl('t4', MAX, 'Manager', {}, over)).trim(), 'Eastside 1 0 0 0 $1K Elsewhere 1 0 0 0 $1K North 1 0 0 0 $1K', 'a Manager: their team\'s');
+});
+
+test('Deal review: "Your commits this month" is the viewer\'s own, due this calendar month, whatever slice is picked; the panel is the scope\'s — RENDERED', () => {
+    const month = TODAY.slice(0, 7);
+    const next = isoLocal(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1));
+    const c = (id, owner, arr, day, more) => won(id, owner, arr, { stage: 'Proposal', wonDate: null, forecastCategory: 'commit', forecastedCloseDate: day, ...more });
+    const deals = [c('m1', SAM, 1000, month + '-01'), c('m2', SAM, 200, TODAY), c('m3', SAM, 40000, next), c('m4', SAM2, 5000, TODAY, { salesRep: 'Sam Same' }), c('m5', null, 70000, TODAY, { salesRep: 'Sam Same' }),
+        c('m6', SAM, 3000, TODAY, { forecastCategory: 'pipeline' }), c('m7', SAM, 9000, null), won('m8', SAM, 8000, { forecastCategory: 'commit' })];
+    const tile = (me, role, picks) => after(tpl('t1', me, role, picks, { visibleAllPipelines: deals }), 'Your commits this month', 70);
+    for (const [me, role, picks] of [[SAM, 'User', {}], [SAM, 'Manager', {}], [SAM, 'Admin', {}], [SAM, 'Admin', { rep: KAY.id }], [SAM, 'Dispatcher', {}]]) {
+        assert.ok(tile(me, role, picks).startsWith('Your commits this month $1K 2 deals · must close'), role + ': ' + tile(me, role, picks));
+    }
+    assert.ok(tile(ADA, 'Admin', {}).startsWith('Your commits this month $0 0 deals'), 'REGRESSION: an Admin read the whole org\'s as theirs');
+    assert.ok(tile(null, 'User', {}).startsWith('Your commits this month $0 0 deals'), 'a viewer not known here has none');
+    assert.ok(tpl('t1', ADA, 'Admin', {}, { visibleAllPipelines: deals }).includes('Commits 6 deals · marked commit'), 'the panel: every commit in scope');
+});
+
+test('the Actions report: members by id, the request asking for the picked member\'s name now; a Dispatcher, whom the server answers with their own alone, is offered no box', () => {
+    const src = read('src/Tabs/ReportsTab.jsx');
+    const line = src.match(/const repName = canSeeAll \? ([^\n]+) : currentUser;/);
+    const offered = src.match(/const named = (members\.filter\([^\n]+\));/);
+    const repName = new Function('canSeeAll', 'members', 'selectedRep', 'currentUser', 'memberIdOf', `const named = ${offered[1]}; return canSeeAll ? ${line[1]} : currentUser;`);
+    const of = (all, pick) => repName(all, USERS, pick, 'Me', (u) => u?.id ?? null);
+    assert.deepEqual([of(true, KAY.id), of(true, ''), of(true, 'usr_rs_gone'), of(false, KAY.id)], ['Kay New', '', '', 'Me']);
+    assert.ok(src.includes("if (repName) params.append('rep', repName);") && src.includes('}, [repName, days]);'));
+    const html = (me, role, over) => draw('actions', me, role, {}, { html: true, ...over });
+    const admin = html(ADA, 'Admin', { settings: { users: [...USERS, { id: 'usr_rs_noname', name: ' ', userType: 'User', active: true }], teams: TEAMS, territories: TERRITORIES, fiscalYearStart: '1' } });
+    assert.ok(!admin.includes('usr_rs_noname'), 'a member with no name is not offered: asking for an empty one asks for every rep');
+    assert.ok(admin.includes('<option value="usr_rs_sam">Sam Same (member 1 of 2 of this name)</option>') && admin.includes('<option value="usr_rs_max">'));
+    const max = html(MAX, 'Manager'); const box = max.slice(max.indexOf('>All reps</option>'), max.indexOf('>Last 7 days<'));
+    assert.ok(box.includes('value="usr_rs_kay"') && !box.includes('value="usr_rs_sam"'), 'a Manager: their team');
+    assert.ok(!html(DIS, 'Dispatcher', listed(DIRECTORY)).includes('>All reps</option><option value="usr_'), 'a Dispatcher is offered no box');
+    assert.ok(!html(KAY, 'User', listed(NAMES)).includes('value="usr_rs_kay"'));
+});
+
 // ── what a render does not reach ─────────────────────────────────────────────
+
+test('the library\'s key figures: the sellers\' wins over their quota, as Performance reads them; no pin, no card that opens nothing; hidden while searching — RENDERED', () => {
+    const t = draw('custom', ADA, 'Admin', {}, { opportunities: DEALS, visibleAllPipelines: DEALS });
+    const keys = after(t, 'Key figures', 500);
+    assert.ok(keys.includes(`Quota pacing 27% $8K of $28K FY${YEAR} quota`), `REGRESSION: every win over every member's quota, beside Performance's 27% — ${keys}`);
+    for (const name of ['Pipeline added this week', 'Stuck deals (14d+ no activity)', 'Closing next 30 days']) assert.equal(times(t, name), 1, name);
+    assert.ok(!t.includes('Pinned') && !t.includes('LIVE'), 'REGRESSION: drawn as pinned cards nobody could unpin');
+    assert.ok(draw('performance', ADA, 'Admin', { period: 'FY' }).includes('Team attainment 27% $8K of $28K '), 'the same figure there');
+    const foreign = [...DEALS, { ...won('x1', KAY, 50000), orgId: 'org_rs_b' }];
+    assert.ok(draw('custom', ADA, 'Admin', {}, { opportunities: foreign, visibleAllPipelines: foreign }).includes('Quota pacing 27% $8K of $28K '), 'REGRESSION: another org\'s win counted');
+    assert.ok(draw('performance', ADA, 'Admin', { period: 'FY' }, { opportunities: foreign, visibleAllPipelines: foreign }).includes('Team attainment 27% $8K of $28K '), 'nor there');
+    assert.ok(!draw('custom', ADA, 'Admin', { search: 'Pipeline' }).includes('Key figures'), 'a search is over the library');
+    const told = after(draw('custom', DIS, 'Dispatcher', {}, listed(DIRECTORY)), 'Quota pacing', 80);
+    assert.ok(told.includes('— quotas are shown to Admins and Managers'), told);
+});
+
+test('a saved report reads the same records in the Reports tab as pinned on Home, whoever looks — the two run beside each other', () => {
+    const accounts = [rec('aKay', KAY, { name: 'aKay' }), rec('aSam', SAM, { name: 'aSam' }), rec('aNone', null, { name: 'aNone' })];
+    const deals = [...DEALS, rec('onSams', KAY, { stage: 'Closed Won', arr: 5, accountId: 'aSam', pipelineId: 'p1' })];
+    const rows = (d) => Object.fromEntries(['opportunities', 'accounts', 'allAccounts', 'leads', 'activities'].map((k) => [k, ids(d[k])]));
+    const seen = {};
+    for (const [me, role] of [[ADA, 'Admin'], [MAX, 'Manager'], [KAY, 'User'], [DIS, 'Dispatcher']]) {
+        let tabs = null;
+        const settings = { users: role === 'Dispatcher' ? DIRECTORY : USERS, teams: TEAMS, territories: TERRITORIES, fiscalYearStart: '1' };
+        draw('custom', me, role, { data: (d) => { tabs = d; } }, { settings, opportunities: deals, visibleAllPipelines: deals, accounts });
+        const home = reportDataIn({ opportunities: deals, accounts, leads: LEADS, activities: ACTS, settings }, roleGateOf(role, { me: me.id, users: settings.users, teams: TEAMS }), { orgId: ORG, role });
+        assert.deepEqual(rows(home), rows(tabs), role);
+        seen[role] = rows(home);
+    }
+    assert.deepEqual([seen.Admin.opportunities.length, seen.Manager.opportunities, seen.User.opportunities], [5, ['k1', 'onSams'], ['k1', 'onSams']]);
+    assert.deepEqual([seen.Admin.accounts, seen.Manager.accounts, seen.User.accounts], [['aKay', 'aSam', 'aNone'], ['aKay', 'aSam'], ['aKay']], 'a Sales Rep\'s accounts are the ones they own');
+    assert.deepEqual([seen.Manager.leads, seen.Manager.activities, seen.Dispatcher.leads], [['l1'], ['a1', 'a2'], ['l1', 'l2', 'l3']]);
+    assert.deepEqual(rows(reportDataIn({ opportunities: [rec('mine', KAY), { ...rec('theirs', KAY), orgId: 'org_rs_b' }] }, new Set([KAY.id]), { orgId: ORG, role: 'User' })).opportunities, ['mine'], 'another org\'s row is never read');
+});
 
 test('ReportsTab: the timed sets start from the sliced ones; each sub-tab is handed the gated and sliced sets, the rep lists by id', () => {
     const src = read('src/Tabs/ReportsTab.jsx');
@@ -346,12 +554,9 @@ test('ReportsTab: the timed sets start from the sliced ones; each sub-tab is han
     assert.match(src, /\? reportsActivities\.filter\(a => inRange\(dayOf\(a\.date \|\| a\.createdAt\), reportRange\)\)/, 'the unsliced start was the bug (0.67)');
     assert.match(src, /\? reportsLeads\.filter\(l => inRange\(dayOf\(l\.createdAt\), reportRange\)\)/);
     assert.match(src, /const lastAct=reportsActivities\.filter\(a=>a\.opportunityId===o\.id\)/, 'Deals at risk');
-    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+builderAccounts=\{accountsInReport\([^\n]+\)\}\s+reportsOpps=\{reportsOpps\}\s+reportsTimedActivities=\{reportsTimedActivities\}\s+activities=\{reportsActivities\}\s+scopedRepIds=\{gateIds\}/);
+    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+builderAccounts=\{accountsInReport\([^\n]+\)\}\s+reportsOpps=\{reportsOpps\}\s+reportsTimedActivities=\{reportsTimedActivities\}\s+activities=\{reportsActivities\}\s+sellers=\{scopeSellers\}\s+scopeMembers=\{membersIn\(roster, scopeIds\)\}/);
     assert.match(src, /<ActivityHistoryTab\s+accounts=\{accounts\}\s+contacts=\{contacts\}\s+activities=\{reportsActivities\}\s+opportunities=\{reportsOpps\}\s+linkDeals=\{visibleAllPipelines\}\s+tasks=\{reportsTasks\}/);
-    assert.match(src, /<RecommendationReport\s+currentUser=\{currentUser\}\s+canSeeAll=\{canSeeAll\}\s+scopedRepIds=\{gateIds\}/);
-    assert.match(src, /const repsListSC = membersIn\(settings\.users, scopedRepIds\)/);
-    assert.match(src, /const allRepsData = membersIn\(settings\.users, scopedRepIds\)/);
-    assert.match(src, /const allReps = canSeeAll\s*\n\s*\? \[\.\.\.new Set\(membersIn\(settings\.users, scopedRepIds\)/);
+    assert.match(src, /<RecommendationReport\s+currentUser=\{currentUser\}\s+canSeeAll=\{isAdmin \|\| isManager\}\s+members=\{membersIn\(roster, gateIds\)\}/);
     assert.doesNotMatch(src, /activities=\{activities\}|opportunities=\{opportunities\}|tasks=\{tasks\}/, 'no sub-tab may receive a raw array');
     assert.doesNotMatch(src, /o\.rep === currentUserName/, 'o.rep is not a column');
 });

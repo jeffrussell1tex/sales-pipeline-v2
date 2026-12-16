@@ -20,7 +20,7 @@
 //
 // Pure and dependency-free so tests/loss-analysis.test.mjs and the mutation
 // harness can reach it; ReportsTab.jsx imports React and cannot be loaded by
-// `node --test`. Every reader in ReportsTab goes through these four functions,
+// `node --test`. Every reader in ReportsTab goes through these functions,
 // and a source scan in the test pins that no bare read is left (18b26: grep
 // the FILE for every other reader before calling it fixed).
 
@@ -61,6 +61,29 @@ export function previousStageOf(o) {
     const history = Array.isArray(o?.stageHistory) ? o.stageHistory : [];
     const last = history.length ? history[history.length - 1] : null;
     return last ? (clean(last.prevStage) || null) : null;
+}
+
+/**
+ * Who a lost deal's reason says it was lost to: what follows "lost to" on that line — or null. Whole words ("Lost touch
+ * with them" names nobody), any length, its closing punctuation off. A deal stores no competitor of its own.
+ */
+export function lostToOf(o) {
+    const m = /\blost to\s+(\S.*)/i.exec(clean(o?.lostReason));
+    return (m && m[1].replace(/[\s.,;:!]+$/, '')) || null;
+}
+
+/** The names a set of lost deals were lost to, most losses first — every one, the caller cuts what it draws. */
+export function lostToRowsOf(lostOpps) {
+    const rows = new Map();
+    for (const o of lostOpps || []) {
+        const name = lostToOf(o);
+        if (!name) continue;
+        const key = name.toLowerCase();
+        const row = rows.get(key) || { name, losses: 0 };
+        row.losses++;
+        rows.set(key, row);
+    }
+    return [...rows.values()].sort((a, b) => b.losses - a.losses || a.name.localeCompare(b.name));
 }
 
 /**

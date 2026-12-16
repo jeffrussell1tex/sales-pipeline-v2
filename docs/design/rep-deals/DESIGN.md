@@ -618,6 +618,8 @@ Each batch below lists its own tests.
 - **Karen:** her scorecard shows owned figures; the history bars come from `quarterAttainment` per quarter.
 - **Jeff as Admin:** the picker is by id; the team ratio reads as before.
 
+**As built (§0.362, 16 Dec; B8 and B9 as one batch):** as above, with Jeff's answers (batch plan Q10, Q11, Q13, Q14). Attainment counts `sellersOf`'s members, as B7 does, and each quarter is `quarterAttainment`. Quota pacing's who-sells half came in from step 32, since the library and Performance would have disagreed on one screen. With no quota in view attainment shows every win. The scorecard opens on the viewer when they sell. The t1 tile is the viewer's own this month, the panel beside it the scope's. The leads table came in with B8. The tab keeps its own two calls of the gate and the data; Home's are `roleGateOf` / `reportDataIn`, and a parity test holds them together until B11 makes them one.
+
 ### B10 — Activity History
 
 **Files:**

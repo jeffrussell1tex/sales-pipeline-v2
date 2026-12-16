@@ -12,10 +12,11 @@ import { isAddressedTo, isReadBy, sortNotes, audienceLabel } from '../utils/coac
 import { T } from '../tokens.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { pressNoticeOf } from '../utils/pressNotice.js';
-import { maybeSaid } from '../utils/refusalWords.js';
+import { maybeSaid, readRefusal, failureWords } from '../utils/refusalWords.js';
 import { startCalendarConnect } from '../utils/calendarConnect.js';
 // Pinned saved reports (state §0.135): the same engine and chart the Reports tab uses.
 import { runReport, REPORT_CHARTS } from '../utils/reportQuery.js';
+import { roleGateOf, reportDataIn } from '../utils/reportScope.js';
 import ReportChart from '../components/ReportChart.jsx';
 import { contactIndex, dealCommittee } from '../utils/dealEngagement.js';
 import { accountLinks, logAccountName } from '../utils/accountRecords.js';
@@ -185,29 +186,42 @@ export default function HomeTab() {
     // ── Pinned reports (state §0.135) ─────────────────────────────────────────
     // The ids ride my profile (the library's Pin); the rows come from the
     // library endpoint, loaded per active org and never before one (§18b38);
-    // each report is run HERE over what this viewer can see and drawn by the
+    // each report is run HERE over what this viewer's role reads in Reports and drawn by the
     // chart the Reports tab draws. A template report has no query — it links.
     const [homeReports, setHomeReports] = React.useState([]);
+    // The words of a read that failed ('' once one landed): pins that could not be read are never no pins (state §0.362).
+    const [homeReportsUnread, setHomeReportsUnread] = React.useState('');
+    const [homeReportsReads, setHomeReportsReads] = React.useState(0);
     React.useEffect(() => {
         if (!orgId || !currentUserId) { setHomeReports([]); return undefined; }
         let cancelled = false;
-        dbFetch('/.netlify/functions/saved-reports')
-            .then(r => (r.ok ? r.json() : { reports: [] }))
-            .then(d => { if (!cancelled) setHomeReports(Array.isArray(d?.reports) ? d.reports : []); })
-            .catch(() => { if (!cancelled) setHomeReports([]); });
+        (async () => {
+            try {
+                const r = await dbFetch('/.netlify/functions/saved-reports');
+                if (!r.ok) throw new Error(await readRefusal(r));
+                const d = await r.json();
+                if (!Array.isArray(d?.reports)) throw new Error('Its answer could not be read.');
+                if (!cancelled) { setHomeReports(d.reports); setHomeReportsUnread(''); }
+            } catch (e) {
+                if (!cancelled) setHomeReportsUnread(failureWords(e));
+            }
+        })();
         return () => { cancelled = true; };
-    }, [orgId, currentUserId]);
+    }, [orgId, currentUserId, homeReportsReads]);
+    const hasPins = Array.isArray(myProfile?.pinnedReports) && myProfile.pinnedReports.length > 0;
     const pinnedReports = React.useMemo(() => {
         const ids = Array.isArray(myProfile?.pinnedReports) ? myProfile.pinnedReports : [];
         if (!ids.length || !homeReports.length) return [];
-        const data = { opportunities: visibleAllPipelines || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };
+        // Whose records: the Reports tab's own rule, by role, with no slice (state §0.362) — the same report, the same rows.
+        const gateIds = roleGateOf(userRole, { me: myIdHere, users: settings?.users, teams: settings?.teams });
+        const data = reportDataIn({ opportunities: visibleAllPipelines, accounts, leads, activities, settings }, gateIds, { orgId: activeOrgId, role: userRole });
         const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
         return ids.map(id => homeReports.find(r => r.id === id)).filter(Boolean).map(r => ({
             report: r,
             chartType: REPORT_CHARTS.some(c => c.id === r.chartType) ? r.chartType : 'table',
             result: r.config?.templateId ? null : runReport({ source: r.source, dims: r.dims || [], metrics: r.metrics || [], period: r.filters?.period || 'all', from: r.filters?.from || '', to: r.filters?.to || '', where: r.filters?.where || [], limit: 8 }, data, { fiscalStart }),
         }));
-    }, [myProfile, homeReports, visibleAllPipelines, accounts, leads, activities, settings]);
+    }, [myProfile, homeReports, visibleAllPipelines, accounts, leads, activities, settings, userRole, myIdHere, activeOrgId]);
     const openPinnedReport = (r) => {
         try { localStorage.setItem('tab:reports:subTab', 'custom'); localStorage.setItem('tab:reports:openReport', r.id); } catch { /* storage unavailable */ }
         setActiveTab('reports');
@@ -813,8 +827,8 @@ export default function HomeTab() {
                         </div>
                     )}
 
-                    {/* PINNED REPORTS (state §0.135) — saved reports pinned from the library, run over what this viewer can see */}
-                    {pinnedReports.length > 0 && (
+                    {/* PINNED REPORTS (state §0.135) — saved reports pinned from the library, run over what this viewer's role reads in Reports */}
+                    {(pinnedReports.length > 0 || (hasPins && homeReportsUnread)) && (
                         <div>
                             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: '0.625rem' }}>
                                 <div style={eyebrow()}>Pinned reports</div>
@@ -823,6 +837,12 @@ export default function HomeTab() {
                                     Manage in Reports →
                                 </button>
                             </div>
+                            {homeReportsUnread && (
+                                <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: '0.625rem', fontSize: '0.75rem', color: T.danger, fontWeight: 600, fontFamily: T.sans }}>
+                                    <span style={{ flex: 1, minWidth: 0 }}>Your pinned reports could not be loaded — {homeReportsUnread}</span>
+                                    <button onClick={() => setHomeReportsReads(n => n + 1)} style={{ padding: '5px 12px', fontSize: '0.75rem', fontWeight: 600, background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>Try again</button>
+                                </div>
+                            )}
                             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, 1fr)', gap: '0.75rem' }}>
                                 {pinnedReports.map(({ report: r, result, chartType }) => (
                                     <div key={r.id} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rSm, padding: '0.875rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0 }}>

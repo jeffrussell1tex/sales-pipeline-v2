@@ -35,7 +35,6 @@ const DEFAULT_CUSTOM_FIELDS = {
     Opportunities: [
         { label:'Decision date',          api:'opp.decision_date',         type:'Date',     required:false, visibility:'Detail' },
         { label:'Champion name',          api:'opp.champion_name',         type:'Text',     required:false, visibility:'Detail' },
-        { label:'Competitors',            api:'opp.competitors',           type:'Picklist', required:false, visibility:'Detail' },
         { label:'Why we lose',            api:'opp.why_lose',              type:'Text',     required:false, visibility:'Detail' },
         { label:'Paper process',          api:'opp.paper_process',         type:'Text',     required:false, visibility:'Detail', isNew:true },
     ],

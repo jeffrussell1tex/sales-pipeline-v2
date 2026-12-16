@@ -17,8 +17,8 @@
 //     deal, Lead source on a deal) are gone, not faked.
 //   - runReport(def, data, opts) groups the rows by the dimension values and
 //     computes every metric per group and in total; a period filter reads the
-//     source's own day (the tab's convention: a deal by forecastedCloseDate ||
-//     createdDate, an activity by date, a lead or account by createdAt) through
+//     source's own day (the tab's convention: a closed deal by the day it closed,
+//     an open one by forecastedCloseDate || createdDate — periodDayOf — an activity by date, a lead or account by createdAt) through
 //     reportPeriod's periodRange, so "This quarter" here is the same quarter the
 //     rest of the tab means.
 //   - chartData(result, chartType) turns a result into what the chart component
@@ -29,7 +29,7 @@
 //     so a report saved before §0.133 (its ids were made from labels) opens.
 import { dayOf, inRange, periodRange } from './reportPeriod.js';
 import { categoryLabel } from './stages.js';
-import { closeDayOf, cycleDaysOf, medianOf } from './pipelineReport.js';
+import { closeDayOf, periodDayOf, cycleDaysOf, medianOf } from './pipelineReport.js';
 import { inMembers } from './recordOwner.js';
 import { lossBucketOf } from './lossAnalysis.js';
 import { openStagesOf, CLOSED_STAGES } from './stageOrder.js';
@@ -285,7 +285,7 @@ export function resolveDefinition(def) {
 
 // ── The run ─────────────────────────────────────────────────────────────────
 const sourceDayOf = {
-    Opportunities: (o, ctx) => dayIn(o.forecastedCloseDate || o.createdDate || o.createdAt, ctx),
+    Opportunities: (o, ctx) => periodDayOf(o, ctx?.timezone),
     Accounts:      (a, ctx) => dayIn(a.createdAt, ctx),
     Leads:         (l, ctx) => dayIn(l.createdAt, ctx),
     Activity:      (a, ctx) => dayIn(a.date || a.createdAt, ctx),

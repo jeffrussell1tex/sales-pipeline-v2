@@ -10,6 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildOpportunityRow, coerceCsvColumns } from '../src/utils/importRows.js';
+import { periodDayOf } from '../src/utils/pipelineReport.js';
 
 const opts = { currentUser: 'Jeff', pipelineId: 'pipe_enterprise', today: '2026-08-17', newId: () => 'new_1' };
 
@@ -107,6 +108,20 @@ test('stageChangedDate is set on create, so an imported deal can flag as stalled
     const row = buildOpportunityRow(csvRecord, opts);
     assert.equal(row.stageChangedDate, '2026-08-17');
     assert.equal(row.createdDate, '2026-08-17');
+});
+
+test('a past win or loss imported counts the day its file says it closed, not the day it was imported (state §0.362)', () => {
+    const of = (row, more = {}) => buildOpportunityRow({ ...csvRecord, ...row }, { ...opts, ...more });
+    const won = of({ stage: 'Closed Won', forecastedCloseDate: '3/15/2024' });
+    assert.deepEqual([won.wonDate, 'lostDate' in won, periodDayOf(won)], ['2024-03-15', false, '2024-03-15'], 'REGRESSION: an old win counted in the month of the import');
+    const lost = of({ stage: 'Closed Lost', forecastedCloseDate: '2026-08-17' });
+    assert.deepEqual([lost.lostDate, 'wonDate' in lost, periodDayOf(lost)], ['2026-08-17', false, '2026-08-17'], 'today is a day it can have closed');
+    for (const [row, day] of [[{ stage: 'Closed Won', forecastedCloseDate: '2026-11-30' }, '2026-08-17'], [{ stage: 'Closed Won', forecastedCloseDate: '' }, '2026-08-17'], [{ stage: 'Closed Won', forecastedCloseDate: '2024-03-15', daysInStage: '10' }, '2026-08-07'],
+        [{ stage: 'Closed Won', forecastedCloseDate: '2024-03-15', daysInStage: '0' }, '2026-08-17'], [{ stage: 'Proposal', forecastedCloseDate: '2024-03-15' }, '2024-03-15']]) {
+        const r = of(row);
+        assert.deepEqual(['wonDate' in r, 'lostDate' in r, periodDayOf(r)], [false, false, day], JSON.stringify(row));
+    }
+    assert.equal('wonDate' in of({ stage: 'Closed Won', forecastedCloseDate: '2024-03-15' }, { existingId: 'opp_1' }), false, 'an overwrite sends what the file described');
 });
 
 test('a file-supplied createdDate wins on create', () => {

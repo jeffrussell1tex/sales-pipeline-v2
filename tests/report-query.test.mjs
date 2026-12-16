@@ -125,12 +125,20 @@ test('the date and loss dimensions: close date is the CLOSE day for a closed dea
     assert.equal(last.rows.find(x => x.keys[0] === 'No activity').values.deals, 2, 'o2 and o4');
 });
 
-test('the period reads the source\'s own day through the tab\'s reportPeriod: Q3 keeps the deals forecast to close Jul–Sep (or created then when no forecast), and says how many were scanned', () => {
+test('the period reads the source\'s own day through the tab\'s reportPeriod: Q3 keeps the deals that closed Jul–Sep and the open ones forecast to (or created then when no forecast), and says how many were scanned', () => {
     const q3 = run({ source: 'Opportunities', dims: ['owner'], metrics: ['deals'], period: 'Q3' });
     assert.deepEqual(q3.period, { from: '2026-07-01', to: '2026-09-30' });
     assert.equal(q3.count, 2, 'o2 (Jul) and o4 (created 10 Sep, no forecast)'); assert.equal(q3.scanned, 4);
     const q4 = run({ source: 'Opportunities', dims: ['owner'], metrics: ['deals'], period: 'Q4' });
     assert.equal(q4.count, 1, 'o1 forecast 15 Oct');
+    // Q11 (state §0.362): a closed deal by the day it closed, whatever its forecast — here and in an emailed report.
+    const moved = opps.map((o) => ({ ...o, ...(o.id === 'o2' && { forecastedCloseDate: '2026-11-20' }), ...(o.id === 'o3' && { forecastedCloseDate: '2026-08-30' }) }));
+    for (const timezone of [undefined, 'America/Chicago']) {
+        const at = (period) => runReport({ source: 'Opportunities', dims: ['stage'], metrics: ['deals'], period }, { ...data, opportunities: moved }, { today: TODAY, fiscalStart: 1, timezone }).rows.map((r) => r.keys[0]).sort();
+        assert.deepEqual(at('Q3'), ['Closed Won', 'Discovery'], 'REGRESSION: won in July but forecast for November left Q3, and lost in June but forecast for August was in it');
+        assert.deepEqual(at('Q2'), ['Closed Lost']);
+        assert.deepEqual(at('Q4'), ['Proposal']);
+    }
     const fy = run({ source: 'Leads', dims: ['source'], metrics: ['leads'], period: 'FY' });
     assert.equal(fy.count, 3, 'every lead created in FY2026');
     const q1 = run({ source: 'Leads', dims: ['source'], metrics: ['leads'], period: 'Q1' });
@@ -212,13 +220,14 @@ test('the builder is wired to the engine: sources and charts from the module, fi
     assert.ok(s.includes('        const SOURCES = REPORT_SOURCES;') && s.includes('        const CHART_TYPES = REPORT_CHARTS;'));
     assert.ok(!s.includes("'Quotes'") && !s.includes("id:'heatmap'"), 'no source the tab does not hold, no chart the component does not draw');
     assert.ok(s.includes('    const runBuilder = () => runReport(builderDefinition(), builderData(), { fiscalStart: fiscalStartOf(settings?.fiscalYearStart) });'));
-    assert.ok(s.includes("<button onClick={()=>{setBuilderResult(runBuilder());setBuilderDirty(false);setBuilderRendered(true);}}"), 'Update preview RUNS the query');
+    assert.ok(s.includes("<UpdateBtn dirty={builderDirty} onPress={()=>{setBuilderResult(runBuilder());setBuilderDirty(false);setBuilderRendered(true);}}/>"), 'Update preview RUNS the query');
+    assert.match(s, /const UpdateBtn = \(\{dirty, onPress\}\) => \(\s*<button onClick=\{onPress\}/, 'the button presses it');
     assert.ok(s.includes('<ReportChart result={builderResult} chartType={builderChart}/>'));
     assert.ok(s.includes('            const fields = fieldsFor(builderSource);'), 'the fields are the source\'s');
     assert.ok(s.includes("setBuilderDims([...builderDims,{id:d.id,label:d.label,kind:'dim'}])") && s.includes("setBuilderMetrics([...builderMetrics,{id:m.id,label:m.label,kind:'metric'}])"), 'chips store the engine\'s ids');
     assert.ok(s.includes("<select value={builderPeriod} onChange={e=>{ setBuilderPeriod(e.target.value); setBuilderDirty(true); }}"), 'the period is a real control');
     assert.ok(!s.includes('+ Add filter') && !s.includes('Previous quarter <span') && !s.includes("builderTab==='Format'"), 'the labels with nothing behind them are gone');
-    assert.ok(s.includes("<TabStrip tabs={['Data','Filters','Chart']} active={builderTab} onChange={setBuilderTab}/>"));
+    assert.ok(s.includes("<TabStrip tabs={['Data','Filters','Chart']} active={builderTab} onChange={setBuilderTab}\n"));
     assert.ok(!s.includes("<TabStrip tabs={['Data','Filters','Chart','Format']}"));
 });
 
@@ -238,10 +247,10 @@ test('a saved report OPENS into the builder and saves back to its own row; the n
     // tests/maker-reports.test.mjs runs it.
     assert.ok(s.includes('setSavedReportsList(prev => prev.some(r => r.id === saved.id) ? prev.map(r => r.id === saved.id ? (listed || keptInPlace(r)) : r) : [listed || saved, ...prev]);'), 'the library updates in place');
     assert.ok(s.includes('<input value={builderName} onChange={e=>setBuilderName(e.target.value)} placeholder="Name this report" aria-label="Report name"'), 'the name input');
-    const header = s.slice(s.indexOf('const BuilderHeader = ('), s.indexOf("        if (createMode === 'picker') {"));   // comments are stripped: end at the picker's first code line
+    const header = s.slice(s.indexOf('\nconst BuilderHeader = ('), s.indexOf('\nfunction SavedReportsTab('));
     assert.ok(header.length > 800 && header.length < 6000, 'the header slice is bounded');
-    assert.ok(!header.includes('<input'), 'REGRESSION: a form control inside the inline-declared header remounts on every render and loses focus');
-    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, scopedRepIds = null, settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, leads = [] }) {'));
+    assert.ok(!header.includes('<input'), 'REGRESSION: a form control in the header: the name is typed outside it');
+    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, leads = [] }) {'));
     assert.ok(s.includes('                                leads={reportsLeads}'), 'the sliced leads, never the raw array');
     assert.ok(!s.includes("setBuilderTab('data')"), 'the tab key is Data — a lowercase key showed no tab');
 });

@@ -16,6 +16,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { buildSync } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { parse } from '@babel/parser';
 
 const ROOT = new URL('../', import.meta.url);
@@ -196,4 +201,24 @@ test('the guard finds the five it was written for, as they were (HEAD before §0
             />);
         }`;
     assert.equal(screenOnly('src/components/layout/ModalLayer.jsx', before).length, 5);
+});
+
+// ── the Competitors box (state §0.362; Jeff, 14 Dec: Q10) ───────────────────
+
+test('the deal window draws no Competitors box — it saved nothing, a deal has no such column — RENDERED', () => {
+    const require = createRequire(import.meta.url);
+    const CLERK = { useAuth: () => ({ getToken: async () => '', isSignedIn: true }), useUser: () => ({ user: null }), useOrganization: () => ({}) };
+    const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+    const out = buildSync({ stdin: { contents: "export { default as W } from './src/components/modals/OpportunityModal.jsx'; export { AppProvider } from './src/AppContext.jsx';", resolveDir: fileURLToPath(ROOT), loader: 'jsx' },
+        bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
+        banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
+    const m = { exports: {} };
+    new Function('require', 'module', 'exports', out.outputFiles[0].text)((id) => (id === '@clerk/clerk-react' ? CLERK : require(id)), m, m.exports);
+    globalThis.window ??= { innerWidth: 1400, innerHeight: 900, addEventListener() {}, removeEventListener() {} };
+    const settings = { competitors: ['Acme Rival'], painPoints: [], funnelStages: [{ name: 'Proposal', weight: 50 }], users: [] };
+    const deal = { id: 'd1', orgId: 'o', stage: 'Proposal', opportunityName: 'Deal', account: 'A', pipelineId: 'default' };
+    const ctx = { settings, userRole: 'Admin', escapeBlocked: () => false, opportunities: [deal], accounts: [], contacts: [], tasks: [], activities: [], isMobile: false, currentUser: 'x', loads: {} };
+    const t = textOf(renderToStaticMarkup(createElement(m.exports.AppProvider, { value: ctx }, createElement(m.exports.W, { opportunity: deal, settings, accounts: [], contacts: [], pipelines: [], activities: [], tasks: [], onClose() {}, onSave() {}, currentUser: 'x' }))));
+    assert.ok(t.includes('Add a pain point'), t.slice(0, 600));
+    assert.ok(!/competitor|Acme Rival/i.test(t), 'box drawn');
 });

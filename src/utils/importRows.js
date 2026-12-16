@@ -121,6 +121,12 @@ export function buildOpportunityRow(row, { existingId = null, currentUser = '', 
     merged.salesRep        = merged.salesRep        || (byImporter ? '' : currentUser);
     // A blank Stage is sent blank: the server makes the deal in the org's first stage (state §0.299).
 
+    // A past win or loss closed on the file's Close Date (state §0.362): named as its won or lost date, or every figure
+    // reads it as closed the day it was imported. A file that gives Days in Stage has said the day; one to come is none.
+    const daysGiven = parseDaysInStage(daysInStage);
+    const fileClose = daysGiven === null ? toLocalDay(merged.forecastedCloseDate) : null;
+    const closedKey = fileClose && today && fileClose <= today ? { 'Closed Won': 'wonDate', 'Closed Lost': 'lostDate' }[merged.stage] : null;
+
     return {
         id: typeof newId === 'function' ? newId() : undefined,
         ...(pipelineId ? { pipelineId } : {}),   // none named: the server makes it in the org's default (state §0.297)
@@ -135,7 +141,8 @@ export function buildOpportunityRow(row, { existingId = null, currentUser = '', 
         // Leaving it unset rendered "NaNd" in the funnel and made
         // `stale = NaN > 14` permanently false, so an imported deal could never
         // flag as stalled (0A0000.8).
-        stageChangedDate: backdate(today, parseDaysInStage(daysInStage) || 0),
+        stageChangedDate: backdate(today, daysGiven || 0),
+        ...(closedKey ? { [closedKey]: fileClose } : {}),
         stageHistory: [],
         comments:     [],
         contactIds:   [],

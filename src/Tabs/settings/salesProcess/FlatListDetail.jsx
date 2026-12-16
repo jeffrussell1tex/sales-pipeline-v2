@@ -8,7 +8,7 @@ import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 
-function FlatListDetail({ title, description, placeholder, settingsKey, settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) {
+function FlatListDetail({ title, description, placeholder, where = 'Items appear as options in the opportunity form.', settingsKey, settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) {
     const saved   = settings?.[settingsKey] || [];
     const [items, setItems]   = useState(() => [...saved]);
     const [dirty, setDirty]   = useState(false);
@@ -126,7 +126,7 @@ function FlatListDetail({ title, description, placeholder, settingsKey, settings
                 <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
                     <CSectionCard title="Tips">
                         <ul style={{ margin:0, paddingLeft:16, fontSize:12.5, color:T.inkMid, lineHeight:1.7, fontFamily:T.sans }}>
-                            <li>Items appear as options in the opportunity form.</li>
+                            <li>{where}</li>
                             <li>Use the arrows to set display order.</li>
                             <li>Deleting an item won't affect existing opportunity records.</li>
                         </ul>
@@ -137,7 +137,7 @@ function FlatListDetail({ title, description, placeholder, settingsKey, settings
     );
 }
 
-export const CompetitorsDetail  = (p) => <FlatListDetail {...p} title="Competitors"  settingsKey="competitors" placeholder="e.g. Salesforce, HubSpot…"      description="Competitor names shown in the opportunity form for win/loss tracking." />;
+export const CompetitorsDetail  = (p) => <FlatListDetail {...p} title="Competitors"  settingsKey="competitors" placeholder="e.g. Salesforce, HubSpot…"      description="The competitor names your team keeps." where="A list for reference: deals don’t hold a competitor yet. Reports lists who you lost to from the notes of lost deals — “Lost to …”." />;
 
 export const ReasonsWonDetail   = (p) => <FlatListDetail {...p} title="Reasons won"  settingsKey="reasonsWon"  placeholder="e.g. Best price, Strong support…" description="Win reason options shown when a deal is marked Closed Won." />;
 

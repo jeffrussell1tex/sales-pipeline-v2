@@ -58,6 +58,16 @@ export const closeDayOf = (o) => {
 };
 
 /**
+ * The day that puts a deal in a Reports period (state §0.362; Jeff, 14 Dec: Q11): a closed deal the day it closed
+ * (closeDayOf — never its forecast where a close day is stored), an open one its forecast close date, else the day it
+ * was created. `timezone`: read an instant (createdAt) in that zone — an emailed report's. '' is in no period.
+ */
+export const periodDayOf = (o, timezone) => {
+    if (!o) return '';
+    return CLOSED.includes(o.stage) ? closeDayOf(o) : dayOf(o.forecastedCloseDate || o.createdDate || o.createdAt, timezone);
+};
+
+/**
  * What moved in the last `days` days, from the deals as they are now.
  *   added   — created in the window (any stage now)
  *   won     — Closed Won with a close day in the window
@@ -109,24 +119,6 @@ export function closedWonByQuarter(opps, fiscalStart, { today = new Date(), coun
         const inQ = won.filter(o => quarterOf(closeDayOf(o), fiscalStart)?.key === key);
         return { key, label: `Q${q} FY${String(fiscalYear).slice(2)}`, actual: sum(inQ), count: inQ.length };
     });
-}
-
-// ── Open pipeline by owner (0.68 batch 4b) ─────────────────────────────────
-// The report builder's preview drew five constant bars ($850K … $380K) against
-// whichever five users came first. This is the real thing: open deals grouped
-// by rep, biggest first, top N. A deal with no rep is skipped, not invented.
-
-/** [{ rep, value, count }] of open deals by salesRep, value descending, top `top`. */
-export function openPipelineByRep(opps, top = 5) {
-    const map = new Map();
-    for (const o of Array.isArray(opps) ? opps : []) {
-        if (!o || CLOSED.includes(o.stage) || !o.salesRep) continue;
-        const cur = map.get(o.salesRep) || { rep: o.salesRep, value: 0, count: 0 };
-        cur.value += arrOf(o);
-        cur.count += 1;
-        map.set(o.salesRep, cur);
-    }
-    return [...map.values()].sort((a, b) => b.value - a.value || a.rep.localeCompare(b.rep)).slice(0, top);
 }
 
 // ── Cycle time and quarter membership from the real close day (0.68 batch 5b) ──

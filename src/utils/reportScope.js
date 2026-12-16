@@ -11,11 +11,12 @@
 //
 // A team's members are the members' own side (teamId, the stored team name only where it is empty — Q9 A); a
 // territory's are its list's, else the name on the profile. Pure: no React, no db.
-import { NON_REP_ROLES } from './roles.js';
+import { NON_REP_ROLES, crmReadScope, isManager } from './roles.js';
 import { memberIdOf, memberIdSet, inMembers } from './recordOwner.js';
 import { teamIdOfMember, teamMemberIds, teamNamesOf, territoryNamesOf } from './teamMembership.js';
 import { repChoices, territoryIdsOf } from './repFilter.js';
 import { sellersOf } from './sellers.js';
+import { accountsInReport } from './reportQuery.js';
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
 const nameOf = (m) => (typeof m?.name === 'string' && m.name.trim()) || '—';
@@ -29,6 +30,9 @@ export function gateIdsOf({ wholeOrg, manager, me, users, teams }) {
     const row = listOf(users).find((u) => memberIdOf(u) === memberIdOf(me));
     return memberIdSet([...teamMemberIds(teamIdOfMember(row, teams), users, teams), me]);
 }
+
+/** The gate a role opens, one rule for the Reports tab and Home's pinned reports (state §0.362): null = the whole org. */
+export const roleGateOf = (role, { me, users, teams }) => gateIdsOf({ wholeOrg: crmReadScope(role) === 'all' && !isManager(role), manager: isManager(role), me, users, teams });
 
 /** The members the slice picks — a rep by app id, a team by its id, a territory by its name; null = no slice. */
 export function sliceIdsOf(slice, { users, teams, territories } = {}) {
@@ -51,6 +55,23 @@ export function bothIds(gate, slice) {
 export function recordsIn(rows, ids, opts) {
     const list = listOf(rows);
     return ids === null ? list : list.filter((r) => inMembers(r, ids, opts));
+}
+
+/**
+ * What a saved or built report runs over, for a set of members (null: no narrowing) — the tab's builder and Home's pinned
+ * reports alike (state §0.362): the same report reads the same rows on both. A Sales Rep's accounts are the ones they own.
+ */
+export function reportDataIn({ opportunities, accounts, leads, activities, settings }, ids, { orgId, role }) {
+    const inOrg = { orgId };
+    const deals = recordsIn(opportunities, ids, inOrg);
+    return {
+        opportunities: deals,
+        accounts: accountsInReport(accounts, deals, ids, { ...inOrg, ownOnly: crmReadScope(role) !== 'all' }),
+        allAccounts: listOf(accounts),
+        leads: recordsIn(leads, ids, inOrg),
+        activities: recordsIn(activities, ids, inOrg),
+        settings: settings || {},
+    };
 }
 
 /** The members of a list who are in the set; null is every member with an app id. */

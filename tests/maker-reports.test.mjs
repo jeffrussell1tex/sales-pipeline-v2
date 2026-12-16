@@ -191,11 +191,11 @@ const saves = (which, list = [STORED_ROW]) => {
     if (which === 'library') {
         const fn = callbackOf(r, 'handleSaveReport', '[currentUser, clerkUserId]');
         st.call = new Function(...names, 'setSaveState', 'setSaveError', 'setSavedReportsList', 'setShowCreateReport', 'setCreateMode',
-            'setSaveErrorAt', 'savePlaceRef', `${fn}\nreturn handleSaveReport;`)(...common, noop, noop, st.list.set, noop, noop, noop, { current: 'library' });
+            'setSaveAt', 'savePlaceRef', 'saveShownRef', 'setSavedShown', `${fn}\nreturn handleSaveReport;`)(...common, noop, noop, st.list.set, noop, noop, noop, { current: 'library' }, { current: 'library' }, noop);
     } else {
         const fn = callbackOf(r, 'handleSaveAsReport', '[currentUser, clerkUserId, onSaveReport]');
-        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport',
-            `${fn}\nreturn handleSaveAsReport;`)(...common, noop, noop, (rep) => st.handed.push(rep));
+        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport', 'historyReportKey', 'setSaveReportAt',
+            `${fn}\nreturn handleSaveAsReport;`)(...common, noop, noop, (rep) => st.handed.push(rep), (n, t) => `${t}|${n || ''}`, noop);
     }
     return st;
 };

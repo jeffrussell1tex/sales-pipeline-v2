@@ -255,6 +255,18 @@ export function lineProductsCleared(lineItems, live) {
     return { lines, cleared };
 }
 
+// What a member's own Pin stores (state §0.362): the pins sent, each once, less any whose report was deleted since — its card
+// is gone from the library, so nothing could unpin it and it held a place for good. Past the most a Home holds a pin named
+// anew is refused in words: it was cut off, the answer 200, the Pin doing nothing. An Unpin is never refused.
+export const MAX_PINS = 50;
+export function pinsDecided(sent, stored, live) {
+    if (!Array.isArray(sent)) return { pins: null };
+    const pins = [...new Set(sent)].filter((id) => live.has(id));
+    const held = new Set(Array.isArray(stored) ? stored : []);
+    if (pins.length > MAX_PINS && pins.some((id) => !held.has(id))) return { error: `Your Home holds up to ${MAX_PINS} pinned reports — unpin one first.` };
+    return { pins };
+}
+
 // A restored member's team and pins with what names nothing of this org cleared (state §0.205 — Jeff, 15 Oct: "a
 // member's unknown team (with its joined date) and unknown pins"): { patch, cleared } — patch the profile keys to write,
 // {} for none. A team that names no team of this org, or is no text, is cleared (the caller clears the date they joined
