@@ -4974,6 +4974,7 @@ THE GUARD: tests/awaited-work.test.mjs (AW1-AW8).
 2. **Each mutant has `HANG_MS`, 10 minutes, shared by its parts** through one deadline; a part with no time left is HUNG unrun.
 3. **HUNG is its own outcome, never caught**: printed with the mutant's name and listed in the summary; the run exits non-zero on a survivor or a hang, and a hang is fixed — its test made to fail in words — in its own commit first, as a survivor is. UNENDED stops the run, the mutant restored, naming it and the hangs so far. A baseline that hangs is red.
 4. **A test awaits only what answers**: a send a mutant can leave pending is awaited through `settled` (tests/helpers/settled.mjs — setImmediate turns or a deadline read between them, never a timer, §18b126), which fails in words; a fake whose loop never yields a turn caps itself (an assert on its count; React's own stop is 50 nested updates). A loop in the code under test is ended by rule 2 alone.
+5. **A test of linear time climbs to its size** (§0.360, 16 Dec): a tenth of the input first, held to a bound the slow reading misses there, then the whole — a mutant whose time grows with the square took about 8 minutes at the full size and read HUNG under load; it fails at the tenth in seconds.
 
 THE GUARD: tests/mutate-likely.test.mjs (the verdict and HUNG over one deadline; a run's options; a real hang ended whole — a detached process under it too — before the run returns, the same under withMutant; the watchdog's exits; both runners line by line); tests/mutate-scope.test.mjs.
 

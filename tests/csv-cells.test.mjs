@@ -205,14 +205,18 @@ test('FIRST CELL: a row\'s first cell that is a signed number alone is guarded t
 test('PARSE: linear — a record of many quoted cells and a cell of many quote marks read in one pass', () => {
     // §0.332's third review: a trim of the cell at every quote and a copy of the record at every opening quote made
     // these 73 s and 14 s (0.6 MB and 0.7 MB); one pass reads each in well under a second. The bound is generous.
+    // A tenth of the cells first, held to 1 s: a parser that reads the file again from every quote takes ~5 s there and
+    // ~8 min at 200,000 — past the harness's limit under load, so its mutant read HUNG, never caught (§0.360).
+    const few = 'h\r\n' + ',""'.repeat(20000);
     const many = 'h\r\n' + ',""'.repeat(200000);
     const marks = 'Notes\r\nx' + '12" pipe '.repeat(80000);
-    for (const [what, text, cells] of [['200,000 quoted cells', many, 200001], ['80,000 inch marks in one cell', marks, 1]]) {
+    for (const [what, text, cells, within] of [['20,000 quoted cells', few, 20001, 1000], ['200,000 quoted cells', many, 200001, 3000],
+        ['80,000 inch marks in one cell', marks, 1, 3000]]) {
         const t0 = performance.now();
         const records = parseCsv(text);
         const ms = performance.now() - t0;
         assert.equal(records[1].cells.length, cells, what);
-        assert.ok(ms < 3000, `${what}: ${Math.round(ms)} ms — read in one pass`);
+        assert.ok(ms < within, `${what}: ${Math.round(ms)} ms — read in one pass`);
     }
     // §0.333: the guard after a break looks past whitespace, apostrophes and double quotes only as far as the next
     // ;, CR or LF — a look past a line break reads each run again from every break in it (§0.333's review: 2.4 s on
