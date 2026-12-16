@@ -379,7 +379,9 @@ test('digest: a member\'s daily digest lists the tasks and deals they OWN — no
 test('digest: the Monday team digest lists the manager\'s OWN org\'s reps — every one for an Admin, the team\'s for a Manager — and totals their own deals', () => {
     const [avA] = teamDigestOf(A_AVERY.email), [mmA] = teamDigestOf(A_MAYA.email), [avB] = teamDigestOf(B_AVERY.email), [mmB] = teamDigestOf(B_MAYA.email);
     assert.ok(avA && mmA && avB && mmB, 'each Admin and Manager receives one');
-    assert.equal(repsTracked(avA.html), 3, 'REGRESSION (§0.159): an Admin\'s digest listed EVERY org\'s reps');
+    assert.equal(repsTracked(avA.html), 4, 'REGRESSION (§0.159): an Admin\'s digest listed EVERY org\'s reps — its three Sales Reps, and since §0.359 Pia, a Manager who owns a deal');
+    assert.ok(avA.html.includes('Pia Placeholder') && !mmA.html.includes('Pia Placeholder'), 'REGRESSION (§0.359): the deal of a member who is no Sales Rep counted in no row; not in Maya\'s email: Pia is on Midmarket');
+    assert.ok(!avA.html.includes('Ed Noaddress') && !avA.html.includes('Maya Manager'), 'a member who is no Sales Rep and owns no deal is not listed');
     assert.ok(avA.html.includes('Dana Diaz') && !avA.html.includes('Bram Bravo'));
     assert.match(avA.subject, /\$150K pipeline$/, 'org A\'s open deals, each counted once under its owner — by name the two Karens\' deals counted twice');
     assert.equal(repsTracked(mmA.html), 2, 'the Enterprise team of org A: Karen Russell by its id, Dana Diaz by its name over org A\'s own teams list (§0.351)');

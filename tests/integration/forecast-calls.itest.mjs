@@ -47,7 +47,7 @@ mock.module('@clerk/backend', {
 
 const { handler: usersHandler } = await import('../../netlify/functions/users.mjs');
 const { db } = await import('../../db/index.js');
-const { users, auditLog } = await import('../../db/schema.js');
+const { users, auditLog, opportunities } = await import('../../db/schema.js');
 const { invalidateRoster, keepQuotaPlans } = await import('../../netlify/functions/_lib.mjs');
 const { withForecastCall } = await import('../../src/utils/forecastCall.js');
 const { eq, and, inArray, sql } = await import('drizzle-orm');
@@ -89,6 +89,7 @@ const RAE_PROFILE = { status: 'Active', userType: 'User', firstName: 'Rae', last
     forecastCalls: { '2026-Q1': { commit: 50000, bestCase: 80000 } } };
 
 const cleanup = async () => {
+    await db.delete(opportunities).where(inArray(opportunities.orgId, ORGS));
     await db.delete(users).where(inArray(users.orgId, ORGS));
     await db.delete(auditLog).where(inArray(auditLog.orgId, ORGS));
 };
@@ -149,8 +150,8 @@ test('F2 refused before any write — the gate, the target, the quarter, the fig
     const cases = [
         [REPC, ok, 403, null, 'a Sales Rep'],
         [RO, ok, 403, null, 'a Read-only member'],
-        [ADMIN, { ...ok, id: MGR1_ID }, 400, { error: 'Max Manager is not a Sales Rep — forecast calls are made for Sales Reps.' }, 'a Manager\'s row'],
-        [MGR1, { ...ok, id: ADMIN_ID }, 400, { error: 'Ada Admin is not a Sales Rep — forecast calls are made for Sales Reps.' }, 'an Admin\'s row, a Manager asking'],
+        [ADMIN, { ...ok, id: MGR1_ID }, 400, { error: 'Max Manager is not a Sales Rep and owns no deal — forecast calls are made for Sales Reps and members who own a deal.' }, 'a Manager\'s row'],
+        [MGR1, { ...ok, id: ADMIN_ID }, 400, { error: 'Ada Admin is not a Sales Rep and owns no deal — forecast calls are made for Sales Reps and members who own a deal.' }, 'an Admin\'s row, a Manager asking'],
         [ADMIN, { ...ok, id: BO }, 404, { error: WORDS.gone }, "another org's rep"],
         [ADMIN, { ...ok, id: 'usr_itest_fcall_nobody' }, 404, { error: WORDS.gone }, 'an id no member holds'],
         [ADMIN, { ...ok, id: undefined }, 400, { error: 'id is required' }, 'no id'],
@@ -248,6 +249,26 @@ test('F1b calls made at one instant — two Managers and an Admin, three quarter
     for (const r of sent) assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual((await rowOf(JO)).profile.forecastCalls, { '2026-Q1': { commit: 1, bestCase: 2 }, '2026-Q2': { commit: 3 }, '2026-Q3': { bestCase: 4 } },
         'REGRESSION: one call made at the same instant put back another');
+});
+
+test('F7 a member who is no Sales Rep and owns a deal of the org takes a call — an Admin\'s or a Manager\'s; one whose only deal is another org\'s, or was moved to someone else, does not (§0.359)', async () => {
+    const ask = { id: ADMIN_ID, quarter: '2026-Q2', commit: 70 };
+    const NOT = { error: 'Ada Admin is not a Sales Rep and owns no deal — forecast calls are made for Sales Reps and members who own a deal.' };
+    const deal = { id: 'itest_fcall_deal', orgId: ORG_B, pipelineId: 'default', opportunityName: 'Shell', stage: 'Closed Won', ownerId: ADMIN_ID };
+    await db.insert(opportunities).values(deal);
+    let r = await call(MGR1, ask);
+    assert.deepEqual([r.status, r.body], [400, NOT], "REGRESSION: another org's deal made them one who sells here");
+    await db.update(opportunities).set({ orgId: ORG_A }).where(eq(opportunities.id, deal.id));
+    r = await call(MGR1, ask);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await call(ADMIN, { ...ask, commit: undefined, bestCase: 90 })).status, 200);
+    const now = await rowOf(ADMIN_ID);
+    assert.deepEqual([now.profile.forecastCalls, now.role, now.profile.status], [{ '2026-Q2': { commit: 70, bestCase: 90 } }, 'Admin', 'Active']);
+    await db.update(opportunities).set({ ownerId: RAE }).where(eq(opportunities.id, deal.id));
+    r = await call(ADMIN, { ...ask, commit: 1 });
+    assert.deepEqual([r.status, r.body], [400, NOT]);
+    assert.deepEqual((await rowOf(ADMIN_ID)).profile.forecastCalls, { '2026-Q2': { commit: 70, bestCase: 90 } }, 'nothing written');
+    await db.delete(opportunities).where(eq(opportunities.id, deal.id));
 });
 
 test('F6 org B: every row as seeded after org A\'s calls; org B\'s Admin calls its own rep, and A\'s rows are untouched by it', async () => {

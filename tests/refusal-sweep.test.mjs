@@ -8808,21 +8808,44 @@ test('Part 12b: Sales Manager\'s claim Approve and Delete — the ok check first
 });
 
 // The quota board's save, as written, over one drafted rep. `onRead`: the org switches while the answer's body is read.
-const p12bQuotaSave = async ({ answer, onRead = null, switchOrg = false }) => {
-    const did = { sent: [], states: [], drafts: [], thrown: null };
+const p12bQuotaSave = async ({ answer, onRead = null, switchOrg = false, drafts = { usr_1: { annual: 400 } }, listed = ['usr_1', 'usr_2'], me = null }) => {
+    const did = { sent: [], bodies: [], states: [], drafts: [], thrown: null };
+    const profile = stateOf(me && { id: me, name: 'Ann', phone: '1' });
     const settings = stateOf({ users: [{ id: 'usr_1', name: 'Ann' }, { id: 'usr_2', name: 'Bo' }] });
     const org = { now: 'org_a' };
     const s = code(read(P12B_SMT));
     const line = (start) => s.split('\n').find((l) => l.startsWith(start));
     const h = new Function('settingsLoaded', 'quotaDrafts', 'settings', 'quotaDraftRow', 'planYear', 'quotaBreakdown', 'checkQuotaSave', 'quotaRefusal', 'setQuotaDrafts',
-        'setSaveState', 'requestOrg', 'stillOrg', 'dbFetch', 'console', 'setSettings', 'refusalWords', 'ownRefusal',
+        'setSaveState', 'requestOrg', 'stillOrg', 'dbFetch', 'console', 'setSettings', 'refusalWords', 'ownRefusal', 'visibleReps', 'myIdHere', 'setMyProfile',
         `${line('    const refuse = (msg) => ')}\n${line('    const unsure = (msg) => ')}\n${between(s, '    const sendQuotas = async () => {', '\n    };')}\n    };\nreturn sendQuotas;`)(
-        true, { usr_1: { annual: 400 } }, settings.value, () => ({ annual: 400, periods: [100, 100, 100, 100] }), 2026, 'quarters', () => null, () => '',
+        true, drafts, settings.value, () => ({ annual: 400, periods: [100, 100, 100, 100] }), 2026, 'quarters', () => null, () => '',
         (v) => did.drafts.push(v), (v) => did.states.push(v), () => 'org_a', (o) => o === org.now,
-        p10Fetch(did, onRead ? p12bSwitchOnRead(org, ...onRead) : answer, org, switchOrg), quiet, settings.set, refusalWords, p12bClaimWords().ownRefusal);
-    try { await h(); } catch (e) { did.thrown = e.message; }
-    return { ...did, users: settings.value.users, said: did.states.slice(1) };
+        p10Fetch(did, onRead ? p12bSwitchOnRead(org, ...onRead) : answer, org, switchOrg), quiet, settings.set, refusalWords, p12bClaimWords().ownRefusal,
+        settings.value.users.filter((u) => listed.includes(u.id)), me, profile.set);
+    try { await h(); } catch (e) { did.thrown = e.message; did.flags = { tookLatest: e.tookLatest, partial: e.partial }; }
+    return { ...did, users: settings.value.users, said: did.states.slice(1), profile: profile.value };
 };
+
+test('§0.359 the quota board\'s save: a draft for a member the board no longer lists (their last deal moved on) is left out and named, every other rep\'s saved; the viewer\'s own saved row reaches their profile, another member\'s never — RUN', async () => {
+    const STORED = { id: 'usr_1', name: 'Ann', quotaPlans: { 2026: { annual: 400 } } };
+    const both = { usr_1: { annual: 400 }, usr_2: { annual: 400 } };
+    const part = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }), drafts: both, listed: ['usr_1'] });
+    const sentIds = part.bodies[0].members.map((m) => m.id);
+    assert.deepEqual(sentIds, ['usr_1'], 'REGRESSION: sent, the server refused every rep\'s figures with theirs');
+    assert.deepEqual(part.said, [{ status: 'error', msg: 'Saved — but Bo is no longer listed here, so their quota was not saved.' }]);
+    assert.deepEqual(part.drafts, [{}], 'no row is left to clear it on');
+    assert.deepEqual([part.thrown, part.flags], ['Bo is no longer listed here.', { tookLatest: true, partial: true }], 'REGRESSION: the leave guard left the page, and the banner naming Bo with it');
+    const lost = await p12bQuotaSave({ answer: onceOf(200, { users: [], removed: ['usr_1'] }), drafts: both, listed: ['usr_1'] });
+    assert.equal(lost.said[0].msg, 'Saved — but Bo is no longer listed here, so their quota was not saved; a rep was removed since the page loaded; reload it.');
+    const alone = await p12bQuotaSave({ answer: onceOf(200, {}), listed: ['usr_2'] });
+    assert.deepEqual([alone.sent.length, alone.thrown, alone.states], [0, 'Ann is no longer listed here.', [{ status: 'error', msg: 'Not saved — Ann is no longer listed here.' }]]);
+    assert.deepEqual(alone.flags, { tookLatest: true, partial: undefined }, 'REGRESSION: the guard said "Your changes are still here" over a cleared draft');
+    const own = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }), me: 'usr_1' });
+    assert.deepEqual([own.thrown, own.said], [null, [{ status: 'saved', msg: '' }]]);
+    assert.deepEqual(own.profile, { id: 'usr_1', name: 'Ann', phone: '1', quotaPlans: STORED.quotaPlans }, 'REGRESSION: Home read "No quota set" until a reload');
+    const other = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }), me: 'usr_2' });
+    assert.deepEqual(other.profile, { id: 'usr_2', name: 'Ann', phone: '1' });
+});
 
 test('Part 12b: the quota board\'s save — the ok check first: the server\'s own refusal in its words with its ref ("Not saved"), any other answer "reload and see"; saved with an answer that cannot be read, said and never shown as stored; after an org switch nothing — RUN', async () => {
     const SAVING = { status: 'saving', msg: '' };

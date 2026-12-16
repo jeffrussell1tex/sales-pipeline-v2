@@ -219,7 +219,7 @@ test('digest: a member\'s digest reads what they own; the team digest\'s reps ar
     // scheduled job past its off switch — this is the pin that it is held to the org)
     for (const line of ["                    const [teamsRow] = mgr.role === 'Admin' ? []",
         "                        : await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);",
-        '                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams);']) assert.ok(s.includes(line), line);
+        '                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams, allOpps);']) assert.ok(s.includes(line), line);
     assert.ok(s.indexOf('const [teamsRow]') > -1 && s.indexOf('const [teamsRow]') < s.indexOf('const visibleReps = teamRepsOf('), 'the list read before the reps');
     assert.equal((s.match(/o\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s open and closed deals');
     assert.equal((s.match(/a\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s activities, and this week\'s');

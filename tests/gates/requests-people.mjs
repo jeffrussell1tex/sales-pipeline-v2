@@ -44,6 +44,10 @@ export const REQUESTS = {
         // A rep's forecast call, one figure (state §0.315): the read, the merge, and the read again when the merge lands on no row.
         { what: 'a forecast call is an Admin’s or a Manager’s, one figure for a Sales Rep', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: { users: [other()] } },
         { what: 'a forecast call whose rep was removed since the read is said gone', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: then('users', [other()], []) },
+        // A member who is no Sales Rep and owns a deal (state §0.359): a quota an Admin's to set, a call a Manager's too.
+        { what: 'the quota of a member who is no Sales Rep is an Admin’s to set', method: 'PUT', qs: { quotas: 'true' }, body: { fiscalYear: new Date().getFullYear(), breakdown: 'quarters', members: [{ id: 'usr_other', annual: 4, periods: [1, 1, 1, 1] }] },
+            rows: { users: [other({ role: 'Manager' })], opportunities: [{ ownerId: 'usr_other' }] } },
+        { what: 'a forecast call for a member who is no Sales Rep and owns a deal', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: { users: [other({ role: 'Manager' })], opportunities: [{ ownerId: 'usr_other' }] } },
         { what: 'clearing the roster is an Admin’s', method: 'DELETE', qs: { clear: 'true' }, rows: { users: [other()] } },
     ],
     'user-role': [

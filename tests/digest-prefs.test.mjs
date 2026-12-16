@@ -68,11 +68,12 @@ test('REGRESSION: managers and reps are selected by the role COLUMN — userType
     assert.doesNotMatch(code, /\.userType\b/, 'no read of userType on a users row');
     assert.ok(code.includes("            const managers = allUsers.filter(u =>\n                reachable(u) &&\n                (u.role === 'Manager' || u.role === 'Admin')\n"), 'the Monday managers are Manager or Admin by role, reachable (§0.306)');
     assert.ok(code.includes('            if (!reachable(user)) continue;'), 'a member with no address, or a placeholder, is mailed no digest (§0.306)');
-    // Since §0.159 the reps come from _jobRoster.mjs's teamRepsOf — role User, and
-    // only the manager's OWN org's (the old line read every org's; job-roster.test.mjs RUNS it).
-    assert.match(code, /const visibleReps = teamRepsOf\(mgr, allUsers, teamsRow\?\.teams\);/, 'the reps a manager sees are chosen by teamRepsOf (over the org\'s teams since §0.351)');
+    // Since §0.159 the reps come from _jobRoster.mjs's teamRepsOf — since §0.359 whoever sells (sellers.js: role User, or
+    // an owner of one of the org's deals), and only the manager's OWN org's (the old line read every org's; job-roster.test.mjs RUNS it).
+    assert.match(code, /const visibleReps = teamRepsOf\(mgr, allUsers, teamsRow\?\.teams, allOpps\);/, 'the reps a manager sees are chosen by teamRepsOf (over the org\'s teams since §0.351, its deals since §0.359)');
     const roster = readFileSync(new URL('../netlify/functions/_jobRoster.mjs', import.meta.url), 'utf8');
-    assert.match(roster, /u\?\.orgId === mgr\.orgId && u\.role === 'User'/, 'the reps a manager sees are role User, of the manager\'s org');
+    assert.ok(roster.includes('sellersOf((users || []).filter(u => u?.orgId === mgr.orgId), deals, { orgId: mgr.orgId })'), 'the reps a manager sees are those who sell, of the manager\'s org');
+    assert.match(readFileSync(new URL('../src/utils/sellers.js', import.meta.url), 'utf8'), /\(m\?\.userType \?\? m\?\.role\) === 'User'/, 'a row with no userType at its top is read by its role column (tests/sellers.test.mjs RUNS it)');
 });
 
 test('§0.310 the record of what went: a table of its own, added by a script that only creates it — the test database guarded by host; each row in its member\'s org', () => {

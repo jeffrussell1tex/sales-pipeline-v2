@@ -8,6 +8,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { newNotePayload, newNoteId } from '../../utils/coachingNotes';
+import { sellersOf, canCoach } from '../../utils/sellers.js';
 import { T } from '../../tokens.js';
 
 
@@ -141,19 +142,20 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
 // The host: reads the app context, decides whom this caller may address, and
 // renders the dialog while `coachingNoteModal` is set. Lives here so ModalLayer
 // renders one tag and never grows a second useApp() destructure for it.
-//   Admin   — every active rep, every team.
+//   Admin   — every active rep, every team. A rep here is whom Sales Manager lists (sellers.js, state §0.359): a Sales
+//             Rep, or any other member who owns a deal of the org — who can mark a note read, never the viewer (canCoach).
 //   Manager — the reps of the teams they manage (team.managerId) or belong to
 //             (their own teamId), and those teams.
 export function CoachingNoteDialogHost() {
-    const { coachingNoteModal, setCoachingNoteModal, addCoachingNote, settings, currentUserId, userRole, isMobile } = useApp();
+    const { coachingNoteModal, setCoachingNoteModal, addCoachingNote, settings, currentUserId, userRole, isMobile, opportunities, activeOrgId } = useApp();
     if (!coachingNoteModal) return null;
     const users = settings?.users || [];
     const teams = (settings?.teams || []).filter(t => t && t.id && t.name);
     const myTeamId = users.find(u => u.id === currentUserId)?.teamId || null;
     const addressableTeams = userRole === 'Admin' ? teams : teams.filter(t => t.managerId === currentUserId || t.id === myTeamId);
     const teamIds = new Set(addressableTeams.map(t => t.id));
-    const reps = users
-        .filter(u => u.id && u.name && u.userType === 'User' && u.active !== false)
+    const reps = sellersOf(users, opportunities, { orgId: activeOrgId })
+        .filter(u => u.id && u.name && canCoach(u, currentUserId))
         .filter(u => userRole === 'Admin' || (u.teamId && teamIds.has(u.teamId)))
         .map(u => ({ id: u.id, name: u.name, team: u.team || '' }));
     const onSave = async ({ recipientIds, teamId, text, id }) => {

@@ -367,7 +367,10 @@ test('users.mjs: PUT ?quotas=true — above the generic PUT, its checks in order
         '            if (!quotaYearAllowed(fy, thisYear)) {',
         '            const quotaRows = await db.select().from(users).where(and(eq(users.orgId, orgId), inArray(users.id, memberIds)));',
         '            if (notHere) {',
-        "                if (r.role !== 'User') {",
+        "            const others = quotaRows.filter((r) => r.role !== 'User');",
+        "            if (others.length && userRole !== 'Admin') {",   // §0.359: a member who owns a deal, an Admin's to set
+        '            const dealOwners = await dealOwnersAmong(orgId, others.map((r) => r.id));',
+        "                if (r.role !== 'User' && !dealOwners.has(r.id)) {",
         "                if (r.profile != null && (typeof r.profile !== 'object' || Array.isArray(r.profile))) {",
         '                if (check) return { statusCode: 400, headers, body: JSON.stringify({ error: quotaRefusal(r.name, fy, check, breakdown) }) };',
         '                if (!stored || !samePlan(stored, plan)) changes.push({ r, plan });',

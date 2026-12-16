@@ -82,6 +82,7 @@ export const SAID = {
     uadd: "403 Only an Admin can add someone with a role other than Sales Rep.",
     uchg: "403 Only an Admin can change a member who is not a Sales Rep.",
     uoff: "403 Only an Admin can deactivate or reactivate a member.",
+    qadm: "403 Only an Admin can set the quota of a member who is not a Sales Rep — nothing was saved. (Other Member)",
 };
 
 export const ANSWERS = {
@@ -856,6 +857,8 @@ export const ANSWERS = {
             ["deactivating a member is an Admin’s", "200 uoff role role role role role out"],
             ["a forecast call is an Admin’s or a Manager’s, one figure for a Sales Rep", "200 200 role role role role role out"],
             ["a forecast call whose rep was removed since the read is said gone", "404 404 role role role role role out"],
+            ["the quota of a member who is no Sales Rep is an Admin’s to set", "200 qadm role role role role role out"],
+            ["a forecast call for a member who is no Sales Rep and owns a deal", "200 200 role role role role role out"],
             ["clearing the roster is an Admin’s", "200 role role role role role role out"],
         ],
         also: {

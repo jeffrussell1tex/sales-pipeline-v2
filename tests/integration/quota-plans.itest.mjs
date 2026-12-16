@@ -51,7 +51,7 @@ mock.module('@clerk/backend', {
 const { handler: usersHandler } = await import('../../netlify/functions/users.mjs');
 const { handler: settingsHandler } = await import('../../netlify/functions/settings.mjs');
 const { db } = await import('../../db/index.js');
-const { users, settings, auditLog } = await import('../../db/schema.js');
+const { users, settings, auditLog, opportunities } = await import('../../db/schema.js');
 const { handler: roleHandler } = await import('../../netlify/functions/user-role.mjs');
 const { invalidateRoster, keepQuotaPlans } = await import('../../netlify/functions/_lib.mjs');
 const { currentFiscalYear } = await import('../../src/utils/reportPeriod.js');
@@ -92,6 +92,7 @@ const REP_A_PROFILE = { status: 'Active', userType: 'User', firstName: 'Rae', la
     annualQuota: 400000, quotaType: 'annual', quotaPlans: REP_A_PLANS };
 
 const cleanup = async () => {
+    await db.delete(opportunities).where(inArray(opportunities.orgId, ORGS));
     await db.delete(users).where(inArray(users.orgId, ORGS));
     await db.delete(settings).where(inArray(settings.orgId, ORGS));
     await db.delete(auditLog).where(inArray(auditLog.orgId, ORGS));
@@ -132,7 +133,8 @@ test('refused before any write: the gate, a non-rep, the year, the breakdown, th
     const cases = [
         [tokenFor(REP_A, ORG_A), base, 403, 'a rep'],
         [tokenFor(RO_A, ORG_A), base, 403, 'a Read-only member'],
-        [tokenFor(MANAGER_A, ORG_A), { ...base, members: [{ ...good('usr_itest_quota_admin_a') }] }, 400, 'a target who is not a Sales Rep', /is not a Sales Rep/],
+        [tokenFor(MANAGER_A, ORG_A), { ...base, members: [{ ...good('usr_itest_quota_admin_a') }] }, 403, 'a Manager, a target who is not a Sales Rep (§0.359)', /^Only an Admin can set the quota of a member who is not a Sales Rep/],
+        [tokenFor(ADMIN_A, ORG_A), { ...base, members: [{ ...good('usr_itest_quota_mgr_a') }] }, 400, 'a target who is not a Sales Rep and owns no deal', /is not a Sales Rep and owns no deal/],
         [tokenFor(ADMIN_A, ORG_A), { ...base, fiscalYear: undefined }, 400, 'no year', /^Name the fiscal year/],
         [tokenFor(ADMIN_A, ORG_A), { ...base, fiscalYear: CUR_A + 0.5 }, 400, 'a year that is not an integer', /^Name the fiscal year/],
         [tokenFor(ADMIN_A, ORG_A), { ...base, fiscalYear: CUR_A + 4 }, 400, 'beyond the window', /is outside the years quotas can be set for/],
@@ -232,6 +234,23 @@ test('the plans survive every other save: an Admin\'s whole row, a Manager\'s, t
     const p = (await rowOf(made.body.user.id, ORG_A)).profile;
     assert.equal(p.quotaPlans, null, 'REGRESSION: a create stored the plans it was sent');
     assert.equal(p.annualQuota, null);
+});
+
+test('a member who is no Sales Rep and owns a deal of the org has a plan an Admin sets — never a Manager, themselves among them; another org\'s deal makes no one a seller here (§0.359)', async () => {
+    const MGR_ID = 'usr_itest_quota_mgr_a';
+    const body = { fiscalYear: CUR_A, breakdown: 'quarters', members: [good(MGR_ID)] };
+    const deal = { id: 'itest_quota_deal', orgId: ORG_B, pipelineId: 'default', opportunityName: 'Shell', stage: 'Closed Won', ownerId: MGR_ID };
+    await db.insert(opportunities).values(deal);
+    assert.equal(parse(await quotas(tokenFor(ADMIN_A, ORG_A), body)).status, 400, "another org's deal");
+    await db.update(opportunities).set({ orgId: ORG_A }).where(eq(opportunities.id, deal.id));
+    const own = parse(await quotas(tokenFor(MANAGER_A, ORG_A), body));
+    assert.deepEqual([own.status, (await rowOf(MGR_ID, ORG_A)).profile.quotaPlans], [403, undefined], 'REGRESSION: a Manager set their own quota');
+    const r = parse(await quotas(tokenFor(ADMIN_A, ORG_A), body));
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const row = await rowOf(MGR_ID, ORG_A);
+    assert.deepEqual([row.role, row.profile.quotaPlans[String(CUR_A)].annual], ['Manager', 600000]);
+    assert.equal(await auditCount(ORG_A, MGR_ID), 1);
+    await db.delete(opportunities).where(eq(opportunities.id, deal.id));
 });
 
 test('org B is untouched by org A\'s saves', async () => {

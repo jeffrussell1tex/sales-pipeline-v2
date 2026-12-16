@@ -146,7 +146,10 @@ One commit per verified batch; doc patch in the same commit.
   id in the org, the digest's input; the viewer by `myIdHere`; a Manager's
   reps by team id (`teamMemberIds`); a territory's reps its list, else the
   name on the profile, a rep on two lists under each, every territory label
-  that rule (`territoryNamesOf`); Stuck Deals the reps' own deals. Since
+  that rule (`territoryNamesOf`); Stuck Deals the reps' own deals. Since §0.359
+  the reps listed — there, in the Monday digest and the coaching dialog — are
+  whoever sells (`sellersOf`, src/utils/sellers.js): every Sales Rep, and any other
+  member who owns a deal of the org (guide §18b183; THE GUARD, tests/sellers.test.mjs). Since
   §0.354 the Viewing slice (B4): a rep's app id, set by Sales Manager, narrowing
   the Pipeline board, the Tasks tab and the phone's Tasks badge alone — the
   rep's own records by id whatever Mine or All says (`slicedTo`,
@@ -302,7 +305,10 @@ One commit per verified batch; doc patch in the same commit.
   forecast call is saved one figure at a time: `PUT /users?forecast=true`
   merges it in its own write; every other save keeps the calls
   (`keepQuotaPlans`); the old `{ id, forecastCalls }` body is a 409 (§0.315,
-  guide §18b148; THE GUARD, tests/forecast-save.test.mjs). A figure set
+  guide §18b148; THE GUARD, tests/forecast-save.test.mjs). Since §0.359 a member
+  who is no Sales Rep and owns a deal of the org has both too: their quota set by
+  an Admin alone, their call by an Admin or a Manager, the deal asked for in the
+  org (guide §18b183). A figure set
   against a quota counts every pipeline (§0.328, guide §18b160; Jeff:
   "Every pipeline"; THE GUARD, tests/every-pipeline.test.mjs): Reports
   and Quick log read `visibleAllPipelines` (Home its pinned reports and

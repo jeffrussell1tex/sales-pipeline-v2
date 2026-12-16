@@ -1,5 +1,5 @@
 import { db } from '../../db/index.js';
-import { users, settings as settingsTable } from '../../db/schema.js';
+import { users, opportunities, settings as settingsTable } from '../../db/schema.js';
 import { eq, asc, and, sql, inArray } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
 import { auditLog } from '../../db/schema.js';
@@ -52,6 +52,11 @@ const teamNameLookup = async (data, orgId) => {
     const names = await teamNamesInOrg(orgId);
     return (teamId) => names.get(teamId);
 };
+
+// Which of these members own a deal of the org (state §0.359, src/utils/sellers.js): whom Sales Manager lists beside the
+// Sales Reps, so a quota or a forecast call may be saved for them. Throws when it cannot be read.
+const dealOwnersAmong = async (orgId, ids) => new Set(!ids.length ? [] : (await db.select({ ownerId: opportunities.ownerId }).from(opportunities)
+    .where(and(eq(opportunities.orgId, orgId), inArray(opportunities.ownerId, ids)))).map((o) => o.ownerId));
 
 // ── Clerk organization invitations (state §0.165) ───────────────────────────
 // Every call names the CALLER's org — the token's, never one from the request —
@@ -1050,6 +1055,8 @@ export const handler = async (event) => {
         // ("Admins and Managers", the gate above). The one writer of a member's quota:
         // every other save keeps the stored figures (the merge). One request for the
         // board's whole save, refused whole when any member's figures do not add up.
+        // Since §0.359 a member who is no Sales Rep and owns a deal has a plan too (the ledger lists them) — set by an
+        // Admin alone: a Manager who sells never sets their own, and a Manager's save reaches no row but a Sales Rep's.
         if (event.httpMethod === 'PUT' && event.queryStringParameters?.quotas === 'true') {
             const body = JSON.parse(event.body || '{}');
             const members = Array.isArray(body.members) ? body.members : null;
@@ -1082,9 +1089,14 @@ export const handler = async (event) => {
             if (notHere) {
                 return { statusCode: 404, headers, body: JSON.stringify({ error: `${notHere === 1 ? 'One of these members is' : `${notHere} of these members are`} not in your organization — they may have been removed. Reload and try again.` }) };
             }
+            const others = quotaRows.filter((r) => r.role !== 'User');
+            if (others.length && userRole !== 'Admin') {
+                return { statusCode: 403, headers, body: JSON.stringify({ error: `Only an Admin can set the quota of a member who is not a Sales Rep — nothing was saved. (${others.map((r) => r.name).join(', ')})` }) };
+            }
+            const dealOwners = await dealOwnersAmong(orgId, others.map((r) => r.id));
             for (const r of quotaRows) {
-                if (r.role !== 'User') {
-                    return { statusCode: 400, headers, body: JSON.stringify({ error: `${r.name} is not a Sales Rep — quotas are set for Sales Reps.` }) };
+                if (r.role !== 'User' && !dealOwners.has(r.id)) {
+                    return { statusCode: 400, headers, body: JSON.stringify({ error: `${r.name} is not a Sales Rep and owns no deal — quotas are set for Sales Reps and members who own a deal.` }) };
                 }
                 if (r.profile != null && (typeof r.profile !== 'object' || Array.isArray(r.profile))) {
                     return { statusCode: 409, headers, body: JSON.stringify({ error: `${r.name}'s record could not be read — nothing was saved.` }) };
@@ -1143,8 +1155,8 @@ export const handler = async (event) => {
         // The Sales Manager tab's Commit and Best case cells (OPEN_ITEMS §4.6; the profile batch's Q3, Jeff, 26 Oct:
         // "Steps A and B" — "a server branch that merges one figure, as ?quotas=true merges one year"). The tab sent the
         // rep's whole calls map from its copy through the PUT below, so one Manager's call put back another's — a
-        // quarter, or this quarter's other figure. Admins and Managers (the gate above), for a Sales Rep of this org,
-        // as the ledger lists them. The figures named are merged into the calls the row holds when the write lands —
+        // quarter, or this quarter's other figure. Admins and Managers (the gate above), for a member the ledger lists:
+        // a Sales Rep of this org, or any other member who owns one of its deals (§0.359). The figures named are merged into the calls the row holds when the write lands —
         // every other quarter, figure and profile key kept; a quarter left empty goes, and the last leaves none (null,
         // as sanitize stores no calls). The one writer of the calls: every other save keeps them (the merge below and
         // keepQuotaPlans). A repeat writes nothing and adds no audit row; "Your change wins" (Q1): the later of two
@@ -1157,12 +1169,13 @@ export const handler = async (event) => {
             const asked = forecastCallRequest(body);
             if (asked.error) return { statusCode: 400, headers, body: JSON.stringify({ error: asked.error, field: asked.field }) };
             const gone = { statusCode: 404, headers, body: JSON.stringify({ error: 'That member is not in your organization — they may have been removed. Reload and try again.' }) };
-            const notRep = (r) => ({ statusCode: 400, headers, body: JSON.stringify({ error: `${r.name} is not a Sales Rep — forecast calls are made for Sales Reps.` }) });
+            const notRep = (r) => ({ statusCode: 400, headers, body: JSON.stringify({ error: `${r.name} is not a Sales Rep and owns no deal — forecast calls are made for Sales Reps and members who own a deal.` }) });
             const unread = (r) => ({ statusCode: 409, headers, body: JSON.stringify({ error: `${r.name}'s record could not be read — nothing was saved.` }) });
+            const sells = async (r) => r.role === 'User' || (await dealOwnersAmong(orgId, [r.id])).has(r.id);
             const isObjectProfile = (p) => p == null || (typeof p === 'object' && !Array.isArray(p));
             const [r] = await db.select().from(users).where(and(eq(users.id, body.id), eq(users.orgId, orgId)));
             if (!r) return gone;
-            if (r.role !== 'User') return notRep(r);
+            if (!await sells(r)) return notRep(r);
             if (!isObjectProfile(r.profile)) return unread(r);
             const { quarter, figures } = asked;
             if (sameForecastCall(r.profile?.forecastCalls, quarter, figures)) return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(r) }) };
@@ -1180,13 +1193,13 @@ export const handler = async (event) => {
                                 from (select case when jsonb_typeof(${users.profile}->'forecastCalls') = 'object' then ${users.profile}->'forecastCalls' else '{}'::jsonb end as c) as calls_now) as quarter_now) as merged)`,
                     updatedAt: new Date(),
                 })
-                // Still a Sales Rep of this org, with a profile that is an object, when it lands.
-                .where(and(eq(users.id, r.id), eq(users.orgId, orgId), eq(users.role, 'User'), sql`jsonb_typeof(coalesce(${users.profile}, '{}'::jsonb)) = 'object'`))
+                // Still a Sales Rep of this org, or an owner of one of its deals, with a profile that is an object, when it lands.
+                .where(and(eq(users.id, r.id), eq(users.orgId, orgId), sql`(${users.role} = ${'User'} or exists (select 1 from ${opportunities} where ${opportunities.orgId} = ${orgId} and ${opportunities.ownerId} = ${users.id}))`, sql`jsonb_typeof(coalesce(${users.profile}, '{}'::jsonb)) = 'object'`))
                 .returning();
             if (!written) {
                 // Changed between the read and the write: said as it now stands.
                 const [now] = await db.select().from(users).where(and(eq(users.id, r.id), eq(users.orgId, orgId)));
-                return !now ? gone : now.role !== 'User' ? notRep(now) : unread(now);
+                return !now ? gone : !await sells(now) ? notRep(now) : unread(now);
             }
             invalidateRoster(orgId);
             await writeAudit(orgId, 'user.forecast_set', written.id, forecastCallWords(written.name, quarter, changedFigures(r.profile?.forecastCalls, quarter, figures)), userId, await getCallerName(userId, orgId));

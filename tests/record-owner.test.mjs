@@ -470,6 +470,26 @@ test('MR4 Sales Manager for an Admin: every Sales Rep, each figure by owner id �
     assert.match(t, /Team Total \$100K \$3K /, 'the team\'s closed is the sum of the rows — the unassigned, the typed-for-her and the other org\'s wins counted for no one');
 });
 
+test('§0.359 a member who is no Sales Rep and owns a deal has a row: their won and open deals in it and in the Team total, for an Admin and for their Manager\'s tab alike; their quota locked for a Manager — RENDERED (UKG, 15 Dec: "Still shows $0 closed for Jeff")', () => {
+    const deals = [...KAREN_ROWS.deals, won('Shell', SM_RITA.id, 'Rita Readonly', 69500), open('Next', SM_MAX.id, 'Max East', 20000), won('Other org', SM_MAX.id, 'Max East', 900000, B)];
+    const t = textOfHtml(drawManager('forecast', smCtx({ opportunities: deals })));
+    const rita = t.slice(t.indexOf(' Rita Readonly '), t.indexOf(' Team Total ')), max = t.slice(t.indexOf(' Max East '), t.indexOf(' Karen Russell '));
+    assert.ok(rita && rita.includes('$70K'), `REGRESSION: a deal won by a member who is no Sales Rep counted in no row: ${rita}`);
+    assert.ok(max.includes('$20K') && !max.includes('$900K') && !max.includes('Coach →'), `the viewer\'s own row: their open deal, no button to coach themselves: ${max}`);
+    assert.match(t, /Team Total \$100K \$73K /, 'and in the Team total — it read $3K');
+    // No team, no territory: the role by its label, as every screen says it; and no Coach button for one who cannot mark a note read.
+    const solo = { settings: { ...smCtx().settings, users: SM_ROSTER.map((u) => (u === SM_RITA ? { ...u, teamId: '', team: '' } : u)) }, opportunities: deals };
+    const f = textOfHtml(drawManager('forecast', smCtx(solo)));
+    assert.ok(f.includes(' Rita Readonly Read only '), 'REGRESSION: the stored role value drawn');
+    assert.equal(f.split('Coach →').length - 1, 4, 'the four Sales Reps');
+    assert.ok(textOfHtml(drawManager('team', smCtx(solo))).includes(' Rita Readonly Read only '));
+    const m = textOfHtml(drawManager('admin', smCtx({ userRole: 'Manager', opportunities: deals })));
+    assert.equal(m.split(' · quota set by an Admin').length - 1, 2, 'a Manager: theirs and Rita\'s, an Admin\'s to set');
+    const a = textOfHtml(drawManager('admin', smCtx({ opportunities: deals })));
+    assert.ok(a.includes('Rita Readonly') && !a.includes('quota set by an Admin'));
+    assert.match(a, /1 rep has no territory: Wes West /, 'the warning counts Sales Reps alone');
+});
+
 test('MR4 Sales Manager for a Manager: their team by each rep\'s team id, the stored team name only where a rep has none (Q9 A); the viewer by their id — RENDERED', () => {
     const mgr = smCtx({ userRole: 'Manager' });
     const t = textOfHtml(drawManager('forecast', mgr));
@@ -551,9 +571,11 @@ test('MR4 Stuck Deals: the deals of the reps on screen, by owner id, each named 
     const t = textOfHtml(drawManager('audit', smCtx({ userRole: 'Manager', opportunities: deals })));
     assert.ok(t.includes('S-karen Karen Russell'), 'Karen\'s, named as she is now — not the stored "Karen Oldname"');
     assert.ok(!t.includes('Karen Oldname'));
-    for (const d of ['S-wes', 'S-un', 'S-max', 'S-B']) assert.ok(!t.includes(d), `REGRESSION: a team Manager saw the whole org's stuck deals: ${d}`);
-    assert.match(t, /Stuck Deals 1 \$1K at stake/, 'the tile counts the same deals');
-    assert.ok(t.includes(' 1 opportunity aging in stage S-karen '), 'one stuck deal: the header counts it, nothing said about a cut');
+    assert.ok(t.includes('S-max Max East'), 'since §0.359 the Manager\'s own: they own a deal, so they are listed');
+    for (const d of ['S-wes', 'S-un', 'S-B']) assert.ok(!t.includes(d), `REGRESSION: a team Manager saw the whole org's stuck deals: ${d}`);
+    assert.match(t, /Stuck Deals 2 \$2K at stake/, 'the tile counts the same deals');
+    const one = textOfHtml(drawManager('audit', smCtx({ userRole: 'Manager', opportunities: deals.filter(d => d.id !== 'S-max') })));
+    assert.ok(one.includes(' 1 opportunity aging in stage S-karen '), 'one stuck deal: the header counts it, nothing said about a cut');
 });
 
 test('MR4 Stuck Deals tile: every stuck deal counted and totalled, the card listing the longest-stuck STUCK_SHOWN (8) — RENDERED (§0.352)', () => {
@@ -583,9 +605,9 @@ test('MR4 Sales Manager reads the rule: every list by owner id in this org, the 
         '    const myTeamIds     = teamMemberIds(teamIdOfMember(currentUserObj, settings.teams), allUsers, settings.teams);',
         "        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),",
         "            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.territoryLabel, period.label,",
-        "{rs.territoryLabel || rs.rep.team || (rs.rep.userType === 'User' ? 'AE' : rs.rep.userType) }",
-        "{rs.territoryLabel ? 'AE · '+rs.territoryLabel : rs.rep.team || 'AE'}",
-        '                                    subtitle={u.team||terr} disabled={busy} onChange={onQuotaChange} />',
+        '{rs.territoryLabel || rs.rep.team || roleWord(rs.rep)}',
+        "{rs.territoryLabel ? roleWord(rs.rep)+' · '+rs.territoryLabel : rs.rep.team || roleWord(rs.rep)}",
+        "                                    subtitle={(u.team||terr)+(adminSets(u) ? ADMIN_SETS : '')} disabled={busy || adminSets(u)} onChange={onQuotaChange} />",
         '                    const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)',
         "isOwnedBy(o, u, { orgId: activeOrgId })&&closeDayInRange(o, fyRange.from, fyRange.to)).reduce(",
         '            .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && ']) assert.ok(sm.includes(line), line);

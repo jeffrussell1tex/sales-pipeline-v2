@@ -48,7 +48,7 @@ const run = async (r, role = 'Manager') => {
 const forecast = (body, opts, role) => run({ method: 'PUT', qs: { forecast: 'true' }, body, rows: rowsOf(opts) }, role);
 const of = (ops, kind, table) => ops.filter((o) => o.kind === kind && o.table === table);
 const GONE = { error: 'That member is not in your organization — they may have been removed. Reload and try again.' };
-const NOT_REP = (name) => ({ error: `${name} is not a Sales Rep — forecast calls are made for Sales Reps.` });
+const NOT_REP = (name) => ({ error: `${name} is not a Sales Rep and owns no deal — forecast calls are made for Sales Reps and members who own a deal.` });
 const UNREAD = { error: "Rae Rep's record could not be read — nothing was saved." };
 
 test('§0.315 refused in words before any write: no id, the request, no member of that id here, one who is no Sales Rep, a profile that is no object — RUN', async () => {
@@ -106,14 +106,14 @@ const UPDATE_SQL = flat(`update "users" set "profile" = coalesce("users"."profil
     from (select case when q = '{}'::jsonb then c - $1::text else c || jsonb_build_object($2::text, q) end as n
     from (select c, QUARTER as q
     from (select case when jsonb_typeof("users"."profile"->'forecastCalls') = 'object' then "users"."profile"->'forecastCalls' else '{}'::jsonb end as c) as calls_now) as quarter_now) as merged), "updated_at" = $UPD
-    where ("users"."id" = $ID and "users"."org_id" = $ORG and "users"."role" = $ROLE and jsonb_typeof(coalesce("users"."profile", '{}'::jsonb)) = 'object')
+    where ("users"."id" = $ID and "users"."org_id" = $ORG and ("users"."role" = $ROLE or exists (select 1 from "opportunities" where "opportunities"."org_id" = $DORG and "opportunities"."owner_id" = "users"."id")) and jsonb_typeof(coalesce("users"."profile", '{}'::jsonb)) = 'object')
     returning "id", "clerk_user_id", "name", "email", "role", "team", "territory", "quota", "active", "profile", "team_joined_at", "created_at", "org_id", "updated_at"`);
 const QUARTER_CALL = `(case when jsonb_typeof(c->$3::text) = 'object' then c->$4::text else '{}'::jsonb end) || $5::jsonb)`;
 const expected = (removes) => {
     let q = `(${QUARTER_CALL}`;
     removes.forEach((_, i) => { q = `(${q} - $${6 + i}::text)`; });
     const n = 6 + removes.length;
-    return UPDATE_SQL.replace('QUARTER', q).replace('$UPD', `$${n}`).replace('$ID', `$${n + 1}`).replace('$ORG', `$${n + 2}`).replace('$ROLE', `$${n + 3}`);
+    return UPDATE_SQL.replace('QUARTER', q).replace('$UPD', `$${n}`).replace('$ID', `$${n + 1}`).replace('$ORG', `$${n + 2}`).replace('$ROLE', `$${n + 3}`).replace('$DORG', `$${n + 4}`);
 };
 
 test('§0.315 the one update: the figures named merged into the calls the row holds when it lands — set or removed, the quarter dropped when left empty, none for none — held to the org, a Sales Rep, a profile that is an object — RUN', async () => {
@@ -136,7 +136,7 @@ test('§0.315 the one update: the figures named merged into the calls the row ho
         assert.deepEqual(params.slice(0, 5), ['2026-Q2', '2026-Q2', '2026-Q2', '2026-Q2', JSON.stringify(sets)], JSON.stringify(body));
         assert.deepEqual(params.slice(5, n - 1), removes, 'the figures cleared');
         assert.match(String(params[n - 1]), /^\d{4}-\d\d-\d\dT/, 'updated now');
-        assert.deepEqual(params.slice(n), ['usr_rae', 'org_a', 'User'], 'the member of the read, in the caller\'s org, still a Sales Rep');
+        assert.deepEqual(params.slice(n), ['usr_rae', 'org_a', 'User', 'org_a'], 'the member of the read, in the caller\'s org, still a Sales Rep or an owner of a deal there (§0.359)');
     }
 });
 

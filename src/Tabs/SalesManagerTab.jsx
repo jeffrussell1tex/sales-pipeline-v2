@@ -16,6 +16,8 @@ import { writeSettings, takeLatestSettings } from './settings/shared/saveSetting
 import { listChanged, revsAfter } from '../utils/settingsRevs.js';
 import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';
+import { sellersOf, isSalesRep, canCoach } from '../utils/sellers.js';
+import { ROLE_OPTIONS } from '../utils/roles.js';
 
 // ── V1 Design tokens ──────────────────────────────────────────
 
@@ -35,6 +37,11 @@ const Avatar = ({ name, size=28 }) => {
         </div>
     );
 };
+
+// Said on a quota row a Manager sees and only an Admin may set (users.mjs refuses it too, state §0.359).
+const ADMIN_SETS = ' · quota set by an Admin';
+// The word a row with no territory or team reads by: a Sales Rep's "AE", any other member's role by its label.
+const roleWord = (rep) => rep.userType === 'User' ? 'AE' : (ROLE_OPTIONS.find(o => o.value === rep.userType)?.label || rep.userType);
 
 // How many stuck deals the Today card lists — the longest-stuck first; the tile and the header count them all (§0.352).
 export const STUCK_SHOWN = 8;
@@ -278,7 +285,7 @@ function DraftActions({ label, busy, onSave, onCancel }) {
 // ════════════════════════════════════════════════════════
 // `period` is the current fiscal quarter (currentQuarter): the calls are keyed
 // by its `key` and the export is named by it (state §0.84).
-function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, period, exportToCSV, exportingCSV, showCoachingNote }) {
+function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, period, exportToCSV, exportingCSV, showCoachingNote, myIdHere }) {
     const [editing, setEditing] = useState(null);   // { id, field: 'commit' | 'bestCase' }
 
     // The tab's one export: the ledger as CSV, one row per rep plus the team
@@ -379,7 +386,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                             <Avatar name={rs.rep.name} size={30} />
                             <div>
                                 <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                <div style={{ fontSize:10.5, color:T.inkMuted }}>{rs.territoryLabel || rs.rep.team || (rs.rep.userType === 'User' ? 'AE' : rs.rep.userType) }</div>
+                                <div style={{ fontSize:10.5, color:T.inkMuted }}>{rs.territoryLabel || rs.rep.team || roleWord(rs.rep)}</div>
                             </div>
                         </div>
 
@@ -431,8 +438,8 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
 
                         {/* Coach action */}
                         <div style={{ textAlign:'center' }}>
-                            <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} title={`Coaching note to ${rs.rep.name}`}
-                                style={{ fontSize:11, color:T.goldInk, background:'none', border:'none', cursor:'pointer', fontFamily:T.sans, fontWeight:600 }}>Coach →</button>
+                            {canCoach(rs.rep, myIdHere) && <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} title={`Coaching note to ${rs.rep.name}`}
+                                style={{ fontSize:11, color:T.goldInk, background:'none', border:'none', cursor:'pointer', fontFamily:T.sans, fontWeight:600 }}>Coach →</button>}
                         </div>
                     </div>
                 );
@@ -470,7 +477,11 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // sits under (Jeff, 13 Dec: "One rule everywhere").
     const onTerritory   = (u, terr) => standsInTerritory(u, terr, settings.territories);
     const onNoTerritory = (u) => territoryNamesOf(u, settings.territories).length === 0;
-    const unassignedReps = isAdmin ? visibleReps.filter(onNoTerritory) : [];
+    // The warning asks for a Sales Rep's territory: a member listed for a deal they own (sellers.js, state §0.359) needs none.
+    const unassignedReps = isAdmin ? visibleReps.filter(u => isSalesRep(u) && onNoTerritory(u)) : [];
+    // A quota a Manager may see and not set: a member who is no Sales Rep — a Manager who sells, themselves among them —
+    // has theirs set by an Admin (state §0.359; commission is worked out from it).
+    const adminSets = (u) => !isAdmin && !isSalesRep(u);
     const visibleTerritories = [...new Set(visibleReps.flatMap(u => territoryNamesOf(u, settings.territories)))].sort();
     const terrFilter = settings.__qbTerrFilter || 'all';
     const setTerrFilter = v => setSettings(prev => ({...prev, __qbTerrFilter:v}));
@@ -580,8 +591,9 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // those; an Admin's are every claim. A claim names its rep by name only, compared as the claims endpoint compares
     // it, trimmed and in any case: a claim filed under a name its rep has since changed drops out of their Manager's
     // list (an Admin's still holds it), and one filed for a removed rep whose name a new member of the team takes
-    // joins it.
-    const teamRepNames = new Set(visibleReps.map(u => String(u.name ?? '').trim().toLowerCase()));
+    // joins it. The Sales Reps' alone (state §0.359): a claim of a Manager who sells, or of any other member who owns a
+    // deal, is an Admin's to see — as before the board listed them.
+    const teamRepNames = new Set(visibleReps.filter(isSalesRep).map(u => String(u.name ?? '').trim().toLowerCase()));
     const claimInView = (c) => isAdmin || teamRepNames.has(String(c.repName ?? '').trim().toLowerCase());
 
     // The commission plan and the SPIFF board on screen: the page's draft while
@@ -656,7 +668,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
             </div>
         )}
 
-        {/* Quota Board — a fiscal year's plan per Sales Rep (state §0.203) */}
+        {/* Quota Board — a fiscal year's plan per Sales Rep (state §0.203), and per other member who owns a deal (§0.359) */}
         <div style={smCard2}>
             <div style={{ ...cardHdr, flexWrap:'wrap', gap:8 }}>
                 <div>
@@ -722,7 +734,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                             )}
                             {terrReps.map(u => (
                                 <QuotaRow key={u.id} u={u} row={rowOf(u)} breakdown={breakdown} fiscalStart={fiscalStart} won={wonOf(u)} dotColor={dotColor}
-                                    subtitle={u.team||terr} disabled={busy} onChange={onQuotaChange} />
+                                    subtitle={(u.team||terr)+(adminSets(u) ? ADMIN_SETS : '')} disabled={busy || adminSets(u)} onChange={onQuotaChange} />
                             ))}
                         </div>
                     );
@@ -730,7 +742,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                 {/* Reps with no territory — a Manager's too (state §0.203) */}
                 {filteredReps.filter(onNoTerritory).map(u => (
                     <QuotaRow key={u.id} u={u} row={rowOf(u)} breakdown={breakdown} fiscalStart={fiscalStart} won={wonOf(u)} dotColor={T.inkMuted}
-                        subtitle="No territory" disabled={busy} onChange={onQuotaChange} />
+                        subtitle={'No territory'+(adminSets(u) ? ADMIN_SETS : '')} disabled={busy || adminSets(u)} onChange={onQuotaChange} />
                 ))}
                 {/* Total */}
                 {filteredReps.length > 0 && (
@@ -907,7 +919,7 @@ export default function SalesManagerTab() {
     const {
         settings, setSettings,
         opportunities, activities, tasks,
-        currentUser, userRole,
+        currentUser, userRole, setMyProfile,
         getQuarter, getQuarterLabel,
         exportToCSV, exportingCSV, showConfirm, softDelete, setUndoToast,
         coachingNotes, coachingNotesError, showCoachingNote, deleteCoachingNote, currentUserId, myIdHere,
@@ -931,13 +943,15 @@ export default function SalesManagerTab() {
     const setSubTabPersist = t => { setSubTab(t); localStorage.setItem('tab:salesmgr:subTab', t); };
 
     // ── Common data ───────────────────────────────────────────
-    const allUsers      = (settings.users||[]).filter(u => u.name && u.userType !== 'ReadOnly');
+    const allUsers      = (settings.users||[]).filter(u => u.name);
     // The viewer by their app id once their row is this org's (myIdHere — state §0.350), never by name (state §0.351).
     const currentUserObj = rosterById(allUsers).get(myIdHere) || null;
-    const allReps       = allUsers.filter(u => u.userType === 'User');
+    // Every Sales Rep, and any other member who owns a deal here (sellers.js, state §0.359 — Jeff, 15 Dec: "build A"): an
+    // Admin's won deal counted in no row and no Team total. The Monday digest's rule too.
+    const allReps       = sellersOf(allUsers, opportunities, { orgId: activeOrgId });
     // A Manager's reps are their team's (DESIGN.md Q9 A): by each rep's teamId, the stored team name only where a rep's
     // teamId is empty (teamMemberIds) — a rep on another team by id is not theirs, whatever name it carries; a Manager on
-    // no team sees no reps. An Admin sees every Sales Rep.
+    // no team sees no reps. An Admin sees everyone listed.
     const myTeamIds     = teamMemberIds(teamIdOfMember(currentUserObj, settings.teams), allUsers, settings.teams);
     const visibleReps   = isAdmin ? allReps : allReps.filter(u =>
         myTeamIds.has(u.id)
@@ -1129,16 +1143,23 @@ export default function SalesManagerTab() {
         if (!settingsLoaded) throw refuse('this organization\'s settings have not loaded. Reload the page and try again.');
         const members = [];
         const gone = [];
+        // Typed for a member the board no longer lists — their last deal moved to someone else since (state §0.359): left
+        // out and named. Sent, the server would refuse every other rep's figures with theirs, and no row is left to clear.
+        const unlisted = [];
         for (const [userId, draft] of Object.entries(quotaDrafts)) {
             const rep = (settings.users || []).find(u => u.id === userId);
             if (!rep) { gone.push(userId); continue; }
+            if (!visibleReps.some(u => u.id === userId)) { unlisted.push(rep.name); continue; }
             const row = quotaDraftRow(rep, planYear, quotaBreakdown, draft);
             const check = checkQuotaSave({ breakdown: quotaBreakdown, annual: row.annual, periods: row.periods });
             if (check) throw refuse(quotaRefusal(rep.name, planYear, check, quotaBreakdown));
             members.push({ id: userId, annual: row.annual, periods: row.periods });
         }
+        const notHere = unlisted.length ? `${unlisted.join(', ')} ${unlisted.length === 1 ? 'is' : 'are'} no longer listed here` : '';
         if (!members.length) {
             setQuotaDrafts({});
+            // tookLatest: the leave guard says the page shows the latest — never "Your changes are still here", the draft gone.
+            if (notHere) throw Object.assign(refuse(`${notHere}.`), { tookLatest: true });
             if (gone.length) throw refuse(`${gone.length === 1 ? 'a rep was' : `${gone.length} reps were`} removed since the page loaded — reload it.`);
             return;
         }
@@ -1173,9 +1194,16 @@ export default function SalesManagerTab() {
         const rows = new Map(answer.users.map(u => [u.id, u]));
         const removed = new Set(answer.removed || []);
         setSettings(prev => ({ ...prev, users: (prev.users || []).filter(u => !removed.has(u.id)).map(u => rows.get(u.id) || u) }));
+        // The viewer's own row (an Admin who sells, state §0.359): Home's quota card reads their profile, not the team.
+        const mine = rows.get(myIdHere);
+        if (mine) setMyProfile(prev => (prev && prev.id === mine.id ? { ...prev, ...mine } : prev));
         setQuotaDrafts({});
         const lost = removed.size + gone.length;
-        setSaveState(lost ? { status: 'error', msg: `Saved — but ${lost === 1 ? 'a rep was' : `${lost} reps were`} removed since the page loaded; reload it.` } : { status: 'saved', msg: '' });
+        const but = [notHere && `${notHere}, so their quota was not saved`, lost ? `${lost === 1 ? 'a rep was' : `${lost} reps were`} removed since the page loaded; reload it` : ''].filter(Boolean).join('; ');
+        setSaveState(but ? { status: 'error', msg: `Saved — but ${but}.` } : { status: 'saved', msg: '' });
+        // A typed figure left out of a save that landed: thrown, so the leave guard stays once with the banner behind it —
+        // resolved, it left the page and the banner with it. The card's own button swallows it.
+        if (notHere) throw Object.assign(new Error(`${notHere}.`), { tookLatest: true, partial: true });
     };
     // A second save while one is out waits for that one and shares its outcome (state §0.203) —
     // the leave guard's "Save and continue" during a save: refused, it unlocked the board
@@ -1358,7 +1386,7 @@ export default function SalesManagerTab() {
                                 <Avatar name={rs.rep.name} size={30} />
                                 <div style={{ flex:1, minWidth:0 }}>
                                     <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                    <div style={{ fontSize:10, color:T.inkMuted }}>{rs.territoryLabel ? 'AE · '+rs.territoryLabel : rs.rep.team || 'AE'}</div>
+                                    <div style={{ fontSize:10, color:T.inkMuted }}>{rs.territoryLabel ? roleWord(rs.rep)+' · '+rs.territoryLabel : rs.rep.team || roleWord(rs.rep)}</div>
                                 </div>
                                 <span style={{ fontSize:9, fontWeight:700, color:rs.healthColor, letterSpacing:0.5 }}>{rs.healthLabel}</span>
                             </div>
@@ -1408,10 +1436,10 @@ export default function SalesManagerTab() {
                         <div style={{ display:'flex', gap:8, padding:'8px 14px', borderTop:`1px solid ${T.border}` }}>
                             {/* Coach → the note dialog addressed to this rep; Pipeline → the Pipeline
                                 tab narrowed to them by their app id (the Viewing slice) — state §0.84, §0.354 */}
-                            <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
+                            {canCoach(rs.rep, myIdHere) && <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
                                 Coach
-                            </button>
+                            </button>}
                             <button onClick={() => { setViewingRep(rs.rep.id); setActiveTab('pipeline'); }} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
                                 Pipeline
@@ -1660,10 +1688,10 @@ export default function SalesManagerTab() {
                                     {/* Three real destinations (state §0.84): the coaching dialog addressed to
                                         this rep, a new 1:1 task in the rail, the Pipeline tab viewing as them. */}
                                     {[
-                                        { l:'Open coaching',  fn: () => showCoachingNote({ recipientIds: [rs.rep.id] }) },
-                                        { l:'Schedule 1:1',   fn: () => scheduleOneOnOne(rs.rep) },
+                                        { l:'Open coaching',  fn: () => showCoachingNote({ recipientIds: [rs.rep.id] }), off: !canCoach(rs.rep, myIdHere) },
+                                        { l:'Schedule 1:1',   fn: () => scheduleOneOnOne(rs.rep), off: rs.rep.active === false || rs.rep.id === myIdHere },
                                         { l:'Their pipeline', fn: () => { setViewingRep(rs.rep.id); setActiveTab('pipeline'); } },
-                                    ].map(({l,fn}) => (
+                                    ].filter(b => !b.off).map(({l,fn}) => (
                                         <button key={l} onClick={fn} style={{ fontSize:10, padding:'3px 8px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>{l}</button>
                                     ))}
                                 </div>
@@ -1764,7 +1792,7 @@ export default function SalesManagerTab() {
 
             {subTab === 'forecast' && <ForecastTab
                 card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} saveForecastCall={saveForecastCall}
-                period={curQ} exportToCSV={exportToCSV} exportingCSV={exportingCSV} showCoachingNote={showCoachingNote}
+                period={curQ} exportToCSV={exportToCSV} exportingCSV={exportingCSV} showCoachingNote={showCoachingNote} myIdHere={myIdHere}
                 teamQuota={teamQuota} teamClosed={teamClosed} teamCommit={teamCommit}
                 teamBest={teamBest} teamPipe={teamPipe} teamAttain={teamAttain} />}
             {subTab === 'team'     && <TeamTab />}

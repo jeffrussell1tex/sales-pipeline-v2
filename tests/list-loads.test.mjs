@@ -477,6 +477,7 @@ const COVERED = {
     ...Object.fromEntries(['documents/DocumentLinkPicker', 'layout/MeetingPrepPanel', 'layout/QuickLogFab', 'modals/ActivityDetailDialog', 'modals/ContactMergeReviewModal', 'modals/MergeReviewModal',
         'rails/AccountPicker', 'rails/AccountRail', 'rails/ActivityRail', 'rails/ContactRail', 'rails/TaskRail'].map((x) => [`src/components/${x}.jsx`, RECORD_LISTS])),
     'src/components/modals/LeadModal.jsx': LEAD_LISTS,
+    'src/components/modals/CoachingNoteDialog.jsx': TAB_LISTS.salesManager,   // opened by Sales Manager alone (§0.359: whom it offers reads the deals)
     'src/components/documents/RecordDocuments.jsx': [...RECORD_LISTS, 'documents'],   // in a record's window; the library says its own (below)
     ...Object.fromEntries(Object.entries({ pipelines: 'PipelinesDetail', 'funnel-stages': 'FunnelStagesDetail', 'lead-scoring': 'LeadScoringDetail', 'account-segments': 'AccountSegmentsDetail', 'buyer-personas': 'BuyerPersonasDetail', industries: 'IndustriesDetail' }).map(([id, c]) => [`src/Tabs/settings/salesProcess/${c}.jsx`, PANEL_LISTS[id]])),
 };

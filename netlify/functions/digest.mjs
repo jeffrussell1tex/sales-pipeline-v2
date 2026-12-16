@@ -376,7 +376,8 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                 let sending = false;   // a failure before the send — the record, a read, the build — is counted (state §0.310)
                 try {
                     // The reps this digest lists: the manager's OWN org's (state §0.159) —
-                    // every rep for an Admin, the team's for a Manager. It read every org's
+                    // everyone who sells for an Admin (a Sales Rep, or a member who owns a deal: sellers.js,
+                    // §0.359 — so the org's deals are read first), the team's for a Manager. It read every org's
                     // reps, so each Admin's Monday email listed all of them, and a Manager's
                     // took any org's reps on a team of the same name. (The old match's
                     // `teamId` half read `mgr.teamId`, a key the row does not have — it lives
@@ -386,11 +387,11 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                     // stored name — read over the org's teams list; a read that fails throws (§0.292).
                     const [teamsRow] = mgr.role === 'Admin' ? []
                         : await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);
-                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams);
-                    if (visibleReps.length === 0) continue;
                     if (await sentOn(mgr, 'managerTeamDigest', day)) continue;   // went this day: a retry sends it no second time
-
                     const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, mgr.orgId));
+                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams, allOpps);
+                    if (visibleReps.length === 0) continue;
+
                     // The org's fiscal quarter on the manager's own day (state §0.328): a read that fails throws — this
                     // manager counted and left, never a digest of every rep's attainment "—".
                     const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);
