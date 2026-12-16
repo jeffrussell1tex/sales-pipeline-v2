@@ -6,7 +6,8 @@ import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timeline
 // the reports used to read the free-text notes instead of the picked category,
 // and the closing history entry's own stage instead of the stage it came from.
 import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf } from '../utils/lossAnalysis';
-import { sliceActivities, sliceLeads, visibleReps, repsInScopeOf, activityRepOf } from '../utils/reportScope';
+import { gateIdsOf, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords } from '../utils/reportScope.js';
+import { isOwnedBy, recordsOf, ownerIdOf, memberIdSet } from '../utils/recordOwner.js';
 import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange } from '../utils/reportPeriod';
 import { withOwnPlans } from '../utils/quotaPlan.js';
 import { fiscalStartOf } from '../utils/quarters';
@@ -20,7 +21,7 @@ import { probabilityText, countedProbability } from '../utils/dealProbability.js
 import { openStagesOf, stagePalette } from '../utils/stageOrder';
 import { laneReader, categoryLabel } from '../utils/stages.js';
 import { repDeals } from '../utils/repDeals';
-import { isDispatcher, NON_REP_ROLES } from '../utils/roles.js';
+import { isDispatcher } from '../utils/roles.js';
 import TimeDropdown from '../components/ui/TimeDropdown';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
@@ -30,7 +31,7 @@ import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';
 // The report builder's query engine and its chart (state §0.133): the preview
 // and an opened saved report are the same runReport() over the tab's scoped
 // sets, drawn by the same component.
-import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf } from '../utils/reportQuery.js';
+import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport } from '../utils/reportQuery.js';
 import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';
 import { mayUseAi, aiAccessWords, AI_KEY_WORDS } from '../utils/aiModels.js';
 import ReportChart from '../components/ReportChart.jsx';
@@ -98,7 +99,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
         getQuarterLabel,
         getStageColor,
         exportToCSV,
-        isRepVisible,
         visibleAllPipelines,   // every pipeline: a quota has none in it (state §0.328)
         visibleAccounts,
         visibleContacts,
@@ -107,6 +107,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
         setViewingAccount,
         showConfirm,
         myProfileHere,
+        myIdHere,       // the viewer's app id, once their row is this org's (state §0.350)
+        activeOrgId,
     } = useApp();
 
     const isAdmin = userRole === 'Admin';
@@ -132,9 +134,10 @@ export default function ReportsTab({ leadsEnabled = true }) {
     const [reportCompareTo, setReportCompareTo] = useState('previous_quarter');
     const [reportDateFrom, setReportDateFrom] = useState('');
     const [reportDateTo, setReportDateTo] = useState('');
-    const [reportsRep, setReportsRep] = useState(null);
-    const [reportsTeam, setReportsTeam] = useState(null);
-    const [reportsTerritory, setReportsTerritory] = useState(null);
+    // The slicer's picks: a member's app id, a team's id, a territory's name (state §0.361). What stands is read below (pickIn).
+    const [repPick, setReportsRep] = useState(null);
+    const [teamPick, setReportsTeam] = useState(null);
+    const [territoryPick, setReportsTerritory] = useState(null);
     const [savedReportsList, setSavedReportsList] = useState([]);
     // The words of a read of the list that failed ('' once one landed): a read that failed is never "No saved reports
     // yet" (state §0.266, §0.247's rule) — it read a refused answer as `{ reports: [] }`. Try again reads it once more.
@@ -161,100 +164,36 @@ export default function ReportsTab({ leadsEnabled = true }) {
     }, [savedReportsReads]);
 
 
-                // ── Role-based data visibility ─────────────────────────────────────────
-                // Admin  → sees all data across all reps
-                // Manager → sees their own data + their direct team's data
-                // User   → sees only their own data
-                //
-                // This gate is applied once here and flows through to every tab below
-                // via roleFilteredOpps, roleFilteredActivities, roleFilteredLeads, and
-                // roleFilteredTasks. The Rep/Team/Territory slice dropdowns let admins
-                // and managers drill further — they are additive on top of this gate.
-                const currentUserName = currentUser?.name || currentUser || '';
-                const myTeamName = (() => {
-                    const me = (settings.users || []).find(u => u.name === currentUserName);
-                    return me?.team || null;
-                })();
-                const myTeamMembers = (() => {
-                    if (readsWholeOrg) return null; // null = no filter: an Admin or a Dispatcher sees all
-                    if (isManager && myTeamName) {
-                        return new Set(
-                            (settings.users || [])
-                                .filter(u => u.team === myTeamName)
-                                .map(u => u.name)
-                        );
-                    }
-                    // Regular user — only themselves
-                    return new Set([currentUserName]);
-                })();
+                // ── Whose records: the role gate, then the slice — by member id (state §0.361; src/utils/reportScope.js) ──
+                // An Admin and a Dispatcher read the whole org (null: no narrowing), a Manager their team and themselves,
+                // anyone else their own records; the Rep / Team / Territory slice narrows on top of it. A record is a
+                // member's by its owner id, never by the name it carries. Every tab below reads these sets.
+                const inThisOrg = { orgId: activeOrgId };
+                const roster = withOwnRole(quotaUsers, myIdHere, userRole);
+                const gateIds = gateIdsOf({ wholeOrg: readsWholeOrg, manager: isManager, me: myIdHere, users: roster, teams: settings.teams });
+                const roleFilteredOpps       = recordsIn(visibleAllPipelines, gateIds, inThisOrg);
+                const roleFilteredActivities = recordsIn(activities, gateIds, inThisOrg);
 
-                // The rep names this viewer may see, for every rep list below and in
-                // the sub-tabs: null = the whole org (Admin), else the team (Manager) or
-                // themselves (User). Derived from the same gate the data goes through,
-                // so a list and its data can never disagree (0.68 batch 3).
-                const scopedRepNames = myTeamMembers ? [...myTeamMembers] : null;
-
-                // Returns true if an opportunity belongs to the current user's visible scope
-                const oppInScope = (o) => {
-                    if (!myTeamMembers) return true; // admin
-                    const rep = o.salesRep || o.assignedTo || o.accountOwner || '';
-                    return myTeamMembers.has(rep);
-                };
-
-                // Returns true if an activity belongs to the current user's visible scope
-                const actInScope = (a) => {
-                    if (!myTeamMembers) return true; // admin
-                    const rep = a.rep || a.salesRep || a.assignedTo || a.author || '';
-                    return myTeamMembers.has(rep);
-                };
-
-                // Returns true if a lead belongs to the current user's visible scope
-                const leadInScope = (l) => {
-                    if (!myTeamMembers) return true; // admin
-                    const rep = l.assignedTo || l.salesRep || '';
-                    return myTeamMembers.has(rep);
-                };
-
-                // Returns true if a task belongs to the current user's visible scope
-                const taskInScope = (t) => {
-                    if (!myTeamMembers) return true; // admin
-                    const rep = t.assignedTo || t.salesRep || t.owner || '';
-                    return myTeamMembers.has(rep);
-                };
-
-                // Role-gated base arrays — everything downstream uses these
-                const roleFilteredOpps       = visibleAllPipelines.filter(oppInScope);
-                const roleFilteredActivities = (activities || []).filter(actInScope);
-                const roleFilteredLeads      = (leads || []).filter(leadInScope);
-                const roleFilteredTasks      = (tasks || []).filter(taskInScope);
-
-                // Build slice options (only for managers/admins)
-                const excludedRoles = new Set(NON_REP_ROLES);
-                const rAllReps = canSeeAll ? [...new Set([
-                    ...(settings.users || []).filter(u => u.name && !excludedRoles.has(u.userType)).map(u => u.name),
-                    ...roleFilteredOpps.filter(o => o.salesRep).map(o => o.salesRep)
-                ])].sort() : [];
-                const rAllTeams = readsWholeOrg
-                    ? [...new Set((settings.users || []).filter(u => u.team).map(u => u.team))].sort()
-                    : (myTeamName ? [myTeamName] : []);
-                const rAllTerritories = readsWholeOrg
-                    ? [...new Set((settings.users || []).filter(u => u.territory).map(u => u.territory))].sort()
-                    : [];
+                // The slicer's choices (an Admin, a Dispatcher, a Manager within their team), and the picks that stand.
+                const rAllReps = canSeeAll ? repChoicesIn(roster, roleFilteredOpps, gateIds, inThisOrg) : [];
+                const rAllTeams = canSeeAll ? teamChoicesIn(roster, settings.teams, gateIds) : [];
+                const rAllTerritories = readsWholeOrg ? territoryChoicesOf(roster, settings.territories) : [];
                 const hasReportsSlicing = canSeeAll && (rAllReps.length > 1 || rAllTeams.length > 0 || rAllTerritories.length > 0);
+                const reportsRep = pickIn(rAllReps, repPick);
+                const reportsTeam = pickIn(rAllTeams, teamPick);
+                const reportsTerritory = pickIn(rAllTerritories, territoryPick);
+                const sliceIds = sliceIdsOf({ rep: reportsRep, team: reportsTeam, territory: reportsTerritory }, { users: roster, teams: settings.teams, territories: settings.territories });
+                const scopeIds = bothIds(gateIds, sliceIds);   // null: the whole org, nothing picked
 
-                // Filter opportunities based on reports slice selectors (applied on top of role gate)
-                const reportsOpps = (() => {
-                    if (reportsRep) return roleFilteredOpps.filter(o => o.salesRep === reportsRep || o.assignedTo === reportsRep);
-                    if (reportsTeam) {
-                        const teamUsers = new Set((settings.users || []).filter(u => u.team === reportsTeam).map(u => u.name));
-                        return roleFilteredOpps.filter(o => teamUsers.has(o.salesRep) || teamUsers.has(o.assignedTo));
-                    }
-                    if (reportsTerritory) {
-                        const terrUsers = new Set((settings.users || []).filter(u => u.territory === reportsTerritory).map(u => u.name));
-                        return roleFilteredOpps.filter(o => terrUsers.has(o.salesRep) || terrUsers.has(o.assignedTo));
-                    }
-                    return roleFilteredOpps;
-                })();
+                const reportsOpps       = recordsIn(visibleAllPipelines, scopeIds, inThisOrg);
+                const reportsActivities = recordsIn(activities, scopeIds, inThisOrg);
+                const reportsLeads      = recordsIn(leads, scopeIds, inThisOrg);
+                const reportsTasks      = recordsIn(tasks, scopeIds, inThisOrg);
+
+                // The members who sell in scope, as Sales Manager lists them — from every deal of the org, not the period's.
+                const scopeSellers = sellersIn(roster, visibleAllPipelines, scopeIds, inThisOrg);
+                // A Dispatcher's member list carries no quota (users.mjs): said, never "no quota set".
+                const quotaHidden = isDispatcher(userRole);
 
                 // ── Period and comparison windows ──────────────────────────────
                 // One module, built on src/utils/quarters.js (fiscal year = the
@@ -271,21 +210,10 @@ export default function ReportsTab({ leadsEnabled = true }) {
                     ? reportsOpps.filter(o => inRange(dayOf(o.forecastedCloseDate || o.createdDate), reportRange))
                     : reportsOpps;
 
-                // The Rep / Team / Territory slice, applied to activities the way
-                // reportsOpps applies it to deals. It never was: the Activity tab's
-                // "Total activities" read the same number for every rep a manager
-                // selected (0.67). Team and territory resolve to names through
-                // settings.users, as the Performance leaderboard already does.
-                const reportsActivities = sliceActivities(roleFilteredActivities, { rep: reportsRep, team: reportsTeam, territory: reportsTerritory }, settings.users);
-
                 // Apply period filter to activities (by date field)
                 const reportsTimedActivities = reportRange
                     ? reportsActivities.filter(a => inRange(dayOf(a.date || a.createdAt), reportRange))
                     : reportsActivities;
-
-                // The slice, applied to leads — it never was (the §0.67 symptom for
-                // the Leads tab: every KPI frozen as a manager stepped through reps).
-                const reportsLeads = sliceLeads(roleFilteredLeads, { rep: reportsRep, team: reportsTeam, territory: reportsTerritory }, settings.users);
 
                 // Apply period filter to leads (by createdAt)
                 const reportsTimedLeads = reportRange
@@ -380,9 +308,11 @@ export default function ReportsTab({ leadsEnabled = true }) {
                         {!readsWholeOrg && (
                             <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', padding:'0.375rem 0.875rem', marginTop:'0.5rem', background: isManager ? 'rgba(58,90,122,0.07)' : 'rgba(77,107,61,0.07)', border: `1px solid ${isManager ? 'rgba(58,90,122,0.25)' : 'rgba(77,107,61,0.25)'}`, borderRadius:'6px', fontSize:'0.75rem', color: isManager ? '#3a5a7a' : '#4d6b3d', fontWeight:'500' }}>
                                 <span style={{ fontSize:'0.875rem' }}>{isManager ? '👥' : '👤'}</span>
-                                {isManager
-                                    ? `Showing your data${myTeamName ? ` and your team (${myTeamName})` : ''}`
-                                    : `Showing your data only`}
+                                {!myIdHere
+                                    ? 'You have no member record in this organization, so Reports shows no records — ask an Admin to add you.'
+                                    : isManager
+                                        ? `Showing your data${teamScopeWords(rAllTeams, gateIds, myIdHere, roster)}`
+                                        : `Showing your data only`}
                             </div>
                         )}
 
@@ -434,9 +364,9 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                     );
                                     return (
                                       <button key={opt.value} onClick={() => {
-                                        if (opt.value === 'rep')       { setReportsRep(rAllReps[0]||null); setReportsTeam(null); setReportsTerritory(null); }
-                                        if (opt.value === 'team')      { setReportsTeam(rAllTeams[0]||null); setReportsRep(null); setReportsTerritory(null); }
-                                        if (opt.value === 'territory') { setReportsTerritory(rAllTerritories[0]||null); setReportsRep(null); setReportsTeam(null); }
+                                        if (opt.value === 'rep')       { setReportsRep(rAllReps[0]?.value||null); setReportsTeam(null); setReportsTerritory(null); }
+                                        if (opt.value === 'team')      { setReportsTeam(rAllTeams[0]?.value||null); setReportsRep(null); setReportsTerritory(null); }
+                                        if (opt.value === 'territory') { setReportsTerritory(rAllTerritories[0]?.value||null); setReportsRep(null); setReportsTeam(null); }
                                       }} style={{
                                         padding:'4px 12px', background: isActive ? '#2a2622' : 'transparent',
                                         color: isActive ? '#fbf8f3' : '#5a544c',
@@ -449,17 +379,17 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 </div>
                                 {reportsRep && (
                                   <select value={reportsRep} onChange={e => setReportsRep(e.target.value||null)} style={selectStyle}>
-                                    {rAllReps.map(r => <option key={r} value={r}>{r}</option>)}
+                                    {rAllReps.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
                                   </select>
                                 )}
                                 {reportsTeam && (
                                   <select value={reportsTeam} onChange={e => setReportsTeam(e.target.value||null)} style={selectStyle}>
-                                    {rAllTeams.map(t => <option key={t} value={t}>{t}</option>)}
+                                    {rAllTeams.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                                   </select>
                                 )}
                                 {reportsTerritory && (
                                   <select value={reportsTerritory} onChange={e => setReportsTerritory(e.target.value||null)} style={selectStyle}>
-                                    {rAllTerritories.map(t => <option key={t} value={t}>{t}</option>)}
+                                    {rAllTerritories.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                                   </select>
                                 )}
                                 {(reportsRep || reportsTeam || reportsTerritory) && (
@@ -543,7 +473,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             // fields nothing writes (0.68 item 3). 0 means no quota is set, and the
                             // ring says so instead of measuring against an invented number.
                             // This fiscal year's plans (state §0.203); All time and custom dates have none.
-                            const quota = teamQuotaFor(quotaUsers, reportTimePeriod, { rep: reportsRep, team: reportsTeam, territory: reportsTerritory }, currentFiscalYear(fiscalStart));
+                            // None for a Dispatcher, whose list carries no quota but their own (state §0.361).
+                            const quota = quotaHidden ? 0 : teamQuotaFor(scopeSellers, reportTimePeriod, currentFiscalYear(fiscalStart));
                             // The org's open stages, in order (settings.funnelStages, else the app
                             // defaults). Every stage list on this tab derives from it: six hardcoded
                             // lists named stages no deal can be in and omitted real ones (0.68 item 5).
@@ -814,7 +745,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                         <div style={{ marginTop:4, padding:'8px 12px', background:T.surface2, borderRadius:T.r, display:'flex', gap:12, fontSize:12, color:T.inkMid, fontFamily:T.sans, flexWrap:'wrap' }}>
                                           {quota > 0
                                             ? <span><strong style={{ color:T.ink }}>{fmt(gapToQuota)}</strong> gap to quota</span>
-                                            : <span>{reportTimePeriod === 'all' || reportTimePeriod === 'custom' ? 'All time and custom dates have no quota — choose a quarter or the fiscal year' : 'No quota set for this scope and period — quotas are set on the Sales Manager tab'}</span>}
+                                            : <span>{reportTimePeriod === 'all' || reportTimePeriod === 'custom' ? 'All time and custom dates have no quota — choose a quarter or the fiscal year' : quotaHidden ? 'Quotas are shown to Admins and Managers' : 'No quota set for this scope and period — quotas are set on the Sales Manager tab'}</span>}
                                           {coverage && <><span style={{ opacity:0.4 }}>·</span><span><strong style={{ color:T.ink }}>{coverage.toFixed(1)}×</strong> coverage</span></>}
                                         </div>
                                       </div>
@@ -925,38 +856,23 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             const eb2 = (c) => ({ fontSize:10, fontWeight:700, color:c||T.inkMuted, letterSpacing:0.8, textTransform:'uppercase', fontFamily:T.sans });
                             const fmt2 = (v) => { const n=parseFloat(v)||0; if(n>=1e6)return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3)return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n).toLocaleString(); };
 
-                            // Build per-rep stats
-                            const visibleRepNames2 = (() => {
-                              if (reportsRep) return new Set([reportsRep]);
-                              if (reportsTeam) return new Set((settings.users||[]).filter(u=>u.team===reportsTeam).map(u=>u.name));
-                              if (reportsTerritory) return new Set((settings.users||[]).filter(u=>u.territory===reportsTerritory).map(u=>u.name));
-                              return new Set(reportsOpps.map(o=>o.salesRep||o.assignedTo).filter(Boolean));
-                            })();
-                            const hasSlice2 = reportsRep||reportsTeam||reportsTerritory;
-                            const visibleUsers2 = quotaUsers.filter(u=>{
-                              if(u.userType==='ReadOnly'||!u.name)return false;
-                              if(hasSlice2)return visibleRepNames2.has(u.name);
-                              const hq=userQuotaFor(u,'FY',currentFiscalYear(fiscalStart))>0;
-                              return hq||visibleRepNames2.has(u.name);
-                            });
                             // Period-scoped: a quarter's revenue against a quarter's quota. This
                             // divided the selected period's revenue by the FULL year's quota, so a
                             // quarter read ~¼ attainment (0.68 item 8).
-                            const getUserQuota = (u) => userQuotaFor(u, reportTimePeriod, currentFiscalYear(fiscalStart));
-                            const totalQuota2 = visibleUsers2.reduce((s,u)=>s+getUserQuota(u),0);
+                            const getUserQuota = (u) => quotaHidden ? 0 : userQuotaFor(u, reportTimePeriod, currentFiscalYear(fiscalStart));
+                            const totalQuota2 = quotaHidden ? 0 : teamQuotaFor(scopeSellers, reportTimePeriod, currentFiscalYear(fiscalStart));
                             const closedWonValue2 = wonOpps.reduce((s,o)=>s+(parseFloat(o.arr)||0)+(parseFloat(o.implementationCost)||0),0);
                             const attainPct2 = totalQuota2>0?(closedWonValue2/totalQuota2*100):0;
 
-                            // Per-rep data
-                            const repNames = [...visibleRepNames2].sort();
+                            // A row a member who sells in scope (state §0.361), their deals by owner id: never a name found on a
+                            // deal, so a renamed member has one row and a name no member holds has none.
                             const maxWidth = 1.2;
                             const laneOf = laneReader(settings);
-                            const repRows = repNames.map(rep=>{
-                              const rUser = quotaUsers.find(u=>u.name===rep);
-                              const quota = rUser ? getUserQuota(rUser) : 0;
-                              const rWon  = wonOpps.filter(o=>(o.salesRep||o.assignedTo)===rep);
-                              const rLost = lostOpps.filter(o=>(o.salesRep||o.assignedTo)===rep);
-                              const rOpen = openOpps.filter(o=>(o.salesRep||o.assignedTo)===rep);
+                            const repRows = scopeSellers.map(u=>{
+                              const quota = getUserQuota(u);
+                              const rWon  = recordsOf(u, wonOpps, inThisOrg);
+                              const rLost = recordsOf(u, lostOpps, inThisOrg);
+                              const rOpen = recordsOf(u, openOpps, inThisOrg);
                               const closed = rWon.reduce((s,o)=>s+(parseFloat(o.arr)||0)+(parseFloat(o.implementationCost)||0),0);
                               const commit = rOpen.filter(o=> laneOf(o) === 'commit').reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
                               const attain = quota>0?closed/quota:0;
@@ -965,19 +881,19 @@ export default function ReportsTab({ leadsEnabled = true }) {
                               const vCycles = rWon.map(cycleDaysOf).filter(v=>v!=null);
                               const cycle = vCycles.length>0?Math.round(vCycles.reduce((s,v)=>s+v,0)/vCycles.length):null;
                               const avgDeal = rWon.length>0?closed/rWon.length:0;
-                              return { rep, quota, closed, commit, attain, commitPct, winRate:winRate2, cycle, avgDeal, wonCount:rWon.length, openCount:rOpen.length, role:rUser?.userType||'Rep' };
-                            }).sort((a,b)=>b.attain-a.attain);
+                              return { id:u.id, rep:u.name||'—', quota, closed, commit, attain, commitPct, winRate:winRate2, cycle, avgDeal, wonCount:rWon.length, openCount:rOpen.length, role:(u.userType??u.role)==='User'?'Sales Rep':(u.userType??u.role)||'Rep' };
+                            }).sort((a,b)=>b.attain-a.attain||a.rep.localeCompare(b.rep));
 
                             if(repRows.length===0&&totalQuota2===0){
-                              return <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'1.25rem', color:T.inkMuted, fontSize:'0.8125rem', fontFamily:T.sans }}>No quota data. Quotas are set on the Sales Manager tab → Administration.</div>;
+                              return <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'1.25rem', color:T.inkMuted, fontSize:'0.8125rem', fontFamily:T.sans }}>{quotaHidden ? 'No reps to show.' : 'No quota data. Quotas are set on the Sales Manager tab → Administration.'}</div>;
                             }
 
                             // Sparkline (simplified — trend from monthly won revenue)
-                            const Spark2 = ({ rep }) => {
+                            const Spark2 = ({ repId }) => {
                               const pts = Array.from({length:6},(_,i)=>{
                                 const d = new Date(new Date().getFullYear(), new Date().getMonth()-(5-i),1);
                                 const nxt = new Date(d.getFullYear(),d.getMonth()+1,1);
-                                return wonOpps.filter(o=>(o.salesRep||o.assignedTo)===rep&&(() => { const cd=closeDayOf(o); return !!cd&&cd>=isoLocal(d)&&cd<isoLocal(nxt); })()).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
+                                return wonOpps.filter(o=>isOwnedBy(o, repId, inThisOrg)&&(() => { const cd=closeDayOf(o); return !!cd&&cd>=isoLocal(d)&&cd<isoLocal(nxt); })()).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
                               });
                               const max=Math.max(...pts,1);
                               const w=80,h=20;
@@ -1012,7 +928,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                       // No quota reads a dash, never "0% of $0" (state §0.203): All time and
                                       // custom dates have none, and a year may have no plan yet.
                                       label:'Team attainment', value:totalQuota2>0 ? attainPct2.toFixed(0)+'%' : '—',
-                                      sub:totalQuota2>0 ? `${fmt2(closedWonValue2)} of ${fmt2(totalQuota2)}` : `${fmt2(closedWonValue2)} won · ${reportTimePeriod==='all'||reportTimePeriod==='custom' ? 'these dates have no quota' : 'no quota set'}`,
+                                      sub:totalQuota2>0 ? `${fmt2(closedWonValue2)} of ${fmt2(totalQuota2)}` : `${fmt2(closedWonValue2)} won · ${reportTimePeriod==='all'||reportTimePeriod==='custom' ? 'these dates have no quota' : quotaHidden ? 'quotas are shown to Admins and Managers' : 'no quota set'}`,
                                       delta: fmtDeltaKpi(closedWonValue2, cmpWonRev),
                                       accent:'#4d6b3d',
                                     },
@@ -1106,7 +1022,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                       const attainColor=r.attain>=1?T.ok:r.attain>=0.8?T.ink:r.attain>=0.6?T.warn:T.danger;
                                       const totalPct=r.attain+r.commitPct;
                                       return (
-                                        <div key={r.rep} style={{ display:'grid', gridTemplateColumns:'180px 1fr 60px 84px 65px', gap:12, alignItems:'center', padding:'9px 0', borderBottom:i<repRows.length-1?`1px solid ${T.border}`:'none' }}>
+                                        <div key={r.id} style={{ display:'grid', gridTemplateColumns:'180px 1fr 60px 84px 65px', gap:12, alignItems:'center', padding:'9px 0', borderBottom:i<repRows.length-1?`1px solid ${T.border}`:'none' }}>
                                           {/* Name */}
                                           <div style={{ display:'flex', alignItems:'center', gap:9 }}>
                                             <div style={{ width:28, height:28, borderRadius:'50%', background:'#9c6b4a', color:'#fef4e6', display:'flex', alignItems:'center', justifyContent:'center', fontSize:10, fontWeight:700, flexShrink:0, textTransform:'uppercase' }}>
@@ -1128,7 +1044,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                           {/* Attainment % */}
                                           <div style={{ textAlign:'right', fontSize:14, fontWeight:700, color:r.quota>0?attainColor:T.inkMuted, fontFamily:T.sans }}>{r.quota>0 ? Math.round(r.attain*100)+'%' : '—'}</div>
                                           {/* Sparkline */}
-                                          <div style={{ display:'flex', justifyContent:'flex-end' }}><Spark2 rep={r.rep}/></div>
+                                          <div style={{ display:'flex', justifyContent:'flex-end' }}><Spark2 repId={r.id}/></div>
                                           {/* Quota */}
                                           <div style={{ textAlign:'right', fontSize:12, color:T.inkMid, fontFamily:'ui-monospace,Menlo,monospace' }}>{r.quota>0 ? fmt2(r.quota) : '—'}</div>
                                         </div>
@@ -1159,9 +1075,9 @@ export default function ReportsTab({ leadsEnabled = true }) {
 
                                       // Activity ratio = activities logged / open deals (per rep)
                                       const repActCounts = repRows.reduce((acc,r)=>{
-                                        const cnt = roleFilteredActivities.filter(a=>(a.rep||a.salesRep||a.assignedTo||a.author)===r.rep).length;
-                                        const openCnt = openOpps.filter(o=>(o.salesRep||o.assignedTo)===r.rep).length;
-                                        acc[r.rep] = openCnt > 0 ? cnt / openCnt : cnt > 0 ? cnt : 0;
+                                        const cnt = recordsOf(r.id, roleFilteredActivities, inThisOrg).length;
+                                        const openCnt = r.openCount;
+                                        acc[r.id] = openCnt > 0 ? cnt / openCnt : cnt > 0 ? cnt : 0;
                                         return acc;
                                       },{});
                                       const teamAvgAR = repRows.length > 0
@@ -1188,7 +1104,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                       return (
                                         <>
                                           {repRows.map((r,i)=>(
-                                            <div key={r.rep} style={{ display:'grid', gridTemplateColumns:'160px 56px 90px 90px 80px 100px', gap:10, alignItems:'center', padding:'10px 0', borderBottom:`1px solid ${T.border}` }}>
+                                            <div key={r.id} style={{ display:'grid', gridTemplateColumns:'160px 56px 90px 90px 80px 100px', gap:10, alignItems:'center', padding:'10px 0', borderBottom:`1px solid ${T.border}` }}>
                                               {/* Rep avatar + name */}
                                               <div style={{ display:'flex', alignItems:'center', gap:8, minWidth:0 }}>
                                                 <div style={{ width:26, height:26, borderRadius:'50%', background:'#9c6b4a', color:'#fef4e6', display:'flex', alignItems:'center', justifyContent:'center', fontSize:9, fontWeight:700, flexShrink:0, textTransform:'uppercase' }}>
@@ -1205,7 +1121,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                               {/* Cycle */}
                                               <DiffCell value={r.cycle} avg={teamAvgCy} fmt3={v=>v+'d'} inverted/>
                                               {/* Activity ratio */}
-                                              <DiffCell value={repActCounts[r.rep]} avg={teamAvgAR} fmt3={v=>v.toFixed(2)+'×'}/>
+                                              <DiffCell value={repActCounts[r.id]} avg={teamAvgAR} fmt3={v=>v.toFixed(2)+'×'}/>
                                             </div>
                                           ))}
 
@@ -1237,7 +1153,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             const eb2c = (c) => ({ fontSize:10, fontWeight:700, color:c||T.inkMuted, letterSpacing:0.8, textTransform:'uppercase', fontFamily:T.sans });
                             const fmt2c = (v) => { const n=parseFloat(v)||0; if(n>=1e6)return '$'+(n/1e6).toFixed(1)+'M'; if(n>=1e3)return '$'+Math.round(n/1e3)+'K'; return '$'+Math.round(n).toLocaleString(); };
                             const fmtDay2c = (s) => s ? new Date(s+'T12:00:00').toLocaleDateString('en-US',{ month:'short', day:'numeric', year:'numeric' }) : 'no close day';
-                            const d = repDeals(wonOpps, lostOpps, reportsRep);
+                            const d = repDeals(wonOpps, lostOpps, reportsRep, inThisOrg);
+                            const repName2c = rAllReps.find(r => r.value === reportsRep).label;   // the name the box draws
                             const periodLabel2c = reportTimePeriod === 'all' ? 'all time'
                               : reportTimePeriod === 'custom' ? `${reportDateFrom || '…'} to ${reportDateTo || '…'}`
                               : reportTimePeriod === 'FY' ? `FY ${currentFiscalYear(fiscalStart)}`
@@ -1254,7 +1171,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 <div style={panel2c}>
                                   <div style={hdr2c}>
                                     <div style={{ flex:1 }}>
-                                      <div style={title2c}>Won deals — {reportsRep}</div>
+                                      <div style={title2c}>Won deals — {repName2c}</div>
                                       <div style={sub2c}>Closed Won, {periodLabel2c} · newest close first</div>
                                     </div>
                                     <span style={{ fontSize:12, color:T.inkMid, fontFamily:T.sans }}>
@@ -1290,7 +1207,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 <div style={panel2c}>
                                   <div style={hdr2c}>
                                     <div style={{ flex:1 }}>
-                                      <div style={title2c}>Lost deals — {reportsRep}</div>
+                                      <div style={title2c}>Lost deals — {repName2c}</div>
                                       <div style={sub2c}>Closed Lost, {periodLabel2c} · the stage each left and why</div>
                                     </div>
                                   </div>
@@ -1459,10 +1376,12 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             // whoever happened to log something: "Per rep" divides by all of
                             // them, and the rhythm grid lists all of them, so a rep with no
                             // activity is a row that can be flagged, not an absence (0.68 item 9).
-                            const repsInScope3 = repsInScopeOf(settings.users, { rep: reportsRep, team: reportsTeam, territory: reportsTerritory }, scopedRepNames);
-                            const repNames3 = repsInScope3.length > 0 ? repsInScope3 : [...new Set(allActs.map(activityRepOf).filter(Boolean))].sort();
+                            // A scope that holds no rep (an Admin who owns deals, picked) lists its members who logged one.
+                            const rosterReps3 = repsInScopeOf(roster, scopeIds);
+                            const loggedBy3 = memberIdSet(allActs.map(ownerIdOf));
+                            const repsInScope3 = rosterReps3.length > 0 ? rosterReps3 : membersIn(roster, loggedBy3).map(u => ({ id:u.id, name:u.name||'—' }));
                             const totalActs = allActs.length;
-                            const perRep = repNames3.length > 0 ? Math.round(totalActs / repNames3.length) : 0;
+                            const perRep = repsInScope3.length > 0 ? Math.round(totalActs / repsInScope3.length) : 0;
                             const perOpp = openOpps.length > 0 ? (totalActs / openOpps.length).toFixed(1) : '0';
 
                             // ── 14-day heatmap — build real per-rep × per-day grid
@@ -1482,14 +1401,15 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             // says, so it reads the unclipped (sliced) activities, on the local
                             // clock. Every rep in scope is a row of heatRowsAll, busiest first; the grid draws the RHYTHM_SHOWN busiest
                             // and says so, and the Coaching flag reads every rep — the quietest are the ones it is for (state §0.353).
-                            const heatRowsAll = repNames3.map(rep=>{
+                            const heatRowsAll = repsInScope3.map(({ id, name:rep })=>{
+                              const theirs = recordsOf(id, reportsActivities, inThisOrg);
                               const cells = heatDays.map(d=>{
-                                const count = reportsActivities.filter(a=>activityRepOf(a)===rep&&dayOf(a.date||a.createdAt)===d.date).length;
+                                const count = theirs.filter(a=>dayOf(a.date||a.createdAt)===d.date).length;
                                 const v = count===0?0:count<=2?1:count<=4?2:count<=6?3:count<=9?4:5;
                                 return {...d,v,count};
                               });
                               const total14 = cells.reduce((s,c)=>s+c.count,0);
-                              return {rep,cells,total14};
+                              return {id,rep,cells,total14};
                             }).sort((a,b)=>b.total14-a.total14);
                             const heatRows = heatRowsAll.slice(0, RHYTHM_SHOWN);
 
@@ -1516,15 +1436,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             });
                             const maxAct3 = Math.max(...oppActs.map(o=>o.actCount),1);
 
-                            // ── Task completion (existing)
-                            const allTasks3 = roleFilteredTasks;
-                            const getStatus3 = t => t.status || (t.completed?'Completed':'Open');
-                            const today3 = new Date(); today3.setHours(0,0,0,0);
-                            const completed3 = allTasks3.filter(t=>getStatus3(t)==='Completed');
-                            const open3 = allTasks3.filter(t=>getStatus3(t)==='Open'||getStatus3(t)==='In-Process');
-                            const overdue3 = allTasks3.filter(t=>(getStatus3(t)==='Open'||getStatus3(t)==='In-Process')&&t.dueDate&&new Date(t.dueDate+'T12:00:00')<today3);
-                            const compRate3 = allTasks3.length > 0 ? (completed3.length/allTasks3.length*100) : 0;
-
                             return (
                               <>
                                 {/* Activity KPI strip — same pattern as performance tab */}
@@ -1536,7 +1447,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                   // +10% for every org (0.68 item 9). "Per open opp" has no honest
                                   // prior denominator and shows no delta.
                                   const cmpTotalActs  = comparedActivities ? comparedActivities.length : null;
-                                  const cmpReps       = comparedActivities ? new Set(comparedActivities.map(activityRepOf).filter(Boolean)).size : 0;
+                                  const cmpReps       = comparedActivities ? memberIdSet(comparedActivities.map(ownerIdOf)).size : 0;
                                   const cmpPerRep     = comparedActivities && cmpReps > 0 ? Math.round(cmpTotalActs / cmpReps) : null;
                                   const cmpPerOpp     = null;
 
@@ -1610,7 +1521,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                       </div>
                                       {/* Rep rows */}
                                       {heatRows.map(row=>(
-                                        <div key={row.rep} style={{ display:'grid', gridTemplateColumns:`140px repeat(14,1fr) 70px`, gap:3, marginBottom:3, alignItems:'center' }}>
+                                        <div key={row.id} style={{ display:'grid', gridTemplateColumns:`140px repeat(14,1fr) 70px`, gap:3, marginBottom:3, alignItems:'center' }}>
                                           <div style={{ fontSize:12, fontWeight:500, color:T.ink, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', paddingRight:8, fontFamily:T.sans }}>{row.rep}</div>
                                           {row.cells.map((c,j)=>(
                                             <div key={j} style={{ height:22, background:heatColorFor(c.v), borderRadius:2, opacity:c.dow===0||c.dow===6?0.65:1 }}
@@ -2137,7 +2048,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             <RecommendationReport
                                 currentUser={currentUser}
                                 canSeeAll={canSeeAll}
-                                scopedRepNames={scopedRepNames}
+                                scopedRepIds={gateIds}
                                 settings={settings}
                             />
                         )}
@@ -2150,8 +2061,9 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 accounts={accounts}
                                 contacts={contacts}
                                 activities={reportsActivities}
-                                opportunities={roleFilteredOpps}
-                                tasks={roleFilteredTasks}
+                                opportunities={reportsOpps}
+                                linkDeals={visibleAllPipelines}
+                                tasks={reportsTasks}
                                 currentUser={currentUser}
                                 userRole={userRole}
                                 settings={settings}
@@ -2167,10 +2079,11 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             <SavedReportsTab
                                 showConfirm={showConfirm}
                                 accounts={accounts}
+                                builderAccounts={accountsInReport(accounts, reportsOpps, scopeIds, { ...inThisOrg, ownOnly: !canSeeAll })}
                                 reportsOpps={reportsOpps}
                                 reportsTimedActivities={reportsTimedActivities}
                                 activities={reportsActivities}
-                                scopedRepNames={scopedRepNames}
+                                scopedRepIds={gateIds}
                                 settings={settings}
                                 currentUser={currentUser}
                                 savedReportsList={savedReportsList}
@@ -2441,7 +2354,7 @@ const DeliveryDialog = ({ report, users, slackConfigured, currentUserId, busy, n
     );
 };
 
-function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimedActivities, activities, scopedRepNames = null, settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [] }) {
+function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, scopedRepIds = null, settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [] }) {
     const [srchQ, setSrchQ] = React.useState('');
     const [activeTemplate, setActiveTemplate] = React.useState(null);
     const [selectedRepSC, setSelectedRepSC] = React.useState(currentUser||'');
@@ -2475,7 +2388,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
     const [builderFrom, setBuilderFrom] = React.useState('');
     const [builderTo, setBuilderTo] = React.useState('');
     const builderDefinition = () => ({ source: builderSource, dims: builderDims, metrics: builderMetrics, period: builderPeriod, from: builderFrom, to: builderTo, where: builderWhere, limit: builderChart === 'table' ? 200 : 12 });
-    const builderData = () => ({ opportunities: reportsOpps || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });
+    const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });
     const runBuilder = () => runReport(builderDefinition(), builderData(), { fiscalStart: fiscalStartOf(settings?.fiscalYearStart) });
     // §0.139 — a prompt is READ into the same definition a hand-built report is,
     // the builder seeded with it, the real engine run: every part editable. The
@@ -2587,7 +2500,8 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
     // ── Sharing, pins and delivery (state §0.135) ────────────────────────────
     const { userId: clerkUserId } = useAuth();
     const { myProfile, myProfileHere, setMyProfile, currentUserId, userRole } = useApp();
-    const quotaUsersS = withOwnPlans(settings?.users, myProfileHere);   // the member's own plans (state §0.203)
+    const quotaHidden = isDispatcher(userRole);   // sent nobody's quota: their own is not read as the org's (state §0.361)
+    const quotaUsersS = quotaHidden ? (settings?.users || []) : withOwnPlans(settings?.users, myProfileHere);   // the member's own plans (state §0.203)
     const mayTouch = (r) => userRole === 'Admin' || r.ownerId === clerkUserId;
     const [libError, setLibError] = React.useState('');
     const [deliveryFor, setDeliveryFor] = React.useState(null);     // the report whose schedule dialog is open
@@ -2879,7 +2793,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
     const closingARR = closingMonth.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
 
     const pinnedCards = [
-        { id:'p1', name:'Quota pacing', basedOn:'Performance', headline:attainPctS===null?'—':attainPctS+'%', subhead:attainPctS===null?`no quota set for FY${paceFY}`:`${fmtS(closedWonRev)} of ${fmtS(totalQ)} FY${paceFY} quota`, preview:{ kind:'number', big:attainPctS===null?'—':attainPctS+'%', sub:attainPctS===null?`no FY${paceFY} quota`:`of FY${paceFY} quota, closed-won` } },
+        { id:'p1', name:'Quota pacing', basedOn:'Performance', headline:attainPctS===null?'—':attainPctS+'%', subhead:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no quota set for FY${paceFY}`:`${fmtS(closedWonRev)} of ${fmtS(totalQ)} FY${paceFY} quota`, preview:{ kind:'number', big:attainPctS===null?'—':attainPctS+'%', sub:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no FY${paceFY} quota`:`of FY${paceFY} quota, closed-won` } },
         { id:'p2', name:'Pipeline added this week', basedOn:'Pipeline & Forecast', headline:fmtS(addedRecent), subhead:`${allOpen.filter(o=>o.createdDate&&o.createdDate>=sevenISO).length} new deals · 7d`, preview:{ kind:'number', big:fmtS(addedRecent), sub:'added, last 7 days' } },
         { id:'p3', name:'Stuck deals (14d+ no activity)', basedOn:'Pipeline & Forecast', headline:stuckDeals.length+' deals', subhead:fmtS(stuckARR)+' at risk', preview:{ kind:'number', big:String(stuckDeals.length), sub:fmtS(stuckARR)+' pipeline' } },
         { id:'p4', name:'Closing next 30 days', basedOn:'Pipeline & Forecast', headline:fmtS(closingARR), subhead:`${closingMonth.length} deals open`, preview:{ kind:'number', big:fmtS(closingARR), sub:`${closingMonth.length} deals` } },
@@ -3491,7 +3405,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                     <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'14px 18px' }}>
                         <div style={{ ...ebD(T.inkMuted), marginBottom:4 }}>Current quarter quota</div>
                         <div style={{ fontSize:28, fontWeight:700, color:T.ink, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{currentQ.forecast>0 ? fmtShort(currentQ.forecast) : '—'}</div>
-                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:5, fontFamily:T.sans }}>{currentQ.forecast>0 ? `${currentQ.label} team quota` : `no quota set for ${currentQ.label}`}</div>
+                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:5, fontFamily:T.sans }}>{currentQ.forecast>0 ? `${currentQ.label} team quota` : quotaHidden ? 'quotas are shown to Admins and Managers' : `no quota set for ${currentQ.label}`}</div>
                     </div>
                     <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'14px 18px' }}>
                         <div style={{ ...ebD(T.inkMuted), marginBottom:4 }}>Booked so far</div>
@@ -3501,7 +3415,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                     <div style={{ background:'rgba(156,58,46,0.04)', border:'1px solid rgba(156,58,46,0.2)', borderRadius:T.r+1, padding:'14px 18px' }}>
                         <div style={{ ...ebD(T.danger), marginBottom:4 }}>At-risk gap</div>
                         <div style={{ fontSize:28, fontWeight:700, color:currentQ.forecast>0 ? T.danger : T.inkMuted, letterSpacing:-0.5, lineHeight:1, fontFeatureSettings:'"tnum"', fontFamily:T.sans }}>{currentQ.forecast>0 ? fmtShort(Math.max(0,currentQ.forecast-currentQ.actual)) : '—'}</div>
-                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:5, fontFamily:T.sans }}>{currentQ.forecast>0 ? `to hit quota · ${currentQ.label}` : `no quota set for ${currentQ.label}`}</div>
+                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:5, fontFamily:T.sans }}>{currentQ.forecast>0 ? `to hit quota · ${currentQ.label}` : quotaHidden ? 'quotas are shown to Admins and Managers' : `no quota set for ${currentQ.label}`}</div>
                     </div>
                 </div>
 
@@ -3590,7 +3504,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                 {repRows.length === 0 && (
                     <PanelD padding="24px">
                         <div style={{ textAlign:'center', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>
-                            No per-rep data yet. Set quotas for reps in Sales Manager to see accuracy by rep.
+                            {quotaHidden ? 'Accuracy by rep is measured against quotas, which are shown to Admins and Managers.' : 'No per-rep data yet. Set quotas for reps in Sales Manager to see accuracy by rep.'}
                         </div>
                     </PanelD>
                 )}
@@ -3805,7 +3719,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
         );
 
         // ── Rep selector state (declared at component top level)
-        const repsListSC = visibleReps((settings.users||[]).filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager').map(u=>u.name), scopedRepNames);
+        const repsListSC = membersIn(settings.users, scopedRepIds).filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager').map(u=>u.name);
         // Fall back to currentUser if repsListSC is empty
         const repNameSC = repsListSC.includes(selectedRepSC) ? selectedRepSC : (repsListSC[0]||currentUser||'');
         const repUserSC = quotaUsersS.find(u=>u.name===repNameSC);
@@ -3830,7 +3744,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
         const attainColor = attainPct>=1?T.ok:attainPct>=0.8?T.ink:T.warn;
 
         // Team metrics for comparison
-        const allRepsData = (settings.users||[]).filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager'&&(!scopedRepNames||scopedRepNames.includes(u.name))).map(u=>{
+        const allRepsData = membersIn(settings.users, scopedRepIds).filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager').map(u=>{
             const rw = (reportsOpps||[]).filter(o=>(o.salesRep||o.assignedTo)===u.name&&o.stage==='Closed Won');
             const rl = (reportsOpps||[]).filter(o=>(o.salesRep||o.assignedTo)===u.name&&o.stage==='Closed Lost');
             const total = rw.length+rl.length;
@@ -3930,7 +3844,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                                 </svg>
                                 <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', flexDirection:'column' }}>
                                     <div style={{ fontSize:16, fontWeight:700, color:repQuota>0?attainColor:T.inkMuted, lineHeight:1, fontFeatureSettings:'"tnum"' }}>{repQuota>0 ? Math.round(attainPct*100)+'%' : '—'}</div>
-                                    <div style={{ fontSize:8, color:T.inkMuted, letterSpacing:0.4, textTransform:'uppercase', fontWeight:600 }}>{repQuota>0 ? 'Quota' : 'No quota'}</div>
+                                    <div style={{ fontSize:8, color:T.inkMuted, letterSpacing:0.4, textTransform:'uppercase', fontWeight:600 }}>{repQuota>0 ? 'Quota' : quotaHidden ? 'Not shown' : 'No quota'}</div>
                                 </div>
                             </div>
                             {/* Name + role */}
@@ -4682,7 +4596,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
                                             )}
                                         </div>
                                         <div style={{ fontSize:11, color:T.inkMuted, lineHeight:1.45, fontFamily:T.sans }}>
-                                            Deals count by forecasted close date (or creation when none), activities by their date, leads and accounts by creation. The Rep / Team / Territory slice above the tab applies first.
+                                            Deals count by forecasted close date (or creation when none), activities by their date, leads and accounts by creation. Deals, activities and leads are those of the members Reports is showing — everyone's, or your team's, until a Rep, Team or Territory is picked above. Accounts are the ones they own and every account holding one of those deals; a Sales Rep's are their own.
                                         </div>
                                         {/* §0.139 — row filters: the engine's allowlist for this source, in words */}
                                         <WhereEditor source={builderSource} where={builderWhere} onChange={w=>{ setBuilderWhere(w); setBuilderDirty(true); }}/>
@@ -4792,7 +4706,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportsOpps, reportsTimed
         </div>
     );
 }
-function RecommendationReport({ currentUser, canSeeAll, scopedRepNames = null, settings }) {
+function RecommendationReport({ currentUser, canSeeAll, scopedRepIds = null, settings }) {
     // `isMobile` was read from the parent's scope, which this component does not
     // have — it threw on render at the grid below.
     const { isMobile } = useApp();
@@ -4803,7 +4717,7 @@ function RecommendationReport({ currentUser, canSeeAll, scopedRepNames = null, s
     const [days, setDays] = React.useState(30);
 
     const allReps = canSeeAll
-        ? visibleReps([...new Set((settings.users || []).filter(u => u.name).map(u => u.name))].sort(), scopedRepNames)
+        ? [...new Set(membersIn(settings.users, scopedRepIds).filter(u => u.name).map(u => u.name))].sort()
         : [currentUser];
 
     const fetchData = React.useCallback(async () => {
@@ -5245,7 +5159,7 @@ const EntitySelector = ({ label, selected, filtered, search, setSearch, open, se
     </div>
 );
 
-function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tasks, currentUser, userRole, settings, canSeeAll, onSaveReport }) {
+function ActivityHistoryTab({ accounts, contacts, activities, opportunities, linkDeals, tasks, currentUser, userRole, settings, canSeeAll, onSaveReport }) {
     // Same: read from the parent's closure, absent here.
     const { setViewingAccount } = useApp();
 
@@ -5371,7 +5285,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
     // What belongs to an account is accountRecords.js's one rule (state §0.339; Jeff, 7 Dec: "Account, deals,
     // contacts") — the Accounts tab's and the account rail's too — read for the account alone. The links are worked
     // out once over the whole lists: an id merged into another stands for the one it was merged into (state §0.209).
-    const links = React.useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);
+    // The deals are every one the viewer can read (state §0.361), not the slice's: a member's call on a colleague's deal
+    // still stands on that deal's account, while the deals and their money listed are the slice's alone.
+    const links = React.useMemo(() => accountLinks({ accounts, deals: linkDeals, contacts }), [accounts, linkDeals, contacts]);
     const accountEvents = React.useMemo(() => {
         if (!selectedAccount) return [];
         const events = [];
@@ -5381,13 +5297,12 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
         // now"; §0.339, "Neither twin"). UKG's two "Shell - Port Allen" each read their own.
         const liveId = links.liveOf(selectedAccount.id);
         const accOppsAll = (opportunities || []).filter(o => !!liveId && links.dealAccountOf(o.id) === liveId);
-        const accOppIds = new Set(accOppsAll.map(o => o.id));
+        const dealsHere = (linkDeals || []).filter(o => !!liveId && links.dealAccountOf(o.id) === liveId);
 
         // Activities on the account, on one of its deals, or naming one of its contacts (the rail's Activity History)
         (activities || []).forEach(a => {
-            const linkedByOpp = a.opportunityId && accOppIds.has(a.opportunityId);
             if (!belongsToAccount(a, selectedAccount.id, links)) return;
-            const opp = linkedByOpp ? accOppsAll.find(o => o.id === a.opportunityId) : null;
+            const opp = a.opportunityId ? dealsHere.find(o => o.id === a.opportunityId) : null;
             events.push({
                 id: 'act_' + a.id,
                 date: a.date || a.createdAt || '',
@@ -5453,7 +5368,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
         return events
             .filter(e => inPeriod(e.date))
             .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    }, [selectedAccount, activities, tasks, opportunities, links, period, periodCutoff]);
+    }, [selectedAccount, activities, tasks, opportunities, linkDeals, links, period, periodCutoff]);
 
     // ── Build event feed for selected contact ─────────────────
     const contactEvents = React.useMemo(() => {
@@ -5465,17 +5380,16 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
         const events = [];
 
         // Opps this contact is linked to
-        const conOppsAll = (opportunities || []).filter(o => {
-            const ids = Array.isArray(o.contactIds) ? o.contactIds : [];
-            return ids.some(id => cIds.includes(id));
-        });
-        const conOppIds = new Set(conOppsAll.map(o => o.id));
+        const onContact = (o) => (Array.isArray(o.contactIds) ? o.contactIds : []).some(id => cIds.includes(id));
+        const conOppsAll = (opportunities || []).filter(onContact);
+        const dealsHere = (linkDeals || []).filter(onContact);   // places a log, as an account's (state §0.361)
+        const conOppIds = new Set(dealsHere.map(o => o.id));
 
         // Activities: linked via opportunityId on a contact opp, or directly by contactId/name/contactSearch
         (activities || []).forEach(a => {
             const linkedByOpp  = a.opportunityId && conOppIds.has(a.opportunityId);
             if (!cIds.some(id => linkedToContact(a, id, conOppIds))) return;
-            const opp = linkedByOpp ? conOppsAll.find(o => o.id === a.opportunityId) : null;
+            const opp = linkedByOpp ? dealsHere.find(o => o.id === a.opportunityId) : null;
             events.push({
                 id: 'act_' + a.id,
                 date: a.date || a.createdAt || '',
@@ -5517,7 +5431,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, tas
         return events
             .filter(e => inPeriod(e.date))
             .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    }, [selectedContact, activities, tasks, opportunities, contacts, period, periodCutoff]);
+    }, [selectedContact, activities, tasks, opportunities, linkDeals, contacts, period, periodCutoff]);
 
     // ── KPIs ───────────────────────────────────────────────────
     const buildKpis = (events, oppsForEntity) => {

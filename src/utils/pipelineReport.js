@@ -11,8 +11,6 @@
 // tab, separately, divided a full year's quota into one quarter's revenue.
 // Pure so tests/pipeline-report.test.mjs can pin each one.
 
-import { NON_REP_ROLES } from './roles.js';
-import { repsForSlice } from './reportScope.js';
 import { quarterOf, quarterStartDate, quarterEndDate } from './quarters.js';
 import { dayOf } from './reportPeriod.js';
 import { isoLocal, parseLocalDate } from './dateLocal.js';
@@ -39,16 +37,13 @@ export function userQuotaFor(u, period, fiscalYear) {
     return period === 'FY' ? plan.annual : 0;
 }
 
-// Not reps (src/utils/roles.js) — the same list as reportScope's roster (§0.151).
-const REP_EXCLUDED = new Set(NON_REP_ROLES);
-
-/** The quota of the reps in scope for a period of `fiscalYear`: named users who are not Admin / Manager / ReadOnly, narrowed by the slice. 0 when none is set. */
-export function teamQuotaFor(users, period, slice, fiscalYear) {
-    const list = Array.isArray(users) ? users : [];
-    const reps = repsForSlice(slice, list);
-    return list
-        .filter(u => u?.name && !REP_EXCLUDED.has(u.userType) && (!reps || reps.has(u.name)))
-        .reduce((s, u) => s + userQuotaFor(u, period, fiscalYear), 0);
+/**
+ * The quota of the members handed in for a period of `fiscalYear`; 0 when none is set. Reports hands in the members who
+ * sell in its scope (reportScope.js sellersIn — every Sales Rep, and any other member who owns a deal), the members
+ * Sales Manager's board adds up (state §0.361): one rule for whose quota a team's is.
+ */
+export function teamQuotaFor(members, period, fiscalYear) {
+    return (Array.isArray(members) ? members : []).reduce((s, u) => s + userQuotaFor(u, period, fiscalYear), 0);
 }
 
 // ── Pipeline movement, last N days ───────────────────────────────────────────

@@ -141,7 +141,7 @@ export default function ModalLayer() {
         handleSave, handleSaveAccount, handleSaveContact, handleSaveTask, handleSaveActivity,
         handleDeleteActivity, handleDeleteTask, handleLogActivity, saveDealNote,
         addAudit, softDelete, showConfirm, loadOpportunities, loadAccounts,
-        loadContacts, loadTasks, loadActivities,
+        loadContacts, loadTasks, loadActivities, loadLeads,
         setActiveTab, activeTab,
         setViewingContact, setViewingAccount,
         isMobile,
@@ -894,6 +894,7 @@ export default function ModalLayer() {
                     onClose={() => setShowLeadModal(false)}
                     onSaved={(lead) => {
                         setLeads(prev => [...(prev||[]), lead]);
+                        if (!lead.orgId) loadLeads();   // the window's own copy (an earlier press had stored it): whose it is is read back (state §0.361)
                     }}
                     onSavedOpenCockpit={(id) => {
                         setShowLeadModal(false);
@@ -920,7 +921,11 @@ export default function ModalLayer() {
                         // 18b15: commit what actually landed BEFORE raising, or a
                         // failure in a later chunk discards rows already written
                         // server-side and state disagrees with the database.
-                        if (res.landed.length > 0) setLeads(prev => [...(prev || []), ...res.landed]);
+                        // Whose each one is is the server's (a name in the file, resolved to a member): the list is read
+                        // again for it, as a deal import's is — a lead with no owner id is nobody's in Reports (state §0.361).
+                        // Waited for under the window's "Importing…", so no press on the list is undone by a read begun before it.
+                        if (res.landed.length > 0) { setLeads(prev => [...(prev || []), ...res.landed.map(r => ({ ...r, orgId: askedOrg }))]); await loadLeads(); }
+                        if (!stillOrg(askedOrg)) return stopped();
                         // The receipt the other three importers end on (§0.249, the review's round 2): a chunk that failed
                         // after earlier ones landed throws an ImportError carrying how many leads were saved, and the
                         // modal says them on its Results — it threw the words alone, stayed on Preview, and a second

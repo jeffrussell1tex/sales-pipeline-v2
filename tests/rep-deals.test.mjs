@@ -9,40 +9,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { repDeals, dealRowOf, dealRepOf } from '../src/utils/repDeals.js';
+import { repDeals, dealRowOf } from '../src/utils/repDeals.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
+// Deals by owner id (state §0.361): Karen's carry whatever name they were saved under.
+const ORG = { orgId: 'org_rd' };
+const KAREN = 'usr_rd_karen';
+const of = (ownerId, o) => ({ orgId: 'org_rd', ownerId, ...o });
 const WON = [
-    { id: 'w1', opportunityName: 'Beacon Metals — CRM', account: 'Beacon Metals', salesRep: 'Karen Russell', stage: 'Closed Won', arr: '120000', implementationCost: 5000, wonDate: '2026-08-20', createdDate: '2026-06-01' },
-    { id: 'w2', opportunityName: 'Acme rollout', account: 'Acme', assignedTo: 'Karen Russell', stage: 'Closed Won', arr: 40000, stageChangedDate: '2026-09-01' },
-    { id: 'w3', opportunityName: 'Undated win', account: 'Nowhere', salesRep: 'Karen Russell', stage: 'Closed Won', arr: 1000 },
-    { id: 'w4', opportunityName: 'Someone else', account: 'Other', salesRep: 'Savannah Miller', stage: 'Closed Won', arr: 999999, wonDate: '2026-08-25' },
-    { id: 'w5', opportunityName: 'Filed wrong', account: 'X', salesRep: 'Karen Russell', stage: 'Closed Lost', arr: 77, lostDate: '2026-08-01' },
+    { orgId: 'org_rd', ownerId: 'usr_rd_karen', id: 'w1', opportunityName: 'Beacon Metals — CRM', account: 'Beacon Metals', salesRep: 'Karen Russell', stage: 'Closed Won', arr: '120000', implementationCost: 5000, wonDate: '2026-08-20', createdDate: '2026-06-01' },
+    { orgId: 'org_rd', ownerId: 'usr_rd_karen', id: 'w2', opportunityName: 'Acme rollout', account: 'Acme', salesRep: 'Karen Before', stage: 'Closed Won', arr: 40000, stageChangedDate: '2026-09-01' },
+    { orgId: 'org_rd', ownerId: 'usr_rd_karen', id: 'w3', opportunityName: 'Undated win', account: 'Nowhere', salesRep: 'Karen Russell', stage: 'Closed Won', arr: 1000 },
+    of('usr_rd_savannah', { id: 'w4', opportunityName: 'Someone else', account: 'Other', salesRep: 'Savannah Miller', stage: 'Closed Won', arr: 999999, wonDate: '2026-08-25' }),
+    of('usr_rd_other', { id: 'w6', opportunityName: 'Another Karen Russell', account: 'Other', salesRep: 'Karen Russell', stage: 'Closed Won', arr: 1, wonDate: '2026-08-25' }),
+    of(null, { id: 'w7', opportunityName: 'Nobody\'s', account: 'Other', salesRep: 'Karen Russell', stage: 'Closed Won', arr: 1, wonDate: '2026-08-25' }),
+    { ...of(KAREN, { id: 'w8', stage: 'Closed Won', arr: 1 }), orgId: 'org_rd_b' },
+    { orgId: 'org_rd', ownerId: 'usr_rd_karen', id: 'w5', opportunityName: 'Filed wrong', account: 'X', salesRep: 'Karen Russell', stage: 'Closed Lost', arr: 77, lostDate: '2026-08-01' },
 ];
 const LOST = [
-    { id: 'l1', opportunityName: 'Dunder', account: 'Dunder', salesRep: 'Karen Russell', stage: 'Closed Lost', arr: 30000, lostDate: '2026-08-28', lostCategory: 'Timing', lostReason: 'went dark',
+    { orgId: 'org_rd', ownerId: 'usr_rd_karen', id: 'l1', opportunityName: 'Dunder', account: 'Dunder', salesRep: 'Karen Russell', stage: 'Closed Lost', arr: 30000, lostDate: '2026-08-28', lostCategory: 'Timing', lostReason: 'went dark',
       stageHistory: [{ stage: 'Proposal' }, { stage: 'Closed Lost', prevStage: 'Proposal' }] },
-    { id: 'l2', opportunityName: 'Initech', account: 'Initech', salesRep: 'Karen Russell', stage: 'Closed Lost', arr: 10000, stageChangedDate: '2026-07-02', lostReason: 'Chose competitor' },
+    { orgId: 'org_rd', ownerId: 'usr_rd_karen', id: 'l2', opportunityName: 'Initech', account: 'Initech', salesRep: 'Karen Russell', stage: 'Closed Lost', arr: 10000, stageChangedDate: '2026-07-02', lostReason: 'Chose competitor' },
 ];
 
 // ── the regression ───────────────────────────────────────────────────────────
 
 test('REGRESSION: the rep view lists only that rep\'s deals, newest close first, with totals', () => {
-    const d = repDeals(WON, LOST, 'Karen Russell');
-    assert.deepEqual(d.won.map(r => r.id), ['w2', 'w1', 'w3'], 'assignedTo counts; the undated deal sorts last; the other rep is absent');
+    const d = repDeals(WON, LOST, KAREN, ORG);
+    assert.deepEqual(d.won.map(r => r.id), ['w2', 'w1', 'w3'], 'the deal under her old name counts; the undated deal sorts last; another rep\'s, a namesake\'s, nobody\'s and another org\'s are absent');
     assert.deepEqual(d.lost.map(r => r.id), ['l1', 'l2']);
     assert.deepEqual(d.totals, { wonCount: 3, wonArr: 161000, wonImpl: 5000, lostCount: 2, lostArr: 40000, winRate: 3 / 5 });
 });
 
 test('a deal handed to the wrong list is dropped, not mis-filed', () => {
-    const d = repDeals(WON, LOST, 'Karen Russell');
+    const d = repDeals(WON, LOST, KAREN, ORG);
     assert.ok(!d.won.some(r => r.id === 'w5'), 'a Closed Lost deal in the won list');
     assert.ok(!d.lost.some(r => r.id === 'w5'));
 });
 
 test('no closed deals: empty lists, zero totals, win rate null — never 0% or NaN', () => {
-    assert.deepEqual(repDeals([], [], 'Karen Russell').totals, { wonCount: 0, wonArr: 0, wonImpl: 0, lostCount: 0, lostArr: 0, winRate: null });
+    assert.deepEqual(repDeals([], [], KAREN, ORG).totals, { wonCount: 0, wonArr: 0, wonImpl: 0, lostCount: 0, lostArr: 0, winRate: null });
     assert.deepEqual(repDeals(null, undefined, 'x').won, []);
 });
 
@@ -65,22 +72,15 @@ test('a row carries the close day, cycle, exit stage and the loss bucket the oth
     assert.equal(dealRowOf({}).name, '(unnamed deal)');
 });
 
-test('dealRepOf resolves the way the leaderboard does: salesRep, else assignedTo', () => {
-    assert.equal(dealRepOf({ salesRep: 'A', assignedTo: 'B' }), 'A');
-    assert.equal(dealRepOf({ assignedTo: 'B' }), 'B');
-    assert.equal(dealRepOf({}), '');
-    assert.equal(dealRepOf(null), '');
-});
-
 // ── the Performance tab renders it for ONE rep, from the leaderboard's sets ──
 
 test('the Performance sub-tab lists the sliced rep\'s won and lost deals with totals, from the period-filtered sets', () => {
     const src = read('src/Tabs/ReportsTab.jsx');
     assert.ok(src.includes("import { repDeals } from '../utils/repDeals';"));
     assert.ok(src.includes('{reportsRep && (() => {'), 'rendered only when the Rep slicer names one rep');
-    assert.ok(src.includes('const d = repDeals(wonOpps, lostOpps, reportsRep);'), 'the same sets the leaderboard sums — one number, not two');
-    assert.ok(src.includes('Won deals — {reportsRep}'));
-    assert.ok(src.includes('Lost deals — {reportsRep}'));
+    assert.ok(src.includes('const d = repDeals(wonOpps, lostOpps, reportsRep, inThisOrg);'), 'the same sets the leaderboard sums — one number, not two');
+    assert.ok(src.includes('Won deals — {repName2c}'));
+    assert.ok(src.includes('Lost deals — {repName2c}'));
     assert.ok(src.includes('{d.totals.wonCount} won · {fmt2c(d.totals.wonArr)} ARR'), 'the won total');
     assert.ok(src.includes('{d.totals.lostCount} lost · {fmt2c(d.totals.lostArr)} ARR'), 'the lost total');
     assert.ok(src.includes("d.totals.wonImpl > 0 &&"), 'implementation cost named only when there is some');

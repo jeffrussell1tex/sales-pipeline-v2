@@ -561,15 +561,16 @@ export const handler = async (event) => {
     // Reports tab over it, where the rosters count reps BY ROLE and the Team /
     // Territory slices group by team and territory. Without the role every name
     // in this directory counted as a rep — Admins included. So a whole-org reader
-    // also gets role, team and territory; still no email, quota or profile.
+    // also gets role, team and territory, and the team's id (state §0.361: Reports' Team slice goes by it, so a renamed
+    // team keeps its members); still no email, quota or profile.
     const wholeOrgReader = crmReadScope(userRole) === 'all';
     const DIRECTORY_FIELDS = (row) => (wholeOrgReader
-        ? { id: row.id, name: row.name, active: row.active, role: row.role, userType: row.role, team: row.team, territory: row.territory }
+        ? { id: row.id, name: row.name, active: row.active, role: row.role, userType: row.role, team: row.team, teamId: row.teamId || null, territory: row.territory }
         : { id: row.id, name: row.name, active: row.active });
 
     if (event.httpMethod === 'GET' && !ADMIN_ROLES.includes(userRole)) {
         try {
-            const rows = await db.select({ id: users.id, name: users.name, active: users.active, role: users.role, team: users.team, territory: users.territory })
+            const rows = await db.select({ id: users.id, name: users.name, active: users.active, role: users.role, team: users.team, territory: users.territory, teamId: sql`${users.profile}->>'teamId'` })
                 .from(users).where(eq(users.orgId, orgId)).orderBy(asc(users.name));
             return {
                 statusCode: 200,

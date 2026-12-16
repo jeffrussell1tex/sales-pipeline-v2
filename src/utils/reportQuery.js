@@ -30,7 +30,7 @@
 import { dayOf, inRange, periodRange } from './reportPeriod.js';
 import { categoryLabel } from './stages.js';
 import { closeDayOf, cycleDaysOf, medianOf } from './pipelineReport.js';
-import { activityRepOf } from './reportScope.js';
+import { inMembers } from './recordOwner.js';
 import { lossBucketOf } from './lossAnalysis.js';
 import { openStagesOf, CLOSED_STAGES } from './stageOrder.js';
 import { parseLocalDate, isoLocal } from './dateLocal.js';
@@ -133,7 +133,7 @@ const LEAD_METRICS = [
 ];
 
 const ACTIVITY_DIMS = [
-    D('rep',     'Rep',     'text',  (a) => str(activityRepOf(a)) || 'Unassigned'),
+    D('rep',     'Rep',     'text',  (a) => str(a.author) || 'Unassigned'),
     D('type',    'Type',    'text',  (a) => str(a.type) || NONE),
     D('date',    'Date',    'month', (a, ctx) => monthOf(a.date || a.createdAt, ctx) || NONE),
     D('outcome', 'Outcome', 'text',  (a) => str(a.outcome) || NONE, true),
@@ -291,17 +291,8 @@ const sourceDayOf = {
     Activity:      (a, ctx) => dayIn(a.date || a.createdAt, ctx),
 };
 
-const buildContext = (data, today, timezone) => {
-    const opps = Array.isArray(data?.opportunities) ? data.opportunities : [];
-    const acts = Array.isArray(data?.activities) ? data.activities : [];
-    const lastActivityByOpp = new Map();
-    const activityCountByOpp = new Map();
-    for (const a of acts) {
-        if (!a?.opportunityId) continue;
-        activityCountByOpp.set(a.opportunityId, (activityCountByOpp.get(a.opportunityId) || 0) + 1);
-        const d = dayOf(a.date || a.createdAt, timezone);
-        if (d && (!lastActivityByOpp.has(a.opportunityId) || lastActivityByOpp.get(a.opportunityId) < d)) lastActivityByOpp.set(a.opportunityId, d);
-    }
+// Each account's deals, by the account's id — the Accounts source's money, and which accounts hold a deal.
+export function dealsByAccount(opps, accounts) {
     const oppsByAccount = new Map();
     // A deal's money goes to the account it stands on (state §0.210): by its id — one merged into another, the
     // account it was merged into (survivorOf, through the accounts given) — else, for a deal with no id, the live
@@ -309,7 +300,7 @@ const buildContext = (data, today, timezone) => {
     // merge renamed (another case or spacing) or one stored after the merge — the one live account they were merged
     // into, none when they lead to more than one (mergedInto's rule). A merged-away account is no row of a report, so
     // no deal is counted on one; a deal whose account's survivor the list does not hold is counted on none.
-    const accts = Array.isArray(data?.accounts) ? data.accounts.filter(Boolean) : [];
+    const accts = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
     const accountById = new Map(accts.map(a => [a.id, a]));
     const byName = new Map(unarchived(accts).map(a => [str(a.name).toLowerCase(), a.id]));
     const goneTo = new Map();
@@ -334,6 +325,36 @@ const buildContext = (data, today, timezone) => {
         if (!oppsByAccount.has(id)) oppsByAccount.set(id, []);
         oppsByAccount.get(id).push(o);
     }
+    return oppsByAccount;
+}
+
+/**
+ * The accounts a narrowed report reads (state §0.361; Jeff, 14 Dec, Q9: "Both"): those a member of the set owns, and every
+ * account holding one of the narrowed deals, so a member's own book stays and so does what they sold on another member's
+ * account. `ownOnly` — a Sales Rep's: the accounts they own, alone (Q8). `ids` null is no narrowing. These are the rows:
+ * which account a deal stands on is read from the whole list (runReport's `allAccounts`), so it is the same for everyone.
+ */
+export function accountsInReport(accounts, deals, ids, { orgId, ownOnly = false } = {}) {
+    const list = (Array.isArray(accounts) ? accounts : []).filter(Boolean);
+    if (ids === null) return list;
+    const holding = ownOnly ? new Map() : dealsByAccount(Array.isArray(deals) ? deals : [], list);
+    return list.filter(a => inMembers(a, ids, { orgId }) || holding.has(a.id));
+}
+
+const buildContext = (data, today, timezone) => {
+    const opps = Array.isArray(data?.opportunities) ? data.opportunities : [];
+    const acts = Array.isArray(data?.activities) ? data.activities : [];
+    const lastActivityByOpp = new Map();
+    const activityCountByOpp = new Map();
+    for (const a of acts) {
+        if (!a?.opportunityId) continue;
+        activityCountByOpp.set(a.opportunityId, (activityCountByOpp.get(a.opportunityId) || 0) + 1);
+        const d = dayOf(a.date || a.createdAt, timezone);
+        if (d && (!lastActivityByOpp.has(a.opportunityId) || lastActivityByOpp.get(a.opportunityId) < d)) lastActivityByOpp.set(a.opportunityId, d);
+    }
+    // Over every account, where the rows handed in are a narrowed few (state §0.361): a name two accounts share, or one only
+    // merged-away accounts have, led to another account once the others were left out.
+    const oppsByAccount = dealsByAccount(opps, data?.allAccounts ?? data?.accounts);
     return { today, timezone, lastActivityByOpp, activityCountByOpp, oppsByAccount };
 };
 
@@ -354,7 +375,8 @@ const stageRank = (stages) => { const m = new Map(); stages.forEach((s, i) => m.
 /**
  * Run a report definition over the datasets.
  *   def:  { source, dims: [ref…], metrics: [ref…], period: 'all'|'FY'|'Q1'..'Q4'|'custom', from, to, where: [{ id, op, value }…], limit }
- *   data: { opportunities, accounts, leads, activities, pipelines, settings }
+ *   data: { opportunities, accounts, leads, activities, pipelines, settings, allAccounts? }
+ *         allAccounts: the whole list, where `accounts` is narrowed — which account each deal stands on is read from it
  *   opts: { today: Date, fiscalStart: number, timezone: string }  — timezone: read each record's instant in that zone
  *         (a scheduled delivery's, whose `today` is its day there — state §0.338); none, the local clock
  * → { source, dims, metrics, rows: [{ keys: [v…], values: { [metric.id]: number|null }, n }], totals, count, scanned, groups, period, where, dropped, warnings }

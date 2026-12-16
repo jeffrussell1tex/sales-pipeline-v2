@@ -338,8 +338,8 @@ test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals
     const opps = memoOf(r, 'ActivityHistoryTab', 'accOpps');
     // The links the tab works out once (its `links` memo, run): over the accounts the scope holds.
     const linksMemo = memoOf(r, 'ActivityHistoryTab', 'links');
-    const scope = (selectedAccount, accounts = ACCOUNTS) => ({ selectedAccount, opportunities: DEALS, activities: [], tasks: [],
-        links: runSlice(linksMemo, { accountLinks, accounts, opportunities: DEALS, contacts: CONTACTS })(),
+    const scope = (selectedAccount, accounts = ACCOUNTS, more = {}) => ({ selectedAccount, opportunities: DEALS, linkDeals: DEALS, activities: [], tasks: [], ...more,
+        links: runSlice(linksMemo, { accountLinks, accounts, linkDeals: DEALS, contacts: CONTACTS })(),
         belongsToAccount, inPeriod: () => true, taskDay, lossBucketOf: () => '' });
     const dealsIn = (evs) => evs.map((e) => e.id.replace(/^opp_(won|lost|open)_/, '')).sort();
     assert.deepEqual(dealsIn(runSlice(events, scope(unit))()), ['opp_shell_unit'], 'REGRESSION (state §0.339, "Neither twin"): the unit read the old id-less deal of its name — the site did too');
@@ -352,9 +352,14 @@ test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals
     assert.deepEqual(ids(runSlice(s209, wasScope(unit))()).sort(), ['opp_shell_old', 'opp_shell_unit'], "§0.209's line: each twin read the id-less deal");
     const oldOpps = byOld("(o.account||o.accountName||'').toLowerCase() === (selectedAccount.name||'').toLowerCase()");
     assert.deepEqual(ids(runSlice(oldOpps, wasScope(unit))()).sort(), ['opp_shell_old', 'opp_shell_site', 'opp_shell_unit'], "the old line: the unit read the site's deal too");
+    // Under a slice (state §0.361) the deals listed are the picked member's; a call they logged on a colleague's deal still
+    // stands on that deal's account, under the deal's name — and that deal, with its money, is not listed.
+    const sliced = { opportunities: DEALS.filter((d) => d.id === 'opp_shell_site'), activities: [{ id: 'act_other', type: 'Call', subject: 'Help', opportunityId: 'opp_shell_unit', date: '2026-10-12' }] };
+    assert.deepEqual(runSlice(events, scope(unit, ACCOUNTS, sliced))().map((e) => `${e.id} | ${e.sub}`), ['act_act_other | Unit deal'], 'REGRESSION: the slice took the deal, and the call on it with it');
+    assert.deepEqual(runSlice(opps, scope(unit, ACCOUNTS, sliced))(), [], 'its money is not the slice\'s');
     // Both memos are worked out again when the links change — the accounts (a merge, its Undo), the deals, the contacts.
-    assert.ok(r.includes('    const links = React.useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);'), 'links');
-    assert.ok(r.includes('    }, [selectedAccount, activities, tasks, opportunities, links, period, periodCutoff]);'), 'accountEvents');
+    assert.ok(r.includes('    const links = React.useMemo(() => accountLinks({ accounts, deals: linkDeals, contacts }), [accounts, linkDeals, contacts]);'), 'links');
+    assert.ok(r.includes('    }, [selectedAccount, activities, tasks, opportunities, linkDeals, links, period, periodCutoff]);'), 'accountEvents');
     assert.ok(r.includes('    }, [selectedAccount, opportunities, links, period, periodCutoff]);'), 'accOpps');
 });
 
@@ -381,23 +386,25 @@ test('C4 — Reports → Contact history: the contact a merge kept lists the act
     const r = read(REPORTS);
     const events = memoOf(r, 'ActivityHistoryTab', 'contactEvents');
     const opps = memoOf(r, 'ActivityHistoryTab', 'conOpps');
-    const scope = (selectedContact, contacts = CONTACTS) => ({ selectedContact, contacts, opportunities: DEALS, activities: ACTIVITIES, tasks: TASKS,
+    const scope = (selectedContact, contacts = CONTACTS, more = {}) => ({ selectedContact, contacts, opportunities: DEALS, linkDeals: DEALS, activities: ACTIVITIES, tasks: TASKS, ...more,
         standsFor, linkedToContact, inPeriod: () => true, taskDay, lossBucketOf: () => '' });
     const eventIds = (evs) => evs.map((e) => e.id).sort();
     assert.deepEqual(eventIds(runSlice(events, scope(LEE))()), ['act_act_lee', 'act_act_orphan', 'opp_open_opp_lee', 'task_task_chip'],
         "REGRESSION: the survivor's history misses the call and the task that still name the Lee merged into it");
     assert.deepEqual(ids(runSlice(opps, scope(LEE))()), ['opp_lee'], 'and the deal naming him');
+    const sliced = { opportunities: [], activities: [{ id: 'act_other', type: 'Call', subject: 'Help', opportunityId: 'opp_lee', date: '2026-10-12' }], tasks: [] };
+    assert.deepEqual(runSlice(events, scope(LEE, CONTACTS, sliced))().map((e) => `${e.id} | ${e.sub}`), ['act_act_other | Lee deal'], 'a call on a colleague\'s deal naming him still stands here; the deal is not listed (state §0.361)');
     const back = undone(CONTACTS, 'con_lee_dup');
     assert.deepEqual(eventIds(runSlice(events, scope(LEE, back))()), ['act_act_lee'], 'Undo: the restored Lee holds them again');
     assert.deepEqual(ids(runSlice(opps, scope(LEE, back))()), []);
     const oldEvents = asWas(events, [
         ['const cIds = [...standsFor(selectedContact, contacts)];', 'const cId = selectedContact.id;'],
-        ['return ids.some(id => cIds.includes(id));', 'return ids.includes(cId);'],
+        ['.some(id => cIds.includes(id));', '.includes(cId);'],
         ['if (!cIds.some(id => linkedToContact(a, id, conOppIds))) return;', 'if (!linkedToContact(a, cId, conOppIds)) return;'],
         ['if (!cIds.some(id => linkedToContact(t, id, conOppIds))) return;', 'if (!linkedToContact(t, cId, conOppIds)) return;'],
     ]);
     assert.deepEqual(eventIds(runSlice(oldEvents, scope(LEE))()), ['act_act_lee'], 'the old lines: only his own');
-    assert.ok(r.includes('    }, [selectedContact, activities, tasks, opportunities, contacts, period, periodCutoff]);'), 'contactEvents: again when the contacts change');
+    assert.ok(r.includes('    }, [selectedContact, activities, tasks, opportunities, linkDeals, contacts, period, periodCutoff]);'), 'contactEvents: again when the contacts change');
     assert.ok(r.includes('    }, [selectedContact, opportunities, contacts, period, periodCutoff]);'), 'conOpps');
 });
 

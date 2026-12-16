@@ -201,8 +201,8 @@ const callsOf = (src, name) => {
 };
 
 // quarterAttainment too (state §0.350): handed no period it reads no quota — Home, Sales Manager and the digest name one.
-const READERS = [['userQuotaFor', 3], ['teamQuotaFor', 4], ['quotaPlanOf', 2], ['quarterAttainment', 3]];
-test('THE GUARD: every quota reader names its fiscal year — userQuotaFor takes 3 arguments, teamQuotaFor 4, quotaPlanOf 2 and quarterAttainment 3 (its period carries the year), everywhere in src and the functions, under its own name', () => {
+const READERS = [['userQuotaFor', 3], ['teamQuotaFor', 3], ['quotaPlanOf', 2], ['quarterAttainment', 3]];
+test('THE GUARD: every quota reader names its fiscal year — userQuotaFor and teamQuotaFor take 3 arguments, quotaPlanOf 2 and quarterAttainment 3 (its period carries the year), everywhere in src and the functions, under its own name', () => {
     let seen = 0;
     for (const f of [...walk(SRC), ...walk(FUNCTIONS)]) {
         const src = code(readFileSync(f, 'utf8'));
@@ -472,12 +472,12 @@ test('Home and Reports read the member\'s own plan for the year they show', () =
     assert.ok(home.includes("{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : 'No quota set'}"), 'no quota is said — never "of $0"');
     const rep = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(rep.includes('    const quotaUsers = withOwnPlans(settings.users, myProfileHere);'));
-    assert.ok(rep.includes('    const quotaUsersS = withOwnPlans(settings?.users, myProfileHere);'));
+    assert.ok(rep.includes('    const quotaUsersS = quotaHidden ? (settings?.users || []) : withOwnPlans(settings?.users, myProfileHere);'));
     assert.ok(rep.includes('            const forecast = repsD.reduce((s,u)=>s+userQuotaFor(u, `Q${qt.q}`, qt.fiscalYear),0);'), 'a past quarter reads its own year');
     assert.ok(rep.includes('            const qQuota = userQuotaFor(repUserSC, `Q${qt.q}`, qt.fiscalYear);'));
     for (const line of [
-        '                            const visibleUsers2 = quotaUsers.filter(u=>{',
-        '                              const rUser = quotaUsers.find(u=>u.name===rep);',
+        '                const roster = withOwnRole(quotaUsers, myIdHere, userRole);',
+        '                const scopeSellers = sellersIn(roster, visibleAllPipelines, scopeIds, inThisOrg);',
         "    const totalQ  = quotaUsersS.reduce((s,u)=>s+userQuotaFor(u,'FY',paceFY), 0);",
         "        const repsD = quotaUsersS.filter(u=>u.name&&u.userType!=='Admin'&&u.userType!=='Manager');",
         '        const repUserSC = quotaUsersS.find(u=>u.name===repNameSC);',
@@ -530,7 +530,7 @@ test('no quota is said, never "0%" or "of $0": Reports Performance and the score
     const rep = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(rep.includes("label:'Team attainment', value:totalQuota2>0 ? attainPct2.toFixed(0)+'%' : '—',"), 'All time and custom dates have no quota');
     assert.ok(rep.includes("{r.quota>0 ? Math.round(r.attain*100)+'%' : '—'}") && rep.includes("{r.quota>0 ? fmt2(r.quota) : '—'}"), 'the leaderboard');
-    assert.ok(rep.includes("{repQuota>0 ? Math.round(attainPct*100)+'%' : '—'}") && rep.includes("{repQuota>0 ? 'Quota' : 'No quota'}"), 'the scorecard ring');
+    assert.ok(rep.includes("{repQuota>0 ? Math.round(attainPct*100)+'%' : '—'}") && rep.includes("{repQuota>0 ? 'Quota' : quotaHidden ? 'Not shown' : 'No quota'}"), 'the scorecard ring');
     const m = code(read('src/Tabs/SalesManagerTab.jsx'));
     assert.ok(m.includes('{teamQuota > 0 ? `of ${fmtV(teamQuota)}` : `no quota set for ${period.label}`}'), 'the Forecast tab');
     assert.ok(m.includes("{rs.quota > 0 ? fmtV(rs.quota) : '—'}") && m.includes("{ v:rs.quota > 0 ? fmtV(rs.quota) : '—', l:'quota'  },"), 'the ledger and the Team cards');
@@ -539,7 +539,7 @@ test('no quota is said, never "0%" or "of $0": Reports Performance and the score
     assert.ok(m.includes("{teamQuota > 0 ? fmtV(teamQuota) : '—'}"), "the ledger's Team Total");
     assert.equal((m.match(/color:rs\.attainPct !== null \? rs\.healthColor : T\.inkMuted/g) || []).length, 2, 'a dash is never health-coloured (the Team card, the Today row)');
     assert.ok(rep.includes("color:r.quota>0?attainColor:T.inkMuted") && rep.includes("color:repQuota>0?attainColor:T.inkMuted"), 'a dash is never red or amber');
-    assert.ok(rep.includes("sub:totalQuota2>0 ? `${fmt2(closedWonValue2)} of ${fmt2(totalQuota2)}` : `${fmt2(closedWonValue2)} won · ${reportTimePeriod==='all'||reportTimePeriod==='custom' ? 'these dates have no quota' : 'no quota set'}`,"), 'the KPI never reads "of $0"');
+    assert.ok(rep.includes("sub:totalQuota2>0 ? `${fmt2(closedWonValue2)} of ${fmt2(totalQuota2)}` : `${fmt2(closedWonValue2)} won · ${reportTimePeriod==='all'||reportTimePeriod==='custom' ? 'these dates have no quota' : quotaHidden ? 'quotas are shown to Admins and Managers' : 'no quota set'}`,"), 'the KPI never reads "of $0"');
     assert.ok(rep.includes("{currentQ.forecast>0 ? fmtShort(currentQ.forecast) : '—'}") && rep.includes("{currentQ.forecast>0 ? fmtShort(Math.max(0,currentQ.forecast-currentQ.actual)) : '—'}"), 'Forecast vs actual');
     const home = code(read('src/Tabs/HomeTab.jsx'));
     order(between(home, 'function QuotaBar(', '\n}'),

@@ -613,7 +613,8 @@ const WHOLE_READS = {
         ['accounts', 'const data = { opportunities: visibleAllPipelines || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} };', 1, "Home's reports: the report data handed whole to runReport (reportQuery.js), which leaves merged-away accounts out of the Accounts source and counts a deal on one on its survivor (state §0.210; tests/merged-away-cleanup.test.mjs C15)", STAY],
     ],
     'src/Tabs/ReportsTab.jsx': [
-        ['accounts', 'const builderData = () => ({ opportunities: reportsOpps || [], accounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });', 1, "the report builder's data handed whole to runReport, which leaves merged-away accounts out (state §0.210; C15)", STAY],
+        ['accounts', 'builderAccounts={accountsInReport(accounts, reportsOpps, scopeIds, { ...inThisOrg, ownOnly: !canSeeAll })}', 1, "the report builder's accounts, narrowed to the scope's (state §0.361): the rows of the Accounts source, which runReport leaves merged-away ones out of (state §0.210; C15, tests/report-scope.test.mjs)", STAY],
+        ['accounts', 'const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });', 1, "the whole list beside the narrowed one (state §0.361): runReport reads a deal on a merged-away account onto its survivor through it, and draws no row of it (tests/report-scope.test.mjs)", STAY],
         ['contacts', 'const oppContacts = (contacts||[]).filter(c =>', 1, "a deal's people by their ids — a contact merge rewrites a deal's contactIds (merge.mjs); a stale whole-row save writing one back is OPEN_ITEMS §4.7's stale-write edge", STAY],
     ],
     'src/components/rails/AccountRail.jsx': [

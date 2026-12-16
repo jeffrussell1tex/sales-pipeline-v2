@@ -843,7 +843,7 @@ export const ROWS = {
         ['GET no query', [
             'Admin Manager: users=mine,theirs,none ; from users where org_id = \'org_a\' order by name asc',
             'User Technician ReadOnly Nonsense: users=mine,theirs,none {directory} ; from users where org_id = \'org_a\' order by name asc ; less than an Admin: users.clerkUserId left out, users.email left out, users.userType left out, users.role left out, users.team left out, users.territory left out, users.quota left out, users.teamJoinedAt left out',
-            'Dispatcher: users=mine,theirs,none {directory} ; from users where org_id = \'org_a\' order by name asc ; less than an Admin: users.clerkUserId left out, users.email left out, users.quota left out, users.teamJoinedAt left out',
+            'Dispatcher: users=mine,theirs,none {directory} ; from users where org_id = \'org_a\' order by name asc ; less than an Admin: users.teamId added, users.clerkUserId left out, users.email left out, users.quota left out, users.teamJoinedAt left out',
         ], {
             'users': 'active clerkUserId email id name quota role team teamJoinedAt territory userType',
         }],

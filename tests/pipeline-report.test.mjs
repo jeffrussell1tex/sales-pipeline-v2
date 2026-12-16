@@ -9,7 +9,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, closeDayOf, openPipelineByRep, cycleDaysOf, medianOf, closeDayInRange, lastQuarters } from '../src/utils/pipelineReport.js';
-import { repsInScopeOf } from '../src/utils/reportScope.js';
 
 // ── quotas (state §0.203: a plan per fiscal year; a quarter reads its own year's plan) ──────────────
 
@@ -18,7 +17,6 @@ const KAREN    = { name: 'Karen Russell',   userType: 'User', quotaPlans: { '202
 const SAVANNAH = { name: 'Savannah Miller', userType: 'User', quotaPlans: { '2027': plan(1000000, [100000, 100000, 300000, 500000]) } };
 const ADMIN    = { name: 'Jeff Russell',    userType: 'Admin', quotaPlans: { '2027': plan(999999, [0, 0, 0, 999999]) } };
 const OLD_KEYS = { name: 'Old Keys',        userType: 'User', quotaType: 'annual', annualQuota: 400000, q1Quota: 100000 };
-const USERS = [KAREN, SAVANNAH, ADMIN, { name: 'Ryan Algie', userType: 'Technician' }, OLD_KEYS];
 
 test('REGRESSION: a quarter reads its own quarter of its own year\'s plan — a ramp, never the year ÷ 4', () => {
     assert.equal(userQuotaFor(KAREN, 'Q4', 2027), 175000);
@@ -43,18 +41,17 @@ test('the year is the plan\'s yearly figure; any other period, or no year named,
 test('no plan, no user: 0 — never a made-up number', () => {
     assert.equal(userQuotaFor({ name: 'x' }, 'Q1', 2027), 0);
     assert.equal(userQuotaFor(null, 'FY', 2027), 0);
-    assert.equal(teamQuotaFor([], 'FY', {}, 2027), 0);
+    assert.equal(teamQuotaFor([], 'FY', 2027), 0);
+    assert.equal(teamQuotaFor(undefined, 'FY', 2027), 0);
 });
 
-test('REGRESSION: the team quota is the reps\' plans for the year, not $175,000', () => {
-    assert.equal(teamQuotaFor(USERS, 'FY', {}, 2027), 1500000, 'Admin excluded; the technician and the old keys have none');
-    assert.equal(teamQuotaFor(USERS, 'Q3', {}, 2027), 425000);
-    assert.equal(teamQuotaFor(USERS, 'FY', {}, 2026), 400000, 'only Karen planned FY2026');
-});
-
-test('the team quota follows the slice', () => {
-    assert.equal(teamQuotaFor(USERS, 'FY', { rep: 'Karen Russell' }, 2027), 500000);
-    assert.equal(teamQuotaFor(USERS.map(u => ({ ...u, team: u.name === 'Savannah Miller' ? 'West' : 'East' })), 'Q4', { team: 'West' }, 2027), 500000);
+test('REGRESSION: the team quota is the plans of the members handed in for the year, not $175,000 — who sells in scope is the caller\'s (state §0.361)', () => {
+    const SELL = [KAREN, SAVANNAH, OLD_KEYS];
+    assert.equal(teamQuotaFor(SELL, 'FY', 2027), 1500000, 'the old keys have none');
+    assert.equal(teamQuotaFor(SELL, 'Q3', 2027), 425000);
+    assert.equal(teamQuotaFor(SELL, 'FY', 2026), 400000, 'only Karen planned FY2026');
+    assert.equal(teamQuotaFor([SAVANNAH], 'Q4', 2027), 500000);
+    assert.equal(teamQuotaFor([KAREN, ADMIN], 'FY', 2027), 1499999, 'an Admin who sells has their own plan counted, as on Sales Manager (§0.359)');
 });
 
 // ── movement ────────────────────────────────────────────────────────────────
@@ -151,37 +148,14 @@ test('ReportsTab: no $175,000, no att: 1.0, no Lost: 0; the helpers are what ren
     assert.doesNotMatch(src, /att: 1\.0/);
     assert.doesNotMatch(src, /fcPath/, 'no forecast line drawn from the actual');
     assert.doesNotMatch(src, /key:'lost',\s+label:'Lost',\s+value:0/);
-    assert.match(src, /const quota = teamQuotaFor\(quotaUsers, reportTimePeriod, \{ rep: reportsRep, team: reportsTeam, territory: reportsTerritory \}, currentFiscalYear\(fiscalStart\)\);/, 'the reps\' plans for this fiscal year, the member\'s own row filled (state §0.203)');
+    assert.ok(src.includes('const quota = quotaHidden ? 0 : teamQuotaFor(scopeSellers, reportTimePeriod, currentFiscalYear(fiscalStart));'), 'the plans for this fiscal year of the members who sell in scope');
     assert.match(src, /const mv = pipelineMovement\(reportsOpps,/);
     assert.match(src, /const fxHistory = closedWonByQuarter\(reportsOpps, fiscalStart,/);
-    assert.match(src, /const getUserQuota = \(u\) => userQuotaFor\(u, reportTimePeriod, currentFiscalYear\(fiscalStart\)\);/, 'the Performance leaderboard divides period revenue by period quota');
+    assert.match(src, /const getUserQuota = \(u\) => quotaHidden \? 0 : userQuotaFor\(u, reportTimePeriod, currentFiscalYear\(fiscalStart\)\);/, 'the Performance leaderboard divides period revenue by period quota');
     assert.doesNotMatch(src, /settings\.quotaData\?\.quarterlyQuota/, 'a field nothing writes');
 });
 
-// ── Batch 4b: the reps in scope, open pipeline by owner, and the last constants ─
-
-test('repsInScopeOf: the roster minus every non-rep role, narrowed by slice and scope, sorted', () => {
-    // Technician counted as a rep here until 30 Sep (§0.151): the set was Admin /
-    // Manager / ReadOnly, so a field tech sat in "per rep" and the rhythm grid.
-    // The non-rep roles are one list now (src/utils/roles.js NON_REP_ROLES).
-    const users = [
-        { name: 'Savannah Miller', userType: 'User', team: 'West' },
-        { name: 'Karen Russell',   userType: 'User', team: 'West' },
-        { name: 'Ryan Algie',      userType: 'Technician', team: 'Field' },
-        { name: 'Dana Dispatch',   userType: 'Dispatcher', team: 'Field' },
-        { name: 'Jeff Russell',    userType: 'Admin' },
-        { name: 'Boss',            userType: 'Manager' },
-        { name: 'Viewer',          userType: 'ReadOnly' },
-        { name: 'Legacy',          userType: undefined },
-        { userType: 'User' },
-    ];
-    assert.deepEqual(repsInScopeOf(users, {}, null), ['Karen Russell', 'Legacy', 'Savannah Miller'], 'a row with no role still counts, as it always has');
-    assert.deepEqual(repsInScopeOf(users, { team: 'West' }, null), ['Karen Russell', 'Savannah Miller']);
-    assert.deepEqual(repsInScopeOf(users, { team: 'Field' }, null), [], 'the technician and the dispatcher are not reps, whatever their team');
-    assert.deepEqual(repsInScopeOf(users, {}, ['Ryan Algie']), [], 'a technician in scope is still not a rep');
-    assert.deepEqual(repsInScopeOf(users, { team: 'West' }, ['Ryan Algie']), [], 'slice and scope both apply');
-    assert.deepEqual(repsInScopeOf(undefined, {}, null), []);
-});
+// ── Batch 4b: open pipeline by owner, and the last constants (the reps in scope: tests/report-scope.test.mjs) ─
 
 test('openPipelineByRep: open deals by rep, biggest first, closed and unowned skipped, top N', () => {
     const opps = [
@@ -210,8 +184,8 @@ test('ReportsTab: the last fabricated constants are gone and the Activity compar
     assert.match(src, /const comparedActivities = priorRangeR \? reportsActivities\.filter\(/);
     assert.match(src, /const cmpTotalActs\s+= comparedActivities \? comparedActivities\.length : null;/);
     assert.match(src, /const hasComparison3 = compareLabel3 && comparedActivities !== null;/);
-    assert.match(src, /const repsInScope3 = repsInScopeOf\(settings\.users,/);
-    assert.match(src, /reportsActivities\.filter\(a=>activityRepOf\(a\)===rep&&dayOf\(a\.date\|\|a\.createdAt\)===d\.date\)/, 'heat cells: unclipped set, local day');
+    assert.ok(src.includes('const rosterReps3 = repsInScopeOf(roster, scopeIds);'));
+    assert.ok(src.includes('const theirs = recordsOf(id, reportsActivities, inThisOrg);') && src.includes('const count = theirs.filter(a=>dayOf(a.date||a.createdAt)===d.date).length;'), 'heat cells: unclipped set, local day');
     assert.match(src, /c\.v===0\)\.length>=5\)/, 'the coaching threshold');
     // The builder's preview was openPipelineByRep(reportsOpps, 5) whatever the user
     // picked; since §0.133 it is the real query drawn by ReportChart.

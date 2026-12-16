@@ -339,7 +339,9 @@ const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
 // and says how many it leaves out (state §0.353): the bars were scaled to the eight drawn, so the 8th-lightest read full
 // beside reps holding five times as many. Exported for its test.
 export const LOAD_SHOWN = 8;
-export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassigned }) => {
+export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassigned, busy = false, setBusy }) => {
+    // `busy`: held while a press's saves are out (state §0.361) — each answer takes its lead out of the pool, so a second
+    // press would hand the ones still out to other reps. The tab's own state: a look at the Cockpit unmounts this panel.
     const pool = leads.filter(l => !l.ownerId);
     const unassigned = pool.length;
     // Load bars key on ownerId, never the display name (§18b22): a stale
@@ -393,18 +395,20 @@ export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShow
                 // "Auto-assign all does nothing" report happened.
                 const empty = pool.length === 0 || reps.length === 0;
                 return (<>
-            <button disabled={empty} onClick={() => {
-                if (pool.length === 0 || reps.length === 0) return;
-                pool.forEach((l, i) => {
+            <button disabled={empty || busy} onClick={async () => {
+                if (busy || pool.length === 0 || reps.length === 0) return;
+                setBusy(true);
+                await Promise.all(pool.map((l, i) => {
                     const rep = reps[i % reps.length];
                     // Auto-assign via parent saveLead passed through props
                     // Name-keyed payload on purpose: the server resolves the
                     // name to an ownerId (ownerIdForUpdate) and refuses ambiguity
                     // with a 409 rather than guessing.
-                    if (onSaveLead) onSaveLead(l.raw?.id || l.id, { assignedTo: rep.name, assignee: rep.name });
-                });
-            }} style={{ marginTop:10, width:'100%', background: empty ? T.surface2 : T.ink, color: empty ? T.inkMuted : T.surface, border: empty ? `1px solid ${T.border}` : 'none', borderRadius:T.r, padding:'7px 12px', fontSize:12, fontWeight:600, cursor: empty ? 'default' : 'pointer', fontFamily:T.sans, display:'inline-flex', alignItems:'center', justifyContent:'center', gap:6 }}>
-                Auto-assign all
+                    return onSaveLead ? onSaveLead(l.raw?.id || l.id, { assignedTo: rep.name, assignee: rep.name }) : null;
+                }));   // saveLead says its own refusals and never throws
+                setBusy(false);
+            }} style={{ marginTop:10, width:'100%', background: empty ? T.surface2 : T.ink, color: empty ? T.inkMuted : T.surface, opacity: busy ? 0.6 : 1, border: empty ? `1px solid ${T.border}` : 'none', borderRadius:T.r, padding:'7px 12px', fontSize:12, fontWeight:600, cursor: empty ? 'default' : 'pointer', fontFamily:T.sans, display:'inline-flex', alignItems:'center', justifyContent:'center', gap:6 }}>
+                {busy ? 'Assigning…' : 'Auto-assign all'}
             </button>
             {empty && (
                 <div style={{ marginTop:6, fontSize:11, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans, textAlign:'center' }}>
@@ -574,7 +578,7 @@ const TriageLane = ({ title, subtitle, leads, accent, icon, onOpenLead }) => {
     );
 };
 
-const TriageView = ({ leads, allLeads, reps, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope }) => {
+const TriageView = ({ leads, allLeads, reps, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
     const [statusFilter, setStatusFilter] = useState('all');
     const [selected,     setSelected    ] = useState({});
     const [search,       setSearch      ] = useState('');
@@ -818,7 +822,7 @@ const TriageView = ({ leads, allLeads, reps, onOpenLead, setLeads, showConfirm, 
                     {/* Org-wide lists on purpose — see the comment on DistributePanel. */}
                     {canDistribute && <RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps} onResolve={resolveRequest} onReview={onOpenLead} readError={requestsError}/>}
                     {!canDistribute && canEdit && requestsError && <RequestsUnread words={requestsError}/>}
-                    <DistributePanel leads={allLeads} reps={reps} onSaveLead={saveLead} canDistribute={canDistribute}
+                    <DistributePanel leads={allLeads} reps={reps} onSaveLead={saveLead} canDistribute={canDistribute} busy={distributing} setBusy={setDistributing}
                         onShowUnassigned={() => { setStatusFilter('unassigned'); if (showAllScope) showAllScope(); }}/>
                     <LeadSourcesPanel leads={leads}/>
                 </div>
@@ -1028,7 +1032,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
     );
 };
 
-const CockpitView = ({ leads, reps, saveLead, convertLead, logActivity, showConfirm, canEdit, canAssign, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest }) => {
+const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity, showConfirm, canEdit, canAssign, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest }) => {
     const sorted = useMemo(() => [...leads].sort((a,b) => b.score - a.score), [leads]);
     const [filter,     setFilter    ] = useState('all');
     // A deep-link id (row click, request Review, save-and-open) wins over the
@@ -1055,7 +1059,9 @@ const CockpitView = ({ leads, reps, saveLead, convertLead, logActivity, showConf
         return true;
     });
 
-    const selected = leads.find(l => l.id === selectedId) || sorted[0] || null;
+    // The lead picked stays in the pane when it leaves the list — handed to a rep while the scope is Mine (state §0.361): the
+    // pane moved to another lead under the next press.
+    const selected = leads.find(l => l.id === selectedId) || allLeads.find(l => l.id === selectedId) || sorted[0] || null;
 
     return (
         <div style={{ flex:1, minHeight:0, display:'flex', gap:12 }}>
@@ -1090,7 +1096,7 @@ const CockpitView = ({ leads, reps, saveLead, convertLead, logActivity, showConf
 
             {/* Detail pane */}
             <div style={{ flex:1, minWidth:0 }}>
-                <CockpitDetail lead={selected} reps={reps} saveLead={saveLead} convertLead={convertLead} logActivity={logActivity} showConfirm={showConfirm}
+                <CockpitDetail key={selected?.id || 'none'} lead={selected} reps={reps} saveLead={saveLead} convertLead={convertLead} logActivity={logActivity} showConfirm={showConfirm}
                     canEdit={canEdit} canAssign={canAssign} requestsLanded={requestsLanded} leadRequests={leadRequests} requestsError={requestsError} requestLead={requestLead} cancelRequest={cancelRequest}/>
             </div>
         </div>
@@ -1178,8 +1184,13 @@ export default function LeadsTab() {
     // it may have been saved; the server's own refusal puts back only this row's changed fields, and only while the row
     // still shows them — it put back the whole list as it stood before the press, undoing the other rows a bulk press
     // changed at the same time (census-B L1).
+    const [distributing, setDistributing] = useState(false);   // an Auto-assign's saves are out
+    // The presses in order; by lead, the last assign pressed and the last one the server answered.
+    const assigns = useRef({ asked: 0, last: {}, taken: {} });
     const saveLead = useCallback(async (id, patch) => {
         const askedOrg = requestOrg();
+        const asked = ++assigns.current.asked;
+        if ('assignedTo' in patch) assigns.current.last[id] = asked;
         let before = null;
         setLeads(prev => prev.map(l => { if (l.id !== id) return l; before = l; return { ...l, ...patch }; }));
         // dbFetch resolves for ANY status (guide 18b1), so the old catch fired on a
@@ -1188,11 +1199,25 @@ export default function LeadsTab() {
             method: 'PUT',
             body: JSON.stringify({ id, ...patch }),
         });
-        if (r.ok || !stillOrg(askedOrg)) return;
+        if (!stillOrg(askedOrg)) return;
+        // An assign names the member; the server answers with whose the lead is by id (state §0.361), and the row takes it:
+        // it kept the owner it had, so Reports went on counting it as theirs until a reload. The newest press answered
+        // stands, whatever the row shows by now — a later press the server then refuses puts back the name this one gave;
+        // the last pressed brings its name too, where a read of the list put the one before back under it.
+        if (r.ok) {
+            const stored = r.data?.lead;
+            if (stored && 'assignedTo' in patch && asked > (assigns.current.taken[id] || 0)) {
+                assigns.current.taken[id] = asked;
+                setLeads(prev => prev.map(l => (l.id === id ? { ...l, ...(assigns.current.last[id] === asked ? patch : {}), ownerId: stored.ownerId ?? null } : l)));
+            }
+            return;
+        }
         if (r.unknown) { setUndoToast({ error: maybeSaid('The lead', 'saved', r.error) }); return; }
-        const keys = Object.keys(patch);
+        const keys = Object.keys(patch).filter(k => k !== 'ownerId');
+        // The owner id a Clear sent is put back unless an assign answered since gave the row another.
+        const ownerBack = (l) => ('ownerId' in patch && l.ownerId === patch.ownerId ? { ownerId: before.ownerId } : {});
         if (before) setLeads(prev => prev.map(l => (l.id === id && keys.every(k => l[k] === patch[k])
-            ? { ...l, ...Object.fromEntries(keys.map(k => [k, before[k]])) } : l)));
+            ? { ...l, ...Object.fromEntries(keys.map(k => [k, before[k]])), ...ownerBack(l) } : l)));
         setUndoToast({ error: `Lead not saved — ${r.error}` });
     }, [setLeads]);
 
@@ -1488,11 +1513,15 @@ export default function LeadsTab() {
                         requestLead={requestLead}
                         cancelRequest={cancelRequest}
                         resolveRequest={resolveRequest}
+                        distributing={distributing}
+                        setDistributing={setDistributing}
                     />
                 )}
                 {tab === 'cockpit' && (
                     <CockpitView
+                        key={scope /* Mine or All opens on its own top lead, never the one left from the other */}
                         leads={leads}
+                        allLeads={allLeads}
                         reps={reps}
                         saveLead={saveLead}
                         convertLead={convertLead}

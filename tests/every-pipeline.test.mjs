@@ -134,7 +134,7 @@ test('EP4 only the Pipeline board reads the pipeline picked: every other reader 
         'REGRESSION: a screen besides the Pipeline board counts only the pipeline picked under Pipeline → Filter, unnamed');
     for (const f of ['src/Tabs/HomeTab.jsx', 'src/Tabs/ReportsTab.jsx', 'src/components/layout/QuickLogFab.jsx']) assert.ok(code(f).includes('visibleAllPipelines'), f);
     const rp = code('src/Tabs/ReportsTab.jsx');
-    assert.ok(rp.includes('const roleFilteredOpps       = visibleAllPipelines.filter(oppInScope);'), 'Reports: every figure from every pipeline');
+    assert.ok(rp.includes('const reportsOpps       = recordsIn(visibleAllPipelines, scopeIds, inThisOrg);'), 'Reports: every figure from every pipeline');
     const ql = code('src/components/layout/QuickLogFab.jsx');
     assert.ok(ql.includes("{(visibleAllPipelines || []).filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost').map(o => ("), 'Quick log offers every pipeline\'s open deals (Left by §0.297 (d))');
 });

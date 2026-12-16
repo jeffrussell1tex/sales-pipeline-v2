@@ -11,6 +11,7 @@
 // Part that sweeps it (Parts 3-5, the next batches) or with why it is exempt — a new file that writes fails until named.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { settled } from './helpers/settled.mjs';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { heardRefusal, landedBefore, maybeSaid, alreadySaid, writeRefusal, failureWords, refusalWords,
     writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
@@ -310,16 +311,16 @@ test('WIRING: a create keeps its id across presses — the rails, the deal windo
 // Manager cases run in tests/refusal-sweep.test.mjs (moved there with their Part); these are the ones no test ran.
 const stateOf = (v) => { const st = { value: v }; st.set = (x) => { st.value = typeof x === 'function' ? x(st.value) : x; }; return st; };
 const LEADS = 'src/Tabs/LeadsTab.jsx';
-const leadSave = () => new Function('useCallback', 'requestOrg', 'stillOrg', 'setLeads', 'dbWrite', 'setUndoToast', 'maybeSaid',
-    `${between(read(LEADS), '    const saveLead = useCallback(', '\n    }, [setLeads]);')}\n    }, [setLeads]);\nreturn saveLead;`);
+const leadSave = () => new Function('useRef', 'useCallback', 'requestOrg', 'stillOrg', 'setLeads', 'dbWrite', 'setUndoToast', 'maybeSaid',
+    `${between(read(LEADS), '    const assigns = useRef(', '\n    }, [setLeads]);')}\n    }, [setLeads]);\nreturn saveLead;`);
 
 test('RUN (Part 3): a lead change refused in the server\'s own words puts back only its own row\'s fields — a bulk press\'s other rows that landed stay; one whose answer proves nothing is kept and said as maybe', async () => {
     const run = (answers, org = { now: 'org_a' }) => {
         const leads = stateOf([{ id: 'l1', status: 'New', assignee: '' }, { id: 'l2', status: 'New', assignee: '' }]);
         const toasts = [];
         const gates = {};
-        const dbWrite = (url) => new Promise((resolve) => { const id = url.split('id=')[1]; gates[id] = () => resolve(answers[id]); });
-        const save = leadSave()((fn) => fn, () => 'org_a', (o) => o === org.now, leads.set, dbWrite, (t) => toasts.push(t), maybeSaid);
+        const dbWrite = (url) => new Promise((resolve) => { const id = url.split('id=')[1]; const mine = Array.isArray(answers[id]) ? answers[id].shift() : answers[id]; gates[id] = () => resolve(mine); (gates.all ??= []).push(gates[id]); });
+        const save = leadSave()((v) => ({ current: v }), (fn) => fn, () => 'org_a', (o) => o === org.now, leads.set, dbWrite, (t) => toasts.push(t), maybeSaid);
         return { leads, toasts, gates, save, org };
     };
     const HEARD = { ok: false, status: 403, error: 'Only a manager can assign leads.', unknown: false };
@@ -345,12 +346,95 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     later.leads.set((prev) => prev.map((l) => (l.id === 'l1' ? { ...l, status: 'Lost' } : l)));
     later.gates.l1(); await d;
     assert.equal(later.leads.value[0].status, 'Lost', 'REGRESSION: a refusal put back over a newer change to its row');
+    // An assign names the member; the lead is theirs by the id the server answers (state §0.361) — while the row still shows it.
+    const owned = (id) => ({ ok: true, status: 200, data: { lead: { id: 'l1', ownerId: id, status: 'Old' } } });
+    const given = run({ l1: owned('usr_karen') });
+    const g = given.save('l1', { assignedTo: 'Karen', assignee: 'Karen' });
+    given.gates.l1(); await g;
+    assert.deepEqual(given.leads.value[0], { id: 'l1', status: 'New', assignedTo: 'Karen', assignee: 'Karen', ownerId: 'usr_karen' }, 'REGRESSION: the lead kept the owner it had, so Reports counted it as theirs until a reload');
+    const none = run({ l1: owned(null) });
+    none.leads.set((prev) => prev.map((l) => ({ ...l, ownerId: 'usr_old' })));
+    const no = none.save('l1', { assignedTo: 'Gone Name', assignee: 'Gone Name' });
+    none.gates.l1(); await settled(no);
+    assert.equal(none.leads.value[0].ownerId, null, 'a name no member has: nobody\'s, never still the one before');
+    // Two assigns out at once: the newest answered stands, whichever answer comes first.
+    const KAREN = { assignedTo: 'Karen', assignee: 'Karen' }, BOB = { assignedTo: 'Bob', assignee: 'Bob' };
+    const CLEAR = { assignedTo: '', assignee: null, ownerId: null };
+    const two = async (answers, presses, order) => {
+        const q = run({ l1: answers });
+        q.leads.set((prev) => prev.map((l) => ({ ...l, ownerId: null, assignedTo: '' })));
+        const outs = presses.map((p) => q.save('l1', p));
+        for (const i of order) { q.gates.all[i](); await settled(outs[i]); }
+        const { ownerId, assignedTo } = q.leads.value[0];
+        return [assignedTo, ownerId];
+    };
+    assert.deepEqual(await two([owned('usr_karen'), owned('usr_bob')], [KAREN, BOB], [0, 1]), ['Bob', 'usr_bob']);
+    assert.deepEqual(await two([owned('usr_karen'), owned('usr_bob')], [KAREN, BOB], [1, 0]), ['Bob', 'usr_bob'], 'an older answer, late');
+    assert.deepEqual(await two([owned('usr_karen'), HEARD], [KAREN, BOB], [0, 1]), ['Karen', 'usr_karen'], 'REGRESSION: the name put back with no owner — hers on the server, unassigned here');
+    assert.deepEqual(await two([owned('usr_karen'), HEARD], [KAREN, CLEAR], [0, 1]), ['Karen', 'usr_karen'], 'a Clear refused after hers landed');
+    assert.deepEqual(await two([HEARD], [CLEAR], [0]), ['', null]);
+    // The list read again under an assign (a read begun before it): its name comes back with its owner.
+    const read0 = run({ l1: owned('usr_karen') });
+    const rd = read0.save('l1', KAREN);
+    read0.leads.set(() => [{ id: 'l1', status: 'New', assignedTo: 'Bob', ownerId: 'usr_bob' }]);
+    read0.gates.l1(); await settled(rd);
+    assert.deepEqual(read0.leads.value, [{ id: 'l1', status: 'New', assignedTo: 'Karen', assignee: 'Karen', ownerId: 'usr_karen' }], 'REGRESSION: one rep\'s name over another\'s id');
+    const mid = run({ l1: [owned('usr_karen'), owned('usr_bob')] });
+    const m1 = mid.save('l1', KAREN), m2 = mid.save('l1', BOB);
+    mid.gates.all[0](); await settled(m1);
+    assert.equal(mid.leads.value[0].assignedTo, 'Bob', 'the earlier press answered: the later one still shows');
+    mid.gates.all[1](); await settled(m2);
+    assert.deepEqual([mid.leads.value[0].assignedTo, mid.leads.value[0].ownerId], ['Bob', 'usr_bob']);
+    const kept = run({ l1: HEARD });
+    kept.leads.set((prev) => prev.map((l) => ({ ...l, ...KAREN, ownerId: 'usr_karen' })));
+    const k = kept.save('l1', CLEAR);
+    assert.equal(kept.leads.value[0].ownerId, null);
+    kept.gates.l1(); await settled(k);
+    assert.equal(kept.leads.value[0].ownerId, 'usr_karen', 'a Clear refused: hers still');
+    const moved = run({ l1: owned('usr_karen') });
+    const mv = moved.save('l1', { status: 'Working' });
+    moved.gates.l1(); await mv;
+    assert.ok(!('ownerId' in moved.leads.value[0]), 'a save that names no member moves none');
+    const gone = run({ l1: owned('usr_karen') });
+    const go = gone.save('l1', { assignedTo: 'Karen', assignee: 'Karen' });
+    gone.org.now = 'org_b'; gone.gates.l1(); await go;
+    assert.ok(!('ownerId' in gone.leads.value[0]), 'after an org switch: nothing');
     // After an org switch: nothing.
     const sw = run({ l1: HEARD });
     const e = sw.save('l1', { status: 'Working' });
     sw.org.now = 'org_b';
     sw.gates.l1(); await e;
     assert.deepEqual(sw.toasts, []);
+});
+
+test('RUN (§0.361): Auto-assign all deals the pool round robin once — held until every save answers; the Cockpit keeps the lead picked, its picker its own', async () => {
+    const s = read(LEADS).replace(/\r\n/g, '\n');
+    const head = '<button disabled={empty || busy} onClick={';
+    const press = new Function('busy', 'pool', 'reps', 'setBusy', 'onSaveLead', `return ${between(s, head, '} style={{ marginTop:10').slice(head.length)};`);
+    const sent = []; const held = []; const gates = [];
+    const pool = ['l1', 'l2', 'l3'].map((id) => ({ id }));
+    const REPS = [{ id: 'usr_a', name: 'Ann' }, { id: 'usr_b', name: 'Bob' }];
+    const save = (id, patch) => { sent.push([id, patch.assignedTo]); return new Promise((r) => gates.push(r)); };
+    const done = press(false, pool, REPS, (v) => held.push(v), save)();
+    assert.deepEqual([sent, held], [[['l1', 'Ann'], ['l2', 'Bob'], ['l3', 'Ann']], [true]]);
+    gates[0](); gates[1]();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(held, [true], 'REGRESSION: let go while a save was out — a second press deals the rest to other reps');
+    gates[2]();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
+    assert.deepEqual(held, [true, false], 'then offered again');
+    await settled(done);
+    await settled(press(true, pool, REPS, (v) => held.push(v), save)());
+    assert.deepEqual([sent.length, held.length], [3, 2], 'a press while one is out sends nothing');
+    assert.ok(s.includes("{busy ? 'Assigning…' : 'Auto-assign all'}"));
+    for (const line of ['    const [distributing, setDistributing] = useState(false);', 'busy={distributing} setBusy={setDistributing}', '                        distributing={distributing}\n                        setDistributing={setDistributing}\n'])
+        assert.equal(s.split(line).length, 2, 'held by the tab, not the panel the Cockpit unmounts: ' + line);
+    // The pane: the lead picked, though it left the scope's list; a picker never outlives its lead.
+    const selected = new Function('leads', 'allLeads', 'selectedId', 'sorted', `${between(s, '    const selected = ', '\n')}\nreturn selected;`);
+    const X = { id: 'x' }, Y = { id: 'y' };
+    assert.equal(selected([Y], [X, Y], 'x', [Y]), X, 'REGRESSION: the next press landed on another lead');
+    assert.deepEqual([selected([Y], [Y], 'gone', [Y]), selected([], [], null, [])], [Y, null]);
+    assert.ok(s.includes("<CockpitDetail key={selected?.id || 'none'} lead={selected}") && s.includes('key={scope /* Mine or All opens on its own top lead, never the one left from the other */}\n                        leads={leads}\n                        allLeads={allLeads}\n                        reps={reps}\n                        saveLead={saveLead}\n                        convertLead={convertLead}\n                        logActivity={logActivity}\n                        showConfirm={showConfirm}\n                        canEdit={canEdit}\n                        canAssign={canSeeAll}'));
 });
 
 test('RUN (Part 3): a lead Delete — the server\'s own refusal "Lead not deleted"; any other answer may have deleted it, the row kept', async () => {

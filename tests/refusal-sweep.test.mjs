@@ -11283,10 +11283,10 @@ const p12fxL2Settle = () => new Function('isClean', 'ImportError',
 const p12fxL2Leads = (n) => Array.from({ length: n }, (_, i) => ({ id: `lead_${i}`, firstName: `F${i}`, lastName: 'L' }));
 // `answers[i]` answers request i: 'ok' lands the chunk, else the answer itself (or a thrown Error). `switchAt`: the org
 // switches as request `switchAt` goes out.
-const p12fxL2Handler = ({ answers, switchAt = -1 }) => {
+const p12fxL2Handler = ({ answers, switchAt = -1, switchInRead = false }) => {
     const head = '                    onImport={async (newLeads) => {';
     const body = between(code(read(P12FXL2_LAYER)), head, '\n                    }}\n                />').slice(head.length);
-    const did = { sent: [], leads: stateOf([]) };
+    const did = { sent: [], leads: stateOf([]), reads: 0 };   // reads: the list read again, for whose each lead is (state §0.361)
     const org = { now: 'org_a' };
     const fetch = async (url, opts) => {
         const rows = JSON.parse(opts.body);
@@ -11297,9 +11297,9 @@ const p12fxL2Handler = ({ answers, switchAt = -1 }) => {
         if (a instanceof Error) throw a;
         return a === 'ok' ? onceOf(200, { insertedIds: rows.map((r) => r.id) }) : a;
     };
-    const onImport = new Function('requestOrg', 'stillOrg', 'stopped', 'bulk', 'setLeads', 'settle', 'receiptFromInsert',
+    const onImport = new Function('requestOrg', 'stillOrg', 'stopped', 'bulk', 'setLeads', 'settle', 'receiptFromInsert', 'loadLeads',
         `return async (newLeads) => {${body}\n};`)(() => org.now, (o) => o === org.now, () => new Promise(() => {}), p12cBulk(fetch),
-        did.leads.set, p12fxL2Settle(), p12fxL2Insert);
+        did.leads.set, p12fxL2Settle(), p12fxL2Insert, async () => { did.reads += 1; if (switchInRead) org.now = 'org_b'; });
     return { onImport, did };
 };
 const p12fxL2DoImport = async (onImport, leads = p12fxL2Leads(3)) => {
@@ -11323,6 +11323,7 @@ test('Part 12 fixes, round 2 (L2): the lead import — a chunk refused after ear
     assert.equal(p12fxL2Describe(thrown.receipt, 'lead'), P12FXL2_PARTIAL);
     assert.deepEqual(partial.did.sent.map((x) => x[2]), [400, 400], 'the third chunk is never sent');
     assert.equal(partial.did.leads.value.length, 400, 'the leads that landed reach the list before the failure is said');
+    assert.ok(partial.did.reads === 1 && partial.did.leads.value.every((l) => l.orgId === 'org_a'), 'REGRESSION (§0.361): the leads kept no owner id and no org, so a narrowed Reports left them out until a reload');
     for (const [answer, words] of [[onceOf(500, { error: 'Internal server error', requestId: 'r1' }), 'Internal server error (ref r1)'], [UNSENT(), 'The server could not be reached.']]) {
         const e = await p12fxL2Handler({ answers: ['ok', answer] }).onImport(p12fxL2Leads(900)).then(() => null, (x) => x);
         assert.deepEqual([e?.receipt?.created, e?.receipt?.error], [400, words]);
@@ -11332,10 +11333,14 @@ test('Part 12 fixes, round 2 (L2): the lead import — a chunk refused after ear
     const clean = p12fxL2Handler({ answers: ['ok', 'ok', 'ok'] });
     const receipt = await clean.onImport(p12fxL2Leads(900));
     assert.deepEqual([receipt.created, receipt.failed, receipt.error, clean.did.leads.value.length], [900, 0, null, 900], 'clean: the receipt is the answer');
+    assert.equal(clean.did.reads, 1, 'the list read again');
     // An answer after an org switch: nothing listed, nothing said (stopped).
     const switched = p12fxL2Handler({ answers: ['ok'], switchAt: 0 });
     assert.equal(await p12cOutcome(switched.onImport(p12fxL2Leads(3))), P12C_PENDING);
-    assert.deepEqual(switched.did.leads.value, []);
+    assert.deepEqual([switched.did.leads.value, switched.did.reads], [[], 0]);
+    assert.equal(await p12cOutcome(p12fxL2Handler({ answers: ['ok'], switchInRead: true }).onImport(p12fxL2Leads(3))), P12C_PENDING, 'switched while the list was read: nothing said');
+    assert.ok(read(P12FXL2_LAYER).includes('setLeads(prev => [...(prev||[]), lead]);\n                        if (!lead.orgId) loadLeads();'), "a lead kept from the window's own copy is read back: it holds no owner id and no org");
+    assert.ok(read(P12FXL2_LAYER).includes('loadContacts, loadTasks, loadActivities, loadLeads,') && read('src/App.jsx').replace(/\r\n/g, '\n').includes('        leads, setLeads, loadLeads,\n'), 'handed to the layer');
 });
 
 test('Part 12 fixes, round 2 (L2): the lead import modal — once any lead landed the Results say how many, and no second Import re-sends them; nothing landed, Preview says why; a failure in plain words — RUN', async () => {
@@ -11362,7 +11367,8 @@ test('Part 12 fixes, round 2 (L2): the lead import modal — once any lead lande
 test('Part 12 fixes, round 2 (L2): WIRING — the lead import ends on its receipt; the Results say a partial import and offer no Import', () => {
     const layer = code(read(P12FXL2_LAYER));
     const handler = between(layer, '                    onImport={async (newLeads) => {', '\n                    }}\n                />');
-    order(handler, 'if (!stillOrg(askedOrg)) return stopped();', 'if (res.landed.length > 0) setLeads(prev => [...(prev || []), ...res.landed]);',
+    order(handler, 'if (!stillOrg(askedOrg)) return stopped();', 'if (res.landed.length > 0) { setLeads(prev => [...(prev || []), ...res.landed.map(r => ({ ...r, orgId: askedOrg }))]); await loadLeads(); }',   // whose each is, read back (state §0.361)
+       
         "return settle(receiptFromInsert(res), 'lead');");
     assert.ok(!handler.includes('throw new Error'), 'REGRESSION: the words thrown alone');
     const m = code(read(P12FXL2_MODAL));

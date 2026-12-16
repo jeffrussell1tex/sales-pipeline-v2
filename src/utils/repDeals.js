@@ -17,11 +17,9 @@
 // exit stage and loss bucket come from the helpers every other report reads.
 import { closeDayOf, cycleDaysOf } from './pipelineReport.js';
 import { lossBucketOf, exitStageOf } from './lossAnalysis.js';
+import { isOwnedBy } from './recordOwner.js';
 
 const num = (v) => parseFloat(v) || 0;
-
-/** The rep a deal belongs to — the same resolution the leaderboard uses. */
-export const dealRepOf = (o) => o?.salesRep || o?.assignedTo || '';
 
 /** One list row. `closeDay` is '' when the deal has no readable close day. */
 export function dealRowOf(o) {
@@ -49,13 +47,14 @@ const byCloseDesc = (a, b) => {
 };
 
 /**
- * { won: rows, lost: rows, totals } for `rep`. A deal whose stage does not
+ * { won: rows, lost: rows, totals } for the member `repId` (an app id), by the deal's owner id as the leaderboard counts
+ * them (state §0.361). A deal whose stage does not
  * match the list it was handed in is dropped rather than mis-filed — the
  * lists are trusted for the period, not for the stage.
  */
-export function repDeals(wonOpps, lostOpps, rep) {
+export function repDeals(wonOpps, lostOpps, repId, opts) {
     const mine = (list, stage) => (Array.isArray(list) ? list : [])
-        .filter(o => o && o.stage === stage && dealRepOf(o) === rep);
+        .filter(o => o && o.stage === stage && isOwnedBy(o, repId, opts));
     const won  = mine(wonOpps, 'Closed Won').map(dealRowOf).sort(byCloseDesc);
     const lost = mine(lostOpps, 'Closed Lost').map(dealRowOf).sort(byCloseDesc);
     const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0);

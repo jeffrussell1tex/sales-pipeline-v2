@@ -578,6 +578,8 @@ Each batch below lists its own tests.
 - **Jeff as Admin:** Rep, Team and Territory slices by id. A rep moves deals, activities, leads **and tasks**, and the slice's quota is that rep's (not 0). A renamed member is listed once.
 - **A Dispatcher:** no Dispatcher test member is known to exist in QA (unverified); if none, the Dispatcher case is held by the unit fixture alone and said so in the state section.
 
+**As built (§0.361, 16 Dec):** as above, with Jeff's answers (Q8, Q9, Q12 of the batch plan) and these. Which deals and members a figure sums is `sellersOf` (§0.359), so a team's quota counts who sells, as Sales Manager lists them. The leaderboard, the rep metrics and the won-deals section moved to ids here (their scope's rows could not be ids while they were names); the scorecard's picker stays by name until B9. Activity History's deals and tasks take the slice; the links that place a log on an account read every loaded deal, so a call on a colleague's deal keeps its account. The builder's accounts are narrowed and their deals placed over the whole list. A lead's assign takes the stored owner id and a lead import reads the list back, since Reports now reads both. R10's count found no Clerk id in a territory. The Dispatcher is held by rendered fixtures.
+
 ### B8 — Reports Performance
 
 **Files:**

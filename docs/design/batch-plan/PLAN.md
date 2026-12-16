@@ -21,7 +21,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 4 | Sitting: rep-deals B4, B5, B6 browser checks | Jeff | — | 8 |
 | 5 | Scoped run and dev push 1 (with the dev rep-path check) | Jeff | — | 2 |
 | 6 | Decisions: tooling and house files | Jeff | — | 4 |
-| 7 | B7 Reports gate and slicer by member id | Claude | L | 7 |
+| 7 | B7 Reports gate and slicer by member id — **built 16 Dec (§0.361)** | Claude | L | 7 |
 | 8 | B8 Reports Performance by id | Claude | L | 3 |
 | 9 | B9 Saved-report templates and saved-report saves | Claude | L | 16 |
 | 10 | B10 Activity History by id | Claude | L | 10 |

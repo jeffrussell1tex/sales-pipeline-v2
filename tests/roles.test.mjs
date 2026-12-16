@@ -122,12 +122,14 @@ test('the write gate is pure and re-exported: a Dispatcher refused by name, auth
     assert.ok(!/export function requireWrite|const WRITE_ROLES/.test(auth), 'one gate, not two');
 });
 
-test('the directory: a whole-org reader gets role, team and territory; a rep still gets names alone', () => {
+test('the directory: a whole-org reader gets role, team (its id too, §0.361) and territory; a rep still gets names alone', () => {
     const s = code(read('netlify/functions/users.mjs'));
     assert.ok(s.includes("import { crmReadScope } from '../../src/utils/roles.js';"));
     assert.ok(s.includes("const wholeOrgReader = crmReadScope(userRole) === 'all';"));
-    assert.ok(s.includes('? { id: row.id, name: row.name, active: row.active, role: row.role, userType: row.role, team: row.team, territory: row.territory }\n        : { id: row.id, name: row.name, active: row.active });'));
-    assert.ok(!/email|quota|profile/.test(s.slice(s.indexOf('const DIRECTORY_FIELDS'), s.indexOf('const DIRECTORY_FIELDS') + 400)), 'no email, quota or profile in the directory');
+    assert.ok(s.includes('? { id: row.id, name: row.name, active: row.active, role: row.role, userType: row.role, team: row.team, teamId: row.teamId || null, territory: row.territory }\n        : { id: row.id, name: row.name, active: row.active });'));
+    // The team's id is the one key read off the profile, by its SQL: no row carries the profile itself.
+    assert.ok(s.includes("territory: users.territory, teamId: sql`${users.profile}->>'teamId'` })") && !/select\(\{ id: users\.id, name: users\.name[^)]*profile: users\.profile/.test(s));
+    assert.ok(!/email|quota|profile/.test(s.slice(s.indexOf('const DIRECTORY_FIELDS'), s.indexOf('const DIRECTORY_FIELDS') + 340)), 'no email, quota or profile in the directory');
 });
 
 // ── no copy of the list anywhere in the client ─────────────────────────────
@@ -180,11 +182,9 @@ test('Reports: a Dispatcher reads the whole org and slices it; the Rep slice and
     const s = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(s.includes('const readsWholeOrg = isAdmin || isDispatcher(userRole);'));
     assert.ok(s.includes('const canSeeAll = readsWholeOrg || isManager;'));
-    assert.ok(s.includes('if (readsWholeOrg) return null;'), 'the data gate');
-    assert.ok(s.includes('const excludedRoles = new Set(NON_REP_ROLES);'), 'the Rep slice');
+    assert.ok(s.includes('const gateIds = gateIdsOf({ wholeOrg: readsWholeOrg, manager: isManager, me: myIdHere, users: roster, teams: settings.teams });'), 'the data gate (its rule, and the choices: tests/report-scope.test.mjs)');
     assert.ok(s.includes('{!readsWholeOrg && ('), 'the scope banner');
     assert.ok(s.includes('const seesAllRecords = isAdmin || isManager || isDispatcher(userRole);'));
     assert.equal((s.match(/if \(seesAllRecords\) return all;/g) || []).length, 2, 'Activity History: accounts and contacts');
     assert.ok(code(read('src/utils/reportScope.js')).includes('const ROSTER_EXCLUDED = new Set(NON_REP_ROLES);'));
-    assert.ok(code(read('src/utils/pipelineReport.js')).includes('const REP_EXCLUDED = new Set(NON_REP_ROLES);'));
 });

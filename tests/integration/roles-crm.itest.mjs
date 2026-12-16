@@ -104,7 +104,7 @@ const cleanup = async () => {
 before(async () => {
     await cleanup();
     await db.insert(users).values([
-        { id: USR.rep,   clerkUserId: CLERK.rep,   orgId: A, name: 'Itest Roles Rep',   email: 'roles-rep@itest.local',   role: 'User',       team: 'West',  territory: 'North' },
+        { id: USR.rep,   clerkUserId: CLERK.rep,   orgId: A, name: 'Itest Roles Rep',   email: 'roles-rep@itest.local',   role: 'User',       team: 'West',  territory: 'North', profile: { teamId: 'team_itest_w', quotaPlans: { 2026: { annual: 5 } } } },
         { id: USR.other, clerkUserId: CLERK.other, orgId: A, name: 'Itest Roles Other', email: 'roles-other@itest.local', role: 'User',       team: 'East',  territory: 'South' },
         { id: USR.disp,  clerkUserId: CLERK.disp,  orgId: A, name: 'Itest Roles Disp',  email: 'roles-disp@itest.local',  role: 'Dispatcher', team: 'Field', territory: 'North' },
         { id: USR.tech,  clerkUserId: CLERK.tech,  orgId: A, name: 'Itest Roles Tech',  email: 'roles-tech@itest.local',  role: 'Technician', team: 'Field', territory: 'North' },
@@ -224,7 +224,8 @@ test('the directory: a Dispatcher gets role, team and territory; a rep gets name
     const asDisp = JSON.parse((await FN.users(ev(A, 'Dispatcher', CLERK.disp))).body);
     assert.equal(asDisp.directory, true, 'still the directory, not the admin record');
     const disp = asDisp.users.find(u => u.id === USR.rep);
-    assert.deepEqual(disp, { id: USR.rep, name: 'Itest Roles Rep', active: true, role: 'User', userType: 'User', team: 'West', territory: 'North' });
+    assert.deepEqual(disp, { id: USR.rep, name: 'Itest Roles Rep', active: true, role: 'User', userType: 'User', team: 'West', teamId: 'team_itest_w', territory: 'North' }, 'the team by its id too, read out of the profile by the database (state §0.361) — and nothing else of the profile');
+    assert.equal(asDisp.users.find(u => u.id === USR.other)?.teamId, null, 'a member with no team id');
     assert.ok(asDisp.users.every(u => !('email' in u) && !('quota' in u)), 'no email or quota');
     assert.equal(asDisp.users.find(u => u.id === USR.tech)?.role, 'Technician', 'the rosters can tell a technician from a rep');
 

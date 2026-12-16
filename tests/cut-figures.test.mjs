@@ -391,7 +391,7 @@ const day = (back) => { const d = new Date(); d.setDate(d.getDate() - back); ret
 const weekdays = Array.from({ length: 14 }, (_, back) => day(back)).filter((d) => d.getDay() !== 0 && d.getDay() !== 6).map(isoLocal);
 const rhythm = (busy, quiet) => {
     const users = [...busy, ...quiet].map((name, i) => ({ id: `usr_cut_r${i}`, name, userType: 'User', role: 'User' }));
-    const activities = busy.flatMap((name, i) => weekdays.flatMap((d) => Array.from({ length: i + 1 }, (_, k) => ({ id: `act_${name}_${d}_${k}`, orgId: ORG, author: name, date: d, type: 'Call' }))));
+    const activities = busy.flatMap((name, i) => weekdays.flatMap((d) => Array.from({ length: i + 1 }, (_, k) => ({ id: `act_${name}_${d}_${k}`, orgId: ORG, ownerId: `usr_cut_r${i}`, author: name, date: d, type: 'Call' }))));
     return reportsCtx({ users, activities });
 };
 const BUSY = ['Bea', 'Bo', 'Bram', 'Bree', 'Brit', 'Bud', 'Byrd', 'Bix'].map((n) => n + ' Busy');

@@ -1,93 +1,118 @@
-// reportScope.js — the Rep / Team / Territory slice, applied to ACTIVITIES.
+// reportScope.js — whose records Reports holds, by member id (state §0.361, B7 of docs/design/rep-deals/DESIGN.md;
+// OPEN_ITEMS §1 item 8).
 //
-// WHY THIS IS ITS OWN MODULE
-// --------------------------
-// ReportsTab applies the slice selectors to opportunities (`reportsOpps`) and
-// never to activities: the Activity tab's set was built from the role-gated
-// list alone, so "Total activities 23" stayed 23 as a manager stepped through
-// every rep (0.67, Jeff: "it should not stay the same as the manager walks
-// through the reps"). The Performance tab's activity mix had the same gap.
+// Two narrowings, one after the other. The role GATE: an Admin and a Dispatcher read the whole org, a Manager their
+// team and themselves, anyone else their own records (Jeff, 14 Dec, Q8: "Their own records by id only"). The Rep / Team
+// / Territory SLICE picked above the tab. Each is a set of member app ids, or null — no narrowing — and a record is in
+// it by its owner id, in this org (recordOwner.js): never by the name it carries, so a renamed member keeps their
+// records, two members of one name are two people, and a record nobody owns is nobody's. Both once went by display name,
+// and the slice reached the deals alone: "Total activities 23" stayed 23 as a manager stepped through every rep (0.67),
+// the Leads tab never took it (0.68), and the tasks and Activity History's deals and tasks did not until §0.361.
 //
-// An activity carries its rep as a display name in one of four fields; the
-// team and territory slices resolve to a set of names through the org's users
-// (the same resolution the Performance leaderboard already does for its rows).
-// Pure so tests/report-scope.test.mjs and the mutation harness can reach it.
-
+// A team's members are the members' own side (teamId, the stored team name only where it is empty — Q9 A); a
+// territory's are its list's, else the name on the profile. Pure: no React, no db.
 import { NON_REP_ROLES } from './roles.js';
+import { memberIdOf, memberIdSet, inMembers } from './recordOwner.js';
+import { teamIdOfMember, teamMemberIds, teamNamesOf, territoryNamesOf } from './teamMembership.js';
+import { repChoices, territoryIdsOf } from './repFilter.js';
+import { sellersOf } from './sellers.js';
 
-/** The rep an activity belongs to, by the field chain the reports already use. */
-export const activityRepOf = (a) => a?.rep || a?.salesRep || a?.assignedTo || a?.author || '';
+const listOf = (v) => (Array.isArray(v) ? v : []);
+const nameOf = (m) => (typeof m?.name === 'string' && m.name.trim()) || '—';
 
-/**
- * The set of rep names a slice selects, or null when no slice is active.
- * @param {{rep?:string|null, team?:string|null, territory?:string|null}} slice
- * @param {{name?:string, team?:string, territory?:string}[]} users  settings.users
- */
-export function repsForSlice(slice, users) {
+// ── the two sets ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/** The members whose records the viewer's role opens: null = the whole org. A viewer not known here opens none. */
+export function gateIdsOf({ wholeOrg, manager, me, users, teams }) {
+    if (wholeOrg) return null;
+    const mine = memberIdSet([me]);
+    if (!manager || mine.size === 0) return mine;
+    const row = listOf(users).find((u) => memberIdOf(u) === memberIdOf(me));
+    return memberIdSet([...teamMemberIds(teamIdOfMember(row, teams), users, teams), me]);
+}
+
+/** The members the slice picks — a rep by app id, a team by its id, a territory by its name; null = no slice. */
+export function sliceIdsOf(slice, { users, teams, territories } = {}) {
     const { rep, team, territory } = slice || {};
-    const list = Array.isArray(users) ? users : [];
-    if (rep)       return new Set([rep]);
-    if (team)      return new Set(list.filter(u => u.name && u.team === team).map(u => u.name));
-    if (territory) return new Set(list.filter(u => u.name && u.territory === territory).map(u => u.name));
+    if (rep)       return memberIdSet([rep]);
+    if (team)      return teamMemberIds(team, users, teams);
+    if (territory) return territoryIdsOf([territory], users, territories);
     return null;
 }
 
-/**
- * Activities narrowed to the slice. No slice → the input, untouched. Under a
- * slice, an activity with no rep on it belongs to nobody selected and is out.
- */
-export function sliceActivities(activities, slice, users) {
-    const reps = repsForSlice(slice, users);
-    const acts = Array.isArray(activities) ? activities : [];
-    if (!reps) return acts;
-    return acts.filter(a => { const r = activityRepOf(a); return r && reps.has(r); });
+/** The slice on top of the gate: in both, or the one there is. */
+export function bothIds(gate, slice) {
+    if (gate === null) return slice;
+    if (slice === null) return gate;
+    return memberIdSet([...slice].filter((id) => gate.has(id)));
 }
 
-// ── Leads and rep lists (0.68 batch 3) ──────────────────────────────────────
-// The Leads tab never received the slice at all (the §0.67 symptom, for
-// leads), and the saved-report scorecard, the Actions report and the history
-// picker offered a Manager every rep in the org while every other surface
-// narrowed them to their team. A lead carries its rep as `assignedTo`.
-
-/** The rep a lead belongs to. */
-export const leadRepOf = (l) => l?.assignedTo || '';
-
-/** Leads narrowed to the slice; no slice → the input untouched. */
-export function sliceLeads(leads, slice, users) {
-    const reps = repsForSlice(slice, users);
-    const list = Array.isArray(leads) ? leads : [];
-    if (!reps) return list;
-    return list.filter(l => { const r = leadRepOf(l); return r && reps.has(r); });
+// ── what they narrow ─────────────────────────────────────────────────────────────────────────────────────────────────
+/** The rows — deals, activities, leads or tasks — owned by a member of the set, in the org; null hands the list back. */
+export function recordsIn(rows, ids, opts) {
+    const list = listOf(rows);
+    return ids === null ? list : list.filter((r) => inMembers(r, ids, opts));
 }
+
+/** The members of a list who are in the set; null is every member with an app id. */
+export const membersIn = (users, ids) => listOf(users).filter((u) => {
+    const id = memberIdOf(u);
+    return !!id && (ids === null || (ids instanceof Set && ids.has(id)));
+});
 
 /**
- * Rep names a viewer may see. `scoped` is null for a viewer who sees the whole
- * org (Admin), else the names of their team (Manager) or themselves (User) —
- * the same set ReportsTab's role gate is built from.
+ * The reps in scope, from the roster: "per rep" and the activity rhythm grid divide by and list every one of them, so a
+ * rep who logged nothing is a row that can be flagged, never an absence (0.68). Active members in a rep role (Jeff, 14
+ * Dec, Q12: a deactivated member is no rep here; src/utils/roles.js holds the roles that are none).
+ * → [{ id, name }], by name.
  */
-export function visibleReps(names, scoped) {
-    const list = Array.isArray(names) ? names : [];
-    if (scoped == null) return list;
-    const allowed = new Set(scoped);
-    return list.filter(n => allowed.has(n));
-}
-
-// ── The reps in scope, from the roster (0.68 batch 4b) ─────────────────────
-// "Per rep" divided by whoever happened to log an activity, and the activity
-// rhythm grid listed only those reps, so a rep who logged nothing was not a
-// row and could never be flagged. The roster is the denominator.
-
-// Not reps (src/utils/roles.js): Admin, Manager, ReadOnly, Technician, Dispatcher.
-// Technician was missing from this set, so a field tech counted as a rep in
-// "per rep" and the rhythm grid (state §9, 30 Sep; §0.151).
 const ROSTER_EXCLUDED = new Set(NON_REP_ROLES);
-
-/** Rep names from the roster (named, not Admin / Manager / ReadOnly), narrowed by the slice and the viewer's scope, sorted. */
-export function repsInScopeOf(users, slice, scoped) {
-    const list = Array.isArray(users) ? users : [];
-    const reps = repsForSlice(slice, list);
-    const names = list
-        .filter(u => u?.name && !ROSTER_EXCLUDED.has(u.userType) && (!reps || reps.has(u.name)))
-        .map(u => u.name);
-    return visibleReps([...new Set(names)].sort(), scoped);
+export function repsInScopeOf(users, ids) {
+    return membersIn(users, ids)
+        .filter((u) => u.active !== false && !ROSTER_EXCLUDED.has(u.userType ?? u.role))
+        .map((u) => ({ id: memberIdOf(u), name: nameOf(u) }))
+        .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The members who sell (sellers.js, §0.359 — as Sales Manager lists them) in scope: Performance's rows, and whose quotas a scope adds up. */
+export const sellersIn = (users, deals, ids, opts) => membersIn(sellersOf(users, deals, opts), ids);
+
+/**
+ * The member list with the viewer's own role on their own row: a rep's list is the directory — names only — so the
+ * viewer themselves read as no rep. A row that holds a role is never touched.
+ */
+export const withOwnRole = (users, me, role) => listOf(users).map((u) => (
+    memberIdOf(me) && memberIdOf(u) === memberIdOf(me) && (u.userType ?? u.role) == null ? { ...u, userType: role } : u));
+
+// ── the slicer's choices: [{ value, label }] ─────────────────────────────────────────────────────────────────────────
+/** Pipeline's Rep box (repFilter.js) within the gate, the viewer among them: active reps, and every member owning one of these deals. */
+export const repChoicesIn = (users, deals, gate, { orgId } = {}) => repChoices(membersIn(users, gate), deals, { orgId });
+
+/** The teams, by id, that a member of the gate stands on. */
+export function teamChoicesIn(users, teams, gate) {
+    const held = new Set(membersIn(users, gate).map((u) => teamIdOfMember(u, teams)));
+    return [...teamNamesOf(teams)]
+        .filter(([id, name]) => held.has(id) && !!name)
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** The territories a member stands in, by name (a territory on a profile alone has no id). */
+export function territoryChoicesOf(users, territories) {
+    const names = new Set(listOf(users).flatMap((u) => territoryNamesOf(u, territories)));
+    return [...names].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name }));
+}
+
+/**
+ * What a Manager's banner adds to "Showing your data": their team, by its name now — one no longer on the org's list by the
+ * name on their own row, since the gate opens its members' records all the same; nothing for a Manager on no team.
+ */
+export function teamScopeWords(teamChoices, gate, me, users) {
+    const listed = listOf(teamChoices).map((c) => c.label).join(', ');
+    const others = gate instanceof Set && gate.size > 1;
+    const row = others ? listOf(users).find((u) => memberIdOf(u) === memberIdOf(me)) : null;
+    const name = listed || (typeof row?.team === 'string' ? row.team.trim() : '');
+    return name ? ` and your team (${name})` : others ? ' and your team' : '';
+}
+
+/** The pick that stands: one the choices hold, else none — what is counted is what the box draws (a member removed, another org). */
+export const pickIn = (choices, pick) => (pick && choices.some((c) => c.value === pick) ? pick : null);

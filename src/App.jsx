@@ -874,11 +874,6 @@ loadMyProfile(organization?.id || null);
     const visibleContacts = (contacts || []).filter(c => isRepVisible(c.assignedRep));
     // The tasks the caller may see — never through the Viewing slice, which the Tasks tab applies itself (state §0.354).
     const visibleTasks = (tasks || []).filter(t => isRepVisible(t.assignedTo));
-    const visibleActivities = (activities || []).filter(a => {
-        if (!a.opportunityId) return true;
-        const opp = (opportunities || []).find(o => o.id === a.opportunityId);
-        return !opp || isRepVisible(opp.salesRep);
-    });
 
     const totalRevenue = visibleOpportunities.reduce((sum, opp) => sum + (parseFloat(opp.arr) || 0), 0);
     const activeOpps = visibleOpportunities.length;
@@ -1834,7 +1829,7 @@ loadMyProfile(organization?.id || null);
         contacts, setContacts,
         tasks, setTasks,
         activities, setActivities,
-        leads, setLeads,
+        leads, setLeads, loadLeads,
         quotes, setQuotes,
         products, setProducts,
         totalRevenue,

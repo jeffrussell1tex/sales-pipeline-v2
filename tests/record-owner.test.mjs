@@ -973,7 +973,9 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.356, B6: 102 entries holding 138 sites — Accounts' Owner filter, its Unassigned and its Mine, and Contacts'
+// THE CEILING (§0.361, B7: 78 entries holding 101 sites — Reports' role gate and its Rep, Team and Territory slice, the
+// Performance leaderboard, the activity grid and the one rep's deals moved onto the rule, the team quota's members with them,
+// App's dead activities list gone; none added. §0.356, B6: 102 entries holding 138 sites — Accounts' Owner filter, its Unassigned and its Mine, and Contacts'
 // and Leads' Mine, moved onto the rule (nine); none added — the Assign Rep filter goes by its typed name (Jeff, 14 Dec: "Add
 // Assign Rep filter"), a field with no id, through a plain function's parameter (accountOwner.js assignRepHolds), which no
 // shape here reaches: tests/account-owner.test.mjs pins it. §0.355, B5: 111 entries holding 147 sites — Pipeline's Rep and Territory filters and Mine moved onto the rule
@@ -988,7 +990,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 102, sites: 138 };
+const CEILING = { entries: 78, sites: 101 };
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1009,7 +1011,7 @@ const HELD = new Map([
     ['src/App.jsx D1 c.author !== currentUser', { n: 1, until: 'kept', why: 'the nav bell skips the viewer\'s own notes by author name — notes since §0.236 carry authorId, so this half could move to it (§0.349\'s review; not in any batch); the mention it counts is stored as a name (dealNotes.js) — kept, as DESIGN.md\'s kept-at-the-end list keeps App.jsx:2140' }],
     ['src/App.jsx D3 isRepVisible(acc.accountOwner)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(c.assignedRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
-    ['src/App.jsx D3 isRepVisible(opp.salesRep)', { n: 2, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
+    ['src/App.jsx D3 isRepVisible(opp.salesRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(t.assignedTo)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/components/modals/LeadModal.jsx D1 r === assignee', { n: 1, until: 'B12f', why: 'the lead window\'s load count and pick by assignee name — B12f: by id' }],
     ['src/components/modals/LeadModal.jsx D5 [l.assignee]', { n: 2, until: 'B12f', why: 'the lead window\'s load count and pick by assignee name — B12f: by id' }],
@@ -1019,39 +1021,21 @@ const HELD = new Map([
     ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser', { n: 1, until: 'B13', why: 'Home\'s SPIFF card finds the rep\'s claims by name — a claim holds only repName until B13\'s rep_id' }],
     ['src/Tabs/LeadsTab.jsx D7 !lead.assignee', { n: 2, until: 'B12f', why: 'the lead window\'s next action decides unassigned by the display name (lead.assignee), where the Distribute pool decides it by owner id — B12f: by id (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
     ['src/Tabs/LeadsTab.jsx D8 l.ownerId === id', { n: 1, until: 'B12f', why: 'the Distribute panel\'s load bars count by owner id by hand — B12f: isOwnedBy (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
-    ['src/Tabs/ReportsTab.jsx D1 (a.rep||a.salesRep||a.assignedTo||a.author)===r.rep', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
-    ['src/Tabs/ReportsTab.jsx D1 (o.salesRep||o.assignedTo)===r.rep', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
-    ['src/Tabs/ReportsTab.jsx D1 (o.salesRep||o.assignedTo)===rep', { n: 4, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D1 (o.salesRep||o.assignedTo)===repNameSC', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
     ['src/Tabs/ReportsTab.jsx D1 (o.salesRep||o.assignedTo)===u.name', { n: 3, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
     ['src/Tabs/ReportsTab.jsx D1 a.assignedTo===repNameSC', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
     ['src/Tabs/ReportsTab.jsx D1 a.assignedTo===u.name', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
     ['src/Tabs/ReportsTab.jsx D1 a.author===repNameSC', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
     ['src/Tabs/ReportsTab.jsx D1 a.author===u.name', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
-    ['src/Tabs/ReportsTab.jsx D1 activityRepOf(a)===rep', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
-    ['src/Tabs/ReportsTab.jsx D1 o.assignedTo === reportsRep', { n: 1, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
     ['src/Tabs/ReportsTab.jsx D1 o.salesRep === currentUserName', { n: 1, until: 'B10', why: 'Activity History\'s pickers, Opportunity history and Email to owner by name — B10: by id' }],
-    ['src/Tabs/ReportsTab.jsx D1 o.salesRep === reportsRep', { n: 1, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
     ['src/Tabs/ReportsTab.jsx D1 r.rep === \'Unassigned\'', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D1 u.name === owner', { n: 1, until: 'B10', why: 'Activity History\'s pickers, Opportunity history and Email to owner by name — B10: by id' }],
-    ['src/Tabs/ReportsTab.jsx D2 .has(o.assignedTo)', { n: 2, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
-    ['src/Tabs/ReportsTab.jsx D2 .has(o.salesRep)', { n: 2, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
     ['src/Tabs/ReportsTab.jsx D2 .has(owner)', { n: 2, until: 'B10', why: 'Activity History\'s pickers, Opportunity history and Email to owner by name — B10: by id' }],
-    ['src/Tabs/ReportsTab.jsx D2 .has(rep)', { n: 4, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
-    ['src/Tabs/ReportsTab.jsx D2 .has(u.name)', { n: 2, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
-    ['src/Tabs/ReportsTab.jsx D2 .includes(u.name)', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.name === currentUserName', { n: 3, until: 'B7', why: 'the Reports role gate\'s self-lookup (:165 — B7, which lowers n to 2) and Activity History\'s account and contact pickers (:5301, :5318 — B10) find the viewer by name' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.name===rep', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
+    ['src/Tabs/ReportsTab.jsx D4 u.name === currentUserName', { n: 2, until: 'B10', why: 'the Reports role gate\'s self-lookup (:165 — B7, which lowers n to 2) and Activity History\'s account and contact pickers (:5301, :5318 — B10) find the viewer by name' }],
     ['src/Tabs/ReportsTab.jsx D4 u.name===repNameSC', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
     ['src/Tabs/ReportsTab.jsx D4 u.team === me.team', { n: 2, until: 'B10', why: 'Activity History\'s pickers, Opportunity history and Email to owner by name — B10: by id' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.team === myTeamName', { n: 1, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.team === reportsTeam', { n: 1, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.team===reportsTeam', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.territory === reportsTerritory', { n: 1, until: 'B7', why: 'Reports\' role gate and Rep/Team/Territory slicer by name — B7: by id (Q9)' }],
-    ['src/Tabs/ReportsTab.jsx D4 u.territory===reportsTerritory', { n: 1, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D5 [key]', { n: 7, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D5 [o.salesRep||o.assignedTo]', { n: 1, until: 'B9', why: 'the saved-report templates (forecast vs actual, the scorecard, the territory grid) by name — B9: by id' }],
-    ['src/Tabs/ReportsTab.jsx D5 [r.rep]', { n: 2, until: 'B8', why: 'Reports\' Performance, activity grid and leads table by name — B8: by id, Unassigned = hasNoMemberOwner' }],
     ['src/Tabs/ReportsTab.jsx D7 !owner', { n: 1, until: 'B10', why: 'Activity History\'s pickers, Opportunity history and Email to owner by name — B10: by id' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId!==clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
@@ -1065,15 +1049,9 @@ const HELD = new Map([
     ['src/Tabs/settings/people/UsersDetail.jsx D4 u.team===t', { n: 1, until: 'kept', why: 'Settings\' team counts by the member\'s team name — not a record\'s owner; kept' }],
     ['src/utils/backupRestore.js D8 .has(r.ownerId)', { n: 1, until: 'kept', why: 'a restore counts owner ids no member holds — a census of ids, not a member\'s records; kept' }],
     ['src/utils/dealNotes.js D1 note.author === me.name', { n: 1, until: 'kept', why: 'a note written before §0.236 has no authorId — its author\'s name decides who may change it; kept' }],
-    ['src/utils/pipelineReport.js D2 .has(u.name)', { n: 1, until: 'B7', why: 'teamQuotaFor reads the slice\'s reps by name — B7: by id' }],
     ['src/utils/pipelineReport.js D5 .get(o.salesRep)', { n: 1, until: 'B8', why: 'openPipelineByRep groups by name — dead code (no caller), removed in B8' }],
     ['src/utils/pipelineReport.js D5 .set(o.salesRep)', { n: 1, until: 'B8', why: 'openPipelineByRep groups by name — dead code (no caller), removed in B8' }],
     ['src/utils/quoteRecipient.js D8 r.ownerId === callerId', { n: 1, until: 'kept', why: 'contactsReadable is the server\'s contacts read scope for the quote email (quote-email.mjs), mirroring contacts.mjs — a caller with no row reads the unassigned alone, which isMineOrOpen would not; ids compared on the server — kept' }],
-    ['src/utils/repDeals.js D1 dealRepOf(o) === rep', { n: 1, until: 'B8', why: 'dealRepOf matches a deal to a rep by name — B8: by owner id or retired' }],
-    ['src/utils/reportScope.js D2 .has(r)', { n: 2, until: 'B7', why: 'Reports\' scope helpers by name (activityRepOf, leadRepOf, repsForSlice) — B7: by id' }],
-    ['src/utils/reportScope.js D2 .has(u.name)', { n: 1, until: 'B7', why: 'Reports\' scope helpers by name (activityRepOf, leadRepOf, repsForSlice) — B7: by id' }],
-    ['src/utils/reportScope.js D4 u.team === team', { n: 1, until: 'B7', why: 'Reports\' scope helpers by name (activityRepOf, leadRepOf, repsForSlice) — B7: by id' }],
-    ['src/utils/reportScope.js D4 u.territory === territory', { n: 1, until: 'B7', why: 'Reports\' scope helpers by name (activityRepOf, leadRepOf, repsForSlice) — B7: by id' }],
     ['src/utils/roles.js D2 .includes(deal.salesRep)', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['src/utils/roles.js D7 !deal.salesRep', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['src/utils/teamMembership.js D1 u.team !== renamed.name', { n: 1, until: 'kept', why: 'a team rename carries members by the old team name — a member\'s team, not a record\'s owner; kept' }],
@@ -1147,7 +1125,8 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // Kept (Q11 A, Q14 A and the design's "kept at the end"): the Manager narrowing by managedReps, the name-only
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
-    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B7 >= 1, JSON.stringify(by));
+    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B8 >= 1, JSON.stringify(by));
+    assert.equal(by.B7, undefined, 'B7 (Reports\' gate and slice) is built: its entries are gone (state §0.361)');
     assert.equal(by.B6, undefined, 'B6 (the Accounts Owner filter and the Mine lists) is built: its entries are gone (state §0.356)');
     assert.equal(by.B5, undefined, 'B5 (Pipeline filters) is built: its entries are gone (state §0.355)');
     assert.equal(by.B4, undefined, 'B4 (the Viewing slice) is built: its entries are gone (state §0.354)');
@@ -1266,8 +1245,8 @@ test('teeth: by id is not by name — a member\'s own id, a stage find, a name d
 test('teeth: the sites the design names as matched today are in the scan', () => {
     const keys = new Set(SCAN.hits.map((h) => h.key));
     for (const key of [
-        'src/utils/pipelineReport.js D2 .has(u.name)',
-        'src/utils/reportScope.js D2 .has(u.name)',
+        'src/utils/pipelineReport.js D5 .get(o.salesRep)',   // Reports' gate and slice went in B7 (state §0.361)
+        'src/Tabs/ReportsTab.jsx D2 .has(owner)',
         'netlify/functions/_jobRoster.mjs D5 .get(rep.name)',
         'netlify/functions/_jobRoster.mjs D5 .set(rep)',
         'src/Tabs/HomeTab.jsx D1 c.repName === currentUser',

@@ -170,6 +170,7 @@ One commit per verified batch; doc patch in the same commit.
   (src/utils/accountOwner.js); Accounts' and Contacts' Mine `isMineOrOpen`,
   Leads' `isOwnedBy`, in the org; no member record here, none, said
   (tests/account-owner.test.mjs).
+  Since §0.361 Reports (B7): its role gate and its Rep / Team / Territory slice are sets of member ids, every list under them `recordsIn` the set (guide §18b179 rule 12; THE GUARD, tests/report-scope.test.mjs).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow

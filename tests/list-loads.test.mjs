@@ -515,7 +515,7 @@ test('THE GUARD, class-wide — every file that takes a list from the app is dra
 // The team is read of the settings copy (settings.users), not destructured: every file that does is held until it was read,
 // or named with what it does over a team that was not.
 const TEAM_HELD = ['src/Tabs/HomeTab.jsx', 'src/Tabs/DispatchTab.jsx', 'src/components/documents/DocumentRail.jsx', 'src/components/documents/DocumentUploadRail.jsx', 'src/utils/documentPeople.js', 'src/Tabs/LeadsTab.jsx', 'src/Tabs/PipelineTab.jsx', 'src/Tabs/ReportsTab.jsx', 'src/Tabs/SalesManagerTab.jsx', 'src/components/modals/LeadModal.jsx', 'src/Tabs/settings/people/RolesDetail.jsx', 'src/Tabs/settings/people/TeamsDetail.jsx',
-    'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx', 'src/Tabs/settings/integrations/AutomationsDetail.jsx', 'src/utils/reportScope.js',
+    'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx', 'src/Tabs/settings/integrations/AutomationsDetail.jsx',
     'src/Tabs/settings/data/ExportDetail.jsx',   // §0.342: a schedule's Admins to email (PANEL_LISTS export)
     'src/components/ListView.jsx',   // §0.355: the Rep column's owner by id — drawn only inside the Pipeline tab, which waits for the team (TAB_LISTS.pipeline)
     'src/Tabs/AccountsTab.jsx'];   // §0.356: the Owner cell, filter and sort by owner id — the tab waits for the team (TAB_LISTS.accounts)
