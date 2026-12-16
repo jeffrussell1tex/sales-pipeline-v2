@@ -618,6 +618,7 @@ From Jeff: Digest pace.
 - `new/digest-averages-percents` — The digest averages percents across reps (digest.mjs:490-491) instead of summing the figures *(new (critic 30; DESIGN.md §6 figures))*
 - `new/two-commit-figures` — Home's and Sales Manager's two different 'Commit' figures - one rule (filed by Q7 A as its own item) *(new (critic 30; ANSWERS.md Q7 A))*
 - `new/quota-pacing-sum-rule` — Reports' 'Quota pacing' sums every member's quota, no slice and no role - built with the one pace rule (4.2/quota-health-pacing); the pacing half of 4.4/reports-periods-sums *(new (z_rev2_problems n=15 (split); OPEN_ITEMS :3373))*
+- `new/sales-manager-nonrep-owners` — Sales Manager and the Monday digest leave out the deals of a member who is not a Sales Rep (an Admin who sells), unsaid: 19 of UKG's 20 deals *(§4.2, found on prod 15 Dec)* From Jeff: which members the ledger lists.
 
 ### 33. Sales Manager saves, forecast and coaching notes
 
