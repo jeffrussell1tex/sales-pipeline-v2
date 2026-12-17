@@ -46,10 +46,12 @@ import {
 } from '../src/utils/pickLink.js';
 import { customerForText, typedCustomerRefusal } from '../src/utils/dispatchCustomer.js';
 import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
-import { linkedToContact, taskDay } from '../src/utils/historyFeed.js';
+import { contactLogs, linkedToContact, taskDay } from '../src/utils/historyFeed.js';
+import { dealDayOf, dealEventOf, whoseOf } from '../src/utils/historyEvents.js';
+import { historyListsOf } from '../src/utils/reportScope.js';
 import { runReport } from '../src/utils/reportQuery.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
-import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
+import { accountLinks, belongsToAccount, touchDayOf, taskDone } from '../src/utils/accountRecords.js';
 import { quoteRecipientOf } from '../src/utils/quoteRecipient.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -340,7 +342,7 @@ test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals
     const linksMemo = memoOf(r, 'ActivityHistoryTab', 'links');
     const scope = (selectedAccount, accounts = ACCOUNTS, more = {}) => ({ selectedAccount, opportunities: DEALS, linkDeals: DEALS, activities: [], tasks: [], ...more,
         links: runSlice(linksMemo, { accountLinks, accounts, linkDeals: DEALS, contacts: CONTACTS })(),
-        belongsToAccount, inPeriod: () => true, taskDay, lossBucketOf: () => '' });
+        belongsToAccount, inPeriod: () => true, taskDay, touchDayOf, taskDone, dealDayOf, dealEventOf, whoseOf, byId: new Map() });
     const dealsIn = (evs) => evs.map((e) => e.id.replace(/^opp_(won|lost|open)_/, '')).sort();
     assert.deepEqual(dealsIn(runSlice(events, scope(unit))()), ['opp_shell_unit'], 'REGRESSION (state §0.339, "Neither twin"): the unit read the old id-less deal of its name — the site did too');
     assert.deepEqual(ids(runSlice(opps, scope(site))()).sort(), ['opp_shell_site']);
@@ -359,7 +361,7 @@ test('C14 — the riders (Q7, Jeff: "Fix both now"): the header\'s "N open deals
     assert.deepEqual(runSlice(opps, scope(unit, ACCOUNTS, sliced))(), [], 'its money is not the slice\'s');
     // Both memos are worked out again when the links change — the accounts (a merge, its Undo), the deals, the contacts.
     assert.ok(r.includes('    const links = React.useMemo(() => accountLinks({ accounts, deals: linkDeals, contacts }), [accounts, linkDeals, contacts]);'), 'links');
-    assert.ok(r.includes('    }, [selectedAccount, activities, tasks, opportunities, linkDeals, links, period, periodCutoff]);'), 'accountEvents');
+    assert.ok(r.includes('    }, [selectedAccount, activities, tasks, opportunities, linkDeals, links, byId, period, periodCutoff]);'), 'accountEvents');
     assert.ok(r.includes('    }, [selectedAccount, opportunities, links, period, periodCutoff]);'), 'accOpps');
 });
 
@@ -370,16 +372,21 @@ const REPORTS = 'src/Tabs/ReportsTab.jsx';
 test("C3 — Reports → Activity History: the Account history and Contact history pickers list no merged-away record, for an Admin and for a rep (run as written)", () => {
     const r = read(REPORTS);
     assert.ok(r.includes("import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';"));
-    const acc = memoOf(r, 'ActivityHistoryTab', 'visibleAccounts');
-    const con = memoOf(r, 'ActivityHistoryTab', 'visibleContacts');
-    const settings = { users: [{ name: 'Karen', team: null }] };
-    const as = (seesAllRecords, list, key) => ({ [key]: list, seesAllRecords, currentUserName: 'Karen', settings, unarchived });
-    assert.ok(!ids(runSlice(acc, as(true, ACCOUNTS, 'accounts'))()).includes('acc_resinall_inc'), 'REGRESSION: an Admin\'s Account history lists "Resinall, Inc."');
-    assert.deepEqual(ids(runSlice(acc, as(false, ACCOUNTS, 'accounts'))()), ['acc_resinall'], "a rep's: their own, live");
-    assert.deepEqual(ids(runSlice(con, as(false, CONTACTS, 'contacts'))()), ['con_lee', 'con_ana', 'con_tia'], 'REGRESSION: Lee Ng twice in Contact history');
-    assert.ok(runSlice(con, as(true, undone(CONTACTS, 'con_lee_dup'), 'contacts'))().some((c) => c.id === 'con_lee_dup'), 'Undo: listed again');
-    const oldAcc = asWas(acc, [['const all = unarchived(accounts);', 'const all = accounts || [];']]);
-    assert.ok(ids(runSlice(oldAcc, as(false, ACCOUNTS, 'accounts'))()).includes('acc_resinall_inc'), 'the old line lists it');
+    // Since §0.363 both lists are one rule's (reportScope.js historyListsOf), by owner id: the tab's own call, run.
+    const CALL = '() => historyListsOf({ accounts, contacts, deals: linkDeals }, gateIds, { orgId, role: userRole }),';
+    once(code(r), '    const { accounts: visibleAccounts, contacts: visibleContacts } = React.useMemo(');
+    order(code(r), S(8) + CALL, S(8) + '[accounts, contacts, linkDeals, gateIds, orgId, userRole]);');   // again when any of them changes
+    const ME = 'usr_c3_me', own = (list) => list.map((x) => ({ ...x, orgId: 'org_c3', ownerId: ME }));
+    const lists = (gateIds, userRole, accounts, contacts = CONTACTS) => new Function('historyListsOf', 'accounts', 'contacts', 'linkDeals', 'gateIds', 'orgId', 'userRole', `return (${CALL.slice(0, -1)})();`)(
+        historyListsOf, accounts, contacts, DEALS, gateIds, 'org_c3', userRole);
+    const admin = lists(null, 'Admin', ACCOUNTS);
+    assert.ok(admin.accounts.length > 1 && !ids(admin.accounts).includes('acc_resinall_inc'), 'REGRESSION: an Admin\'s Account history lists "Resinall, Inc."');
+    assert.deepEqual(ids(admin.contacts), ids(unarchived(CONTACTS)), 'REGRESSION: Lee Ng twice in an Admin\'s Contact history');
+    const pair = own(ACCOUNTS.filter((a) => ['acc_resinall', 'acc_resinall_inc'].includes(a.id)));
+    assert.deepEqual([pair.length, ids(lists(new Set([ME]), 'User', pair).accounts)], [2, ['acc_resinall']], "a rep's: their own, live");
+    assert.deepEqual(ids(lists(new Set([ME]), 'User', [], own(CONTACTS)).contacts), ['con_lee', 'con_ana', 'con_tia', 'con_bo'], 'REGRESSION: Lee Ng twice in Contact history');
+    assert.ok(lists(null, 'Admin', ACCOUNTS, undone(CONTACTS, 'con_lee_dup')).contacts.some((c) => c.id === 'con_lee_dup'), 'Undo: listed again');
+    assert.ok(ids(own(ACCOUNTS)).includes('acc_resinall_inc') && ids(CONTACTS).includes('con_lee_dup'), 'the whole lists hold them');
 });
 
 test('C4 — Reports → Contact history: the contact a merge kept lists the activities and tasks that still name the one merged into it, and the deals that do; an Undo takes them off (each memo run whole)', () => {
@@ -387,7 +394,7 @@ test('C4 — Reports → Contact history: the contact a merge kept lists the act
     const events = memoOf(r, 'ActivityHistoryTab', 'contactEvents');
     const opps = memoOf(r, 'ActivityHistoryTab', 'conOpps');
     const scope = (selectedContact, contacts = CONTACTS, more = {}) => ({ selectedContact, contacts, opportunities: DEALS, linkDeals: DEALS, activities: ACTIVITIES, tasks: TASKS, ...more,
-        standsFor, linkedToContact, inPeriod: () => true, taskDay, lossBucketOf: () => '' });
+        standsFor, contactLogs, linkedToContact, inPeriod: () => true, taskDay, touchDayOf, taskDone, dealDayOf, dealEventOf, whoseOf, byId: new Map() });
     const eventIds = (evs) => evs.map((e) => e.id).sort();
     assert.deepEqual(eventIds(runSlice(events, scope(LEE))()), ['act_act_lee', 'act_act_orphan', 'opp_open_opp_lee', 'task_task_chip'],
         "REGRESSION: the survivor's history misses the call and the task that still name the Lee merged into it");
@@ -400,11 +407,11 @@ test('C4 — Reports → Contact history: the contact a merge kept lists the act
     const oldEvents = asWas(events, [
         ['const cIds = [...standsFor(selectedContact, contacts)];', 'const cId = selectedContact.id;'],
         ['.some(id => cIds.includes(id));', '.includes(cId);'],
-        ['if (!cIds.some(id => linkedToContact(a, id, conOppIds))) return;', 'if (!linkedToContact(a, cId, conOppIds)) return;'],
-        ['if (!cIds.some(id => linkedToContact(t, id, conOppIds))) return;', 'if (!linkedToContact(t, cId, conOppIds)) return;'],
+        ['if (!onThem(a)) return;', 'if (!linkedToContact(a, cId, new Set(dealsHere.map((o) => o.id)))) return;'],
+        ['if (!onThem(t)) return;', 'if (!linkedToContact(t, cId, new Set(dealsHere.map((o) => o.id)))) return;'],
     ]);
     assert.deepEqual(eventIds(runSlice(oldEvents, scope(LEE))()), ['act_act_lee'], 'the old lines: only his own');
-    assert.ok(r.includes('    }, [selectedContact, activities, tasks, opportunities, linkDeals, contacts, period, periodCutoff]);'), 'contactEvents: again when the contacts change');
+    assert.ok(r.includes('    }, [selectedContact, activities, tasks, opportunities, linkDeals, contacts, byId, period, periodCutoff]);'), 'contactEvents: again when the contacts change');
     assert.ok(r.includes('    }, [selectedContact, opportunities, contacts, period, periodCutoff]);'), 'conOpps');
 });
 
@@ -710,7 +717,7 @@ const anyMemo = (src, name) => {
 
 test('C15 — the report engine (Home, the builder, Send now, the scheduled email): the Accounts source lists and counts no merged-away account; a deal on one is counted on the account it was merged into; an id-less deal on the later LIVE account of its name, or — a name only merged-away accounts have — on their one survivor; a NULL mark reads live (runReport, run)', () => {
     const q = code(read('src/utils/reportQuery.js'));
-    assert.ok(q.includes("import { unarchived, isMergeArchived, survivorOf } from './pickLink.js';"));
+    assert.ok(q.includes("import { unarchived, isMergeArchived, survivorOf, mergeChain } from './pickLink.js';"));
     once(q, S(4) + 'const byName = new Map(unarchived(accts).map(a => [str(a.name).toLowerCase(), a.id]));');
     once(q, S(8) + 'return gone && gone.size === 1 ? [...gone][0] : undefined;');
     once(q, S(8) + 'const id = held && isMergeArchived(held) ? survivorOf(held, accts)?.id : (o.accountId || nameToId(o.account));');

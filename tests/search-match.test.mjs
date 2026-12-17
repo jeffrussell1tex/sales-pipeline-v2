@@ -484,7 +484,8 @@ test("the header's search, the quick log, the deal window's mentions, Reports, T
     assert.ok(!m.includes('allAccountOptions'), 'the account list nothing read is gone');
     const r = read('src/Tabs/ReportsTab.jsx');
     assert.ok(r.includes("const { shown: shownOpps, more: oppsMore } = matchSearch(visibleOpps, oppSearch, { text: o => `${o.account || ''} ${o.opportunityName || o.name || ''}` });"));
-    assert.ok(!between(r, 'const visibleOpps = (opportunities || []).filter(o => {', '});').includes('oppSearch'), 'the rep\'s deals, not the search: the chosen deal stays while another is sought');
+    // Since §0.363 the deals handed in, by owner id already: the chosen deal is found in them, not in the search's.
+    assert.ok(r.includes('const visibleOpps = opportunities || [];\n') && r.includes('const selectedOpp = visibleOpps.find(o => o.id === selectedOppId) || null;'), 'the rep\'s deals, not the search: the chosen deal stays while another is sought');
     assert.ok(r.includes('{shownOpps.map(o => ('));
     // (The Tasks tab's contact picker asked it too, until it went with the task view nothing opened: D20.)
     const d = read('src/Tabs/DispatchTab.jsx');

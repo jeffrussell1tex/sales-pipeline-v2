@@ -62,8 +62,10 @@ test('Duplicate lists the real saved reports and copies one; Email to owner mail
     assert.ok(src.includes("updated:dayOf(r.updatedAt||r.createdAt)||'—'"), 'the row date is the local day of an instant, not a UTC slice (18b26)');
     assert.ok(!src.includes("createdAt||'').slice(0,10)"), 'no UTC slice of an instant');
     assert.match(src, /name: fitWithTail\(r\.src\.name, ' \(copy\)', COLUMN_MAX\['saved_reports\.name'\]\)/);   // cut to its column since §0.335
-    assert.match(src, /const ownerEmail = \(settings\?\.users\|\|\[\]\)\.find\(u => u\.name === owner\)\?\.email \|\| '';/);
+    // Since §0.363 the owner by id, never by the name on the deal (ownerMailOf, pressed in tests/history-screen.test.mjs).
+    assert.ok(src.includes('const owner = ownerMailOf(selectedOpp, byId);'));
+    assert.doesNotMatch(src, /\.find\(u => u\.name === owner\)/);
     // Moved (§0.334): the link by linkHrefs.js's mailtoHref, the address encoded.
-    assert.ok(src.includes('window.location.href = mailtoHref(ownerEmail, subject, body);'));
+    assert.ok(src.includes('window.location.href = mailtoHref(owner.to, subject, body);'));
     assert.doesNotMatch(src, /mailto:\$\{owner\}/);
 });

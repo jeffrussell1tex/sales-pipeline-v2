@@ -172,6 +172,7 @@ One commit per verified batch; doc patch in the same commit.
   (tests/account-owner.test.mjs).
   Since §0.361 Reports (B7): its role gate and its Rep / Team / Territory slice are sets of member ids, every list under them `recordsIn` the set (guide §18b179 rule 12; THE GUARD, tests/report-scope.test.mjs).
   Since §0.362 Reports' figures (B8, B9): the sellers' own wins by id over their quota, `arr` alone, a deal in its `periodDayOf`; Home's pinned reports read `roleGateOf` / `reportDataIn` (guide §18b179 rule 13).
+  Since §0.363 Activity History (B10): its pickers and a report's record filter `historyListsOf`; a saved history names its record by id, its rows the screen's (guide §18b179 rule 14).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow

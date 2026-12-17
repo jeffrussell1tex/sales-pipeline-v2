@@ -640,6 +640,8 @@ Each batch below lists its own tests.
 
 **Closes:** OPEN_ITEMS :3833-3865.
 
+**As built (§0.363, 16 Dec):** the pickers are `historyListsOf` — a rep's own by id (batch plan Q8), a Manager's what their Reports reads, which settles OPEN_ITEMS' Manager half. Opportunity history's own name test is gone: the deals handed in are gated by id since §0.361. Beyond the design: "Save as report" saves the history by a record filter in the report engine (Jeff, 16 Dec: "Make them work"), the period pills work, the closed deals' days, the blocked print windows, and the inner components at module scope.
+
 ### B11 — Report engine owner dimensions
 
 **Files:**

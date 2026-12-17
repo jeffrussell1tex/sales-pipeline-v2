@@ -82,6 +82,7 @@ import { AI_KEY_WORDS } from '../src/utils/aiModels.js';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { quotePdfOf } from '../src/utils/quotePdfAnswer.js';
+import { historyReportOf } from '../src/utils/reportQuery.js';   // what "Save as report" saves (state §0.363)
 import { quoteTotals } from '../src/utils/quoteTotals.js';
 import { quoteMoneyRows } from '../src/utils/quoteMoneyRows.js';
 import { printPage, openPrint, PRINT_POLICY } from '../src/utils/printWindow.js';   // the print copy's window (state §0.334)
@@ -1384,6 +1385,7 @@ const REPORT_REFUSALS = () => [
     [new TypeError('Failed to fetch'), 'The server could not be reached.', false],
 ];
 const reportSaid = (subject, why, heard) => (heard ? `${subject} was not saved — ${why}` : `${subject} may have been saved — reload the page to see whether it was: ${why}`);
+const ACME_ACC = Object.freeze({ id: 'acc_acme', name: 'Acme' });   // the record a history is of (state §0.363)
 const LIB_A = Object.freeze({ id: 'rpt_a', name: 'Pipeline by rep' });
 const reportSaves = (which) => {
     const r = reportsSrc();
@@ -1419,8 +1421,8 @@ const reportSaves = (which) => {
     } else {
         const fn = callbackOf(r, 'handleSaveAsReport', '[currentUser, clerkUserId, onSaveReport]');
         st.at = stateOf(null);
-        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport', 'historyReportKey', 'setSaveReportAt',
-            `${fn}\nreturn handleSaveAsReport;`)(...common, st.state.set, setWords, (rep) => st.handed.push(rep), (n, t) => `${t}|${n || ''}`, st.at.set);
+        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport', 'historyReportKey', 'historyReportOf', 'setSaveReportAt',
+            `${fn}\nreturn handleSaveAsReport;`)(...common, st.state.set, setWords, (rep) => st.handed.push(rep), (r, t) => `${t}|${r.id}`, historyReportOf, st.at.set);
     }
     st.flush = () => { while (st.timers.length) st.timers.shift()[0](); };
     return st;
@@ -1534,8 +1536,8 @@ test('§0.262 Part 6: a new report pressed again after an answer that proved not
     const hist = reportSaves('history');
     hist.stored = { id: 'rpt_u0', name: 'Account history — Acme' };
     hist.answers.push(new TypeError('Failed to fetch'), answerOf(409, { error: 'That report id is already in use.', code: 'idInUse' }));
-    await hist.call('Acme', 'Account');
-    await hist.call('Acme', 'Account');
+    await hist.call(ACME_ACC, 'Account');
+    await hist.call(ACME_ACC, 'Account');
     assert.deepEqual(hist.sent.map((s) => s[2].id), ['rpt_u0', 'rpt_u0']);
     assert.deepEqual([hist.state.value, hist.handed], ['saved', [hist.stored]]);
 });
@@ -1555,7 +1557,7 @@ test('Part 5a: Activity history\'s "Save as report" — a refusal says why, kept
     for (const [answer, why, heard] of REPORT_REFUSALS()) {
         const st = reportSaves('history');
         st.answers.push(answer);
-        await st.call('Acme', 'Account');
+        await st.call(ACME_ACC, 'Account');
         assert.deepEqual(st.said, [reportSaid('The history report', why, heard)], `REGRESSION: "Error — retry" for 3 s, never a reason (${why})`);
         assert.equal(st.state.value, 'error');
         assert.deepEqual(st.timers, [], `REGRESSION (Q9): the refusal closed on a timer (${why})`);
@@ -1565,29 +1567,29 @@ test('Part 5a: Activity history\'s "Save as report" — a refusal says why, kept
     const STORED = { id: 'u0', name: 'Account history — Acme', stored: true };
     const st = reportSaves('history');
     st.answers.push(answerOf(200, { report: STORED }));
-    await st.call('Acme', 'Account');
+    await st.call(ACME_ACC, 'Account');
     assert.deepEqual(st.sent[0][2].name, 'Account history — Acme');
     assert.deepEqual([st.state.value, st.handed, st.said], ['saved', [STORED], []]);
-    assert.equal(st.at.value, 'Account|Acme', 'the state is that history\'s, told at the press (state §0.362)');
+    assert.equal(st.at.value, 'Account|acc_acme', 'the state is that record\'s history, told at the press (state §0.362, §0.363)');
     st.flush();
     assert.equal(st.state.value, 'idle', 'a success alone clears');
     const race = reportSaves('history');
     race.answers.push(answerOf(200, { report: STORED }), answerOf(403, { error: SHARED_403 }));
-    await race.call('Acme', 'Account');
-    await race.call('Beta', 'Contact');
+    await race.call(ACME_ACC, 'Account');
+    await race.call({ id: 'con_beta', name: 'Beta' }, 'Contact');
     race.flush();
     assert.deepEqual([race.state.value, race.words.value], ['error', `The history report was not saved — ${SHARED_403}`],
         'REGRESSION (Q10): a success\'s timer reset a later refusal');
     const retry = reportSaves('history');
     retry.answers.push(PAGE_502(), answerOf(200, { report: STORED }));
-    await retry.call('Acme', 'Account');
-    await retry.call('Acme', 'Account');
+    await retry.call(ACME_ACC, 'Account');
+    await retry.call(ACME_ACC, 'Account');
     assert.deepEqual([retry.state.value, retry.words.value], ['saved', ''], 'a save again clears the banner as it starts');
     for (const answer of [answerOf(403, { error: SHARED_403 }), answerOf(200, { report: STORED })]) {
         const sw = reportSaves('history');
         sw.answers.push(answer);
         sw.switchAt = 0;
-        await sw.call('Acme', 'Account');
+        await sw.call(ACME_ACC, 'Account');
         assert.deepEqual([sw.state.value, sw.said, sw.handed], ['saving', [], []], 'REGRESSION (state §0.175): an answer after an org switch said or handed on');
     }
 });
@@ -1601,12 +1603,13 @@ test('Part 5a: WIRING — no refusal on a timer; SaveRefusalNote at module scope
     assert.ok(!r.includes('Failed to save. Check your connection and try again.'), 'the old sentence, whatever the cause');
     assert.ok(!r.includes("throw new Error('HTTP ' + res.status)"), 'REGRESSION: "HTTP N" — the server\'s words dropped');
     // Moved in §0.249 (Part 12b): refusalWords joins, for the pin's words; §0.262 the unknown-save rule's three.
-    assert.ok(r.includes("import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';"));
+    assert.ok(r.includes("import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';"));
     // Module scope: declared at column 0, never inside a component (guide §16).
     assert.ok(raw.includes('\nfunction SaveRefusalNote({ words, onClose }) {'), 'SaveRefusalNote at module scope');
     const note = between(r, 'function SaveRefusalNote({ words, onClose }) {', '\n}\n');
     order(note, '<div role="alert"', '✕ {words}', '<button onClick={onClose}', '>Close</button>');
-    assert.equal(count(r, '<SaveRefusalNote '), 7, 'six templates and the Duplicate list');
+    assert.equal(count(r, '<SaveRefusalNote words={saveError} '), 7, 'six templates and the Duplicate list');
+    assert.equal(count(r, '<SaveRefusalNote '), 12, 'and five of state §0.363: four blocked print windows, Email to owner');
     assert.equal(count(r, "{refusalHere && <SaveRefusalNote words={saveError} onClose={closeSaveRefusal}/>}"), 6, 'by each template\'s Save');
     // Said only on the screen whose Save was pressed (Q9; review, 11 Nov): the screen is read at the press, the refusal
     // tied to it, and every place that draws a refusal or "Error — retry" asks refusalHere — never the shared state alone.
@@ -1637,7 +1640,7 @@ test('Part 5a: WIRING — no refusal on a timer; SaveRefusalNote at module scope
         "const closeSaveReportRefusal = () => { setSaveReportError(''); setSaveReportState(s => (s === 'error' ? 'idle' : s)); };",
         "<div style={{ padding:'1rem 1.25rem 1.5rem', display:'flex', flexDirection:'column', gap:0 }}>",
         '{saveReportError && (', '<div role="alert"', '✕ {saveReportError}', '<button onClick={closeSaveReportRefusal}', 'Close', '{/* Sub-tab strip */}');
-    assert.equal(count(history, 'handleSaveAsReport('), 2, 'the three buttons — ActionButtons (drawn twice) and the Opportunity tab\'s — share the one banner');
+    assert.equal(count(history, 'handleSaveAsReport('), 3, 'the three buttons — the account\'s, the contact\'s (HistoryActions, one call each since §0.363) and the Opportunity tab\'s — share the one banner');
 });
 
 // The holiday Sync (5b): its RUN cases are S10's (tests/settings-saves.test.mjs); this holds the line it is said on.
@@ -2465,7 +2468,7 @@ const printed = (quote, { blocked = false } = {}) => {
     const w = { opener: 'the app', document: { open: () => {}, write: (h) => { did.html += h; }, close: () => { did.closed++; } }, focus: () => {}, print: () => { did.printed++; } };
     const win = { open: () => (blocked ? null : w), setTimeout: (f, ms) => did.timers.push([f, ms]) };
     did.window = w;
-    printCopy()(quoteTotals, quoteMoneyRows, esc, fmtMoney, T, printPage, (html, features) => openPrint(html, features, { win }))(
+    did.answered = printCopy()(quoteTotals, quoteMoneyRows, esc, fmtMoney, T, printPage, (html, features) => openPrint(html, features, { win }))(
         { activeQuote: quote, products: [], orgIdentity: { name: 'Acme & Sons' }, configuratorOpp: { account: 'Beta <Co>' } });
     for (const [f] of did.timers) f();
     return did;
@@ -2484,6 +2487,7 @@ test('Part 7a: the print copy\'s lines are to the cent and add up to its own Sub
     assert.ok(!/<script/i.test(d.html) && d.window.opener === null);
     const blocked = printed(quote, { blocked: true });
     assert.deepEqual([blocked.html, blocked.printed], ['', 0], 'a tab the browser blocked writes nothing');
+    assert.deepEqual([!!blocked.answered, !!d.answered], [false, true], 'REGRESSION (state §0.363): a blocked window the press cannot tell from an opened one');
 });
 
 test('Part 7a: WIRING — the PDF\'s words under Download PDF with a Close; the copy only by "Print a copy instead"; the request by id', () => {
@@ -2511,7 +2515,8 @@ test('Part 7a: WIRING — the PDF\'s words under Download PDF with a Close; the 
     const drawn = between(s, '{pdfError && pdfError.quoteId === activeQuote.id && (', '\n                                            )}');
     order(s, '<button onClick={handleExportPDF} disabled={pdfBusy}', '{pdfError && pdfError.quoteId === activeQuote.id && (');
     order(drawn, '<div role="alert"', '⚠ {pdfError.words}', '<button onClick={() => setPdfError(null)}', 'Close</button>',
-        '<button onClick={() => printQuoteCopy({ activeQuote, products, orgIdentity, configuratorOpp })}', 'Print a copy instead</button>');
+        '<button onClick={() => setPrintBlockedOn(printQuoteCopy({ activeQuote, products, orgIdentity, configuratorOpp }) ? null : pdfError)}', 'Print a copy instead</button>',
+        '{printBlockedOn === pdfError && <div role="alert"', '⚠ {PRINT_BLOCKED}');   // a blocked window said there since §0.363
     assert.equal(count(s, 'printQuoteCopy({'), 1, 'the copy opened only by the button');
 });
 
@@ -8586,7 +8591,7 @@ test('Part 12b: Quotes\' Create dispatch job — a refusal read once, in the hou
 
 test('Part 12b: WIRING — Quotes: the job card draws neither "No job yet" nor Create over a lookup that failed; every catch in the house words; no "HTTP N", no "check your connection", no raw e.message', () => {
     const s = code(read(P12B_QUOTES));
-    assert.ok(s.includes("import { readRefusal, refusalWords, failureWords, heardRefusal, maybeSaid } from '../utils/refusalWords.js';"));   // §0.262
+    assert.ok(s.includes("import { readRefusal, refusalWords, failureWords, heardRefusal, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';"));   // §0.262
     const card = between(s, '{quoteCanBecomeJob(quote) && (', '{jobError && <div role="alert"');
     order(card, ') : jobLoading ? (', ') : job ? (', ') : jobUnread ? null : onCreateJob ? (', 'No job yet — whoever runs Dispatch creates it from here.');
     assert.ok(s.includes('jobError={jobError} jobUnread={jobUnread} onCreateJob={canCreateJob ? handleCreateJob : null} />}'), 'REGRESSION: the card never told the lookup failed');

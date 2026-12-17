@@ -7,7 +7,7 @@ import { useApp } from '../AppContext';
 import { canEditCrm, dispatchAccessOf } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { quotePdfOf } from '../utils/quotePdfAnswer.js';
-import { readRefusal, refusalWords, failureWords, heardRefusal, maybeSaid } from '../utils/refusalWords.js';
+import { readRefusal, refusalWords, failureWords, heardRefusal, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { T } from '../tokens.js';
 import { todayLocal, calendarDays } from '../utils/dateLocal';
@@ -130,6 +130,7 @@ const moneyRowsOf = (totals, dealDiscount) => quoteMoneyRows(totals, dealDiscoun
 // as its totals block is (§18b124 rule 2): whole dollars, its rows did not add up to its own Subtotal. Built and opened
 // by printWindow.js (state §0.334): every value escaped — a line's Qty the quantity its total was priced at, never the
 // stored value, which a save could name as any text — the page holds no script and the window is cut off from the app.
+// Null when the browser blocked the window (state §0.363).
 const QUOTE_PRINT_STYLE = `body{font-family:system-ui,sans-serif;color:#1c1917;padding:2rem}table{width:100%;border-collapse:collapse;margin-top:1.5rem}th,td{padding:0.5rem 0.75rem;border-bottom:1px solid ${T.border};font-size:0.875rem}th{background:${T.surface2};font-weight:700;text-transform:uppercase;font-size:0.75rem}`;
 const printQuoteCopy = ({ activeQuote, products, orgIdentity, configuratorOpp }) => {
     const totals = calcLineTotals(activeQuote.lineItems || [], products || [], activeQuote);
@@ -138,7 +139,7 @@ const printQuoteCopy = ({ activeQuote, products, orgIdentity, configuratorOpp })
     const moneyHtml = quoteMoneyRows(totals, activeQuote.dealDiscount)
         .map(r => r.total ? `<p><strong>${esc(r.label)}: ${esc(r.value)}</strong></p>` : `<p>${esc(r.label)}: ${esc(r.value)}</p>`).join('');
     const linesHtml = lines.map(li => `<tr><td>${esc(li.productName)}</td><td>${esc(li.pricedQty)}</td><td>${esc(fmtMoney(li.lineTotal))}</td></tr>`).join('');
-    openPrint(printPage({
+    return openPrint(printPage({
         title: activeQuote.quoteNumber || 'Quote',
         style: QUOTE_PRINT_STYLE,
         body: `${orgIdentity?.name ? `<p style="font-size:0.75rem;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#8a8378;margin:0">${esc(orgIdentity.name)}</p>` : ''}<h1>${esc(activeQuote.name || activeQuote.quoteNumber || 'Quote')}</h1><p>${esc(configuratorOpp?.account || '')}</p><table><thead><tr><th>Product</th><th>Qty</th><th>Total</th></tr></thead><tbody>${linesHtml}</tbody></table>${moneyHtml}${activeQuote.paymentTerms ? `<p>Payment terms: ${esc(activeQuote.paymentTerms)}</p>` : ''}${activeQuote.notes?.trim() ? `<h3 style="font-size:0.75rem;text-transform:uppercase;color:#8a8378;margin-top:1.5rem">Notes</h3><p style="white-space:pre-wrap">${esc(activeQuote.notes.trim())}</p>` : ''}`,
@@ -1597,6 +1598,8 @@ export default function QuotesTab() {
     // said under that quote's Download PDF — { quoteId, words } — kept until its Close, with the print copy a button.
     const [pdfBusy,            setPdfBusy]          = useState(false);
     const [pdfError,           setPdfError]         = useState(null);
+    // The refusal whose print copy the browser blocked (state §0.363): said in its box, gone with it or at the next press.
+    const [printBlockedOn,     setPrintBlockedOn]   = useState(null);
 
     const setTab = (t) => { setSubTabRaw(t); localStorage.setItem('tab:quotes:subTab', t); };
 
@@ -2356,7 +2359,8 @@ export default function QuotesTab() {
                                                         <span style={{ flex: 1, fontSize: 11.5, fontWeight: 600, color: T.danger, lineHeight: 1.45 }}>⚠ {pdfError.words}</span>
                                                         <button onClick={() => setPdfError(null)} style={{ background: 'none', border: 'none', color: T.inkMid, cursor: 'pointer', fontSize: 11.5, fontWeight: 600, fontFamily: T.sans, padding: 0 }}>Close</button>
                                                     </div>
-                                                    <button onClick={() => printQuoteCopy({ activeQuote, products, orgIdentity, configuratorOpp })} style={{ marginTop: 6, background: 'transparent', color: T.ink, border: `1px solid ${T.borderStrong}`, padding: '5px 10px', fontSize: 11.5, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>Print a copy instead</button>
+                                                    <button onClick={() => setPrintBlockedOn(printQuoteCopy({ activeQuote, products, orgIdentity, configuratorOpp }) ? null : pdfError)} style={{ marginTop: 6, background: 'transparent', color: T.ink, border: `1px solid ${T.borderStrong}`, padding: '5px 10px', fontSize: 11.5, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>Print a copy instead</button>
+                                                    {printBlockedOn === pdfError && <div role="alert" style={{ marginTop: 6, fontSize: 11.5, fontWeight: 600, color: T.danger, lineHeight: 1.45 }}>⚠ {PRINT_BLOCKED}</div>}
                                                 </div>
                                             )}
                                         </div>

@@ -29,6 +29,7 @@ const STARTS = [
     ["const [historySubTab, setHistorySubTab] = React.useState('account');", "React.useState('account')", 'sub'],
     ["const [selectedOppId,     setSelectedOppId]     = React.useState('');", "React.useState('')", 'opp'],
     ["const [selectedAccountId, setSelectedAccountId] = React.useState('');", "React.useState('')", 'account'],
+    ["const [selectedContactId, setSelectedContactId] = React.useState('');", "React.useState('')", 'contact'],
 ];
 let tab = null;
 const pressed = [];   // every button drawn: its words, its press
@@ -137,20 +138,40 @@ test('a Duplicate sends the report\'s period and row filters with it, under its 
     assert.deepEqual([body.name, body.filters, body.id === 'r3'], ['Theirs shared (copy)', filters, false], 'REGRESSION: the copy counts every row the original left out');
 });
 
-test('"Save as report" names the records it is a history of: an account\'s the accounts, a contact\'s the contacts, a deal\'s the deals; its words are that history\'s alone — RUN', async () => {
-    const deal = { id: 'o1', orgId: ORG, ownerId: ADA.id, opportunityName: 'Roof', account: 'Acme', stage: 'Proposal' };
-    const over = { opportunities: [deal], visibleAllPipelines: [deal] };
-    for (const [sub, source] of [['account', 'Accounts'], ['contact', 'Contacts'], ['opportunity', 'Opportunities']]) {
-        draw({ sub, opp: 'o1' }, { subTab: 'history', over });
-        const body = await sentBy('Save as report');
-        assert.equal(body.source, source, `REGRESSION: a ${sub}'s history saved as ${body.source}`);
+// The records a history is of, each with one of the same name beside it (state §0.363).
+const ACCS = [{ id: 'acc_1', orgId: ORG, ownerId: ADA.id, name: 'Acme' }, { id: 'acc_2', orgId: ORG, ownerId: ADA.id, name: 'Acme' }];
+const CONS = [{ id: 'con_1', orgId: ORG, ownerId: ADA.id, firstName: 'Lee', lastName: 'Ng' }, { id: 'con_2', orgId: ORG, ownerId: ADA.id, firstName: 'Lee', lastName: 'Ng' }];
+const DEALS = [{ id: 'o1', orgId: ORG, ownerId: ADA.id, opportunityName: 'Roof', account: 'Acme', stage: 'Proposal' }, { id: 'o2', orgId: ORG, ownerId: ADA.id, opportunityName: 'Roof', account: 'Beta', stage: 'Proposal' }];
+const HISTORY = { subTab: 'history', over: { opportunities: DEALS, visibleAllPipelines: DEALS, accounts: ACCS, contacts: CONS } };
+const PICKED = { account: 'acc_1', contact: 'con_1', opp: 'o1' };
+
+test('"Save as report" saves the one record\'s own logs: the Activity source, by month and type, all time, filtered to its id; with nothing picked there is nothing to save — RUN', async () => {
+    // Each shares its name with another: the report's name and description say which, the filter holds the name alone.
+    for (const [sub, what, where, apart] of [['account', 'Account', { id: 'account', op: 'eq', value: 'acc_1', name: 'Acme' }, '1 of 2 of this name'], ['contact', 'Contact', { id: 'contact', op: 'eq', value: 'con_1', name: 'Lee Ng' }, '1 of 2 of this name'],
+        ['opportunity', 'Opportunity', { id: 'deal', op: 'eq', value: 'o1', name: 'Roof' }, 'Acme · Proposal']]) {
+        assert.deepEqual(saveButton(draw({ sub }, HISTORY)), { words: 'Save as report', off: true }, `REGRESSION: a ${sub} history of no record saved`);
+        assert.equal(saveButton(draw({ sub, ...PICKED }, HISTORY)).off, false);
+        const { id, ...body } = await sentBy('Save as report');
+        assert.match(id, /^rpt_/);
+        assert.deepEqual(body, { name: `${what} history — ${where.name} (${apart})`, source: 'Activity', dims: [{ id: 'date', label: 'Date', kind: 'dim' }, { id: 'type', label: 'Type', kind: 'dim' }], metrics: [{ id: 'activities', label: '# of activities', kind: 'metric' }],
+            chartType: 'table', description: `Calls, emails, meetings, notes and anything else logged with ${where.name} (${apart}), by month and type. ${sub === 'opportunity' ? 'Its tasks are' : 'Its tasks and deals are'} not in it.`, filters: { period: 'all', from: '', to: '', where: [where] } }, `REGRESSION: a ${sub}'s history saved as the whole org's`);
     }
-    const word = (history, historyAt, sub = 'opportunity') => saveButton(draw({ sub, opp: 'o1', history, historyAt }, { subTab: 'history', over }));
-    assert.deepEqual(word('saving', 'Opportunity\nRoof'), { words: 'Saving…', off: true });
-    assert.deepEqual(word('saving', 'Account\nAcme'), { words: 'Save as report', off: true });
-    assert.equal(word('saved', 'Opportunity\nRoof').words, '✓ Saved');
-    assert.equal(word('saved', 'Opportunity\nRoof', 'contact').words, 'Save as report', 'REGRESSION: a contact\'s button says the deal\'s history is saved');
-    assert.equal(word('error', 'Opportunity\nRoof', 'contact').words, 'Save as report');
+    draw({ sub: 'contact', contact: 'con_mail' }, { ...HISTORY, over: { ...HISTORY.over, contacts: [{ id: 'con_mail', orgId: ORG, ownerId: ADA.id, email: 'lee@acme.test' }] } });
+    assert.equal((await sentBy('Save as report')).name, 'Contact history — lee@acme.test', 'a contact with no name, by what the picker calls them');
+});
+
+test('its words are that record\'s history alone: never another sub-tab\'s, nor another record\'s of the same name — RENDERED', () => {
+    const word = (history, historyAt, sub = 'opportunity', more = {}) => saveButton(draw({ sub, ...PICKED, ...more, history, historyAt }, HISTORY));
+    assert.deepEqual(word('saving', 'Opportunity\no1'), { words: 'Saving…', off: true });
+    assert.deepEqual(word('saving', 'Account\nacc_1'), { words: 'Save as report', off: true });
+    for (const [sub, at] of [['account', 'Account\nacc_1'], ['contact', 'Contact\ncon_1']]) assert.deepEqual(word('saving', at, sub), { words: 'Saving…', off: true }, `REGRESSION: a ${sub} history pressed twice is stored twice`);
+    assert.equal(word('saved', 'Opportunity\no1').words, '✓ Saved');
+    assert.equal(word('saved', 'Opportunity\no1', 'contact').words, 'Save as report', 'REGRESSION: a contact\'s button says the deal\'s history is saved');
+    assert.equal(word('error', 'Opportunity\no1', 'contact').words, 'Save as report');
+    for (const [sub, what, k, one, two] of [['account', 'Account', 'account', 'acc_1', 'acc_2'], ['contact', 'Contact', 'contact', 'con_1', 'con_2'], ['opportunity', 'Opportunity', 'opp', 'o1', 'o2']]) {
+        assert.equal(word('saved', `${what}\n${one}`, sub).words, '✓ Saved');
+        assert.equal(word('saved', `${what}\n${one}`, sub, { [k]: two }).words, 'Save as report', `REGRESSION: the other ${sub} of the name says ✓ Saved`);
+    }
 });
 
 test('what a screen shows is its whole draft: any part of the builder changed, or another screen, is not what the save was pressed on — RUN', () => {

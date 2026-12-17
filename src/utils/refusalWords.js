@@ -85,3 +85,6 @@ export const saidError = (words) => Object.assign(new Error(words), { said: true
 // plain error's message); anything else — a thrown fetch, a 5xx, a page — said as maybe about `subject`.
 export const thrownSaid = (e, subject, verb = 'saved', plural = false) =>
     (e?.said || e?.unknown === false ? failureWords(e) : maybeSaid(subject, verb, failureWords(e), plural));
+
+/** What a print press whose window the browser blocked says, beside its button, kept until closed or the next press (state §0.363). */
+export const PRINT_BLOCKED = 'Your browser blocked the print window — allow pop-ups for this site, then try again.';

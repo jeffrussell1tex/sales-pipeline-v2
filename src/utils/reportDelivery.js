@@ -18,7 +18,7 @@
 // saved at 15:00 for 08:00 does NOT fire at 15:05 (the hourly job's
 // "clock.hour === d.hour" had that property by accident; the window keeps it
 // on purpose). A schedule stored before §0.140 has no minute and reads as :00.
-import { chartData, formatMetric, formatKey, REPORT_PERIODS, groupsOf } from './reportQuery.js';
+import { chartData, formatMetric, formatKey, REPORT_PERIODS, groupsOf, cutRows } from './reportQuery.js';
 import { escapeHtml as escHtml, escapeMrkdwn } from './escapeMarkup.js';
 import { dayInZone, parseLocalDate } from './dateLocal.js';
 
@@ -159,20 +159,23 @@ export const noAddresses = (words) => (typeof words === 'string' ? words.replace
  * it was handed: a delivery runs with a limit of 200, so 669 groups read "175
  * more" (state §0.353). `listed` is how many the engine handed over — what the
  * app lists too, at the same limit; the line says so when there were more.
+ * An Activity report by month keeps its latest months (cutRows, state §0.363): `latest`, `part` and `undated` word the line.
  */
 export function deliveryTable(result) {
     const dims = Array.isArray(result?.dims) ? result.dims : [];
     const metrics = Array.isArray(result?.metrics) ? result.metrics : [];
     const rows = Array.isArray(result?.rows) ? result.rows : [];
     const header = [...dims.map(d => d.label), ...metrics.map(m => m.label)];
-    const body = rows.slice(0, MAX_DELIVERY_ROWS).map(r => [
+    const cut = cutRows({ source: result?.source, dims }, rows, MAX_DELIVERY_ROWS);
+    const body = cut.rows.map(r => [
         ...dims.map((d, i) => formatKey(d, r.keys?.[i])),
         ...metrics.map(m => formatMetric(r.values?.[m.id], m.format)),
     ]);
     const totals = result?.totals && metrics.length
         ? [...dims.map((_, i) => (i === 0 ? 'Total' : '')), ...metrics.map(m => formatMetric(result.totals[m.id], m.format))]
         : null;
-    return { header, body, totals, more: Math.max(0, groupsOf(result) - body.length), listed: rows.length, groups: groupsOf(result), count: result?.count ?? rows.length };
+    return { header, body, totals, more: Math.max(0, groupsOf(result) - body.length), listed: rows.length, groups: groupsOf(result), count: result?.count ?? rows.length,
+        latest: cut.latest || result?.latest === true, part: cut.part ? formatKey(dims[0], cut.part) : '', undated: cut.undated + (result?.undated || 0) };
 }
 
 // A cell cut to its column by whole characters (state §0.329): a cut between an emoji's two halves left half of it, which
@@ -195,12 +198,15 @@ const oneLine = (cells) => cells.map(c => String(c ?? '').replace(/\s*[\r\n]+\s*
 /**
  * The "more rows" words (state §0.353): the rows the app still has; when the engine found more groups than it lists
  * (a delivery and the app's table each list the top 200), it says how many it lists — never "in the app" for rows the
- * app does not list.
+ * app does not list. Of a table that kept its latest months (state §0.363) they are the earlier ones, with any of a month
+ * shown in part — named, as Home and the builder name it — and any of no day.
  */
 export const moreWords = (table) => {
-    const rows = `${table.more} more row${table.more === 1 ? '' : 's'}`;
+    const s = table.more === 1 ? '' : 's';
+    const also = [table.part && `of ${table.part}`, table.undated && 'with no day'].filter(Boolean);
+    const rows = !table.latest ? `${table.more} more row${s}` : also.length ? `${table.more} more row${s} (${['earlier', ...also].join(', or ')})` : `${table.more} earlier row${s}`;
     return Number.isInteger(table.groups) && Number.isInteger(table.listed) && table.groups > table.listed
-        ? `${rows}; the app lists the top ${table.listed}` : `${rows} in the app`;
+        ? `${rows}; the app lists the ${table.latest ? 'latest' : 'top'} ${table.listed}` : `${rows} in the app`;
 };
 
 /** The table as monospace text, for Slack's code block (the email draws deliveryHtmlTable). */

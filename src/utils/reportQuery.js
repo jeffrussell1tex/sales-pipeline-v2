@@ -35,7 +35,11 @@ import { lossBucketOf } from './lossAnalysis.js';
 import { openStagesOf, CLOSED_STAGES } from './stageOrder.js';
 import { parseLocalDate, isoLocal } from './dateLocal.js';
 import { fiscalStartOf } from './quarters.js';
-import { unarchived, isMergeArchived, survivorOf } from './pickLink.js';
+import { unarchived, isMergeArchived, survivorOf, mergeChain } from './pickLink.js';
+import { accountLinks, belongsToAccount } from './accountRecords.js';
+import { contactLogs } from './historyFeed.js';
+import { recordWords } from './recordChoices.js';
+import { fitText, fitWithTail, COLUMN_MAX } from './columnFit.js';
 
 export const REPORT_SOURCES = Object.freeze(['Opportunities', 'Accounts', 'Leads', 'Activity']);
 export const REPORT_PERIODS = Object.freeze([
@@ -209,25 +213,68 @@ const LEAD_FILTERS = [
     F('score', 'Lead score', 'number', ['gte', 'lte'], (l, ctx, op, value) => cmp(op, l.score == null || l.score === '' ? null : num(l.score), value), { unit: 'score' }),
     ...textFilters(LEAD_DIMS),
 ];
+// One record's own logs (state §0.363; Jeff, 16 Dec, the three "Save as report" buttons: "Make them work"): the rows
+// Activity History shows for an account, a contact or a deal, by the same rules — an account's its own, its deals' and
+// its contacts' (accountRecords.js, the account alone), a contact's its own and its deals' (contactLogs), a deal's the
+// ones logged on it. The value is the record's app id; the name stored beside it is a label, never compared.
+const recordTest = (kind) => (a, ctx, op, value) => ctx.logsOf(kind, value)(a);
+const ACTIVITY_FILTERS = [
+    ...textFilters(ACTIVITY_DIMS),
+    F('account', 'Account', 'record', ['eq'], recordTest('account')),
+    F('contact', 'Contact', 'record', ['eq'], recordTest('contact')),
+    F('deal',    'Deal',    'record', ['eq'], recordTest('deal')),
+];
+const idText = (v) => (typeof v === 'string' || typeof v === 'number' ? str(v) : '');
+// The lists a record is read through: the whole ones the reader holds where handed in — which account a deal stands on,
+// or which deals name a contact, is the same whoever's activities are counted.
+const linkLists = (data) => { const d = data || {}; return { accounts: d.allAccounts ?? d.accounts ?? [], deals: d.linkDeals ?? d.opportunities ?? [], contacts: d.contacts ?? [] }; };
+// An account's logs, as Activity History reads them. One merged into an account the lists do not hold — another member's —
+// is read by the ids of its merges (mergeChain), each standing for itself: accountLinks has no account for such an id, so
+// the report read nothing at all.
+const accountLogs = (id, lists) => {
+    const held = lists.accounts.find(a => idText(a?.id) === id);
+    if (!held || survivorOf(held, lists.accounts)) { const links = accountLinks(lists); return row => belongsToAccount(row, id, links); }
+    const ids = mergeChain(held, lists.accounts);
+    const links = accountLinks({ ...lists, accounts: lists.accounts.filter(a => !ids.has(idText(a?.id))) });
+    return row => [...ids].some(x => belongsToAccount(row, x, links));
+};
+// The test of one record's logs, its links worked out once a run and only for a report that asks.
+const logsReader = (data) => {
+    const made = new Map();
+    return (kind, value) => {
+        const id = idText(value), key = `${kind} ${id}`;
+        if (!made.has(key)) {
+            if (kind === 'account') made.set(key, accountLogs(id, linkLists(data)));
+            else if (kind === 'contact') made.set(key, contactLogs(id, linkLists(data)));
+            else made.set(key, row => idText(row?.opportunityId) === id);
+        }
+        return made.get(key);
+    };
+};
+
 const WHERE = Object.freeze({
     Opportunities: Object.freeze(OPP_FILTERS),
     Accounts:      Object.freeze(textFilters(ACCOUNT_DIMS)),
     Leads:         Object.freeze(LEAD_FILTERS),
-    Activity:      Object.freeze(textFilters(ACTIVITY_DIMS)),
+    Activity:      Object.freeze(ACTIVITY_FILTERS),
 });
-/** The filters a source offers. Unknown source → Opportunities. */
-export function filtersFor(source) {
-    return WHERE[source] || WHERE.Opportunities;
+/**
+ * The filters a source offers. Unknown source → Opportunities. `records: false` leaves out those that name one record
+ * (state §0.363): a prompt, read here or by Claude, names no record — a name is not an id, and none of an org's leaves it.
+ */
+export function filtersFor(source, { records = true } = {}) {
+    const list = WHERE[source] || WHERE.Opportunities;
+    return records ? list : list.filter(f => f.kind !== 'record');
 }
 
 /**
  * The stored `where` list against the allowlist: each entry resolved to its
  * filter, its op checked, its value coerced to the filter's kind. Entries that
- * do not resolve are dropped and returned so a caller can say so.
- * → { where: [{ id, op, value }], dropped: [raw…] }
+ * do not resolve are dropped and returned so a caller can say so. A record's entry keeps the name it was saved with.
+ * → { where: [{ id, op, value, name? }], dropped: [raw…] }
  */
-export function resolveWhere(source, where) {
-    const list = filtersFor(isReportSource(source) ? source : 'Opportunities');
+export function resolveWhere(source, where, opts) {
+    const list = filtersFor(isReportSource(source) ? source : 'Opportunities', opts);
     const out = [], dropped = [];
     for (const raw of (Array.isArray(where) ? where : [])) {
         const f = raw && typeof raw === 'object' ? list.find(x => x.id === str(raw.id)) : null;
@@ -236,21 +283,63 @@ export function resolveWhere(source, where) {
         let value;
         if (f.kind === 'number') { value = numVal(raw.value); if (value == null) { dropped.push(raw); continue; } }
         else if (f.kind === 'choice') { value = str(raw.value); if (!f.options.some(o => o.value === value)) { dropped.push(raw); continue; } }
+        else if (f.kind === 'record') { value = idText(raw.value); if (!value) { dropped.push(raw); continue; } }
         else if (op === 'in') { value = (Array.isArray(raw.value) ? raw.value : [raw.value]).map(str).filter(Boolean); if (!value.length) { dropped.push(raw); continue; } }
         else { value = str(raw.value); if (!value) { dropped.push(raw); continue; } }
-        out.push({ id: f.id, op, value });
+        const name = f.kind === 'record' && typeof raw.name === 'string' ? raw.name.trim() : '';
+        out.push({ id: f.id, op, value, ...(name ? { name } : {}) });
     }
     return { where: out, dropped };
 }
 
+/** Whether a report's filters read the contacts (state §0.363) — an account's logs or a contact's: the delivery job reads them for no other. */
+export const readsContacts = (source, where) => resolveWhere(source, where).where.some(w => w.id === 'account' || w.id === 'contact');
+
+/**
+ * A record a filter names, by its name now — one merged away by the one it was merged into — with what tells it from another
+ * of that name (recordWords: the pickers' second line); '' where the lists do not hold it.
+ */
+export function recordNameNow(kind, id, data) {
+    const { accounts, deals, contacts } = linkLists(data);
+    const list = { account: accounts, contact: contacts, deal: deals }[kind];
+    const held = (Array.isArray(list) ? list : []).find(r => r && idText(r.id) === idText(id));
+    return held ? recordWords(kind, survivorOf(held, list) || held, list, accounts) : '';
+}
+
 const OP_WORDS = { gte: '≥', lte: '≤', eq: 'is', ne: 'is not', in: 'is one of' };
-/** One filter in words: "Open deals", "Days since last activity ≥ 14", "Owner is Karen". */
-export function whereLabel(source, w) {
+const UNLISTED = { account: 'an account', contact: 'a contact', deal: 'a deal' };
+/**
+ * One filter in words: "Open deals", "Days since last activity ≥ 14", "Owner is Karen". A record's by its name now where
+ * the caller hands in its lists (`data`, as runReport's), else by the name saved with it (state §0.363).
+ */
+export function whereLabel(source, w, data = null) {
     const f = filtersFor(source).find(x => x.id === w?.id);
     if (!f) return String(w?.id || '?');
     if (f.kind === 'choice') return f.options.find(o => o.value === w.value)?.label || `${f.label} ${w.value}`;
     if (f.kind === 'number') return `${f.label} ${OP_WORDS[w.op] || w.op} ${f.unit === 'money' ? formatMetric(w.value, 'money') : w.value}`;
+    if (f.kind === 'record') return `${f.label} is ${recordNameNow(f.id, w.value, data) || str(w.name) || `${UNLISTED[f.id]} not in your lists`}`;
     return `${f.label} ${OP_WORDS[w.op] || w.op} ${Array.isArray(w.value) ? w.value.join(', ') : w.value}`;
+}
+
+const HISTORY_OF = Object.freeze({ Account: 'account', Contact: 'contact', Opportunity: 'deal' });
+/**
+ * What Activity History's "Save as report" saves (state §0.363): the record's own logs, by month and type, all time — the
+ * record by its app id, its name a label. `what` is the history's sub-tab: Account, Contact or Opportunity; `sub` what tells
+ * the record from another of its name (twinSubs), none where the name is its own: two such reports never read alike in the
+ * library, on Home or in an email. Its tasks and deals are no activities, so the description says they are not in it.
+ */
+export function historyReportOf(what, { id, name, sub }) {
+    const named = str(name), apart = named && str(sub) ? ` (${fitText(str(sub), 120)})` : '';
+    const field = (kind, fid) => { const f = resolveField('Activity', kind, fid); return { id: f.id, label: f.label, kind }; };
+    return {
+        name: fitWithTail(named ? `${what} history — ${named}` : `${what} history report`, apart, COLUMN_MAX['saved_reports.name']),
+        source: 'Activity',
+        dims: [field('dim', 'date'), field('dim', 'type')],
+        metrics: [field('metric', 'activities')],
+        chartType: 'table',
+        description: `Calls, emails, meetings, notes and anything else logged with ${named ? named + apart : `this ${HISTORY_OF[what]}`}, by month and type. ${what === 'Opportunity' ? 'Its tasks are' : 'Its tasks and deals are'} not in it.`,
+        filters: { period: 'all', from: '', to: '', where: [{ id: HISTORY_OF[what], op: 'eq', value: id, name: named }] },
+    };
 }
 
 const norm = (s) => str(s).toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -375,12 +464,14 @@ const stageRank = (stages) => { const m = new Map(); stages.forEach((s, i) => m.
 /**
  * Run a report definition over the datasets.
  *   def:  { source, dims: [ref…], metrics: [ref…], period: 'all'|'FY'|'Q1'..'Q4'|'custom', from, to, where: [{ id, op, value }…], limit }
- *   data: { opportunities, accounts, leads, activities, pipelines, settings, allAccounts? }
+ *   data: { opportunities, accounts, leads, activities, pipelines, settings, allAccounts?, linkDeals?, contacts? }
  *         allAccounts: the whole list, where `accounts` is narrowed — which account each deal stands on is read from it
+ *         linkDeals, contacts: every deal and contact the reader may read — a record filter reads whose a log is through them
  *   opts: { today: Date, fiscalStart: number, timezone: string }  — timezone: read each record's instant in that zone
  *         (a scheduled delivery's, whose `today` is its day there — state §0.338); none, the local clock
- * → { source, dims, metrics, rows: [{ keys: [v…], values: { [metric.id]: number|null }, n }], totals, count, scanned, groups, period, where, dropped, warnings }
+ * → { source, dims, metrics, rows: [{ keys: [v…], values: { [metric.id]: number|null }, n }], totals, count, scanned, groups, latest, undated, period, where, dropped, warnings }
  *   groups: how many groups there were before `limit` cut `rows` (state §0.353) — read it through groupsOf.
+ *   latest: the rows left are the latest months, not the first; undated: of the groups, the ones with no day that the cut left out (cutRows).
  * Rows are sorted by the first dimension when it is a month or a stage (in order), else by the first metric, descending.
  */
 /**
@@ -392,6 +483,26 @@ export const groupsOf = (result) => {
     return Number.isInteger(result?.groups) ? Math.max(result.groups, rows) : rows;
 };
 
+/**
+ * A report's rows cut to the most a screen or a message draws (state §0.363): the first ones — the top of a ranked report —
+ * but of an Activity report by month its LATEST months, drawn in order: it stopped at the oldest, so a history pinned or
+ * emailed never showed what was logged since. A month the cut would split is left out whole, unless that would leave under
+ * half of what fits — on the 1st, one row of eight — or nothing: then its last rows are kept and it is named (`part`).
+ * Groups with no day are set aside from the cut, counted in `undated`. Deals by close date keep the first: their last
+ * months are forecasts.
+ * → { rows, latest, part, undated }
+ */
+export function cutRows({ source, dims }, rows, limit) {
+    if (!(limit > 0) || rows.length <= limit) return { rows, latest: false, part: '', undated: 0 };
+    const dated = source === 'Activity' && dims[0]?.kind === 'month' ? rows.filter(r => r.keys[0] !== NONE) : [];
+    if (!dated.length) return { rows: rows.slice(0, limit), latest: false, part: '', undated: 0 };
+    const from = Math.max(0, dated.length - limit);
+    const split = dated[from - 1]?.keys[0];
+    const whole = dated.findIndex((r, i) => i >= from && r.keys[0] !== split);   // where the first whole month starts
+    const inPart = !!split && (whole < 0 || (dated.length - whole) * 2 < limit);
+    return { rows: dated.slice(inPart ? from : whole), latest: true, part: inPart ? split : '', undated: rows.length - dated.length };
+}
+
 export function runReport(def, data, opts = {}) {
     const today = opts.today instanceof Date ? opts.today : new Date();
     const todayDay = isoLocal(today);   // the local calendar day, never a UTC truncation (18b26)
@@ -402,7 +513,7 @@ export function runReport(def, data, opts = {}) {
     const scanned = source === 'Accounts' ? unarchived(rowsAll) : Array.isArray(rowsAll) ? rowsAll.filter(Boolean) : [];
     const range = periodRange(def?.period || 'all', fiscalStart, { today, from: def?.from || '', to: def?.to || '' });
     const timezone = typeof opts.timezone === 'string' && opts.timezone ? opts.timezone : '';
-    const ctx = { ...buildContext(data, todayDay, timezone), settings: data?.settings || {} };
+    const ctx = { ...buildContext(data, todayDay, timezone), settings: data?.settings || {}, logsOf: logsReader(data) };
     // The period first, then the row filters (§0.139) — every filter must hold.
     const { where, dropped: droppedWhere } = resolveWhere(source, def?.where);
     const filters = filtersFor(source);
@@ -429,7 +540,9 @@ export function runReport(def, data, opts = {}) {
     }));
     const first = dims[0];
     const firstMetric = metrics[0];
-    if (first && first.kind === 'month') rows.sort((a, b) => String(a.keys[0]).localeCompare(String(b.keys[0])));
+    // Within a month by the rest of its words, not by the order the rows came in: a delivery's query and the app's list differ there,
+    // so a month shown in part (cutRows) held other rows in an email than on Home.
+    if (first && first.kind === 'month') rows.sort((a, b) => String(a.keys[0]).localeCompare(String(b.keys[0])) || String(a.keys.join()).localeCompare(String(b.keys.join())));
     else if (first && first.kind === 'stage') {
         const rank = stageRank([...openStagesOf(ctx.settings), ...CLOSED_STAGES]);
         rows.sort((a, b) => (rank.has(a.keys[0]) ? rank.get(a.keys[0]) : 99) - (rank.has(b.keys[0]) ? rank.get(b.keys[0]) : 99) || String(a.keys[0]).localeCompare(String(b.keys[0])));
@@ -438,13 +551,15 @@ export function runReport(def, data, opts = {}) {
     // How many groups there are before the limit cuts them (state §0.353): a delivery's "more rows" line reads it, never
     // the rows it was handed.
     const groupCount = rows.length;
-    const truncated = limit > 0 && rows.length > limit;
-    if (truncated) { warnings.push(`Showing the top ${limit} of ${rows.length} groups.`); rows = rows.slice(0, limit); }
+    const cut = cutRows({ source, dims }, rows, limit);
+    if (cut.latest) warnings.push(`Showing the latest ${cut.rows.length} of ${groupCount} groups${cut.part ? ` — ${formatKey(first, cut.part)} in part` : ''}.${cut.undated ? ` ${cut.undated} with no day left out.` : ''}`);
+    else if (cut.rows.length < groupCount) warnings.push(`Showing the top ${limit} of ${groupCount} groups.`);
+    rows = cut.rows;
 
     const totals = Object.fromEntries(metrics.map(m => [m.id, aggregate(m, inPeriod, ctx)]));
     return {
         source, dims, metrics, rows, totals,
-        count: inPeriod.length, scanned: scanned.length, groups: groupCount,
+        count: inPeriod.length, scanned: scanned.length, groups: groupCount, latest: cut.latest, undated: cut.undated,
         period: range, where, dropped, warnings,
     };
 }

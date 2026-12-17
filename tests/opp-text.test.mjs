@@ -61,11 +61,11 @@ test('the history pane reads nextSteps (the column), not nextStep / nextStepDate
 });
 
 test('the three toolbar buttons cannot fire without a selected opportunity', () => {
-    const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     assert.match(src, /onClick=\{\(\) => selectedOpp && handleSaveAsReport\(/);
     assert.match(src, /disabled=\{!selectedOpp \|\| saveReportState === 'saving'\}/);
     assert.match(src, /disabled=\{!selectedOpp\} onClick=\{\(\) => selectedOpp && handleOppExportPDF\(/);
-    assert.match(src, /if \(!selectedOpp\) return;\s*\n\s*const owner = selectedOpp\.salesRep/);
+    assert.match(src, /disabled=\{!selectedOpp\}\n\s*onClick=\{\(\) => \{\n\s*if \(!selectedOpp\) return;/, 'Email to owner');   // its owner by id since §0.363 (tests/history-screen.test.mjs)
 });
 
 test('the Actions report parses the recommendation-log Response and refuses a non-ok one', () => {

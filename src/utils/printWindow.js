@@ -15,8 +15,8 @@ export const printPage = ({ title, style = '', body = '' }) => `<!DOCTYPE html><
 
 /**
  * Opens a window, cuts it off from the app, writes the page and prints it from the app after `wait` ms. Null when the
- * browser blocked the window — nothing written; the report tab's Export PDF says so, the other three print presses say
- * nothing, as before (OPEN_ITEMS "Left by §0.334" (j)); the window otherwise. `win` is the app's window (a test's own).
+ * browser blocked the window — nothing written, and each press says so beside its button (refusalWords.js PRINT_BLOCKED, state §0.363; three
+ * of the four said nothing); the window otherwise. `win` is the app's window (a test's own).
  */
 export function openPrint(html, features, { win = window, wait = 400 } = {}) {
     const w = win.open('', '_blank', features);

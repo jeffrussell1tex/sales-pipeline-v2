@@ -14,7 +14,7 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { gateIdsOf, roleGateOf, reportDataIn, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords } from '../src/utils/reportScope.js';
-import { accountsInReport, runReport } from '../src/utils/reportQuery.js';
+import { accountsInReport, runReport, historyReportOf } from '../src/utils/reportQuery.js';
 import { isoLocal } from '../src/utils/dateLocal.js';
 import { currentFiscalYear } from '../src/utils/reportPeriod.js';
 import { quarterOf, quarterStartDate, quarterEndDate } from '../src/utils/quarters.js';
@@ -518,20 +518,29 @@ test('the library\'s key figures: the sellers\' wins over their quota, as Perfor
 
 test('a saved report reads the same records in the Reports tab as pinned on Home, whoever looks — the two run beside each other', () => {
     const accounts = [rec('aKay', KAY, { name: 'aKay' }), rec('aSam', SAM, { name: 'aSam' }), rec('aNone', null, { name: 'aNone' })];
-    const deals = [...DEALS, rec('onSams', KAY, { stage: 'Closed Won', arr: 5, accountId: 'aSam', pipelineId: 'p1' })];
-    const rows = (d) => Object.fromEntries(['opportunities', 'accounts', 'allAccounts', 'leads', 'activities'].map((k) => [k, ids(d[k])]));
+    const deals = [...DEALS, rec('onSams', KAY, { stage: 'Closed Won', arr: 5, accountId: 'aSam', pipelineId: 'p1' }), rec('samsDeal', SAM, { stage: 'Proposal', arr: 1, accountId: 'aSam', pipelineId: 'p1' })];
+    const rows = (d) => Object.fromEntries(['opportunities', 'accounts', 'allAccounts', 'linkDeals', 'contacts', 'leads', 'activities'].map((k) => [k, ids(d[k])]));
+    // A history report too (state §0.363): Kay's call on a deal of Sam's, standing on his account, through a contact of it.
+    const contacts = [rec('cSam', SAM, { firstName: 'Cy', accountId: 'aSam' })];
+    const acts = [...ACTS, rec('hCall', KAY, { type: 'Call', date: '2026-02-02', opportunityId: 'samsDeal' }), rec('hMail', SAM, { type: 'Email', date: '2026-02-03', contactId: 'cSam' }), rec('hElse', KAY, { type: 'Call', date: '2026-02-04', accountId: 'aKay' })];
+    const { filters, ...def } = historyReportOf('Account', { id: 'aSam', name: 'aSam' });
+    const history = (d) => runReport({ ...def, ...filters }, d, { fiscalStart: 1 }).rows.map((r) => [...r.keys, r.n]);
     const seen = {};
     for (const [me, role] of [[ADA, 'Admin'], [MAX, 'Manager'], [KAY, 'User'], [DIS, 'Dispatcher']]) {
         let tabs = null;
         const settings = { users: role === 'Dispatcher' ? DIRECTORY : USERS, teams: TEAMS, territories: TERRITORIES, fiscalYearStart: '1' };
-        draw('custom', me, role, { data: (d) => { tabs = d; } }, { settings, opportunities: deals, visibleAllPipelines: deals, accounts });
-        const home = reportDataIn({ opportunities: deals, accounts, leads: LEADS, activities: ACTS, settings }, roleGateOf(role, { me: me.id, users: settings.users, teams: TEAMS }), { orgId: ORG, role });
+        draw('custom', me, role, { data: (d) => { tabs = d; } }, { settings, opportunities: deals, visibleAllPipelines: deals, accounts, contacts, activities: acts });
+        const home = reportDataIn({ opportunities: deals, accounts, contacts, leads: LEADS, activities: acts, settings }, roleGateOf(role, { me: me.id, users: settings.users, teams: TEAMS }), { orgId: ORG, role });
         assert.deepEqual(rows(home), rows(tabs), role);
+        assert.deepEqual(history(home), history(tabs), `${role}: a history report`);
+        seen[`${role} history`] = history(home);
         seen[role] = rows(home);
     }
-    assert.deepEqual([seen.Admin.opportunities.length, seen.Manager.opportunities, seen.User.opportunities], [5, ['k1', 'onSams'], ['k1', 'onSams']]);
+    assert.deepEqual([seen.Admin.opportunities.length, seen.Manager.opportunities, seen.User.opportunities], [6, ['k1', 'onSams'], ['k1', 'onSams']]);
+    const CALL = ['2026-02', 'Call', 1], MAIL = ['2026-02', 'Email', 1];
+    assert.deepEqual([seen['Admin history'], seen['Dispatcher history'], seen['Manager history'], seen['User history']], [[CALL, MAIL], [CALL, MAIL], [CALL], [CALL]], 'the account\'s logs, by the members the role reads; a call on a colleague\'s deal still stands on that deal\'s account');
     assert.deepEqual([seen.Admin.accounts, seen.Manager.accounts, seen.User.accounts], [['aKay', 'aSam', 'aNone'], ['aKay', 'aSam'], ['aKay']], 'a Sales Rep\'s accounts are the ones they own');
-    assert.deepEqual([seen.Manager.leads, seen.Manager.activities, seen.Dispatcher.leads], [['l1'], ['a1', 'a2'], ['l1', 'l2', 'l3']]);
+    assert.deepEqual([seen.Manager.leads, seen.Manager.activities, seen.Dispatcher.leads], [['l1'], ['a1', 'a2', 'hCall', 'hElse'], ['l1', 'l2', 'l3']]);
     assert.deepEqual(rows(reportDataIn({ opportunities: [rec('mine', KAY), { ...rec('theirs', KAY), orgId: 'org_rs_b' }] }, new Set([KAY.id]), { orgId: ORG, role: 'User' })).opportunities, ['mine'], 'another org\'s row is never read');
 });
 
@@ -543,7 +552,7 @@ test('ReportsTab: the timed sets start from the sliced ones; each sub-tab is han
     for (const line of [
         'const roster = withOwnRole(quotaUsers, myIdHere, userRole);',
         'const cmpReps       = comparedActivities ? memberIdSet(comparedActivities.map(ownerIdOf)).size : 0;',
-        "const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });",
+        "const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], linkDeals: linkDeals || [], contacts: contacts || [], settings: settings || {} });",
         'const scopeIds = bothIds(gateIds, sliceIds);',
         'const reportsOpps       = recordsIn(visibleAllPipelines, scopeIds, inThisOrg);',
         'const reportsActivities = recordsIn(activities, scopeIds, inThisOrg);',

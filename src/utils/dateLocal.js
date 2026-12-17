@@ -175,8 +175,9 @@ export function shortDayLabel(isoDay, today = todayLocal()) {
 
 // The deal timeline's bucket for a day (ReportsTab), placed by calendar day against
 // `now` (a Date): a later day 'Upcoming', today 'Today', the day before 'Yesterday',
-// back to this week's Sunday 'This week', back to the first of last month 'Last
-// month', anything older or unreadable 'Earlier'. The old placement compared the
+// back to this week's Sunday 'This week', back to the first of this month 'Earlier this
+// month' (state §0.363: two weeks ago read 'Last month'), back to the first of last month
+// 'Last month', anything older or unreadable 'Earlier'. The old placement compared the
 // day's noon with instants: "this week" began at the current time of day on Sunday,
 // so a Sunday event fell out of it every afternoon, and "yesterday" was now minus
 // 24 hours, the wrong day for an hour after a clock change (state §0.240).
@@ -188,6 +189,7 @@ export function timelineBucket(day, now = new Date()) {
     if (n === 0) return 'Today';
     if (n === 1) return 'Yesterday';
     if (n <= now.getDay()) return 'This week';
+    if (n < now.getDate()) return 'Earlier this month';
     const lastMonthStart = isoLocal(new Date(now.getFullYear(), now.getMonth() - 1, 1, 12));
     return calendarDays(lastMonthStart, day) >= 0 ? 'Last month' : 'Earlier';
 }

@@ -199,7 +199,8 @@ test('the names a log has: the tasks and activities tables, read from the schema
 
 test("Reports' deal timeline names an activity's author by the name an activity has", () => {
     const src = read('src/Tabs/ReportsTab.jsx');
-    assert.equal(src.split("                        who: a.author || 'Rep',").length - 1, 1, 'the author');
+    // Since §0.363 its author's name now, by owner id, else the author as stored (whoseOf; run in tests/history-screen.test.mjs).
+    assert.equal(src.split("                        who: whoseOf(a, byId, 'activity'),").length - 1, 1, 'the author');
     assert.ok(!src.includes('a.createdBy || a.rep'), 'REGRESSION: a.createdBy || a.rep — no activity has either; every row read "Rep"');
 });
 

@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { namedByMaker } from '../src/utils/reportMaker.js';
+import { historyReportOf } from '../src/utils/reportQuery.js';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid } from '../src/utils/refusalWords.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -194,8 +195,8 @@ const saves = (which, list = [STORED_ROW]) => {
             'setSaveAt', 'savePlaceRef', 'saveShownRef', 'setSavedShown', `${fn}\nreturn handleSaveReport;`)(...common, noop, noop, st.list.set, noop, noop, noop, { current: 'library' }, { current: 'library' }, noop);
     } else {
         const fn = callbackOf(r, 'handleSaveAsReport', '[currentUser, clerkUserId, onSaveReport]');
-        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport', 'historyReportKey', 'setSaveReportAt',
-            `${fn}\nreturn handleSaveAsReport;`)(...common, noop, noop, (rep) => st.handed.push(rep), (n, t) => `${t}|${n || ''}`, noop);
+        st.call = new Function(...names, 'setSaveReportState', 'setSaveReportError', 'onSaveReport', 'historyReportKey', 'historyReportOf', 'setSaveReportAt',
+            `${fn}\nreturn handleSaveAsReport;`)(...common, noop, noop, (rep) => st.handed.push(rep), (r, t) => `${t}|${r.id}`, historyReportOf, noop);
     }
     return st;
 };
@@ -270,7 +271,7 @@ test('the builder\'s save sends no maker; an answer with no row keeps the stored
 test('Activity history\'s "Save as report" sends no maker; an answer with no row hands the viewer\'s row, here only — RUN', async () => {
     const bare = saves('history');
     bare.answers.push(answerOf(201, {}));
-    await bare.call('Acme', 'Account');
+    await bare.call({ id: 'acc_acme', name: 'Acme' }, 'Account');
     assert.deepEqual(bare.sent.map(([m]) => m), ['POST']);
     assert.ok(noMaker(bare.sent[0][1]), 'REGRESSION (§0.250): the history report\'s body names a maker');
     assert.deepEqual([bare.handed.length, bare.handed[0].ownerId, bare.handed[0].ownerName, bare.handed[0].name], [1, VIEWER_ID, VIEWER, 'Account history — Acme'],
@@ -278,7 +279,7 @@ test('Activity history\'s "Save as report" sends no maker; an answer with no row
     const answered = saves('history');
     const ROW = { id: 'rpt_new', ownerId: VIEWER_ID, ownerName: 'Karen (server)' };
     answered.answers.push(answerOf(201, { report: ROW }));
-    await answered.call('Acme', 'Account');
+    await answered.call({ id: 'acc_acme', name: 'Acme' }, 'Account');
     assert.deepEqual(answered.handed, [ROW]);
 });
 

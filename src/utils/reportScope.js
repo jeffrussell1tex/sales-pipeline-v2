@@ -17,6 +17,7 @@ import { teamIdOfMember, teamMemberIds, teamNamesOf, territoryNamesOf } from './
 import { repChoices, territoryIdsOf } from './repFilter.js';
 import { sellersOf } from './sellers.js';
 import { accountsInReport } from './reportQuery.js';
+import { unarchived, isMergeArchived, survivorOf } from './pickLink.js';
 
 const listOf = (v) => (Array.isArray(v) ? v : []);
 const nameOf = (m) => (typeof m?.name === 'string' && m.name.trim()) || '—';
@@ -60,17 +61,45 @@ export function recordsIn(rows, ids, opts) {
 /**
  * What a saved or built report runs over, for a set of members (null: no narrowing) — the tab's builder and Home's pinned
  * reports alike (state §0.362): the same report reads the same rows on both. A Sales Rep's accounts are the ones they own.
+ * `linkDeals` and `contacts` are the whole lists the viewer may read: whose a log is, for a report on one record
+ * (state §0.363) — a member's call on a colleague's deal still stands on that deal's account.
  */
-export function reportDataIn({ opportunities, accounts, leads, activities, settings }, ids, { orgId, role }) {
+export function reportDataIn({ opportunities, accounts, contacts, leads, activities, settings }, ids, { orgId, role }) {
     const inOrg = { orgId };
     const deals = recordsIn(opportunities, ids, inOrg);
     return {
         opportunities: deals,
         accounts: accountsInReport(accounts, deals, ids, { ...inOrg, ownOnly: crmReadScope(role) !== 'all' }),
         allAccounts: listOf(accounts),
+        linkDeals: listOf(opportunities),
+        contacts: listOf(contacts),
         leads: recordsIn(leads, ids, inOrg),
         activities: recordsIn(activities, ids, inOrg),
         settings: settings || {},
+    };
+}
+
+/**
+ * The records a viewer may pick (state §0.363): Activity History's Account and Contact pickers, and the accounts, contacts
+ * and deals a report's filter may name — one rule. The live ones of what their role reads, whatever slice is picked: the
+ * whole org's for an Admin and a Dispatcher; a Manager's the accounts a report reads (accountsInReport), and the contacts
+ * their gate's members own or one of those members' deals names — a contact merged into another as the one it was merged
+ * into; anyone else's their own by id, nobody's not offered (Jeff, 14 Dec, Q8). `deals`: every deal the viewer can read.
+ * → { accounts, contacts, deals }
+ */
+export function historyListsOf({ accounts, contacts, deals }, gate, { orgId, role }) {
+    if (gate === null) return { accounts: unarchived(accounts), contacts: unarchived(contacts), deals: listOf(deals).filter(Boolean) };
+    const inOrg = { orgId };
+    const ownOnly = crmReadScope(role) !== 'all';
+    const gated = recordsIn(deals, gate, inOrg);
+    const all = listOf(contacts);
+    const byId = new Map(all.filter(Boolean).map((c) => [c.id, c]));
+    const live = (id) => { const c = byId.get(id); return isMergeArchived(c) ? survivorOf(c, all)?.id : id; };
+    const named = new Set(ownOnly ? [] : gated.flatMap((o) => listOf(o.contactIds).map(live)));
+    return {
+        accounts: unarchived(accountsInReport(accounts, gated, gate, { ...inOrg, ownOnly })),
+        contacts: unarchived(all).filter((c) => inMembers(c, gate, inOrg) || named.has(c.id)),
+        deals: gated,
     };
 }
 

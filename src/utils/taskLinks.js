@@ -44,6 +44,9 @@ export function contactLabel(c) {
     return c ? `${c.firstName || ''} ${c.lastName || ''}`.trim() : '';
 }
 
+// A contact by one name wherever it is listed, drawn, printed or saved (state §0.363): its name, else its email.
+export const contactName = (c) => contactLabel(c) || c?.email || 'Unknown contact';
+
 // What a chip reads: its name; one stored with none, the contact's email or "Unknown contact"
 // when the caller's list holds it (the activity rail's words), and "Contact not in your
 // list" only when it does not — a contact with no first or last name read as not listed.
@@ -51,7 +54,7 @@ export const UNLISTED_CONTACT = 'Contact not in your list';
 export function chipLabel(chip, contacts) {
     if (chip?.name) return chip.name;
     const listed = find(contacts, chip?.id);
-    return listed ? contactLabel(listed) || listed.email || 'Unknown contact' : UNLISTED_CONTACT;
+    return listed ? contactName(listed) : UNLISTED_CONTACT;
 }
 
 // A contact as a chip — the shape task.contacts[] stores.

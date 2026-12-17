@@ -9,13 +9,15 @@
 // derive what the UI used to invent.
 import { dayOf } from './reportPeriod.js';
 import { todayLocal, parseLocalDate } from './dateLocal.js';
+import { standsFor, survivorOf, mergeChain } from './pickLink.js';
+import { statusOf } from './taskStatus.js';
 
 /** Text into HTML: everything user-typed that is interpolated into markup — the one escape (state §0.329). */
 export { escapeHtml } from './escapeMarkup.js';
 
-/** The day a task belongs to on a timeline: done → completedDate, else due, else created. */
+/** The day a task belongs to on a timeline: done by its status → completedDate (a reopened one keeps it stored), else due, else created. */
 export function taskDay(t) {
-    return t?.completedDate || t?.dueDate || t?.createdAt || '';
+    return (statusOf(t) === 'Completed' && t?.completedDate) || t?.dueDate || t?.createdAt || '';
 }
 
 const oppLinked = (row, oppIds) => !!row?.opportunityId && !!oppIds && oppIds.has(row.opportunityId);
@@ -36,6 +38,22 @@ export function linkedToContact(row, contactId, oppIds) {
     if (Array.isArray(row.contactIds) && row.contactIds.includes(contactId)) return true;
     if (Array.isArray(row.contacts) && row.contacts.some(c => c === contactId || c?.id === contactId)) return true;
     return false;
+}
+
+/**
+ * A contact's logs (state §0.363): the test a row — an activity or a task — passes when it is the contact's, as Activity
+ * History's Contact history reads it — on the contact or any merged into it (pickLink.js standsFor), or on a deal naming
+ * one of them. A contact since merged away reads as the one it was merged into, by the ids of its merges where the list does
+ * not hold that one (mergeChain); one the list does not hold, by its own id alone. `deals` are every one the reader may read. The links are worked out here once, not per row.
+ */
+export function contactLogs(contactId, { contacts = [], deals = [] } = {}) {
+    const id = contactId == null ? '' : String(contactId);
+    const list = (Array.isArray(contacts) ? contacts : []).filter(Boolean);
+    const held = list.find(c => String(c.id) === id);
+    const live = survivorOf(held, list);
+    const ids = live ? [...standsFor(live, list)] : held ? [...mergeChain(held, list)] : id ? [id] : [];
+    const onThem = new Set((Array.isArray(deals) ? deals : []).filter(o => (Array.isArray(o?.contactIds) ? o.contactIds : []).some(c => ids.includes(c))).map(o => o.id));
+    return row => ids.some(c => linkedToContact(row, c, onThem));
 }
 
 const daysBetween = (fromDay, toDay) => {

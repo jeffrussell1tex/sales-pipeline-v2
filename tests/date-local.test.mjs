@@ -992,6 +992,9 @@ test('America/Chicago: the timeline buckets by calendar day', (t) => {
         yesterday: B('2026-11-09', TUE_15),
         tomorrow: B('2026-11-11', TUE_9),
         satBefore: B('2026-11-07', TUE_15),
+        firstOfMonth: B('2026-11-01', TUE_15),
+        lastOfLast: B('2026-10-31', TUE_15),
+        sunLastMonth: B('2026-11-29', 'new Date(2026, 11, 1, 9, 0)'),   // Tue 1 Dec
         lastMonthFirst: B('2026-10-01', TUE_15),
         lastMonthEve: B('2026-09-30', TUE_15),
         springYest: B('2026-03-08', SPRING_0030),
@@ -1014,7 +1017,8 @@ test('America/Chicago: the timeline buckets by calendar day', (t) => {
     assert.equal(r.out.today, 'Today');
     assert.equal(r.out.yesterday, 'Yesterday');
     assert.equal(r.out.tomorrow, 'Upcoming', 'a future day keeps the bucket it had');
-    assert.equal(r.out.satBefore, 'Last month', 'the Saturday before this week is not this week');
+    assert.equal(r.out.satBefore, 'Earlier this month', 'REGRESSION (state §0.363): the Saturday before this week, in the same month, read "Last month"');
+    assert.deepEqual([r.out.firstOfMonth, r.out.lastOfLast, r.out.sunLastMonth], ['Earlier this month', 'Last month', 'This week'], 'the first of this month, the day before it, and a week that began last month');
     assert.equal(r.out.lastMonthFirst, 'Last month');
     assert.equal(r.out.lastMonthEve, 'Earlier');
     assert.equal(r.out.springYest, 'Yesterday', 'yesterday across spring-forward is Yesterday');
@@ -1025,7 +1029,7 @@ test('America/Chicago: the timeline buckets by calendar day', (t) => {
     assert.equal(r.out.unreadable, 'Earlier');
     assert.equal(r.out.empty, 'Earlier');
     assert.equal(r.out.sunOnSun, 'Today');
-    assert.equal(r.out.satOnMon, 'Last month', 'on Monday the week is Sunday alone, and Sunday is Yesterday');
+    assert.equal(r.out.satOnMon, 'Earlier this month', 'on Monday the week is Sunday alone, and Sunday is Yesterday');
 });
 
 // ── THE WORDS FOR A COUNT OF DAYS (0.244) ────────────────────────────────────

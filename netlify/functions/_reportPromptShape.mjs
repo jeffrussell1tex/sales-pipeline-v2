@@ -88,7 +88,7 @@ export function validateReading(input, prompt) {
         id: w?.id, op: w?.op,
         value: w?.op === 'in' ? String(w?.value ?? '').split(',').map(s => s.trim()).filter(Boolean) : w?.value,
     }));
-    const { where, dropped: droppedWhere } = resolveWhere(source, rawWhere);
+    const { where, dropped: droppedWhere } = resolveWhere(source, rawWhere, { records: false });   // no record's: a name is not an id (state §0.363)
     if (droppedWhere.length) notes.push(`Not a filter on ${source}, left out: ${droppedWhere.map(w => (w && typeof w === 'object' ? w.id : w)).join(', ')}.`);
     let period = 'all', from = '', to = '';
     if (input?.period === 'custom' && (DAY_RE.test(input.from || '') || DAY_RE.test(input.to || ''))) {

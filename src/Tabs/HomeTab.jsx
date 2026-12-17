@@ -214,14 +214,14 @@ export default function HomeTab() {
         if (!ids.length || !homeReports.length) return [];
         // Whose records: the Reports tab's own rule, by role, with no slice (state §0.362) — the same report, the same rows.
         const gateIds = roleGateOf(userRole, { me: myIdHere, users: settings?.users, teams: settings?.teams });
-        const data = reportDataIn({ opportunities: visibleAllPipelines, accounts, leads, activities, settings }, gateIds, { orgId: activeOrgId, role: userRole });
+        const data = reportDataIn({ opportunities: visibleAllPipelines, accounts, contacts, leads, activities, settings }, gateIds, { orgId: activeOrgId, role: userRole });
         const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
         return ids.map(id => homeReports.find(r => r.id === id)).filter(Boolean).map(r => ({
             report: r,
             chartType: REPORT_CHARTS.some(c => c.id === r.chartType) ? r.chartType : 'table',
             result: r.config?.templateId ? null : runReport({ source: r.source, dims: r.dims || [], metrics: r.metrics || [], period: r.filters?.period || 'all', from: r.filters?.from || '', to: r.filters?.to || '', where: r.filters?.where || [], limit: 8 }, data, { fiscalStart }),
         }));
-    }, [myProfile, homeReports, visibleAllPipelines, accounts, leads, activities, settings, userRole, myIdHere, activeOrgId]);
+    }, [myProfile, homeReports, visibleAllPipelines, accounts, contacts, leads, activities, settings, userRole, myIdHere, activeOrgId]);
     const openPinnedReport = (r) => {
         try { localStorage.setItem('tab:reports:subTab', 'custom'); localStorage.setItem('tab:reports:openReport', r.id); } catch { /* storage unavailable */ }
         setActiveTab('reports');

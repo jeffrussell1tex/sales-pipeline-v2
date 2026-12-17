@@ -242,6 +242,21 @@ export function standsFor(record, records) {
     return out;
 }
 
+// The ids the logs of a record merged away may stand under where the list does not hold the one it was merged into (state
+// §0.363) — a rep's list, the survivor another member's: its own, each id its merges name in turn, the last one held or not,
+// and every record of the list merged into one of those (standsFor's reading, for a survivor the list lacks). A merge moves
+// the logs to that last id, all but those whose people alone name it. survivorOf answers null there.
+export function mergeChain(record, records) {
+    const gone = (Array.isArray(records) ? records : []).filter(isMergeArchived);
+    const out = new Set([idOf(record.id)]);
+    for (const id of out) for (const r of gone) {   // an id added on the way is read in its turn; a loop stops, each id once
+        const own = idOf(r.id), into = idOf(r.mergedIntoId);
+        if (own === id && into) out.add(into);
+        else if (into === id) out.add(own);
+    }
+    return out;
+}
+
 // A name typed in full that only records merged into another have (resolveLink's 'merged',
 // over the whole list), for a box that lists the live ones (state §0.209): { text, name, into }
 // — `text` as typed (trimmed); `name` the merged-away record's own name when one has it, else

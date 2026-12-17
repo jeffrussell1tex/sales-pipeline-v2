@@ -16,8 +16,11 @@ test('escapeHtml neutralises every markup-significant character', () => {
     assert.equal(escapeHtml('plain — text'), 'plain — text');
 });
 
-test('taskDay reads completedDate (the column), then due, then created', () => {
-    assert.equal(taskDay({ completedDate: '2026-08-30', dueDate: '2026-09-01', createdAt: '2026-08-01T10:00:00Z' }), '2026-08-30');
+test('taskDay reads completedDate (the column) of a task done by its status, then due, then created', () => {
+    assert.equal(taskDay({ status: 'Completed', completedDate: '2026-08-30', dueDate: '2026-09-01' }), '2026-08-30');
+    assert.equal(taskDay({ status: 'Open', completed: true, completedDate: '2026-08-30', dueDate: '2026-09-01' }), '2026-09-01', 'REGRESSION (state §0.363): a reopened task stood on the day it had been done');
+    assert.equal(taskDay({ status: 'In progress', completedDate: '2026-08-30', createdAt: '2026-08-01' }), '2026-08-01');
+    assert.equal(taskDay({ completed: true, completedDate: '2026-08-30', dueDate: '2026-09-01', createdAt: '2026-08-01T10:00:00Z' }), '2026-08-30');
     assert.equal(taskDay({ dueDate: '2026-09-01', createdAt: '2026-08-01T10:00:00Z' }), '2026-09-01');
     assert.equal(taskDay({ createdAt: '2026-08-01T10:00:00Z' }), '2026-08-01T10:00:00Z');
     assert.equal(taskDay({ completedAt: '2026-08-30' }), '', 'completedAt is not a column');
@@ -68,7 +71,7 @@ test('monthsSpanned is the period length, or the span of the events for all time
 });
 
 test('ReportsTab: the History tab reads real columns; PDF export escapes; labels are honest', () => {
-    const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     for (const phantom of ['t.completedAt', 't.notes', 'a.companyName', 't.companyName', 'a.contactName', 't.contactName', 'c.engagement', 'c.lastTouch', 'account.warmthStatus', 'account.status', 'account.employees', '__accountsRef', 'o.verticalMarket']) {
         assert.ok(!src.includes(phantom), `${phantom} is not a column`);
     }
@@ -76,7 +79,8 @@ test('ReportsTab: the History tab reads real columns; PDF export escapes; labels
     assert.ok(!src.includes("'still open'"), 'a Tasks Done card captioned "still open"');
     assert.ok(!src.includes('Showing {totalCount} of {totalCount}'));
     assert.ok(src.includes('Showing {shown} of {total} events'));
-    assert.ok(src.includes('<FilterBar shown={0} total={events.length}/>'), 'an empty filter keeps the bar (the way back to All)');
+    // Since §0.363 one bar drawn before the empty words, whatever matches (RENDERED: tests/history-screen.test.mjs).
+    assert.ok(src.includes('<HistoryFilterBar shown={filtered.length} total={events.length} showFilter={showFilter} setShowFilter={setShowFilter}/>\n            {filtered.length === 0 && ('), 'an empty filter keeps the bar (the way back to All)');
     assert.ok(src.includes("`No ${showFilter} in this period — ${events.length} under All.`"), 'an empty filter names the filter, not "no events"');
     assert.ok(src.includes('/ mo avg over ${monthsSpanned('), 'the monthly average divides by the real span');
     assert.ok(!src.includes("period==='1year'?12:12"), 'all-time divided by 12');
@@ -114,7 +118,8 @@ test('ReportsTab: the History tab reads real columns; PDF export escapes; labels
     assert.ok(src.includes('if (!belongsToAccount(a, selectedAccount.id, links)) return;'));
     assert.ok(src.includes('if (!belongsToAccount(t, selectedAccount.id, links)) return;'));
     // the contact and every contact merged into it (state §0.209; tests/merged-away-cleanup.test.mjs C4)
-    assert.ok(src.includes('if (!cIds.some(id => linkedToContact(a, id, conOppIds))) return;'));
-    assert.ok(src.includes('if (!cIds.some(id => linkedToContact(t, id, conOppIds))) return;'));
+    // — one rule with the report saved from it since §0.363 (contactLogs; the two compared in tests/history-report.test.mjs)
+    assert.ok(src.includes('const onThem = contactLogs(selectedContact.id, { contacts, deals: linkDeals });'));
+    assert.ok(src.includes('if (!onThem(a)) return;') && src.includes('if (!onThem(t)) return;'));
     assert.ok(src.includes('const touch = contactTouch(activities, c.id);'));
 });

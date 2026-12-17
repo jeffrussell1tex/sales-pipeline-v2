@@ -401,7 +401,7 @@ export function promptVocabulary() {
                 id,
                 dims: f.dims.map(d => ({ id: d.id, label: d.label, kind: d.kind })),
                 metrics: f.metrics.map(m => ({ id: m.id, label: m.label })),
-                filters: filtersFor(id).map(x => ({ id: x.id, label: x.label, kind: x.kind, ops: [...x.ops], ...(x.options ? { options: x.options.map(o => o.value) } : {}), ...(x.unit ? { unit: x.unit } : {}) })),
+                filters: filtersFor(id, { records: false }).map(x => ({ id: x.id, label: x.label, kind: x.kind, ops: [...x.ops], ...(x.options ? { options: x.options.map(o => o.value) } : {}), ...(x.unit ? { unit: x.unit } : {}) })),
             };
         }),
         periods: [...REPORT_PERIODS.map(p => ({ id: p.value, label: p.label })), { id: 'custom', label: 'A custom range (from, to)' }],

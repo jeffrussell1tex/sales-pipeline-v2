@@ -16,7 +16,7 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).join('\n');
 
 // ── fixtures: a small org as the tab holds it ────────────────────────────────
-const TODAY = new Date('2026-09-14T15:00:00Z');
+const TODAY = new Date(2026, 8, 14, 10);   // 14 Sep in whatever zone the suite runs in
 const opps = [
     { id: 'o1', opportunityName: 'Acme HVAC',  account: 'Acme',  accountId: 'a1', salesRep: 'Karen', stage: 'Proposal',    arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01', stageChangedDate: '2026-09-01', vertical: 'Manufacturing', territory: 'West', aiScore: { score: 70 } },
     { id: 'o2', opportunityName: 'Acme Roof',  account: 'Acme',  accountId: 'a1', salesRep: 'Karen', stage: 'Closed Won',  arr: '60000', forecastedCloseDate: '2026-07-20', createdDate: '2026-05-01', wonDate: '2026-07-10', vertical: 'Manufacturing', territory: 'West' },
@@ -165,6 +165,50 @@ test('accounts, leads and activities: each source\'s dimensions and metrics read
     assert.equal(act.totals.deals_touched, 2, 'o1 and o3');
 });
 
+test('an Activity report by month cut to a limit keeps its latest months, in order, and says so; a month the cut would split is left out whole, rows with no day are set aside and counted; every other report keeps its top (state §0.363)', () => {
+    const log = (date, type, more) => ({ id: `${date}${type}`, type, date, ...more });
+    const day = (i) => `${2025 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}-09`;   // 20 months, Jan 2025 to Aug 2026
+    const acts = Array.from({ length: 20 }, (_, i) => log(day(i), 'Call'));
+    const cut = (activities, limit, dims = ['date'], source = 'Activity') => { const r = runReport({ source, dims, metrics: ['activities'], limit }, { ...data, activities }, { today: TODAY, fiscalStart: 1 }); return { keys: r.rows.map(x => x.keys.join(' ')), said: r.warnings, groups: r.groups, undated: r.undated }; };
+    const r = cut(acts, 8);
+    assert.deepEqual(r.keys, ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08'], 'REGRESSION: it stopped at the oldest eight');
+    assert.deepEqual([r.said, r.groups, r.undated], [['Showing the latest 8 of 20 groups.'], 20, 0]);
+    assert.deepEqual([cut(acts, 20).keys.length, cut(acts, 20).said], [20, []], 'nothing left out: nothing said');
+
+    // By type too: two a month, and a limit that falls inside May.
+    const two = acts.flatMap((a) => [a, log(a.date, 'Email')]);
+    const t = cut(two, 7, ['date', 'type']);
+    assert.deepEqual(t.keys, ['2026-06 Call', '2026-06 Email', '2026-07 Call', '2026-07 Email', '2026-08 Call', '2026-08 Email'], 'REGRESSION: May with part of its types, drawn as if whole');
+    assert.deepEqual(t.said, ['Showing the latest 6 of 40 groups.']);
+    assert.deepEqual(cut(two, 8, ['date', 'type']).keys.length, 8, 'a cut between two months drops none');
+    // The latest month alone is more than the limit: its last rows, said to be a part of it.
+    const busy = [...acts, ...['Demo', 'Email', 'Note', 'Visit'].map((type) => log(day(19), type))];
+    const b = cut(busy, 3, ['date', 'type']);
+    assert.deepEqual([b.keys, b.said], [['2026-08 Email', '2026-08 Note', '2026-08 Visit'], ['Showing the latest 3 of 24 groups — Aug 2026 in part.']]);
+    // On the 1st: one group this month, nine in the last — a card of eight rows drew one. Under half of what fits: July in part, named.
+    const types = ['Call', 'Demo', 'Email', 'Follow-up', 'Meeting', 'Note', 'Other', 'Proposal Sent', 'Visit'];
+    const first = [...types.map((type) => log('2026-07-30', type)), log('2026-08-01', 'Call')];
+    const f = cut(first, 8, ['date', 'type']);
+    assert.deepEqual([f.keys, f.said], [[...types.slice(2).map((type) => `2026-07 ${type}`), '2026-08 Call'], ['Showing the latest 8 of 10 groups — Jul 2026 in part.']], 'REGRESSION: a card of one row');
+    assert.deepEqual(cut([...first, ...['Demo', 'Email', 'Note'].map((type) => log('2026-08-01', type))], 8, ['date', 'type']).keys, ['2026-08 Call', '2026-08 Demo', '2026-08 Email', '2026-08 Note'], 'half of what fits: whole months alone');
+    // Whatever order the rows came in (a delivery's query, the app's list): the same rows, in the same order.
+    assert.deepEqual(cut([...first].reverse(), 8, ['date', 'type']), f, 'REGRESSION: an email and Home show other rows of one month');
+
+    // Logs with no day sort last: never the latest.
+    const none = [...acts, log('', 'Call'), log('', 'Email')];
+    const n = cut(none, 7, ['date', 'type']);
+    assert.deepEqual([n.keys.length, n.keys.at(-1), n.undated, n.said], [7, '2026-08 Call', 2, ['Showing the latest 7 of 22 groups. 2 with no day left out.']], 'REGRESSION: rows with no day counted as the latest');
+    assert.equal(cut(none, 30, ['date', 'type']).keys.at(-1).startsWith('None'), true, 'uncut, they are drawn');
+    assert.deepEqual(cut([acts[0], ...types.map((type) => log('', type))], 8, ['date', 'type']), { keys: ['2025-01 Call'], said: ['Showing the latest 1 of 10 groups. 9 with no day left out.'], groups: 10, undated: 9 }, 'a whole month is no part of one');
+    const bare = [log('', 'Call'), log('', 'Email'), log('', 'Note')];
+    assert.deepEqual([cut(bare, 2, ['date', 'type']).keys.length, cut(bare, 2, ['date', 'type']).said], [2, ['Showing the top 2 of 3 groups.']], 'no month at all');
+    // The month second, and deals by close month: as they were.
+    assert.deepEqual(cut(two, 3, ['type', 'date']).said, ['Showing the top 3 of 40 groups.']);
+    const deals = Array.from({ length: 5 }, (_, i) => ({ id: `d${i}`, stage: 'Proposal', arr: '1', forecastedCloseDate: `2026-0${i + 1}-10`, createdDate: '2026-01-01' }));
+    const o = runReport({ source: 'Opportunities', dims: ['close_date'], metrics: ['deals'], limit: 2 }, { ...data, opportunities: deals }, { today: TODAY, fiscalStart: 1 });
+    assert.deepEqual([o.rows.map(x => x.keys[0]), o.warnings], [['2026-01', '2026-02'], ['Showing the top 2 of 5 groups.']]);
+});
+
 test('limit and warnings: the top N groups with a note; a dropped field is named; the stage dimension sorts in the org\'s stage order with the closes last', () => {
     const r = run({ source: 'Opportunities', dims: ['owner', 'stage'], metrics: ['deals'], limit: 2 });
     assert.equal(r.rows.length, 2);
@@ -215,7 +259,7 @@ test('formatMetric: money short, days, scores, integers and one decimal; a null 
 
 test('the builder is wired to the engine: sources and charts from the module, fields per source, Update runs the query, the preview is ReportChart, the period is a real select, the decorative controls are gone', () => {
     const s = code(read('src/Tabs/ReportsTab.jsx'));
-    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport } from '../utils/reportQuery.js';"));   // the filters since §0.139
+    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport, historyReportOf } from '../utils/reportQuery.js';"));   // the filters since §0.139
     assert.ok(s.includes("import ReportChart from '../components/ReportChart.jsx';"));
     assert.ok(s.includes('        const SOURCES = REPORT_SOURCES;') && s.includes('        const CHART_TYPES = REPORT_CHARTS;'));
     assert.ok(!s.includes("'Quotes'") && !s.includes("id:'heatmap'"), 'no source the tab does not hold, no chart the component does not draw');
@@ -250,7 +294,7 @@ test('a saved report OPENS into the builder and saves back to its own row; the n
     const header = s.slice(s.indexOf('\nconst BuilderHeader = ('), s.indexOf('\nfunction SavedReportsTab('));
     assert.ok(header.length > 800 && header.length < 6000, 'the header slice is bounded');
     assert.ok(!header.includes('<input'), 'REGRESSION: a form control in the header: the name is typed outside it');
-    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, leads = [] }) {'));
+    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, leads = [], linkDeals = [], contacts = [], gateIds }) {'));
     assert.ok(s.includes('                                leads={reportsLeads}'), 'the sliced leads, never the raw array');
     assert.ok(!s.includes("setBuilderTab('data')"), 'the tab key is Data — a lowercase key showed no tab');
 });

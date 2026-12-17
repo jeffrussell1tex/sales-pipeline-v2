@@ -27,14 +27,14 @@
  * AND org.
  */
 import { db } from '../../db/index.js';
-import { savedReports, users, settings as settingsTable, opportunities, accounts, leads, activities } from '../../db/schema.js';
+import { savedReports, users, settings as settingsTable, opportunities, accounts, contacts, leads, activities } from '../../db/schema.js';
 import { eq, and, inArray } from 'drizzle-orm';
 import { canSeeAll } from './auth.mjs';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { sendSlackToOrg } from './send-slack.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
 import { writeAudit } from './_lib.mjs';
-import { runReport } from '../../src/utils/reportQuery.js';
+import { runReport, readsContacts } from '../../src/utils/reportQuery.js';
 import { fiscalStartOf } from '../../src/utils/quarters.js';
 import {
     cleanDelivery, deliveryDue, deliveryHasChannel, deliveryToday, deliveryTable, deliveryHtmlTable, slackBlocksForReport, periodLabel, noAddresses,
@@ -62,20 +62,22 @@ async function recipientsOf(orgId, ids) {
 
 /**
  * The owner's read of the org, in the shapes the engine reads (the drizzle
- * rows carry the same camelCase fields the endpoints hand the tab).
+ * rows carry the same camelCase fields the endpoints hand the tab). The contacts, under the same scope, only for a report
+ * on one account or one contact (`withContacts`, state §0.363): whose a log is, is read through them.
  */
-export async function loadReportData(orgId, owner) {
+export async function loadReportData(orgId, owner, { withContacts = false } = {}) {
     const all = canSeeAll(owner?.role);
     const scoped = (table) => (all
         ? db.select().from(table).where(eq(table.orgId, orgId))
         : db.select().from(table).where(and(eq(table.orgId, orgId), eq(table.ownerId, owner.id))));
-    const [opps, accts, lds, acts, srows] = await Promise.all([
+    const [opps, accts, lds, acts, srows, people] = await Promise.all([
         scoped(opportunities), scoped(accounts), scoped(leads), scoped(activities),
         db.select().from(settingsTable).where(eq(settingsTable.orgId, orgId)),
+        withContacts ? scoped(contacts) : [],
     ]);
     const srow = srows[0] || null;
     return {
-        opportunities: opps, accounts: accts, leads: lds, activities: acts,
+        opportunities: opps, accounts: accts, leads: lds, activities: acts, contacts: people,
         settings: { ...(srow?.extra || {}), fiscalYearStart: srow?.fiscalYearStart || '' },
         fiscalStart: fiscalStartOf(srow?.fiscalYearStart),
     };
@@ -93,7 +95,7 @@ export async function deliverReport(row, { now = new Date(), trigger = 'schedule
     const owner = await ownerOf(row);
     if (!owner) return { ok: false, sent: { email: [], slack: false }, errors: ['The report’s owner is not on this workspace’s roster.'], rows: 0 };
 
-    const data = await loadReportData(row.orgId, owner);
+    const data = await loadReportData(row.orgId, owner, { withContacts: readsContacts(row.source, row.filters?.where) });
     const period = row.filters?.period || 'all';
     const from = row.filters?.from || '', to = row.filters?.to || '';
     // The whole saved definition runs — the period, its custom bounds and the

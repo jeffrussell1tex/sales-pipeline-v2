@@ -45,7 +45,7 @@ test('filtersFor: every source has an allowlist; deals carry status, silence, st
     for (const d of fieldsFor('Opportunities').dims.filter(d => d.kind === 'text')) assert.ok(opp.includes(d.id), `text dim ${d.id} is a filter`);
     assert.ok(!opp.includes('close_date'), 'a month dimension is the period’s business, not a filter');
     assert.ok(opp.includes('stage'), 'the Stage dimension (kind stage) is a filter too — "deals in Proposal" (observed dropped on dev, 15 Sep)');
-    assert.deepEqual(filtersFor('Activity').map(f => f.id), ['rep', 'type', 'outcome']);
+    assert.deepEqual(filtersFor('Activity').map(f => f.id), ['rep', 'type', 'outcome', 'account', 'contact', 'deal']);   // the three records since §0.363 (tests/history-report.test.mjs)
     assert.deepEqual(filtersFor('Leads').map(f => f.id), ['score', 'assigned_to', 'source', 'status', 'score_bucket']);
     assert.deepEqual(filtersFor('Accounts').map(f => f.id), ['owner', 'industry', 'territory', 'tier', 'segment', 'state']);
     assert.equal(filtersFor('Quotes'), filtersFor('Opportunities'), 'an unknown source falls back to deals, like fieldsFor');
@@ -227,11 +227,11 @@ test('the name and the normalisation', () => {
 test('ReportsTab: the prompt is read into the builder (every part a chip), the fake AI view is gone, the filters and a custom range are part of the definition and saved with it', () => {
     const s = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(s.includes("import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';"));
-    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport } from '../utils/reportQuery.js';"));
+    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport, historyReportOf } from '../utils/reportQuery.js';"));
     const tabAt = s.indexOf('function SavedReportsTab(');
     assert.ok(tabAt > 0);
     assert.ok(s.includes('const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {') && s.indexOf('const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {') < tabAt, 'the banner is module scope, data as props');
-    assert.ok(s.includes('const WhereEditor = ({ source, where, onChange }) => {') && s.indexOf('const WhereEditor = ({ source, where, onChange }) => {') < tabAt, 'the filter editor is module scope — its inputs keep focus');
+    assert.ok(s.includes('const WhereEditor = ({ source, where, onChange, lists, recordsFor }) => {') && s.includes('const WhereEditor = (') && s.indexOf('const WhereEditor = (') < tabAt && s.indexOf('const RecordPicker = (') > 0 && s.indexOf('const RecordPicker = (') < tabAt, 'the filter editor is module scope — its inputs keep focus');
     assert.ok(s.includes('const applyPrompt = async (text) => {'));   // async since §0.141 (Claude first when the switch is on)
     assert.ok(s.includes("const r = interpretPrompt(prompt, { fiscalStart, stages: openStagesOf(settings), people: (settings?.users || []).map(u => u?.name).filter(Boolean) });"), 'the org’s stages and roster are handed in');
     assert.ok(s.includes('setBuilderWhere(d.where);') && s.includes('setBuilderChart(d.chartType);') && s.includes('setBuilderName(r.name);'), 'the builder is seeded with the reading');
@@ -246,7 +246,7 @@ test('ReportsTab: the prompt is read into the builder (every part a chip), the f
     assert.ok(s.includes("filters:{ period: builderPeriod, from: builderPeriod==='custom' ? builderFrom : '', to: builderPeriod==='custom' ? builderTo : '', where: builderWhere }"), 'saved with the report');
     assert.ok(s.includes("const where = Array.isArray(r.filters?.where) ? r.filters.where : [];") && s.includes('setBuilderWhere(where);'), 'a saved report reopens with its filters');
     assert.ok(s.includes("setBuilderResult(runReport({ source: src, dims, metrics, period, from, to, where, limit: chart === 'table' ? 200 : 12 }, builderData(), { fiscalStart: fiscalStartOf(settings?.fiscalYearStart) }));"));
-    assert.ok(s.includes('<WhereEditor source={builderSource} where={builderWhere} onChange={w=>{ setBuilderWhere(w); setBuilderDirty(true); }}/>'), 'the Filters tab edits them');
+    assert.ok(s.includes('<WhereEditor source={builderSource} where={builderWhere} lists={builderData()} recordsFor={recordsFor} onChange={w=>{ setBuilderWhere(w); setBuilderDirty(true); }}/>'), 'the Filters tab edits them');
     assert.ok(s.includes('<option value="custom">Custom range…</option>'), 'the custom range is offered');
     assert.ok(s.includes("<PromptBanner interpretation={aiInterpretation} onEdit={()=>{ setAiPrompt(aiInterpretation.prompt); setCreateMode('picker'); }} onDismiss={()=>setAiInterpretation(null)}/>"), 'Edit prompt restores the sentence');
     assert.ok(s.includes("        setAiPrompt('');   // the rail's Ask AI box starts empty"), 'the rail box does not carry the last prompt (observed: a second prompt typed into the old one)');
@@ -268,7 +268,7 @@ test('understoodFor describes a DEFINITION, whichever reader made it; promptVoca
     assert.deepEqual(v.sources.map(s => s.id), ['Opportunities', 'Accounts', 'Leads', 'Activity']);
     for (const s of v.sources) {
         assert.deepEqual(s.dims.map(d => d.id), fieldsFor(s.id).dims.map(d => d.id), `${s.id} dims`);
-        assert.deepEqual(s.filters.map(f => f.id), filtersFor(s.id).map(f => f.id), `${s.id} filters`);
+        assert.deepEqual(s.filters.map(f => f.id), filtersFor(s.id).filter(f => f.kind !== 'record').map(f => f.id), `${s.id} filters`);
         assert.ok(s.dims.every(d => !Object.hasOwn(d, 'valueOf')) && s.filters.every(f => !Object.hasOwn(f, 'test')), 'data, not functions');
     }
     assert.deepEqual(v.sources[0].filters[0], { id: 'status', label: 'Status', kind: 'choice', ops: ['eq'], options: ['open', 'won', 'lost'] });

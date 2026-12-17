@@ -174,7 +174,7 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
         "const enrichedData = stageSent ? enriched : leaveOut(enriched, [...(formData[LEFT_OUT] || []), 'wonDate', 'lostReason', 'lostCategory', 'lostDate']);", "if (stageSent && formData.stage === 'Closed Lost' && (",
         "const landed = data.opportunity || shownRow(updatedOpp);", "if (landed.stage === 'Closed Won') {", 'deps.onDealWon?.({ ...landed, id: editingOpp.id });']) assert.equal(count(h, x), 1, x);
     const r = code('src/Tabs/ReportsTab.jsx');
-    assert.equal(count(r, '    }, [settings?.funnelStages]);\n\n    const ActionButtons ='), 1);
+    assert.equal(count(r, "'width=1100,height=800') ? null : `opportunity\\n${opp.id}`);\n    }, [settings?.funnelStages, oppPeriod]);"), 1);   // the period named since §0.363
     for (const x of ['<div class="kpi-val">${esc(probabilityText(countedProbability(opp, settings?.funnelStages)))}</div>' /* moved (§0.334): escaped */, '{probabilityText(countedProbability(o, settings?.funnelStages))}', "{ label:'Probability', value: probabilityText(countedProbability(selectedOpp, settings?.funnelStages)),"]) assert.equal(count(r, x), 1, x);
 });
 

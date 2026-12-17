@@ -6,34 +6,37 @@ import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timeline
 // the reports used to read the free-text notes instead of the picked category,
 // and the closing history entry's own stage instead of the stage it came from.
 import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, lostToRowsOf } from '../utils/lossAnalysis';
-import { gateIdsOf, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords } from '../utils/reportScope.js';
-import { isOwnedBy, recordsOf, ownerIdOf, memberIdOf, memberIdSet, rosterById, ownerShownOf, hasNoMemberOwner } from '../utils/recordOwner.js';
+import { gateIdsOf, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords, historyListsOf } from '../utils/reportScope.js';
+import { recordChoices, twinSubs } from '../utils/recordChoices.js';
+import { isOwnedBy, recordsOf, ownerIdOf, memberIdOf, memberIdSet, rosterById, ownerShownOf, ownerWords, hasNoMemberOwner } from '../utils/recordOwner.js';
 import { memberChoices } from '../utils/repFilter.js';
 import { territoryNamesOf } from '../utils/teamMembership.js';
 import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange } from '../utils/reportPeriod';
 import { withOwnPlans } from '../utils/quotaPlan.js';
 import { fiscalStartOf } from '../utils/quarters';
-import { escapeHtml as esc, taskDay, linkedToContact, contactTouch, monthsSpanned } from '../utils/historyFeed';
-import { accountLinks, belongsToAccount } from '../utils/accountRecords.js';
+import { escapeHtml as esc, taskDay, contactLogs, contactTouch, monthsSpanned } from '../utils/historyFeed';
+import { accountLinks, belongsToAccount, touchDayOf, taskDone } from '../utils/accountRecords.js';
+import { HISTORY_PERIODS, historyPeriodLabel, historyCutoff, inHistoryPeriod, dealDayOf, dealEventOf, whoseOf, accountOwnerWords, seesMemberEmails, OWNER_EMAIL_HIDDEN, ownerMailOf } from '../utils/historyEvents.js';
 import { mailtoHref, webHref } from '../utils/linkHrefs.js';
 import { printPage, openPrint } from '../utils/printWindow.js';
 import { productsListOf, contactNamesText } from '../utils/oppText';
 import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, closeDayOf, periodDayOf, cycleDaysOf, medianOf, closeDayInRange, lastQuarters, quarterAttainment } from '../utils/pipelineReport';
-import { probabilityText, countedProbability } from '../utils/dealProbability.js';
+import { probabilityText, countedProbability, stageDefaultOf } from '../utils/dealProbability.js';
 import { openStagesOf, stagePalette } from '../utils/stageOrder';
 import { laneReader, categoryLabel } from '../utils/stages.js';
 import { repDeals } from '../utils/repDeals';
 import { isDispatcher } from '../utils/roles.js';
 import TimeDropdown from '../components/ui/TimeDropdown';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
-import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
+import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';
 import { T } from '../tokens.js';
 import { matchSearch } from '../utils/searchMatch.js';
 import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';
+import { contactName } from '../utils/taskLinks.js';
 // The report builder's query engine and its chart (state §0.133): the preview
 // and an opened saved report are the same runReport() over the tab's scoped
 // sets, drawn by the same component.
-import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport } from '../utils/reportQuery.js';
+import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport, historyReportOf } from '../utils/reportQuery.js';
 import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';
 import { mayUseAi, aiAccessWords, AI_KEY_WORDS } from '../utils/aiModels.js';
 import ReportChart from '../components/ReportChart.jsx';
@@ -141,6 +144,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
     const [repPick, setReportsRep] = useState(null);
     const [teamPick, setReportsTeam] = useState(null);
     const [territoryPick, setReportsTerritory] = useState(null);
+    // The sub-tab whose Export PDF the browser blocked (state §0.363): said beside the button, until closed or the next press.
+    const [printBlockedOn, setPrintBlockedOn] = useState(null);
     const [savedReportsList, setSavedReportsList] = useState([]);
     // The words of a read of the list that failed ('' once one landed): a read that failed is never "No saved reports
     // yet" (state §0.266, §0.247's rule) — it read a refused answer as `{ reports: [] }`. Try again reads it once more.
@@ -447,10 +452,11 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 const body=el?el.innerHTML:'<p>Could not capture report.</p>';
                                 const d=new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
                                 const page=printPage({ title:'Accelerep — '+lbl, style:REPORT_PRINT_STYLE, body:'<div class="hdr"><h1>Accelerep — '+esc(lbl)+'</h1><div class="meta">'+esc(d)+'</div></div>'+body });
-                                if(!openPrint(page,'width=900,height=700')) alert('Allow popups to export PDF');
+                                setPrintBlockedOn(openPrint(page,'width=900,height=700') ? null : reportSubTab);
                               }}>
                               ↗ Export PDF
                             </button>
+                            {printBlockedOn === reportSubTab && <SaveRefusalNote words={PRINT_BLOCKED} onClose={() => setPrintBlockedOn(null)}/>}
 
                           </div>
                           );
@@ -2076,10 +2082,11 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 opportunities={reportsOpps}
                                 linkDeals={visibleAllPipelines}
                                 tasks={reportsTasks}
+                                gateIds={gateIds}
+                                orgId={activeOrgId}
                                 currentUser={currentUser}
                                 userRole={userRole}
                                 settings={settings}
-                                canSeeAll={canSeeAll}
                                 onSaveReport={(report) => setSavedReportsList(prev => [report, ...prev.filter(r => r.id !== report.id)])}
                             />
                         )}
@@ -2104,6 +2111,9 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 savedReportsUnread={savedReportsUnread}
                                 onReadSavedAgain={() => setSavedReportsReads(n => n + 1)}
                                 leads={reportsLeads}
+                                linkDeals={visibleAllPipelines}
+                                contacts={contacts}
+                                gateIds={gateIds}
                             />
                         )}
                         </div>
@@ -2225,20 +2235,49 @@ const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {
 // Module scope, data as props — a form control inside a component declared
 // inline remounts on every keystroke (guide §16). The chips are the report's
 // `where` in words (whereLabel); the add row offers only filtersFor(source).
-const WhereEditor = ({ source, where, onChange }) => {
+// An account, a contact or a deal (the Activity source, state §0.363) is picked as a record, by its id, from the ones the
+// member may pick (`recordsFor(kind)`: rows of { id, name, sub }); a name typed and none picked adds nothing.
+const RecordPicker = ({ noun, rows, picked, onPick, field }) => {
+    const [query, setQuery] = React.useState('');
+    const { shown, more } = matchSearch(rows, query, { text: r => r.name, also: r => [r.sub], limit: 8 });
+    if (picked) return (
+        <div style={{ ...field, flex: '1 1 100%', display: 'flex', alignItems: 'center', gap: 8, boxSizing: 'border-box' }}>
+            <span style={{ flex: 1, minWidth: 0 }}>{picked.name}{picked.sub && <span style={{ color: T.inkMuted }}> · {picked.sub}</span>}</span>
+            <button onClick={() => onPick(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: T.inkMid, fontSize: 11, fontWeight: 600, fontFamily: T.sans }}>Change</button>
+        </div>
+    );
+    return (
+        <div style={{ flex: '1 1 100%' }}>
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder={`Type to search ${noun}s`} style={{ ...field, width: '100%', boxSizing: 'border-box' }} aria-label={`Search ${noun}s`}/>
+            <div style={{ border: `1px solid ${T.border}`, borderTop: 'none', background: T.surface, maxHeight: 190, overflowY: 'auto' }}>
+                {shown.map(r => (
+                    <button key={r.id} onClick={() => { onPick(r); setQuery(''); }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px', border: 'none', borderBottom: `1px solid ${T.border}`, background: 'transparent', cursor: 'pointer', fontSize: 11.5, color: T.ink, fontFamily: T.sans }}>
+                        {r.name}{r.sub && <span style={{ display: 'block', fontSize: 10.5, color: T.inkMuted }}>{r.sub}</span>}
+                    </button>
+                ))}
+                {shown.length === 0 && <div style={{ padding: '6px 8px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{rows.length ? `No ${noun} matches that.` : `No ${noun}s to pick from.`}</div>}
+                {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 8px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
+            </div>
+        </div>
+    );
+};
+const WhereEditor = ({ source, where, onChange, lists, recordsFor }) => {
     const filters = filtersFor(source);
     const [fieldId, setFieldId] = React.useState(filters[0]?.id || '');
     const [op, setOp] = React.useState(filters[0]?.ops[0] || 'eq');
     const [value, setValue] = React.useState('');
+    const [record, setRecord] = React.useState(null);   // the row picked, for a filter that names one
     const f = filters.find(x => x.id === fieldId) || filters[0];
-    React.useEffect(() => { setFieldId(filters[0]?.id || ''); setOp(filters[0]?.ops[0] || 'eq'); setValue(''); }, [source]);   // eslint-disable-line react-hooks/exhaustive-deps
-    const pick = (id) => { const nf = filters.find(x => x.id === id); setFieldId(id); setOp(nf?.ops[0] || 'eq'); setValue(nf?.kind === 'choice' ? (nf.options[0]?.value || '') : ''); };
-    const ready = f && (f.kind === 'number' ? Number.isFinite(Number(value)) && value !== '' : f.kind === 'choice' ? !!(value || f.options[0]?.value) : !!value.trim());
+    const isRecord = f?.kind === 'record';
+    const rows = React.useMemo(() => (isRecord ? recordsFor(f.id) : []), [isRecord, f?.id, recordsFor]);
+    React.useEffect(() => { setFieldId(filters[0]?.id || ''); setOp(filters[0]?.ops[0] || 'eq'); setValue(''); setRecord(null); }, [source]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const pick = (id) => { const nf = filters.find(x => x.id === id); setFieldId(id); setOp(nf?.ops[0] || 'eq'); setValue(nf?.kind === 'choice' ? (nf.options[0]?.value || '') : ''); setRecord(null); };
+    const ready = f && (isRecord ? !!record : f.kind === 'number' ? Number.isFinite(Number(value)) && value !== '' : f.kind === 'choice' ? !!(value || f.options[0]?.value) : !!value.trim());
     const add = () => {
         if (!ready) return;
-        const v = f.kind === 'number' ? Number(value) : f.kind === 'choice' ? (value || f.options[0].value) : value.trim();
-        onChange([...(where || []).filter(w => !(w.id === f.id && w.op === op)), { id: f.id, op, value: v }]);
-        setValue('');
+        const v = isRecord ? record.id : f.kind === 'number' ? Number(value) : f.kind === 'choice' ? (value || f.options[0].value) : value.trim();
+        onChange([...(where || []).filter(w => !(w.id === f.id && w.op === op)), { id: f.id, op, value: v, ...(isRecord ? { name: record.name } : {}) }]);
+        setValue(''); setRecord(null);
     };
     const field = { padding: '5px 8px', border: `1px solid ${T.border}`, borderRadius: 2, fontSize: 11.5, fontFamily: T.sans, color: T.ink, background: T.surface };
     const OPS = { gte: '≥', lte: '≤', eq: 'is', ne: 'is not', in: 'is one of' };
@@ -2248,7 +2287,7 @@ const WhereEditor = ({ source, where, onChange }) => {
             <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: 8, display: 'flex', flexWrap: 'wrap', gap: 5, minHeight: 38, marginBottom: 8 }}>
                 {(where || []).map((w, i) => (
                     <div key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px 3px 6px', background: T.surface, border: `1px solid ${T.border}`, borderLeft: `3px solid ${T.warn}`, borderRadius: 2, fontSize: 12, color: T.ink, fontFamily: T.sans }}>
-                        {whereLabel(source, w)}
+                        {whereLabel(source, w, lists)}
                         <button onClick={() => onChange(where.filter((_, j) => j !== i))} title="Remove this filter" style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, display: 'flex', color: T.inkMuted, fontSize: 11, lineHeight: 1 }}>×</button>
                     </div>
                 ))}
@@ -2258,7 +2297,7 @@ const WhereEditor = ({ source, where, onChange }) => {
                 <select value={fieldId} onChange={e => pick(e.target.value)} style={{ ...field, flex: '1 1 120px' }} aria-label="Filter field">
                     {filters.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
                 </select>
-                {f && f.kind !== 'choice' && (
+                {f && f.kind !== 'choice' && !isRecord && (
                     <select value={op} onChange={e => setOp(e.target.value)} style={{ ...field, width: 90 }} aria-label="Filter operator">
                         {f.ops.filter(o => o !== 'in').map(o => <option key={o} value={o}>{OPS[o]}</option>)}
                     </select>
@@ -2270,6 +2309,7 @@ const WhereEditor = ({ source, where, onChange }) => {
                 )}
                 {f && f.kind === 'number' && <input type="number" value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(); }} placeholder={f.unit === 'money' ? 'dollars' : f.unit === 'days' ? 'days' : 'number'} style={{ ...field, width: 90 }} aria-label="Filter value"/>}
                 {f && f.kind === 'text' && <input value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(); }} placeholder={`a ${f.label.toLowerCase()}`} style={{ ...field, flex: '1 1 120px' }} aria-label="Filter value"/>}
+                {isRecord && <RecordPicker key={f.id} noun={f.label.toLowerCase()} rows={rows} picked={record} onPick={setRecord} field={field}/>}
                 <button onClick={add} disabled={!ready} style={{ padding: '5px 10px', background: ready ? T.ink : T.surface2, color: ready ? T.surface : T.inkMuted, border: 'none', borderRadius: 2, fontSize: 11, fontWeight: 600, cursor: ready ? 'pointer' : 'not-allowed', fontFamily: T.sans }}>+ Add</button>
             </div>
         </div>
@@ -2488,7 +2528,7 @@ const BuilderHeader = ({title, breadcrumb, onSave, isSaved, savingHere, savedHer
     </div>
 );
 
-function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [] }) {
+function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [], linkDeals = [], contacts = [], gateIds }) {
     const [srchQ, setSrchQ] = React.useState('');
     const [activeTemplate, setActiveTemplate] = React.useState(null);
     const [selectedRepSC, setSelectedRepSC] = React.useState(null);   // the scorecard's member, by app id
@@ -2522,7 +2562,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     const [builderFrom, setBuilderFrom] = React.useState('');
     const [builderTo, setBuilderTo] = React.useState('');
     const builderDefinition = () => ({ source: builderSource, dims: builderDims, metrics: builderMetrics, period: builderPeriod, from: builderFrom, to: builderTo, where: builderWhere, limit: builderChart === 'table' ? 200 : 12 });
-    const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], settings: settings || {} });
+    const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], linkDeals: linkDeals || [], contacts: contacts || [], settings: settings || {} });
     const runBuilder = () => runReport(builderDefinition(), builderData(), { fiscalStart: fiscalStartOf(settings?.fiscalYearStart) });
     // §0.139 — a prompt is READ into the same definition a hand-built report is,
     // the builder seeded with it, the real engine run: every part editable. The
@@ -2635,6 +2675,12 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     const { userId: clerkUserId } = useAuth();
     const { myProfile, myProfileHere, setMyProfile, currentUserId, userRole, myIdHere, activeOrgId, visibleAllPipelines } = useApp();
     const inOrgS = { orgId: activeOrgId };
+    // The records a filter may name (state §0.363): Activity History's own pickers' (historyListsOf), under the role's gate, never the slice —
+    // told apart among every live one held, as the filter's chip and a saved name are.
+    const recordsFor = React.useCallback((kind) => {
+        const offered = new Set(historyListsOf({ accounts, contacts, deals: linkDeals }, gateIds, { orgId: activeOrgId, role: userRole })[`${kind}s`].map(r => String(r.id)));
+        return recordChoices(kind, unarchived({ account: accounts, contact: contacts, deal: linkDeals }[kind]), accounts).filter(r => offered.has(r.id));
+    }, [accounts, contacts, linkDeals, gateIds, activeOrgId, userRole]);
     const quotaHidden = isDispatcher(userRole);   // sent nobody's quota: their own is not read as the org's (state §0.361)
     const planOf = (u) => (quotaHidden ? null : u);   // whose plan is read: for a Dispatcher nobody's, their own included
     const mayTouch = (r) => userRole === 'Admin' || r.ownerId === clerkUserId;
@@ -4348,7 +4394,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                     <PromptBanner interpretation={aiInterpretation} onEdit={()=>{ setAiPrompt(aiInterpretation.prompt); setCreateMode('picker'); }} onDismiss={()=>setAiInterpretation(null)}/>
                     <BuilderHeader isSaved={!!editingReportId} savingHere={savingHere} savedHere={savedHere} saveState={saveState} refusal={refusalHere ? saveError : null} onCloseRefusal={closeSaveRefusal}
                         onPicker={()=>setCreateMode('picker')} onCancel={closeCreate} title={builderName.trim() || 'Untitled report'} breadcrumb={editingReportId ? 'Saved report' : aiInterpretation ? 'AI-generated' : 'Blank canvas'}
-                        onSave={()=>handleSaveReport({ id: editingReportId, name: builderName.trim() || 'Untitled report', source:builderSource, dims:builderDims, metrics:builderMetrics, chartType:builderChart, filters:{ period: builderPeriod, from: builderPeriod==='custom' ? builderFrom : '', to: builderPeriod==='custom' ? builderTo : '', where: builderWhere }, description:`${builderSource} · ${builderDims.map(d=>d.label).join(', ') || 'totals'} · ${builderMetrics.map(m=>m.label).join(', ')}${builderWhere.length ? ' · ' + builderWhere.map(w=>whereLabel(builderSource, w)).join(', ') : ''}` })}/>
+                        onSave={()=>handleSaveReport({ id: editingReportId, name: builderName.trim() || 'Untitled report', source:builderSource, dims:builderDims, metrics:builderMetrics, chartType:builderChart, filters:{ period: builderPeriod, from: builderPeriod==='custom' ? builderFrom : '', to: builderPeriod==='custom' ? builderTo : '', where: builderWhere }, description:`${builderSource} · ${builderDims.map(d=>d.label).join(', ') || 'totals'} · ${builderMetrics.map(m=>m.label).join(', ')}${builderWhere.length ? ' · ' + builderWhere.map(w=>whereLabel(builderSource, w, builderData())).join(', ') : ''}` })}/>
 
                     {/* Body */}
                     <div style={{ display:'grid', gridTemplateColumns:'1fr 360px', gap:14 }}>
@@ -4373,7 +4419,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                         <ReportChart result={builderResult} chartType={builderChart}/>
                                     </div>
                                     <div style={{ fontSize:11, color:T.inkMuted, paddingTop:10, borderTop:`1px solid ${T.border}`, fontFamily:T.sans }}>
-                                        Chart: <strong style={{ color:T.ink }}>{CHART_TYPES.find(c=>c.id===builderChart)?.label||'Bar'}</strong> · {builderResult ? `${builderResult.count} of ${builderResult.scanned} ${builderSource.toLowerCase()} in the period${builderResult.where?.length ? ' and the filters' : ''} · ${groupsOf(builderResult)} group${groupsOf(builderResult)===1?'':'s'}` : 'not run'} · grouped by {builderDims.map(d=>d.label).join(', ') || 'nothing'} · measuring {builderMetrics.map(m=>m.label).join(', ')}{builderWhere.length ? ` · only ${builderWhere.map(w=>whereLabel(builderSource, w).toLowerCase()).join(', ')}` : ''}
+                                        Chart: <strong style={{ color:T.ink }}>{CHART_TYPES.find(c=>c.id===builderChart)?.label||'Bar'}</strong> · {builderResult ? `${builderResult.count} of ${builderResult.scanned} ${builderSource.toLowerCase()} in the period${builderResult.where?.length ? ' and the filters' : ''} · ${groupsOf(builderResult)} group${groupsOf(builderResult)===1?'':'s'}` : 'not run'} · grouped by {builderDims.map(d=>d.label).join(', ') || 'nothing'} · measuring {builderMetrics.map(m=>m.label).join(', ')}{builderWhere.length ? ` · only ${builderWhere.map(w=>whereLabel(builderSource, w, builderData()).replace(/^./, c=>c.toLowerCase())).join(', ')}` : ''}
                                     </div>
                                 </div>
                             ) : (
@@ -4478,7 +4524,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
                                             Closed deals count by the day they closed, open ones by forecasted close date (or creation when none), activities by their date, leads and accounts by creation. Deals, activities and leads are those of the members Reports is showing — everyone's, or your team's, until a Rep, Team or Territory is picked above. Accounts are the ones they own and every account holding one of those deals; a Sales Rep's are their own.
                                         </div>
                                         {/* §0.139 — row filters: the engine's allowlist for this source, in words */}
-                                        <WhereEditor source={builderSource} where={builderWhere} onChange={w=>{ setBuilderWhere(w); setBuilderDirty(true); }}/>
+                                        <WhereEditor source={builderSource} where={builderWhere} lists={builderData()} recordsFor={recordsFor} onChange={w=>{ setBuilderWhere(w); setBuilderDirty(true); }}/>
                                     </div>
                                 )}
                                 {builderTab==='Chart' && (
@@ -5020,10 +5066,10 @@ function AddContactToOppPanel({ opp, allContacts, onSave, onCancel, saving }) {
 // behaviour-neutral and both scopes now resolve the same T. check-tdz's
 // shouty-constant escape had been skipping the name outright; see 18b0.
 
-const EntitySelector = ({ label, selected, filtered, search, setSearch, open, setOpen, onSelect, refEl, nameOf }) => (
+const EntitySelector = ({ label, selected, filtered, search, setSearch, open, setOpen, onSelect, refEl, nameOf, subs = new Map() }) => (
     <div ref={refEl} style={{ position:'relative', minWidth:260 }}>
         <div onClick={() => setOpen(o=>!o)} style={{ display:'flex', alignItems:'center', gap:8, padding:'7px 12px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, cursor:'pointer', fontSize:13, color:T.ink, fontFamily:T.sans }}>
-            <span style={{ flex:1, fontWeight: selected ? 500 : 400, color: selected ? T.ink : T.inkMuted }}>{selected ? nameOf(selected) : `Type to search ${label}s…`}</span>
+            <span style={{ flex:1, fontWeight: selected ? 500 : 400, color: selected ? T.ink : T.inkMuted }}>{selected ? nameOf(selected) : `Type to search ${label}s…`}{selected && subs.has(selected.id) && <span style={{ color:T.inkMuted, fontWeight:400 }}> · {subs.get(selected.id)}</span>}</span>
             <span style={{ fontSize:9, color:T.inkMuted }}>▾</span>
         </div>
         {open && (
@@ -5039,7 +5085,7 @@ const EntitySelector = ({ label, selected, filtered, search, setSearch, open, se
                             style={{ padding:'8px 12px', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans, background: item.id === (selected?.id) ? T.surface2 : 'transparent', fontWeight: item.id === (selected?.id) ? 600 : 400 }}
                             onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
                             onMouseLeave={e=>e.currentTarget.style.background=item.id===(selected?.id)?T.surface2:'transparent'}>
-                            {nameOf(item)}
+                            {nameOf(item)}{subs.has(item.id) && <span style={{ display:'block', fontSize:11, fontWeight:400, color:T.inkMuted }}>{subs.get(item.id)}</span>}
                         </div>
                     ))}
                 </div>
@@ -5048,12 +5094,235 @@ const EntitySelector = ({ label, selected, filtered, search, setSearch, open, se
     </div>
 );
 
-// The history a "Save as report" is for: its held id and its button's words are kept under it (state §0.362).
+// The history a "Save as report" is for — the record's id (state §0.363: two of one name are two): its held id and its button's words are kept under it (state §0.362).
 const SAVE_REPORT_WORDS = { idle: 'Save as report', saving: 'Saving…', saved: '✓ Saved', error: 'Error — retry' };
-const historyReportKey = (entityName, entityType) => `${entityType}\n${entityName || ''}`;
+const historyReportKey = (record, entityType) => `${entityType}\n${record.id}`;
 
-function ActivityHistoryTab({ accounts, contacts, activities, opportunities, linkDeals, tasks, currentUser, userRole, settings, canSeeAll, onSaveReport }) {
-    // Same: read from the parent's closure, absent here.
+// ── Activity History's parts (state §0.363) ──────────────────────────────────────────────────────────────────────────
+// Module scope, data as props (guide §16): declared inside ActivityHistoryTab each was a new component on every one of its
+// renders, so a letter typed in a picker's search rebuilt the whole feed.
+const historyMoney = (n) => n >= 1e6 ? '$'+(n/1e6).toFixed(1)+'M' : n >= 1e3 ? '$'+Math.round(n/1e3)+'K' : n > 0 ? '$'+Math.round(n) : '$0';
+
+const HISTORY_TYPE_COLORS = {
+    activity: { bg: '#f0ece4', ink: '#5a544c' },
+    task:     { bg: '#f5efe3', ink: '#7a6a48' },
+    won:      { bg: 'rgba(77,107,61,0.12)', ink: '#4d6b3d' },
+    lost:     { bg: 'rgba(156,58,46,0.10)', ink: '#9c3a2e' },
+    deal:     { bg: 'rgba(58,90,122,0.10)', ink: '#3a5a7a' },
+};
+const HISTORY_TYPE_LABELS = { Call:'CALL', Email:'EMAIL', Meeting:'MEETING', Task:'TASK', 'Task Done':'TASK DONE', Won:'WON', Lost:'LOST', Deal:'DEAL', Note:'NOTE', Activity:'ACTIVITY', Quote:'QUOTE' };
+
+// An event's group by its day, the three timelines' one reading (timelineBucket): a task due next month read "This week".
+const HISTORY_BUCKETS = ['Upcoming','Today','Yesterday','This week','Earlier this month','Last month','Earlier'];
+const groupHistoryByDate = (events, now = new Date()) => {
+    const bucketOf = (e) => timelineBucket(dayOf(e.date), now);
+    return HISTORY_BUCKETS.map(bucket => ({ bucket, events: events.filter(e => bucketOf(e) === bucket) })).filter(g => g.events.length > 0);
+};
+
+const filterHistoryEvents = (events, showFilter) => {
+    if (showFilter === 'activities') return events.filter(e => e.type === 'activity');
+    if (showFilter === 'tasks')      return events.filter(e => e.type === 'task');
+    if (showFilter === 'deals')      return events.filter(e => ['won','lost','deal'].includes(e.type));
+    if (showFilter === 'notes')      return events.filter(e => e.actType === 'Note');
+    return events;
+};
+
+const HistoryEventRow = ({ event }) => {
+    const cfg = HISTORY_TYPE_COLORS[event.type] || HISTORY_TYPE_COLORS.activity;
+    const label = HISTORY_TYPE_LABELS[event.actType] || (event.actType||'').toUpperCase().slice(0,12);
+    // Clock time comes from the real logged timestamp (createdAt). Only fall back
+    // to `date` if it itself carries a time component — a date-only value has no
+    // real time of day to display.
+    const tsRaw = event.created || (/\dT\d/.test(String(event.date)) ? event.date : '');
+    const tsDate = tsRaw ? new Date(tsRaw) : null;
+    const timeStr = (tsDate && !isNaN(tsDate.getTime()))
+        ? tsDate.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase()
+        : '';
+    return (
+        <div style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 0', borderBottom:`1px solid ${T.border}` }}>
+            <div style={{ width:42, fontSize:11, color:T.inkMuted, fontFamily:T.sans, flexShrink:0, paddingTop:2, textAlign:'right' }}>{timeStr}</div>
+            <div style={{ width:36, height:36, borderRadius:'50%', background:cfg.bg, border:`1.5px solid ${T.borderStrong}`, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                <span style={{ fontSize:11, color:cfg.ink }}>
+                    {event.type==='won'?'★':event.type==='lost'?'✕':event.type==='task'?'✓':event.type==='deal'?'◈':'●'}
+                </span>
+            </div>
+            <div style={{ flex:1, minWidth:0 }}>
+                <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
+                    <span style={{ display:'inline-block', padding:'2px 7px', background:cfg.bg, color:cfg.ink, fontSize:10, fontWeight:700, borderRadius:999, letterSpacing:0.5, fontFamily:T.sans }}>{label}</span>
+                    <span style={{ fontSize:13, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{event.label}</span>
+                    {event.amount > 0 && <span style={{ fontSize:12, fontWeight:700, color: event.type==='won' ? T.ok : event.type==='lost' ? T.danger : T.inkMid, fontFamily:T.sans, marginLeft:'auto' }}>{historyMoney(event.amount)}</span>}
+                </div>
+                {event.sub && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{event.sub}</div>}
+                {event.rep && <div style={{ fontSize:11, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>by {event.rep}</div>}
+            </div>
+        </div>
+    );
+};
+
+const HistoryPeriodPills = ({ period, setPeriod }) => HISTORY_PERIODS.map(p => (
+    <button key={p.value} onClick={() => setPeriod(p.value)} aria-pressed={period===p.value} style={{ padding:'4px 12px', border:`1px solid ${period===p.value ? T.ink : T.border}`, borderRadius:999, background: period===p.value ? T.ink : T.surface, color: period===p.value ? T.surface : T.inkMid, fontSize:12, fontWeight:500, cursor:'pointer', fontFamily:T.sans }}>
+        {p.label}
+    </button>
+));
+
+const HistoryKpi = ({ label, value, sub, danger }) => (
+    <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px', flex:1, minWidth:0 }}>
+        <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, fontFamily:T.sans }}>{label}</div>
+        <div style={{ fontSize:24, fontWeight:700, color: danger ? T.danger : T.ink, fontFamily:T.sans, lineHeight:1.1, marginTop:4 }}>{value}</div>
+        {sub && <div style={{ fontSize:11, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{sub}</div>}
+    </div>
+);
+
+const HistoryFilterBar = ({ shown, total, showFilter, setShowFilter }) => (
+    <div style={{ display:'flex', alignItems:'center', gap:6, marginBottom:12, flexWrap:'wrap' }}>
+        {[{v:'all',l:'All'},{v:'activities',l:'Activities'},{v:'tasks',l:'Tasks'},{v:'deals',l:'Deals'},{v:'notes',l:'Notes'}].map(f => (
+            <button key={f.v} onClick={() => setShowFilter(f.v)} style={{ padding:'4px 12px', border:`1px solid ${showFilter===f.v ? T.ink : T.border}`, borderRadius:T.r, background: showFilter===f.v ? T.ink : T.surface, color: showFilter===f.v ? T.surface : T.inkMid, fontSize:11.5, fontWeight:500, cursor:'pointer', fontFamily:T.sans }}>
+                {f.l}
+            </button>
+        ))}
+        <span style={{ marginLeft:'auto', fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>Showing {shown} of {total} events</span>
+    </div>
+);
+
+const HistoryFeed = ({ events, showFilter, setShowFilter }) => {
+    const filtered = filterHistoryEvents(events, showFilter);
+    return (
+        <div>
+            {/* The bar stays when nothing matches: with it gone there was no way back to "All". */}
+            <HistoryFilterBar shown={filtered.length} total={events.length} showFilter={showFilter} setShowFilter={setShowFilter}/>
+            {filtered.length === 0 && (
+                <div style={{ textAlign:'center', padding:'3rem', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>
+                    {events.length === 0 ? 'No events in this period.' : `No ${showFilter} in this period — ${events.length} under All.`}
+                </div>
+            )}
+            {groupHistoryByDate(filtered).map(g => (
+                <div key={g.bucket} style={{ marginBottom:20 }}>
+                    <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, marginBottom:6, fontFamily:T.sans, display:'flex', alignItems:'center', gap:8 }}>
+                        {g.bucket}
+                        <span style={{ background:T.surface2, padding:'1px 7px', borderRadius:8, fontSize:10, fontWeight:600, color:T.inkMuted }}>{g.events.length}</span>
+                    </div>
+                    {g.events.map(e => <HistoryEventRow key={e.id} event={e}/>)}
+                </div>
+            ))}
+        </div>
+    );
+};
+
+const HistoryMixPanel = ({ mix }) => (
+    <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
+        <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Activity Mix (Period)</div>
+        {mix.map(m => (
+            <div key={m.label} style={{ display:'flex', alignItems:'center', gap:8, marginBottom:7 }}>
+                <div style={{ fontSize:12, color:T.inkMid, width:56, fontFamily:T.sans }}>{m.label}</div>
+                <div style={{ flex:1, height:6, background:T.surface2, borderRadius:3, overflow:'hidden' }}>
+                    <div style={{ width:m.pct+'%', height:'100%', background:m.color, borderRadius:3 }}/>
+                </div>
+                <div style={{ fontSize:12, fontWeight:600, color:T.ink, width:20, textAlign:'right', fontFamily:T.sans }}>{m.count}</div>
+            </div>
+        ))}
+    </div>
+);
+
+const HistoryInsight = ({ kpis }) => {
+    const actTrend = kpis.acts >= 5 ? `+${kpis.acts} activities logged in this period.` : kpis.acts === 0 ? 'No activities logged in this period.' : `${kpis.acts} activities logged in this period.`;
+    const dealNote = kpis.open > 0 ? ` ${kpis.open} open deal${kpis.open!==1?'s':''} worth ${historyMoney(kpis.openVal)}.` : '';
+    return (
+        <div style={{ background:'rgba(200,185,154,0.12)', border:`1px solid ${T.gold}`, borderRadius:T.r, padding:'12px 14px' }}>
+            <div style={{ fontSize:10, fontWeight:700, color:T.goldInk, textTransform:'uppercase', letterSpacing:0.7, marginBottom:6, fontFamily:T.sans }}>Insight</div>
+            <div style={{ fontSize:12, color:T.inkMid, lineHeight:1.55, fontFamily:T.sans }}>{actTrend}{dealNote}</div>
+        </div>
+    );
+};
+
+// Right rail: an account at a glance. `owner` is its owner as drawn (accountOwnerWords).
+const AccountGlance = ({ account, owner, kpis, mix }) => (
+    <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
+        <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
+            <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Account at a glance</div>
+            <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans, marginBottom:2 }}>{account.name}</div>
+            {account.industry && <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:10 }}>{account.industry}{account.totalEmployees ? ` · ${Number(account.totalEmployees).toLocaleString()} employees` : ''}</div>}
+            {[
+                { label:'Segment', value: account.accountSegment || account.accountTier || '—' },
+                { label:'Owner', value: owner },
+                { label:'Won (period)', value: historyMoney(kpis.wonVal), bold:true },
+                { label:'Open pipeline', value: historyMoney(kpis.openVal), color:T.warn },
+            ].map(r => (
+                <div key={r.label} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, padding:'5px 0', borderBottom:`1px solid ${T.border}` }}>
+                    <span style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>{r.label}</span>
+                    <span style={{ fontSize:12.5, fontWeight: r.bold ? 700 : 500, color: r.color || T.ink, fontFamily:T.sans, textAlign:'right' }}>{r.value}</span>
+                </div>
+            ))}
+        </div>
+        <HistoryMixPanel mix={mix}/>
+        <HistoryInsight kpis={kpis}/>
+    </div>
+);
+
+// Right rail: a contact at a glance.
+const ContactGlance = ({ contact, kpis, mix }) => {
+    const engagement = kpis.acts >= 10 ? 'HOT' : kpis.acts >= 4 ? 'WARM' : 'COOL';
+    const engColor = engagement==='HOT' ? T.danger : engagement==='WARM' ? T.warn : T.inkMuted;
+    return (
+        <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
+            <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
+                <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Contact at a glance</div>
+                <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
+                    <div style={{ width:36, height:36, borderRadius:'50%', background:'#7a5a3c', color:'#fef4e6', display:'flex', alignItems:'center', justifyContent:'center', fontSize:13, fontWeight:700, flexShrink:0 }}>
+                        {(contact.firstName||'?')[0]}{(contact.lastName||'')[0]}
+                    </div>
+                    <div>
+                        <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans, overflowWrap:'anywhere' }}>{contactName(contact)}</div>
+                        <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>{contact.title || contact.jobTitle || ''}</div>
+                    </div>
+                </div>
+                {[
+                    { label:'Company', value: contact.company || contact.accountName || '—' },
+                    { label:'Engagement', value: <span style={{ background: engagement==='HOT'?'rgba(156,58,46,0.12)':engagement==='WARM'?'rgba(184,115,51,0.12)':'rgba(138,131,120,0.12)', color:engColor, fontSize:11, fontWeight:700, padding:'2px 8px', borderRadius:999 }}>{engagement}</span> },
+                    { label:'Email', value: contact.email || '—' },
+                    { label:'Phone', value: contact.phone || '—' },
+                    { label:'Influenced rev.', value: historyMoney(kpis.wonVal), bold:true },
+                    { label:'Open pipeline', value: historyMoney(kpis.openVal), color:T.warn },
+                ].map(r => (
+                    <div key={r.label} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'5px 0', borderBottom:`1px solid ${T.border}` }}>
+                        <span style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>{r.label}</span>
+                        {typeof r.value === 'string'
+                            ? <span style={{ fontSize:12, fontWeight: r.bold ? 700 : 500, color: r.color || T.ink, fontFamily:T.sans, maxWidth:140, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.value}</span>
+                            : r.value}
+                    </div>
+                ))}
+            </div>
+            <HistoryMixPanel mix={mix}/>
+            <HistoryInsight kpis={kpis}/>
+        </div>
+    );
+};
+
+const HistorySubTab = ({ active, label, onPick }) => (
+    <button onClick={onPick} style={{ padding:'8px 18px 10px', border:'none', borderBottom: active ? `2px solid ${T.ink}` : '2px solid transparent', background:'transparent', cursor:'pointer', fontFamily:T.sans, marginBottom:-1, transition:'border-color 120ms' }}>
+        <div style={{ fontSize:13.5, fontWeight: active ? 700 : 500, color: active ? T.ink : T.inkMuted }}>{label}</div>
+    </button>
+);
+
+// The account and contact histories' two buttons: the press, its words and what it is held for are the tab's. With no record
+// picked there is no history to save or print.
+const HistoryActions = ({ picked, reportState, saving, onSave, onPrint }) => (
+    <div style={{ display:'flex', gap:8 }}>
+        <button
+            onClick={onSave}
+            disabled={!picked || saving}
+            style={{ padding:'6px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:500, color: reportState==='saved' ? T.ok : reportState==='error' ? T.danger : T.ink, cursor: picked ? 'pointer' : 'default', fontFamily:T.sans, opacity: !picked || saving ? 0.6 : 1 }}>
+            {SAVE_REPORT_WORDS[reportState]}
+        </button>
+        <button
+            onClick={onPrint}
+            disabled={!picked}
+            style={{ padding:'6px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:500, color:T.ink, cursor: picked ? 'pointer' : 'default', fontFamily:T.sans, opacity: picked ? 1 : 0.6 }}>
+            Export PDF
+        </button>
+    </div>
+);
+
+function ActivityHistoryTab({ accounts, contacts, activities, opportunities, linkDeals, tasks, gateIds, orgId, currentUser, userRole, settings, onSaveReport }) {
     const { setViewingAccount } = useApp();
 
     const [historySubTab, setHistorySubTab] = React.useState('account');
@@ -5086,11 +5355,8 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     const conRef = React.useRef(null);
     const oppRef = React.useRef(null);
 
-    const currentUserName = currentUser?.name || currentUser || '';
-    const isAdmin = userRole === 'Admin';
-    const isManager = userRole === 'Manager';
-    // A Dispatcher reads every account and contact (§0.151), as an Admin does.
-    const seesAllRecords = isAdmin || isManager || isDispatcher(userRole);
+    // Whose a row is, drawn: its owner's name now, by id (state §0.363). The stored names are labels of the day each was saved.
+    const byId = React.useMemo(() => rosterById(settings?.users), [settings?.users]);
 
     // ── Close dropdowns on outside click ──────────────────────
     React.useEffect(() => {
@@ -5107,59 +5373,27 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     useLocalLayer(conOpen, { onClose: () => setConOpen(false) });
     useLocalLayer(oppOpen, { onClose: () => setOppOpen(false) });
 
-    // ── Period cutoff ──────────────────────────────────────────
-    const periodCutoff = React.useMemo(() => {
-        const now = new Date();
-        if (period === '1month')  { const d = new Date(now); d.setMonth(d.getMonth()-1); return d; }
-        if (period === '6months') { const d = new Date(now); d.setMonth(d.getMonth()-6); return d; }
-        if (period === '1year')   { const d = new Date(now); d.setFullYear(d.getFullYear()-1); return d; }
-        return null; // all time
-    }, [period]);
+    // The account and contact histories' period, by whole days (historyEvents.js).
+    const periodCutoff = React.useMemo(() => historyCutoff(period), [period]);
+    const inPeriod = (day) => inHistoryPeriod(day, periodCutoff);
 
-    const inPeriod = (dateStr) => {
-        if (!periodCutoff || !dateStr) return true;
-        return new Date(dateStr) >= periodCutoff;
-    };
+    // The pickers' records, by id (reportScope.js historyListsOf; state §0.363): the role's, whatever slice is picked above —
+    // by the name of the day, a renamed rep's own accounts were left out, and two reps of one name read each other's.
+    const { accounts: visibleAccounts, contacts: visibleContacts } = React.useMemo(
+        () => historyListsOf({ accounts, contacts, deals: linkDeals }, gateIds, { orgId, role: userRole }),
+        [accounts, contacts, linkDeals, gateIds, orgId, userRole]);
 
-    // ── Access-controlled account list ────────────────────────
-    const visibleAccounts = React.useMemo(() => {
-        // The live accounts (state §0.209): one merged into another is listed nowhere.
-        const all = unarchived(accounts);
-        if (seesAllRecords) return all;
-        // Rep: only accounts they own or are on the team for
-        const myTeam = (() => {
-            const me = (settings?.users || []).find(u => u.name === currentUserName);
-            if (!me?.team) return new Set([currentUserName]);
-            const members = (settings?.users || []).filter(u => u.team === me.team).map(u => u.name);
-            return new Set(members);
-        })();
-        return all.filter(a => {
-            const owner = a.accountOwner || a.assignedRep || '';
-            return myTeam.has(owner);
-        });
-    }, [accounts, seesAllRecords, currentUserName, settings]);
-
-    // ── Access-controlled contact list ────────────────────────
-    const visibleContacts = React.useMemo(() => {
-        // The live contacts (state §0.209): one merged into another is listed nowhere.
-        const all = unarchived(contacts);
-        if (seesAllRecords) return all;
-        const myTeam = (() => {
-            const me = (settings?.users || []).find(u => u.name === currentUserName);
-            if (!me?.team) return new Set([currentUserName]);
-            const members = (settings?.users || []).filter(u => u.team === me.team).map(u => u.name);
-            return new Set(members);
-        })();
-        return all.filter(c => {
-            const owner = c.assignedRep || c.accountOwner || '';
-            return myTeam.has(owner) || !owner;
-        });
-    }, [contacts, seesAllRecords, currentUserName, settings]);
+    // Two of one name say what tells them apart, as the report filter's rows do — among every live one held, so the picker, the
+    // saved report's name and its filter's chip (recordChoices.js recordWords) say the same.
+    const accSubs = React.useMemo(() => twinSubs(recordChoices('account', unarchived(accounts), accounts)), [accounts]);
+    const conSubs = React.useMemo(() => twinSubs(recordChoices('contact', unarchived(contacts))), [contacts]);
+    const oppSubs = React.useMemo(() => twinSubs(recordChoices('deal', linkDeals)), [linkDeals]);
 
     // No auto-select — user must choose an account/contact
 
     const selectedAccount = visibleAccounts.find(a => a.id === selectedAccountId) || null;
     const selectedContact = visibleContacts.find(c => c.id === selectedContactId) || null;
+    const selectedContactName = selectedContact ? contactName(selectedContact) : '';
 
     // ── Filtered account/contact lists for search ──────────────
     const filteredAccounts = React.useMemo(() => {
@@ -5171,7 +5405,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     const filteredContacts = React.useMemo(() => {
         if (!conSearch.trim()) return visibleContacts;
         const q = conSearch.toLowerCase();
-        return visibleContacts.filter(c => ((c.firstName||'')+' '+(c.lastName||'')+' '+(c.company||'')).toLowerCase().includes(q));
+        return visibleContacts.filter(c => `${contactName(c)} ${c.company||''} ${c.email||''}`.toLowerCase().includes(q));
     }, [visibleContacts, conSearch]);
 
     // ── Build event feed for selected account ─────────────────
@@ -5204,8 +5438,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                 actType: a.type || 'Activity',
                 label: a.subject || a.type || 'Activity',
                 sub: a.notes || a.outcome || (opp ? opp.opportunityName || opp.name : '') || '',
-                rep: a.author || '',
+                rep: whoseOf(a, byId, 'activity'),
                 amount: null,
+                happened: !!touchDayOf(a, 'activity'),
             });
         });
 
@@ -5217,51 +5452,22 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                 date: taskDay(t),
                 created: t.createdAt || '',
                 type: 'task',
-                actType: t.completed ? 'Task Done' : 'Task',
+                actType: taskDone(t) ? 'Task Done' : 'Task',
                 label: t.title || t.subject || 'Task',
                 sub: t.description || '',
-                rep: t.assignedTo || '',
+                rep: whoseOf(t, byId, 'task'),
                 amount: null,
-                done: !!t.completed,
+                done: taskDone(t), happened: !!touchDayOf(t, 'task'),
             });
         });
 
-        // Opportunities linked to this account
-        accOppsAll.forEach(o => {
-            if (o.stage === 'Closed Won') {
-                events.push({
-                    id: 'opp_won_' + o.id,
-                    date: o.closedAt || o.closeDate || o.updatedAt || '',
-                    type: 'won', actType: 'Won',
-                    label: o.opportunityName || o.name || 'Deal',
-                    sub: o.stage, rep: o.salesRep || o.assignedTo || '',
-                    amount: parseFloat(o.arr||o.revenue||0)||0,
-                });
-            } else if (o.stage === 'Closed Lost') {
-                events.push({
-                    id: 'opp_lost_' + o.id,
-                    date: o.closedAt || o.closeDate || o.updatedAt || '',
-                    type: 'lost', actType: 'Lost',
-                    label: o.opportunityName || o.name || 'Deal',
-                    sub: lossBucketOf(o, ''), rep: o.salesRep || o.assignedTo || '',
-                    amount: parseFloat(o.arr||o.revenue||0)||0,
-                });
-            } else {
-                events.push({
-                    id: 'opp_open_' + o.id,
-                    date: o.createdAt || o.closeDate || '',
-                    type: 'deal', actType: 'Deal',
-                    label: o.opportunityName || o.name || 'Deal',
-                    sub: o.stage, rep: o.salesRep || o.assignedTo || '',
-                    amount: parseFloat(o.arr||o.revenue||0)||0,
-                });
-            }
-        });
+        // Its deals, a closed one the day it closed (dealDayOf, the tiles' day too)
+        accOppsAll.forEach(o => events.push(dealEventOf(o, whoseOf(o, byId, 'opportunity'))));
 
         return events
             .filter(e => inPeriod(e.date))
             .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    }, [selectedAccount, activities, tasks, opportunities, linkDeals, links, period, periodCutoff]);
+    }, [selectedAccount, activities, tasks, opportunities, linkDeals, links, byId, period, periodCutoff]);
 
     // ── Build event feed for selected contact ─────────────────
     const contactEvents = React.useMemo(() => {
@@ -5276,13 +5482,12 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
         const onContact = (o) => (Array.isArray(o.contactIds) ? o.contactIds : []).some(id => cIds.includes(id));
         const conOppsAll = (opportunities || []).filter(onContact);
         const dealsHere = (linkDeals || []).filter(onContact);   // places a log, as an account's (state §0.361)
-        const conOppIds = new Set(dealsHere.map(o => o.id));
+        const onThem = contactLogs(selectedContact.id, { contacts, deals: linkDeals });   // whose a log is: the saved report's rule too (historyFeed.js, state §0.363)
 
-        // Activities: linked via opportunityId on a contact opp, or directly by contactId/name/contactSearch
+        // Activities naming them, or on a deal that does
         (activities || []).forEach(a => {
-            const linkedByOpp  = a.opportunityId && conOppIds.has(a.opportunityId);
-            if (!cIds.some(id => linkedToContact(a, id, conOppIds))) return;
-            const opp = linkedByOpp ? dealsHere.find(o => o.id === a.opportunityId) : null;
+            if (!onThem(a)) return;
+            const opp = a.opportunityId ? dealsHere.find(o => o.id === a.opportunityId) : null;
             events.push({
                 id: 'act_' + a.id,
                 date: a.date || a.createdAt || '',
@@ -5290,47 +5495,40 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                 type: 'activity', actType: a.type || 'Activity',
                 label: a.subject || a.type || 'Activity',
                 sub: a.notes || a.outcome || (opp ? opp.opportunityName || opp.name : '') || '',
-                rep: a.author || '',
+                rep: whoseOf(a, byId, 'activity'),
                 amount: null,
+                happened: !!touchDayOf(a, 'activity'),
             });
         });
 
         // Tasks: linked via opportunityId on a contact opp, or directly
         (tasks || []).forEach(t => {
-            if (!cIds.some(id => linkedToContact(t, id, conOppIds))) return;
+            if (!onThem(t)) return;
             events.push({
                 id: 'task_' + t.id,
                 date: taskDay(t),
                 created: t.createdAt || '',
-                type: 'task', actType: t.completed ? 'Task Done' : 'Task',
+                type: 'task', actType: taskDone(t) ? 'Task Done' : 'Task',
                 label: t.title || t.subject || 'Task',
                 sub: t.description || '',
-                rep: t.assignedTo || '',
-                amount: null, done: !!t.completed,
+                rep: whoseOf(t, byId, 'task'),
+                amount: null, done: taskDone(t), happened: !!touchDayOf(t, 'task'),
             });
         });
 
-        // Opportunities
-        conOppsAll.forEach(o => {
-            if (o.stage === 'Closed Won') {
-                events.push({ id:'opp_won_'+o.id, date:o.closedAt||o.closeDate||o.updatedAt||'', type:'won', actType:'Won', label:o.opportunityName||o.name||'Deal', sub:o.stage, rep:o.salesRep||o.assignedTo||'', amount:parseFloat(o.arr||o.revenue||0)||0 });
-            } else if (o.stage === 'Closed Lost') {
-                events.push({ id:'opp_lost_'+o.id, date:o.closedAt||o.closeDate||o.updatedAt||'', type:'lost', actType:'Lost', label:o.opportunityName||o.name||'Deal', sub:lossBucketOf(o, ''), rep:o.salesRep||o.assignedTo||'', amount:parseFloat(o.arr||o.revenue||0)||0 });
-            } else {
-                events.push({ id:'opp_open_'+o.id, date:o.createdAt||o.closeDate||'', type:'deal', actType:'Deal', label:o.opportunityName||o.name||'Deal', sub:o.stage, rep:o.salesRep||o.assignedTo||'', amount:parseFloat(o.arr||o.revenue||0)||0 });
-            }
-        });
+        conOppsAll.forEach(o => events.push(dealEventOf(o, whoseOf(o, byId, 'opportunity'))));
 
         return events
             .filter(e => inPeriod(e.date))
             .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    }, [selectedContact, activities, tasks, opportunities, linkDeals, contacts, period, periodCutoff]);
+    }, [selectedContact, activities, tasks, opportunities, linkDeals, contacts, byId, period, periodCutoff]);
 
     // ── KPIs ───────────────────────────────────────────────────
     const buildKpis = (events, oppsForEntity) => {
-        // Tasks count as activity engagement on the account/contact rollup, alongside
-        // logged Calls/Emails/Meetings. Deals stay separate (Open/Won/Lost KPIs).
-        const acts   = events.filter(e => e.type === 'activity' || e.type === 'task');
+        // Activities, the monthly average, Engagement and the Insight count what has happened (accountRecords.js touchDayOf;
+        // state §0.363): an activity dated up to today, a task done up to today. What is planned is in the feed alone, under
+        // Upcoming: a task due next month read "1 activities logged". Deals stay separate (Open/Won/Lost KPIs).
+        const acts   = events.filter(e => e.happened);
         const tasksDone = events.filter(e => e.type === 'task' && e.done);
         const won    = oppsForEntity.filter(o => o.stage === 'Closed Won');
         const lost   = oppsForEntity.filter(o => o.stage === 'Closed Lost');
@@ -5341,112 +5539,25 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
         return { acts: acts.length, tasksDone: tasksDone.length, won: won.length, wonVal, lost: lost.length, lostVal, open: open.length, openVal };
     };
 
-    const fmtMoney = (n) => n >= 1e6 ? '$'+(n/1e6).toFixed(1)+'M' : n >= 1e3 ? '$'+Math.round(n/1e3)+'K' : n > 0 ? '$'+Math.round(n) : '$0';
-
     const accOpps = React.useMemo(() => {
         if (!selectedAccount) return [];
         // By the deal's account link — this account, or one merged into it — and an old deal with none on the ONE live
         // account of its name, never twins (state §0.209; §0.339) — the timeline's deals.
         const liveId = links.liveOf(selectedAccount.id);
-        return (opportunities||[]).filter(o => !!liveId && links.dealAccountOf(o.id) === liveId && inPeriod(o.createdAt||o.closeDate||''));
+        return (opportunities||[]).filter(o => !!liveId && links.dealAccountOf(o.id) === liveId && inPeriod(dealDayOf(o)));
     }, [selectedAccount, opportunities, links, period, periodCutoff]);
 
     const conOpps = React.useMemo(() => {
         if (!selectedContact) return [];
         // Its deals and those naming a contact merged into it (state §0.209).
         const conIds = standsFor(selectedContact, contacts);
-        return (opportunities||[]).filter(o => (Array.isArray(o.contactIds) ? o.contactIds.some(id => conIds.has(id)) : false) && inPeriod(o.createdAt||o.closeDate||''));
+        return (opportunities||[]).filter(o => (Array.isArray(o.contactIds) ? o.contactIds.some(id => conIds.has(id)) : false) && inPeriod(dealDayOf(o)));
     }, [selectedContact, opportunities, contacts, period, periodCutoff]);
 
-    // ── Filter events by showFilter ────────────────────────────
-    const filterEvents = (events) => {
-        if (showFilter === 'all') return events;
-        if (showFilter === 'activities') return events.filter(e => e.type === 'activity');
-        if (showFilter === 'tasks')      return events.filter(e => e.type === 'task');
-        if (showFilter === 'deals')      return events.filter(e => ['won','lost','deal'].includes(e.type));
-        if (showFilter === 'notes')      return events.filter(e => e.actType === 'Note');
-        return events;
-    };
-
-    // Parse a date value safely. A bare YYYY-MM-DD is read at LOCAL noon — never
-    // `new Date('YYYY-MM-DD')`, which is parsed as UTC midnight and renders as the
-    // previous evening in zones behind UTC (that both shifted the day bucket and
-    // fabricated the bogus uniform time). Full timestamps parse as-is.
-    const parseLocal = (v) => {
-        if (!v) return null;
-        const s = String(v);
-        const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T12:00:00') : new Date(s);
-        return isNaN(d.getTime()) ? null : d;
-    };
-
-    // ── Group events by date bucket ────────────────────────────
-    const groupByDate = (events) => {
-        const today = new Date(); today.setHours(0,0,0,0);
-        const yesterday = new Date(today); yesterday.setDate(today.getDate()-1);
-        const weekAgo = new Date(today); weekAgo.setDate(today.getDate()-7);
-        const monthAgo = new Date(today); monthAgo.setMonth(today.getMonth()-1);
-        const groups = {};
-        const order = [];
-        events.forEach(e => {
-            const d = parseLocal(e.date);
-            let bucket = 'Older';
-            if (d) {
-                const day = new Date(d); day.setHours(0,0,0,0);
-                if (day.getTime() === today.getTime())     bucket = 'Today';
-                else if (day.getTime() === yesterday.getTime()) bucket = 'Yesterday';
-                else if (day >= weekAgo)  bucket = 'This week';
-                else if (day >= monthAgo) bucket = 'Last month';
-            }
-            if (!groups[bucket]) { groups[bucket] = []; order.push(bucket); }
-            groups[bucket].push(e);
-        });
-        return order.filter((v,i,a) => a.indexOf(v) === i).map(k => ({ bucket: k, events: groups[k] }));
-    };
-
-    // ── Event type display config ──────────────────────────────
-    const typeConfig = {
-        activity: { bg: '#f0ece4', ink: '#5a544c' },
-        task:     { bg: '#f5efe3', ink: '#7a6a48' },
-        won:      { bg: 'rgba(77,107,61,0.12)', ink: '#4d6b3d' },
-        lost:     { bg: 'rgba(156,58,46,0.10)', ink: '#9c3a2e' },
-        deal:     { bg: 'rgba(58,90,122,0.10)', ink: '#3a5a7a' },
-    };
-    const typeLabels = { Call:'CALL', Email:'EMAIL', Meeting:'MEETING', Task:'TASK', 'Task Done':'TASK DONE', Won:'WON', Lost:'LOST', Deal:'DEAL', Note:'NOTE', Activity:'ACTIVITY', Quote:'QUOTE' };
-
-    const EventRow = ({ event }) => {
-        const cfg = typeConfig[event.type] || typeConfig.activity;
-        const label = typeLabels[event.actType] || (event.actType||'').toUpperCase().slice(0,12);
-        // Clock time comes from the real logged timestamp (createdAt). Only fall back
-        // to `date` if it itself carries a time component — a date-only value has no
-        // real time of day to display.
-        const tsRaw = event.created || (/\dT\d/.test(String(event.date)) ? event.date : '');
-        const tsDate = tsRaw ? new Date(tsRaw) : null;
-        const timeStr = (tsDate && !isNaN(tsDate.getTime()))
-            ? tsDate.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}).toLowerCase()
-            : '';
-        return (
-            <div style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 0', borderBottom:`1px solid ${T.border}` }}>
-                <div style={{ width:42, fontSize:11, color:T.inkMuted, fontFamily:T.sans, flexShrink:0, paddingTop:2, textAlign:'right' }}>{timeStr}</div>
-                <div style={{ width:36, height:36, borderRadius:'50%', background:cfg.bg, border:`1.5px solid ${T.borderStrong}`, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
-                    <span style={{ fontSize:11, color:cfg.ink }}>
-                        {event.type==='won'?'★':event.type==='lost'?'✕':event.type==='task'?'✓':event.type==='deal'?'◈':'●'}
-                    </span>
-                </div>
-                <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
-                        <span style={{ display:'inline-block', padding:'2px 7px', background:cfg.bg, color:cfg.ink, fontSize:10, fontWeight:700, borderRadius:999, letterSpacing:0.5, fontFamily:T.sans }}>{label}</span>
-                        <span style={{ fontSize:13, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{event.label}</span>
-                        {event.amount > 0 && <span style={{ fontSize:12, fontWeight:700, color: event.type==='won' ? T.ok : event.type==='lost' ? T.danger : T.inkMid, fontFamily:T.sans, marginLeft:'auto' }}>{fmtMoney(event.amount)}</span>}
-                    </div>
-                    {event.sub && <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{event.sub}</div>}
-                    {event.rep && <div style={{ fontSize:11, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>by {event.rep}</div>}
-                </div>
-            </div>
-        );
-    };
-
     // ── Activity mix ───────────────────────────────────────────
-    const buildMix = (events) => {
+    // Of what has happened, as the Activities tile beside it.
+    const buildMix = (feed) => {
+        const events   = feed.filter(e => e.happened);
         const calls    = events.filter(e => (e.actType||'').toLowerCase().includes('call')).length;
         const emails   = events.filter(e => (e.actType||'').toLowerCase().includes('email')).length;
         const meetings = events.filter(e => (e.actType||'').toLowerCase().includes('meeting')).length;
@@ -5460,185 +5571,11 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
         ];
     };
 
-    // ── Period pills ───────────────────────────────────────────
-    const PeriodPill = ({ value, label }) => (
-        <button onClick={() => setPeriod(value)} style={{ padding:'4px 12px', border:`1px solid ${period===value ? T.ink : T.border}`, borderRadius:999, background: period===value ? T.ink : T.surface, color: period===value ? T.surface : T.inkMid, fontSize:12, fontWeight:500, cursor:'pointer', fontFamily:T.sans }}>
-            {label}
-        </button>
-    );
-
-    // ── KPI card ───────────────────────────────────────────────
-    const KpiCard = ({ label, value, sub, danger }) => (
-        <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px', flex:1, minWidth:0 }}>
-            <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, fontFamily:T.sans }}>{label}</div>
-            <div style={{ fontSize:24, fontWeight:700, color: danger ? T.danger : T.ink, fontFamily:T.sans, lineHeight:1.1, marginTop:4 }}>{value}</div>
-            {sub && <div style={{ fontSize:11, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{sub}</div>}
-        </div>
-    );
-
-    // ── Shared toolbar ─────────────────────────────────────────
-    const Toolbar = ({ selector }) => (
-        <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:14, flexWrap:'wrap' }}>
-            {selector}
-            <div style={{ flex:1 }}/>
-            <div style={{ display:'flex', gap:4 }}>
-                {[{v:'1month',l:'1 month'},{v:'6months',l:'6 months'},{v:'1year',l:'1 year'},{v:'all',l:'All time'}].map(p => (
-                    <PeriodPill key={p.v} value={p.v} label={p.l}/>
-                ))}
-            </div>
-        </div>
-    );
-
-    // ── Show filter bar ────────────────────────────────────────
-    const FilterBar = ({ shown, total }) => (
-        <div style={{ display:'flex', alignItems:'center', gap:6, marginBottom:12, flexWrap:'wrap' }}>
-            {[{v:'all',l:'All'},{v:'activities',l:'Activities'},{v:'tasks',l:'Tasks'},{v:'deals',l:'Deals'},{v:'notes',l:'Notes'}].map(f => (
-                <button key={f.v} onClick={() => setShowFilter(f.v)} style={{ padding:'4px 12px', border:`1px solid ${showFilter===f.v ? T.ink : T.border}`, borderRadius:T.r, background: showFilter===f.v ? T.ink : T.surface, color: showFilter===f.v ? T.surface : T.inkMid, fontSize:11.5, fontWeight:500, cursor:'pointer', fontFamily:T.sans }}>
-                    {f.l}
-                </button>
-            ))}
-            <span style={{ marginLeft:'auto', fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>Showing {shown} of {total} events</span>
-        </div>
-    );
-
-    // ── Grouped event feed ─────────────────────────────────────
-    const EventFeed = ({ events }) => {
-        const filtered = filterEvents(events);
-        const grouped = groupByDate(filtered);
-        if (filtered.length === 0) return (
-            <div>
-                {/* The bar stays: with it gone there was no way back to "All". */}
-                <FilterBar shown={0} total={events.length}/>
-                <div style={{ textAlign:'center', padding:'3rem', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>
-                    {events.length === 0 ? 'No events in this period.' : `No ${showFilter} in this period — ${events.length} under All.`}
-                </div>
-            </div>
-        );
-        return (
-            <div>
-                <FilterBar shown={filtered.length} total={events.length}/>
-                {grouped.map(g => (
-                    <div key={g.bucket} style={{ marginBottom:20 }}>
-                        <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, marginBottom:6, fontFamily:T.sans, display:'flex', alignItems:'center', gap:8 }}>
-                            {g.bucket}
-                            <span style={{ background:T.surface2, padding:'1px 7px', borderRadius:8, fontSize:10, fontWeight:600, color:T.inkMuted }}>{g.events.length}</span>
-                        </div>
-                        {g.events.map(e => <EventRow key={e.id} event={e}/>)}
-                    </div>
-                ))}
-            </div>
-        );
-    };
-
-    // ── Right rail: Account at a glance ───────────────────────
-    const AccountGlance = ({ account, kpis, mix }) => {
-        if (!account) return null;
-        const owner = account.accountOwner || account.assignedRep || '—';
-        return (
-            <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-                <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
-                    <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Account at a glance</div>
-                    <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans, marginBottom:2 }}>{account.name}</div>
-                    {account.industry && <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:10 }}>{account.industry}{account.totalEmployees ? ` · ${Number(account.totalEmployees).toLocaleString()} employees` : ''}</div>}
-                    {[
-                        { label:'Segment', value: account.accountSegment || account.accountTier || '—' },
-                        { label:'Owner', value: owner },
-                        { label:'Lifetime value', value: fmtMoney(kpis.wonVal), bold:true },
-                        { label:'Open pipeline', value: fmtMoney(kpis.openVal), color:T.warn },
-                    ].map(r => (
-                        <div key={r.label} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'5px 0', borderBottom:`1px solid ${T.border}` }}>
-                            <span style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>{r.label}</span>
-                            {typeof r.value === 'string'
-                                ? <span style={{ fontSize:12.5, fontWeight: r.bold ? 700 : 500, color: r.color || T.ink, fontFamily:T.sans }}>{r.value}</span>
-                                : r.value}
-                        </div>
-                    ))}
-                </div>
-                <ActivityMixPanel mix={mix}/>
-                <InsightPanel events={accountEvents} kpis={kpis}/>
-            </div>
-        );
-    };
-
-    // ── Right rail: Contact at a glance ───────────────────────
-    const ContactGlance = ({ contact, kpis, mix }) => {
-        if (!contact) return null;
-        const name = ((contact.firstName||'')+' '+(contact.lastName||'')).trim();
-        const engagement = kpis.acts >= 10 ? 'HOT' : kpis.acts >= 4 ? 'WARM' : 'COOL';
-        const engColor = engagement==='HOT' ? T.danger : engagement==='WARM' ? T.warn : T.inkMuted;
-        return (
-            <div style={{ display:'flex', flexDirection:'column', gap:12 }}>
-                <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
-                    <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Contact at a glance</div>
-                    <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
-                        <div style={{ width:36, height:36, borderRadius:'50%', background:'#7a5a3c', color:'#fef4e6', display:'flex', alignItems:'center', justifyContent:'center', fontSize:13, fontWeight:700, flexShrink:0 }}>
-                            {(contact.firstName||'?')[0]}{(contact.lastName||'')[0]}
-                        </div>
-                        <div>
-                            <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans }}>{name}</div>
-                            <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>{contact.title || contact.jobTitle || ''}</div>
-                        </div>
-                    </div>
-                    {[
-                        { label:'Company', value: contact.company || contact.accountName || '—' },
-                        { label:'Engagement', value: <span style={{ background: engagement==='HOT'?'rgba(156,58,46,0.12)':engagement==='WARM'?'rgba(184,115,51,0.12)':'rgba(138,131,120,0.12)', color:engColor, fontSize:11, fontWeight:700, padding:'2px 8px', borderRadius:999 }}>{engagement}</span> },
-                        { label:'Email', value: contact.email || '—' },
-                        { label:'Phone', value: contact.phone || '—' },
-                        { label:'Influenced rev.', value: fmtMoney(kpis.wonVal), bold:true },
-                        { label:'Open pipeline', value: fmtMoney(kpis.openVal), color:T.warn },
-                    ].map(r => (
-                        <div key={r.label} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'5px 0', borderBottom:`1px solid ${T.border}` }}>
-                            <span style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>{r.label}</span>
-                            {typeof r.value === 'string'
-                                ? <span style={{ fontSize:12, fontWeight: r.bold ? 700 : 500, color: r.color || T.ink, fontFamily:T.sans, maxWidth:140, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.value}</span>
-                                : r.value}
-                        </div>
-                    ))}
-                </div>
-                <ActivityMixPanel mix={mix}/>
-                <InsightPanel events={contactEvents} kpis={kpis}/>
-            </div>
-        );
-    };
-
-    const ActivityMixPanel = ({ mix }) => (
-        <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
-            <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Activity Mix (Period)</div>
-            {mix.map(m => (
-                <div key={m.label} style={{ display:'flex', alignItems:'center', gap:8, marginBottom:7 }}>
-                    <div style={{ fontSize:12, color:T.inkMid, width:56, fontFamily:T.sans }}>{m.label}</div>
-                    <div style={{ flex:1, height:6, background:T.surface2, borderRadius:3, overflow:'hidden' }}>
-                        <div style={{ width:m.pct+'%', height:'100%', background:m.color, borderRadius:3 }}/>
-                    </div>
-                    <div style={{ fontSize:12, fontWeight:600, color:T.ink, width:20, textAlign:'right', fontFamily:T.sans }}>{m.count}</div>
-                </div>
-            ))}
-        </div>
-    );
-
-    const InsightPanel = ({ events, kpis }) => {
-        const actTrend = kpis.acts >= 5 ? `+${kpis.acts} activities logged in this period.` : kpis.acts === 0 ? 'No activities logged in this period.' : `${kpis.acts} activities logged in this period.`;
-        const dealNote = kpis.open > 0 ? ` ${kpis.open} open deal${kpis.open!==1?'s':''} worth ${fmtMoney(kpis.openVal)}.` : '';
-        return (
-            <div style={{ background:'rgba(200,185,154,0.12)', border:`1px solid ${T.gold}`, borderRadius:T.r, padding:'12px 14px' }}>
-                <div style={{ fontSize:10, fontWeight:700, color:T.goldInk, textTransform:'uppercase', letterSpacing:0.7, marginBottom:6, fontFamily:T.sans }}>Insight</div>
-                <div style={{ fontSize:12, color:T.inkMid, lineHeight:1.55, fontFamily:T.sans }}>{actTrend}{dealNote}</div>
-            </div>
-        );
-    };
-
-    // ── Sub-tab strip ──────────────────────────────────────────
-    const SubTabBtn = ({ value, label }) => (
-        <button onClick={() => setHistorySubTab(value)} style={{ padding:'8px 18px 10px', border:'none', borderBottom: historySubTab===value ? `2px solid ${T.ink}` : '2px solid transparent', background:'transparent', cursor:'pointer', fontFamily:T.sans, marginBottom:-1, transition:'border-color 120ms' }}>
-            <div style={{ fontSize:13.5, fontWeight: historySubTab===value ? 700 : 500, color: historySubTab===value ? T.ink : T.inkMuted }}>{label}</div>
-        </button>
-    );
-
     // ── Action buttons ─────────────────────────────────────────
     const [saveReportState, setSaveReportState] = React.useState('idle'); // idle | saving | saved | error
     // Which history that state is about (state §0.362): another one's button reads "Save as report".
     const [saveReportAt, setSaveReportAt] = React.useState(null);
-    const saveReportStateOf = (entityName, entityType) => (saveReportAt === historyReportKey(entityName, entityType) ? saveReportState : 'idle');
+    const saveReportStateOf = (record, entityType) => (record && saveReportAt === historyReportKey(record, entityType) ? saveReportState : 'idle');
     // A refused "Save as report" (state §0.246, Q9): one banner at the top of Activity history for its three buttons,
     // in the house words, kept until its Close — never on a timer.
     const [saveReportError, setSaveReportError] = React.useState('');
@@ -5648,20 +5585,16 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     // answer that proved nothing sends the same id, and "already in use" is the earlier press landed; only the server's
     // own refusal is "not saved"; a landed answer that cannot be read is saved (census-B finding (a)).
     const heldReportIds = React.useRef({});
-    const handleSaveAsReport = React.useCallback(async (entityName, entityType) => {
+    // Since §0.363 (Jeff, 16 Dec: "Make them work") what is saved is the record's own logs, by its id (historyReportOf): it
+    // named three sources with no filter, so every one opened on the whole org.
+    const handleSaveAsReport = React.useCallback(async (record, entityType) => {
         setSaveReportState('saving');
         setSaveReportError('');
-        const key = historyReportKey(entityName, entityType);
+        const key = historyReportKey(record, entityType);
         setSaveReportAt(key);
         const held = heldReportIds.current[key];
         const id = held || ('rpt_' + crypto.randomUUID());
-        const name = entityName ? `${entityType} history — ${entityName}` : `${entityType} history report`;
-        const payload = {
-            id, name, source: entityType === 'Account' ? 'Accounts' : entityType === 'Opportunity' ? 'Opportunities' : 'Contacts',
-            dims: [{id:'date',label:'Date',kind:'dim'},{id:'type',label:'Type',kind:'dim'}],
-            metrics: [{id:'count',label:'Events',kind:'metric'}],
-            chartType: 'table', description: `Activity history for ${entityName || entityType}`,
-        };   // no maker, neither id nor name: who made it is the server's (state §0.250, guide §18b125 rule 2)
+        const payload = { id, ...historyReportOf(entityType, record) };   // no maker, neither id nor name: who made it is the server's (state §0.250, guide §18b125 rule 2)
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         try {
             // dbFetch returns a Response — check ok, then parse. This used to
@@ -5698,13 +5631,15 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     }, [currentUser, clerkUserId, onSaveReport]);
     const closeSaveReportRefusal = () => { setSaveReportError(''); setSaveReportState(s => (s === 'error' ? 'idle' : s)); };
 
+    // The history whose print window the browser blocked (its key): said beside its button until closed or the next press (state §0.363).
+    const [printBlockedAt, setPrintBlockedAt] = React.useState(null);
+
     // An account's or contact's history as a print page (state §0.334): built and opened by printWindow.js.
-    const handleExportPDF = React.useCallback((entityName, entityType, events) => {
+    const handleExportPDF = React.useCallback((entityName, entityType, events, key) => {
         const printDate = new Date().toLocaleDateString('en-US', { year:'numeric', month:'long', day:'numeric' });
         const title = entityName ? `${entityType} History — ${entityName}` : `${entityType} History Report`;
-        const typeLabelsP = { Call:'CALL', Email:'EMAIL', Meeting:'MEETING', Task:'TASK', 'Task Done':'TASK DONE', Won:'WON', Lost:'LOST', Deal:'DEAL', Note:'NOTE', Activity:'ACTIVITY', Quote:'QUOTE' };
         const rowsHtml = events.map(e => {
-            const lbl = typeLabelsP[e.actType] || (e.actType||'').toUpperCase().slice(0,10);
+            const lbl = HISTORY_TYPE_LABELS[e.actType] || (e.actType||'').toUpperCase().slice(0,10);
             // A day read at local noon, an instant on the local clock (state §0.242): new Date(day) printed the day before west of Greenwich.
             const date = parseLocalDate(e.date)?.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) || '—';
             const amt = e.amount > 0 ? '$' + (e.amount >= 1e6 ? (e.amount/1e6).toFixed(1)+'M' : e.amount >= 1e3 ? Math.round(e.amount/1e3)+'K' : Math.round(e.amount)) : '';
@@ -5714,9 +5649,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
             // and `<script>/*` in that cell once ran in this window as the member who printed.
             return `<tr><td>${esc(date)}</td><td><span style="background:#f5efe3;color:#5a544c;font-size:9px;font-weight:700;padding:1px 6px;border-radius:3px;letter-spacing:0.5px">${esc(lbl)}</span></td><td>${esc(e.label||'—')}</td><td style="color:#8a8378;font-size:11px">${esc(e.sub||'')}</td><td style="color:#8a8378">${esc(e.rep||'')}</td><td style="text-align:right;font-weight:${esc(weight)};color:${esc(tone)}">${esc(amt)}</td></tr>`;
         }).join('');
-        const body = `<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${esc(printDate)}<br>Accelerep · Confidential</div></div><table><thead><tr><th>Date</th><th>Type</th><th>Event</th><th>Detail</th><th>Rep</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="footer"><span>Accelerep · Confidential</span><span>Generated ${esc(printDate)}</span></div>`;
-        openPrint(printPage({ title, style: HISTORY_PRINT_STYLE, body }), 'width=900,height=700');
-    }, []);
+        const body = `<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${esc(printDate)}<br>Period: ${esc(historyPeriodLabel(period))}<br>Accelerep · Confidential</div></div><table><thead><tr><th>Date</th><th>Type</th><th>Event</th><th>Detail</th><th>Rep</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="footer"><span>Accelerep · Confidential</span><span>Generated ${esc(printDate)}</span></div>`;
+        setPrintBlockedAt(openPrint(printPage({ title, style: HISTORY_PRINT_STYLE, body }), 'width=900,height=700') ? null : key);
+    }, [period]);
 
     // A deal's history as a print page (state §0.334): built and opened by printWindow.js, every value escaped.
     const handleOppExportPDF = React.useCallback((opp, events) => {
@@ -5732,7 +5667,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
             return `<tr><td style="white-space:nowrap">${esc(e.ts||'—')}</td><td><span style="background:#f5efe3;color:#5a544c;font-size:9px;font-weight:700;padding:1px 6px;border-radius:3px">${esc(lbl)}</span></td><td style="font-weight:600">${esc(e.title||'—')}</td><td style="color:#8a8378;font-size:11px">${esc(e.sub||'')}</td><td style="color:#8a8378">${esc(e.who||'')}</td></tr>`;
         }).join('');
         const body = `
-<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${esc(printDate)}<br>Accelerep · Confidential</div></div>
+<div class="hdr"><h1>${esc(title)}</h1><div class="meta">Generated ${esc(printDate)}<br>Period: ${esc(historyPeriodLabel(oppPeriod))}<br>Accelerep · Confidential</div></div>
 <div class="kpi">
   <div class="kpi-tile"><div class="kpi-label">Amount</div><div class="kpi-val">${esc(amtFmt)}</div></div>
   <div class="kpi-tile"><div class="kpi-label">Stage</div><div class="kpi-val">${esc(opp.stage||'—')}</div></div>
@@ -5742,24 +5677,11 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
 </div>
 <table><thead><tr><th>Date</th><th>Type</th><th>Event</th><th>Detail</th><th>Rep</th></tr></thead><tbody>${rowsHtml}</tbody></table>
 <div class="footer"><span>Accelerep · Confidential</span><span>Generated ${esc(printDate)}</span></div>`;
-        openPrint(printPage({ title, style: DEAL_HISTORY_PRINT_STYLE, body }), 'width=1100,height=800');
-    }, [settings?.funnelStages]);
+        setPrintBlockedAt(openPrint(printPage({ title, style: DEAL_HISTORY_PRINT_STYLE, body }), 'width=1100,height=800') ? null : `opportunity\n${opp.id}`);
+    }, [settings?.funnelStages, oppPeriod]);
 
-    const ActionButtons = ({ entityName, entityType, events }) => (
-        <div style={{ display:'flex', gap:8 }}>
-            <button
-                onClick={() => handleSaveAsReport(entityName, entityType)}
-                disabled={saveReportState === 'saving'}
-                style={{ padding:'6px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:500, color: saveReportStateOf(entityName, entityType)==='saved' ? T.ok : saveReportStateOf(entityName, entityType)==='error' ? T.danger : T.ink, cursor:'pointer', fontFamily:T.sans, opacity: saveReportState==='saving' ? 0.6 : 1 }}>
-                {SAVE_REPORT_WORDS[saveReportStateOf(entityName, entityType)]}
-            </button>
-            <button
-                onClick={() => handleExportPDF(entityName, entityType, events||[])}
-                style={{ padding:'6px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:500, color:T.ink, cursor:'pointer', fontFamily:T.sans }}>
-                Export PDF
-            </button>
-        </div>
-    );
+    // Why "Email to owner" opened no mail, for the deal it was pressed on (state §0.363): beside the button, until closed or pressed again.
+    const [ownerMailNote, setOwnerMailNote] = React.useState(null);
 
     const accKpis = buildKpis(accountEvents, accOpps);
     const conKpis = buildKpis(contactEvents, conOpps);
@@ -5780,9 +5702,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
             )}
             {/* Sub-tab strip */}
             <div style={{ display:'flex', borderBottom:`1px solid ${T.border}`, marginBottom:16 }}>
-                <SubTabBtn value="account" label="Account history"/>
-                <SubTabBtn value="contact" label="Contact history"/>
-                <SubTabBtn value="opportunity" label="Opportunity history"/>
+                <HistorySubTab label="Account history" active={historySubTab === 'account'} onPick={() => setHistorySubTab('account')}/>
+                <HistorySubTab label="Contact history" active={historySubTab === 'contact'} onPick={() => setHistorySubTab('contact')}/>
+                <HistorySubTab label="Opportunity history" active={historySubTab === 'opportunity'} onPick={() => setHistorySubTab('opportunity')}/>
             </div>
 
             {/* ── ACCOUNT HISTORY ── */}
@@ -5801,41 +5723,43 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                             onSelect={setSelectedAccountId}
                             refEl={accRef}
                             nameOf={a => a.name || ''}
+                            subs={accSubs}
                         />
                         <div style={{ flex:1 }}/>
-                        <ActionButtons entityName={selectedAccount?.name} entityType="Account" events={accountEvents}/>
+                        <HistoryActions picked={!!selectedAccount} reportState={saveReportStateOf(selectedAccount, 'Account')} saving={saveReportState === 'saving'}
+                            onSave={() => handleSaveAsReport({ id: selectedAccount.id, name: selectedAccount.name, sub: accSubs.get(selectedAccount.id) }, 'Account')}
+                            onPrint={() => handleExportPDF(selectedAccount.name, 'Account', accountEvents, `account\n${selectedAccountId}`)}/>
+                        {printBlockedAt === `account\n${selectedAccountId}` && <SaveRefusalNote words={PRINT_BLOCKED} onClose={() => setPrintBlockedAt(null)}/>}
                     </div>
                     <div style={{ display:'flex', gap:8, marginBottom:16, flexWrap:'wrap' }}>
-                        {[{v:'1month',l:'1 month'},{v:'6months',l:'6 months'},{v:'1year',l:'1 year'},{v:'all',l:'All time'}].map(p => (
-                            <PeriodPill key={p.v} value={p.v} label={p.l}/>
-                        ))}
+                        <HistoryPeriodPills period={period} setPeriod={setPeriod}/>
                     </div>
 
                     {selectedAccount ? (
                         <>
                             {/* Owner/CSM line */}
                             <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:12 }}>
-                                Owner <strong style={{ color:T.ink }}>{selectedAccount.accountOwner || selectedAccount.assignedRep || '—'}</strong>
+                                Owner <strong style={{ color:T.ink }}>{accountOwnerWords(selectedAccount, byId)}</strong>
                                 {selectedAccount.csm && <> &nbsp;·&nbsp; CSM <strong style={{ color:T.ink }}>{selectedAccount.csm}</strong></>}
                                 {selectedAccount.createdAt && <> &nbsp;·&nbsp; Customer since {dayOf(selectedAccount.createdAt)}</>}
                             </div>
 
                             {/* KPI strip */}
                             <div style={{ display:'flex', gap:10, marginBottom:16, flexWrap:'wrap' }}>
-                                <KpiCard label="Activities" value={accKpis.acts} sub={`${Math.round(accKpis.acts/monthsSpanned(accountEvents, period))} / mo avg over ${monthsSpanned(accountEvents, period)} mo`}/>
-                                <KpiCard label="Tasks Done" value={accKpis.tasksDone}/>
-                                <KpiCard label="Deals Won" value={accKpis.won} sub={accKpis.wonVal > 0 ? fmtMoney(accKpis.wonVal)+' closed' : ''}/>
-                                <KpiCard label="Deals Lost" value={accKpis.lost} sub={accKpis.lostVal > 0 ? fmtMoney(accKpis.lostVal)+' value' : ''} danger={accKpis.lost > 0}/>
-                                <KpiCard label="Open Deals" value={accKpis.open} sub={accKpis.openVal > 0 ? fmtMoney(accKpis.openVal)+' pipeline' : ''}/>
+                                <HistoryKpi label="Activities" value={accKpis.acts} sub={`${Math.round(accKpis.acts/monthsSpanned(accountEvents, period))} / mo avg over ${monthsSpanned(accountEvents, period)} mo`}/>
+                                <HistoryKpi label="Tasks Done" value={accKpis.tasksDone}/>
+                                <HistoryKpi label="Deals Won" value={accKpis.won} sub={accKpis.wonVal > 0 ? historyMoney(accKpis.wonVal)+' closed' : ''}/>
+                                <HistoryKpi label="Deals Lost" value={accKpis.lost} sub={accKpis.lostVal > 0 ? historyMoney(accKpis.lostVal)+' value' : ''} danger={accKpis.lost > 0}/>
+                                <HistoryKpi label="Open Deals" value={accKpis.open} sub={accKpis.openVal > 0 ? historyMoney(accKpis.openVal)+' pipeline' : ''}/>
                             </div>
 
                             {/* Main layout: feed + right rail */}
                             <div style={{ display:'flex', gap:16, alignItems:'flex-start' }}>
                                 <div style={{ flex:1, minWidth:0 }}>
-                                    <EventFeed events={accountEvents}/>
+                                    <HistoryFeed events={accountEvents} showFilter={showFilter} setShowFilter={setShowFilter}/>
                                 </div>
                                 <div style={{ width:220, flexShrink:0 }}>
-                                    <AccountGlance account={selectedAccount} kpis={accKpis} mix={accMix}/>
+                                    <AccountGlance account={selectedAccount} owner={accountOwnerWords(selectedAccount, byId)} kpis={accKpis} mix={accMix}/>
                                 </div>
                             </div>
                         </>
@@ -5862,38 +5786,40 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                             setOpen={setConOpen}
                             onSelect={setSelectedContactId}
                             refEl={conRef}
-                            nameOf={c => ((c.firstName||'')+' '+(c.lastName||'')).trim() + (c.company ? ' — '+c.company : '')}
+                            nameOf={c => contactName(c) + (c.company ? ' — '+c.company : '')}
+                            subs={conSubs}
                         />
                         <div style={{ flex:1 }}/>
-                        <ActionButtons entityName={selectedContact ? ((selectedContact.firstName||'')+' '+(selectedContact.lastName||'')).trim() : ''} entityType="Contact" events={contactEvents}/>
+                        <HistoryActions picked={!!selectedContact} reportState={saveReportStateOf(selectedContact, 'Contact')} saving={saveReportState === 'saving'}
+                            onSave={() => handleSaveAsReport({ id: selectedContact.id, name: selectedContactName, sub: conSubs.get(selectedContact.id) }, 'Contact')}
+                            onPrint={() => handleExportPDF(selectedContactName, 'Contact', contactEvents, `contact\n${selectedContactId}`)}/>
+                        {printBlockedAt === `contact\n${selectedContactId}` && <SaveRefusalNote words={PRINT_BLOCKED} onClose={() => setPrintBlockedAt(null)}/>}
                     </div>
                     <div style={{ display:'flex', gap:8, marginBottom:16, flexWrap:'wrap' }}>
-                        {[{v:'1month',l:'1 month'},{v:'6months',l:'6 months'},{v:'1year',l:'1 year'},{v:'all',l:'All time'}].map(p => (
-                            <PeriodPill key={p.v} value={p.v} label={p.l}/>
-                        ))}
+                        <HistoryPeriodPills period={period} setPeriod={setPeriod}/>
                     </div>
 
                     {selectedContact ? (
                         <>
                             {/* First touch line */}
                             <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:12 }}>
-                                Owner <strong style={{ color:T.ink }}>{selectedContact.assignedRep || selectedContact.accountOwner || '—'}</strong>
+                                Owner <strong style={{ color:T.ink }}>{ownerWords(ownerShownOf(selectedContact, byId, 'contact'))}</strong>
                                 {selectedContact.createdAt && <> &nbsp;·&nbsp; First touch {dayOf(selectedContact.createdAt)}</>}
                             </div>
 
                             {/* KPI strip */}
                             <div style={{ display:'flex', gap:10, marginBottom:16, flexWrap:'wrap' }}>
-                                <KpiCard label="Activities" value={conKpis.acts} sub="logged"/>
-                                <KpiCard label="Tasks Done" value={conKpis.tasksDone}/>
-                                <KpiCard label="Deals Won" value={conKpis.won} sub={conKpis.wonVal > 0 ? fmtMoney(conKpis.wonVal)+' influenced' : ''}/>
-                                <KpiCard label="Deals Lost" value={conKpis.lost} danger={conKpis.lost > 0}/>
-                                <KpiCard label="Open Deals" value={conKpis.open} sub={conKpis.openVal > 0 ? fmtMoney(conKpis.openVal)+' pipeline' : ''}/>
+                                <HistoryKpi label="Activities" value={conKpis.acts} sub="logged"/>
+                                <HistoryKpi label="Tasks Done" value={conKpis.tasksDone}/>
+                                <HistoryKpi label="Deals Won" value={conKpis.won} sub={conKpis.wonVal > 0 ? historyMoney(conKpis.wonVal)+' influenced' : ''}/>
+                                <HistoryKpi label="Deals Lost" value={conKpis.lost} danger={conKpis.lost > 0}/>
+                                <HistoryKpi label="Open Deals" value={conKpis.open} sub={conKpis.openVal > 0 ? historyMoney(conKpis.openVal)+' pipeline' : ''}/>
                             </div>
 
                             {/* Main layout: feed + right rail */}
                             <div style={{ display:'flex', gap:16, alignItems:'flex-start' }}>
                                 <div style={{ flex:1, minWidth:0 }}>
-                                    <EventFeed events={contactEvents}/>
+                                    <HistoryFeed events={contactEvents} showFilter={showFilter} setShowFilter={setShowFilter}/>
                                 </div>
                                 <div style={{ width:220, flexShrink:0 }}>
                                     <ContactGlance contact={selectedContact} kpis={conKpis} mix={conMix}/>
@@ -5911,19 +5837,14 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
             {/* ── OPPORTUNITY HISTORY ── */}
             {historySubTab === 'opportunity' && (() => {
                 // ── Derived data ───────────────────────────────────────────────────────
-                const visibleOpps = (opportunities || []).filter(o => {
-                    if (!canSeeAll) {
-                        const isOwner = o.salesRep === currentUserName;
-                        if (!isOwner) return false;
-                    }
-                    return true;
-                });
+                // The deals handed in are the viewer's already, by owner id, and the slice's (state §0.361): no test of a name here.
+                const visibleOpps = opportunities || [];
                 // The picker's search, by the shared matcher (state §0.194): best first, the rest
                 // announced. The deal chosen stays on the page while another is sought.
                 const { shown: shownOpps, more: oppsMore } = matchSearch(visibleOpps, oppSearch, { text: o => `${o.account || ''} ${o.opportunityName || o.name || ''}` });
 
                 const selectedOpp = visibleOpps.find(o => o.id === selectedOppId) || null;
-                const oppSaveState = selectedOpp ? saveReportStateOf(selectedOpp.opportunityName || selectedOpp.account, 'Opportunity') : 'idle';
+                const oppSaveState = saveReportStateOf(selectedOpp, 'Opportunity');
                 // The deal's own account, by its link — one merged into another as the account it was merged into — and, for an
                 // old deal with none, the later live account of its name (state §0.209; pickLink.js accountOfDeal).
                 const selectedAccount = selectedOpp ? accountOfDeal(selectedOpp, accounts) : null;
@@ -5945,22 +5866,26 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                     ...oppActivities.map(a => ({
                         id: a.id, type: a.type?.toLowerCase() || 'note',
                         ts: a.date ? new Date(a.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '—',
-                        who: a.author || 'Rep',
+                        who: whoseOf(a, byId, 'activity'),
                         title: a.subject || a.notes?.slice(0,60) || 'Activity',
                         sub: a.notes || '',
                         value: null, delta: null,
                         rawDate: a.date || '1900-01-01',
                     })),
                     ...oppTasks.map(t => ({
-                        id: t.id, type: 'task',
-                        ts: t.dueDate ? new Date(t.dueDate+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : '—',
-                        who: t.assignedTo || 'Rep',
+                        id: t.id, type: 'task', isTask: true,
+                        ts: parseLocalDate(taskDay(t))?.toLocaleDateString('en-US',{month:'short',day:'numeric'}) || '—',   // the day it was done, else due: the other two feeds' day
+                        who: whoseOf(t, byId, 'task'),
                         title: t.title || 'Task',
                         sub: t.description || '',
                         value: null, delta: null,
-                        rawDate: t.dueDate || '1900-01-01',
+                        rawDate: dayOf(taskDay(t)) || '1900-01-01',
                     })),
                 ].sort((a,b) => new Date(b.rawDate) - new Date(a.rawDate));
+                // The period pills narrow the log below, its counts and the PDF (state §0.363; they coloured themselves and did nothing):
+                // what is planned stays, an event with no day stands under All time alone.
+                const oppCutoff = historyCutoff(oppPeriod);
+                const shownEvents = allEvents.filter(e => inHistoryPeriod(e.rawDate, oppCutoff));
 
                 // Bucket events
                 // By calendar day (timelineBucket, dateLocal.js; state §0.240): "this week" began at
@@ -5970,8 +5895,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                     !dateStr || dateStr === '1900-01-01' ? 'Earlier' : timelineBucket(dateStr, now)
                 );
                 const buckets = {};
-                const BUCKET_ORDER = ['Upcoming','Today','Yesterday','This week','Last month','Earlier'];
-                allEvents.forEach(e => {
+                shownEvents.forEach(e => {
                     const b = bucketName(e.rawDate);
                     (buckets[b] ||= []).push(e);
                 });
@@ -6001,13 +5925,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
 
                 // Opp contacts — use localContactIds override when set (after adding a contact)
                 const oppContactIds = localContactIds ?? (selectedOpp?.contactIds || []);
-                const oppContacts = (contacts||[]).filter(c =>
-                    (c.opportunityId === selectedOppId) ||
-                    oppContactIds.includes(c.id)
-                );
-
-                // Quotes for this opp
-                const quotes = []; // from opportunities data if available
+                const oppContacts = (contacts||[]).filter(c => oppContactIds.includes(c.id));
 
                 // Amount data
                 const amount = parseFloat(selectedOpp?.arr || selectedOpp?.revenue || 0) || 0;
@@ -6015,14 +5933,6 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
 
                 const stageColor = (idx, curIdx) =>
                     idx < curIdx ? T.ok : idx === curIdx ? T.goldInk : T.inkMuted;
-
-                // Period filter for metrics
-                const PERIODS = [
-                    { k:'1m', label:'1 month' },
-                    { k:'6m', label:'6 months' },
-                    { k:'1y', label:'1 year' },
-                    { k:'all', label:'All time' },
-                ];
 
                 return (
                     <div>
@@ -6092,45 +6002,44 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                             </div>
                             <div style={{ flex:1 }}/>
                             <button
-                                onClick={() => selectedOpp && handleSaveAsReport(selectedOpp.opportunityName || selectedOpp.account, 'Opportunity')}
+                                onClick={() => selectedOpp && handleSaveAsReport({ id: selectedOpp.id, name: selectedOpp.opportunityName || selectedOpp.account, sub: oppSubs.get(selectedOpp.id) }, 'Opportunity')}
                                 disabled={!selectedOpp || saveReportState === 'saving'}
                                 style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5,
                                     color: oppSaveState==='saved' ? T.ok : oppSaveState==='error' ? T.danger : T.inkMid,
                                     cursor:'pointer', fontFamily:T.sans, opacity: saveReportState==='saving' ? 0.6 : 1 }}>
                                 {SAVE_REPORT_WORDS[oppSaveState]}
                             </button>
-                            <button disabled={!selectedOpp} onClick={() => selectedOpp && handleOppExportPDF(selectedOpp, allEvents)} style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Export PDF</button>
+                            <button disabled={!selectedOpp} onClick={() => selectedOpp && handleOppExportPDF(selectedOpp, shownEvents)} style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Export PDF</button>
+                            {selectedOpp && printBlockedAt === `opportunity\n${selectedOpp.id}` && <SaveRefusalNote words={PRINT_BLOCKED} onClose={() => setPrintBlockedAt(null)}/>}
+                            {/* Only an Admin's and a Manager's list of members holds emails (Jeff, 14 Dec, Q6): hidden for anyone else, saying why. */}
+                            {!seesMemberEmails(userRole) ? (
+                                selectedOpp && <span style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, maxWidth:260 }}>{OWNER_EMAIL_HIDDEN}</span>
+                            ) : (
                             <button
+                                disabled={!selectedOpp}
                                 onClick={() => {
                                     if (!selectedOpp) return;
-                                    const owner = selectedOpp.salesRep || '';
-                                    // salesRep is a display name; the address is on the roster.
-                                    const ownerEmail = (settings?.users||[]).find(u => u.name === owner)?.email || '';
-                                    if (!ownerEmail) { alert(`No email on file for ${owner || 'the owner'} — add one under Settings → People.`); return; }
+                                    // The owner by id, under their name now (state §0.363) — by the name on the deal it was the first member of that name.
+                                    const owner = ownerMailOf(selectedOpp, byId);
+                                    setOwnerMailNote(owner.why ? { dealId: selectedOpp.id, words: owner.why } : null);
+                                    if (owner.why) return;
                                     const subject = `Opportunity history: ${selectedOpp.opportunityName || selectedOpp.account}`;
-                                    const body = `Hi ${owner},\n\nPlease find the opportunity history report for ${selectedOpp.opportunityName || selectedOpp.account} attached.\n\nDeal: ${selectedOpp.opportunityName || ''}\nAccount: ${selectedOpp.account || ''}\nStage: ${selectedOpp.stage || ''}\nAmount: $${(parseFloat(selectedOpp.arr||0)/1000).toFixed(1)}k\nClose date: ${selectedOpp.forecastedCloseDate || selectedOpp.closeDate || '—'}\n`;
+                                    const body = `Hi ${owner.name},\n\nWhere ${selectedOpp.opportunityName || selectedOpp.account} stands:\n\nDeal: ${selectedOpp.opportunityName || ''}\nAccount: ${selectedOpp.account || ''}\nStage: ${selectedOpp.stage || ''}\nAmount: $${(parseFloat(selectedOpp.arr||0)/1000).toFixed(1)}k\nClose date: ${selectedOpp.forecastedCloseDate || selectedOpp.closeDate || '—'}\n`;
                                     // The owner's address encoded, the subject and body too (state §0.334): a roster email holding a
                                     // "?bcc=" or a comma is one address, never a second recipient.
-                                    window.location.href = mailtoHref(ownerEmail, subject, body);
+                                    window.location.href = mailtoHref(owner.to, subject, body);
                                 }}
-                                style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>
+                                style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans, opacity: selectedOpp ? 1 : 0.6 }}>
                                 Email to owner
                             </button>
+                            )}
+                            {selectedOpp && ownerMailNote?.dealId === selectedOpp.id && <SaveRefusalNote words={ownerMailNote.words} onClose={() => setOwnerMailNote(null)}/>}
                         </div>
 
                         {/* Period pills */}
                         <div style={{ display:'flex', gap:6, marginBottom:20, alignItems:'center' }}>
                             <span style={{ fontSize:11.5, fontWeight:600, color:T.inkMuted, marginRight:4 }}>Period</span>
-                            {PERIODS.map(p => (
-                                <button key={p.k} onClick={() => setOppPeriod(p.k)}
-                                    style={{ padding:'5px 12px', fontSize:12.5, fontWeight:600, borderRadius:12,
-                                        background: oppPeriod===p.k ? T.ink : T.surface,
-                                        color: oppPeriod===p.k ? '#fbf8f3' : T.inkMid,
-                                        border:`1px solid ${oppPeriod===p.k ? T.ink : T.borderStrong}`,
-                                        cursor:'pointer', fontFamily:T.sans }}>
-                                    {p.label}
-                                </button>
-                            ))}
+                            <HistoryPeriodPills period={oppPeriod} setPeriod={setOppPeriod}/>
                         </div>
 
                         {!selectedOpp ? (
@@ -6185,7 +6094,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                                 { l:'Industry',  v: selectedAccount?.verticalMarket || selectedAccount?.vertical || selectedAccount?.industry || '—' },
                                                 { l:'Employees', v: (() => { const n = selectedAccount?.totalEmployees ?? selectedAccount?.employeeCount ?? selectedAccount?.employees; return (n != null && n !== '') ? Number(n).toLocaleString() : '—'; })() },
                                                 { l:'Segment',   v: selectedAccount?.accountSegment || selectedAccount?.accountTier || '—' },
-                                                { l:'Owner',     v: selectedOpp.salesRep || selectedOpp.rep || '—' },
+                                                { l:'Deal owner', v: ownerWords(ownerShownOf(selectedOpp, byId, 'opportunity')) },   // the deal's, under its account's facts
                                             ].map((r,i) => (
                                                 <div key={i} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:6, fontSize:12 }}>
                                                     <span style={{ width:72, fontSize:11, color:T.inkMuted, flexShrink:0 }}>{r.l}</span>
@@ -6531,8 +6440,8 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                             <div style={{ fontSize:17, fontWeight:700, color:T.ink }}>Stage progression & activity</div>
                                         </div>
                                         <span style={{ fontSize:11.5, color:T.inkMid }}>
-                                            <b style={{ color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{allEvents.length}</b> events ·{' '}
-                                            <b style={{ color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{oppActivities.length}</b> activities
+                                            <b style={{ color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{shownEvents.length}</b> events ·{' '}
+                                            <b style={{ color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{shownEvents.filter(e => !e.isTask).length}</b> activities
                                         </span>
                                     </div>
                                     <div style={{ padding:22 }}>
@@ -6544,6 +6453,9 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                                 const current = i === currentStageIdx;
                                                 const future = i > currentStageIdx;
                                                 const color = current ? T.goldInk : visited ? T.ok : T.inkMuted;
+                                                // The stage's own weight as Settings holds it now — not what the deal's probability was while it stood there.
+                                                const weight = stageDefaultOf(settings?.funnelStages, s.name);
+                                                const weightWords = weight === null ? 'no stage default' : `stage default ${weight}%`;
                                                 const bg = current ? 'rgba(122,106,72,0.10)' : visited ? `${T.ok}0a` : T.surface2;
                                                 return (
                                                     <div key={s.name} style={{ padding:'12px 10px', background:bg, borderTop:`2px solid ${color}`,
@@ -6562,11 +6474,11 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                                             {current && <span style={{ fontSize:8, fontWeight:700, color:T.goldInk, background:'rgba(200,185,154,0.3)', borderRadius:2, padding:'1px 4px', marginLeft:'auto', textTransform:'uppercase', flexShrink:0 }}>Now</span>}
                                                         </div>
                                                         {future ? (
-                                                            <div style={{ fontSize:10.5, color:T.inkMuted, fontStyle:'italic' }}>not yet · avg {s.weight}%</div>
+                                                            <div style={{ fontSize:10.5, color:T.inkMuted, fontStyle:'italic' }}>not yet · {weightWords}</div>
                                                         ) : (
                                                             <div style={{ fontSize:10.5, color:T.inkMid, lineHeight:1.5 }}>
                                                                 <div style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:10 }}>{s.enteredDate || '—'}</div>
-                                                                <div style={{ fontSize:9.5, color:T.inkMuted }}>prob set <b style={{ color:T.inkMid }}>{s.weight}%</b></div>
+                                                                <div style={{ fontSize:9.5, color:T.inkMuted }}>{weightWords}</div>
                                                             </div>
                                                         )}
                                                     </div>
@@ -6586,16 +6498,16 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                         <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
                                             <div style={{ fontSize:9.5, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7 }}>Activity log</div>
                                             <span style={{ flex:1, height:1, background:T.border }}/>
-                                            <span style={{ fontSize:11.5, color:T.inkMid }}>{(buckets['Upcoming']?.length || 0) > 0 ? `${buckets['Upcoming'].length} upcoming · ${allEvents.length - buckets['Upcoming'].length} logged` : `${allEvents.length} events · newest first`}</span>
+                                            <span style={{ fontSize:11.5, color:T.inkMid }}>{(buckets['Upcoming']?.length || 0) > 0 ? `${buckets['Upcoming'].length} upcoming · ${shownEvents.length - buckets['Upcoming'].length} logged` : `${shownEvents.length} events · newest first`}</span>
                                         </div>
 
-                                        {allEvents.length === 0 ? (
+                                        {shownEvents.length === 0 ? (
                                             <div style={{ textAlign:'center', padding:'2rem', color:T.inkMuted, fontSize:13, fontStyle:'italic' }}>
-                                                No activities logged against this opportunity yet.
+                                                {allEvents.length === 0 ? 'No activities logged against this opportunity yet.' : `Nothing in this period — ${allEvents.length} under All time.`}
                                             </div>
                                         ) : (
                                             <div style={{ border:`1px solid ${T.border}`, borderRadius:T.r, background:T.surface, overflow:'hidden' }}>
-                                                {BUCKET_ORDER.filter(b => buckets[b]).map((bucket, bi) => (
+                                                {HISTORY_BUCKETS.filter(b => buckets[b]).map((bucket, bi) => (
                                                     <div key={bucket}>
                                                         <div style={{ padding:'8px 16px 4px', display:'flex', alignItems:'center', gap:10,
                                                             borderTop: bi > 0 ? `1px solid ${T.border}` : 'none', background: bucket === 'Upcoming' ? 'rgba(200,185,154,0.18)' : T.surface2 }}>
@@ -6620,7 +6532,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                                                         {e.sub && <div style={{ fontSize:11.5, color:T.inkMid, marginTop:2, lineHeight:1.45 }}>{e.sub}</div>}
                                                                         <div style={{ fontSize:10.5, color:T.inkMuted, marginTop:4, display:'flex', alignItems:'center', gap:6 }}>
                                                                             <span style={{ padding:'1px 6px', fontSize:9.5, fontWeight:700, background:`${tone.color}14`, color:tone.color, borderRadius:8, textTransform:'uppercase', letterSpacing:0.4 }}>{tone.label}</span>
-                                                                            <span>by {e.who}</span>
+                                                                            {e.who && <span>by {e.who}</span>}
                                                                             {e.delta && <span style={{ padding:'1px 6px', fontSize:9.5, fontWeight:700, background:T.surface2, color:T.inkMid, borderRadius:8, fontFamily:'ui-monospace,Menlo,monospace', border:`1px solid ${T.border}` }}>Δ {e.delta}</span>}
                                                                         </div>
                                                                     </div>
