@@ -143,6 +143,17 @@ export function ownerShownOf(record, byId, entity) {
     return { id: null, name: '', kind: 'none' };
 }
 
+// The label a member's records are grouped under, by app id: their current name — and, where members share one (named before
+// §0.196), their place among them by app id: the same words on screen and in an email, never an address.
+export function memberLabels(byId) {
+    const nameOf = (m) => (typeof m?.name === 'string' && m.name.trim()) || '—';
+    const sharing = new Map();
+    for (const [id, m] of byId) { const k = nameOf(m).toLowerCase(); sharing.set(k, [...(sharing.get(k) || []), id]); }
+    const out = new Map();
+    for (const ids of sharing.values()) ids.sort().forEach((id, i) => out.set(id, ids.length < 2 ? nameOf(byId.get(id)) : `${nameOf(byId.get(id))} (member ${i + 1} of ${ids.length} of this name)`));
+    return out;
+}
+
 // The "Unassigned" of every filter choice and group: no member owns it (Q2).
 export const hasNoMemberOwner = (record, byId, entity) => ownerShownOf(record, byId, entity).kind !== 'member';
 

@@ -43,14 +43,13 @@ test('round trip: what contactNamesText writes, a comma split reads back', () =>
 
 // ── the wiring in ReportsTab ────────────────────────────────────────────────
 
-test('the history pane reads products through productsListOf and writes contacts through contactNamesText', () => {
+// The contacts text is written by dealPeople.js since §0.364 — text, never an array (tests/deal-people.test.mjs).
+test('the history pane reads products through productsListOf', () => {
     const src = readFileSync(new URL('../src/Tabs/ReportsTab.jsx', import.meta.url), 'utf8');
     assert.match(src, /from '\.\.\/utils\/oppText'/);
     assert.doesNotMatch(src, /selectedOpp\.products\.map\(/, 'the crash: .map on a text column');
     assert.doesNotMatch(src, /selectedOpp\.products\?\.length/, 'a string has a length too — that is how the crash was reached');
     assert.match(src, /productsListOf\(selectedOpp\.products\)/);
-    assert.doesNotMatch(src, /contacts:\s+mergedNames[,\s}]/, 'an array written into the contacts text column');
-    assert.equal((src.match(/contacts:\s+contactNamesText\(mergedNames\)/g) || []).length, 2, 'both the add and the remove path');
 });
 
 test('the history pane reads nextSteps (the column), not nextStep / nextStepDate (never written)', () => {

@@ -32,7 +32,7 @@ export function gateIdsOf({ wholeOrg, manager, me, users, teams }) {
     return memberIdSet([...teamMemberIds(teamIdOfMember(row, teams), users, teams), me]);
 }
 
-/** The gate a role opens, one rule for the Reports tab and Home's pinned reports (state §0.362): null = the whole org. */
+/** The gate a role opens, one rule for the Reports tab, Home's pinned reports (state §0.362) and a delivered report (§0.364): null = the whole org. */
 export const roleGateOf = (role, { me, users, teams }) => gateIdsOf({ wholeOrg: crmReadScope(role) === 'all' && !isManager(role), manager: isManager(role), me, users, teams });
 
 /** The members the slice picks — a rep by app id, a team by its id, a territory by its name; null = no slice. */
@@ -59,8 +59,8 @@ export function recordsIn(rows, ids, opts) {
 }
 
 /**
- * What a saved or built report runs over, for a set of members (null: no narrowing) — the tab's builder and Home's pinned
- * reports alike (state §0.362): the same report reads the same rows on both. A Sales Rep's accounts are the ones they own.
+ * What a saved or built report runs over, for a set of members (null: no narrowing) — the tab's builder, Home's pinned
+ * reports (state §0.362) and a delivered one (§0.364): the same report reads the same rows on all three. A Sales Rep's accounts are the ones they own.
  * `linkDeals` and `contacts` are the whole lists the viewer may read: whose a log is, for a report on one record
  * (state §0.363) — a member's call on a colleague's deal still stands on that deal's account.
  */

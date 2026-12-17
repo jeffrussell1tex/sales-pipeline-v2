@@ -30,7 +30,7 @@
 import { dayOf, inRange, periodRange } from './reportPeriod.js';
 import { categoryLabel } from './stages.js';
 import { closeDayOf, periodDayOf, cycleDaysOf, medianOf } from './pipelineReport.js';
-import { inMembers } from './recordOwner.js';
+import { inMembers, ownerIdOf, rosterById, ownerShownOf, hasNoMemberOwner, memberLabels } from './recordOwner.js';
 import { lossBucketOf } from './lossAnalysis.js';
 import { openStagesOf, CLOSED_STAGES } from './stageOrder.js';
 import { parseLocalDate, isoLocal } from './dateLocal.js';
@@ -80,8 +80,23 @@ const isOpenDeal = (o) => !CLOSED_STAGES.includes(o?.stage);
 const D = (id, label, kind, valueOf, advanced = false) => Object.freeze({ id, label, kind, valueOf, advanced });
 const M = (id, label, agg, valueOf, format, advanced = false) => Object.freeze({ id, label, agg, valueOf, format, advanced });
 
+// Whose a record is (state §0.364, guide §18b179): its owner id on the org's roster, never the name stored beside it. Grouped
+// under the member's label — two members of one name are two groups — and filtered by the name alone, which both hold; no
+// member's (no owner, a removed member's id, a name typed for nobody) is the one 'Unassigned'.
+const NOBODY = 'Unassigned';
+const ownerReader = (users) => {
+    const byId = rosterById(users), labels = memberLabels(byId);
+    const nobody = (r, entity) => hasNoMemberOwner(r, byId, entity);
+    return {
+        label: (r, entity) => (nobody(r, entity) ? NOBODY : labels.get(ownerIdOf(r))),
+        name:  (r, entity) => (nobody(r, entity) ? NOBODY : ownerShownOf(r, byId, entity).name),
+        unknown: (names) => (byId.size ? names.filter(n => !eqText(n, NOBODY) && ![...byId.values()].some(m => eqText(m.name, n))) : []),
+    };
+};
+const O = (id, label, entity) => Object.freeze({ ...D(id, label, 'text', (r, ctx) => ctx.owner.label(r, entity)), nameOf: (r, ctx) => ctx.owner.name(r, entity) });
+
 const OPP_DIMS = [
-    D('owner',              'Owner',              'text',  (o) => str(o.salesRep || o.assignedTo) || 'Unassigned'),
+    O('owner', 'Owner', 'opportunity'),
     D('stage',              'Stage',              'stage', (o) => str(o.stage) || NONE),
     // A closed deal's close DAY (§0.68: wonDate / lostDate, else the stage change); an open
     // deal's forecast. closeDayOf alone would hand an open deal its last stage change.
@@ -107,7 +122,7 @@ const OPP_METRICS = [
 ];
 
 const ACCOUNT_DIMS = [
-    D('owner',        'Owner',        'text',  (a) => str(a.accountOwner || a.assignedRep) || 'Unassigned'),
+    O('owner', 'Owner', 'account'),
     D('industry',     'Industry',     'text',  (a) => str(a.industry || a.verticalMarket) || NONE),
     D('territory',    'Territory',    'text',  (a) => str(a.assignedTerritory) || NONE),
     D('tier',         'Tier',         'text',  (a) => str(a.accountTier) || NONE),
@@ -123,7 +138,7 @@ const ACCOUNT_METRICS = [
 ];
 
 const LEAD_DIMS = [
-    D('assigned_to',  'Assigned to',  'text',  (l) => str(l.assignedTo) || 'Unassigned'),
+    O('assigned_to', 'Assigned to', 'lead'),
     D('source',       'Lead source',  'text',  (l) => str(l.source) || NONE),
     D('status',       'Status',       'text',  (l) => str(l.status) || NONE),
     D('score_bucket', 'Score bucket', 'text',  (l) => str(l.leadScoreBucket) || 'Unscored', true),
@@ -137,7 +152,7 @@ const LEAD_METRICS = [
 ];
 
 const ACTIVITY_DIMS = [
-    D('rep',     'Rep',     'text',  (a) => str(a.author) || 'Unassigned'),
+    O('rep', 'Rep', 'activity'),
     D('type',    'Type',    'text',  (a) => str(a.type) || NONE),
     D('date',    'Date',    'month', (a, ctx) => monthOf(a.date || a.createdAt, ctx) || NONE),
     D('outcome', 'Outcome', 'text',  (a) => str(a.outcome) || NONE, true),
@@ -182,7 +197,7 @@ const eqText = (a, b) => str(a).toLowerCase() === str(b).toLowerCase();
 // A forecast category in any of its spellings — a saved report's 'best_case' is the dimension's 'Best Case' (state §0.301).
 const wantedOf = (dim, v) => (dim.id === 'forecast_category' ? categoryLabel({ forecastCategory: v }) ?? v : v);
 const textTest = (dim) => (row, ctx, op, value) => {
-    const actual = dim.valueOf(row, ctx);
+    const actual = (dim.nameOf || dim.valueOf)(row, ctx);   // a member by their name now, not by their group's label
     if (op === 'in') return (Array.isArray(value) ? value : [value]).some(v => eqText(actual, wantedOf(dim, v)));
     const same = eqText(actual, wantedOf(dim, value));
     return op === 'ne' ? !same : same;
@@ -194,7 +209,7 @@ const textTest = (dim) => (row, ctx, op, value) => {
  * both emit — the first cut skipped it and both readers' stage filter was
  * dropped by the allowlist (observed on dev, 15 Sep).
  */
-const textFilters = (dims) => dims.filter(d => d.kind === 'text' || d.kind === 'stage').map(d => F(d.id, d.label, 'text', ['eq', 'ne', 'in'], textTest(d)));
+const textFilters = (dims) => dims.filter(d => d.kind === 'text' || d.kind === 'stage').map(d => F(d.id, d.label, 'text', ['eq', 'ne', 'in'], textTest(d), { owner: !!d.nameOf }));
 
 const daysSinceLastActivity = (o, ctx) => {
     const last = ctx.lastActivityByOpp.get(o.id);
@@ -292,8 +307,22 @@ export function resolveWhere(source, where, opts) {
     return { where: out, dropped };
 }
 
-/** Whether a report's filters read the contacts (state §0.363) — an account's logs or a contact's: the delivery job reads them for no other. */
-export const readsContacts = (source, where) => resolveWhere(source, where).where.some(w => w.id === 'account' || w.id === 'contact');
+/**
+ * The lists a report is worked out from (state §0.364) — the delivery job reads no other: the source's own rows; the
+ * activities only where a deal's are counted or dated; an account's deals; and the three lists a log is placed through, for
+ * a report on one account or one contact. `def`: { source, dims, metrics, where }.
+ */
+export function listsReadBy(def) {
+    const { source, dims, metrics } = resolveDefinition(def);
+    const ids = new Set([...dims, ...metrics, ...resolveWhere(source, def?.where).where].map(f => f.id));
+    const asks = (...names) => names.some(n => ids.has(n));
+    return {
+        Opportunities: ['opportunities', ...(asks('activities', 'last_activity_date', 'no_activity_days') ? ['activities'] : [])],
+        Accounts: ['accounts', 'opportunities'],
+        Leads: ['leads'],
+        Activity: ['activities', ...(asks('account', 'contact') ? ['opportunities', 'accounts', 'contacts'] : [])],
+    }[source];
+}
 
 /**
  * A record a filter names, by its name now — one merged away by the one it was merged into — with what tells it from another
@@ -513,7 +542,7 @@ export function runReport(def, data, opts = {}) {
     const scanned = source === 'Accounts' ? unarchived(rowsAll) : Array.isArray(rowsAll) ? rowsAll.filter(Boolean) : [];
     const range = periodRange(def?.period || 'all', fiscalStart, { today, from: def?.from || '', to: def?.to || '' });
     const timezone = typeof opts.timezone === 'string' && opts.timezone ? opts.timezone : '';
-    const ctx = { ...buildContext(data, todayDay, timezone), settings: data?.settings || {}, logsOf: logsReader(data) };
+    const ctx = { ...buildContext(data, todayDay, timezone), settings: data?.settings || {}, owner: ownerReader(data?.settings?.users), logsOf: logsReader(data) };
     // The period first, then the row filters (§0.139) — every filter must hold.
     const { where, dropped: droppedWhere } = resolveWhere(source, def?.where);
     const filters = filtersFor(source);
@@ -524,6 +553,9 @@ export function runReport(def, data, opts = {}) {
     const warnings = [];
     if (dropped.length) warnings.push(`${dropped.length} field${dropped.length === 1 ? '' : 's'} this report was saved with no longer exist${dropped.length === 1 ? 's' : ''} for ${source}: ${dropped.map(d => (d && typeof d === 'object' ? d.label || d.id : d)).join(', ')}.`);
     if (droppedWhere.length) warnings.push(`${droppedWhere.length} filter${droppedWhere.length === 1 ? '' : 's'} this report was saved with could not be applied for ${source}: ${droppedWhere.map(w => (w && typeof w === 'object' ? w.id : w)).join(', ')}.`);
+
+    const unknown = ctx.owner.unknown(where.filter(w => filters.find(f => f.id === w.id).owner).flatMap(w => w.value));
+    if (unknown.length) warnings.push(`No member is named ${unknown.join(' or ')} now — a filter reads members by the name they have today.`);
 
     // group
     const groups = new Map();

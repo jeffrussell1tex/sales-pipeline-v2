@@ -22,8 +22,9 @@ test('cleanDelivery is an allowlist: only the schedule’s keys survive, each co
     assert.equal(cleanDelivery(null), null);
     assert.equal(cleanDelivery('weekly'), null);
     assert.equal(cleanDelivery([1]), null);
-    const d = cleanDelivery({ enabled: 'yes', cadence: 'hourly', hour: '27', minute: '61', weekday: 9, dayOfMonth: 31, timezone: 'Mars/Olympus', emailTo: ['usr_a', 'usr_a', 7, ' usr_b ', ''], slack: 1, orgId: 'org_B', ownerId: 'x', lastDeliveredAt: 5, lastError: 'e'.repeat(400) });
-    assert.deepEqual(d, { enabled: false, cadence: 'weekly', hour: 8, minute: 0, weekday: 1, dayOfMonth: 1, timezone: 'UTC', emailTo: ['usr_a', 'usr_b'], slack: false, lastDeliveredAt: null, lastSentAt: null, lastError: 'e'.repeat(300) });
+    const d = cleanDelivery({ enabled: 'yes', cadence: 'hourly', hour: '27', minute: '61', weekday: 9, dayOfMonth: 31, timezone: 'Mars/Olympus', emailTo: ['usr_a', 'usr_a', 7, ' usr_b ', ''], slack: 1, orgId: 'org_B', ownerId: 'x', lastRunAt: 7, lastDeliveredAt: 5, lastError: 'e'.repeat(400) });
+    assert.deepEqual(d, { enabled: false, cadence: 'weekly', hour: 8, minute: 0, weekday: 1, dayOfMonth: 1, timezone: 'UTC', emailTo: ['usr_a', 'usr_b'], slack: false, lastRunAt: null, lastDeliveredAt: null, lastSentAt: null, lastError: 'e'.repeat(300) });
+    assert.equal(cleanDelivery({ lastRunAt: '2026-12-16T14:00:30.000Z' }).lastRunAt, '2026-12-16T14:00:30.000Z', 'the slot a run took (state §0.364)');
     assert.equal(cleanDelivery({ lastSentAt: '2026-09-15T16:29:37.692Z', lastDeliveredAt: 7 }).lastSentAt, '2026-09-15T16:29:37.692Z', 'lastSentAt is a stamp of its own (any send); a non-string lastDeliveredAt reads as null');
     assert.ok(!('orgId' in d) && !('ownerId' in d), 'a body cannot smuggle a column through the schedule');
     const ok = cleanDelivery({ enabled: true, cadence: 'monthly', hour: 17, minute: 30, dayOfMonth: 15, timezone: 'America/Chicago', emailTo: ['usr_1'], slack: true, lastDeliveredAt: '2026-09-01T00:00:00.000Z' });
@@ -107,11 +108,11 @@ test('deliveryDue: the hour in the zone, the weekday or the day of month for the
 
 // ── what a delivered report becomes ──────────────────────────────────────────
 const opps = [
-    { id: 'o1', stage: 'Proposal',   salesRep: 'Karen', arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01' },
-    { id: 'o2', stage: 'Closed Won', salesRep: 'Karen', arr: '60000', wonDate: '2026-07-10', createdDate: '2026-05-01' },
-    { id: 'o3', stage: 'Discovery',  salesRep: 'Ryan',  arr: '25000', forecastedCloseDate: '2026-11-01', createdDate: '2026-09-01' },
+    { id: 'o1', stage: 'Proposal',   ownerId: 'usr_karen', salesRep: 'Karen', arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01' },
+    { id: 'o2', stage: 'Closed Won', ownerId: 'usr_karen', salesRep: 'Karen', arr: '60000', wonDate: '2026-07-10', createdDate: '2026-05-01' },
+    { id: 'o3', stage: 'Discovery',  ownerId: 'usr_ryan', salesRep: 'Ryan',  arr: '25000', forecastedCloseDate: '2026-11-01', createdDate: '2026-09-01' },
 ];
-const result = runReport({ source: 'Opportunities', dims: [{ id: 'owner' }], metrics: [{ id: 'revenue' }, { id: 'deals' }], period: 'all' }, { opportunities: opps, accounts: [], leads: [], activities: [], settings: {} }, { fiscalStart: 10, today: new Date('2026-09-14T15:00:00Z') });
+const result = runReport({ source: 'Opportunities', dims: [{ id: 'owner' }], metrics: [{ id: 'revenue' }, { id: 'deals' }], period: 'all' }, { opportunities: opps, accounts: [], leads: [], activities: [], settings: { users: [{ id: 'usr_karen', name: 'Karen' }, { id: 'usr_ryan', name: 'Ryan' }] } }, { fiscalStart: 10, today: new Date('2026-09-14T15:00:00Z') });
 
 test('deliveryTable / deliveryText: the engine’s result as a header, formatted rows, a total row, and a cap that says how many more', () => {
     const t = deliveryTable(result);
@@ -156,7 +157,6 @@ test('saved-reports: GET is own + shared (an Admin reads the org); PUT is read-t
     assert.ok(s.includes('const existing = await rowOf(data.id);\n            if (!existing) return notFound;\n            if (!mayTouch(existing)) return forbiddenOwner;'), 'PUT reads first');
     assert.ok(s.includes('ownerId:   existing.ownerId,'), 'the owner is the stored one, never the caller');
     assert.ok(s.includes("isShared:  'isShared' in data ? data.isShared === true : existing.isShared === true,"));
-    assert.ok(s.includes('config:    configFor(data.config, existing.config, delivery),'));
     assert.ok(s.includes('const d = cleanDelivery(bodyDelivery);'), 'the schedule is the allowlisted shape');
     assert.ok(s.includes('const roster = await db.select({ id: users.id }).from(users).where(eq(users.orgId, orgId));') && s.includes('d.emailTo = d.emailTo.filter(id => ids.has(id));'), 'recipients: this org’s roster only');
     assert.ok(s.includes('d.lastDeliveredAt = prior?.lastDeliveredAt ?? null;') && s.includes('d.lastSentAt      = prior?.lastSentAt ?? null;'), 'the job’s stamps survive a client save');
@@ -165,19 +165,12 @@ test('saved-reports: GET is own + shared (an Admin reads the org); PUT is read-t
     assert.ok(s.includes(".where(and(eq(savedReports.id, id), eq(savedReports.orgId, orgId)))\n                .returning();"), 'the update is by id AND org');
 });
 
-test('report-deliveries: every five minutes (§0.140; hourly before), heartbeat-wrapped, every read by the row’s org, the owner’s scope, the stamp by id and org', () => {
+test('report-deliveries: every five minutes (§0.140; hourly before), heartbeat-wrapped, in the registry; its words name the range it ran over', () => {
     const s = code(read('netlify/functions/report-deliveries.mjs'));
     assert.ok(s.includes("export const handler = withHeartbeat('report-deliveries', run);"));
-    assert.ok(s.includes('.where(and(eq(users.orgId, row.orgId), eq(users.clerkUserId, row.ownerId)));'), 'the owner on ITS org’s roster');
-    assert.ok(s.includes('.where(and(eq(users.orgId, orgId), inArray(users.id, ids)));'), 'recipients resolved in the org');
-    assert.ok(s.includes('const all = canSeeAll(owner?.role);'), 'the server’s rule: a Manager sees the org');
-    assert.ok(s.includes(': db.select().from(table).where(and(eq(table.orgId, orgId), eq(table.ownerId, owner.id))));'), 'a rep’s report runs over the rep’s rows');
+    // Whose rows, the slot and the stamps are run since §0.364 (tests/report-delivery-runs.test.mjs) and held to the org (row-matrix).
     assert.ok(s.includes("const { due: isDue } = deliveryDue(d, now);"), 'the pure module decides what is due');
-    // A Send now is not the scheduled delivery: it stamps lastSentAt only, so the day's schedule still fires
-    // (observed on prod, 15 Sep: an 11:29 Send now made a 12:00 daily "already delivered this window").
-    assert.ok(s.includes("        lastSentAt:      delivered ? now.toISOString() : d.lastSentAt,\n        lastDeliveredAt: delivered && trigger === 'schedule' ? now.toISOString() : d.lastDeliveredAt,"), 'only a scheduled send moves the dedup key');
-    assert.ok(s.includes('.where(and(eq(savedReports.id, row.id), eq(savedReports.orgId, row.orgId)));'), 'the stamp is org-scoped');
-    assert.ok(s.includes("if (d.slack) {\n        const posted = await sendSlackToOrg(row.orgId, slackBlocksForReport("), 'Slack through the org sender');
+    assert.ok(s.includes("if (d.slack) {\n        const how = {};\n        const posted = await sendSlackToOrg(row.orgId, slackBlocksForReport("), 'Slack through the org sender');
     assert.ok(s.includes('period: periodLabel(period, from, to), ownerName: owner.name,') && s.includes('slackBlocksForReport({ name: row.name, source: row.source, period, from, to, ownerName: owner.name, table, url })'), 'the email and the post name the custom range the run used');
     const toml = read('netlify.toml');
     assert.ok(toml.includes('[functions."report-deliveries"]') && /report-deliveries"\]\r?\nschedule = "\*\/5 \* \* \* \*"/.test(toml), 'scheduled every five minutes');

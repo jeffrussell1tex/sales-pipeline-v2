@@ -87,7 +87,9 @@ const FNS = ['contacts', 'activities', 'tasks', 'leads', 'opportunities', 'accou
 const TABLE = { contacts: 'contacts', activities: 'activities', tasks: 'tasks', leads: 'leads', opportunities: 'opportunities', accounts: 'accounts' };
 const ENTITY = { contacts: 'contact', activities: 'activity', tasks: 'task', leads: 'lead', opportunities: 'opportunity', accounts: 'account' };
 // The ownership checks each file runs, by count: a new one is a new gated write, and fails until it is named here.
-const CHECKS = { contacts: 2, activities: 2, tasks: 2, leads: 2, opportunities: 3, accounts: 2 };
+// The deals' fourth since §0.364: a contact added or taken off, read again after a missed write — its filter and its
+// refusal run in tests/deal-people.test.mjs ("a deal handed on or deleted since the check").
+const CHECKS = { contacts: 2, activities: 2, tasks: 2, leads: 2, opportunities: 4, accounts: 2 };
 // DELETEs no rep reaches: an Admin-only role gate after the ownership check, and an Admin is not checked.
 const ADMIN_ONLY_DELETE = new Set(['leads', 'opportunities', 'accounts']);
 
@@ -136,7 +138,7 @@ test('§0.275 THE GUARD: the contacts, activities and tasks DELETEs delete only 
 
 test("§0.275 THE GUARD: a deal's team note writes only while the deal is still the caller's or nobody's, and a missed write read again is refused as the check refuses", () => {
     const src = read('netlify/functions/opportunities.mjs');
-    const branch = between(src, "if ('note' in data) {", "if ('comments' in data) return");
+    const branch = between(src, "if ('note' in data) {", "if ('people' in data) {");
     assert.ok(branch.includes("const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });"));
     assert.ok(branch.includes('notesStill(stored.comments), mine))'), 'the compare-and-set and the owner, in one WHERE');
     const reread = branch.indexOf('[stored] = await db.select().from(opportunities)');

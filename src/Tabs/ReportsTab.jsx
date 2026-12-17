@@ -6,7 +6,7 @@ import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timeline
 // the reports used to read the free-text notes instead of the picked category,
 // and the closing history entry's own stage instead of the stage it came from.
 import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, lostToRowsOf } from '../utils/lossAnalysis';
-import { gateIdsOf, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords, historyListsOf } from '../utils/reportScope.js';
+import { roleGateOf, reportDataIn, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords, historyListsOf } from '../utils/reportScope.js';
 import { recordChoices, twinSubs } from '../utils/recordChoices.js';
 import { isOwnedBy, recordsOf, ownerIdOf, memberIdOf, memberIdSet, rosterById, ownerShownOf, ownerWords, hasNoMemberOwner } from '../utils/recordOwner.js';
 import { memberChoices } from '../utils/repFilter.js';
@@ -14,29 +14,32 @@ import { territoryNamesOf } from '../utils/teamMembership.js';
 import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange } from '../utils/reportPeriod';
 import { withOwnPlans } from '../utils/quotaPlan.js';
 import { fiscalStartOf } from '../utils/quarters';
-import { escapeHtml as esc, taskDay, contactLogs, contactTouch, monthsSpanned } from '../utils/historyFeed';
+import { escapeHtml as esc, taskDay, contactLogs, touchTier, monthsSpanned } from '../utils/historyFeed';
 import { accountLinks, belongsToAccount, touchDayOf, taskDone } from '../utils/accountRecords.js';
 import { HISTORY_PERIODS, historyPeriodLabel, historyCutoff, inHistoryPeriod, dealDayOf, dealEventOf, whoseOf, accountOwnerWords, seesMemberEmails, OWNER_EMAIL_HIDDEN, ownerMailOf } from '../utils/historyEvents.js';
 import { mailtoHref, webHref } from '../utils/linkHrefs.js';
 import { printPage, openPrint } from '../utils/printWindow.js';
-import { productsListOf, contactNamesText } from '../utils/oppText';
+import { productsListOf } from '../utils/oppText';
 import { userQuotaFor, teamQuotaFor, pipelineMovement, closedWonByQuarter, closeDayOf, periodDayOf, cycleDaysOf, medianOf, closeDayInRange, lastQuarters, quarterAttainment } from '../utils/pipelineReport';
 import { probabilityText, countedProbability, stageDefaultOf } from '../utils/dealProbability.js';
 import { openStagesOf, stagePalette } from '../utils/stageOrder';
 import { laneReader, categoryLabel } from '../utils/stages.js';
 import { repDeals } from '../utils/repDeals';
-import { isDispatcher } from '../utils/roles.js';
+import { isDispatcher, canEditCrm } from '../utils/roles.js';
 import TimeDropdown from '../components/ui/TimeDropdown';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';
 import { T } from '../tokens.js';
 import { matchSearch } from '../utils/searchMatch.js';
 import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';
-import { contactName } from '../utils/taskLinks.js';
+import { contactName, UNLISTED_CONTACT } from '../utils/taskLinks.js';
+// A deal's people: who they are, and one change to them at a time (state §0.364).
+import { dealCommittee, onDealOf } from '../utils/dealEngagement.js';
+import { applyPeopleOp, removeOpOf } from '../utils/dealPeople.js';
 // The report builder's query engine and its chart (state §0.133): the preview
 // and an opened saved report are the same runReport() over the tab's scoped
 // sets, drawn by the same component.
-import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport, historyReportOf } from '../utils/reportQuery.js';
+import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, historyReportOf } from '../utils/reportQuery.js';
 import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';
 import { mayUseAi, aiAccessWords, AI_KEY_WORDS } from '../utils/aiModels.js';
 import ReportChart from '../components/ReportChart.jsx';
@@ -178,7 +181,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                 // member's by its owner id, never by the name it carries. Every tab below reads these sets.
                 const inThisOrg = { orgId: activeOrgId };
                 const roster = withOwnRole(quotaUsers, myIdHere, userRole);
-                const gateIds = gateIdsOf({ wholeOrg: readsWholeOrg, manager: isManager, me: myIdHere, users: roster, teams: settings.teams });
+                const gateIds = roleGateOf(userRole, { me: myIdHere, users: roster, teams: settings.teams });
                 const roleFilteredOpps       = recordsIn(visibleAllPipelines, gateIds, inThisOrg);
                 const roleFilteredActivities = recordsIn(activities, gateIds, inThisOrg);
 
@@ -2098,7 +2101,7 @@ export default function ReportsTab({ leadsEnabled = true }) {
                             <SavedReportsTab
                                 showConfirm={showConfirm}
                                 accounts={accounts}
-                                builderAccounts={accountsInReport(accounts, reportsOpps, scopeIds, { ...inThisOrg, ownOnly: !canSeeAll })}
+                                reportData={reportDataIn({ opportunities: visibleAllPipelines, accounts, contacts, leads, activities, settings }, scopeIds, { orgId: activeOrgId, role: userRole })}
                                 reportsOpps={reportsOpps}
                                 reportsTimedActivities={reportsTimedActivities}
                                 activities={reportsActivities}
@@ -2110,7 +2113,6 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                 setSavedReportsList={setSavedReportsList}
                                 savedReportsUnread={savedReportsUnread}
                                 onReadSavedAgain={() => setSavedReportsReads(n => n + 1)}
-                                leads={reportsLeads}
                                 linkDeals={visibleAllPipelines}
                                 contacts={contacts}
                                 gateIds={gateIds}
@@ -2528,7 +2530,7 @@ const BuilderHeader = ({title, breadcrumb, onSave, isSaved, savingHere, savedHer
     </div>
 );
 
-function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, leads = [], linkDeals = [], contacts = [], gateIds }) {
+function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = '', onReadSavedAgain, linkDeals = [], contacts = [], gateIds }) {
     const [srchQ, setSrchQ] = React.useState('');
     const [activeTemplate, setActiveTemplate] = React.useState(null);
     const [selectedRepSC, setSelectedRepSC] = React.useState(null);   // the scorecard's member, by app id
@@ -2562,7 +2564,7 @@ function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], rep
     const [builderFrom, setBuilderFrom] = React.useState('');
     const [builderTo, setBuilderTo] = React.useState('');
     const builderDefinition = () => ({ source: builderSource, dims: builderDims, metrics: builderMetrics, period: builderPeriod, from: builderFrom, to: builderTo, where: builderWhere, limit: builderChart === 'table' ? 200 : 12 });
-    const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], linkDeals: linkDeals || [], contacts: contacts || [], settings: settings || {} });
+    const builderData = () => reportData;   // what the builder and a saved report run over: reportDataIn, as Home and an emailed report read (state §0.364)
     const runBuilder = () => runReport(builderDefinition(), builderData(), { fiscalStart: fiscalStartOf(settings?.fiscalYearStart) });
     // §0.139 — a prompt is READ into the same definition a hand-built report is,
     // the builder seeded with it, the real engine run: every part editable. The
@@ -4825,7 +4827,7 @@ function RecommendationReport({ currentUser, canSeeAll, members = [] }) {
 // Kebab for each contact row in the Opp History contacts table.
 // Must be module-scope (not defined inside the render loop) to prevent remount.
 // Renders the dropdown via a portal-style fixed div so it escapes table overflow.
-function ContactRowKebab({ contact, buyerPersonas, onRemove, onSetPersona }) {
+function ContactRowKebab({ personaId, buyerPersonas, removeOut, personaSaving, onRemove, onSetPersona }) {
     const [open,       setOpen]       = React.useState(false);
     const [rect,       setRect]       = React.useState(null);
     const [showPersona,setShowPersona]= React.useState(false);
@@ -4889,6 +4891,7 @@ function ContactRowKebab({ contact, buyerPersonas, onRemove, onSetPersona }) {
                 <div ref={menuRef} style={menuStyle} onClick={e => e.stopPropagation()}>
                     {!showPersona ? (
                         <>
+                            {onSetPersona && (<>
                             <div style={itemStyle(false)}
                                 onMouseEnter={e=>e.currentTarget.style.background='#f5efe3'}
                                 onMouseLeave={e=>e.currentTarget.style.background='transparent'}
@@ -4897,12 +4900,17 @@ function ContactRowKebab({ contact, buyerPersonas, onRemove, onSetPersona }) {
                                 <span style={{ marginLeft:'auto', fontSize:10, color:T.inkMuted }}>▶</span>
                             </div>
                             <div style={{ borderTop:`1px solid ${T.border}` }}/>
+                            </>)}
+                            {removeOut ? (
+                                <div style={{ ...itemStyle(false), color:T.inkMuted, cursor:'default' }}>Saving the last change…</div>
+                            ) : (
                             <div style={itemStyle(true)}
                                 onMouseEnter={e=>e.currentTarget.style.background='#f5efe3'}
                                 onMouseLeave={e=>e.currentTarget.style.background='transparent'}
-                                onClick={() => { setOpen(false); onRemove(contact); }}>
+                                onClick={() => { setOpen(false); onRemove(); }}>
                                 <span>✕</span> Remove from deal
                             </div>
+                            )}
                         </>
                     ) : (
                         <>
@@ -4913,13 +4921,16 @@ function ContactRowKebab({ contact, buyerPersonas, onRemove, onSetPersona }) {
                                     onClick={() => setShowPersona(false)}>◀</span>
                                 Assign persona
                             </div>
+                            {personaSaving && (
+                                <div style={{ padding:'8px 14px', fontSize:11.5, color:T.inkMuted, borderBottom:`1px solid ${T.border}` }}>Saving the last pick…</div>
+                            )}
                             {(buyerPersonas||[]).map(p => {
-                                const active = (contact.buyerPersona === p.id || contact.buyerPersona === p.name);
+                                const active = (personaId === p.id || personaId === p.name);
                                 return (
-                                    <div key={p.id} style={{ ...itemStyle(false), gap:10 }}
+                                    <div key={p.id} style={{ ...itemStyle(false), gap:10, ...(personaSaving ? { opacity:0.5, cursor:'default' } : null) }}
                                         onMouseEnter={e=>e.currentTarget.style.background='#f5efe3'}
                                         onMouseLeave={e=>e.currentTarget.style.background='transparent'}
-                                        onClick={() => { setOpen(false); onSetPersona(contact, p.id); }}>
+                                        onClick={() => { if (personaSaving) return; setOpen(false); onSetPersona(p.id); }}>
                                         <span style={{ width:14, height:14, borderRadius:'50%',
                                             background: p.color || T.inkMuted, flexShrink:0,
                                             display:'inline-block' }}/>
@@ -4943,9 +4954,8 @@ function ContactRowKebab({ contact, buyerPersonas, onRemove, onSetPersona }) {
 
 
 // Inline picker rendered below the section header. Shows all org contacts not
-// already on the deal. Search + multi-select + Save PUTs updated contactIds.
-function AddContactToOppPanel({ opp, allContacts, onSave, onCancel, saving }) {
-    const alreadyIds = new Set(opp?.contactIds || []);
+// already on the deal (`onDeal`). Search + multi-select; the panel sends what is picked.
+function AddContactToOppPanel({ onDeal, allContacts, onSave, onCancel, saving }) {
     const [search,   setSearch]   = React.useState('');
     const [selected, setSelected] = React.useState(new Set());
     const searchRef = React.useRef();
@@ -4954,7 +4964,7 @@ function AddContactToOppPanel({ opp, allContacts, onSave, onCancel, saving }) {
 
 
     const available = (allContacts || []).filter(c => {
-        if (alreadyIds.has(c.id)) return false;
+        if (onDeal(c)) return false;
         if (!search.trim()) return true;
         const tokens = search.toLowerCase().split(/\s+/).filter(Boolean);
         const hay = [
@@ -5047,6 +5057,197 @@ function AddContactToOppPanel({ opp, allContacts, onSave, onCancel, saving }) {
                     </span>
                 )}
             </div>
+        </div>
+    );
+}
+
+// One deal's contacts (state §0.364): drawn from the app's deal through dealCommittee — a contact merged into another as
+// that one, a person the viewer does not hold by the name the deal gives them. An add and a remove are one operation each,
+// applied by the server to the deal as stored (src/utils/dealPeople.js); its answer is the app's deal. What is out and what
+// was said are the tab's, by id (`saves`): a save still out, or refused while another deal was picked, is known when its own
+// deal is picked again — one people save at a time per deal, one buyer persona save per contact. Keyed by the deal: another
+// deal picked starts with its add panel closed.
+function DealPeoplePanel({ deal, contacts, logs, buyerPersonas, canEdit, saves }) {
+    const { peopleOut, setPeopleOut, personaOut, setPersonaOut, peopleSaid, setPeopleSaid } = saves;
+    const { setOpportunities, setContacts } = useApp();
+    const [addingPeople, setAddingPeople] = React.useState(false);
+    const peopleError = peopleSaid.get(deal.id) || '';   // kept for this deal until its Close; a landed change on it clears it
+    const setPeopleError = (words) => setPeopleSaid(prev => { const next = new Map(prev); if (words) next.set(deal.id, words); else next.delete(deal.id); return next; });
+    const people = dealCommittee(deal, contacts, logs);
+    const live = new Map(unarchived(contacts).map(c => [c.id, c]));
+    const linked = people.filter(p => p.rawIds.length > 0);   // on the deal by id: a contact its text alone names can still be added
+    const saving = peopleOut.has(deal.id);
+
+    const sendPeople = async (op, refused, maybe) => {
+        if (saving) return;
+        const askedOrg = requestOrg();
+        setPeopleOut(prev => new Set(prev).add(deal.id));
+        const r = await dbWrite(`/.netlify/functions/opportunities?id=${deal.id}`, { method: 'PUT', body: JSON.stringify({ id: deal.id, people: op }) });
+        setPeopleOut(prev => { const next = new Set(prev); next.delete(deal.id); return next; });   // answered, whatever org is on screen now
+        if (!stillOrg(askedOrg)) return;
+        if (!r.ok && !r.unknown) { setPeopleError(`${refused} — ${r.error}`); return; }
+        // The people alone, as the server stored them; an answer that proved nothing: the change as sent (state §0.261).
+        setOpportunities(prev => prev.map(o => {
+            if (o.id !== deal.id) return o;
+            const now = (r.ok && r.data?.opportunity) || applyPeopleOp(o, op, contacts);
+            return now ? { ...o, contactIds: now.contactIds, contacts: now.contacts } : o;
+        }));
+        setPeopleError(r.ok ? '' : maybeSaid(...maybe, r.error, op.contactIds?.length > 1));
+        if (op.op === 'add') setAddingPeople(false);
+    };
+    const addPeople = (ids) => {
+        const who = ids.length === 1 ? 'The contact' : `${ids.length} contacts`;
+        if (ids.length) return sendPeople({ op: 'add', contactIds: ids }, `${who} ${ids.length === 1 ? 'was' : 'were'} not added to this deal`, [who, 'added to this deal']);
+    };
+    const removePerson = (p) => sendPeople(removeOpOf(p), `${p.name || 'The contact'} was not taken off this deal`, [p.name || 'The contact', 'taken off this deal']);
+
+    const savePersona = async (c, personaId) => {
+        if (personaOut.has(c.id)) return;
+        const askedOrg = requestOrg(), what = `${contactName(c)}'s buyer persona`;
+        setPersonaOut(prev => new Map(prev).set(c.id, personaId));
+        const r = await dbWrite(`/.netlify/functions/contacts?id=${c.id}`, { method: 'PUT', body: JSON.stringify({ id: c.id, buyerPersona: personaId }) });
+        setPersonaOut(prev => { const next = new Map(prev); next.delete(c.id); return next; });   // answered, whatever org is on screen now
+        if (!stillOrg(askedOrg)) return;
+        if (!r.ok && !r.unknown) { setPeopleError(`${what} was not saved — ${r.error}`); return; }
+        setContacts(prev => prev.map(x => (x.id === c.id ? { ...x, buyerPersona: personaId, ...(r.ok ? r.data?.contact : null) } : x)));
+        setPeopleError(r.ok ? '' : maybeSaid(what, 'saved', r.error));
+    };
+
+    return (
+        <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:6, overflow:'hidden' }}>
+            <div style={{ padding:'14px 22px', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center' }}>
+                <div style={{ flex:1 }}>
+                    <div style={{ fontSize:9.5, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:4 }}>Opportunity contacts</div>
+                    <div style={{ fontSize:17, fontWeight:700, color:T.ink }}>Contacts on this deal ({people.length})</div>
+                </div>
+                {canEdit && (
+                    <button
+                        onClick={() => setAddingPeople(v => !v)}
+                        style={{ padding:'7px 14px', fontSize:12, fontWeight:700, borderRadius:4,
+                            border:`1px solid ${T.borderStrong}`,
+                            background: addingPeople ? T.ink : T.surface,
+                            color: addingPeople ? '#fbf8f3' : T.inkMid,
+                            cursor:'pointer', fontFamily:T.sans, display:'flex', alignItems:'center', gap:5,
+                            transition:'background 150ms, color 150ms' }}>
+                        <span style={{ fontSize:14, lineHeight:1 }}>{addingPeople ? '×' : '+'}</span>
+                        Contact to opp
+                    </button>
+                )}
+            </div>
+            {/* A refused add, remove or buyer persona (§0.245, Q6): said where it was made, kept until closed. */}
+            {peopleError && (
+                <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 16px', margin:'12px 22px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, fontSize:12.5, color:T.danger, fontWeight:600 }}>
+                    <span style={{ flex:1, minWidth:0 }}>✕ {peopleError}</span>
+                    <button onClick={() => setPeopleError('')}
+                        style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>
+                        Close
+                    </button>
+                </div>
+            )}
+            {addingPeople && canEdit && (
+                <AddContactToOppPanel
+                    onDeal={onDealOf(linked, contacts)}
+                    allContacts={unarchived(contacts)}
+                    saving={saving}
+                    onCancel={() => setAddingPeople(false)}
+                    onSave={addPeople}
+                />
+            )}
+            {people.length > 0 && (
+            <div style={{ overflowX:'auto' }}>
+                <table style={{ width:'100%', borderCollapse:'collapse', fontFamily:T.sans, tableLayout:'fixed' }}>
+                    <colgroup>
+                        <col style={{ width:'21%' }}/>
+                        <col style={{ width:'15%' }}/>
+                        <col style={{ width:'20%' }}/>
+                        <col style={{ width:'13%' }}/>
+                        <col style={{ width:'13%' }}/>
+                        <col style={{ width:'12%' }}/>
+                        <col style={{ width:'36px' }}/>
+                    </colgroup>
+                    <thead>
+                        <tr style={{ background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
+                            {['Name','Title','Email','Phone','Buyer persona','Engagement',''].map(h => (
+                                <th key={h} style={{ padding:'8px 16px', fontSize:10, fontWeight:700, color:T.inkMuted,
+                                    textTransform:'uppercase', letterSpacing:0.5, textAlign:'left', fontFamily:T.sans }}>
+                                    {h}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {people.map(p => {
+                        const c = live.get(p.id);   // the contact itself, when the viewer holds it — never a merged-away row
+                        const shownName = p.name || (c ? contactName(c) : UNLISTED_CONTACT);
+                        const initials = shownName.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+                        const personaId = personaOut.get(p.id) ?? c?.buyerPersona ?? '';
+                        const persona = buyerPersonas.find(x => x.id === personaId || x.name === personaId);
+                        const personaColor = persona?.color || T.inkMuted;
+                        const eng = touchTier(p.engagement.lastTouch);
+                        const ec = eng==='hot' ? T.danger : eng==='cool' ? T.info : (eng==='stale'||eng==='none') ? T.inkMuted : T.warn;
+                        return (
+                            <tr key={p.key} style={{ borderBottom:`1px solid ${T.border}`, background:T.surface, verticalAlign:'middle' }}>
+                                <td style={{ padding:'12px 16px' }}>
+                                    <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+                                        <div style={{ width:32, height:32, borderRadius:'50%', background:T.ink, color:'#fbf8f3',
+                                            fontSize:11, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+                                            {initials}
+                                        </div>
+                                        <div>
+                                            <div style={{ fontWeight:700, color:T.ink, fontSize:12.5 }}>{shownName}</div>
+                                            {p.id && (
+                                                <div style={{ fontSize:10.5, color:T.inkMuted }}>
+                                                    last touch {p.engagement.lastTouch || '—'} · {p.engagement.count} activities
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </td>
+                                <td style={{ padding:'12px 16px', fontSize:12.5, color:T.inkMid }}>{p.title || '—'}</td>
+                                <td style={{ padding:'12px 16px', fontSize:12.5 }}>
+                                    {c?.email ? <a href={mailtoHref(c.email)} style={{ color:T.info, fontWeight:500, fontSize:12 }}>{c.email}</a> : <span style={{ color:T.inkMuted }}>—</span>}
+                                </td>
+                                <td style={{ padding:'12px 16px', fontSize:12.5, color:T.inkMid, fontFamily:T.sans }}>{c?.phone || '—'}</td>
+                                <td style={{ padding:'12px 16px' }}>
+                                    {persona ? (
+                                        <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'2px 8px 2px 4px',
+                                            borderRadius:12, background:`${personaColor}14`, border:`1px solid ${personaColor}40` }}>
+                                            <span style={{ width:16, height:16, borderRadius:'50%', background:personaColor, color:'#fbf8f3',
+                                                display:'inline-flex', alignItems:'center', justifyContent:'center',
+                                                fontSize:9, fontWeight:700, fontFamily:T.serif }}>
+                                                {(persona.name||'?')[0]}
+                                            </span>
+                                            <span style={{ fontSize:11, fontWeight:600, color:personaColor }}>{persona.name}</span>
+                                        </span>
+                                    ) : <span style={{ color:T.inkMuted, fontStyle:'italic', fontSize:11 }}>—</span>}
+                                </td>
+                                <td style={{ padding:'12px 16px' }}>
+                                    {p.id ? (
+                                        <span style={{ display:'inline-flex', alignItems:'center', gap:5 }}>
+                                            <span style={{ width:7, height:7, borderRadius:'50%', background:ec, flexShrink:0 }}/>
+                                            <span style={{ fontSize:11.5, color:T.inkMid, textTransform:'capitalize' }}>{eng==='none' ? 'no touches' : eng}</span>
+                                        </span>
+                                    ) : <span style={{ color:T.inkMuted }}>—</span>}
+                                </td>
+                                <td style={{ padding:'12px 8px', textAlign:'center', width:36 }}>
+                                    {canEdit && (
+                                        <ContactRowKebab
+                                            personaId={personaId}
+                                            buyerPersonas={buyerPersonas}
+                                            removeOut={saving}
+                                            personaSaving={personaOut.has(p.id)}
+                                            onRemove={() => removePerson(p)}
+                                            onSetPersona={c ? (id) => savePersona(c, id) : null}
+                                        />
+                                    )}
+                                </td>
+                            </tr>
+                        );
+                    })}
+                    </tbody>
+                </table>
+            </div>
+            )}
         </div>
     );
 }
@@ -5329,19 +5530,11 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     const [selectedAccountId, setSelectedAccountId] = React.useState('');
     const [selectedContactId, setSelectedContactId] = React.useState('');
     const [selectedOppId,     setSelectedOppId]     = React.useState('');
-    // The deal shown now, read by an answer to "Contacts on this deal" (state §0.245, the review): an answer that lands
-    // after the member picked another deal sets nothing and says nothing — never the last deal's words or list on this one.
-    const shownOppIdRef = React.useRef(''); shownOppIdRef.current = selectedOppId;
-    const [showAddContact,    setShowAddContact]    = React.useState(false);
-    const [addContactSaving,  setAddContactSaving]  = React.useState(false);
-    const [localContactIds,   setLocalContactIds]   = React.useState(null);
-    const [localPersonaMap,   setLocalPersonaMap]   = React.useState({}); // contactId → personaId override
-    // One buyer persona save at a time per contact (state §0.245, the review): a second pick while the first is out
-    // sends nothing — two refused picks put back the first pick, never stored.
-    const personaSavingRef = React.useRef(new Set());
-    // A refused add, remove or buyer persona on "Contacts on this deal" (state §0.245, Q6): one banner in that section,
-    // kept until its Close — never on a timer; a landed change clears it, and so does picking another deal.
-    const [dealContactsError, setDealContactsError] = React.useState('');
+    // "Contacts on this deal" (state §0.364): the deals with a people save out, each buyer persona out by contact, and the
+    // words a refused or unproved change left, by deal — a late one waits for its deal to be picked again.
+    const [peopleOut,  setPeopleOut]  = React.useState(() => new Set());
+    const [personaOut, setPersonaOut] = React.useState(() => new Map());
+    const [peopleSaid, setPeopleSaid] = React.useState(() => new Map());
     const [period, setPeriod] = React.useState('6months');
     const [oppPeriod, setOppPeriod] = React.useState('all');
     const [showFilter, setShowFilter] = React.useState('all');
@@ -5923,10 +6116,6 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                     personaLookup[p.id] = { color: p.color || T.inkMuted, icon: (p.name||'?')[0] };
                 });
 
-                // Opp contacts — use localContactIds override when set (after adding a contact)
-                const oppContactIds = localContactIds ?? (selectedOpp?.contactIds || []);
-                const oppContacts = (contacts||[]).filter(c => oppContactIds.includes(c.id));
-
                 // Amount data
                 const amount = parseFloat(selectedOpp?.arr || selectedOpp?.revenue || 0) || 0;
                 const amountFmt = amount >= 1000 ? `$${(amount/1000).toFixed(1)}k` : `$${amount.toFixed(0)}`;
@@ -5972,7 +6161,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                         <div style={{ maxHeight:260, overflowY:'auto' }}>
                                             {shownOpps.map(o => (
                                                 <div key={o.id}
-                                                    onClick={() => { setSelectedOppId(o.id); setOppOpen(false); setOppSearch(''); setLocalContactIds(null); setShowAddContact(false); setLocalPersonaMap({}); setDealContactsError(''); }}
+                                                    onClick={() => { setSelectedOppId(o.id); setOppOpen(false); setOppSearch(''); }}
                                                     style={{ padding:'9px 12px', borderRadius:T.r, cursor:'pointer',
                                                         background: o.id === selectedOppId ? `${T.goldInk}14` : 'transparent',
                                                         display:'flex', alignItems:'center', gap:10 }}
@@ -6207,229 +6396,10 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                 })()}
 
                                 {/* ── Section 3: Contacts on this deal ── */}
-                                {(oppContacts.length > 0 || selectedOpp) && (
-                                    <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:6, overflow:'hidden' }}>
-                                        <div style={{ padding:'14px 22px', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center' }}>
-                                            <div style={{ flex:1 }}>
-                                                <div style={{ fontSize:9.5, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:4 }}>Opportunity contacts</div>
-                                                <div style={{ fontSize:17, fontWeight:700, color:T.ink }}>Contacts on this deal ({oppContacts.length})</div>
-                                            </div>
-                                            {selectedOpp && (
-                                                <button
-                                                    onClick={() => setShowAddContact(v => !v)}
-                                                    style={{ padding:'7px 14px', fontSize:12, fontWeight:700, borderRadius:4,
-                                                        border:`1px solid ${showAddContact ? T.borderStrong : T.borderStrong}`,
-                                                        background: showAddContact ? T.ink : T.surface,
-                                                        color: showAddContact ? '#fbf8f3' : T.inkMid,
-                                                        cursor:'pointer', fontFamily:T.sans, display:'flex', alignItems:'center', gap:5,
-                                                        transition:'background 150ms, color 150ms' }}>
-                                                    <span style={{ fontSize:14, lineHeight:1 }}>{showAddContact ? '×' : '+'}</span>
-                                                    Contact to opp
-                                                </button>
-                                            )}
-                                        </div>
-                                        {/* A refused add, remove or buyer persona (§0.245, Q6): said where it was made, kept until closed. */}
-                                        {dealContactsError && (
-                                            <div role="alert" style={{ display:'flex', alignItems:'flex-start', gap:12, padding:'10px 16px', margin:'12px 22px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, fontSize:12.5, color:T.danger, fontWeight:600 }}>
-                                                <span style={{ flex:1, minWidth:0 }}>✕ {dealContactsError}</span>
-                                                <button onClick={() => setDealContactsError('')}
-                                                    style={{ fontSize:11, color:T.inkMid, background:'none', border:'none', cursor:'pointer', fontWeight:600, fontFamily:T.sans, padding:0 }}>
-                                                    Close
-                                                </button>
-                                            </div>
-                                        )}
-                                        {showAddContact && selectedOpp && (
-                                            <AddContactToOppPanel
-                                                opp={{ ...selectedOpp, contactIds: oppContactIds }}
-                                                allContacts={unarchived(contacts)}
-                                                saving={addContactSaving}
-                                                onCancel={() => setShowAddContact(false)}
-                                                onSave={async (newIds) => {
-                                                    if (!newIds.length) return;
-                                                    const forDeal = selectedOpp.id;   // the deal asked about; another picked since hears nothing
-                                                    setAddContactSaving(true);
-                                                    try {
-                                                        const mergedIds = [...new Set([...oppContactIds, ...newIds])];
-                                                        const mergedNames = mergedIds.map(id => {
-                                                            const c = (contacts||[]).find(x => x.id === id);
-                                                            return c ? ((c.firstName||'')+' '+(c.lastName||'')).trim() : null;
-                                                        }).filter(Boolean);
-                                                        // What it changes and nothing else, merged over the stored row (state
-                                                        // §0.198, as the Kanban's drag): the whole row this report loaded wrote
-                                                        // back another session's save — a deal re-linked, its Site Name reset.
-                                                        // A refusal is said in the section's banner (§0.245, Q6), the panel left open.
-                                                        const added = await dbWrite(`/.netlify/functions/opportunities?id=${forDeal}`, {
-                                                            method: 'PUT',
-                                                            body: JSON.stringify({
-                                                                id:         forDeal,
-                                                                contactIds: mergedIds,
-                                                                contacts:   contactNamesText(mergedNames),
-                                                            }),
-                                                        });
-                                                        if (shownOppIdRef.current !== forDeal) return;   // another deal picked since: its section hears nothing
-                                                        // An answer that proves nothing keeps the change as sent and says it may have
-                                                        // been saved (state §0.261, the unknown-save rule — Jeff's Q2).
-                                                        if (!added.ok && added.unknown) { setDealContactsError(maybeSaid(newIds.length === 1 ? 'The contact' : `${newIds.length} contacts`, 'added to this deal', added.error, newIds.length !== 1)); setLocalContactIds(mergedIds); setShowAddContact(false); return; }
-                                                        if (!added.ok) { setDealContactsError(`${newIds.length === 1 ? 'The contact was' : `${newIds.length} contacts were`} not added to this deal — ${added.error}`); return; }
-                                                        setDealContactsError('');
-                                                        setLocalContactIds(mergedIds);
-                                                        setShowAddContact(false);
-                                                    } catch (e) {
-                                                        console.error('Add contact to opp failed:', e);
-                                                    } finally {
-                                                        setAddContactSaving(false);
-                                                    }
-                                                }}
-                                            />
-                                        )}
-                                        {oppContacts.length > 0 && (
-                                        <div style={{ overflowX:'auto' }}>
-                                            <table style={{ width:'100%', borderCollapse:'collapse', fontFamily:T.sans, tableLayout:'fixed' }}>
-                                                <colgroup>
-                                                    <col style={{ width:'21%' }}/>
-                                                    <col style={{ width:'15%' }}/>
-                                                    <col style={{ width:'20%' }}/>
-                                                    <col style={{ width:'13%' }}/>
-                                                    <col style={{ width:'13%' }}/>
-                                                    <col style={{ width:'12%' }}/>
-                                                    <col style={{ width:'36px' }}/>
-                                                </colgroup>
-                                                <thead>
-                                                    <tr style={{ background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
-                                                        {['Name','Title','Email','Phone','Buyer persona','Engagement',''].map(h => (
-                                                            <th key={h} style={{ padding:'8px 16px', fontSize:10, fontWeight:700, color:T.inkMuted,
-                                                                textTransform:'uppercase', letterSpacing:0.5, textAlign:'left', fontFamily:T.sans }}>
-                                                                {h}
-                                                            </th>
-                                                        ))}
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                {oppContacts.map((c,i) => {
-                                                    const touch = contactTouch(activities, c.id);
-                                                    const personaId = localPersonaMap[c.id] ?? c.buyerPersona ?? c.persona ?? '';
-                                                    const persona = (settings?.buyerPersonas||[]).find(p => p.id === personaId || p.name === personaId);
-                                                    const personaColor = persona?.color || T.inkMuted;
-                                                    const fullName = ((c.firstName||'')+' '+(c.lastName||'')).trim();
-                                                    const initials = fullName.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-
-                                                    const handleRemove = async (contact) => {
-                                                        const merged = (localContactIds ?? oppContactIds).filter(id => id !== contact.id);
-                                                        const mergedNames = merged.map(id => {
-                                                            const cx = (contacts||[]).find(x => x.id === id);
-                                                            return cx ? ((cx.firstName||'')+' '+(cx.lastName||'')).trim() : null;
-                                                        }).filter(Boolean);
-                                                        const name = ((contact.firstName||'')+' '+(contact.lastName||'')).trim();
-                                                        const forDeal = selectedOpp.id;   // the deal asked about; another picked since hears nothing
-                                                        // The contacts alone, as the add path sends them (state §0.198); a refusal said in the
-                                                        // section's banner, the contact left on the deal (§0.245, Q6).
-                                                        const removed = await dbWrite(`/.netlify/functions/opportunities?id=${forDeal}`, {
-                                                            method: 'PUT',
-                                                            body: JSON.stringify({ id: forDeal, contactIds: merged, contacts: contactNamesText(mergedNames) }),
-                                                        });
-                                                        if (shownOppIdRef.current !== forDeal) return;   // another deal picked since: its section hears nothing
-                                                        if (!removed.ok && removed.unknown) { setDealContactsError(maybeSaid(name || 'The contact', 'taken off this deal', removed.error)); setLocalContactIds(merged); return; }   // kept as sent (state §0.261)
-                                                        if (!removed.ok) { setDealContactsError(`${name || 'The contact'} was not taken off this deal — ${removed.error}`); return; }
-                                                        setDealContactsError('');
-                                                        setLocalContactIds(merged);
-                                                    };
-
-                                                    const handleSetPersona = async (contact, personaId) => {
-                                                        // One save at a time per contact (the review): a pick while one is out sends nothing.
-                                                        if (personaSavingRef.current.has(contact.id)) return;
-                                                        personaSavingRef.current.add(contact.id);
-                                                        try {
-                                                            // What the chip showed when the member picked, by its own fallback (§0.245): a refusal
-                                                            // puts that back — never the loaded copy, which reverted a persona that landed earlier.
-                                                            const shown = localPersonaMap[contact.id] ?? contact.buyerPersona ?? contact.persona ?? '';
-                                                            const name = ((contact.firstName||'')+' '+(contact.lastName||'')).trim();
-                                                            const forDeal = selectedOpp.id;   // the deal shown at the pick; another picked since hears nothing
-                                                            setLocalPersonaMap(prev => ({ ...prev, [contact.id]: personaId }));
-                                                            // The revert existed but was
-                                                            // unreachable: dbFetch resolves
-                                                            // for ANY status (guide 18b1),
-                                                            // so a 403 never hit the catch.
-                                                            // Only what changes (guide §18b125 rule 1): the whole loaded copy wrote every stale field.
-                                                            const rp = await dbWrite(`/.netlify/functions/contacts?id=${contact.id}`, {
-                                                                method: 'PUT',
-                                                                body: JSON.stringify({ id: contact.id, buyerPersona: personaId }),
-                                                            });
-                                                            if (shownOppIdRef.current !== forDeal) return;   // another deal picked since: its map and banner hear nothing
-                                                            // An answer that proves nothing keeps the pick and says it may have been
-                                                            // saved (state §0.261, the unknown-save rule — Jeff's Q2).
-                                                            if (!rp.ok && rp.unknown) { setDealContactsError(maybeSaid(`${name || 'The contact'}'s buyer persona`, 'saved', rp.error)); return; }
-                                                            if (!rp.ok) {
-                                                                // Only while this pick is still the one shown: a later pick stands.
-                                                                setLocalPersonaMap(prev => (prev[contact.id] === personaId ? { ...prev, [contact.id]: shown } : prev));
-                                                                setDealContactsError(`${name || 'The contact'}'s buyer persona was not saved — ${rp.error}`);
-                                                                return;
-                                                            }
-                                                            setDealContactsError('');
-                                                        } finally {
-                                                            personaSavingRef.current.delete(contact.id);
-                                                        }
-                                                    };
-
-                                                    return (
-                                                        <tr key={c.id||i} style={{ borderBottom:`1px solid ${T.border}`, background:T.surface, verticalAlign:'middle' }}>
-                                                            <td style={{ padding:'12px 16px' }}>
-                                                                <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                                                                    <div style={{ width:32, height:32, borderRadius:'50%', background:T.ink, color:'#fbf8f3',
-                                                                        fontSize:11, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
-                                                                        {initials}
-                                                                    </div>
-                                                                    <div>
-                                                                        <div style={{ fontWeight:700, color:T.ink, fontSize:12.5 }}>{fullName}</div>
-                                                                        <div style={{ fontSize:10.5, color:T.inkMuted }}>
-                                                                            last touch {touch.lastTouch || '—'} · {touch.count} activities
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            </td>
-                                                            <td style={{ padding:'12px 16px', fontSize:12.5, color:T.inkMid }}>{c.title || '—'}</td>
-                                                            <td style={{ padding:'12px 16px', fontSize:12.5 }}>
-                                                                {c.email ? <a href={mailtoHref(c.email)} style={{ color:T.info, fontWeight:500, fontSize:12 }}>{c.email}</a> : <span style={{ color:T.inkMuted }}>—</span>}
-                                                            </td>
-                                                            <td style={{ padding:'12px 16px', fontSize:12.5, color:T.inkMid, fontFamily:T.sans }}>{c.phone || '—'}</td>
-                                                            <td style={{ padding:'12px 16px' }}>
-                                                                {persona ? (
-                                                                    <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'2px 8px 2px 4px',
-                                                                        borderRadius:12, background:`${personaColor}14`, border:`1px solid ${personaColor}40` }}>
-                                                                        <span style={{ width:16, height:16, borderRadius:'50%', background:personaColor, color:'#fbf8f3',
-                                                                            display:'inline-flex', alignItems:'center', justifyContent:'center',
-                                                                            fontSize:9, fontWeight:700, fontFamily:T.serif }}>
-                                                                            {(persona.name||'?')[0]}
-                                                                        </span>
-                                                                        <span style={{ fontSize:11, fontWeight:600, color:personaColor }}>{persona.name}</span>
-                                                                    </span>
-                                                                ) : <span style={{ color:T.inkMuted, fontStyle:'italic', fontSize:11 }}>—</span>}
-                                                            </td>
-                                                            <td style={{ padding:'12px 16px' }}>
-                                                                {(() => {
-                                                                    const eng = touch.tier;
-                                                                    const ec = eng==='hot' ? T.danger : eng==='cool' ? T.info : (eng==='stale'||eng==='none') ? T.inkMuted : T.warn;
-                                                                    return <span style={{ display:'inline-flex', alignItems:'center', gap:5 }}>
-                                                                        <span style={{ width:7, height:7, borderRadius:'50%', background:ec, flexShrink:0 }}/>
-                                                                        <span style={{ fontSize:11.5, color:T.inkMid, textTransform:'capitalize' }}>{eng==='none' ? 'no touches' : eng}</span>
-                                                                    </span>;
-                                                                })()}
-                                                            </td>
-                                                            <td style={{ padding:'12px 8px', textAlign:'center', width:36 }}>
-                                                                <ContactRowKebab
-                                                                    contact={{ ...c, buyerPersona: personaId }}
-                                                                    buyerPersonas={settings?.buyerPersonas || []}
-                                                                    onRemove={handleRemove}
-                                                                    onSetPersona={handleSetPersona}
-                                                                />
-                                                            </td>
-                                                        </tr>
-                                                    );
-                                                })}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                        )}
-                                    </div>
+                                {selectedOpp && (
+                                    <DealPeoplePanel key={selectedOpp.id} deal={selectedOpp} contacts={contacts} logs={activities}
+                                        buyerPersonas={settings?.buyerPersonas || []} canEdit={canEditCrm(userRole)}
+                                        saves={{ peopleOut, setPeopleOut, personaOut, setPersonaOut, peopleSaid, setPeopleSaid }}/>
                                 )}
 
                                 {/* ── Section 4: Stage progression & activity ── */}

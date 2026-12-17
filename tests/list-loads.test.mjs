@@ -524,6 +524,7 @@ const TEAM_NAMED = {
     'src/Tabs/AdminView.jsx': 'the cards and the check, as read (cardSettings)',
     'src/utils/settingsCards.js': 'the same: no team counts nothing, and passes no check (settings-cards)',
     'src/Tabs/QuotesTab.jsx': 'an approver\'s name by id',
+    'src/utils/reportQuery.js': 'the report engine, whose a record is by id (§0.364): run by the Reports tab and Home, which wait for the team (TAB_LISTS), and by the delivery job over the org\'s own roster read',
     'src/components/layout/AppHeader.jsx': 'a comment, and a rename of one row', 'src/components/layout/ModalLayer.jsx': 'handed to the team import, which waits (TEAM_LISTS)',
     'src/components/modals/CoachingNoteDialog.jsx': 'whom a note is to: none to pick, none sent', 'src/components/modals/OpportunityModal.jsx': 'a rep picker: none to pick, the one stored kept', 'src/components/rails/AccountRail.jsx': 'the same',
     'src/components/rails/ContactRail.jsx': 'the same; an owner named from it says a team that was not read (below)', 'src/components/rails/TaskRail.jsx': 'the same', 'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx': 'a comment: it reads the technicians',

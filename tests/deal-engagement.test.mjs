@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
     activityContactIds, contactIndex, listedContacts, personLabel, engagementByContact,
-    engagedContacts, engagedLabel, dealCommittee, withoutPerson, onDealOf,
+    engagedContacts, engagedLabel, dealCommittee, withoutPerson, onDealOf, NO_NAME,
 } from '../src/utils/dealEngagement.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -182,6 +182,35 @@ test('the deal\'s text: a comma inside a title is one person; an unclosed "(" fa
     for (const v of [null, undefined, '', ['Ann Lee']]) assert.deepEqual(listedContacts(v), []);
     assert.equal(personLabel({ name: 'Ann Lee', title: 'CFO' }), 'Ann Lee (CFO)');
     assert.equal(personLabel({ name: 'Ann Lee', title: '' }), 'Ann Lee');
+});
+
+test('a linked contact whose name holds a comma is one person, named and taken off whole; the same words for nobody linked stay as they are read', () => {
+    const SAM = person('c_sam', 'Sam', 'Low, Jr.', 'CFO');
+    const ANA = person('c_ana', 'Cora', 'Ana');
+    const text = 'Cora Ana, Sam Low, Jr. (CFO)';   // as the deal window writes it
+    const touched = [act('s', 'Call', '2026-10-05', ['c_sam'])];
+    const p = dealCommittee({ contactIds: ['c_ana', 'c_sam'], contacts: text }, [ANA, SAM], touched);
+    assert.deepEqual(p.map((x) => [x.id, x.name, x.slots, x.raws, x.engagement.count]), [['c_ana', 'Cora Ana', [0], ['Cora Ana'], 0], ['c_sam', 'Sam Low, Jr.', [1, 2], ['Sam Low, Jr. (CFO)'], 1]], 'REGRESSION: one person, three rows');
+    assert.deepEqual(withoutPerson([text], ['c_ana', 'c_sam'], p[1]), { contacts: ['Cora Ana'], contactIds: ['c_ana'] }, 'REGRESSION: a piece of the name left');
+    // In line again, the person a viewer does not hold keeps the name at their place; out of line, found by the whole name.
+    assert.deepEqual(dealCommittee({ contactIds: ['c_ana', 'c_sam'], contacts: text }, [SAM], []).map((x) => x.name), ['Cora Ana', 'Sam Low, Jr.']);
+    assert.deepEqual(dealCommittee({ contactIds: ['c_sam'], contacts: 'Zed, sam low, jr., Bo' }, [SAM], []).map((x) => [x.name, x.slots]), [['Sam Low, Jr.', [1, 2]], ['Zed', [0]], ['Bo', [3]]]);
+    assert.deepEqual(dealCommittee({ contactIds: ['c_ana'], contacts: text }, [ANA, SAM], []).map((x) => x.name), ['Cora Ana', 'Sam Low', 'Jr.']);
+});
+
+test('a linked contact whose comma name the text holds twice is one person: every piece of both places taken off', () => {
+    const SAM = person('c_sam', 'Sam', 'Low, Jr.', 'CFO');
+    const texts = ['Sam Low, Jr. (CFO)', 'Bo Bee', 'Sam Low, Jr.'];
+    const [p, bo] = dealCommittee({ contactIds: ['c_sam'], contacts: texts.join(', ') }, [SAM], []);
+    assert.deepEqual([p.id, p.slots, p.raws, bo.name], ['c_sam', [0, 1, 3, 4], ['Sam Low, Jr. (CFO)', 'Sam Low, Jr.'], 'Bo Bee']);
+    assert.deepEqual(withoutPerson(texts, ['c_sam'], p), { contacts: ['Bo Bee'], contactIds: [] }, 'REGRESSION: a piece of the name left');
+});
+
+test('the place of a linked person nobody can name is no name: nobody by it, and no row of its own', () => {
+    assert.deepEqual(listedContacts(`${NO_NAME}, Ann Lee`).map((t) => t.name), ['', 'Ann Lee']);
+    const deal = { contactIds: ['c_x', 'c_ann'], contacts: `${NO_NAME}, Ann Lee` };
+    assert.deepEqual(dealCommittee(deal, [], []).map((x) => [x.id, x.name]), [['c_x', ''], ['c_ann', 'Ann Lee']]);
+    assert.deepEqual(dealCommittee({ ...deal, contactIds: ['c_ann'] }, [person('c_ann', 'Ann', 'Lee')], []).map((x) => x.name), ['Ann Lee']);
 });
 
 test('everyone the activities name, latest touch first — on the committee or not; a contact the caller lacks has no name', () => {

@@ -83,10 +83,11 @@ test('WIRING (3): the deal emails name who acted, never the Clerk id; a rep\'s o
     // To the deal's owner, by app id, never of their own act (state §0.304): every send through maybeEmail, its first line the rule.
     for (const x of ['            if (stageChanged) {\n                const isClosedWon  =', '            if (!stageChanged) {\n                await maybeEmail(upserted, me.id, \'opportunityUpdated\', {', "await maybeEmail(upserted, me.id, 'dealClosed', {", "await maybeEmail(upserted, me.id, 'stageChanged', {",
         "            await maybeEmail(inserted, creatorId, 'opportunityCreated', {", "                        if (op.op === 'add') {\n                            await maybeEmail(written, applied.note.authorId, 'commentAdded', {",
+        "                    await maybeEmail(written, me.id, 'opportunityUpdated', {",   // a contact added or taken off (state §0.364)
         'async function maybeEmail(deal, actorId, alertType, templateArgs, orgId) {\n    if (!mailsOwner(deal, actorId)) return;\n    try {\n        const owner = ownerToMail(deal, await dealOwnerRow(deal.ownerId, orgId), orgId);\n        if (!owner) {',
         "        if (!shouldSendInstant(owner, alertType)) {", '            to: owner.email,\n            ...emailTemplates[alertType]({ ...templateArgs, repName: owner.name || \'there\', orgId }),',
         'const [row] = await db.select({ id: users.id, orgId: users.orgId, name: users.name, email: users.email, profile: users.profile, active: users.active })\n        .from(users)\n        .where(and(eq(users.id, ownerId), eq(users.orgId, orgId)));\n    return row || null;\n}']) assert.equal(count(s, x), 1, x);
-    assert.equal(count(s, 'await maybeEmail('), 5, 'five sends, each one of these');
+    assert.equal(count(s, 'await maybeEmail('), 6, 'six sends, each one of these');
     assert.ok(!/eq\(users\.name|getRepUser|repName:\s+rep|\.note\.author !==|ownMove/.test(s), 'REGRESSION: a recipient or an own act by name');
     for (const slot of ['closedBy:      actedBy,', 'changedBy:     actedBy,', 'updatedBy:     actedBy,', "createdBy:     creatorName || 'Someone',", "commentBy:     applied.note.author || 'Someone',"]) assert.ok(s.includes(slot), slot);
 });

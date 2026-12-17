@@ -1,5 +1,5 @@
 import { db } from '../../db/index.js';
-import { opportunities, users, accounts } from '../../db/schema.js';
+import { opportunities, users, accounts, contacts } from '../../db/schema.js';
 import { eq, asc, and, inArray, isNull, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
 // The read rule, imported directly so a suite that mocks auth.mjs still runs it.
@@ -22,6 +22,11 @@ import { partialRows } from './_sanitize.mjs';
 import { applyStageChanges, moveDayOf, stageMoveOf, resolveStageChange } from './_stage.mjs';
 // A deal's team notes, one operation at a time (state §0.236): the rules, shared with the deal window.
 import { noteOpOf, applyNoteOp, notesOf, NOTE_WORDS } from '../../src/utils/dealNotes.js';
+// Its people, one change at a time (state §0.364): the rules, shared with Reports.
+import { peopleOpOf, applyPeopleOp, stillNames, PEOPLE_WORDS } from '../../src/utils/dealPeople.js';
+import { contactsReadable } from '../../src/utils/quoteRecipient.js';
+import { crmReadScope } from '../../src/utils/roles.js';
+import { notInOrg } from '../../src/utils/linkIds.js';
 // A deal's close-date history (state §0.239): the words a refusal says, and a move's from → to.
 import { HISTORY_WORDS, moveWords, isDay } from '../../src/utils/dealHistory.js';
 // What a create may name of those lists (state §0.252): none with anything in it.
@@ -54,6 +59,10 @@ const DEAL_LINKS = [{ key: 'contactIds', kind: 'contact', shape: 'many' }, { key
 const notesStill = (stored) => (stored == null
     ? isNull(opportunities.comments)
     : sql`${opportunities.comments} = ${JSON.stringify(stored)}::jsonb`);
+// A deal's people still as read (state §0.364): its contact ids and its contacts text, each NULL when it stored none.
+const peopleStill = (deal) => and(
+    deal.contactIds == null ? isNull(opportunities.contactIds) : sql`${opportunities.contactIds} = ${JSON.stringify(deal.contactIds)}::jsonb`,
+    deal.contacts == null ? isNull(opportunities.contacts) : eq(opportunities.contacts, deal.contacts));
 // A stage move's entry appended to the history AS STORED, in the write itself (state §0.236) — never a list a
 // body sent, never one read before the write.
 const historyWith = (entry) => sql`(CASE WHEN jsonb_typeof(${opportunities.stageHistory}) = 'array' THEN ${opportunities.stageHistory} ELSE '[]'::jsonb END) || ${JSON.stringify([entry])}::jsonb`;
@@ -688,6 +697,54 @@ export const handler = async (event) => {
                 }
                 return { statusCode: 409, headers, body: JSON.stringify({ error: NOTE_WORDS.busy, comments: notesOf(stored.comments) }) };
             }
+            // ── The deal's people: one operation on them as stored (state §0.364; guide §18b119) ──
+            // { id, people: { op: 'add', contactIds } | { op: 'remove', contactId } | { op: 'remove', name } }, alone. An id
+            // added is a live contact of this org — one merged away, the contact it was merged into; a name is taken off only
+            // where no id accounts for it; the text moves with the ids. Compare-and-set against both as read; a change already
+            // made answers the deal as it stands. A contact the caller's own list withholds (a rep's: a colleague's) is refused as
+            // one not in the org is, and never named to them by what their change writes.
+            if ('people' in data) {
+                if (Object.keys(data).some(k => k !== 'id' && k !== 'people')) return { statusCode: 400, headers, body: JSON.stringify({ error: PEOPLE_WORDS.alone }) };
+                const op = peopleOpOf(data.people);
+                if (op.error) return { statusCode: 400, headers, body: JSON.stringify({ error: op.error }) };
+                const me = await resolveCaller(userId, orgId);
+                const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
+                let stored = existing;
+                for (let attempt = 0; attempt < 3; attempt++) {
+                    const links = op.op === 'add' ? await checkLinks(DEAL_LINKS, { contactIds: op.contactIds }, stored, orgId) : { set: {} };
+                    if (links.error) return { statusCode: links.status, headers, body: JSON.stringify({ error: links.error, field: links.field }) };
+                    // The org's contacts, the merged-away ones too: they name who is on the deal, and follow a merge to whom it kept.
+                    const directory = await db.select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, title: contacts.title, mergedIntoId: contacts.mergedIntoId, ownerId: contacts.ownerId })
+                        .from(contacts).where(eq(contacts.orgId, orgId));
+                    const readable = new Set(contactsReadable(directory, crmReadScope(userRole), me.id));
+                    const now = applyPeopleOp(stored, { ...op, ...links.set }, directory.map(c => ({ ...c, unread: !readable.has(c) })));
+                    if (now?.unread) return { statusCode: 404, headers, body: JSON.stringify({ error: notInOrg('contact'), field: 'contactIds' }) };
+                    if (!now && stillNames(stored, op)) return { statusCode: 409, headers, body: JSON.stringify({ error: PEOPLE_WORDS.linked }) };
+                    if (!now) return { statusCode: 200, headers, body: JSON.stringify({ opportunity: stored }) };
+                    const [written] = await db.update(opportunities)
+                        .set({ contactIds: now.contactIds, contacts: now.contacts, updatedAt: new Date() })
+                        .where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId), peopleStill(stored), mine))
+                        .returning();
+                    if (written) {
+                        // The "updated" email, as this change sent it before §0.364 (to the deal's owner, never of their own act).
+                        await maybeEmail(written, me.id, 'opportunityUpdated', {
+                            dealName:      written.opportunityName || 'Deal',
+                            account:       written.account,
+                            arr:           written.arr,
+                            stage:         written.stage,
+                            updatedBy:     me.name || 'Someone',
+                            opportunityId: written.id,
+                        }, orgId);
+                        return { statusCode: 200, headers, body: JSON.stringify({ opportunity: written }) };
+                    }
+                    [stored] = await db.select().from(opportunities).where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId)));
+                    if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
+                    // Reassigned since the check (state §0.275): refused as assertOwnership refuses, never tried again.
+                    const refusedNow = await assertOwnership({ table: opportunities, entity: 'opportunity', id: data.id, orgId, userId, userRole, headers, row: stored });
+                    if (refusedNow) return refusedNow;
+                }
+                return { statusCode: 409, headers, body: JSON.stringify({ error: PEOPLE_WORDS.busy }) };
+            }
             // A whole notes list is never written (state §0.236): a screen's list is its copy, and a copy older than
             // the stored list erased the notes posted since.
             if ('comments' in data) return { statusCode: 400, headers, body: JSON.stringify({ error: NOTE_WORDS.wholeList }) };
@@ -777,6 +834,8 @@ export const handler = async (event) => {
             // A save that moves no stage writes none, nor what follows one (state §0.302): a stage renamed, or a move landed, since the
             // read stands whole — never the new stage beside the old one's dates.
             if (!move) for (const k of ['stage', 'stageChangedDate', 'wonDate', 'lostReason', 'lostCategory', 'lostDate', 'probability']) if (k === 'stage' || k === 'stageChangedDate' || !(k in data)) delete updateData[k];
+            // Nor its contacts, where the body names none (state §0.364): one added or taken off since the read stands.
+            for (const k of ['contactIds', 'contacts']) if (!(k in data)) delete updateData[k];
             if (!closeNamed) { delete updateData.forecastedCloseDate; if (!('closeQuarter' in data)) delete updateData.closeQuarter; }
             // §0.250: a save that lands as an insert (the deal deleted between its read and its write) keeps the maker it read; the body never names it.
             const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)

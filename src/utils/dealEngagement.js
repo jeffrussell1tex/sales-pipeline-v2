@@ -27,7 +27,7 @@
 // given the id of the one contact the caller holds by that whole name (contactDeals.js's
 // rule: any case, never a prefix), else none. Each row says which ids and which places in
 // the text it stands for, so the deal form's × removes the person it shows.
-import { dealNamesContact } from './contactDeals.js';
+import { dealNamesContact, legacyEntryNames } from './contactDeals.js';
 import { dayOf } from './reportPeriod.js';
 
 const fullName = (c) => `${c?.firstName || ''} ${c?.lastName || ''}`.trim();
@@ -58,6 +58,16 @@ const asIndex = (directory) => (directory?.byId instanceof Map ? directory : con
 const heldAs = (ix, id) => ix.byId.get(id) || ix.list.find((c) => c.id !== id && ix.survivor(c.id) === id) || null;
 const nameFor = (ix, id) => fullName(heldAs(ix, id));
 
+// What a deal's text writes for a person linked to it whom nobody can name — a contact with no name, or one deleted since: it
+// holds their place, so the other names stay in line with the ids (state §0.364; dealPeople.js writes it). Read as no name.
+export const NO_NAME = '(no name)';
+const entryOf = (raw) => {
+    const at = raw.indexOf(' (');
+    return at > 0 && raw.endsWith(')')
+        ? { raw, name: raw.slice(0, at).trim(), title: raw.slice(at + 2, -1).trim() }
+        : { raw, name: raw === NO_NAME ? '' : raw, title: '' };
+};
+
 /**
  * A deal's contacts text as [{ raw, name, title }], split on the commas outside
  * parentheses — "Grace Kim (VP, Operations)" is one person — each "Name (Title)" or
@@ -75,12 +85,36 @@ export function listedContacts(text) {
     }
     parts.push(cur);
     if (depth > 0) parts = text.split(', ');
-    return parts.map((p) => p.trim()).filter(Boolean).map((raw) => {
-        const at = raw.indexOf(' (');
-        return at > 0 && raw.endsWith(')')
-            ? { raw, name: raw.slice(0, at).trim(), title: raw.slice(at + 2, -1).trim() }
-            : { raw, name: raw, title: '' };
-    });
+    return parts.map((p) => p.trim()).filter(Boolean).map(entryOf);
+}
+
+/** An entry with every "(" closed: one left open makes the whole text split at each comma, a colleague's title too. */
+export const closedEntry = (raw) => {
+    let open = 0;
+    for (const ch of raw) open = ch === '(' ? open + 1 : ch === ')' ? Math.max(0, open - 1) : open;
+    return raw + ')'.repeat(open);
+};
+
+// A contact's whole name as the text gives it back, lower case: one with a comma or a bracket of its own comes back split.
+const nameInText = (c) => {
+    const name = fullName(c);
+    return (/[,(]/.test(name) ? listedContacts(closedEntry(name)).map((t) => t.raw).join(', ') : name).toLowerCase();
+};
+
+/** Whether an entry of the deal's text, as written, names the contact whole: "Sam Low" never names "Sam Low, Jr.". */
+export const entryNamesWhole = (raw, c) => legacyEntryNames(raw, nameInText(c));
+
+// The entries, the pieces of a linked contact's own name one again ("Sam Low, Jr." was split at its comma). at: the places
+// in the split an entry stands for.
+function withWholeNames(listed, contacts) {
+    const split = contacts.map(nameInText).map((name) => ({ name, n: listedContacts(name).length })).filter((s) => s.n > 1);
+    const out = [];
+    for (let j = 0; j < listed.length; j += out.at(-1).at.length) {
+        const joined = (n) => listed.slice(j, j + n).map((t) => t.raw).join(', ');
+        const n = split.find((s) => legacyEntryNames(joined(s.n), s.name))?.n || 1;
+        out.push({ ...entryOf(joined(n)), at: Array.from({ length: n }, (_, i) => j + i) });
+    }
+    return out;
 }
 
 /** A person as the deal's text writes one: "First Last (Title)", or the name alone. */
@@ -132,18 +166,19 @@ export function engagedLabel(p) {
 }
 
 /**
- * The deal's people, one row each: [{ key, id, rawIds, slots, name, title, engagement }].
+ * The deal's people, one row each: [{ key, id, rawIds, slots, raws, name, title, engagement }].
  * Its contactIds first — as survivors, once each (rawIds: the deal's ids the row stands
  * for) — named by the caller's contacts or, for an id they do not hold, by the deal's
  * text at the same place when the text lines up with the ids; then each name in the text
- * no id accounts for. slots: the places in the text the row stands for. engagement: the
- * row's touches among `activities` (the deal's own); a row with no id has none.
+ * no id accounts for. slots: the places in the text the row stands for; raws: its entries there, as written. engagement: the
+ * row's touches among `activities` (the deal's own); a row with no id has none. whole: more contacts whose comma names are read
+ * whole, linked or not (dealPeople.js's add reads the org's: "Sam Low, Jr." the text alone names is one entry, and his).
  */
-export function dealCommittee(deal, directory, activities) {
+export function dealCommittee(deal, directory, activities, whole = []) {
     const ix = asIndex(directory);
     const touches = engagementByContact(activities, ix.survivor);
-    const listed = listedContacts(deal?.contacts);
-    const names = (t, c) => !!c && dealNamesContact({ contacts: t.raw }, c);
+    // An entry made of a comma name's pieces names that person alone, never another by a piece ("Sam Low" of "Sam Low, Jr.").
+    const names = (t, c) => !!c && (t.at.length > 1 ? entryNamesWhole(t.raw, c) : dealNamesContact({ contacts: t.raw }, c) || entryNamesWhole(t.raw, c));
     const rows = [];
     for (const raw of Array.isArray(deal?.contactIds) ? deal.contactIds : []) {
         if (typeof raw !== 'string' || !raw) continue;
@@ -152,18 +187,19 @@ export function dealCommittee(deal, directory, activities) {
         if (seen) seen.rawIds.push(raw);
         else rows.push({ id, rawIds: [raw], contact: heldAs(ix, id) || ix.byId.get(raw) || null });
     }
+    const listed = withWholeNames(listedContacts(deal?.contacts), [...rows.map((r) => r.contact).filter(Boolean), ...(Array.isArray(whole) ? whole : [])]);
     // In line: one name per id; a contact the caller holds is named at its own place, or
     // nowhere (renamed) — and then its place names no OTHER contact the caller holds (an
-    // old × by index could leave a kept name at a removed person's id).
-    const aligned = listed.length === rows.length && rows.every((r, i) => !r.contact
+    // old × by index could leave a kept name at a removed person's id). An id the caller does
+    // not hold takes one entry, never a comma name read whole: that is its owner's.
+    const aligned = listed.length === rows.length && rows.every((r, i) => (!r.contact && listed[i].at.length === 1)
         || names(listed[i], r.contact)
         || (!listed.some((t) => names(t, r.contact))
             && !ix.list.some((c) => ix.survivor(c.id) !== r.id && names(listed[i], c))));
     const used = new Set();
     const slotOf = (r, i) => {
         if (aligned) return i;
-        if (!r.contact) return -1;
-        return listed.findIndex((t, j) => !used.has(j) && names(t, r.contact));
+        return listed.findIndex((t, j) => !used.has(j) && (nameInText(r.contact) ? names(t, r.contact) : t.raw === NO_NAME));
     };
     const person = (key, id, rawIds, contact, slot) => {
         if (slot >= 0) used.add(slot);
@@ -171,7 +207,8 @@ export function dealCommittee(deal, directory, activities) {
             key,
             id,
             rawIds,
-            slots: slot >= 0 ? [slot] : [],
+            slots: slot >= 0 ? [...listed[slot].at] : [],
+            raws: slot >= 0 ? [listed[slot].raw] : [],
             name: fullName(contact) || listed[slot]?.name || '',
             title: contact ? contact.title || '' : listed[slot]?.title || '',
             engagement: (id && touches.get(id)) || NO_TOUCH,
@@ -180,11 +217,11 @@ export function dealCommittee(deal, directory, activities) {
     const people = rows.map((r, i) => person(r.id, r.id, r.rawIds, r.contact, slotOf(r, i)));
     // A name no id accounts for — a deal saved before ids, or a name typed beside them.
     listed.forEach((t, j) => {
-        if (used.has(j)) return;
+        if (used.has(j) || t.raw === NO_NAME) return;
         const hits = [...new Set(ix.list.filter((c) => names(t, c)).map((c) => ix.survivor(c.id)))];
         const id = hits.length === 1 ? hits[0] : null;
         const same = people.find((p) => (id ? p.id === id : !p.id && p.name.toLowerCase() === t.name.toLowerCase()));
-        if (same) { same.slots.push(j); used.add(j); return; }
+        if (same) { same.slots.push(...t.at); same.raws.push(t.raw); used.add(j); return; }
         people.push(person(id || `listed-${j}`, id, [], id ? ix.byId.get(id) || null : null, j));
     });
     return people;

@@ -19,12 +19,12 @@
 // never sets them.
 import { db }            from '../../db/index.js';
 import { savedReports, users } from '../../db/schema.js';
-import { eq, and, or, desc } from 'drizzle-orm';
+import { eq, and, or, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireWrite, isAdmin } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { cleanDelivery, deliverySummary } from '../../src/utils/reportDelivery.js';
-import { noAddresses } from '../../src/utils/reportDelivery.js';
+import { noAddresses, TEMPLATE_NOT_SENT } from '../../src/utils/reportDelivery.js';
 import { namedByMaker } from '../../src/utils/reportMaker.js';
 import { deliverReport } from './report-deliveries.mjs';
 
@@ -62,6 +62,7 @@ const deliveryFor = async (bodyDelivery, existingDelivery, orgId) => {
         d.emailTo = d.emailTo.filter(id => ids.has(id));
     }
     const prior = cleanDelivery(existingDelivery);
+    d.lastRunAt       = prior?.lastRunAt ?? null;
     d.lastDeliveredAt = prior?.lastDeliveredAt ?? null;
     d.lastSentAt      = prior?.lastSentAt ?? null;
     d.lastError       = prior?.lastError ?? null;
@@ -96,6 +97,27 @@ const configFor = (bodyConfig, existingConfig, delivery) => {
     if (delivery) base.delivery = delivery;
     return Object.keys(base).length ? base : null;
 };
+
+// The job's stamps as the row holds them when this is written, never as it was read (state §0.364): a save that read the
+// report before the job took its slot put the old ones back — the report went again, or one that went kept "did not
+// finish". Words that hold an address (from before §0.298) are stored as they were read, cleaned.
+const held = (key) => sql`${savedReports.config}->'delivery'->${sql.raw(`'${key}'`)}`;
+const storedConfig = (config) => (!config?.delivery ? config
+    : sql`jsonb_set(${JSON.stringify(config)}::jsonb, '{delivery}', ${JSON.stringify(config.delivery)}::jsonb || jsonb_build_object(
+        'lastRunAt', ${held('lastRunAt')}, 'lastDeliveredAt', ${held('lastDeliveredAt')}, 'lastSentAt', ${held('lastSentAt')},
+        'lastError', case when (${held('lastError')})::text like '%@%' then ${JSON.stringify(config.delivery.lastError)}::jsonb else ${held('lastError')} end))`);
+
+// The config after a save that names no schedule (state §0.364): the body's own keys over the config as the row holds it when
+// this is written, its schedule with it — one read before another save turned it off was put back, and the report went again.
+// No key named: the config is not written.
+const keysStored = (bodyConfig) => {
+    const keys = configFor(bodyConfig, null, null);
+    return keys ? sql`(case when jsonb_typeof(${savedReports.config}) = 'object' then ${savedReports.config} else '{}'::jsonb end) || ${JSON.stringify(keys)}::jsonb` : undefined;
+};
+
+// A schedule a request turns on for a template (config.templateId) — what it is once saved — is refused in words.
+const templateScheduled = (data, config) => cleanDelivery(data.delivery)?.enabled === true && !!config?.templateId;
+const refusedTemplate = { statusCode: 400, headers, body: JSON.stringify({ error: TEMPLATE_NOT_SENT, field: 'delivery' }) };
 
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
@@ -152,6 +174,7 @@ export const handler = async (event) => {
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            if (templateScheduled(data, data.config)) return refusedTemplate;
             const delivery = 'delivery' in data ? await deliveryFor(data.delivery, null, orgId) : null;
             const payload = sanitize({
                 ...data, orgId, ownerId: userId, config: configFor(data.config, null, delivery),
@@ -179,22 +202,23 @@ export const handler = async (event) => {
             const existing = await rowOf(data.id);
             if (!existing) return notFound;
             if (!mayTouch(existing)) return forbiddenOwner;
-            const delivery = 'delivery' in data
-                ? await deliveryFor(data.delivery, existing.config?.delivery, orgId)
-                : (cleanDelivery(existing.config?.delivery) || null);
+            if (templateScheduled(data, { ...existing.config, ...data.config })) return refusedTemplate;
+            const config = 'delivery' in data
+                ? storedConfig(configFor(data.config, existing.config, await deliveryFor(data.delivery, existing.config?.delivery, orgId)))
+                : keysStored(data.config);
             const merged = sanitize({
                 ...existing, ...data,
                 orgId,
                 ownerId:   existing.ownerId,                       // never the caller's
                 ownerName: existing.ownerName ?? null,                 // the stored one, never a body's (§0.250)
                 isShared:  'isShared' in data ? data.isShared === true : existing.isShared === true,
-                config:    configFor(data.config, existing.config, delivery),
             });
-            const { id, ...set } = merged;
-            const [updated] = await db.update(savedReports)
-                .set({ ...set, updatedAt: new Date() })
+            const { id, config: _asRead, ...set } = merged;
+            const [saved] = await db.update(savedReports)
+                .set({ ...set, config, updatedAt: new Date() })
                 .where(and(eq(savedReports.id, id), eq(savedReports.orgId, orgId)))
                 .returning();
+            const updated = addressesOff(saved);
             // One event per gesture (§0.143): a schedule carries the schedule in words,
             // a share toggle is its own event, everything else is an update.
             const action = 'delivery' in data ? 'saved_report.scheduled' : ('isShared' in data && !('name' in data) && !('dims' in data)) ? (data.isShared ? 'saved_report.shared' : 'saved_report.unshared') : 'saved_report.updated';

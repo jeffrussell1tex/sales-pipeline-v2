@@ -173,6 +173,7 @@ One commit per verified batch; doc patch in the same commit.
   Since §0.361 Reports (B7): its role gate and its Rep / Team / Territory slice are sets of member ids, every list under them `recordsIn` the set (guide §18b179 rule 12; THE GUARD, tests/report-scope.test.mjs).
   Since §0.362 Reports' figures (B8, B9): the sellers' own wins by id over their quota, `arr` alone, a deal in its `periodDayOf`; Home's pinned reports read `roleGateOf` / `reportDataIn` (guide §18b179 rule 13).
   Since §0.363 Activity History (B10): its pickers and a report's record filter `historyListsOf`; a saved history names its record by id, its rows the screen's (guide §18b179 rule 14).
+  Since §0.364 the report engine and deliveries (B11): a report's owners by id, an email what its owner's Reports tab shows, its slot taken before any send (guide §18b179 rule 15).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow
@@ -272,7 +273,8 @@ One commit per verified batch; doc patch in the same commit.
   with the member's name and id; no body names the list (refused); a save
   not naming the date keeps it; the deal window sends it only when changed
   there and opens an undated deal empty; a restore keeps the histories
-  entry by entry, by shape (`src/utils/dealHistory.js`).
+  entry by entry, by shape (`src/utils/dealHistory.js`). Since §0.364 a deal's contacts change in
+  Reports by one operation, `{ id, people: { op } }` (src/utils/dealPeople.js; guide §18b119).
 - A link a message to a member carries is built by `appLink` and read by
   App.jsx's one reader (`takeAppLink`, src/utils/appLinks.js, guide §18b120):
   a record's link names it and its org; the reader opens it from the

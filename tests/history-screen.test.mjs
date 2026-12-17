@@ -14,6 +14,7 @@ import { rosterById } from '../src/utils/recordOwner.js';
 import { PRINT_BLOCKED } from '../src/utils/refusalWords.js';
 import { isoLocal, timelineBucket } from '../src/utils/dateLocal.js';
 import { keptMemos } from './helpers/keptReact.mjs';
+import { settled } from './helpers/settled.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -62,17 +63,21 @@ const LOGS = { activities: [
 const HELD = ["const [historySubTab, setHistorySubTab] = React.useState('account');", "const [selectedAccountId, setSelectedAccountId] = React.useState('');", "const [selectedContactId, setSelectedContactId] = React.useState('');",
     "const [selectedOppId,     setSelectedOppId]     = React.useState('');", "const [period, setPeriod] = React.useState('6months');", "const [oppPeriod, setOppPeriod] = React.useState('all');", "const [showFilter, setShowFilter] = React.useState('all');",
     'const [accOpen, setAccOpen] = React.useState(false);', 'const [conOpen, setConOpen] = React.useState(false);', 'const [printBlockedAt, setPrintBlockedAt] = React.useState(null);', 'const [ownerMailNote, setOwnerMailNote] = React.useState(null);',
-    'const [printBlockedOn, setPrintBlockedOn] = useState(null);', "const [oppSearch, setOppSearch] = React.useState('');", "const [conSearch, setConSearch] = React.useState('');"];
+    'const [oppOpen, setOppOpen] = React.useState(false);', 'const [printBlockedOn, setPrintBlockedOn] = useState(null);', "const [oppSearch, setOppSearch] = React.useState('');", "const [conSearch, setConSearch] = React.useState('');",
+    'const [peopleOut,  setPeopleOut]  = React.useState(() => new Set());', 'const [personaOut, setPersonaOut] = React.useState(() => new Map());', 'const [peopleSaid, setPeopleSaid] = React.useState(() => new Map());',
+    'const [addingPeople, setAddingPeople] = React.useState(false);', 'const [open,       setOpen]       = React.useState(false);', 'const [rect,       setRect]       = React.useState(null);', 'const [showPersona,setShowPersona]= React.useState(false);',
+    'const [selected, setSelected] = React.useState(new Set());'];
 let tab = null;
-const pressed = [];
+const pressed = [], handed = [], items = [], links = [];   // of the last drawing: its buttons, what each part of the screen was handed, the rows of a ⋮ or a picker, the addresses its links open
 let onScreen = {};   // what the last drawing held: a state's setter writes there, whichever drawing it was kept from, as React's does
 const React = require('react');
 const wordsOf = (c) => (Array.isArray(c) ? c.map(wordsOf).join('') : typeof c === 'string' || typeof c === 'number' ? String(c) : '');
+const allWordsOf = (c) => (Array.isArray(c) ? c.map(allWordsOf).join('') : c?.props ? allWordsOf(c.props.children) : wordsOf(c));
 const memos = keptMemos();   // what the screen works out once and keeps between drawings (tests/helpers/keptReact.mjs)
 // The screen's clock: the real one, or the day a drawing is given (`now`).
 let clock = null, drawnAt;   // drawnAt: the last drawing's `now`
 class ScreenDate extends Date { constructor(...a) { super(...(a.length || !clock ? a : [clock.getTime()])); } static now() { return (clock || new Date()).getTime(); } }
-const REACT = { ...React, ...memos.hooks, useLayoutEffect: () => {}, createElement: (type, props, ...kids) => { if (type === 'button') pressed.push({ words: wordsOf(kids).trim(), press: props?.onClick, off: props?.disabled }); return React.createElement(type, props, ...kids); } };
+const REACT = { ...React, ...memos.hooks, useLayoutEffect: () => {}, createElement: (type, props, ...kids) => { if (type === 'button') pressed.push({ words: wordsOf(kids).trim(), press: props?.onClick, off: props?.disabled }); if (type === 'div' && props?.onClick) items.push({ words: allWordsOf(kids).trim(), press: props.onClick }); if (type === 'a') links.push(props?.href); if (typeof type === 'function') handed.push({ name: type.name, key: props?.key, props }); return React.createElement(type, props, ...kids); } };
 const built = () => {
     if (tab) return tab;
     let contents = read('src/Tabs/ReportsTab.jsx');
@@ -80,7 +85,7 @@ const built = () => {
         assert.equal(contents.split(line).length, 2, line);
         contents = contents.replace(line, () => line.replace(/(React\.)?useState\((.*)\);$/, (_, r, d) => `globalThis.__hs.hold('${line.match(/\[(\w+)/)[1]}', ${d});`));
     }
-    const out = buildSync({ stdin: { contents: `${contents}\nexport { AppProvider } from '../AppContext.jsx';`, resolveDir: fileURLToPath(new URL('src/Tabs/', ROOT)), loader: 'jsx' },
+    const out = buildSync({ stdin: { contents: `${contents}\nexport { AppProvider } from '../AppContext.jsx'; export { setRequestOrg } from '../utils/storage';`, resolveDir: fileURLToPath(new URL('src/Tabs/', ROOT)), loader: 'jsx' },
         bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
         banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
     const m = { exports: {} };
@@ -88,7 +93,7 @@ const built = () => {
     new Function('require', 'module', 'exports', 'Date', out.outputFiles[0].text)((id) => (id === '@clerk/clerk-react' ? clerk : id === 'react' ? REACT : require(id)), m, m.exports, ScreenDate);
     return (tab = m.exports);
 };
-const ROLE = { Admin: 'usr_ada', Manager: 'usr_mia', Dispatcher: 'usr_ada', User: 'usr_ana' };
+const ROLE = { Admin: 'usr_ada', Manager: 'usr_mia', Dispatcher: 'usr_ada', User: 'usr_ana', ReadOnly: 'usr_ana' };
 const draw = (held, { subTab = 'history', role = 'Admin', me = ROLE[role], over = {}, now = null } = {}) => {
     const { default: ReportsTab, AppProvider } = built();
     const ctx = { settings: { users: USERS, teams: [{ id: 'team_w', name: 'West' }], territories: [], fiscalYearStart: '1', funnelStages: [{ name: 'Qualification', weight: 10 }, { name: 'Proposal', weight: 40 }, { name: 'Contract' }] },
@@ -97,9 +102,9 @@ const draw = (held, { subTab = 'history', role = 'Admin', me = ROLE[role], over 
         isMobile: false, setViewingAccount: () => {}, showConfirm: () => {}, myProfileHere: null, myIdHere: me, loads: {}, activeOrgId: ORG, settingsOrgId: ORG, ...over };
     const was = globalThis.localStorage;
     globalThis.localStorage = { getItem: (k) => (k === 'tab:reports:subTab' ? subTab : null), setItem: () => {}, removeItem: () => {} };
-    globalThis.__hs = { hold: (k, d) => [k in held ? held[k] : d, (v) => { onScreen[k] = typeof v === 'function' ? v(k in onScreen ? onScreen[k] : d) : v; }] };
+    globalThis.__hs = { hold: (k, first) => { const d = typeof first === 'function' ? first() : first; return [k in held ? held[k] : d, (v) => { onScreen[k] = typeof v === 'function' ? v(k in onScreen ? onScreen[k] : d) : v; }]; } };
     onScreen = held;
-    pressed.length = 0;
+    for (const kept of [pressed, handed, items, links]) kept.length = 0;
     if (now?.getTime() !== drawnAt) { memos.forget(); drawnAt = now?.getTime(); }   // another day: a period's first day kept from the last drawing is that day's
     clock = now;
     memos.draw();
@@ -216,6 +221,16 @@ test("a period is whole days back from today's date, a short month its last day;
     assert.deepEqual(HISTORY_PERIODS.map((p) => p.label), ['1 month', '6 months', '1 year', 'All time']);
 });
 
+test('a deal is picked from its open list: the press picks it, closes the list and clears the search — PRESSED', () => {
+    const held = { historySubTab: 'opportunity', oppOpen: true, oppSearch: 'won' };
+    hasNot(draw(held), 'Deal owner');
+    const row = items.filter((x) => x.words.includes('Anaco · Won lately'));
+    assert.equal(row.length, 1);
+    row[0].press();
+    assert.deepEqual([held.selectedOppId, held.oppOpen, held.oppSearch], ['o_won', false, ''], 'REGRESSION: a deal pressed is not the deal opened');
+    has(draw(held), 'Anaco · Won lately', 'Deal owner Ana New');
+});
+
 test('with no record picked an account or contact history has nothing to save or print; the deal picked stays while another is sought — RENDERED', () => {
     for (const [held, off] of [[{}, true], [{ historySubTab: 'contact' }, true], [{ selectedAccountId: 'a_ana' }, false], [{ historySubTab: 'contact', selectedContactId: 'c_ana' }, false]]) {
         draw(held);
@@ -278,9 +293,267 @@ test("the stage strip says a stage's own default as that, and no default as none
     hasNot(t, 'prob set', 'avg 4', 'undefined%');
 });
 
-test("a deal's people are its own contacts by id, not whoever holds an opportunityId — RENDERED", () => {
-    const t = draw(DEAL);
-    has(t, 'Cora Ana'); hasNot(t, 'Nan None');
+// ── Contacts on this deal (state §0.364) ─────────────────────────────────────────────────────────────────────────────
+const PERSONAS = [{ id: 'p_champ', name: 'Champion' }, { id: 'p_econ', name: 'Economic' }];
+const PEOPLE_SETTINGS = { users: USERS, teams: [], territories: [], fiscalYearStart: '1', funnelStages: [{ name: 'Proposal' }], buyerPersonas: PERSONAS };
+const answerOf = (status, body) => ({ ok: status < 300, status, statusText: '', json: async () => { if (body === undefined) throw new SyntaxError("Unexpected token '<'"); return body; } });
+const refusedWith = (status, error) => answerOf(status, { error });
+const NOT_SENT = new TypeError('Failed to fetch');
+const PROVES_NOTHING = [[() => answerOf(502), 'The server returned 502.'], [() => NOT_SENT, 'The server could not be reached.'], [() => refusedWith(500, 'Internal server error'), 'Internal server error']];
+const ownDeal = (o) => ({ ...DEALS[2], contacts: 'Cora Ana (Buyer), Ned Named, Olga Merged', ...o });
+const CALLS = [{ id: 'k1', type: 'Call', subject: 'Both', opportunityId: 'o_open', ownerId: 'usr_ana', date: daysAgo(3), contactIds: ['c_old', 'c_kept'] },
+    { id: 'k2', type: 'Call', subject: 'Old one', opportunityId: 'o_open', ownerId: 'usr_ana', date: daysAgo(40), contactId: 'c_old' }];
+// The section over an app whose two lists its answers change: each send waits for its `answer`, by its turn.
+const peopleOn = ({ role = 'Admin', deal: d = ownDeal(), contacts = CONTACTS, held = {} } = {}) => {
+    const app = { opportunities: [d, DEALS[0]], contacts }, sent = [], waits = [];
+    const at = { ...DEAL, ...held };
+    const set = (k) => (f) => { app[k] = f(app[k]); };
+    const page = () => draw(at, { role, over: { ...app, visibleAllPipelines: app.opportunities, activities: CALLS, tasks: [], settings: PEOPLE_SETTINGS, setOpportunities: set('opportunities'), setContacts: set('contacts') } });
+    const parts = (name) => handed.filter((h) => h.name === name);
+    built().setRequestOrg(ORG);
+    return {
+        app, at, sent, page, parts,
+        deal: () => app.opportunities.find((o) => o.id === 'o_open'),
+        names: () => { const t = textOfRows(page()), at = t.indexOf(' Engagement '); return at < 0 ? [] : [...t.slice(at).matchAll(/\b(Cora Ana|Ned Named|Kit Kept|Olga Merged|Nan None|Zed Nine|Contact not in your list)\b/g)].map((m) => m[1]); },
+        // A press whose request is sent (or not) at once; the answer lands when the test gives it.
+        start: (go) => {
+            globalThis.fetch = (url, o) => { sent.push([url, o.method, JSON.parse(o.body)]); return new Promise((yes, no) => waits.push((a) => (a instanceof Error ? no(a) : yes(a)))); };
+            const done = Promise.resolve(go());
+            return { done: () => settled(done, 'a press that sent nothing'), land: async (a) => { await until(() => waits.length, 'no request went out'); waits.shift()(a); await settled(done, 'the press'); } };
+        },
+        row: (i) => { page(); return parts('ContactRowKebab')[i].props; },
+        add: (...ids) => { at.addingPeople = true; page(); return parts('AddContactToOppPanel')[0].props.onSave(ids); },
+    };
+};
+const until = async (so, why) => { for (let n = 0; n < 50 && !so(); n++) await null; assert.ok(so(), `REGRESSION: ${why}`); };
+const textOfRows = (t) => t.slice(t.indexOf('Contacts on this deal ('), t.indexOf('Stage progression & activity'));
+const PEOPLE_URL = '/.netlify/functions/opportunities?id=o_open';
+const stored = (contactIds, contacts) => answerOf(200, { opportunity: { ...ownDeal(), contactIds, contacts, stage: 'Moved meanwhile' } });
+
+test("a deal's people are its own contacts by id, not whoever holds an opportunityId; one merged into another is the one kept, both records' touches counted once — RENDERED", () => {
+    const s = peopleOn(), t = textOfRows(s.page());
+    has(t, 'Contacts on this deal (3)', 'Cora Ana', 'Ned Named', 'Kit Kept', `last touch ${daysAgo(3)} · 2 activities`);
+    hasNot(t, 'Nan None', 'Olga Merged', '3 activities');
+    assert.match(t, /Kit Kept .* hot/, "the kept contact's tier, from what names the one merged into it");
+    has(textOfRows(peopleOn({ deal: ownDeal({ contactIds: [], contacts: null }) }).page()), 'Contacts on this deal (0)');
+});
+
+test('someone the viewer does not hold is listed by the name the deal gives them, else as a contact not in their list; a name alone is listed too — RENDERED', () => {
+    const contacts = CONTACTS.filter((c) => c.id !== 'c_named');
+    const inLine = peopleOn({ role: 'User', contacts });
+    has(textOfRows(inLine.page()), 'Contacts on this deal (3)', 'Ned Named');
+    assert.equal(inLine.row(1).onSetPersona, null, 'REGRESSION: a buyer persona offered for a contact the viewer does not hold');
+    const loose = peopleOn({ contacts, deal: ownDeal({ contacts: 'Cora Ana, Zed Nine (Owner)' }) });
+    has(textOfRows(loose.page()), 'Contacts on this deal (4)', 'Contact not in your list', 'Zed Nine', 'Owner');
+    assert.equal(loose.row(3).onSetPersona, null);
+    assert.ok(loose.row(0).onSetPersona);
+});
+
+test("the ⋮ of someone the viewer does not hold offers no buyer persona, only the remove — and that takes off the person shown — RENDERED, PRESSED", async () => {
+    const menu = { open: true, rect: { bottom: 0, right: 0 } };
+    const s = peopleOn({ contacts: CONTACTS.filter((c) => c.id !== 'c_named'), deal: ownDeal({ contactIds: ['c_named'], contacts: 'Ned Named' }), held: menu });
+    has(s.page(), 'Remove from deal'); hasNot(s.page(), 'Buyer Persona');
+    has(peopleOn({ held: menu }).page(), 'Buyer Persona');
+    // An Admin linked two people the text already named, last first; the rep holds neither.
+    const admin = peopleOn({ deal: ownDeal({ contactIds: [], contacts: 'Cora Ana, Ned Named' }) });
+    await admin.start(() => admin.add('c_named', 'c_ana')).land(answerOf(200));   // its body unread: the change worked out here, the server's own rule
+    const rep = peopleOn({ role: 'User', contacts: [], deal: admin.deal() });
+    rep.page();
+    const at = rep.parts('DealPeoplePanel')[0].props.deal;
+    assert.deepEqual([at.contactIds, rep.names()], [['c_named', 'c_ana'], ['Ned Named', 'Cora Ana']], "REGRESSION: each under the other's name");
+    rep.start(() => rep.row(1).onRemove());
+    await until(() => rep.sent.length === 1, 'no remove sent');
+    assert.deepEqual(rep.sent[0][2].people, { op: 'remove', contactId: 'c_ana' });
+});
+
+test("a row says what the contact holds: the email as a link, the phone, the buyer persona stored by its name and ticked in the menu, no touches; a name alone says nothing it cannot know; Cancel closes the add panel — RENDERED, PRESSED", () => {
+    const contacts = CONTACTS.map((c) => (c.id === 'c_ana' ? { ...c, email: 'cora@acme.test', phone: '555-0142', buyerPersona: 'Champion' } : c));
+    const s = peopleOn({ contacts, deal: ownDeal({ contactIds: ['c_ana'], contacts: 'Cora Ana, Zed Nine (Owner)' }), held: { addingPeople: true } });
+    const t = textOfRows(s.page()), at = t.indexOf('Zed Nine');
+    has(t.slice(0, at), 'cora@acme.test', '555-0142', 'C Champion', 'last touch — · 0 activities', 'no touches');
+    hasNot(t.slice(at), 'last touch', 'no touches', 'activities');
+    assert.ok(links.includes('mailto:cora@acme.test'), `REGRESSION: the email is no link — ${links}`);
+    press('Cancel');
+    assert.equal(s.at.addingPeople, false, 'REGRESSION: Cancel leaves the panel open');
+    const open = peopleOn({ contacts, held: { open: true, rect: { bottom: 0, right: 0 }, showPersona: true } });
+    open.page();
+    assert.deepEqual([items.filter((x) => x.words === 'Champion✓').length, items.filter((x) => x.words === 'Economic✓').length], [1, 0], 'the tick on the one they have');
+});
+
+test('an add sends one change and shows the deal as the server stored it — still there when the deal is picked again — PRESSED', async () => {
+    const s = peopleOn(), p = s.start(() => s.add('c_none'));
+    has(s.page(), 'Saving…');
+    await p.land(stored(['c_ana', 'c_named', 'c_old', 'c_none'], 'Cora Ana (Buyer), Ned Named, Olga Merged, Nan None'));
+    assert.deepEqual(s.sent, [[PEOPLE_URL, 'PUT', { id: 'o_open', people: { op: 'add', contactIds: ['c_none'] } }]], 'REGRESSION: more than the change sent');
+    assert.deepEqual(s.names(), ['Cora Ana', 'Ned Named', 'Kit Kept', 'Nan None']);
+    assert.equal(s.at.addingPeople, false, 'its panel closed');
+    assert.equal(s.deal().stage, 'Proposal', "REGRESSION: the whole answered row written over the app's deal");
+    s.at.selectedOppId = 'o_won'; hasNot(textOfRows(s.page()), 'Nan None');
+    s.at.selectedOppId = 'o_open'; assert.deepEqual(s.names(), ['Cora Ana', 'Ned Named', 'Kit Kept', 'Nan None'], 'REGRESSION: gone when the deal is picked again');
+    // A colleague's contact added meanwhile comes with the answer.
+    const both = peopleOn();
+    await both.start(() => both.add('c_none')).land(stored(['c_ana', 'c_kept', 'c_none'], 'Cora Ana, Kit Kept, Nan None'));
+    assert.deepEqual([both.names(), both.deal().contacts], [['Cora Ana', 'Kit Kept', 'Nan None'], 'Cora Ana, Kit Kept, Nan None'], 'REGRESSION: the change worked out here, not the deal as stored');
+    const none = peopleOn(); await none.start(() => none.add()).done();
+    assert.deepEqual(none.sent, [], 'none picked sends nothing');
+});
+
+test("a remove names the person by id, then one more change goes out on its own; a person the text alone names by their entry — PRESSED", async () => {
+    const s = peopleOn({ held: { addingPeople: true } });
+    await s.start(() => s.row(2).onRemove()).land(stored(['c_ana', 'c_named'], 'Cora Ana (Buyer), Ned Named'));
+    assert.equal(s.at.addingPeople, true, 'the add panel, its picks in it, left open by a remove');
+    await s.start(() => s.add('c_none')).land(stored(['c_ana', 'c_named', 'c_none'], 'Cora Ana (Buyer), Ned Named, Nan None'));
+    assert.deepEqual(s.sent.map(([, , b]) => b.people), [{ op: 'remove', contactId: 'c_kept' }, { op: 'add', contactIds: ['c_none'] }]);
+    assert.deepEqual(s.names(), ['Cora Ana', 'Ned Named', 'Nan None']);
+    const typed = peopleOn({ deal: ownDeal({ contactIds: ['c_ana'], contacts: 'Cora Ana, Zed Nine (Owner)' }) });
+    await typed.start(() => typed.row(1).onRemove()).land(answerOf(502));
+    assert.deepEqual(typed.sent[0][2].people, { op: 'remove', name: 'Zed Nine (Owner)' });
+    assert.deepEqual([typed.names(), typed.deal().contacts], [['Cora Ana'], 'Cora Ana']);
+    has(typed.page(), 'Zed Nine may have been taken off this deal');
+});
+
+test('the picker offers whoever is not on the deal by id: the kept record of a merged one is on it, one the text alone names can still be linked — RENDERED', async () => {
+    const s = peopleOn({ deal: ownDeal({ contactIds: ['c_ana', 'c_old'], contacts: 'Ned Named, Cora Ana, Olga Merged' }), held: { addingPeople: true } });
+    const offered = (t) => CONTACTS.map((c) => c.firstName).filter((n) => t.slice(t.indexOf('Select contacts to add'), t.indexOf('Buyer persona')).includes(n + ' '));
+    assert.deepEqual(offered(s.page()), ['Ned', 'Nan'], 'REGRESSION: someone on the deal offered again, a merged-away one offered, or one its text alone names not offered');
+    await s.start(() => s.add('c_named')).land(answerOf(502));
+    assert.deepEqual([s.deal().contactIds, s.deal().contacts], [['c_ana', 'c_old', 'c_named'], 'Cora Ana, Olga Merged, Ned Named'], 'the names in line with the ids');
+    has(textOfRows(s.page()), 'Contacts on this deal (3)');
+});
+
+test("a refused add or remove is said in the section, nothing changed and the panel open, until its Close; a landed change clears it; a wordless answer keeps the change and says it may have landed — PRESSED", async () => {
+    for (const [answer, why] of [[refusedWith(403, 'Forbidden'), 'You do not have permission to make this change.'], [refusedWith(404, 'That contact is not here.'), 'That contact is not here.'], [refusedWith(409, 'Try again.'), 'Try again.']]) {
+        const s = peopleOn();
+        await s.start(() => s.add('c_none')).land(answer);
+        has(s.page(), `✕ The contact was not added to this deal — ${why}`);
+        assert.deepEqual([s.names(), s.at.addingPeople], [['Cora Ana', 'Ned Named', 'Kit Kept'], true]);
+        press('Close'); hasNot(s.page(), why);
+        await s.start(() => s.add('c_none', 'c_kept')).land(answer);
+        has(s.page(), `2 contacts were not added to this deal — ${why}`);
+        await s.start(() => s.row(1).onRemove()).land(answer);
+        has(s.page(), `Ned Named was not taken off this deal — ${why}`); hasNot(s.page(), '2 contacts were not added');
+        await s.start(() => s.row(1).onRemove()).land(stored(['c_ana', 'c_old'], 'Cora Ana (Buyer), Olga Merged'));
+        hasNot(s.page(), why, 'role="alert"');
+    }
+    for (const [answer, why] of PROVES_NOTHING) {
+        const s = peopleOn();
+        await s.start(() => s.add('c_none')).land(answer());
+        has(s.page(), `The contact may have been added to this deal — reload the page to see whether it was: ${why}`);
+        assert.deepEqual([s.names(), s.at.addingPeople, s.deal().contacts], [['Cora Ana', 'Ned Named', 'Kit Kept', 'Nan None'], false, 'Cora Ana (Buyer), Ned Named, Olga Merged, Nan None']);
+        await s.start(() => s.row(1).onRemove()).land(answer());
+        has(s.page(), `Ned Named may have been taken off this deal — reload the page to see whether it was: ${why}`);
+        assert.deepEqual(s.names(), ['Cora Ana', 'Kit Kept', 'Nan None']);
+        const two = peopleOn(); await two.start(() => two.add('c_none', 'c_kept')).land(answer());
+        has(two.page(), '2 contacts may have been added to this deal — reload the page to see whether they were');
+    }
+    // A contact with no name is called one, the email where the row shows it.
+    const bare = [...CONTACTS, { id: 'c_bare', firstName: '', lastName: '', email: 'bare@acme.test' }];
+    const b = peopleOn({ contacts: bare, deal: ownDeal({ contactIds: ['c_bare'], contacts: null }) });
+    await b.start(() => b.row(0).onRemove()).land(refusedWith(403, 'Forbidden'));
+    has(b.page(), 'The contact was not taken off this deal — You do not have permission');
+    await b.start(() => b.row(0).onSetPersona('p_econ')).land(refusedWith(403, 'Forbidden'));
+    has(b.page(), "bare@acme.test's buyer persona was not saved — You do not have permission");
+    // An answer that landed and cannot be read: the change as sent, nothing said.
+    const s = peopleOn(); await s.start(() => s.add('c_none')).land(answerOf(200));
+    assert.deepEqual(s.names(), ['Cora Ana', 'Ned Named', 'Kit Kept', 'Nan None']); hasNot(s.page(), 'may have been');
+});
+
+test("one change to a deal at a time: while it is out the ⋮ and the panel say so and send nothing — also when another deal was picked and this one again; then the next is sent — PRESSED", async () => {
+    const s = peopleOn({ held: { open: true, rect: { bottom: 0, right: 0 } } });
+    const p = s.start(() => s.row(1).onRemove());
+    for (const away of [false, true]) {
+        if (away) { s.at.selectedOppId = 'o_won'; has(s.page(), 'Remove from deal'); hasNot(s.page(), 'Saving the last change…'); s.at.selectedOppId = 'o_open'; }
+        has(s.page(), 'Saving the last change…'); hasNot(s.page(), 'Remove from deal');
+        await settled(Promise.all([s.row(0).onRemove(), s.add('c_none')]), 'a second change');
+        assert.equal(s.sent.length, 1, 'REGRESSION: a second change sent while the first is out');
+    }
+    s.at.addingPeople = false;
+    await p.land(stored(['c_ana', 'c_old'], 'Cora Ana (Buyer), Olga Merged'));
+    hasNot(s.page(), 'Saving the last change…');
+    s.start(() => items.find((x) => x.words.endsWith('Remove from deal')).press());
+    await until(() => s.sent.length === 2, 'the change after the answer is not sent');
+    assert.equal(s.at.open, false, 'the press closes the menu');
+    assert.deepEqual(s.sent.at(-1)[2].people, { op: 'remove', contactId: 'c_ana' });
+});
+
+test("what comes back after another deal was picked waits for its own: a landed change is on it, a refusal is said when it is picked again and by no other, each deal's add panel its own — PRESSED", async () => {
+    const s = peopleOn();
+    const p = s.start(() => s.add('c_none'));
+    assert.equal(s.parts('DealPeoplePanel')[0].key, 'o_open', 'REGRESSION: another deal picked keeps this one\'s add panel');
+    s.at.selectedOppId = 'o_won';
+    await p.land(refusedWith(409, 'Try again.'));
+    hasNot(s.page(), 'Try again.');
+    s.at.selectedOppId = 'o_open'; has(s.page(), 'The contact was not added to this deal — Try again.');
+    s.at.selectedOppId = 'o_won'; s.page();
+    await s.start(() => s.row(0).onRemove()).land(stored([], null));
+    s.at.selectedOppId = 'o_open'; has(s.page(), 'Try again.');
+    const q = s.start(() => s.row(1).onRemove());
+    s.at.selectedOppId = 'o_won'; s.page();
+    await q.land(stored(['c_ana', 'c_old'], 'Cora Ana (Buyer), Olga Merged'));
+    s.at.selectedOppId = 'o_open';
+    assert.deepEqual(s.names(), ['Cora Ana', 'Kit Kept']); hasNot(s.page(), 'Try again.');
+});
+
+test("an answer that lands under another org writes nothing and says nothing, and is out no more — PRESSED", async () => {
+    for (const answer of [stored([], null), refusedWith(409, 'Try again.'), answerOf(502)]) {
+        const s = peopleOn(), was = [s.app.opportunities, s.app.contacts];
+        const p = s.start(() => s.row(1).onRemove()), q = s.start(() => s.row(0).onSetPersona('p_econ'));
+        built().setRequestOrg('org_hs_b');
+        await p.land(answer); await q.land(answer);
+        assert.deepEqual([s.app.opportunities === was[0], s.app.contacts === was[1]], [true, true], "REGRESSION: org A's answer written into org B's lists");
+        built().setRequestOrg(ORG);
+        hasNot(s.page(), 'Try again.', 'may have been');
+        s.start(() => s.row(1).onRemove()); s.start(() => s.row(0).onSetPersona('p_champ'));
+        await until(() => s.sent.length === 4, 'held "Saving…" for good');
+    }
+});
+
+test("a buyer persona: shown while it is out, one save per contact, the menu saying so; landed, it is the app's contact; refused, the chip is as it was — PRESSED", async () => {
+    const contacts = CONTACTS.map((c) => (c.id === 'c_ana' ? { ...c, buyerPersona: 'p_champ', email: 'cora@acme.test' } : c));
+    const menus = { open: true, rect: { bottom: 0, right: 0 }, showPersona: true };
+    const s = peopleOn({ contacts, held: menus });
+    has(textOfRows(s.page()), 'C Champion'); hasNot(s.page(), 'Saving the last pick…');
+    const p = s.start(() => items.filter((x) => x.words === 'Economic')[0].press());
+    assert.equal(s.at.open, false, 'the pick closes the menu'); s.at.open = true;
+    const t = textOfRows(s.page());
+    has(t, 'E Economic', 'Saving the last pick…'); assert.equal(t.split('Saving the last pick…').length, 2, "that contact's menu alone");
+    items.filter((x) => x.words === 'Champion')[0].press();
+    assert.equal(s.at.open, true, 'a greyed choice does nothing');
+    await settled(s.row(0).onSetPersona('p_champ'), 'a second pick');
+    assert.equal(s.sent.length, 1, 'REGRESSION: a second pick sent while the first is out');
+    const other = s.start(() => s.row(1).onSetPersona('p_champ'));
+    await until(() => s.sent.length === 2, "another contact's pick held");
+    assert.deepEqual(s.sent.map(([url, , b]) => [url, b]), [['/.netlify/functions/contacts?id=c_ana', { id: 'c_ana', buyerPersona: 'p_econ' }], ['/.netlify/functions/contacts?id=c_named', { id: 'c_named', buyerPersona: 'p_champ' }]], 'the persona alone, of the contact picked');
+    s.at.selectedOppId = 'o_won'; s.page();   // another deal picked: its contact is the same app's
+    await p.land(answerOf(200, { contact: { ...contacts[0], buyerPersona: 'p_econ', title: 'As stored' } }));
+    await other.land(refusedWith(403, 'Forbidden'));
+    assert.deepEqual(['c_ana', 'c_named'].map((id) => { const c = s.app.contacts.find((x) => x.id === id); return [c.buyerPersona, c.title]; }), [['p_econ', 'As stored'], [undefined, undefined]], "REGRESSION: a landed persona never reaches the app's contacts");
+    hasNot(s.page(), 'was not saved');
+    s.at.selectedOppId = 'o_open'; s.at.open = false;
+    has(s.page(), "Ned Named's buyer persona was not saved — You do not have permission to make this change.");
+    has(textOfRows(s.page()), 'E Economic'); hasNot(textOfRows(s.page()), 'Champion', 'Saving the last pick…');
+    await s.start(() => s.row(0).onSetPersona('p_champ')).land(answerOf(502));
+    has(s.page(), "Cora Ana's buyer persona may have been saved — reload the page to see whether it was: The server returned 502.", 'C Champion');
+    await s.start(() => s.row(0).onSetPersona('p_econ')).land(answerOf(200, {}));
+    hasNot(s.page(), 'may have been saved'); has(textOfRows(s.page()), 'E Economic');
+    await s.start(() => s.row(0).onSetPersona('p_champ')).land(refusedWith(409, 'Try again.'));
+    has(textOfRows(s.page()), 'E Economic');   // what landed last, never the copy this screen loaded
+    has(s.page(), "Cora Ana's buyer persona was not saved — Try again.");
+});
+
+test('a merged-away contact is written by nothing here: the ⋮ of its row is the kept one\'s; a role that may not write is offered no change — RENDERED, PRESSED', async () => {
+    const s = peopleOn();
+    await s.start(() => s.row(2).onSetPersona('p_econ')).land(answerOf(502));
+    assert.equal(s.sent[0][0], '/.netlify/functions/contacts?id=c_kept', "REGRESSION: the merged-away contact's own row written");
+    const alone = peopleOn({ role: 'User', contacts: CONTACTS.filter((c) => c.id !== 'c_kept') });
+    alone.page(); assert.equal(alone.row(2).onSetPersona, null, 'the kept one not held: no row to write');
+    for (const [role, rows] of [['Admin', 3], ['Manager', 3], ['User', 3], ['ReadOnly', 0], ['Dispatcher', 0]]) {
+        const r = peopleOn({ role, held: { addingPeople: true } });
+        has(r.page(), 'Contacts on this deal (3)');
+        assert.deepEqual([role, r.parts('ContactRowKebab').length, pressed.filter((b) => b.words === 'Contact to opp').length, r.parts('AddContactToOppPanel').length], [role, rows, rows ? 1 : 0, rows ? 1 : 0]);
+    }
+    const open = { ...DEAL }; draw(open); press('Contact to opp'); assert.equal(open.addingPeople, true);
+    draw(open); press('Contact to opp'); assert.equal(open.addingPeople, false);
 });
 
 test('a filter that matches nothing keeps its bar and says how many are under All; a planned task is under Upcoming — RENDERED', () => {

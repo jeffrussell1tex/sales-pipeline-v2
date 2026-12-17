@@ -127,7 +127,7 @@ test('the two AI calls and the job say what left the app and as whom', () => {
     assert.ok(a.includes("action: 'ai.deal_score_failed', entityType: 'opportunity', entityId: opportunityId, entityName,"), 'no score came back, and the deal still left the app');
     assert.ok(a.includes('detail: `${keyWords} · ${tried}`,'));
     const j = code(src('report-deliveries.mjs'));
-    assert.ok(j.includes("if (trigger === 'schedule') await writeAudit(row.orgId, {"), 'the job audits its own sends; Send now is the endpoint’s event');
+    assert.ok(j.includes("const scheduled = trigger === 'schedule';") && j.includes('if (scheduled) await logRun(row, delivered, ') && j.includes('const logRun = (row, delivered, detail) => writeAudit(row.orgId, {'), 'the job audits its own sends; Send now is the endpoint’s event (both run: tests/report-delivery-runs.test.mjs)');
     assert.ok(j.includes("userId: null, userName: 'Report delivery job',"), 'the job is named as the actor');
 });
 

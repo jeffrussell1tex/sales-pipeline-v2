@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { escapeHtml, taskDay, linkedToContact, contactTouch, monthsSpanned } from '../src/utils/historyFeed.js';
+import { escapeHtml, taskDay, linkedToContact, touchTier, monthsSpanned } from '../src/utils/historyFeed.js';
+import { todayLocal } from '../src/utils/dateLocal.js';
 import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
 
 test('escapeHtml neutralises every markup-significant character', () => {
@@ -48,17 +49,15 @@ test('rows link to a contact through a deal, contactId, contactIds, or a task co
     assert.equal(linkedToContact({ contactId: 'c1' }, '', oppIds), false);
 });
 
-test('contactTouch derives last touch, count and a recency tier from the activities', () => {
-    const acts = [
-        { contactId: 'c1', date: '2026-08-30' },
-        { contactIds: ['c1'], date: '2026-08-01T15:00:00Z' },
-        { contactId: 'c2', date: '2026-09-01' },
-    ];
-    assert.deepEqual(contactTouch(acts, 'c1', '2026-09-02'), { lastTouch: '2026-08-30', count: 2, tier: 'hot' });
-    assert.equal(contactTouch(acts, 'c1', '2026-09-20').tier, 'warm');
-    assert.equal(contactTouch(acts, 'c1', '2026-11-20').tier, 'cool');
-    assert.equal(contactTouch(acts, 'c1', '2027-01-20').tier, 'stale');
-    assert.deepEqual(contactTouch(acts, 'c9', '2026-09-02'), { lastTouch: '', count: 0, tier: 'none' });
+// The last touch and the count are dealCommittee's since §0.364 (tests/deal-engagement.test.mjs; drawn in
+// tests/history-screen.test.mjs), a merged record's touches among them; the tier is read off its day.
+test('touchTier: a recency tier from the day of the last touch, each step at its last day', () => {
+    const on = (last, today) => touchTier(last, today);
+    assert.deepEqual(['2026-09-02', '2026-09-06', '2026-09-07', '2026-09-29', '2026-09-30', '2026-11-28', '2026-11-29', '2027-01-20'].map((d) => on('2026-08-30', d)),
+        ['hot', 'hot', 'warm', 'warm', 'cool', 'cool', 'stale', 'stale']);
+    for (const none of ['', null, undefined]) assert.equal(on(none, '2026-09-02'), 'none');
+    assert.equal(on('2026-08-30', '2026-08-30'), 'hot');
+    assert.equal(touchTier(todayLocal()), 'hot', "today is the member's day");
 });
 
 test('monthsSpanned is the period length, or the span of the events for all time, never under 1', () => {
@@ -98,7 +97,7 @@ test('ReportsTab: the History tab reads real columns; PDF export escapes; labels
     // territory template: a deal's own territory column wins; industry from the accounts prop
     assert.ok(src.includes("const territoriesOf = (o) => { const own = String(o.territory||'').trim(); return own ? [own] : (standsIn.get(ownerIdOf(o)) || []); };"));
     assert.ok(src.includes("const ind = o.vertical || accountOfDeal(o, accounts)?.verticalMarket || 'Other';"), 'its account by its link (state §0.210)');
-    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+builderAccounts=/, 'SavedReportsTab receives accounts');
+    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+reportData=/, 'SavedReportsTab receives accounts');
     // forecast-vs-actual says quota where it reads quota
     assert.ok(src.includes('Current quarter quota</div>'));
     assert.ok(!src.includes('% of forecast · '));
@@ -121,5 +120,4 @@ test('ReportsTab: the History tab reads real columns; PDF export escapes; labels
     // — one rule with the report saved from it since §0.363 (contactLogs; the two compared in tests/history-report.test.mjs)
     assert.ok(src.includes('const onThem = contactLogs(selectedContact.id, { contacts, deals: linkDeals });'));
     assert.ok(src.includes('if (!onThem(a)) return;') && src.includes('if (!onThem(t)) return;'));
-    assert.ok(src.includes('const touch = contactTouch(activities, c.id);'));
 });

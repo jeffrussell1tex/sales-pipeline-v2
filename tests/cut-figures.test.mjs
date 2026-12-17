@@ -439,9 +439,10 @@ test('CF3 Leads → Distribute Leads: the bars are scaled to every rep\'s load, 
 });
 
 test('CF4 a report delivery\'s "more rows" line counts every group the engine found, never the 200 it was handed (state §0.353)', () => {
-    const opportunities = Array.from({ length: 669 }, (_, i) => ({ id: `o${i}`, opportunityName: `D${i}`, account: `Acct ${i}`, salesRep: `Rep ${i}`, stage: 'Proposal', arr: String(1000 + i), createdDate: '2026-09-01' }));
+    const opportunities = Array.from({ length: 669 }, (_, i) => ({ id: `o${i}`, opportunityName: `D${i}`, account: `Acct ${i}`, ownerId: `usr_${i}`, stage: 'Proposal', arr: String(1000 + i), createdDate: '2026-09-01' }));
+    const settings = { users: Array.from({ length: 669 }, (_, i) => ({ id: `usr_${i}`, name: `Rep ${i}` })) };   // a group an owner, by id (state §0.364)
     const result = runReport({ source: 'Opportunities', dims: ['owner'], metrics: ['deals'], limit: 200 },
-        { opportunities, accounts: [], leads: [], activities: [], settings: {} }, { today: new Date('2026-09-14T15:00:00Z'), fiscalStart: 1 });
+        { opportunities, accounts: [], leads: [], activities: [], settings }, { today: new Date('2026-09-14T15:00:00Z'), fiscalStart: 1 });
     assert.equal(result.rows.length, 200, 'the engine hands the delivery 200 groups (report-deliveries.mjs limit: 200)');
     assert.equal(result.groups, 669, 'and says how many there were');
     const table = deliveryTable(result);
@@ -450,20 +451,20 @@ test('CF4 a report delivery\'s "more rows" line counts every group the engine fo
     assert.match(deliveryText(table), /… 644 more rows; the app lists the top 200$/, 'never "in the app" for rows the app does not list (the review)');
     assert.match(deliveryHtmlTable(table), /… 644 more rows; the app lists the top 200\./);
     const few = deliveryTable(runReport({ source: 'Opportunities', dims: ['owner'], metrics: ['deals'], limit: 200 },
-        { opportunities: opportunities.slice(0, 30), accounts: [], leads: [], activities: [], settings: {} }, { today: new Date('2026-09-14T15:00:00Z'), fiscalStart: 1 }));
+        { opportunities: opportunities.slice(0, 30), accounts: [], leads: [], activities: [], settings }, { today: new Date('2026-09-14T15:00:00Z'), fiscalStart: 1 }));
     assert.equal(few.more, 5, 'no limit reached: the rows it has, less those drawn');
     assert.equal(deliveryTable({ rows: Array.from({ length: 30 }, () => ({ keys: [], values: {} })) }).more, 5, 'a result with no group count: its rows');
     // An Activity report by month (state §0.363): the latest months, and what is left out said as the earlier ones.
     const act = (month, type = 'Call', i = 0) => ({ id: `${month}${type}${i}`, type, date: month ? `${month}-09` : '' });
     const month = (i) => `${2000 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}`;
-    const sent = (activities, dims = ['date']) => { const t = deliveryTable(runReport({ source: 'Activity', dims, metrics: ['activities'], limit: 200 }, { opportunities: [], accounts: [], leads: [], activities, settings: {} }, { today: new Date('2026-09-14T15:00:00Z'), fiscalStart: 1 })); return [t.body.length, t.body[0][0], t.body.at(-1)[0], moreWords(t)]; };
+    const sent = (activities, dims = ['date']) => { const t = deliveryTable(runReport({ source: 'Activity', dims, metrics: ['activities'], limit: 200 }, { opportunities: [], accounts: [], leads: [], activities, settings }, { today: new Date('2026-09-14T15:00:00Z'), fiscalStart: 1 })); return [t.body.length, t.body[0][0], t.body.at(-1)[0], moreWords(t)]; };
     const many = (n) => Array.from({ length: n }, (_, i) => act(month(i)));
     assert.deepEqual(sent(many(40)), [25, 'Apr 2001', 'Apr 2003', '15 earlier rows in the app'], 'REGRESSION: an emailed history stopped at its oldest months');
     assert.deepEqual(sent(many(26)).at(-1), '1 earlier row in the app');
     assert.deepEqual(sent([...many(40), act('')]).slice(1), ['Apr 2001', 'Apr 2003', '16 more rows (earlier, or with no day) in the app']);
     assert.deepEqual(sent([...many(240), act('')]), [25, 'Dec 2017', 'Dec 2019', '216 more rows (earlier, or with no day); the app lists the latest 200'], 'what the engine set aside is counted too');
     assert.deepEqual(sent(Array.from({ length: 30 }, (_, i) => act('2026-08', `T${String(i).padStart(2, '0')}`)), ['date', 'type']), [25, 'Aug 2026', 'Aug 2026', '5 more rows (earlier, or of Aug 2026) in the app'], 'the latest month in part: named, its other rows not called earlier');
-    const people = Array.from({ length: 30 }, (_, i) => ({ ...act('2026-08', 'Call', i), author: `R${i + 10}` }));
+    const people = Array.from({ length: 30 }, (_, i) => ({ ...act('2026-08', 'Call', i), ownerId: `usr_${i}` }));
     assert.deepEqual(sent([...people, act('2026-09'), act('')], ['date', 'rep']), [25, 'Aug 2026', 'Sep 2026', '7 more rows (earlier, or of Aug 2026, or with no day) in the app'], 'REGRESSION: an email of one row, on the 1st');
     // The engine set so much aside that nothing is left to cut here: what it lists are still the latest.
     assert.deepEqual(sent([...many(10), ...Array.from({ length: 195 }, (_, i) => act('', `T${i}`))], ['date', 'type']), [10, 'Jan 2000', 'Oct 2000', '195 more rows (earlier, or with no day); the app lists the latest 10'], 'REGRESSION: called the top');

@@ -32,6 +32,10 @@ export const MAX_DELIVERY_ROWS = 25;   // what a Slack message and an email tabl
 export const DELIVERY_WINDOW_MIN = 15; // minutes after the scheduled time during which a run may send it (three five-minute runs)
 export const DELIVERY_RUN_EVERY_MIN = 5;   // the job's cadence (netlify.toml, jobHealth.js) — the words on the dialog read it
 
+// A template (t1-t6) is a screen of the app's own, not a definition the engine runs (state §0.364): its Deliver is not offered,
+// a schedule on one is refused, and one stored before is stopped at its time with these words.
+export const TEMPLATE_NOT_SENT = 'This report is a template — it opens in Reports and cannot be sent on a schedule.';
+
 const intIn = (v, lo, hi, dflt) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : dflt; };
 
 /** Is this an IANA zone Intl knows? ('UTC' is always fine.) */
@@ -65,6 +69,8 @@ export function cleanDelivery(raw) {
         // dialog. They were one stamp until 15 Sep: a Send now at 11:29 marked the
         // day's 12:00 schedule "already delivered this window" and it never went
         // (observed on prod, Jeff: "they do not seem to be being sent").
+        // lastRunAt is the last run that TOOK a slot, sent or not (state §0.364): claimed before anything goes out.
+        lastRunAt:       typeof raw.lastRunAt === 'string' ? raw.lastRunAt : null,
         lastDeliveredAt: typeof raw.lastDeliveredAt === 'string' ? raw.lastDeliveredAt : null,
         lastSentAt:      typeof raw.lastSentAt === 'string' ? raw.lastSentAt : null,
         lastError:       typeof raw.lastError === 'string' ? raw.lastError.slice(0, 300) : null,
@@ -129,6 +135,11 @@ export function deliveryDue(delivery, now = new Date(), lastDeliveredAt = delive
     if (d.cadence === 'monthly' && clock.day !== d.dayOfMonth) return { due: false, reason: `not the day of month (${clock.day}, wants ${d.dayOfMonth})` };
     const last = lastDeliveredAt ? Date.parse(lastDeliveredAt) : NaN;
     const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
+    // A slot is taken once (state §0.364): one a run claimed that day at or after its minute is done, whatever became of the
+    // send. Read off the wall clock, so a time that comes twice the night the clocks go back is one slot. A schedule moved to
+    // a later time the same day is another.
+    const ran = dayInZone(d.lastRunAt, d.timezone) === dayInZone(now, d.timezone) ? localClock(d.lastRunAt, d.timezone) : null;
+    if (ran && ran.hour * 60 + ran.minute >= target) return { due: false, reason: 'already run at this time' };
     if (Number.isFinite(last) && nowMs - last < MIN_GAP_MS[d.cadence]) return { due: false, reason: 'already delivered this window' };
     return { due: true, reason: 'due' };
 }
@@ -194,6 +205,10 @@ const pad = (s, n) => {
 // and cut between its halves there, as slackTableText keeps whole lines. Every other space but a space's own (a tab, a
 // form feed) is one too: a tab stood one column in the count and jumped to the next tab stop in the block.
 const oneLine = (cells) => cells.map(c => String(c ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(/[^\S ]/g, ' '));
+const TEXT_COLUMN = 28;   // the widest a column of it is
+// One of several members of one name (recordOwner.js memberLabels) keeps the place that tells them apart: their name is cut,
+// not it (state §0.364) — two rows read the same from a name of 19 letters.
+const placeKept = (cell) => cell.replace(/^(.*) \(member (\d+ of \d+) of this name\)$/, (_, name, place) => `${pad(name, TEXT_COLUMN - place.length - 3).trimEnd()} (${place})`);
 
 /**
  * The "more rows" words (state §0.353): the rows the app still has; when the engine found more groups than it lists
@@ -212,8 +227,8 @@ export const moreWords = (table) => {
 /** The table as monospace text, for Slack's code block (the email draws deliveryHtmlTable). */
 export function deliveryText(given) {
     if (!given?.header?.length) return 'Nothing in this period.';
-    const table = { ...given, header: oneLine(given.header), body: (given.body || []).map(oneLine), totals: given.totals ? oneLine(given.totals) : null };
-    const cols = table.header.map((h, i) => Math.min(28, Math.max(String(h).length, ...table.body.map(r => String(r[i] ?? '').length), ...(table.totals ? [String(table.totals[i] ?? '').length] : []))));
+    const table = { ...given, header: oneLine(given.header), body: (given.body || []).map(r => oneLine(r).map(placeKept)), totals: given.totals ? oneLine(given.totals) : null };
+    const cols = table.header.map((h, i) => Math.min(TEXT_COLUMN, Math.max(String(h).length, ...table.body.map(r => String(r[i] ?? '').length), ...(table.totals ? [String(table.totals[i] ?? '').length] : []))));
     const line = (cells) => cells.map((c, i) => pad(c, cols[i])).join('  ').trimEnd();
     const out = [line(table.header), line(cols.map(n => '-'.repeat(n)))];
     for (const r of table.body) out.push(line(r));

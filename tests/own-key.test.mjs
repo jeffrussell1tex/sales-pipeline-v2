@@ -259,7 +259,7 @@ test("a usable address: plain and well formed, never either of the roster's plac
     for (const v of ['usr_1@placeholder.local', 'user_2@no-email.invalid', 'USER_2@NO-EMAIL.INVALID']) { assert.equal(isPlaceholderEmail(v), true); assert.equal(reachable({ active: true, email: v }), false, `a notice: ${v}`); }
     for (const v of ['', null, 'rep@own.test', 'a@x.no-email.invalid.example', 'a@notplaceholder.local', 'a@my-no-email.invalid', 'a@placeholderxlocal', 'a@no-emailxinvalid', 'a@placeholder.local.example', 'a@no-email.invalid.example']) assert.equal(isPlaceholderEmail(v), false, String(v));
     assert.equal(reachable({ active: true, email: 'rep@own.test' }), true);
-    assert.ok(read('netlify/functions/report-deliveries.mjs').includes('const isPlaceholder = (email) => !email || isPlaceholderEmail(email);') && read('netlify/functions/report-deliveries.mjs').includes('    return rows.filter(u => u.active !== false && !isPlaceholder(u.email));\n'), 'a scheduled report');
+    assert.ok(read('netlify/functions/report-deliveries.mjs').includes('const isPlaceholder = (email) => !email || isPlaceholderEmail(email);') && read('netlify/functions/report-deliveries.mjs').includes('const recipients = roster.filter(u => d.emailTo.includes(u.id) && u.active !== false && !isPlaceholder(u.email));'), 'a scheduled report');
     for (const v of ['user_2@no-email.invalid', 'usr_1@placeholder.local', 'USR_1@PLACEHOLDER.LOCAL', ' usr_1@placeholder.local ', 'x', '', null, 'a b@c.d']) assert.equal(emailOrNull(v), null, String(v));
     for (const v of ['rep@own.test', 'a@placeholder.local.example', 'a@notplaceholder.locale']) assert.equal(emailOrNull(v), v);
 });

@@ -164,7 +164,8 @@ test('THE GUARD: no screen sends a deal\'s notes or its stage history — every 
     assert.deepEqual(puts.filter((p) => p.fault).map((p) => `${p.file}: ${p.fault} — ${p.line}`), [], 'REGRESSION (§0.236): a deal PUT that can write a whole notes list or stage history back');
     const where = new Set(puts.map((p) => p.file));
     for (const f of ['src/hooks/useOpportunities.js', 'src/components/KanbanView.jsx', 'src/Tabs/ReportsTab.jsx']) assert.ok(where.has(f), `the guard reads ${f}'s deal PUTs`);
-    assert.ok(puts.length >= 6, `the guard sees the screens' deal PUTs (${puts.length})`);
+    // Lowered in §0.364, from 6: Reports' add and remove of a deal's contact are one sender now.
+    assert.ok(puts.length >= 5, `the guard sees the screens' deal PUTs (${puts.length})`);
 });
 
 test('THE GUARD reads what is sent: a list or history key, a spread row and a bare row fail; dealBody and a literal without them pass', () => {
@@ -186,7 +187,7 @@ test('THE GUARD reads what is sent: a list or history key, a spread row and a ba
 
 test('WIRING: the endpoint applies a note by compare-and-set, stamps it from the caller, and answers a refusal with the notes as stored', () => {
     const s = code(read('netlify/functions/opportunities.mjs'));
-    const branch = s.slice(s.indexOf("if ('note' in data) {"), s.indexOf("if ('comments' in data) return"));
+    const branch = s.slice(s.indexOf("if ('note' in data) {"), s.indexOf("if ('people' in data) {"));
     assert.ok(branch.length > 0, 'the note branch, before the whole-list refusal');
     assert.ok(s.includes('if (forbiddenPut) return forbiddenPut;') && s.indexOf("if ('note' in data) {") > s.indexOf('if (forbiddenPut) return forbiddenPut;'), 'after the ownership check');
     assert.ok(branch.includes("if (Object.keys(data).some(k => k !== 'id' && k !== 'note')) return { statusCode: 400"), 'a note alone');

@@ -63,19 +63,12 @@ const daysBetween = (fromDay, toDay) => {
 };
 
 /**
- * What the contacts table used to read off `c.lastTouch` / `c.activities` /
- * `c.engagement` (none of which exist): the last activity day, the count,
- * and a recency tier — hot ≤ 7 days, warm ≤ 30, cool ≤ 90, stale beyond,
- * none when nothing was ever logged.
+ * How lately someone was touched, by their last touch's day (dealEngagement.js): hot ≤ 7 days, warm ≤ 30, cool ≤ 90,
+ * stale beyond, none when nothing was ever logged.
  */
-export function contactTouch(activities, contactId, today = todayLocal()) {
-    const mine = (activities || []).filter(a => a.contactId === contactId
-        || (Array.isArray(a.contactIds) && a.contactIds.includes(contactId)));
-    const days = mine.map(a => dayOf(a.date || a.createdAt)).filter(Boolean).sort();
-    const lastTouch = days.length ? days[days.length - 1] : '';
+export function touchTier(lastTouch, today = todayLocal()) {
     const since = lastTouch ? daysBetween(lastTouch, today) : null;
-    const tier = since === null ? 'none' : since <= 7 ? 'hot' : since <= 30 ? 'warm' : since <= 90 ? 'cool' : 'stale';
-    return { lastTouch, count: mine.length, tier };
+    return since === null ? 'none' : since <= 7 ? 'hot' : since <= 30 ? 'warm' : since <= 90 ? 'cool' : 'stale';
 }
 
 /**

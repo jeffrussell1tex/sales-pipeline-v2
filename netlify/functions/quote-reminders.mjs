@@ -5,9 +5,9 @@
 //
 // Per org with quotes waiting — and only that org's rows: its tiers (settings), its
 // roster, its record (the audit log's 'quote.submitted' and 'quote.reminded' for
-// those quotes). A reminder writes 'quote.reminded' — the record that it went, so
-// the next hour does not send it again, and what the quote's history shows. It is
-// written even when every reader has the notice switched off: nothing retries.
+// those quotes). A reminder writes 'quote.reminded' before it goes (state §0.364) —
+// the record the next hour reads, so it is sent at most once, and what the quote's
+// history shows. It is written even when every reader has the notice switched off.
 // An org whose pass fails (a read the database refused) is counted and skipped —
 // never the orgs after it; the run then answers 500 (state §0.309).
 import { db } from '../../db/index.js';
@@ -15,7 +15,7 @@ import { quotes, users, auditLog, opportunities, settings as settingsTable } fro
 import { and, eq, inArray } from 'drizzle-orm';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { withHeartbeat } from './_heartbeat.mjs';
-import { writeAudit } from './_lib.mjs';
+import { recordAudit } from './_lib.mjs';
 import { appUrl } from './_approvalMail.mjs';
 import { approvalTierFor, quoteDiscountPct, DEFAULT_QUOTE_APPROVAL_TIERS, slaHours } from '../../src/utils/quoteRules.js';
 import { APPROVAL_NOTICE_KEYS, wantsNotice, reminderRecipients, reminderDue, quoteLink } from '../../src/utils/approvalNotices.js';
@@ -37,8 +37,7 @@ export async function runQuoteReminders({ orgId = null, now = Date.now() } = {})
     for (const [org, list] of byOrg) {
         // One org that cannot be read never stops the next (as score-leads-batch; state §0.309): a quote of it not yet
         // reminded is not recorded either, so the next hour asks again — the run a 500, the heartbeat's error. Netlify
-        // retries a 500 (state §0.101): a reminder that went is recorded, so a retry sends it no second time — one whose
-        // record failed to write goes again, as the next hour's would (OPEN_ITEMS §4.5, left by §0.309 (c)).
+        // retries a 500 (state §0.101): a reminder is recorded before it goes, so a retry sends it no second time.
         try {
             const [s] = await db.select({ extra: settingsTable.extra }).from(settingsTable).where(eq(settingsTable.orgId, org)).limit(1);
             const tiers = s?.extra?.approvalTiers?.length ? s.extra.approvalTiers : DEFAULT_QUOTE_APPROVAL_TIERS;
@@ -56,6 +55,13 @@ export async function runQuoteReminders({ orgId = null, now = Date.now() } = {})
                 const to = reminderRecipients(tier, roster).filter(u => wantsNotice(u, APPROVAL_NOTICE_KEYS.waiting));
                 const deal = deals.get(q.opportunityId);
                 const waitedHours = Math.floor((now - new Date(submittedAt).getTime()) / 3600000);
+                // Recorded first, by an insert that throws (state §0.364): a reminder whose record cannot be written is not
+                // sent, and the next hour asks again.
+                await recordAudit(org, {
+                    action: 'quote.reminded', entityType: 'quote', entityId: q.id, entityName: q.name || q.quoteNumber,
+                    detail: `${q.quoteNumber} v${q.version} · waited past ${slaHours(tier?.sla)}h · to ${to.map(u => u.name).join(', ') || 'no one (the notice is switched off)'}`,
+                    userId: null, userName: 'Approval reminders',
+                });
                 const results = await Promise.allSettled(to.map(u => sendEmail({ to: u.email, ...emailTemplates.quoteWaiting({
                     name: u.name, quoteNumber: q.quoteNumber, account: deal?.account || '', dealName: deal?.opportunityName || '',
                     discountPct: Math.round(quoteDiscountPct(q.lineItems, q.dealDiscount)), value: q.totalValue, tierLabel: tier?.label || '',
@@ -63,11 +69,6 @@ export async function runQuoteReminders({ orgId = null, now = Date.now() } = {})
                 }) })));
                 results.forEach((r, i) => { if (r.status === 'rejected') console.error(`quote-reminders: to ${to[i].id} failed:`, r.reason?.message); });
                 emails += results.filter(r => r.status === 'fulfilled').length;
-                await writeAudit(org, {
-                    action: 'quote.reminded', entityType: 'quote', entityId: q.id, entityName: q.name || q.quoteNumber,
-                    detail: `${q.quoteNumber} v${q.version} · waited past ${slaHours(tier?.sla)}h · to ${to.map(u => u.name).join(', ') || 'no one (the notice is switched off)'}`,
-                    userId: null, userName: 'Approval reminders',
-                });
                 reminded++;
             }
         } catch (err) {

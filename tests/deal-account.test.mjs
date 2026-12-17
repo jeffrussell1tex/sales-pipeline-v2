@@ -441,7 +441,7 @@ test('THE WINDOW, D16 and D12: a hidden link shows its name, the words and an ×
 test("THE ENDPOINT: a deal keeps the account id; a new one must be this org's account, never a site, and names the deal; an id it holds is kept as sent (D13)", () => {
     const raw = read('netlify/functions/opportunities.mjs');
     const s = code(raw);
-    assert.ok(s.includes("import { opportunities, users, accounts } from '../../db/schema.js';"));
+    assert.ok(s.includes("import { opportunities, users, accounts, contacts } from '../../db/schema.js';"));
     assert.ok(s.includes('    accountId:          data.accountId           || null,'), 'sanitize keeps it: a create, a PUT merged over the stored row, a bulk write');
     assert.ok(s.includes("const ACCOUNT_NOT_IN_ORG = 'That account is not in your organization — pick one from the list.';"));
     const link = between(s, 'async function accountLink(data, storedId, orgId, storedSite = null, storedName = null) {', '\n}\n');
@@ -645,21 +645,13 @@ test("H4: the Kanban's stage drag sends the stage and its date — never the who
     assert.ok(drop.includes('if (stored) setOpportunities(prev => prev.map(o => (o.id === stored.id ? stored : o)));'), 'the deal as stored, from the answer');
 });
 
-test("J4: Reports' add and remove on \"Contacts on this deal\" send the deal's id and its contacts alone — never the whole row the report loaded, which re-linked a deal another session had moved and reset its Site Name", () => {
+test("J4: Reports' add and remove on \"Contacts on this deal\" send the deal's id and one change to its people — never the whole row the report loaded, which re-linked a deal another session had moved and reset its Site Name", () => {
     const r = read('src/Tabs/ReportsTab.jsx');
-    // The end anchors moved with §0.245 Part 3 (the refusal said): the send is dbWrite's, the ok check `!added.ok` / `!removed.ok`.
-    // Moved pins (§0.245, the review): each handler names its deal `forDeal` (selectedOpp.id, taken before the await) so
-    // an answer after another deal was picked is heard by nobody; the id sent is that one.
-    const add = between(r, 'onSave={async (newIds) => {', 'if (!added.ok)');
-    assert.ok(add.includes('const forDeal = selectedOpp.id;'), 'the add\'s deal is the one shown');
-    assert.ok(add.includes('                                                            body: JSON.stringify({\n                                                                id:         forDeal,\n                                                                contactIds: mergedIds,\n                                                                contacts:   contactNamesText(mergedNames),\n                                                            }),\n'), 'the add: the id, the ids it merged, their names');
-    const remove = between(r, 'const handleRemove = async (contact) => {', 'if (!removed.ok)');
-    assert.ok(remove.includes('const forDeal = selectedOpp.id;'), 'the remove\'s deal is the one shown');
-    assert.ok(remove.includes('body: JSON.stringify({ id: forDeal, contactIds: merged, contacts: contactNamesText(mergedNames) }),'), 'the remove: the same three');
-    assert.equal(count(r, 'JSON.stringify({ ...selectedOpp'), 0, 'REGRESSION: the whole stale row');
-    assert.equal(count(r, "method: 'PUT',\n                                                            body: JSON.stringify({\n                                                                ...selectedOpp"), 0);
-    assert.equal(count(r, '/.netlify/functions/opportunities?id=${forDeal}'), 2, 'the two deal PUTs of the Reports tab, both here');
-    assert.equal(count(r, '/.netlify/functions/opportunities?id=${selectedOpp.id}'), 0);
+    // Moved in §0.364: one sender for both, its body the id and the operation (the bodies a press sends, whole, are
+    // tests/history-screen.test.mjs's; what each does to the deal, tests/deal-people.test.mjs's).
+    assert.equal(count(r, "await dbWrite(`/.netlify/functions/opportunities?id=${deal.id}`, { method: 'PUT', body: JSON.stringify({ id: deal.id, people: op }) });"), 1);
+    assert.equal(count(r, '/.netlify/functions/opportunities'), 1, 'the Reports tab writes a deal nowhere else');
+    assert.equal(count(r, 'JSON.stringify({ ...'), 0, 'REGRESSION: the whole stale row');
 });
 
 test('dealAccount.js is pure: it imports only the matcher and pickLink.js', () => {

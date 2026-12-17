@@ -230,7 +230,7 @@ test('THE GUARD: every quota reader names its fiscal year — userQuotaFor and t
 // the stored value on, the Fiscal year page's own "never saved" test and its save, the Settings card's detail (the
 // stored month, and nothing when none). settings.mjs stores it and settingsDefaults.js names the default.
 const NOT_READS = [
-    ['netlify/functions/report-deliveries.mjs', "settings: { ...(srow?.extra || {}), fiscalYearStart: srow?.fiscalYearStart || '' },"],
+    ['netlify/functions/report-deliveries.mjs', "const settings = { ...extra, fiscalYearStart: srow?.fiscalYearStart || '', users: directory };"],
     ['netlify/functions/report-prompt.mjs', 'const [row] = await db.select({ extra: settingsTable.extra, fiscalYearStart: settingsTable.fiscalYearStart, stages: settingsTable.stages })'],
     ['netlify/functions/users.mjs', 'const [quotaSettings] = await db.select({ extra: settingsTable.extra, fiscalYearStart: settingsTable.fiscalYearStart })'],
     ['src/Tabs/settings/company/FiscalYearDetail.jsx', 'const startNeverSet = fiscalYearDetail(settings?.fiscalYearStart) === null;'],

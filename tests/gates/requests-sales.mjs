@@ -15,6 +15,8 @@ const ownStages = [{ id: 'org_a', orgId: 'org_a', extra: { funnelStages: [{ name
 const staged = (op) => ({ users, settings: ownStages, opportunities: op.kind === 'insert' ? [{ ...deal(MINE).opportunities[0], id: 'x2' }] : [] }[op.table] || []);
 const task = (ownerId) => ({ users, tasks: [{ id: 'x1', orgId: 'org_a', title: 'Call back', ownerId, assignedTo: named(ownerId) }] });
 const report = (ownerId) => ({ users, saved_reports: [{ id: 'x1', orgId: 'org_a', ownerId, name: 'Won deals', source: 'opportunities', config: null, isShared: true }] });   // a report's owner is a Clerk id
+// The same, on a schedule of its own (state §0.364): a Send now reads what its owner's Reports tab shows and stamps it.
+const scheduled = (ownerId, config = {}, role = 'User') => ({ users: users.map((u) => ({ ...u, role })), saved_reports: [{ ...report(ownerId).saved_reports[0], source: 'Activity', filters: { where: [{ id: 'contact', op: 'eq', value: 'c1' }] }, config: { ...config, delivery: { enabled: true, cadence: 'daily', hour: 8, minute: 0, timezone: 'UTC', emailTo: ['usr_crm2'], slack: false } } }] });
 const claim = (requesterId) => ({ users, lead_claim_requests: [{ id: 'x1', orgId: 'org_a', leadId: 'l1', requesterId, status: 'pending', note: null }] });
 // No request of the lead yet; the insert hands back the row it wrote.
 const noClaimYet = (op) => ({
@@ -28,6 +30,8 @@ const handedOn = (op) => {
     const first = globalThis.__gates.ops.filter((o) => o.kind === 'select' && o.table === 'opportunities').length === 1;
     return deal(first ? MINE : OTHERS).opportunities;
 };
+// A deal with a contact on it; the same, handed to another rep before the write (handedOn).
+const withPeople = (rows) => (op) => { const r = typeof rows === 'function' ? rows(op) : rows[op.table] || []; return op.table === 'opportunities' ? r.map((d) => ({ ...d, contactIds: ['c1'] })) : r; };
 const logged = { recommendation_log: [{ id: 'x1', orgId: 'org_a', repName: 'Rae Crm2', actionType: 'stale', outcome: 'pending' }] };
 
 export const REQUESTS = {
@@ -56,6 +60,8 @@ export const REQUESTS = {
         { what: "a save of the caller's own deal", method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call' }, rows: deal(MINE) },
         { what: 'a save of an unassigned deal', method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call' }, rows: deal(null) },
         { what: "a team note on another rep's deal", method: 'PUT', userId: REP, body: { id: 'x1', note: { op: 'add', text: 'Hello' } }, rows: deal(OTHERS) },
+        { what: "a contact taken off another rep's deal", method: 'PUT', userId: REP, body: { id: 'x1', people: { op: 'remove', contactId: 'c1' } }, rows: withPeople(deal(OTHERS)) },
+        { what: "a contact taken off a deal reassigned since the check", method: 'PUT', userId: REP, body: { id: 'x1', people: { op: 'remove', contactId: 'c1' } }, rows: withPeople(handedOn), afterWrite: 'its write names the owner, so it touches no row; the deal is read again and refused' },
         { what: "a create in a stage of the org's own", method: 'POST', userId: REP, body: { id: 'x2', opportunityName: 'New', stage: 'bid SENT', pipelineId: 'default' }, rows: staged },
         { what: 'a create in a stage the org has not', method: 'POST', userId: REP, body: { id: 'x2', opportunityName: 'New', stage: 'Proposal', pipelineId: 'default' }, rows: staged },
         { what: 'a save onto a stage the org has not', method: 'PUT', userId: REP, body: { id: 'x1', stage: 'Proposal' }, rows: { ...deal(MINE), settings: ownStages } },
@@ -68,6 +74,10 @@ export const REQUESTS = {
     'saved-reports': [
         { what: "sending another member's report", method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: report('user_crm2_other') },
         { what: "sending the caller's own report (here: it has no schedule, a 400)", method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: report(REP) },
+        { what: "sending the caller's own scheduled report (here: no mail service, a 400)", method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: scheduled(REP) },
+        { what: 'the same, its owner an Admin on the roster: the whole org read', method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: scheduled(REP, {}, 'Admin') },
+        { what: 'a schedule turned on for a template', method: 'PUT', userId: REP, body: { id: 'x1', delivery: { enabled: true, slack: true } }, rows: scheduled(REP, { templateId: 't3' }) },
+        { what: 'a template made with a schedule', method: 'POST', userId: REP, qs: {}, body: { id: 'x2', config: { templateId: 't3' }, delivery: { enabled: true, slack: true } }, rows: { users } },
         { what: "a save of another member's report", method: 'PUT', userId: REP, body: { id: 'x1', name: 'Lost deals' }, rows: report('user_crm2_other') },
         { what: "a save of the caller's own report", method: 'PUT', userId: REP, body: { id: 'x1', name: 'Lost deals' }, rows: report(REP) },
         { what: "a delete of another member's report", method: 'DELETE', userId: REP, rows: report('user_crm2_other') },

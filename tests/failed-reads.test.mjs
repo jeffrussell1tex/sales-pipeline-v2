@@ -402,29 +402,31 @@ test('the report deliveries: a report that cannot be run is counted, the reports
         await ask(async (e, c) => (res = await handler(e, c)), 'report-deliveries', { method: 'POST', env: { JOBS_ENABLED: 'true' }, rows: (op) => {
             const hit = what === 'stamp' ? op.kind === 'update' && op.table === 'saved_reports' : op.kind === 'select' && op.table === what;
             if (hit) { n++; if (failAt === 'all' || n === failAt) down(); }
-            if (op.kind === 'select' && op.table === 'saved_reports') return R;
+            if (op.table === 'saved_reports') return op.kind === 'select' ? R : [R[0]];   // an update answers its row: the slot taken, the stamp written
             return op.table === 'users' ? [OWNER] : [];
         } }, 'Admin');
         const body = JSON.parse(res.body);
         delete body.at;
         return { status: res.statusCode, body, stamped: G.ops.filter((o) => o.kind === 'update' && o.table === 'saved_reports').length, audited: G.ops.filter((o) => o.kind === 'insert' && o.table === 'audit_log').length };
     };
-    // Each report: its owner, then its recipients, read from users; its data from the four record tables and settings.
-    // users: #1 the first report's owner, #2 its recipients, #3 the second's owner (#4 its recipients).
-    for (const [failAt, what, stamped] of [[1, 'users', 1], [2, 'users', 1], [3, 'users', 1], [4, 'users', 1], [1, 'opportunities', 1], [1, 'settings', 1], ['all', 'users', 0]]) {
+    // Each report (state §0.364): the org's roster, its deals and settings, then its slot (an update) and its stamp (another).
+    for (const [failAt, what, stamped] of [[1, 'users', 1], [2, 'users', 1], [1, 'opportunities', 1], [1, 'settings', 1], ['all', 'users', 0]]) {
         const x = await run(failAt, what);
         const threw = 2 - stamped;
         assert.equal(x.status, 500, failAt + ' ' + what + ': ' + JSON.stringify(x.body));
-        assert.deepEqual(x.body, { reports: 2, due: 2, sent: 0, failed: 2, threw, error: threw + ' report(s) could not be read, run or stamped' }, failAt + ' ' + what);
-        assert.deepEqual([x.stamped, x.audited], [stamped, stamped], failAt + ' ' + what + ': the other report ran, was stamped and logged');
+        assert.deepEqual(x.body, { reports: 2, due: 2, sent: 0, failed: 2, taken: 0, threw, error: threw + ' report(s) could not be read, run or stamped' }, failAt + ' ' + what);
+        assert.deepEqual([x.stamped, x.audited], [2 * stamped, stamped], failAt + ' ' + what + ': the other report ran, was stamped and logged');
     }
     // A stamp that cannot be written: that report counted, the next stamped and logged.
-    const unstamped = await run(1, 'stamp');
-    assert.equal(unstamped.status, 500);
-    assert.deepEqual([unstamped.body, unstamped.stamped, unstamped.audited], [{ reports: 2, due: 2, sent: 0, failed: 2, threw: 1, error: '1 report(s) could not be read, run or stamped' }, 2, 1]);
+    // #1 the first report's slot: nothing sent, so the next run tries it; #2 its stamp.
+    for (const [failAt, updates] of [[1, 3], [2, 4]]) {
+        const unstamped = await run(failAt, 'stamp');
+        assert.equal(unstamped.status, 500);
+        assert.deepEqual([unstamped.body, unstamped.stamped, unstamped.audited], [{ reports: 2, due: 2, sent: 0, failed: 2, taken: 0, threw: 1, error: '1 report(s) could not be read, run or stamped' }, updates, 1]);
+    }
     // Nothing failed: the run is fine — each send refused is the schedule's own error, stamped and logged.
     const fine = await run(0, 'users');
-    assert.deepEqual([fine.status, fine.body, fine.stamped, fine.audited], [200, { reports: 2, due: 2, sent: 0, failed: 2, threw: 0 }, 2, 2]);
+    assert.deepEqual([fine.status, fine.body, fine.stamped, fine.audited], [200, { reports: 2, due: 2, sent: 0, failed: 2, taken: 0, threw: 0 }, 4, 2]);
 });
 
 test('the hourly digest: what went is recorded for the member\'s own day, so a retry of a 500 mails no one twice; a member whose rows cannot be read is counted and left, the members after them served, in any org; a team digest likewise (state §0.310)', async () => {

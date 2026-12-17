@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { filtersFor, resolveWhere, whereLabel, runReport, readsContacts, historyReportOf } from '../src/utils/reportQuery.js';
+import { filtersFor, resolveWhere, whereLabel, runReport, listsReadBy, historyReportOf } from '../src/utils/reportQuery.js';
 import { contactLogs } from '../src/utils/historyFeed.js';
 import { historyListsOf, roleGateOf } from '../src/utils/reportScope.js';
 import { recordChoices, recordWords } from '../src/utils/recordChoices.js';
@@ -382,9 +382,10 @@ test('the records the filter offers are the ones the viewer may pick: a Sales Re
 });
 
 // ── a delivery of one ────────────────────────────────────────────────────────
-test('a delivery of a history report counts the same logs: the contacts are read, in the org and under the same scope as the rest, only for a report on an account or a contact — RUN', async () => {
-    assert.deepEqual([['account'], ['contact'], ['deal'], ['type'], []].map((l) => readsContacts('Activity', l.map((id) => ({ id, op: 'eq', value: 'x' })))), [true, true, false, false, false]);
-    assert.equal(readsContacts('Opportunities', [{ id: 'account', op: 'eq', value: 'Acme' }]), false, 'a deal report\'s Account is its name');
+test('a delivery of a history report counts the same logs: the contacts are read, in the org and as the owner\'s list holds them, only for a report on an account or a contact — RUN', async () => {
+    const readsContacts = (source, ids) => listsReadBy({ source, where: ids.map((id) => ({ id, op: 'eq', value: 'x' })) }).includes('contacts');
+    assert.deepEqual([['account'], ['contact'], ['deal'], ['type'], []].map((l) => readsContacts('Activity', l)), [true, true, false, false, false]);
+    assert.equal(readsContacts('Opportunities', ['account']), false, 'a deal report\'s Account is its name');
     const { deliverReport } = await import(new URL('netlify/functions/report-deliveries.mjs', ROOT).href);
     const run = async (body, role) => {
         const owner = { id: KAY.id, orgId: ORG, clerkUserId: ME, name: 'Kay', role, active: true, email: '' };
@@ -399,8 +400,11 @@ test('a delivery of a history report counts the same logs: the contacts are read
     for (const [what, id] of [['Account', 'acc_1'], ['Contact', 'con_1'], ['Opportunity', 'o1']]) {
         for (const role of ['Admin', 'User']) {
             const { rows, asked } = await run(historyReportOf(what, { id, name: 'x' }), role);
-            assert.equal(rows, THEIRS[what][id].length, `${what} as ${role}`);
-            assert.deepEqual(asked.contacts, what === 'Opportunity' ? [] : asked.activities, 'the same org, the same owner');
+            // A colleague's deal (o1) is on no list a rep's GETs hand them: their tab cannot place her call on it, nor may the email.
+            const placed = THEIRS[what][id].filter((type) => role === 'Admin' || what === 'Opportunity' || type !== 'OnDeal');
+            assert.equal(rows, placed.length, `${what} as ${role}`);
+            // A rep's contacts are the ones their list holds — theirs and the unassigned (contacts.mjs GET) — and the logs their own.
+            assert.deepEqual(asked.contacts, what === 'Opportunity' ? [] : role === 'Admin' ? asked.activities : [[asked.activities[0][0].replace('"owner_id" = $2', '("owner_id" = $2 or "owner_id" is null)'), asked.activities[0][1]]], 'the same org, the owner\'s list');
             assert.ok(asked.activities[0][1].includes(ORG) && asked.activities[0][1].includes(KAY.id) === (role === 'User'));
         }
     }

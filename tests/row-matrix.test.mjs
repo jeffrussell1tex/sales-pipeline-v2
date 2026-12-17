@@ -466,9 +466,15 @@ test('a write hands back, and keeps beside it, only what its caller may read: a 
     // A shared report's last error names no address, whoever reads it.
     for (const role of ROLES) assert.ok(!JSON.stringify((await body('saved-reports', { method: 'GET', qs: {} }, role))[1]).includes('@'), `REGRESSION: ${role}: a member's address, by a shared report`);
     const report = { ...SEED.saved_reports[0], ownerId: 'user_me' };
-    const [put, { report: after }] = await body('saved-reports', { method: 'PUT', body: { id: report.id, name: 'Renamed' }, rows: (op) => (op.table === 'saved_reports' ? [{ ...report, ...op.given }] : SEED[op.table] || []) }, 'User');
+    // A save that names no schedule leaves the row's config as it stands (§0.364), old words and all: never answered. One that
+    // names it writes it in SQL, the job's stamps the row's.
+    const rows = (op) => (op.table === 'saved_reports' ? [{ ...report, ...op.given, config: report.config }] : SEED[op.table] || []);
+    const [put, { report: after }] = await body('saved-reports', { method: 'PUT', body: { id: report.id, name: 'Renamed' }, sql: true, rows }, 'User');
     assert.deepEqual([put, after?.name, !!after?.config?.delivery?.lastError], [200, 'Renamed', true]);
-    assert.ok(!JSON.stringify(after).includes('@'), 'REGRESSION: a rename answers, and keeps, the addresses');
+    assert.ok(!JSON.stringify(after).includes('@'), 'REGRESSION: a rename answers the addresses');
+    const [, , wrote] = await body('saved-reports', { method: 'PUT', body: { id: report.id, delivery: { ...report.config.delivery, hour: 9 } }, sql: true, rows }, 'User');
+    const { text, params } = wrote.find((o) => o.kind === 'update').sql();
+    assert.ok(/case when \([^)]*'lastError'\)::text like '%@%'/.test(text) && !params.some((p) => String(p).includes('@')), 'stored words that hold an address are stored anew without it');
     // A backup's file carries no AI key — stored, or kept as typed by an earlier panel — and the rest of the settings. Since
     // §0.340 the file is the snapshot the server stores (no download passes through the function): read from the store.
     const { backupStoreSeam } = await import(new URL('netlify/functions/_backupStore.mjs', ROOT).href);

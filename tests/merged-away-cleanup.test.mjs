@@ -417,11 +417,11 @@ test('C4 — Reports → Contact history: the contact a merge kept lists the act
 
 test('C5 — Reports → "Select contacts to add to this deal" offers no merged-away contact (the hand-off and the panel\'s list, run)', () => {
     const r = read(REPORTS);
-    const ATTR = S(48) + 'allContacts={unarchived(contacts)}';
+    const ATTR = S(20) + 'allContacts={unarchived(contacts)}';
     once(code(r), ATTR);
     const handed = runSlice(ATTR.trim().slice('allContacts={'.length, -1), { unarchived, contacts: CONTACTS });
     const available = initOf(r, 'AddContactToOppPanel', 'available');
-    const offer = (allContacts) => ids(runSlice(available, { allContacts, alreadyIds: new Set(['con_bo']), search: '' }));
+    const offer = (allContacts) => ids(runSlice(available, { allContacts, onDeal: (c) => c.id === 'con_bo', search: '' }));
     assert.deepEqual(offer(handed), ['con_lee', 'con_ana', 'con_tia'], 'REGRESSION: the add panel offers the merged-away Lee Ng');
     assert.ok(offer(CONTACTS || []).includes('con_lee_dup'), 'the old hand-off (contacts || []) offered him');
 });

@@ -11,6 +11,8 @@
 // recipients is refused, not sent. Since §0.250: who made a report is the
 // server's — a create stamps the caller's member name, a save keeps the stored
 // one, the GET names the maker live by THIS org's roster, a taken id is a 409.
+// Since §0.364: a scheduled run takes its slot in the row before anything is mailed, its stamps merged over the schedule
+// as it stands; a save keeps the job's stamps as the row holds them when it is written.
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
 if (!process.env.DATABASE_URL_TEST) {
@@ -50,9 +52,10 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 // The mailer is recorded, never called; Slack reads the org's settings (none
 // seeded) and answers false on its own.
 const mails = [];
+let onMail = null;   // what happens while a mail is on its way
 mock.module(new URL('../../netlify/functions/send-email.mjs', import.meta.url).href, {
     namedExports: {
-        sendEmail: async (opts) => { mails.push(opts); return { success: true, id: 'test' }; },
+        sendEmail: async (opts) => { mails.push(opts); if (onMail) await onMail(); return { success: true, id: 'test' }; },
         emailTemplates: {
             reportDelivery: (d) => ({ subject: `REPORT ${d.name} ${d.period} ${d.count}`, html: `<div>${d.tableHtml}</div>` }),
         },
@@ -60,6 +63,7 @@ mock.module(new URL('../../netlify/functions/send-email.mjs', import.meta.url).h
 });
 
 const { handler } = await import('../../netlify/functions/saved-reports.mjs');
+const { deliverReport, loadReportData } = await import('../../netlify/functions/report-deliveries.mjs');
 const { db } = await import('../../db/index.js');
 const { savedReports, users, opportunities, auditLog } = await import('../../db/schema.js');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
@@ -82,6 +86,7 @@ const json = (r) => JSON.parse(r.body || '{}');
 const cleanup = async () => {
     for (const o of [ORG_A, ORG_B]) {
         await db.delete(savedReports).where(eq(savedReports.orgId, o));
+        await db.delete(auditLog).where(eq(auditLog.orgId, o));   // these tests' ids repeat: a last run's rows would be counted again
         await db.delete(opportunities).where(eq(opportunities.orgId, o));
         await db.delete(users).where(eq(users.orgId, o));
     }
@@ -152,7 +157,7 @@ test('a schedule is stored in its allowlisted shape; recipients outside this org
     const r = await call('PUT', ORG_A, { user: OWNER, body: { id: R_MINE, delivery: { enabled: true, cadence: 'weekly', hour: 8, weekday: 1, timezone: 'America/Chicago', emailTo: [REP_ROW, B_ROW, 'usr_nobody'], slack: false, orgId: ORG_B, lastDeliveredAt: '2020-01-01T00:00:00.000Z' } } });
     assert.equal(r.statusCode, 200);
     const d = json(r).report.config.delivery;
-    assert.deepEqual(d, { enabled: true, cadence: 'weekly', hour: 8, minute: 0, weekday: 1, dayOfMonth: 1, timezone: 'America/Chicago', emailTo: [REP_ROW], slack: false, lastDeliveredAt: null, lastSentAt: null, lastError: null },
+    assert.deepEqual(d, { enabled: true, cadence: 'weekly', hour: 8, minute: 0, weekday: 1, dayOfMonth: 1, timezone: 'America/Chicago', emailTo: [REP_ROW], slack: false, lastRunAt: null, lastDeliveredAt: null, lastSentAt: null, lastError: null },
         'the allowlisted shape (the minute since §0.140, :00 when a body has none); org B’s member and a stranger dropped; a client cannot write the job’s stamp');
     // the builder saves the report in place with config: null — the schedule stays
     const saved = json(await call('PUT', ORG_A, { user: OWNER, body: { id: R_MINE, name: 'Mine', source: 'Opportunities', dims: [{ id: 'owner' }], metrics: [{ id: 'revenue' }, { id: 'deals' }], chartType: 'bar', description: null, config: null, filters: { period: 'all' } } })).report;
@@ -298,4 +303,133 @@ test('§0.250: a create stamps the caller\'s member name (a forged maker ignored
     assert.equal(ownTaken.statusCode, 409);
     assert.equal((await stored(R_NEW)).name, 'Made by the rep', 'this org\'s row unchanged');
     assert.equal(await auditsOf(), auditsBefore, 'no audit row for a create that wrote nothing');
+});
+
+// ── The slot and the stamps, in the row (state §0.364, guide §18b138 rule 4) ─────────────────────────────────────────
+const NOW = new Date('2026-12-16T14:02:00.000Z'), ISO = NOW.toISOString();
+const DAILY = { enabled: true, cadence: 'daily', hour: 14, minute: 0, weekday: 1, dayOfMonth: 1, timezone: 'UTC', emailTo: [REP_ROW], slack: false, lastRunAt: null, lastDeliveredAt: null, lastSentAt: null, lastError: null };
+let made = 0;
+const scheduledReport = async (delivery = {}, { orgId = ORG_A, ownerId = OWNER } = {}) => {
+    const id = `rpt_itest_sr_slot_${++made}`;
+    const [row] = await db.insert(savedReports).values({ id, orgId, ownerId, ownerName: null, name: `Slot ${made}`, source: 'Opportunities', dims: [{ id: 'owner' }], metrics: [{ id: 'deals' }], chartType: 'table', filters: { period: 'all' }, config: { note: 'kept', delivery: { ...DAILY, ...delivery } }, isShared: false }).returning();
+    return row;
+};
+const configOf = async (id) => (await db.select().from(savedReports).where(eq(savedReports.id, id)))[0].config;
+// Runs `doing` between a save's read of the report and its write: the next update of the table waits for it.
+const beforeItsWrite = async (doing, run) => {
+    const real = db.update;
+    db.update = function (table) {
+        db.update = real;
+        const set = real.call(db, table);
+        return { set: (v) => { const where = set.set(v); return { where: (w) => ({ returning: async (f) => { await doing(); return f ? where.where(w).returning(f) : where.where(w).returning(); } }) }; } };
+    };
+    try { return await run(); } finally { db.update = real; }
+};
+
+test('§0.364 two runs at once over one report: one takes the slot and mails, the other sends nothing; org B\'s report of the same schedule is untouched', async () => {
+    const row = await scheduledReport(), theirs = await scheduledReport({}, { orgId: ORG_B, ownerId: 'clerk_itest_sr_b' });
+    mails.length = 0;
+    const runs = await Promise.all([deliverReport(row, { now: NOW }), deliverReport(row, { now: NOW })]);
+    assert.deepEqual([runs.filter(r => r.ok).length, runs.filter(r => r.taken).length, mails.length], [1, 1, 1], JSON.stringify(runs));
+    const after = await configOf(row.id);
+    assert.deepEqual(after, { note: 'kept', delivery: { ...DAILY, lastRunAt: ISO, lastDeliveredAt: ISO, lastSentAt: ISO } });
+    assert.deepEqual(await configOf(theirs.id), theirs.config, 'org B\'s row as it was');
+    // The same row handed in under org B's id takes nothing.
+    assert.equal((await deliverReport({ ...theirs, orgId: ORG_A, ownerId: OWNER }, { now: NOW })).taken, true);
+    assert.deepEqual(await configOf(theirs.id), theirs.config, 'REGRESSION: a slot taken across orgs');
+});
+
+test('§0.364 a schedule changed after the run read it is not sent on; one changed or removed while its mail is out keeps the change, the rest of the config whole', async () => {
+    const moved = await scheduledReport();
+    assert.equal((await call('PUT', ORG_A, { user: OWNER, body: { id: moved.id, delivery: { ...DAILY, hour: 20 } } })).statusCode, 200);
+    mails.length = 0;
+    const r = await deliverReport(moved, { now: NOW });
+    assert.deepEqual([r.taken, mails.length, (await configOf(moved.id)).delivery.hour], [true, 0, 20]);
+    try {
+        const changed = await scheduledReport();
+        onMail = async () => { onMail = null; assert.equal((await call('PUT', ORG_A, { user: OWNER, body: { id: changed.id, delivery: { ...DAILY, hour: 9 } } })).statusCode, 200); };
+        assert.equal((await deliverReport(changed, { now: NOW })).ok, true);
+        const d = (await configOf(changed.id)).delivery;
+        assert.deepEqual([d.hour, d.lastRunAt, d.lastSentAt, d.lastError], [9, ISO, ISO, null], 'REGRESSION: the stamp put the schedule back as the run read it');
+        const removed = await scheduledReport();
+        onMail = async () => { onMail = null; assert.equal((await call('PUT', ORG_A, { user: OWNER, body: { id: removed.id, delivery: null } })).statusCode, 200); };
+        assert.equal((await deliverReport(removed, { now: NOW })).ok, true);
+        assert.deepEqual(await configOf(removed.id), { note: 'kept' }, 'REGRESSION: a stamp over a schedule removed emptied the config');
+    } finally { onMail = null; }
+});
+
+test('§0.364 a save that read the report before the job took its slot, or before it stamped it, puts back neither', async () => {
+    const row = await scheduledReport();
+    mails.length = 0;
+    const saved = await beforeItsWrite(async () => { assert.equal((await deliverReport(row, { now: NOW })).ok, true); }, () => call('PUT', ORG_A, { user: OWNER, body: { id: row.id, name: 'Renamed' } }));
+    assert.equal(saved.statusCode, 200, saved.body);
+    const after = await configOf(row.id);
+    assert.deepEqual([after.note, after.delivery.lastRunAt, after.delivery.lastDeliveredAt, after.delivery.lastSentAt, after.delivery.lastError], ['kept', ISO, ISO, ISO, null], 'REGRESSION: the slot given back, so the report went twice');
+    assert.equal(mails.length, 1);
+    // Read while the run was out ("did not finish"), written once it had finished.
+    const out = await scheduledReport({ lastRunAt: ISO, lastError: 'The last run did not finish — some of it may have been sent.' });
+    const late = await beforeItsWrite(
+        () => db.update(savedReports).set({ config: { ...out.config, delivery: { ...out.config.delivery, lastSentAt: ISO, lastError: null } } }).where(eq(savedReports.id, out.id)),
+        () => call('PUT', ORG_A, { user: OWNER, body: { id: out.id, isShared: true } }));
+    assert.equal(late.statusCode, 200, late.body);
+    const d = (await configOf(out.id)).delivery;
+    assert.deepEqual([d.lastError, d.lastSentAt], [null, ISO], 'REGRESSION: a report that went says it did not finish');
+    // Words stored before §0.298 with an address in them are answered without it by any save, and stored without it by one of the schedule.
+    const old = await scheduledReport({ lastError: 'email to rep@itest.local: refused' });
+    const renamed = await call('PUT', ORG_A, { user: OWNER, body: { id: old.id, name: 'Renamed' } });
+    assert.ok(json(renamed).report.config.delivery.lastError && !renamed.body.includes('@'), renamed.body);
+    await call('PUT', ORG_A, { user: OWNER, body: { id: old.id, delivery: { ...DAILY, hour: 9 } } });
+    const words = (await configOf(old.id)).delivery.lastError;
+    assert.ok(typeof words === 'string' && !words.includes('@'), words);
+});
+
+test('§0.364 a rename, a share or a config save that read the report before its schedule was taken off, turned off or moved leaves it so; a row with no config, or no schedule in it, saves rightly', async () => {
+    const put = (id, body) => call('PUT', ORG_A, { user: OWNER, body: { id, ...body } });
+    const SAVES = [[{ name: 'Renamed' }, {}], [{ isShared: true }, {}], [{ config: null }, {}], [{ config: { extra: 1, delivery: DAILY } }, { extra: 1 }]];
+    for (const [save, keys] of SAVES) for (const delivery of [null, { ...DAILY, enabled: false }, { ...DAILY, hour: 20 }]) {
+        const row = await scheduledReport({ lastRunAt: ISO, lastSentAt: ISO });
+        const late = await beforeItsWrite(async () => { assert.equal((await put(row.id, { delivery })).statusCode, 200); }, () => put(row.id, save));
+        assert.equal(late.statusCode, 200, late.body);
+        const want = { note: 'kept', ...keys, ...(delivery ? { delivery: { ...delivery, lastRunAt: ISO, lastSentAt: ISO } } : {}) };
+        assert.deepEqual([await configOf(row.id), json(late).report.config], [want, want], `REGRESSION: ${JSON.stringify(save)} put the schedule back`);
+    }
+    // No config at all, and one that holds no schedule: the keys a save names are stored, a schedule set on it too.
+    for (const [config, rest] of [[null, {}], [{ note: 'kept' }, { note: 'kept' }]]) {
+        const { id } = await scheduledReport();
+        await db.update(savedReports).set({ config }).where(eq(savedReports.id, id));
+        const after = async (body) => { const r = await put(id, body); assert.equal(r.statusCode, 200, r.body); return configOf(id); };
+        assert.deepEqual(await after({ name: 'Renamed' }), config);
+        assert.deepEqual(await after({ config: { extra: 1 } }), { ...rest, extra: 1 });
+        assert.deepEqual(await after({ delivery: DAILY }), { ...rest, extra: 1, delivery: DAILY });
+        assert.deepEqual(await after({ config: { extra: 2 } }), { ...rest, extra: 2, delivery: DAILY });
+    }
+});
+
+test('§0.364 a scheduled run over a report nobody can have: said on its schedule and in the log, once a slot; a template\'s schedule is refused', async () => {
+    const gone = await scheduledReport({}, { ownerId: 'clerk_itest_sr_gone' });
+    mails.length = 0;
+    const r = await deliverReport(gone, { now: NOW });
+    assert.deepEqual([r.ok, !!r.taken, mails.length], [false, false, 0]);
+    const d = (await configOf(gone.id)).delivery;
+    assert.deepEqual([d.lastRunAt, d.lastSentAt, d.lastError], [ISO, null, r.errors[0]]);
+    const logged = await db.select().from(auditLog).where(and(eq(auditLog.orgId, ORG_A), eq(auditLog.entityId, gone.id)));
+    assert.deepEqual(logged.map(l => l.action), ['report_delivery.failed']);
+    const refused = await call('POST', ORG_A, { user: OWNER, body: { id: 'rpt_itest_sr_template', name: 'T', config: { templateId: 't3' }, delivery: DAILY } });
+    assert.deepEqual([refused.statusCode, json(refused).field], [400, 'delivery']);
+    assert.equal((await db.select().from(savedReports).where(eq(savedReports.id, 'rpt_itest_sr_template'))).length, 0, 'nothing written');
+});
+
+test('§0.364 a Manager\'s report holds their team and themselves; an unassigned deal is a rep\'s only where the Admin\'s switch says, and no one else\'s org is read', async () => {
+    const member = (id, role, team) => ({ id, orgId: ORG_A, clerkUserId: 'clerk_' + id, name: id, email: `${id}@itest.local`, role, active: true, team: 'West', profile: { userType: role, teamId: team } });
+    await db.insert(users).values([member('usr_itest_sr_mgr', 'Manager', 't_w'), member('usr_itest_sr_west', 'User', 't_w')]);
+    await db.insert(opportunities).values([
+        { id: 'opp_itest_sr_west', opportunityName: 'West deal', pipelineId: 'default', stage: 'Proposal', salesRep: 'Old Name', arr: '5', ownerId: 'usr_itest_sr_west', orgId: ORG_A },
+        { id: 'opp_itest_sr_none', opportunityName: 'Nobody\'s', pipelineId: 'default', stage: 'Proposal', salesRep: 'usr_itest_sr_mgr', arr: '7', ownerId: null, orgId: ORG_A },
+    ]);
+    const [mgr] = await db.select().from(users).where(eq(users.id, 'usr_itest_sr_mgr'));
+    const [rep] = await db.select().from(users).where(eq(users.id, 'usr_itest_sr_west'));
+    const managers = await loadReportData(ORG_A, mgr), reps = await loadReportData(ORG_A, rep);
+    assert.deepEqual(managers.opportunities.map(o => o.id), ['opp_itest_sr_west'], 'REGRESSION: the whole org in a Manager\'s email');
+    assert.deepEqual([reps.opportunities.map(o => o.id), reps.linkDeals.map(o => o.id)], [['opp_itest_sr_west'], ['opp_itest_sr_west']], 'the switch is off: the unassigned deal is not theirs to see');
+    for (const data of [managers, reps]) assert.ok([...data.linkDeals, ...data.accounts, ...data.leads, ...data.activities].every(x => x.orgId === ORG_A));
 });

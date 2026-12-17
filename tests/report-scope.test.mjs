@@ -552,18 +552,18 @@ test('ReportsTab: the timed sets start from the sliced ones; each sub-tab is han
     for (const line of [
         'const roster = withOwnRole(quotaUsers, myIdHere, userRole);',
         'const cmpReps       = comparedActivities ? memberIdSet(comparedActivities.map(ownerIdOf)).size : 0;',
-        "const builderData = () => ({ opportunities: reportsOpps || [], accounts: builderAccounts || [], allAccounts: accounts || [], leads: leads || [], activities: activities || [], linkDeals: linkDeals || [], contacts: contacts || [], settings: settings || {} });",
+        'const builderData = () => reportData;',
         'const scopeIds = bothIds(gateIds, sliceIds);',
         'const reportsOpps       = recordsIn(visibleAllPipelines, scopeIds, inThisOrg);',
         'const reportsActivities = recordsIn(activities, scopeIds, inThisOrg);',
         'const reportsLeads      = recordsIn(leads, scopeIds, inThisOrg);',
         'const reportsTasks      = recordsIn(tasks, scopeIds, inThisOrg);',
-        'builderAccounts={accountsInReport(accounts, reportsOpps, scopeIds, { ...inThisOrg, ownOnly: !canSeeAll })}',
+        'reportData={reportDataIn({ opportunities: visibleAllPipelines, accounts, contacts, leads, activities, settings }, scopeIds, { orgId: activeOrgId, role: userRole })}',
     ]) assert.equal(src.split(line).length, 2, line);
     assert.match(src, /\? reportsActivities\.filter\(a => inRange\(dayOf\(a\.date \|\| a\.createdAt\), reportRange\)\)/, 'the unsliced start was the bug (0.67)');
     assert.match(src, /\? reportsLeads\.filter\(l => inRange\(dayOf\(l\.createdAt\), reportRange\)\)/);
     assert.match(src, /const lastAct=reportsActivities\.filter\(a=>a\.opportunityId===o\.id\)/, 'Deals at risk');
-    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+builderAccounts=\{accountsInReport\([^\n]+\)\}\s+reportsOpps=\{reportsOpps\}\s+reportsTimedActivities=\{reportsTimedActivities\}\s+activities=\{reportsActivities\}\s+sellers=\{scopeSellers\}\s+scopeMembers=\{membersIn\(roster, scopeIds\)\}/);
+    assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+reportData=\{reportDataIn\([^\n]+\)\}\s+reportsOpps=\{reportsOpps\}\s+reportsTimedActivities=\{reportsTimedActivities\}\s+activities=\{reportsActivities\}\s+sellers=\{scopeSellers\}\s+scopeMembers=\{membersIn\(roster, scopeIds\)\}/);
     assert.match(src, /<ActivityHistoryTab\s+accounts=\{accounts\}\s+contacts=\{contacts\}\s+activities=\{reportsActivities\}\s+opportunities=\{reportsOpps\}\s+linkDeals=\{visibleAllPipelines\}\s+tasks=\{reportsTasks\}/);
     assert.match(src, /<RecommendationReport\s+currentUser=\{currentUser\}\s+canSeeAll=\{isAdmin \|\| isManager\}\s+members=\{membersIn\(roster, gateIds\)\}/);
     assert.doesNotMatch(src, /activities=\{activities\}|opportunities=\{opportunities\}|tasks=\{tasks\}/, 'no sub-tab may receive a raw array');

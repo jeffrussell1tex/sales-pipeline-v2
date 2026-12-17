@@ -182,7 +182,7 @@ test('Reports: a Dispatcher reads the whole org and slices it; the Rep slice and
     const s = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(s.includes('const readsWholeOrg = isAdmin || isDispatcher(userRole);'));
     assert.ok(s.includes('const canSeeAll = readsWholeOrg || isManager;'));
-    assert.ok(s.includes('const gateIds = gateIdsOf({ wholeOrg: readsWholeOrg, manager: isManager, me: myIdHere, users: roster, teams: settings.teams });'), 'the data gate (its rule, and the choices: tests/report-scope.test.mjs)');
+    assert.ok(s.includes('const gateIds = roleGateOf(userRole, { me: myIdHere, users: roster, teams: settings.teams });'), 'the data gate (its rule, and the choices: tests/report-scope.test.mjs)');
     assert.ok(s.includes('{!readsWholeOrg && ('), 'the scope banner');
     // Activity History's pickers are the role's own lists since §0.363, off the same gate: a Dispatcher's the whole org's, a
     // Manager's narrowed to their team (both RENDERED: tests/history-screen.test.mjs).

@@ -20,21 +20,21 @@ const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//'))
 // ── fixtures: a small org as the tab holds it (today is 30 Sep 2026) ────────
 const TODAY = new Date('2026-09-30T15:00:00Z');
 const opps = [
-    { id: 'o1', salesRep: 'Karen', stage: 'Proposal',    arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01', stageChangedDate: '2026-09-01', vertical: 'Manufacturing' },
-    { id: 'o2', salesRep: 'Karen', stage: 'Closed Won',  arr: '60000', forecastedCloseDate: '2026-07-20', createdDate: '2026-05-01', wonDate: '2026-07-10', vertical: 'Manufacturing' },
-    { id: 'o3', salesRep: 'Ryan',  stage: 'Closed Lost', arr: '25000', forecastedCloseDate: '2026-06-30', createdDate: '2026-04-01', lostDate: '2026-06-28', vertical: 'Health' },
-    { id: 'o4', salesRep: 'Ryan',  stage: 'Discovery',   arr: '',      forecastedCloseDate: '',           createdDate: '2026-09-10', vertical: '' },
+    { id: 'o1', ownerId: 'usr_karen', salesRep: 'Karen', stage: 'Proposal',    arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01', stageChangedDate: '2026-09-01', vertical: 'Manufacturing' },
+    { id: 'o2', ownerId: 'usr_karen', salesRep: 'Karen', stage: 'Closed Won',  arr: '60000', forecastedCloseDate: '2026-07-20', createdDate: '2026-05-01', wonDate: '2026-07-10', vertical: 'Manufacturing' },
+    { id: 'o3', ownerId: 'usr_ryan', salesRep: 'Ryan',  stage: 'Closed Lost', arr: '25000', forecastedCloseDate: '2026-06-30', createdDate: '2026-04-01', lostDate: '2026-06-28', vertical: 'Health' },
+    { id: 'o4', ownerId: 'usr_ryan', salesRep: 'Ryan',  stage: 'Discovery',   arr: '',      forecastedCloseDate: '',           createdDate: '2026-09-10', vertical: '' },
 ];
 const activities = [
-    { id: 'x1', type: 'Call',  date: '2026-09-02', opportunityId: 'o1', author: 'Karen', duration: '30' },
-    { id: 'x2', type: 'Email', date: '2026-09-05', opportunityId: 'o1', author: 'Karen', duration: '5' },
-    { id: 'x3', type: 'Call',  date: '2026-06-20', opportunityId: 'o3', author: 'Ryan',  duration: '15' },
+    { id: 'x1', type: 'Call',  date: '2026-09-02', opportunityId: 'o1', ownerId: 'usr_karen', author: 'Karen', duration: '30' },
+    { id: 'x2', type: 'Email', date: '2026-09-05', opportunityId: 'o1', ownerId: 'usr_karen', author: 'Karen', duration: '5' },
+    { id: 'x3', type: 'Call',  date: '2026-06-20', opportunityId: 'o3', ownerId: 'usr_ryan', author: 'Ryan',  duration: '15' },
 ];
 const leads = [
-    { id: 'l1', assignedTo: 'Karen', source: 'Web Form', status: 'Converted', score: '80', createdAt: '2026-08-20T10:00:00Z', leadScoreBucket: 'hot' },
-    { id: 'l2', assignedTo: 'Ryan',  source: 'Web Form', status: 'New',       score: '40', createdAt: '2026-09-01T10:00:00Z', leadScoreBucket: 'warm' },
+    { id: 'l1', ownerId: 'usr_karen', assignedTo: 'Karen', source: 'Web Form', status: 'Converted', score: '80', createdAt: '2026-08-20T10:00:00Z', leadScoreBucket: 'hot' },
+    { id: 'l2', ownerId: 'usr_ryan', assignedTo: 'Ryan',  source: 'Web Form', status: 'New',       score: '40', createdAt: '2026-09-01T10:00:00Z', leadScoreBucket: 'warm' },
 ];
-const data = { opportunities: opps, accounts: [], leads, activities, settings: { fiscalYearStart: '1' } };
+const data = { opportunities: opps, accounts: [], leads, activities, settings: { users: [{ id: 'usr_karen', name: 'Karen' }, { id: 'usr_ryan', name: 'Ryan' }], fiscalYearStart: '1' } };
 const run = (def) => runReport(def, data, { today: TODAY, fiscalStart: 1 });
 const ids = (def) => run({ ...def, dims: [], metrics: [{ id: 'deals' }] }).count;
 
@@ -227,7 +227,7 @@ test('the name and the normalisation', () => {
 test('ReportsTab: the prompt is read into the builder (every part a chip), the fake AI view is gone, the filters and a custom range are part of the definition and saved with it', () => {
     const s = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(s.includes("import { interpretPrompt, understoodFor, PROMPT_STARTERS } from '../utils/reportPrompt.js';"));
-    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport, historyReportOf } from '../utils/reportQuery.js';"));
+    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, historyReportOf } from '../utils/reportQuery.js';"));
     const tabAt = s.indexOf('function SavedReportsTab(');
     assert.ok(tabAt > 0);
     assert.ok(s.includes('const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {') && s.indexOf('const PromptBanner = ({ interpretation, onEdit, onDismiss }) => {') < tabAt, 'the banner is module scope, data as props');
@@ -380,5 +380,5 @@ test('Home and the delivery job run the whole saved definition — the filters a
     const home = code(read('src/Tabs/HomeTab.jsx'));
     assert.ok(home.includes("period: r.filters?.period || 'all', from: r.filters?.from || '', to: r.filters?.to || '', where: r.filters?.where || [], limit: 8 }"));
     const job = code(read('netlify/functions/report-deliveries.mjs'));
-    assert.ok(job.includes("const from = row.filters?.from || '', to = row.filters?.to || '';") && job.includes("period, from, to, where: row.filters?.where || [], limit: 200 },"));
+    assert.ok(job.includes("const from = row.filters?.from || '', to = row.filters?.to || '';") && job.includes("period, from, to, where: row.filters?.where || [], limit: 200 };"));
 });

@@ -655,6 +655,8 @@ Each batch below lists its own tests.
 - **Karen:** a pinned report grouped by Owner shows her current name.
 - **Jeff as Admin:** "Karen's deals" in the prompt still filters; the Owner group is by member; rows with no member owner go to the Q2 bucket.
 
+**As built (§0.364, 16 Dec):** the engine reads the member by id, namesakes as two groups; the delivery runs over `reportDataIn` under the owner's gate (batch plan Q14), takes its slot before it sends, and refuses an inactive owner, a Technician and a template.
+
 ### B12a — The owner named by id on writes: the server (Q12)
 
 Split from the first design's single B12, which was too large to verify in one commit and checked only the deal window (critique).

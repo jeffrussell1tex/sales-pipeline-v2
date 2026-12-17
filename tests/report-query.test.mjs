@@ -18,26 +18,27 @@ const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//'))
 // ── fixtures: a small org as the tab holds it ────────────────────────────────
 const TODAY = new Date(2026, 8, 14, 10);   // 14 Sep in whatever zone the suite runs in
 const opps = [
-    { id: 'o1', opportunityName: 'Acme HVAC',  account: 'Acme',  accountId: 'a1', salesRep: 'Karen', stage: 'Proposal',    arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01', stageChangedDate: '2026-09-01', vertical: 'Manufacturing', territory: 'West', aiScore: { score: 70 } },
-    { id: 'o2', opportunityName: 'Acme Roof',  account: 'Acme',  accountId: 'a1', salesRep: 'Karen', stage: 'Closed Won',  arr: '60000', forecastedCloseDate: '2026-07-20', createdDate: '2026-05-01', wonDate: '2026-07-10', vertical: 'Manufacturing', territory: 'West' },
-    { id: 'o3', opportunityName: 'Bolt Lab',   account: 'Bolt',  accountId: 'a2', salesRep: 'Ryan',  stage: 'Closed Lost', arr: '25000', forecastedCloseDate: '2026-06-30', createdDate: '2026-04-01', lostDate: '2026-06-28', lostCategory: 'Timing', vertical: 'Health', territory: 'Central' },
-    { id: 'o4', opportunityName: 'Bolt Plant', account: 'Bolt',  accountId: 'a2', salesRep: 'Ryan',  stage: 'Discovery',   arr: '',      forecastedCloseDate: '',           createdDate: '2026-09-10', vertical: '', territory: 'Central' },
+    { id: 'o1', opportunityName: 'Acme HVAC',  account: 'Acme',  accountId: 'a1', ownerId: 'usr_karen', salesRep: 'Karen', stage: 'Proposal',    arr: '40000', forecastedCloseDate: '2026-10-15', createdDate: '2026-08-01', stageChangedDate: '2026-09-01', vertical: 'Manufacturing', territory: 'West', aiScore: { score: 70 } },
+    { id: 'o2', opportunityName: 'Acme Roof',  account: 'Acme',  accountId: 'a1', ownerId: 'usr_karen', salesRep: 'Karen', stage: 'Closed Won',  arr: '60000', forecastedCloseDate: '2026-07-20', createdDate: '2026-05-01', wonDate: '2026-07-10', vertical: 'Manufacturing', territory: 'West' },
+    { id: 'o3', opportunityName: 'Bolt Lab',   account: 'Bolt',  accountId: 'a2', ownerId: 'usr_ryan', salesRep: 'Ryan',  stage: 'Closed Lost', arr: '25000', forecastedCloseDate: '2026-06-30', createdDate: '2026-04-01', lostDate: '2026-06-28', lostCategory: 'Timing', vertical: 'Health', territory: 'Central' },
+    { id: 'o4', opportunityName: 'Bolt Plant', account: 'Bolt',  accountId: 'a2', ownerId: 'usr_ryan', salesRep: 'Ryan',  stage: 'Discovery',   arr: '',      forecastedCloseDate: '',           createdDate: '2026-09-10', vertical: '', territory: 'Central' },
 ];
 const activities = [
-    { id: 'x1', type: 'Call',  date: '2026-09-02', opportunityId: 'o1', author: 'Karen', duration: '30' },
-    { id: 'x2', type: 'Email', date: '2026-09-05', opportunityId: 'o1', author: 'Karen', duration: '5' },
-    { id: 'x3', type: 'Call',  date: '2026-06-20', opportunityId: 'o3', author: 'Ryan',  duration: '15', outcome: 'Connected' },
+    { id: 'x1', type: 'Call',  date: '2026-09-02', opportunityId: 'o1', ownerId: 'usr_karen', author: 'Karen', duration: '30' },
+    { id: 'x2', type: 'Email', date: '2026-09-05', opportunityId: 'o1', ownerId: 'usr_karen', author: 'Karen', duration: '5' },
+    { id: 'x3', type: 'Call',  date: '2026-06-20', opportunityId: 'o3', ownerId: 'usr_ryan', author: 'Ryan',  duration: '15', outcome: 'Connected' },
 ];
 const accounts = [
     { id: 'a1', name: 'Acme', industry: 'Manufacturing', assignedTerritory: 'West',    accountTier: 'Enterprise', createdAt: '2026-01-05T10:00:00Z' },
     { id: 'a2', name: 'Bolt', verticalMarket: 'Health',  assignedTerritory: 'Central', accountTier: '',           createdAt: '2026-03-05T10:00:00Z' },
 ];
 const leads = [
-    { id: 'l1', assignedTo: 'Karen', source: 'Web Form', status: 'Converted', score: '80', estimatedARR: '12000', createdAt: '2026-08-20T10:00:00Z', leadScoreBucket: 'hot' },
-    { id: 'l2', assignedTo: 'Ryan',  source: 'Web Form', status: 'New',       score: '40', estimatedARR: '3000',  createdAt: '2026-09-01T10:00:00Z', leadScoreBucket: 'warm' },
+    { id: 'l1', ownerId: 'usr_karen', assignedTo: 'Karen', source: 'Web Form', status: 'Converted', score: '80', estimatedARR: '12000', createdAt: '2026-08-20T10:00:00Z', leadScoreBucket: 'hot' },
+    { id: 'l2', ownerId: 'usr_ryan', assignedTo: 'Ryan',  source: 'Web Form', status: 'New',       score: '40', estimatedARR: '3000',  createdAt: '2026-09-01T10:00:00Z', leadScoreBucket: 'warm' },
     { id: 'l3', assignedTo: '',      source: '',         status: 'Dead',      score: '',   estimatedARR: '',      createdAt: '2026-02-01T10:00:00Z' },
 ];
-const settings = { fiscalYearStart: '1', funnelStages: ['Prospecting', 'Discovery', 'Proposal', 'Negotiation/Review'] };
+// The org's members: a record is grouped under its owner's name by id (state §0.364; tests/report-owner.test.mjs).
+const settings = { users: [{ id: 'usr_karen', name: 'Karen' }, { id: 'usr_ryan', name: 'Ryan' }], fiscalYearStart: '1', funnelStages: ['Prospecting', 'Discovery', 'Proposal', 'Negotiation/Review'] };
 const data = { opportunities: opps, accounts, leads, activities, settings };
 const run = (def) => runReport(def, data, { today: TODAY, fiscalStart: 1 });
 
@@ -259,7 +260,7 @@ test('formatMetric: money short, days, scores, integers and one decimal; a null 
 
 test('the builder is wired to the engine: sources and charts from the module, fields per source, Update runs the query, the preview is ReportChart, the period is a real select, the decorative controls are gone', () => {
     const s = code(read('src/Tabs/ReportsTab.jsx'));
-    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, accountsInReport, historyReportOf } from '../utils/reportQuery.js';"));   // the filters since §0.139
+    assert.ok(s.includes("import { REPORT_SOURCES, REPORT_PERIODS, REPORT_CHARTS, fieldsFor, filtersFor, whereLabel, runReport, groupsOf, historyReportOf } from '../utils/reportQuery.js';"));   // the filters since §0.139
     assert.ok(s.includes("import ReportChart from '../components/ReportChart.jsx';"));
     assert.ok(s.includes('        const SOURCES = REPORT_SOURCES;') && s.includes('        const CHART_TYPES = REPORT_CHARTS;'));
     assert.ok(!s.includes("'Quotes'") && !s.includes("id:'heatmap'"), 'no source the tab does not hold, no chart the component does not draw');
@@ -294,8 +295,8 @@ test('a saved report OPENS into the builder and saves back to its own row; the n
     const header = s.slice(s.indexOf('\nconst BuilderHeader = ('), s.indexOf('\nfunction SavedReportsTab('));
     assert.ok(header.length > 800 && header.length < 6000, 'the header slice is bounded');
     assert.ok(!header.includes('<input'), 'REGRESSION: a form control in the header: the name is typed outside it');
-    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], builderAccounts = [], reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, leads = [], linkDeals = [], contacts = [], gateIds }) {'));
-    assert.ok(s.includes('                                leads={reportsLeads}'), 'the sliced leads, never the raw array');
+    assert.ok(s.includes('function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, reportsTimedActivities, activities, sellers = [], scopeMembers = [], settings, currentUser, savedReportsList: savedReportsListProp, setSavedReportsList: setSavedReportsListProp, savedReportsUnread = \'\', onReadSavedAgain, linkDeals = [], contacts = [], gateIds }) {'));
+    assert.ok(s.includes('    const builderData = () => reportData;'), 'the lists it runs over are the rule\'s, the sliced leads among them, never the raw arrays (tests/report-scope.test.mjs runs them)');
     assert.ok(!s.includes("setBuilderTab('data')"), 'the tab key is Data — a lowercase key showed no tab');
 });
 
