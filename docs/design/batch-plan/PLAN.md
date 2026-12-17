@@ -27,7 +27,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 10 | B10 Activity History by id — **built 16 Dec (§0.363)** | Claude | L | 10 |
 | 11 | Reports' Contacts on this deal panel (Q7) — **built 16 Dec (§0.364, with 12)** | Claude | L | 5 |
 | 12 | B11 Report engine owner dimensions and deliveries — **built 16 Dec (§0.364, with 11)** | Claude | L | 6 |
-| 13 | Sitting: B7-B11 browser checks | Jeff | — | 1 |
+| 13 | Sitting: B7-B11 browser checks — **passed 17 Dec (state §0.361-§0.364)** | Jeff | — | 1 |
 | 14 | Scoped run and dev push 2 | Jeff | — | 1 |
 | 15 | B12a The owner named by id on writes (server) | Claude | L | 5 |
 | 16 | B12b The deal rep gate | Claude | M | 2 |
