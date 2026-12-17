@@ -95,7 +95,7 @@ export const handler = async (event) => {
             const [cust] = await db.select({ id: dispatchCustomers.id, name: dispatchCustomers.name }).from(dispatchCustomers)
                 .where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));
 
-            const me = await resolveCaller(userId, orgId);
+            const me = await resolveCaller(userId, orgId, { fresh: true });   // byName is stored (state §0.365)
             const row = {
                 id:         'pv_' + randomUUID(),
                 orgId,

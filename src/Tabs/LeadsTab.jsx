@@ -8,6 +8,7 @@ import { T } from '../tokens.js';
 import { canEditCrm } from '../utils/roles.js';
 import { isOwnedBy } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
+import { ownerRefsOf } from '../utils/ownerPicks.js';
 import { daysSince } from '../utils/dateLocal';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
@@ -578,7 +579,7 @@ const TriageLane = ({ title, subtitle, leads, accent, icon, onOpenLead }) => {
     );
 };
 
-const TriageView = ({ leads, allLeads, reps, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
+const TriageView = ({ leads, allLeads, reps, ownerReps, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
     const [statusFilter, setStatusFilter] = useState('all');
     const [selected,     setSelected    ] = useState({});
     const [search,       setSearch      ] = useState('');
@@ -822,12 +823,12 @@ const TriageView = ({ leads, allLeads, reps, onOpenLead, setLeads, showConfirm, 
                     {/* Org-wide lists on purpose — see the comment on DistributePanel. */}
                     {canDistribute && <RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps} onResolve={resolveRequest} onReview={onOpenLead} readError={requestsError}/>}
                     {!canDistribute && canEdit && requestsError && <RequestsUnread words={requestsError}/>}
-                    <DistributePanel leads={allLeads} reps={reps} onSaveLead={saveLead} canDistribute={canDistribute} busy={distributing} setBusy={setDistributing}
+                    <DistributePanel leads={allLeads} reps={ownerReps} onSaveLead={saveLead} canDistribute={canDistribute} busy={distributing} setBusy={setDistributing}
                         onShowUnassigned={() => { setStatusFilter('unassigned'); if (showAllScope) showAllScope(); }}/>
                     <LeadSourcesPanel leads={leads}/>
                 </div>
             </div>
-            {repPick && <RepPickerPopover reps={reps} anchor={repPick.rect} onPick={handleRepPick} onClear={handleRepClear} onClose={() => setRepPick(null)}/>}
+            {repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.rect} onPick={handleRepPick} onClear={handleRepClear} onClose={() => setRepPick(null)}/>}
             {statusPick && <StatusPickerPopover anchor={statusPick} onPick={(status) => {
                 Object.keys(selected).filter(id => selected[id]).forEach(id => saveLead(id, { status }));
                 setSelected({}); setBulkNote(null);
@@ -1177,6 +1178,10 @@ export default function LeadsTab() {
             .map(u => ({ id: u.id, name: u.name }))
             .sort((a, b) => a.name.localeCompare(b.name)),
     [settings]);
+    // The members a lead may be GIVEN to (state §0.365's review; src/utils/ownerPicks.js): active and joined, no ReadOnly —
+    // the picker, Distribute's bars and Auto-assign's round-robin. `reps` above names every member (a request's requester,
+    // deactivated since, is still named).
+    const ownerReps = useMemo(() => ownerRefsOf(settings?.users, { keep: u => u.userType !== 'ReadOnly' }), [settings]);
 
     // ── Persist a lead field change to DB + local state ────────
     // After an org switch an answer changes nothing on screen (state §0.175).
@@ -1496,6 +1501,7 @@ export default function LeadsTab() {
                         leads={leads}
                         allLeads={allLeads}
                         reps={reps}
+                        ownerReps={ownerReps}
                         onOpenLead={openInCockpit}
                         setLeads={setLeads}
                         showConfirm={showConfirm}
@@ -1522,7 +1528,7 @@ export default function LeadsTab() {
                         key={scope /* Mine or All opens on its own top lead, never the one left from the other */}
                         leads={leads}
                         allLeads={allLeads}
-                        reps={reps}
+                        reps={ownerReps /* its one use: the lead's assign picker (state §0.365's review) */}
                         saveLead={saveLead}
                         convertLead={convertLead}
                         logActivity={logActivity}

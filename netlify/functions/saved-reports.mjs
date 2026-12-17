@@ -180,7 +180,7 @@ export const handler = async (event) => {
                 ...data, orgId, ownerId: userId, config: configFor(data.config, null, delivery),
                 // Who made it (state §0.250, guide §18b125 rule 2): the server's — the caller's member name on this
                 // org's roster, none when they have no row here — after the body's keys, so a body naming one is ignored.
-                ownerName: (await getCallerName(userId, orgId)) || null,
+                ownerName: (await getCallerName(userId, orgId, { fresh: true })) || null,
             });
             // A taken id — this org's or another's — writes nothing and is answered 409 (state §0.250, as products §0.242).
             const [inserted] = await db.insert(savedReports).values(payload).onConflictDoNothing({ target: savedReports.id }).returning();

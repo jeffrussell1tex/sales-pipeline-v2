@@ -144,7 +144,7 @@ test('SPIFF POST: a rep’s claim is filed in their roster name, pending, nothin
     assert.ok(s.includes("import { serverErrorBody, auditAs, resolveCaller } from './_lib.mjs';"));
     const post = between(s, "if (event.httpMethod === 'POST') {", '.returning()]);');   // the batch's last statement (§0.295)
     const rep = between(post, 'if (!isAdmin && !isManager) {', "claim = { ...claim, repName: me, status: 'pending', approvedAt: null, approvedBy: null, paidAt: null };");
-    assert.ok(rep.includes('const { name: me } = await resolveCaller(auth.userId, orgId);'));
+    assert.ok(rep.includes('const { name: me } = await resolveCaller(auth.userId, orgId, { fresh: true });'));   // the name stored, read past the cache (§0.365)
     assert.ok(rep.includes('if (!me) return { statusCode: 403,'), 'no roster row, no claim');
     assert.ok(post.includes('.values({ ...claim, orgId })'), 'the stamped claim is the one written');
     assert.ok(!post.includes('.values({ ...sanitize(data), orgId })'), 'never the body as sent');
@@ -160,7 +160,7 @@ test('SPIFF PUT: over the stored claim; a rep edits their own, while pending, an
     // claim is read, before the rep's block — a manager's save of an unknown id created a claim.
     before(put, '.where(and(eq(spiffClaims.id, data.id), eq(spiffClaims.orgId, orgId)));', "if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };", 'after the stored claim is read');
     before(put, "if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };", 'if (isRep) {', "every role's 404, before the rep's block");
-    assert.ok(put.includes('const isRep = !isAdmin && !isManager;') && put.includes('const me = isRep ? (await resolveCaller(auth.userId, orgId)).name : null;'));
+    assert.ok(put.includes('const isRep = !isAdmin && !isManager;') && put.includes('const me = isRep ? (await resolveCaller(auth.userId, orgId, { fresh: true })).name : null;'));
     assert.ok(!rep.includes('if (!existing)'), "not the rep's alone");
     assert.ok(rep.includes('if (!sameName(existing.repName, me)) {'), 'their own claim');
     assert.ok(rep.includes("if ((existing.status || 'pending') !== 'pending') {"), 'while pending');

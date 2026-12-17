@@ -381,14 +381,14 @@ test('THE GUARD, class-wide: no stage of the app\'s own is written into code tha
 test('THE GUARD: every write of a deal asks the one rule, in order, and answers its refusal; the settings save too', () => {
     const o = code('netlify/functions/opportunities.mjs'), l = code('netlify/functions/_links.mjs'), s = code('netlify/functions/settings.mjs');
     assert.deepEqual([count(o, 'await checkStages('), count(o, 'await checkStages(people.rows, orgId, { create: true });'), count(o, 'await checkStages([data], orgId, { create: true });'),
-        count(o, 'await checkStages(data, orgId, { priors, mayAsk: mayName });'), count(o, 'await checkStages([data], orgId, { priors: new Map([[data.id, existing]]) });')], [4, 1, 1, 1, 1]);
+        count(o, 'await checkStages(data, orgId, { priors, mayAsk: mayNameSeen });'), count(o, 'await checkStages([data], orgId, { priors: new Map([[data.id, existing]]) });')], [4, 1, 1, 1, 1]);
     assert.equal(count(o, 'const mayName = (r) => priors.has(r.id) && mayMutate({ ownerId: priors.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });'), 1);
     assert.equal(count(o, 'if (inStage.error) return { statusCode: inStage.status, headers, body: JSON.stringify({ error: inStage.error, field: inStage.field }) };'), 2);
     assert.equal(count(o, 'if (inStages.error) return { statusCode: inStages.status, headers, body: JSON.stringify({ error: inStages.error, field: inStages.field, ids: inStages.ids }) };'), 2);
     const order = (src, ...xs) => { let at = -1; for (const x of xs) { const i = src.indexOf(x, at + 1); assert.ok(i > at, x); at = i; } };
     order(o, 'await checkStages(people.rows, orgId, { create: true });', 'people.rows = inStages.rows;', 'await stampOwnerIds(people.rows.map(',
         'await checkStages([data], orgId, { create: true });', 'data.stage = inStage.rows[0].stage;', 'const named = { ...data, ...people.set };',
-        'await checkStages(data, orgId, { priors, mayAsk: mayName });', 'data.splice(0, data.length, ...inStages.rows);', 'const staged = applyStageChanges(',
+        'await checkStages(data, orgId, { priors, mayAsk: mayNameSeen });', 'data.splice(0, data.length, ...inStages.rows);', 'const staged = applyStageChanges(',
         'await checkStages([data], orgId, { priors: new Map([[data.id, existing]]) });', "if ('stage' in inStage.rows[0]) data.stage = inStage.rows[0].stage; else delete data.stage;", 'const move = stageMoveOf(existing, data, {');
     assert.ok(o.includes('    stage:              data.stage               ?? null,'), 'REGRESSION: a blank read as Discovery');
     assert.equal(count(l, "    if (!how.create && !rows.some((r) => r && typeof r === 'object' && 'stage' in r)) return { rows };\n    const funnelStages = await funnelInOrg(orgId);"), 1);

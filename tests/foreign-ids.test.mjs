@@ -50,7 +50,7 @@ test('a document create never takes over an id, and every key must be one the se
     // The owner and each version's author are the caller's roster name — verifyAuth
     // never carried a userName, so all of them read "Unknown" (the §0.166 pane check).
     assert.ok(!d.includes('auth.userName'), 'REGRESSION: a field verifyAuth never sets decides who did it');
-    assert.equal(d.split('(await getCallerName(userId, orgId)) || \x27Unknown\x27').length - 1, 3, 'the create, a new version and a restore');
+    assert.equal(d.split('(await getCallerName(userId, orgId, { fresh: true })) || \x27Unknown\x27').length - 1, 3, 'the create, a new version and a restore — each name stored, read past the cache (§0.365)');
 });
 
 test('a job create naming another org\'s job is refused before its status history, notice and audit', () => {

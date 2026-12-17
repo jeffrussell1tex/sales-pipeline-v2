@@ -877,7 +877,6 @@ export const ROWS = {
 
 // The db statements of each file no request reaches (tests/row-matrix.test.mjs): a count that only falls.
 export const UNREACHED = {
-    '_bulk.mjs': 1,
     '_callerRole.mjs': 1,
     '_customerNotify.mjs': 4,
     '_dealScore.mjs': 1,
@@ -909,7 +908,7 @@ export const UNREACHED = {
     'integration-requests.mjs': 5,
     'invoices.mjs': 2,
     'lead-intake.mjs': 1,
-    'lead-requests.mjs': 9,
+    'lead-requests.mjs': 7,
     'merge.mjs': 61,   // §0.318: a merge refused over a second customer reached
     'opportunities.mjs': 2,
     // 'pipeline-alerts.mjs': every statement reached since §0.348 — its background run, reached by a signed tick at an hour its member is due (requests-rest.mjs)

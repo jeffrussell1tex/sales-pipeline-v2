@@ -139,7 +139,8 @@ test('§0.275 THE GUARD: the contacts, activities and tasks DELETEs delete only 
 test("§0.275 THE GUARD: a deal's team note writes only while the deal is still the caller's or nobody's, and a missed write read again is refused as the check refuses", () => {
     const src = read('netlify/functions/opportunities.mjs');
     const branch = between(src, "if ('note' in data) {", "if ('people' in data) {");
-    assert.ok(branch.includes("const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });"));
+    // Moved in §0.365's review: the filter narrowed by the read rule (readHeldWrite) — run in tests/deal-people.test.mjs.
+    assert.ok(branch.includes("const mine = await readHeldWrite(auth, await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole }));"));
     assert.ok(branch.includes('notesStill(stored.comments), mine))'), 'the compare-and-set and the owner, in one WHERE');
     const reread = branch.indexOf('[stored] = await db.select().from(opportunities)');
     const again = branch.indexOf("const refusedNow = await assertOwnership({ table: opportunities, entity: 'opportunity', id: data.id, orgId, userId, userRole, headers, row: stored });");
@@ -172,7 +173,7 @@ test("§0.275 the review: the deals bulk import's stage moves are the rows writt
 test("§0.276 THE GUARD: a SPIFF claim's save writes only what it names; a rep's only while the claim is still pending and still theirs, in the write's own WHERE; a missed write read again and answered in the check's words", () => {
     const src = read('netlify/functions/spiff-claims.mjs');
     const put = between(src, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
-    assert.ok(put.includes('const isRep = !isAdmin && !isManager;') && put.includes('const me = isRep ? (await resolveCaller(auth.userId, orgId)).name : null;'), 'the rep named once — the name the check and the write both read');
+    assert.ok(put.includes('const isRep = !isAdmin && !isManager;') && put.includes('const me = isRep ? (await resolveCaller(auth.userId, orgId, { fresh: true })).name : null;'), 'the rep named once — the name the check and the write both read');
     assert.ok(put.includes('if (!sameName(existing.repName, me)) {'), 'the check reads that name');
     assert.ok(put.includes('const named = Object.fromEntries(Object.entries(updateData).filter(([k]) => Object.hasOwn(changes, k)));'), 'the keys the save names, as sanitize stores them');
     assert.ok(put.includes('db.update(spiffClaims).set({ ...named, updatedAt: new Date() })') && !put.includes('set({ ...updateData'), 'never the whole row as read');
@@ -295,7 +296,7 @@ test("§0.279 THE GUARD: a lead request's writes land only on what their checks 
     // other's request — a deadlock, a 500. Lead, request, requester: the second waits on the lead holding nothing.
     const claims = ['...ownerClaim(leads, lead.id, orgId, sql`${leads.ownerId} is not distinct from ${lead.ownerId}`),',
         '...ownerClaim(leadClaimRequests, request.id, orgId, PENDING),',
-        '...ownerClaim(users, requester.id, orgId, sql`true`),'];
+        '...ownerClaim(users, requester.id, orgId, eq(users.active, true)),'];   // moved in §0.365 (F7(a)): still an active member
     claims.forEach((line, i) => { assert.ok(approve.includes(line), line); if (i) assert.ok(approve.indexOf(line) > approve.indexOf(claims[i - 1]), 'in order: lead, request, requester'); });
     const batch = between(approve, 'done = await db.batch([', ']);');
     const writes = ['...claims,', 'db.update(leads)', "set({ status: 'approved', ...resolution })",

@@ -11,9 +11,14 @@
 //            though two members share that name (any case, end spaces)
 //   RENAME   a renamed member's record, saved with its old name, stays theirs — not
 //            moved to the member who now holds the old name
-//   LEGACY   a row with no owner id still resolves its name (it keeps healing)
+//   LEGACY   a row with no owner id keeps it so on a save that sends its name back
+//            (since §0.365, CRITIQUE graft 2: a name the record holds is never asked —
+//            the heal is gone; filed "Left by §0.365", the non-app-id count)
 //   REASSIGN a new name resolves; a shared name answers 409 in words that say what to
 //            do and carry no member's email, candidates by id only, and nothing changes
+//   BULK     (§0.365, D8) a CSV overwrite's rows each by the single save's rule: a held
+//            name kept, a new one moved with its id; a shared or unknown name refuses
+//            the request whole, naming its deals, nothing written
 //   ISOLATION org B's member of the same name is never counted in org A
 //
 // Run:  npm run test:int   (needs DATABASE_URL_TEST)
@@ -155,9 +160,16 @@ test('RENAME: a renamed member\'s deal, saved with its old name, stays theirs �
     assert.equal((await deal(D.ren)).ownerId, U.renNew, 'not U.renOld');
 });
 
-test('LEGACY: a deal saved before ids still resolves its rep\'s name on save', async () => {
+test('LEGACY (§0.365, no heal): a deal saved before ids, saved with its rep\'s name as it holds it, keeps it — the name never asked', async () => {
     const r = await resave(D.legacy, { nextSteps: 'Send the deck' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    const row = await deal(D.legacy);
+    assert.equal(row.nextSteps, 'Send the deck');
+    assert.equal(row.ownerId, null, 'a held name is never asked (graft 2): the owner as stored');
+    assert.equal(row.salesRep, 'Solo Rep');
+    // Picked anew — by id — it moves, the pair from the roster.
+    const picked = parse(await opps(ev(ADMIN, 'PUT', { id: D.legacy, ownerId: U.solo })));
+    assert.equal(picked.status, 200, JSON.stringify(picked.body));
     assert.equal((await deal(D.legacy)).ownerId, U.solo);
 });
 
@@ -177,27 +189,35 @@ test('REASSIGN: a new name resolves; a shared name answers 409 in words that say
     assert.equal(row.salesRep, 'Solo Rep', 'nothing written');
 });
 
-test('BULK: a CSV overwrite moves the owner id with the rep name — kept where unchanged, an ambiguous name keeps and reports, an unknown name unassigns and reports', async () => {
+test('BULK (§0.365, D8): a CSV overwrite moves the owner id with the rep name — kept where unchanged; a shared or unknown name refuses the request whole, its deals named, nothing written', async () => {
     const r = parse(await opps(ev(ADMIN, 'PUT', [
         { id: D.b1, salesRep: 'Ren New' },        // changed: resolves
         { id: D.b2, salesRep: 'Twin Name' },      // the stored text: kept, though two members share it
-        { id: D.b3, salesRep: 'twin name' },      // another spelling of the shared name: ambiguous
-        { id: D.b4, salesRep: 'Nobody Here' },    // no member holds it
-        { id: D.b5, salesRep: 'Twin Name' },      // moving Solo's deal to the shared name: ambiguous
     ])));
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.equal(r.body.updated, 5);
-    assert.deepEqual(r.body.ambiguousOwners, ['twin name', 'Twin Name']);
-    // The review (§0.193): an ambiguous row keeps its stored NAME with its stored id — it
-    // wrote the new name beside the old id, and an unchanged name then kept that pair.
-    const b5 = await deal(D.b5);
-    assert.equal(b5.salesRep, 'Solo Rep');
-    assert.equal(b5.ownerId, U.solo);
-    assert.deepEqual(r.body.unmatchedOwners, ['Nobody Here']);
+    assert.equal(r.body.updated, 2);
+    assert.deepEqual([r.body.ambiguousOwners, r.body.unmatchedOwners], [[], []], 'nothing kept or unassigned behind a 200');
     assert.equal((await deal(D.b1)).ownerId, U.renNew, 'the id moved with the name');
     assert.equal((await deal(D.b2)).ownerId, U.twin);
-    assert.equal((await deal(D.b3)).ownerId, U.twin, 'an ambiguous name keeps the stored owner');
-    assert.equal((await deal(D.b4)).ownerId, null);
+    // Another spelling of the shared name, and moving Solo's deal to it: each refused whole (409), the deal named.
+    for (const [id, salesRep] of [[D.b3, 'twin name'], [D.b5, 'Twin Name']]) {
+        const before = await deal(id);
+        const amb = parse(await opps(ev(ADMIN, 'PUT', [{ id, salesRep }, { id: D.b1, nextSteps: 'riding along' }])));
+        assert.equal(amb.status, 409, JSON.stringify(amb.body));
+        assert.equal(amb.body.code, 'ambiguous');
+        assert.ok(amb.body.error.includes(`"${before.opportunityName}"`), 'the deal named (F1)');
+        assert.ok(!amb.body.error.includes('@'));
+        assert.deepEqual(amb.body.ids, [id]);
+        const after = await deal(id);
+        assert.deepEqual([after.salesRep, after.ownerId], [before.salesRep, before.ownerId], 'nothing written');
+        assert.notEqual((await deal(D.b1)).nextSteps, 'riding along', 'the request refused whole');
+    }
+    // A name no member holds: 400, nothing written — never unassigned behind a 200.
+    const nobody = parse(await opps(ev(ADMIN, 'PUT', [{ id: D.b4, salesRep: 'Nobody Here' }])));
+    assert.equal(nobody.status, 400, JSON.stringify(nobody.body));
+    assert.equal(nobody.body.code, 'noOne');
+    const b4 = await deal(D.b4);
+    assert.deepEqual([b4.salesRep, b4.ownerId], ['Solo Rep', U.solo]);
     // ...and the next whole-row save of the moved deal keeps its NEW owner.
     const again = await resave(D.b1, { nextSteps: 'after the import' });
     assert.equal(again.status, 200, JSON.stringify(again.body));

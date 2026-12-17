@@ -32,6 +32,19 @@ export const ORG_SWITCHED = 'Stopped: the organization changed before every row 
 // The owner names each chunk's answer says no member matched, or more than one did (_lib.mjs stampOwnerIds,
 // rekeyBulkOwners: those rows were saved with no owner, or an overwrite kept its own) — kept across the chunks, each
 // name once, for the receipt to say (state §0.216; Jeff, 29 Oct, Q11). They were dropped here, and no screen said them.
+// A chunk refused after earlier chunks landed (state §0.365; CRITIQUE F2, Jeff, 17 Dec: "Say it, fix later"): a request
+// is refused whole, but a file goes BULK_CHUNK rows a request — the rows of the chunks before it are already saved. The
+// words say so beside the refusal; a file checked whole before any row is sent is filed (OPEN_ITEMS, B12c). "Were not" only
+// where the refusal was heard (`heard`: a 4xx in the server's own words, heardRefusal) — any other answer proves nothing of
+// this part, which may have saved (state §0.261, the unknown-save rule; the review of §0.365). "The rest" only where
+// parts remain after this one (`more`; the recheck of §0.365): a refused last part leaves no rest to name.
+export function withEarlierSaved(words, saved, heard = true, more = true) {
+    if (!(saved > 0)) return words;
+    const before = `The file is sent ${BULK_CHUNK} rows at a time: ${saved} row${saved === 1 ? '' : 's'} before this part ${saved === 1 ? 'was' : 'were'} already saved;`;
+    if (heard) return `${words} ${before} ${more ? 'this part and the rest were not.' : 'this part was not.'}`;
+    return `${words} ${before} this part may have been saved too${more ? ', and the rest were not sent' : ''}.`;
+}
+
 const ownerNames = () => ({ ambiguous: new Set(), unmatched: new Set() });
 const addOwners = (names, body) => {
     for (const n of Array.isArray(body?.ambiguousOwners) ? body.ambiguousOwners : []) names.ambiguous.add(n);
@@ -130,7 +143,7 @@ export function makeBulkClient(fetchFn) {
             try { r = await fetchFn(url, { method: 'PUT', body: JSON.stringify(chunk) }); } catch (e) { error = failureWords(e); unsure = chunk.length; break; }
             const body = await readJson(r);
 
-            if (!r.ok) { error = refusalWords(r, body); if (!heardRefusal(r.status, body)) unsure = chunk.length; break; }   // as postNew's (§0.249, §0.261)
+            if (!r.ok) { const heard = heardRefusal(r.status, body); error = withEarlierSaved(refusalWords(r, body), updated, heard, i + BULK_CHUNK < items.length); if (!heard) unsure = chunk.length; break; }   // as postNew's (§0.249, §0.261); the rows saved before it said (§0.365)
             addOwners(owners, body);
 
             const chunkNotFound  = Array.isArray(body?.notFound)  ? body.notFound  : [];

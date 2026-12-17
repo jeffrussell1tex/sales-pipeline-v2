@@ -16,6 +16,7 @@ import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel } from '../..
 import { leaveOut } from '../../utils/leaveOut.js';
 import { statusMove } from '../../utils/taskStatus.js';
 import { todayLocal } from '../../utils/dateLocal.js';
+import { ownerPickNamesOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -244,7 +245,11 @@ export default function TaskRail() {
 
     // ── Derived lists ─────────────────────────────────────────────────────────
     const taskTypes  = settings?.taskTypes || ['Call', 'Meeting', 'Email', 'Demo', 'Follow-up'];
-    const allRepNames = [...new Set((settings?.users || []).filter(u => u.name).map(u => u.name))].sort();
+    // The members a task may be given (state §0.365's review; src/utils/ownerPicks.js): active and joined — the server refuses
+    // any other named anew. The assignee the task holds that they leave out is drawn as itself, disabled (§0.320): its chip,
+    // said beside it; an untouched save keeps it.
+    const allRepNames = ownerPickNamesOf(settings?.users);
+    const heldAssignee = !isNew && task ? heldOwnerPick(task.assignedTo, allRepNames) : null;
     const dealOptions = (opportunities || []).filter(o => !!dealText(o));   // each deal its own row, told apart by "<account> · <stage>" (D9)
 
     // Activities related to this task
@@ -672,9 +677,9 @@ export default function TaskRail() {
                             </FieldGroup>
                             <FieldGroup label="Assigned To" wide>
                                 {/* Committed chip — shown when a valid user is selected */}
-                                {assignSearch && allRepNames.includes(assignSearch) ? (
+                                {assignSearch && (allRepNames.includes(assignSearch) || assignSearch === heldAssignee) ? (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px 4px 10px', background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, fontSize: 12, fontWeight: 500, color: T.ink, width: 'fit-content', fontFamily: T.sans }}>
-                                        <span>{assignSearch}</span>
+                                        <span style={assignSearch === heldAssignee ? { color: T.inkMuted } : undefined}>{assignSearch}{assignSearch === heldAssignee ? ` — ${HELD_OWNER_WORDS}` : ''}</span>
                                         <button type="button" onClick={() => setAssignSearch('')}
                                             style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.inkMuted, fontSize: 14, lineHeight: 1, padding: '0 0 0 2px' }}>×</button>
                                     </div>

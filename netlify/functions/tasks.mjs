@@ -10,7 +10,8 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { taskEventData } from '../../src/utils/automationEvents.js';
 import {
     serverErrorBody, writeAudit, getCallerId, assertOwnership,
-    stampOwnerId, ownerIdForUpdate, ambiguousOwnerResponse,
+    ambiguousOwnerResponse,
+    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
 import { deletionAudit } from './_audit.mjs';
@@ -121,7 +122,12 @@ export const handler = async (event) => {
             // Each link it names is one of this org's (state §0.199).
             const linked = await checkLinks(TASK_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
-            const newRow = await stampOwnerId(sanitize({ ...data, ...linked.set }), 'task', { clerkUserId: userId, orgId });
+            // Its assignee by the one owner rule (state §0.365): a member named is an active member of this org, their name
+            // written with the id; none named, the caller. An Undo (restore) puts back the owner it was stored with, by id.
+            const owner = await ownerDecided({ entity: 'task', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), restore: data.restore === true });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(tasks).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: tasks.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -170,15 +176,17 @@ export const handler = async (event) => {
             // column wipe: `completed ?? false` meant a partial PUT
             // UN-COMPLETED the task and nulled completedDate.
             //
-            // ownerIdForUpdate below still receives the RAW body on purpose:
+            // ownerDecided below still receives the RAW body on purpose:
             // its 18b13 change-detection keys on whether the REQUEST mentioned
             // the assignee, and merging first would make every PUT look like a
             // reassignment.
             const clean = sanitize({ ...existing, ...data });
-            // Reassigning a task re-keys its ownership; a PUT that never
+            // Reassigning a task re-keys its ownership by the one owner rule (state §0.365); a PUT that never
             // mentioned the assignee leaves it alone (18b13).
-            const ownPut = await ownerIdForUpdate({ payload: data, entity: 'task', orgId, stored: existing });
-            if (ownPut.change) clean.ownerId = ownPut.ownerId;
+            const owner = await ownerDecided({ entity: 'task', sent: data, stored: existing, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole) });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            if (owner.write) Object.assign(clean, owner.write);
             const { id, ...updateData } = clean;
             const mine = await ownerWriteFilter({ table: tasks, entity: 'task', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
             const [upserted] = await db.insert(tasks).values({ ...clean, orgId })

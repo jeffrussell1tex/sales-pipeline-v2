@@ -347,7 +347,7 @@ export const handler = async (event) => {
           // The caller's roster name (state §0.166). verifyAuth has never carried a
           // userName, so every document and version read "Unknown"; a name the
           // client sends is not taken for who did it.
-          sizeKb: Number(sizeKb) || 0, ownerId: userId, ownerName: (await getCallerName(userId, orgId)) || 'Unknown',
+          sizeKb: Number(sizeKb) || 0, ownerId: userId, ownerName: (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown',
           visibilityKind: visibility || 'team', visibilityUserIds: who.ids,
           version: 1, storageKey, contentType: contentType || null, note: note || null,
           uploadedAt: now, modifiedAt: now, createdAt: now, updatedAt: now,
@@ -387,7 +387,7 @@ export const handler = async (event) => {
         const v = (doc.version || 1) + 1;
         if (!keyIs(storageKey, orgId, id, v)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'storageKey/org mismatch' }) };
         const now = new Date();
-        const byName = (await getCallerName(userId, orgId)) || 'Unknown';
+        const byName = (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown';
         // The version row and the document's move to it: one batch (state §0.267). Two statements before, a failure
         // between them left a version the document never pointed at — and the next new-version read the old number and
         // stored a second v (census-D §5).
@@ -415,7 +415,7 @@ export const handler = async (event) => {
         if (!src) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Version not found' }) };
         const v = (doc.version || 1) + 1;
         const now = new Date();
-        const byName = (await getCallerName(userId, orgId)) || 'Unknown';
+        const byName = (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown';
         // The restored version and the document's move to it: one batch (state §0.267), as a new version is.
         const [, [restored]] = await db.batch([
           db.insert(documentVersions).values({

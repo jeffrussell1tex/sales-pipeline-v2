@@ -750,7 +750,7 @@ test('a deal made by its own rep tells them nothing, by owner id; made for anoth
     // Run (mailsOwner, state §0.304): a deal with no owner tells no one — by name it told the member it named (reversed by design).
     assert.deepEqual([mailsOwner({ salesRep: 'Me', ownerId: 'usr_me' }, 'usr_me'), mailsOwner({ salesRep: 'Other', ownerId: 'usr_o' }, 'usr_me'), mailsOwner({ salesRep: 'Other', ownerId: null }, null), mailsOwner({ salesRep: null, ownerId: null }, 'usr_me')], [false, true, false, false]);
     const deals = await load('opportunities');
-    const x = await run(deals, 'opportunities', { method: 'POST', body: { id: 'd9', opportunityName: 'N', account: 'A', stage: 'Proposal', salesRep: 'Me Rep' } }, 'User', isCaller, { users: [ME], accounts: [{ id: 'a1', orgId: 'org_a', name: 'A' }] });
+    const x = await run(deals, 'opportunities', { method: 'POST', body: { id: 'd9', opportunityName: 'N', account: 'A', stage: 'Proposal', salesRep: 'Me Rep' } }, 'User', isCaller, { users: [{ ...ME, active: true }], accounts: [{ id: 'a1', orgId: 'org_a', name: 'A' }] });
     is500(x, 'the maker unread');
 });
 

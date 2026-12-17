@@ -36,6 +36,9 @@ import { opportunities, activities, settings, contacts } from '../../db/schema.j
 import { eq, and, inArray } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { serverErrorBody, auditAs, assertOwnership } from './_lib.mjs';
+// The deals list's read rule (state §0.365): a deal the caller cannot read is not found here either.
+import { dealVisibleTo } from '../../src/utils/roles.js';
+import { dealReadContext, ownerAsWritten } from './_dealAccess.mjs';
 // The org's own key, or none (state §0.293) — one helper for every Anthropic call.
 import { resolveAnthropicKey } from './_aiKey.mjs';
 // The score's shape, the server's and the deal window's (state §0.188).
@@ -91,6 +94,9 @@ export const handler = async (event) => {
         // deal that is not yours is refused whatever the org's setup.
         const notYours = await assertOwnership({ table: opportunities, entity: 'opportunity', id: opportunityId, orgId, userId: auth.userId, userRole: auth.userRole, headers, row: opp });
         if (notYours) return notYours;
+        // The read rule too (state §0.365; OPEN_ITEMS "Left by §0.298" (e)): a rep's unassigned deal where the org hides
+        // them is not found — explained to no one who cannot open it.
+        if (!dealVisibleTo(ownerAsWritten(opp), await dealReadContext(auth))) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
 
         // The org's own key, from its own settings row.
         const [orgSettingsRow] = await db.select({ extra: settings.extra })

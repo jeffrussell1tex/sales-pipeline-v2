@@ -469,7 +469,7 @@ test("THE ENDPOINT: a deal keeps the account id; a new one must be this org's ac
     const post = between(raw, '            // Single insert', '            const [inserted] = await db.insert(opportunities)');
     assert.ok(post.includes('const link = await accountLink(data, null, orgId);'));
     assert.ok(post.includes('if (link.error) return { statusCode: link.status, headers, body: JSON.stringify({ error: link.error }) };'));
-    assert.ok(post.includes("stampOwnerId(sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), 'opportunity',"), 'a new deal is linked to the account found, and named after it — its contacts checked too (§0.199); dated by the server\'s rule (§0.240)');
+    assert.ok(post.includes("const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };"), 'a new deal is linked to the account found, and named after it — its contacts checked too (§0.199); dated by the server\'s rule (§0.240); its owner by the owner rule (§0.365)');
     const put = between(raw, '            if (forbiddenPut) return forbiddenPut;', '            const { id, comments: _notes, stageHistory: _history, ...updateData } = clean;');   // the notes and history out of the update since §0.236
     const at = put.indexOf('const link = await accountLink(data, existing.accountId, orgId, existing.site, existing.account);');
     assert.ok(at > 0 && at < put.indexOf('const clean = sanitize({ ...existing, ...data });'), 'after the ownership check, before the write');
@@ -496,8 +496,9 @@ test("THE ENDPOINT: a deal keeps the account id; a new one must be this org's ac
     assert.ok(bulkPost.includes('const linked = await bulkDealLinks(data, orgId);') && bulkPost.indexOf('const linked = await bulkDealLinks(data, orgId);') < bulkPost.indexOf('const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);'), 'a bulk create: every row asked, before its contacts');
     assert.ok(bulkPost.includes("if (new Set(data.map(d => d.id)).size !== data.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.' }) };"), 'a row sent twice is refused (state §0.216)');
     const bulkPut = between(s, 'const priors = new Map(priorRows.map(r => [r.id, r]));', 'const staged = applyStageChanges(bulkAccountLinks(data, priors), priors, importDate);');
-    assert.ok(bulkPut.includes('const mayAsk = (r) => !priors.has(r.id) || mayMutate({ ownerId: priors.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });'), "a bulk overwrite asks every deal but one the caller may not save — never tells her of an account she can't open; a row not stored yet asked too (the review of 3b)");
-    assert.ok(bulkPut.includes('const linked = await bulkDealLinks(data, orgId, priors, mayAsk);') && bulkPut.includes('data.splice(0, data.length, ...linked.rows);'), 'against the ids the deals hold');
+    assert.ok(bulkPut.includes('const mayAsk = (r) => !seen.has(r.id) || mayMutate({ ownerId: seen.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });'),   // moved in §0.365's review: a hidden deal asked as an id of no deal
+        "a bulk overwrite asks every deal but one the caller may not save — never tells her of an account she can't open; a row not stored yet asked too (the review of 3b)");
+    assert.ok(bulkPut.includes('const seen = new Map([...priors].filter(([id]) => !hidden.has(id)));') && bulkPut.includes('const linked = await bulkDealLinks(data, orgId, seen, mayAsk);') && bulkPut.includes('data.splice(0, data.length, ...linked.rows);'), 'against the ids the deals hold');
     assert.ok(between(s, 'const priorRows = await db', '.from(opportunities)').includes('.select()'), 'G6 and the bulk link: the stored rows whole — the name, the id, the Site Name and the owner');
     assert.ok(s.includes("import { bulkAccountLinks, dealLinkDecided, dealLinkAsks } from '../../src/utils/dealAccount.js';"), "G6: a CSV overwrite's renamed account unlinks, as a single save does");
     assert.ok(s.includes("import { ownerColumnOf, mayMutate } from './_ownership.mjs';"));

@@ -91,6 +91,9 @@ const aiScore = [
     explain('AI open to Admins and Managers: the rep refused on their own deal', ai('Admin + Manager only', 'usr_ai_rep')),
     explain('AI open to Admins: a Manager refused too', ai('Admin only', 'usr_ai_rep')),
     explain('a stored choice the list does not hold reads as Admins only', ai('Everyone', 'usr_ai_rep')),
+    // §0.365 (OPEN_ITEMS "Left by §0.298" (e)): the read rule — an unassigned deal the org hides from its reps is not found.
+    explain('an unassigned deal the org hides from reps', ai('All roles', null)),
+    explain('an unassigned deal the org shows to reps', (() => { const r = ai('All roles', null); r.settings[0].extra.unassignedDealsVisibleToReps = true; return r; })()),
 ];
 
 // ── email-inbound ────────────────────────────────────────────────────────────

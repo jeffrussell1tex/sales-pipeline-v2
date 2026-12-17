@@ -9967,7 +9967,9 @@ test('Part 12 fixes (L): WIRING — the Settings load and the bulk importer say 
     const bk = code(read(P12FXL_BULK));
     // Moved in §0.261 (the unknown-save rule): a refused chunk whose answer proved nothing counts its rows unsure, never failed.
     assert.ok(bk.includes("import { failureWords, refusalWords, heardRefusal } from './refusalWords.js';"));
-    assert.equal(count(bk, 'if (!r.ok) { error = refusalWords(r, body); if (!heardRefusal(r.status, body)) unsure = chunk.length; break; }'), 2, 'the POST and the PUT');
+    assert.equal(count(bk, 'if (!r.ok) { error = refusalWords(r, body); if (!heardRefusal(r.status, body)) unsure = chunk.length; break; }'), 1, 'the POST');
+    // Moved in §0.365 (F2): the PUT's words say the rows the chunks before it saved — "were not" only on a heard refusal (the review), "the rest" only where a part remains (the recheck).
+    assert.equal(count(bk, 'if (!r.ok) { const heard = heardRefusal(r.status, body); error = withEarlierSaved(refusalWords(r, body), updated, heard, i + BULK_CHUNK < items.length); if (!heard) unsure = chunk.length; break; }'), 1, 'the PUT');
     assert.equal(count(bk, '} catch (e) { error = failureWords(e); unsure = chunk.length; break; }'), 2, 'a chunk that threw, both');
     assert.ok(!/errorFrom|Bulk (import|update) failed/.test(bk), 'REGRESSION: the importer\'s own words');
 });

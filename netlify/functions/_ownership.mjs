@@ -146,9 +146,20 @@ export function ownerNameKeyFor(entity) {
  * before ids keeps gaining one.
  */
 export function keepsOwner(stored, payload, entity) {
-    const nameKey = ownerNameKeyFor(entity);
     if (!stored || !payload) return false;
     if (!isAppUserId(stored[ownerKeyFor(entity)])) return false;   // saved before ids: resolve, and heal
+    return sendsHeldName(stored, payload, entity);
+}
+
+/**
+ * The owner name a save sends is the text the record already holds (state §0.193's compare, split out in §0.365):
+ * exactly the stored text, or blank over a blank. The owner rule (src/utils/ownerDecide.js, Q12 A: "a name the
+ * record already holds is never asked") reads it as `held` — on any row, an owner id or none: a held name is never
+ * asked and nothing about the owner is written for it (no heal, §0.365 graft 2). keepsOwner adds the owner id.
+ */
+export function sendsHeldName(stored, payload, entity) {
+    const nameKey = ownerNameKeyFor(entity);
+    if (!stored || !payload) return false;
     const sent = String(payload[nameKey] ?? '');
     const held = String(stored[nameKey] ?? '');
     // A blank name sent: kept only where the row's own name is blank too — an owned row

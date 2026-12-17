@@ -19,7 +19,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
-import { keepsOwner, OWNER_NAME_COLUMNS } from '../netlify/functions/_ownership.mjs';
+import { keepsOwner, sendsHeldName, OWNER_NAME_COLUMNS } from '../netlify/functions/_ownership.mjs';
+import { ambiguousWords } from '../src/utils/ownerDecide.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -74,7 +75,21 @@ test('KEEP: each entity reads its own owner-name column', () => {
         assert.equal(keepsOwner({ [col]: 'Ann Lee', ownerId: OWNER }, { [col]: 'Ann Lee' }, entity), true, entity);
         assert.equal(keepsOwner({ [col]: 'Ann Lee', ownerId: OWNER }, { [col]: 'Bo Chen' }, entity), false, entity);
     }
-    assert.throws(() => keepsOwner({}, {}, 'widget'), /no display-name column registered/);
+    // Since §0.365 keepsOwner asks the owner-id column first (sendsHeldName holds the name compare): an unregistered
+    // entity throws either way, by its name.
+    assert.throws(() => keepsOwner({}, {}, 'widget'), /no ownership rule registered|no display-name column registered/);
+    assert.throws(() => sendsHeldName({}, {}, 'widget'), /no display-name column registered/);
+});
+
+test('HELD (state §0.365): the name the record holds — on any row, an owner id or none — is the compare keepsOwner keeps, and the owner rule reads as `held`', () => {
+    for (const [entity, col] of Object.entries(OWNER_NAME_COLUMNS)) {
+        assert.equal(sendsHeldName({ [col]: 'Ann Lee', ownerId: null }, { [col]: 'Ann Lee' }, entity), true, `${entity}: held with no owner id (no heal, graft 2)`);
+        assert.equal(sendsHeldName({ [col]: 'Ann Lee', ownerId: OWNER }, { [col]: 'ann lee' }, entity), false, `${entity}: another spelling is named anew`);
+        assert.equal(sendsHeldName({ [col]: '', ownerId: OWNER }, { [col]: '  ' }, entity), true, `${entity}: blank over blank`);
+        assert.equal(sendsHeldName({ [col]: 'Ann Lee', ownerId: OWNER }, { [col]: '' }, entity), false, `${entity}: blank over a name is a clear`);
+    }
+    assert.equal(sendsHeldName(null, { salesRep: 'x' }, 'opportunity'), false, 'a create holds nothing');
+    assert.equal(keepsOwner({ salesRep: 'Ann Lee', ownerId: null }, { salesRep: 'Ann Lee' }, 'opportunity'), false, 'keepsOwner still wants an owner id (activities heal by it)');
 });
 
 test('KEEP: ownerIdForUpdate asks it first, after the omitted-name answer', () => {
@@ -87,23 +102,25 @@ test('KEEP: ownerIdForUpdate asks it first, after the omitted-name answer', () =
     assert.ok(s.includes("import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, isAppUserId, keepsOwner } from './_ownership.mjs';"));
 });
 
-test('THE GUARD: every ownerIdForUpdate call passes the stored row it loaded', () => {
+test('THE GUARD: every update\'s owner call passes the stored row it loaded (ownerDecided since §0.365; an activity\'s ownerIdForUpdate)', () => {
     const dir = new URL('netlify/functions/', ROOT);
     const calls = [];
-    for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs'))) {
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs') && n !== '_lib.mjs')) {
         const src = read(`netlify/functions/${f}`);
-        if (!src.includes('ownerIdForUpdate(')) continue;
+        if (!src.includes('ownerIdForUpdate(') && !src.includes('ownerDecided(')) continue;
         walk(parse(src, { sourceType: 'module' }), (n) => {
-            if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'ownerIdForUpdate') {
+            if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && (n.callee.name === 'ownerIdForUpdate' || n.callee.name === 'ownerDecided')) {
                 const arg = n.arguments[0];
                 const stored = arg?.type === 'ObjectExpression' && arg.properties.find((p) => p.key?.name === 'stored');
+                // A create names no stored row (ownerDecided's own default, null): counted apart.
+                if (n.callee.name === 'ownerDecided' && !stored) { calls.push(`${f} create`); return; }
                 calls.push(`${f} ${stored ? src.slice(stored.value.start, stored.value.end) : '(none)'}`);
             }
         });
     }
     assert.deepEqual(calls.sort(), [
-        'accounts.mjs prior', 'activities.mjs target', 'contacts.mjs target',
-        'leads.mjs existing', 'opportunities.mjs existing', 'tasks.mjs existing',
+        'accounts.mjs create', 'accounts.mjs prior', 'activities.mjs target', 'contacts.mjs create', 'contacts.mjs target',
+        'leads.mjs create', 'leads.mjs existing', 'opportunities.mjs create', 'opportunities.mjs existing', 'tasks.mjs create', 'tasks.mjs existing',
     ]);
     // ...and each name is the full stored row that file loaded (select() of the table, by id and org).
     for (const [f, v, table] of [['accounts', 'prior', 'accounts'], ['activities', 'target', 'activities'], ['contacts', 'target', 'contacts'],
@@ -124,10 +141,10 @@ test('THE GUARD finds the shape as it was', () => {
 
 test('WORDS: the ambiguous-owner 409 says what to do, and carries no member\'s email', () => {
     const s = read('netlify/functions/_lib.mjs');
-    const fn = between(s, 'export async function resolveOwnerId(name, orgId) {', '\n}\n');
-    assert.ok(fn.includes('`${matches.length} members of this organization are named "${String(name).trim()}", ` +'));
-    assert.ok(fn.includes('`so the app cannot tell which one is meant. An Admin can rename one of them in ` +'));
-    assert.ok(fn.includes('`Settings → Users; then choose the right person on this record and save again.`'));
+    const fn = between(s, 'export async function resolveOwnerId(name, orgId, roster = null) {', '\n}\n');
+    // Moved in §0.365: one copy of the words, src/utils/ownerDecide.js ambiguousWords — the resolver's and the owner rule's.
+    assert.ok(fn.includes('const err = new Error(ambiguousWords(matches.length, name));'));
+    assert.equal(ambiguousWords(2, '  Jeff Russell '), '2 members of this organization are named "Jeff Russell", so the app cannot tell which one is meant. An Admin can rename one of them in Settings → Users; then choose the right person on this record and save again.');
     assert.ok(fn.includes('err.candidates = matches.map((m) => ({ id: m.id }));'));
     assert.ok(!fn.includes('m.email'), 'no email in the words or the candidates');
 });
@@ -232,12 +249,18 @@ test('BULK AND MERGE: a writer that changes the owner name moves the owner id wi
     assert.ok(fn.includes('? { ...row, [nameKey]: prior[nameKey], [idKey]: kept }'), '...and the stored NAME with it — never one without the other');
     assert.ok(fn.includes('if (ownerId === null) unmatched.add(supplied);'));
     assert.ok(fn.includes('out.push(held && prior') && fn.includes(': { ...row, [idKey]: ownerId });'), 'every row carries the column (bulkUpsert sets the union of keys)');
-    for (const [f, entity, table, rows] of [['accounts', 'account', 'accounts', 'partialRows(asSent, sanitize, new Map(stored.map(r => [r.id, r])))'], ['contacts', 'contact', 'contacts', 'partialRows(linked.rows, sanitize, storedById)'], ['opportunities', 'opportunity', 'opportunities', 'partialRows(staged.rows, sanitize, priors)']]) {
+    for (const [f, entity, table, rows] of [['accounts', 'account', 'accounts', 'partialRows(asSent, sanitize, new Map(stored.map(r => [r.id, r])))'], ['contacts', 'contact', 'contacts', 'partialRows(linked.rows, sanitize, storedById)']]) {
         const s = read(`netlify/functions/${f}.mjs`);
         assert.ok(s.includes(`const keyed = await rekeyBulkOwners(${rows}, '${entity}', { table: ${table}, orgId });`), f);
         assert.ok(s.includes('rows: keyed.rows,'), `${f}: the keyed rows are written`);
         assert.ok(s.includes('ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners'), `${f}: and reported`);
     }
+    // The deals bulk save since §0.365: each row's owner by the single save's rule (ownersDecided), the pair put back by
+    // rowsWithOwners, the receipt's keys kept; a row the caller cannot read is not written (F3).
+    const deals = read('netlify/functions/opportunities.mjs');
+    assert.ok(deals.includes("const keyed = rowsWithOwners(partialRows(staged.rows, sanitize, priors), owners.decided, priors, 'opportunity');"), 'opportunities');
+    assert.ok(deals.includes('rows: keyed.rows.filter(r => !hidden.has(r.id)),'), 'opportunities: the keyed rows the caller may read are written');
+    assert.ok(deals.includes('ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners'), 'opportunities: and reported');
     const merge = read('netlify/functions/merge.mjs');
     const pick = between(merge, 'const mergedOwnerId = (key, resolved, surv, arch) => {', '\n};\n');
     assert.ok(pick.includes("if (!name.trim()) return { ownerId: null };"));

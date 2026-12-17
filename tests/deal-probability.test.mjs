@@ -115,14 +115,14 @@ test('a screen says none as none, never 0%', () => {
 
 test('THE GUARD: every write of a deal asks the one rule, after its stage, and answers its refusal; a move that names none takes the stage\'s', () => {
     const o = code('netlify/functions/opportunities.mjs'), l = code('netlify/functions/_links.mjs');
-    assert.deepEqual([count(o, 'decideProbabilities('), count(o, 'const likely = decideProbabilities(people.rows);'), count(o, 'const likely = decideProbabilities([data]);'), count(o, 'const likely = decideProbabilities(data, { priors, mayAsk: mayName });'),
+    assert.deepEqual([count(o, 'decideProbabilities('), count(o, 'const likely = decideProbabilities(people.rows);'), count(o, 'const likely = decideProbabilities([data]);'), count(o, 'const likely = decideProbabilities(data, { priors, mayAsk: mayNameSeen });'),
         count(o, 'const likely = decideProbabilities([data], { priors: new Map([[data.id, existing]]) });')], [4, 1, 1, 1, 1]);
     assert.equal(count(o, 'if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field }) };'), 2);
     assert.equal(count(o, 'if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field, ids: likely.ids }) };'), 2);
     const order = (s, ...xs) => { let at = -1; for (const x of xs) { const i = s.indexOf(x, at + 1); assert.ok(i > at, x); at = i; } };
     order(o, 'people.rows = inStages.rows;', 'decideProbabilities(people.rows);', 'people.rows = likely.rows;', 'await stampOwnerIds(people.rows.map(',
         'data.stage = inStage.rows[0].stage;', 'decideProbabilities([data]);', 'data.probability = likely.rows[0].probability ?? null;', 'const named = { ...data, ...people.set };',
-        'data.splice(0, data.length, ...inStages.rows);', 'decideProbabilities(data, { priors, mayAsk: mayName });', 'data.splice(0, data.length, ...likely.rows);', 'const staged = applyStageChanges(',
+        'data.splice(0, data.length, ...inStages.rows);', 'decideProbabilities(data, { priors, mayAsk: mayNameSeen });', 'data.splice(0, data.length, ...likely.rows);', 'const staged = applyStageChanges(',
         "if ('stage' in inStage.rows[0]) data.stage", 'decideProbabilities([data], { priors: new Map(', 'if (likely.rows[0].probability !== undefined) data.probability = likely.rows[0].probability; else delete data.probability;', 'const move = stageMoveOf(existing, data, {',
         'const clean = sanitize({ ...existing, ...data });', "if (move && !('probability' in data)) clean.probability = probabilityAfterMove(existing, move.stage, inStage.funnelStages);", 'const { id, comments: _notes');
     assert.equal(count(l, 'return { ...decideStages(rows, orgStages({ funnelStages }), how), funnelStages };'), 1);

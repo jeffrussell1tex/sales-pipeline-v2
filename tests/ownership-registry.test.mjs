@@ -139,7 +139,7 @@ test('stampOwnerId names the caller on what they create when nothing was named (
     const fn = src.match(/^export async function stampOwnerId\([^)]*\) \{[\s\S]*?^\}/m)?.[0];
     assert.ok(fn, 'stampOwnerId is a top-level export of _lib.mjs');
     assert.ok(fn.includes("if (supplied) return { ...row, ownerId: await resolveOwnerId(supplied, orgId) };"), 'a supplied name is resolved and KEPT — never overwritten');
-    assert.ok(fn.includes('    const caller = await resolveCaller(clerkUserId, orgId);'), 'the caller comes from one roster lookup');
+    assert.ok(fn.includes('    const caller = await resolveCaller(clerkUserId, orgId, { fresh: true });'), 'the caller comes from one roster lookup, read past the cache (§0.365)');
     assert.ok(fn.includes('    return { ...row, ownerId: caller.id, [nameKey]: caller.name || null };'), 'REGRESSION (item 28): owner id AND display name stamped together — the row read as nobody\'s');
     assert.ok(!fn.includes('ownerIdForWrite'), 'the stamp no longer goes through the id-only helper');
     const props = propertiesOf('contacts');

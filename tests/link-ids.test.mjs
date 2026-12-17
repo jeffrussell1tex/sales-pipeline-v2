@@ -267,8 +267,9 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     const c = fn('contacts');
     assert.ok(c.includes('const linked = await checkLinks(CONTACT_LINKS, data, null, orgId);'));
     // Since §0.236 a delete's Undo keeps its owner by id (restoredOwner); both owners' branches store the survivor.
-    assert.ok(c.includes("? restoredOwner(sanitize({ ...data, ...linked.set }), data.ownerId, await rosterUserById(data.ownerId, orgId), ownerNameKeyFor('contact'))")
-        && c.includes(": await stampOwnerId(sanitize({ ...data, ...linked.set }), 'contact', { clerkUserId: userId, orgId });"), 'E2: the survivor is what is stored');
+    // Moved in §0.365: both owners' branches are the owner rule's (a restore by id, a create an active member); the row stored
+    // is the sanitized survivor either way.
+    assert.ok(c.includes('const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };'), 'E2: the survivor is what is stored');
     assert.ok(at(c, 'if (forbiddenPut) return forbiddenPut;', 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);'));
     assert.ok(at(c, 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);', 'const [upserted] = await db.insert(contacts)'));
     assert.ok(c.includes('Object.assign(clean, linked.set);\n            Object.assign(updateData, linked.set);'));
@@ -278,7 +279,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     assert.ok(a.includes('const relinked = sanitize({ ...base, ...data, ...linked.set });'), 'contactId follows its list');
     const t = fn('tasks');
     assert.ok(t.includes('const linked = await checkLinks(TASK_LINKS, data, null, orgId);'));
-    assert.ok(t.includes("const newRow = await stampOwnerId(sanitize({ ...data, ...linked.set }), 'task', { clerkUserId: userId, orgId });"), 'E2: a new task stores the survivor (the review, tests S6)');
+    assert.ok(t.includes('const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };'), 'E2: a new task stores the survivor (the review, tests S6; its owner by the owner rule, §0.365)');
     assert.ok(at(t, 'if (forbiddenPut) return forbiddenPut;', 'const linked = await checkLinks(TASK_LINKS, data, existing, orgId);'));
     assert.ok(at(t, 'Object.assign(data, linked.set);', 'const clean = sanitize({ ...existing, ...data });'), 'before the row is built');
     const o = fn('opportunities');
@@ -353,7 +354,7 @@ test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anyt
     const o = fn('opportunities');
     assert.ok(o.includes('const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);'), "a create's contacts asked of the rows as linked (state §0.216)");
     assert.ok(o.includes("const owned = await stampOwnerIds(people.rows.map(d => sanitize({ ...d, createdDate: createdDayOf(d) })), 'opportunity', { clerkUserId: userId, orgId });"));   // dated by the server's rule (§0.240)
-    assert.ok(o.includes('const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: priors });'));
+    assert.ok(o.includes('const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: seen });'));
     assert.ok(o.includes('const priorRows = await db\n                    .select()\n                    .from(opportunities)'), 'the stored contacts are read with the priors — the stored rows whole (state §0.216)');
     assert.ok(o.includes('data.splice(0, data.length, ...people.rows);'));
     const ac = fn('accounts');

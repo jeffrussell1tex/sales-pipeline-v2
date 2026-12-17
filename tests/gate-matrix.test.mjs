@@ -196,7 +196,9 @@ test('THE GUARD — every refusal a function returns, left out in memory, change
             if (same) unseen.push(`${f}:${g.line}  if (${g.test.slice(0, 90)}) return ${g.returns.slice(0, 90)}`);
         }
     }
-    assert.ok(gates >= 217, `the refusals found (${gates}; 217 on 23 Nov) — a scan that stops finding them fails here`);
+    // 233 on 17 Dec (§0.365, counted by this engine over every function ANSWERS names): 224 at a071055, the nine B12a/B12b add — the owner rule's
+    // answer, `if (refusal) return refusal`, in accounts (2), contacts (2), opportunities (3) and tasks (2). Raised by the batch that adds one.
+    assert.ok(gates >= 233, `the refusals found (${gates}; 233 on 17 Dec, §0.365) — a scan that stops finding them fails here`);
     assert.deepEqual(unseen, [], 'REGRESSION: a refusal no request reaches — add one to tests/gates/requests-*.mjs (the caller it refuses, and the one it lets by), or name it in UNREACHED with why');
     UNREACHED.forEach(([f, t, r, why], i) => { assert.equal(named.get(i), 1, `${f}: if (${t}) returning ${r} is named as unreached, once — a new one is reached, or named`); assert.ok(why.length > 10); });
 });

@@ -470,8 +470,8 @@ const restoreLog = async (snapId) => (await db.select().from(auditLog)
     .where(and(eq(auditLog.orgId, A), eq(auditLog.action, 'backup.restored'), eq(auditLog.entityId, snapId)))).map((l) => l.detail);
 let firstSnap;
 
-test("RESTORE (Admin): every date column lands, a row the database refuses is said — and its table named in the audit row — the rows already here are said apart, and a quote line's product, a member's team and pins that name nothing here are cleared and counted; this function's own roster cache is dropped after it", async () => {
-    assert.equal(await rosterUserById(R('m2'), A), null, "A's roster read, and cached, before the restore");
+test("RESTORE (Admin): every date column lands, a row the database refuses is said — and its table named in the audit row — the rows already here are said apart, and a quote line's product, a member's team and pins that name nothing here are cleared and counted; the roster read after it sees its members at once — read fresh, never cached (state §0.365)", async () => {
+    assert.equal(await rosterUserById(R('m2'), A), null, "A's roster before the restore: no such member");
     const r = await call('backup', WHO.admin, 'PATCH', FILE);
     firstSnap = r.body.snapId;
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -517,11 +517,12 @@ test("RESTORE (Admin): every date column lands, a row the database refuses is sa
     const b = await bRows();
     assert.deepEqual([b.settings, b.users], [bSeeded.settings, bSeeded.users], "org B's settings and its member whose id the file names: untouched");
 
-    // Last: this function's own roster cache — read, and cached, before the restore — is dropped once its members land
-    // (state §0.205 — _lib.mjs: after any write of users in a request). Another warm function's 30-second roster —
-    // another endpoint resolving an owner by name — still misses them until it expires, as after every write of users.
-    assert.deepEqual(await rosterUserById(R('m2'), A), { id: R('m2'), name: 'Milo Restored', email: E('m2') },
-        "REGRESSION: the restore leaves this function's own roster cache stale after members land — the roster read before it misses them for 30 seconds");
+    // Last: the roster is read fresh (state §0.365 — no 30-second cache since; it was dropped after a write of users,
+    // §0.205): the member the restore landed is read at once, as restored. (Changed §0.365: the roster row is wider —
+    // active, Clerk id and profile — so the fields asked are picked.)
+    const landed = await rosterUserById(R('m2'), A);
+    assert.deepEqual(landed && { id: landed.id, name: landed.name, email: landed.email, active: landed.active }, { id: R('m2'), name: 'Milo Restored', email: E('m2'), active: false },
+        "REGRESSION: the roster read after the restore misses the member it landed");
 });
 
 test('RESTORE again — the same file: 200, not 500 — every row already here: "0 records restored", the refused row said again, 13 already here, nothing cleared; a snapshot of its own', async () => {

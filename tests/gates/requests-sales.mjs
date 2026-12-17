@@ -30,9 +30,30 @@ const handedOn = (op) => {
     const first = globalThis.__gates.ops.filter((o) => o.kind === 'select' && o.table === 'opportunities').length === 1;
     return deal(first ? MINE : OTHERS).opportunities;
 };
+// The caller's own deal as the check reads it, its owner taken off before the write, the org hiding unassigned deals from
+// reps (no switch stored) — the write's own filter holds the read rule, so it touches no row (state §0.365's review).
+const takenOff = (op) => {
+    if (op.table !== 'opportunities') return op.table === 'users' ? users : [];
+    if (op.kind !== 'select') return [];
+    const first = globalThis.__gates.ops.filter((o) => o.kind === 'select' && o.table === 'opportunities').length === 1;
+    return deal(first ? MINE : null).opportunities;
+};
 // A deal with a contact on it; the same, handed to another rep before the write (handedOn).
 const withPeople = (rows) => (op) => { const r = typeof rows === 'function' ? rows(op) : rows[op.table] || []; return op.table === 'opportunities' ? r.map((d) => ({ ...d, contactIds: ['c1'] })) : r; };
 const logged = { recommendation_log: [{ id: 'x1', orgId: 'org_a', repName: 'Rae Crm2', actionType: 'stale', outcome: 'pending' }] };
+// The owner a save names (state §0.365): a deactivated member and an invitation, in a roster of their own so no earlier
+// line's rows change; the Admin's switch that shows unassigned deals to reps.
+const roster365 = [...users,
+    { ...member('usr_crm2_off', 'user_crm2_off', 'Otto Crm2'), active: false, profile: { status: 'Deactivated' } },
+    { ...member('usr_crm2_inv', null, 'Ivy Crm2'), active: false, profile: { status: 'Invited' } }];
+const shown = [{ id: 'org_a', orgId: 'org_a', extra: { unassignedDealsVisibleToReps: true } }];
+const deal365 = (ownerId, more = {}) => ({ ...deal(ownerId), users: roster365, ...more });
+const ghost = { ...deal(null), settings: shown, opportunities: [{ ...deal(null).opportunities[0], salesRep: 'Ghost Rep' }] };
+// A create in the default pipeline; the insert hands back the row it wrote.
+const made365 = (op) => ({ users: roster365, opportunities: op.kind === 'insert' ? [{ ...deal(MINE).opportunities[0], id: 'x2' }] : [] }[op.table] || []);
+const lead365 = (ownerId) => ({ ...lead(ownerId), users: roster365 });
+// A request whose requester has since been deactivated, or never joined (F7(a)); the requester first (the fakes answer the first row).
+const claimBy = (requesterId) => ({ users: [...roster365.filter((u) => u.id === requesterId), ...roster365.filter((u) => u.id !== requesterId)], lead_claim_requests: claim(requesterId).lead_claim_requests, leads: [{ id: 'l1', orgId: 'org_a', firstName: 'Pat', lastName: 'Lee', ownerId: null, assignedTo: null }] });
 
 export const REQUESTS = {
     leads: [
@@ -47,6 +68,7 @@ export const REQUESTS = {
         { what: "the org-wide wipe is an Admin's", method: 'DELETE', userId: REP, qs: { clear: 'true' }, rows: lead(MINE) },
         { what: "a delete of another rep's lead (the owner words)", method: 'DELETE', userId: REP, rows: lead(OTHERS) },
         { what: "a delete of the caller's own lead is still an Admin's (the role words)", method: 'DELETE', userId: REP, rows: lead(MINE) },
+        { what: 'a create naming a deactivated member (§0.365)', method: 'POST', userId: REP, body: { id: 'n1', company: 'Acme', assignedTo: 'Otto Crm2' }, rows: lead365(null) },
     ],
     'lead-requests': [
         { what: 'a request by a caller on no roster', method: 'POST', userId: GONE, body: { id: 'x1', leadId: 'l1' }, rows: { leads: [{ id: 'l1', orgId: 'org_a', ownerId: null }] } },
@@ -54,6 +76,8 @@ export const REQUESTS = {
         { what: "a cancel of another rep's request", method: 'DELETE', userId: REP, rows: claim(OTHERS) },
         { what: "a cancel of the caller's own request", method: 'DELETE', userId: REP, rows: claim(MINE) },
         { what: 'a cancel by a caller on no roster', method: 'DELETE', userId: GONE, rows: { lead_claim_requests: claim(OTHERS).lead_claim_requests } },
+        { what: "an approve of a request whose requester was deactivated since (§0.365, F7(a))", method: 'PUT', userId: REP, body: { id: 'x1', action: 'approve' }, rows: claimBy('usr_crm2_off') },
+        { what: "an approve of a request whose requester has not joined (an invitation)", method: 'PUT', userId: REP, body: { id: 'x1', action: 'approve' }, rows: claimBy('usr_crm2_inv') },
     ],
     opportunities: [
         { what: "a save of another rep's deal", method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call' }, rows: deal(OTHERS) },
@@ -70,6 +94,26 @@ export const REQUESTS = {
         { what: "the org-wide wipe is an Admin's", method: 'DELETE', userId: REP, qs: { clear: 'true' }, rows: deal(MINE) },
         { what: "a delete of another rep's deal (the owner words)", method: 'DELETE', userId: REP, rows: deal(OTHERS) },
         { what: "a delete of the caller's own deal is still an Admin's (the role words)", method: 'DELETE', userId: REP, rows: deal(MINE) },
+        // §0.365: the read rule (an unassigned deal the org hides is not found to a rep) and the owner a save names (Q12 A, Q13 A).
+        { what: 'a save of an unassigned deal the org shows to reps', method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call' }, rows: { ...deal(null), settings: shown } },
+        { what: 'a team note on an unassigned deal the org hides from reps', method: 'PUT', userId: REP, body: { id: 'x1', note: { op: 'add', text: 'Hello' } }, rows: deal(null) },
+        { what: 'a rep hands their own deal to another member', method: 'PUT', userId: REP, body: { id: 'x1', salesRep: 'Olive Crm2' }, rows: deal365(MINE) },
+        { what: 'a rep takes the owner off their own deal', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: null }, rows: deal365(MINE) },
+        { what: 'a rep names themselves on an unassigned deal they can see', method: 'PUT', userId: REP, body: { id: 'x1', salesRep: 'Rae Crm2' }, rows: deal365(null, { settings: shown }) },
+        { what: 'a create naming another member', method: 'POST', userId: REP, body: { id: 'x2', opportunityName: 'New', salesRep: 'Olive Crm2', pipelineId: 'default' }, rows: made365 },
+        { what: 'a bulk save handing a deal on', method: 'PUT', userId: REP, body: [{ id: 'x1', salesRep: 'Olive Crm2' }], rows: deal365(MINE) },
+        { what: "a save naming an id no member here holds (another org's)", method: 'PUT', userId: REP, body: { id: 'x1', ownerId: 'usr_elsewhere' }, rows: deal365(MINE) },
+        { what: 'a save naming a deactivated member', method: 'PUT', userId: REP, body: { id: 'x1', salesRep: 'Otto Crm2' }, rows: deal365(MINE) },
+        { what: 'a save naming an invited member by id', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: 'usr_crm2_inv' }, rows: deal365(MINE) },
+        { what: 'a save naming a name no member holds', method: 'PUT', userId: REP, body: { id: 'x1', salesRep: 'Nobody Crm2' }, rows: deal365(MINE) },
+        { what: 'a bulk save naming a name no member holds', method: 'PUT', userId: REP, body: [{ id: 'x1', salesRep: 'Nobody Crm2' }], rows: deal365(MINE) },
+        { what: 'a save keeping a name no member holds, the deal unowned (the 33)', method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call', salesRep: 'Ghost Rep' }, rows: ghost },
+        { what: "a save naming one member's id and another's name (a stale window)", method: 'PUT', userId: REP, body: { id: 'x1', ownerId: 'usr_crm2_other', salesRep: 'Rae Crm2' }, rows: deal365(null, { settings: shown }) },
+        { what: 'a bulk save naming herself on an unassigned deal the org hides (not found)', method: 'PUT', userId: REP, body: [{ id: 'x1', salesRep: 'Rae Crm2' }], rows: deal365(null) },
+        // §0.365's review: the read rule in the write's own filter — the owner taken off between the check and the write.
+        { what: "a save of the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call' }, rows: takenOff, afterWrite: 'its write holds the read rule, so it touches no row; the deal is read again and is not found to her' },
+        { what: "a team note on the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", method: 'PUT', userId: REP, body: { id: 'x1', note: { op: 'add', text: 'Hello' } }, rows: takenOff, afterWrite: 'its write holds the read rule, so it touches no row; the deal is read again and is not found to her' },
+        { what: "a contact taken off the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", method: 'PUT', userId: REP, body: { id: 'x1', people: { op: 'remove', contactId: 'c1' } }, rows: withPeople(takenOff), afterWrite: 'its write holds the read rule, so it touches no row; the deal is read again and is not found to her' },
     ],
     'saved-reports': [
         { what: "sending another member's report", method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: report('user_crm2_other') },

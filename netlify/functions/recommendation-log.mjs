@@ -24,7 +24,7 @@ const headers = {
 // none (fail closed, guide 18b19).
 async function repScopeOf(auth, requested) {
     if (canSeeAll(auth.userRole)) return { repName: requested || null };
-    const { name: own } = await resolveCaller(auth.userId, auth.orgId);   // decided on: a failed read throws (state §0.292)
+    const { name: own } = await resolveCaller(auth.userId, auth.orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)
     return own ? { repName: own } : { none: true };
 }
 

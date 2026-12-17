@@ -279,7 +279,11 @@ const matches = ({ text, params }, row, kind) => {
     const holds = (asked, stored) => !asked.length || asked.includes(stored);
     const mustHold = (asked, stored) => asked.includes(stored) || (kind === 'insert' && !asked.length);   // an insert names its deal in its values
     const owner = /btrim\("opportunities"\."owner_id"\) = \$(\d+)/.exec(where);   // ownerWriteFilter: the caller's or nobody's
-    return mustHold(given('id'), row.id) && mustHold(given('org_id'), row.orgId) && (!owner || !row.ownerId || row.ownerId === params[Number(owner[1]) - 1])
+    // Nobody's only where the statement says so (ownerMayWrite's unassigned arm): narrowed to the caller's own where the read
+    // rule hides unassigned deals from her (readHeldWrite, §0.365's review), it is not — changed in that review, the fake
+    // read any owner filter as taking nobody's.
+    const nobodys = /coalesce\(btrim\("opportunities"\."owner_id"\), ''\) = ''/.test(where);
+    return mustHold(given('id'), row.id) && mustHold(given('org_id'), row.orgId) && (!owner || (nobodys && !row.ownerId) || row.ownerId === params[Number(owner[1]) - 1])
         && holds([...given('contacts'), ...of('contacts')], row.contacts ?? null) && holds([...ids, ...of('contact_ids')], row.contactIds == null ? null : JSON.stringify(row.contactIds));
 };
 // The rows of a table a read asks for: those whose id or sign-in id is among the values it names, when it names any.
@@ -296,13 +300,15 @@ const written = (op) => {
     return Object.fromEntries(Object.entries(op.given).filter(([k]) => named.includes(k)));
 };
 // One request. `deal`: as stored; `between`: what each of the deal's writes meets — changes by others, one a write.
-const ask = async (body, { deal = DEAL, between = [], role = 'Admin', user = 'rae', directory = PEOPLE } = {}) => {
+const ask = async (body, { deal = DEAL, between = [], role = 'Admin', user = 'rae', directory = PEOPLE, shown = false } = {}) => {
     const at = { deal: deal && { ...deal }, writes: 0 }, mails = [], was = [globalThis.fetch, process.env.RESEND_API_KEY];
     G.ops = [];
     G.auth = { userId: `user_${user}`, orgId: 'org_a', userRole: role, managedReps: [], orgRole: null, error: null };
     G.rows = (op) => {
         if (op.table === 'users') return named(op, USERS);
         if (op.table === 'contacts') return named(op, directory);
+        // The Admin's switch (§0.365's read rule): unassigned deals shown to reps where `shown`, else hidden (none stored).
+        if (op.table === 'settings') return shown ? [{ orgId: 'org_a', extra: { unassignedDealsVisibleToReps: true } }] : [];
         if (op.table !== 'opportunities') return [];
         if (op.kind === 'select') return at.deal && matches(op.sql(), at.deal, 'select') ? [at.deal] : [];
         const race = between[at.writes++];
@@ -395,11 +401,32 @@ test("RUN, the endpoint: a deal handed on or deleted since the check is not writ
     const mine = { ...DEAL, ownerId: 'usr_rae', salesRep: 'Rae Rep' };
     const handed = await ask({ people: add('c_ann') }, { role: 'User', deal: mine, between: [(d) => ({ ...d, ownerId: 'usr_olive' })] });
     assert.deepEqual([handed.status, handed.writes, peopleOf(handed.deal)], [403, 1, peopleOf(DEAL)], 'REGRESSION: written on a deal no longer theirs');
-    assert.deepEqual([(await ask({ people: add('c_ann') }, { role: 'User', deal: mine })).status, (await ask({ people: add('c_ann') }, { role: 'User', deal: { ...mine, ownerId: null } })).status], [200, 200], "the rep's own, and nobody's");
+    assert.deepEqual([(await ask({ people: add('c_ann') }, { role: 'User', deal: mine })).status, (await ask({ people: add('c_ann') }, { role: 'User', deal: { ...mine, ownerId: null }, shown: true })).status], [200, 200], "the rep's own, and nobody's where the org shows them");
+    // §0.365 (OPEN_ITEMS "Left by §0.298" (e)): nobody's, where the org hides unassigned deals from its reps, is not found — nothing written.
+    const hid = await ask({ people: add('c_ann') }, { role: 'User', deal: { ...mine, ownerId: null } });
+    assert.deepEqual([hid.status, hid.writes, hid.body.error], [404, 0, 'Opportunity not found'], 'REGRESSION: a rep wrote on an unassigned deal the org hides from her');
     const other = await ask({ people: add('c_ann') }, { role: 'User' });
     assert.deepEqual([other.status, other.writes], [403, 0]);
     assert.deepEqual([(await ask({ people: add('c_ann') }, { deal: null })).status, (await ask({ people: off('c_bob') }, { between: [() => null] })).status], [404, 404]);
     for (const role of ['ReadOnly', 'Dispatcher', 'Technician']) assert.deepEqual([role, (await ask({ people: off('c_bob') }, { role })).status], [role, 403]);
+});
+
+test("RUN, the endpoint (the review of §0.365): a rep's deal whose owner is taken off between the read rule's check and the write, where the org hides unassigned deals from reps, is not written — the people, a note and a save alike; shown to reps, it is", async () => {
+    const mine = { ...DEAL, ownerId: 'usr_rae', salesRep: 'Rae Rep' };
+    const takenOff = (d) => ({ ...d, ownerId: null, salesRep: '' });
+    for (const [what, body] of [['people', { people: add('c_ann') }], ['a note', { note: { op: 'add', text: 'Called them' } }], ['a save', { nextSteps: 'Call Friday' }]]) {
+        const hid = await ask(body, { role: 'User', deal: mine, between: [takenOff] });
+        assert.deepEqual([hid.status, hid.body.error, hid.writes], [404, 'Opportunity not found', 1], `REGRESSION (${what}): ${JSON.stringify(hid.body)}`);
+        assert.deepEqual([peopleOf(hid.deal), hid.deal.comments, hid.deal.nextSteps], [peopleOf(DEAL), DEAL.comments, undefined], `${what}: nothing of it written on a deal she may no longer read`);
+        assert.equal(JSON.stringify(hid.body).includes('Acme renewal'), false, `${what}: the deal not answered`);
+        const shown = await ask(body, { role: 'User', deal: mine, between: [takenOff], shown: true });
+        assert.equal(shown.status, 200, `${what}: shown to reps, nobody's deal is hers to write — ${JSON.stringify(shown.body)}`);
+        // Handed to another rep instead: the ownership refusal, as before (§0.275).
+        const handed = await ask(body, { role: 'User', deal: mine, between: [(d) => ({ ...d, ownerId: 'usr_olive' })] });
+        assert.equal(handed.status, 403, `${what}: ${JSON.stringify(handed.body)}`);
+    }
+    // An Admin is held by nothing of this: no owner in the write.
+    assert.equal((await ask({ people: add('c_ann') }, { deal: mine, between: [takenOff] })).status, 200);
 });
 
 test("RUN, the endpoint: an added contact is one of this org's, one merged away stored as the one kept; the names are read in this org", async () => {

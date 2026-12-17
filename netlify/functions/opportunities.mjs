@@ -4,7 +4,7 @@ import { eq, asc, and, inArray, isNull, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, isReadOnly, requireRole, requireWrite } from './auth.mjs';
 // The read rule, imported directly so a suite that mocks auth.mjs still runs it.
 import { dealVisibleTo } from '../../src/utils/roles.js';
-import { dealReadContext } from './_dealAccess.mjs';
+import { dealReadContext, ownerAsWritten, readHeldWrite, missedDealWrite } from './_dealAccess.mjs';
 import { sendEmail, emailTemplates } from './send-email.mjs';
 import { dispatchWebhook } from './webhooks.mjs';
 import { postDealEvents, postBulkStageMove } from './send-slack.mjs';
@@ -12,11 +12,13 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { dealEventData } from '../../src/utils/automationEvents.js';
 import {
     serverErrorBody, writeAudit, auditAs, getCallerName, getCallerId, bulkInsert, bulkUpsert, assertOwnership,
-    stampOwnerId, stampOwnerIds, ownerIdForUpdate, rekeyBulkOwners, ambiguousOwnerResponse, importerOwners,
+    stampOwnerIds, ambiguousOwnerResponse, importerOwners,
+    ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     resolveCaller, memberNamesOf,
-    ownIdTaken, ownerWriteFilter, missedWrite,
+    ownIdTaken, ownerWriteFilter,
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
+import { rowsWithOwners } from '../../src/utils/ownerDecide.js';
 import { deletionAudit } from './_audit.mjs';
 import { partialRows } from './_sanitize.mjs';
 import { applyStageChanges, moveDayOf, stageMoveOf, resolveStageChange } from './_stage.mjs';
@@ -411,7 +413,7 @@ export const handler = async (event) => {
                 owned.rows = importer.stamp(owned.rows);
                 // Who made each deal is the importer (state §0.250; guide §18b125 rule 2): their member name on every row,
                 // never the row's own; none when the importer is no member of this org.
-                const maker = await getCallerName(userId, orgId);
+                const maker = await getCallerName(userId, orgId, { fresh: true });   // stored: read past the cache (§0.365)
                 owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));
                 const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId });
                 result.ambiguousOwners = owned.ambiguousOwners;
@@ -440,10 +442,16 @@ export const handler = async (event) => {
             data.probability = likely.rows[0].probability ?? null;
             const named = { ...data, ...people.set };
             const dated = { ...named, createdDate: createdDayOf(named) };
-            const newRow = await stampOwnerId(sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), 'opportunity', { clerkUserId: userId, orgId });
+            // Its owner by the one rule (state §0.365; Q12 A, Q13 A): an id or a name named is an active member of this org,
+            // their own name written with the id; a Sales Rep's deal names only themselves, blank theirs; refused in words,
+            // nothing inserted.
+            const owner = await ownerDecided({ entity: 'opportunity', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'deal' });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };
             // Who made it is the server's (state §0.250; guide §18b125 rule 2): the caller's member name, read before the
             // insert — never a body's; none when the caller is no member of this org.
-            const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId);   // decided on below: a failed read throws (state §0.292)
+            const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId, { fresh: true });   // decided on below: a failed read throws (state §0.292)
             Object.assign(newRow, { createdBy: creatorName || null });
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning();
@@ -545,11 +553,23 @@ export const handler = async (event) => {
                 // Each stage a row names anew is one of the org's, a blank one not named (state §0.299) — a row the caller may
                 // not save, or that this org does not hold, refuses nothing: bulkUpsert answers it.
                 const mayName = (r) => priors.has(r.id) && mayMutate({ ownerId: priors.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });
-                const inStages = await checkStages(data, orgId, { priors, mayAsk: mayName });
+                // A deal the caller cannot read is not found (state §0.365; CRITIQUE F3): an unassigned deal the org hides from
+                // its reps is neither asked nor written — the single save's read rule (mayReadDeal), one read for the batch.
+                // Asked after the write rule, as the single save asks it (D12): another rep's deal is still answered forbidden.
+                const readCtx = canSeeAll(userRole) ? null : await dealReadContext(auth);
+                const hidden = new Set(readCtx ? priorRows.filter((p) => mayName(p) && !dealVisibleTo(ownerAsWritten(p), readCtx)).map((p) => p.id) : []);
+                // Each row's owner by the single save's rule (state §0.365; Q12 A, Q13 A, D8): any refusal refuses the request
+                // whole, nothing written, its rows named by their deals — asked only of rows the caller may save and read.
+                const owners = await ownersDecided(data, { entity: 'opportunity', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'deal', priors, mayAsk: (r) => mayName(r) && !hidden.has(r.id), labelOf: (r) => priors.get(r.id)?.opportunityName });
+                const refusal = ownerAnswer(owners, headers);
+                if (refusal) return refusal;
+                // A hidden deal is asked of nothing, as an id of no deal (the review of §0.365): a refusal naming it told her it exists.
+                const mayNameSeen = (r) => mayName(r) && !hidden.has(r.id);
+                const inStages = await checkStages(data, orgId, { priors, mayAsk: mayNameSeen });
                 if (inStages.error) return { statusCode: inStages.status, headers, body: JSON.stringify({ error: inStages.error, field: inStages.field, ids: inStages.ids }) };
                 data.splice(0, data.length, ...inStages.rows);
                 // Each probability a row names anew, a whole 0-100 or none (state §0.300); refused as the stages are.
-                const likely = decideProbabilities(data, { priors, mayAsk: mayName });
+                const likely = decideProbabilities(data, { priors, mayAsk: mayNameSeen });
                 if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field, ids: likely.ids }) };
                 data.splice(0, data.length, ...likely.rows);
                 // Each row's account by the single save's rule (bulkDealLinks, above); one a deal already holds is not
@@ -557,13 +577,15 @@ export const handler = async (event) => {
                 // bulkUpsert whatever it names, so a refusal never tells her of an account she can't open.
                 // A row no deal of this org stores yet is asked too: nothing of another rep's to tell, and its link is still
                 // checked should the deal be written before bulkUpsert reads it (the review of 3b).
-                const mayAsk = (r) => !priors.has(r.id) || mayMutate({ ownerId: priors.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });
-                const linked = await bulkDealLinks(data, orgId, priors, mayAsk);
+                // A hidden deal is asked here as an id of no deal is — its stored link not read (the review of §0.365).
+                const seen = new Map([...priors].filter(([id]) => !hidden.has(id)));
+                const mayAsk = (r) => !seen.has(r.id) || mayMutate({ ownerId: seen.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });
+                const linked = await bulkDealLinks(data, orgId, seen, mayAsk);
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field, ids: linked.ids }) };
                 data.splice(0, data.length, ...linked.rows);   // the rows as linked: an id merged away, its survivor, by name
                 // Each contact a row names anew is one of this org's; one the deal already holds is not
                 // asked again (state §0.199).
-                const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: priors });
+                const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: seen });
                 if (people.error) return { statusCode: people.status, headers, body: JSON.stringify({ error: people.error, field: people.field, ids: people.ids }) };
                 data.splice(0, data.length, ...people.rows);   // the rows as checked: a merged-away contact, its survivor
                 // A row that sends an Account name and no id unlinks its deal when the name is not
@@ -579,18 +601,18 @@ export const handler = async (event) => {
                     // arrays sanitize had just invented. 18b13: the fix belongs
                     // here, in the endpoint. The previous one was in the caller and
                     // sanitize put the columns straight back.
-                // The owner id moves with the owner name (state §0.193).
+                // The owner id moves with the owner name (state §0.193): each pair as decided above (§0.365), else as stored.
                 // A key one row leaves out (a blank cell, Q14) is filled from its stored row, never written empty.
-                const keyed = await rekeyBulkOwners(partialRows(staged.rows, sanitize, priors), 'opportunity', { table: opportunities, orgId });
+                const keyed = rowsWithOwners(partialRows(staged.rows, sanitize, priors), owners.decided, priors, 'opportunity');
                 // The batch's stage and close-date moves, each appended in the write to the history as stored (state
                 // §0.239): only where the batch writes the stage or the close date — a row the file leaves alone carries
                 // its stored value, and makes no entry.
                 const sentKeys = new Set(keyed.rows.flatMap(r => Object.keys(r)));
-                const importer = await resolveCaller(userId, orgId);
+                const importer = await resolveCaller(userId, orgId, { fresh: true });   // the author stored: read past the cache (§0.365)
                 const movedAt = { day: importDate, author: importer.name || '', authorId: importer.id ?? null, now: new Date().toISOString() };
                 const result = await bulkUpsert({
                     table: opportunities,
-                    rows: keyed.rows,
+                    rows: keyed.rows.filter(r => !hidden.has(r.id)),
                     orgId,
                     // Through the registry, never named at the call site (18b19).
                     ownerColumn: ownerColumnOf(opportunities, 'opportunity'),
@@ -601,6 +623,7 @@ export const handler = async (event) => {
                         ...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import' }) } : {}),
                     },
                 });
+                result.notFound = [...(result.notFound || []), ...keyed.rows.filter(r => hidden.has(r.id)).map(r => r.id)];   // F3: as a deal of no org's
                 // One audit record for the batch's close-date moves (Jeff's Q4): the rows written whose date is not the
                 // one read — a row refused or not found is not counted.
                 const unwritten = new Set([...(result.notFound || []), ...(result.forbidden || [])].map(x => (x && typeof x === 'object' ? x.id : x)));
@@ -652,6 +675,9 @@ export const handler = async (event) => {
                 table: opportunities, entity: 'opportunity', id: data.id, orgId, userId, userRole, headers, row: existing,
             });
             if (forbiddenPut) return forbiddenPut;
+            // The read rule too (state §0.365; OPEN_ITEMS "Left by §0.298" (e)): a deal the caller cannot read is not found —
+            // a rep's unassigned deal where the org hides them (dealVisibleTo), its save, its note and its people alike.
+            if (!(await mayReadDeal(ownerAsWritten(existing)))) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
 
             // ── A team note: one operation on the notes as stored (state §0.236; Jeff's Q1, Q2) ──
             // { id, note: { op: 'add', text } | { op: 'edit', id, text } | { op: 'delete', id } }, alone. The server
@@ -663,9 +689,9 @@ export const handler = async (event) => {
                 if (Object.keys(data).some(k => k !== 'id' && k !== 'note')) return { statusCode: 400, headers, body: JSON.stringify({ error: NOTE_WORDS.alone }) };
                 const op = noteOpOf(data.note);
                 if (op.error) return { statusCode: 400, headers, body: JSON.stringify({ error: op.error }) };
-                const me = await resolveCaller(userId, orgId);
+                const me = await resolveCaller(userId, orgId, { fresh: true });   // the author stored (§0.365)
                 const names = (await memberNamesOf(orgId)).map(u => u.name).filter(Boolean);
-                const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
+                const mine = await readHeldWrite(auth, await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole }));   // only while still the caller's or nobody's (state §0.275), and one she may read (§0.365)
                 let stored = existing;
                 for (let attempt = 0; attempt < 3; attempt++) {
                     const applied = applyNoteOp(stored.comments, op, { me, now: new Date().toISOString(), newId: 'note_' + crypto.randomUUID(), names });
@@ -691,9 +717,10 @@ export const handler = async (event) => {
                     [stored] = await db.select().from(opportunities).where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId)));
                     if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
                     // A deal reassigned since the check (state §0.275): the write above touched nothing — refused as
-                    // assertOwnership refuses, never tried again.
+                    // assertOwnership refuses, never tried again; one she may no longer read, not found (§0.365).
                     const refusedNow = await assertOwnership({ table: opportunities, entity: 'opportunity', id: data.id, orgId, userId, userRole, headers, row: stored });
                     if (refusedNow) return refusedNow;
+                    if (!(await mayReadDeal(ownerAsWritten(stored)))) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
                 }
                 return { statusCode: 409, headers, body: JSON.stringify({ error: NOTE_WORDS.busy, comments: notesOf(stored.comments) }) };
             }
@@ -708,7 +735,7 @@ export const handler = async (event) => {
                 const op = peopleOpOf(data.people);
                 if (op.error) return { statusCode: 400, headers, body: JSON.stringify({ error: op.error }) };
                 const me = await resolveCaller(userId, orgId);
-                const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
+                const mine = await readHeldWrite(auth, await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole }));   // only while still the caller's or nobody's (state §0.275), and one she may read (§0.365)
                 let stored = existing;
                 for (let attempt = 0; attempt < 3; attempt++) {
                     const links = op.op === 'add' ? await checkLinks(DEAL_LINKS, { contactIds: op.contactIds }, stored, orgId) : { set: {} };
@@ -739,9 +766,11 @@ export const handler = async (event) => {
                     }
                     [stored] = await db.select().from(opportunities).where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId)));
                     if (!stored) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
-                    // Reassigned since the check (state §0.275): refused as assertOwnership refuses, never tried again.
+                    // Reassigned since the check (state §0.275): refused as assertOwnership refuses, never tried again; one she
+                    // may no longer read, not found (§0.365).
                     const refusedNow = await assertOwnership({ table: opportunities, entity: 'opportunity', id: data.id, orgId, userId, userRole, headers, row: stored });
                     if (refusedNow) return refusedNow;
+                    if (!(await mayReadDeal(ownerAsWritten(stored)))) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
                 }
                 return { statusCode: 409, headers, body: JSON.stringify({ error: PEOPLE_WORDS.busy }) };
             }
@@ -769,7 +798,7 @@ export const handler = async (event) => {
             const likely = decideProbabilities([data], { priors: new Map([[data.id, existing]]) });
             if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field }) };
             if (likely.rows[0].probability !== undefined) data.probability = likely.rows[0].probability; else delete data.probability;
-            const me = await resolveCaller(userId, orgId);
+            const me = await resolveCaller(userId, orgId, { fresh: true });   // the mover stored in the histories (§0.365)
             const now = new Date().toISOString();
             const serverDay = now.slice(0, 10);
             const move = stageMoveOf(existing, data, {
@@ -799,7 +828,7 @@ export const handler = async (event) => {
             // The bulk branch above already merges via partialRows; this is the
             // single-record equivalent.
             //
-            // ownerIdForUpdate below still receives the RAW body on purpose:
+            // ownerDecided below still receives the RAW body on purpose:
             // its 18b13 change-detection keys on whether the REQUEST mentioned
             // salesRep, and merging first would make every PUT look like a
             // reassignment.
@@ -815,10 +844,13 @@ export const handler = async (event) => {
             else if (link.keep) { clean.accountId = existing.accountId; clean.account = existing.account; if (link.lifted) clean.site = existing.site; }
             else if ('account' in data && !('accountId' in data) && searchKey(clean.account || '') !== searchKey(existing.account || '')) clean.accountId = null;
             else if ('account' in data && !('accountId' in data) && existing.accountId) clean.account = existing.account;   // the same name in another case or spacing, on a linked deal: the account's own spelling, as stored
-            // Reassigning a deal re-keys its ownership; a PUT that never
-            // mentioned salesRep leaves it alone (18b13).
-            const ownPut = await ownerIdForUpdate({ payload: data, entity: 'opportunity', orgId, stored: existing });
-            if (ownPut.change) clean.ownerId = ownPut.ownerId;
+            // Reassigning a deal re-keys its ownership by the one rule (state §0.365): an id or a name new on the deal is an
+            // active member of this org, their name written with the id; a name the deal holds is never asked; a Sales Rep
+            // names only themselves (blank keeps it). A PUT that never mentioned the owner leaves it alone (18b13).
+            const owner = await ownerDecided({ entity: 'opportunity', sent: data, stored: existing, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'deal' });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            if (owner.write) Object.assign(clean, owner.write);
             if (move) { clean.stageChangedDate = move.date; clean.stageHistory = [...notesOf(existing.stageHistory), move]; }
             // A move that names no probability takes the new stage's default where the deal stood on the old one's, or on none
             // (state §0.300) — the board's, as the deal window's: a won deal dragged there read the old stage's.
@@ -838,7 +870,7 @@ export const handler = async (event) => {
             for (const k of ['contactIds', 'contacts']) if (!(k in data)) delete updateData[k];
             if (!closeNamed) { delete updateData.forecastedCloseDate; if (!('closeQuarter' in data)) delete updateData.closeQuarter; }
             // §0.250: a save that lands as an insert (the deal deleted between its read and its write) keeps the maker it read; the body never names it.
-            const mine = await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
+            const mine = await readHeldWrite(auth, await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole }));   // only while still the caller's or nobody's (state §0.275), and one she may read (§0.365)
             const [upserted] = await db.insert(opportunities)
                 .values({ ...clean, createdBy: existing.createdBy ?? null, orgId })
                 .onConflictDoUpdate({
@@ -851,8 +883,9 @@ export const handler = async (event) => {
                     }
                 })
                 .returning();
-            // A rep's save on a deal reassigned since the check wrote nothing (state §0.275): the ownership refusal.
-            if (!upserted) return await missedWrite({ table: opportunities, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) } });
+            // A rep's save on a deal reassigned since the check wrote nothing (state §0.275): the ownership refusal — or, its
+            // owner taken off where she may not read it, not found (§0.365).
+            if (!upserted) return await missedDealWrite({ auth, id: data.id, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) } });
             // The move this write made, by its time (Jeff's Q4): one audit row, from → to.
             const closeMoves = Array.isArray(upserted?.closeDateHistory) ? upserted.closeDateHistory : [];
             const closeMove = closeNamed ? closeMoves[closeMoves.length - 1] : null;

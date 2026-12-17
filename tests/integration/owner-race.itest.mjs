@@ -110,9 +110,13 @@ const cleanup = async () => {
     for (const [, table] of Object.values(ENTITIES)) await db.delete(table).where(eq(table.orgId, A));
     await db.delete(users).where(eq(users.orgId, A));
     await db.delete(schema.auditLog).where(eq(schema.auditLog.orgId, A));
+    await db.delete(schema.settings).where(eq(schema.settings.orgId, A));
 };
 before(async () => {
     await cleanup();
+    // Reps see unassigned deals here (the Admin's switch): since §0.365 a deal a rep cannot read is not found to her save
+    // (opportunities.mjs mayReadDeal) — the unassigned deals below are ones she can read.
+    await db.insert(schema.settings).values({ id: 'settings_' + A, orgId: A, extra: { unassignedDealsVisibleToReps: true } });
     await db.insert(users).values([
         { id: USR.rep,   clerkUserId: CLERK.rep,   orgId: A, name: 'Itest Race Rep',   email: 'race-rep@itest.local',   role: 'User' },
         { id: USR.other, clerkUserId: CLERK.other, orgId: A, name: 'Itest Race Other', email: 'race-other@itest.local', role: 'User' },
@@ -255,4 +259,56 @@ test("§0.275 with no move, a rep's write still lands on a row of theirs, an una
         assert.equal((await FN[fn](ev('User', CLERK.rep, 'DELETE', null, { id }))).statusCode, 200, ent);
         assert.equal(await rowOf(table, id), undefined, ent);
     }
+});
+
+// §0.365 (the review's tenancy-security-2; its recheck, note 7): the read rule held in the write's own SQL, run on the
+// database — _dealAccess.mjs readHeldWrite narrows ownerWriteFilter's "the caller's or nobody's" to _bulk.mjs ownerOnlyWrite's
+// `btrim(owner_id) = caller` for a rep whose org hides unassigned deals from reps. The race, staged as above: the rep's own
+// deal passes the ownership check and the read rule, then its owner is taken off (an Admin's unassign) before the write.
+// Where reps are not shown unassigned deals the save and the team note write nothing — 404, the deal as it was; with the
+// switch on (the file's own seed) the same move leaves a deal she may read, and both land.
+const takeOff = async ({ table, id }) => { await db.update(table).set({ ownerId: null }).where(and(eq(table.id, id), eq(table.orgId, A))); };
+const showUnassigned = async (on) => { await db.update(schema.settings).set({ extra: { unassignedDealsVisibleToReps: on } }).where(eq(schema.settings.orgId, A)); };
+
+test("§0.365 a rep's deal save and team note, the owner taken off after the read rule passed, in an org hiding unassigned deals from reps — 404, nothing written", async () => {
+    const table = schema.opportunities;
+    try {
+        await showUnassigned(false);
+        for (const [tag, body] of [['hidesave', { notes: 'Edited' }], ['hidenote', { note: { op: 'add', text: 'TEST hidden note' } }]]) {
+            const id = await seed('opportunity', tag, USR.rep);
+            const before = await rowOf(table, id);
+            armed = takeOff;
+            const res = await FN.opportunities(ev('User', CLERK.rep, 'PUT', { id, ...body }));
+            assert.equal(armed, null, `${tag}: the race ran`);
+            assert.equal(res.statusCode, 404, `${tag}: ${res.body}`);
+            assert.deepEqual(JSON.parse(res.body), { error: 'Opportunity not found' }, tag);
+            const back = await rowOf(table, id);
+            assert.equal(back.ownerId, null, `${tag}: the unassign stands`);
+            assert.deepEqual(back, { ...before, ownerId: null }, `${tag}: nothing of the deal written but the move`);
+            assert.deepEqual(back.comments || [], [], `${tag}: no note`);
+        }
+    } finally {
+        armed = null;
+        await showUnassigned(true);
+    }
+});
+
+test("§0.365 the same move where reps are shown unassigned deals — the save and the note land on the deal she may still read", async () => {
+    const table = schema.opportunities;
+    const save = await seed('opportunity', 'showsave', USR.rep);
+    armed = takeOff;
+    const res = await FN.opportunities(ev('User', CLERK.rep, 'PUT', { id: save, notes: 'Edited' }));
+    assert.equal(armed, null, 'save: the race ran');
+    assert.equal(res.statusCode, 200, res.body);
+    let back = await rowOf(table, save);
+    assert.equal(back.notes, 'Edited');
+    assert.equal(back.ownerId, null, 'save: still nobody\'s');
+    const note = await seed('opportunity', 'shownote', USR.rep);
+    armed = takeOff;
+    const posted = await FN.opportunities(ev('User', CLERK.rep, 'PUT', { id: note, note: { op: 'add', text: 'TEST shown note' } }));
+    assert.equal(armed, null, 'note: the race ran');
+    assert.equal(posted.statusCode, 200, posted.body);
+    back = await rowOf(table, note);
+    assert.deepEqual((back.comments || []).map((c) => c.text), ['TEST shown note']);
+    assert.equal(back.ownerId, null, 'note: still nobody\'s');
 });

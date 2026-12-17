@@ -18,6 +18,7 @@ import { standsFor } from '../../utils/pickLink.js';
 import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext, outOfList } from '../../utils/railLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed rep's and persona's lengths (state §0.335)
+import { ownerPickNamesOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -267,9 +268,11 @@ export default function ContactRail() {
     }, [contactRailId, contactRailMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Derived lists ─────────────────────────────────────────────────────────
-    const allRepNames = [...new Set(
-        (settings?.users || []).filter(u => u.name && !NON_REP_ROLES.includes(u.userType)).map(u => u.name)
-    )].sort();
+    // The reps offered (state §0.365's review; src/utils/ownerPicks.js): active members who have joined, no manager roles —
+    // the server refuses any other named anew; the owner the contact holds that they leave out stays in the box as itself,
+    // said beside it (§0.320).
+    const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });
+    const heldRep = contact ? heldOwnerPick(contact.assignedRep, allRepNames) : null;
 
 
     const buyerPersonas = (settings?.buyerPersonas || []).filter(p => p.active !== false);
@@ -870,6 +873,7 @@ export default function ContactRail() {
                                         dropUp
                                         maxLength={COLUMN_MAX['contacts.assigned_rep']}
                                     />
+                                    {heldRep && repSearch.trim() === heldRep && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{heldRep} — {HELD_OWNER_WORDS}</div>}
                                 </FieldGroup>
                                 <FieldGroup label="Buyer Persona">
                                     <Typeahead

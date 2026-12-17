@@ -31,7 +31,9 @@ import { db } from '../../db/index.js';
 import { leadClaimRequests, leads, users } from '../../db/schema.js';
 import { eq, and, ne, desc, sql } from 'drizzle-orm';
 import { verifyAuth, canSeeAll, requireRole, requireWrite } from './auth.mjs';
-import { serverErrorBody, writeAudit, getCallerId, ownerClaim, claimRefused } from './_lib.mjs';
+import { serverErrorBody, writeAudit, getCallerId, ownerClaim, claimRefused, isOpenInvitationRow } from './_lib.mjs';
+// An Approve gives the lead to an ACTIVE member (state §0.365; Jeff, 17 Dec, F7(a): "Fix it now") — the owner rule's words.
+import { OWNER_WORDS } from '../../src/utils/ownerDecide.js';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 
 const headers = {
@@ -42,6 +44,13 @@ const headers = {
 };
 
 const PENDING = eq(leadClaimRequests.status, 'pending');
+
+// The requester can be given the lead (state §0.365, F7(a)): an active member — not deactivated since they asked, not an
+// invitation (a row that has not joined). Refused in words, 409, nothing written; null when they can.
+const requesterRefused = (requester) => (requester.active === true ? null : {
+    statusCode: 409, headers,
+    body: JSON.stringify({ error: (isOpenInvitationRow(requester) ? OWNER_WORDS.requesterInvited : OWNER_WORDS.requesterInactive)(requester.name || 'The requester'), code: 'inactive' }),
+});
 
 // A write that missed what its checks read (state §0.279): what stands now decides, in the words the checks before it
 // use. The request gone: not found (a cancel's `gone` — an earlier press landed). Resolved since: a cancel is refused
@@ -64,8 +73,10 @@ async function missedRequest(orgId, id, action) {
         const [lead] = await db.select().from(leads).where(and(eq(leads.id, now.leadId), eq(leads.orgId, orgId)));
         if (!lead) return { statusCode: 409, headers, body: JSON.stringify({ error: 'The requested lead no longer exists — deny the request instead.' }) };
         if (lead.ownerId && lead.ownerId !== now.requesterId) return { statusCode: 409, headers, body: JSON.stringify({ error: 'This lead was already assigned to someone else — deny the request instead.' }) };
-        const [requester] = await db.select({ id: users.id }).from(users).where(and(eq(users.id, now.requesterId), eq(users.orgId, orgId)));
+        const [requester] = await db.select({ id: users.id, name: users.name, active: users.active, clerkUserId: users.clerkUserId, profile: users.profile }).from(users).where(and(eq(users.id, now.requesterId), eq(users.orgId, orgId)));
         if (!requester) return { statusCode: 409, headers, body: JSON.stringify({ error: 'The requester is no longer in the roster — deny the request instead.' }) };
+        const inactive = requesterRefused(requester);   // deactivated since the check read them (state §0.365)
+        if (inactive) return inactive;
     }
     return { statusCode: 409, headers, body: JSON.stringify({ error: 'This request changed since it was read. Nothing was saved; reload to see it.' }) };
 }
@@ -186,6 +197,8 @@ export const handler = async (event) => {
             const [requester] = await db.select().from(users)
                 .where(and(eq(users.id, request.requesterId), eq(users.orgId, orgId)));
             if (!requester) return { statusCode: 409, headers, body: JSON.stringify({ error: 'The requester is no longer in the roster — deny the request instead.' }) };
+            const inactive = requesterRefused(requester);
+            if (inactive) return inactive;
 
             // One batch (state §0.279): what the checks above read, claimed in this order — the lead's owner as read
             // (compared as read: the check's rule is exact, never SQL's trim), the request still pending, the requester
@@ -197,7 +210,7 @@ export const handler = async (event) => {
             const claims = [
                 ...ownerClaim(leads, lead.id, orgId, sql`${leads.ownerId} is not distinct from ${lead.ownerId}`),
                 ...ownerClaim(leadClaimRequests, request.id, orgId, PENDING),
-                ...ownerClaim(users, requester.id, orgId, sql`true`),
+                ...ownerClaim(users, requester.id, orgId, eq(users.active, true)),   // still an active member (state §0.365)
             ];
             let done;
             try {

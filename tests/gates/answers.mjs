@@ -69,6 +69,8 @@ export const SAID = {
     cancel: "403 You can only cancel your own request.",
     assign: "403 Only managers and admins can assign leads to someone else. Leave the assignment blank to own the lead yourself.",
     reassign: "403 Only managers and admins can change lead assignment. You can request an unassigned lead instead.",
+    dgrows: "403 Only managers and admins can give a deal to someone else or take its owner off. Nothing was saved. The rows that do: \"Acme renewal\".",   // §0.365: the bulk save, its rows named (F1)
+    dgate: "403 Only managers and admins can give a deal to someone else or take its owner off. Name yourself, or leave the Sales Rep as it is.",   // §0.365
     claim: "403 You can only edit your own claims.",
     pending: "403 A claim can only be edited while it is pending.",
     cdel: "403 Only managers and admins can delete claims",
@@ -94,6 +96,9 @@ export const ANSWERS = {
             ["a rep deletes only their own or an unassigned record: another rep's", "200 role own disp tech ro unk out"],
             ["a rep deletes only their own or an unassigned record: their own (an account: an Admin alone)", "200 role role disp tech ro unk out"],
             ["the org-wide wipe is an Admin's alone", "200 role role disp tech ro unk out"],
+            ["a save naming a name no member holds (§0.365)", "400 400 400 disp tech ro unk out"],
+            ["a create naming a name no member holds", "400 400 400 disp tech ro unk out"],
+            ["a save naming a deactivated member", "400 400 400 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -123,6 +128,8 @@ export const ANSWERS = {
             ["AI open to Admins and Managers: the rep refused on their own deal", "503 503 ai2 disp tech ro unk out"],
             ["AI open to Admins: a Manager refused too", "503 ai1 ai1 disp tech ro unk out"],
             ["a stored choice the list does not hold reads as Admins only", "503 ai1 ai1 disp tech ro unk out"],
+            ["an unassigned deal the org hides from reps", "503 503 404 disp tech ro unk out"],   // §0.365: the read rule
+            ["an unassigned deal the org shows to reps", "503 503 503 disp tech ro unk out"],
         ],
     },
     'netlify/functions/api-keys.mjs': {
@@ -283,6 +290,10 @@ export const ANSWERS = {
             ["a rep deletes only their own or an unassigned record: another rep's", "200 200 own disp tech ro unk out"],
             ["a rep deletes only their own or an unassigned record: their own (an account: an Admin alone)", "200 200 200 disp tech ro unk out"],
             ["the org-wide wipe is an Admin's alone", "200 role role disp tech ro unk out"],
+            ["a save naming a name no member holds (§0.365)", "400 400 400 disp tech ro unk out"],
+            ["a create naming a name no member holds", "400 400 400 disp tech ro unk out"],
+            ["a save naming a deactivated member", "400 400 400 disp tech ro unk out"],
+            ["a rep naming a name two members hold on another rep's contact", "409 409 own disp tech ro unk out"],
         ],
         also: {
             "DELETE ?clear=true": ". role role disp tech ro unk out",
@@ -569,6 +580,8 @@ export const ANSWERS = {
             ["a cancel of another rep's request", "200 200 cancel disp tech ro unk out"],
             ["a cancel of the caller's own request", "200 200 200 disp tech ro unk out"],
             ["a cancel by a caller on no roster", "200 200 cancel disp tech ro unk out"],
+            ["an approve of a request whose requester was deactivated since (§0.365, F7(a))", "409 409 role disp tech ro unk out"],
+            ["an approve of a request whose requester has not joined (an invitation)", "409 409 role disp tech ro unk out"],
         ],
         also: {
             "POST { leadId: 'x' }": "roster roster roster disp tech ro unk out",
@@ -578,20 +591,20 @@ export const ANSWERS = {
         plain: { GET: ". . . . . . . out", POST: ". . . disp tech ro unk out", PUT: ". . . disp tech ro unk out", PATCH: "x x x disp tech ro unk out", DELETE: ". role role disp tech ro unk out", HEAD: "x x x x x x x out" },
         aimed: [
             ["a create naming another member is a manager's", "201 201 assign disp tech ro unk out"],
-            ["a create naming a name nobody holds, by a caller on no roster (none is not none)", "201 201 assign disp tech ro unk out"],
+            ["a create naming a name nobody holds, by a caller on no roster (none is not none)", "400 400 assign disp tech ro unk out"],   // §0.365: a name no member holds is refused in words (Q12 A)
             ["a create naming the caller is theirs to make", "201 201 201 disp tech ro unk out"],
             ["a save of another rep's lead", "200 200 own disp tech ro unk out"],
             ["a save of the caller's own lead, its owner sent unchanged", "200 200 200 disp tech ro unk out"],
             ["a rep converting their own lead — its first conversion, claimed in the write's batch (state §0.343)", "200 200 200 disp tech ro unk out"],
             ["a rep giving up their own lead (the owner changes)", "200 200 reassign disp tech ro unk out"],
-            ["a rep naming a name nobody holds on an unassigned lead (only the name changes)", "200 200 reassign disp tech ro unk out"],
+            ["a rep naming a name nobody holds on an unassigned lead (only the name changes)", "400 400 reassign disp tech ro unk out"],   // §0.365: refused in words, never written as a label
             ["the org-wide wipe is an Admin's", "200 role role disp tech ro unk out"],
             ["a delete of another rep's lead (the owner words)", "200 role own disp tech ro unk out"],
             ["a delete of the caller's own lead is still an Admin's (the role words)", "200 role role disp tech ro unk out"],
+            ["a create naming a deactivated member (§0.365)", "400 400 assign disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
-            "POST { assignedTo: 'x' }": ". . assign disp tech ro unk out",
         },
     },
     'netlify/functions/mention-sms.mjs': {
@@ -614,7 +627,7 @@ export const ANSWERS = {
         aimed: [
             ["a save of another rep's deal", "200 200 own disp tech ro unk out"],
             ["a save of the caller's own deal", "200 200 200 disp tech ro unk out"],
-            ["a save of an unassigned deal", "200 200 200 disp tech ro unk out"],
+            ["a save of an unassigned deal", "200 200 404 disp tech ro unk out"],   // §0.365: the org hides unassigned deals (no switch stored) — not found to a rep
             ["a team note on another rep's deal", "200 200 own disp tech ro unk out"],
             ["a contact taken off another rep's deal", "200 200 own disp tech ro unk out"],
             ["a contact taken off a deal reassigned since the check", "409 409 own disp tech ro unk out"],
@@ -626,9 +639,30 @@ export const ANSWERS = {
             ["the org-wide wipe is an Admin's", "200 role role disp tech ro unk out"],
             ["a delete of another rep's deal (the owner words)", "200 role own disp tech ro unk out"],
             ["a delete of the caller's own deal is still an Admin's (the role words)", "200 role role disp tech ro unk out"],
+            ["a save of an unassigned deal the org shows to reps", "200 200 200 disp tech ro unk out"],
+            ["a team note on an unassigned deal the org hides from reps", "200 200 404 disp tech ro unk out"],
+            ["a rep hands their own deal to another member", "200 200 dgate disp tech ro unk out"],
+            ["a rep takes the owner off their own deal", "200 200 dgate disp tech ro unk out"],
+            ["a rep names themselves on an unassigned deal they can see", "200 200 200 disp tech ro unk out"],
+            ["a create naming another member", "201 201 dgate disp tech ro unk out"],
+            ["a bulk save handing a deal on", "200 200 dgrows disp tech ro unk out"],
+            ["a save naming an id no member here holds (another org's)", "400 400 dgate disp tech ro unk out"],
+            ["a save naming a deactivated member", "400 400 dgate disp tech ro unk out"],
+            ["a save naming an invited member by id", "400 400 dgate disp tech ro unk out"],
+            ["a save naming a name no member holds", "400 400 dgate disp tech ro unk out"],
+            ["a bulk save naming a name no member holds", "400 400 dgrows disp tech ro unk out"],
+            ["a save keeping a name no member holds, the deal unowned (the 33)", "200 200 200 disp tech ro unk out"],
+            ["a save naming one member's id and another's name (a stale window)", "409 409 dgate disp tech ro unk out"],
+            ["a bulk save naming herself on an unassigned deal the org hides (not found)", "200 200 200 disp tech ro unk out"],
+            // §0.365's review: the read rule in the write's own filter. An Admin's and a Manager's write names no owner — here
+            // the fake's write answers no row whatever it names, so theirs reads as a missed write (the save) or a busy one.
+            ["a save of the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", "own own 404 disp tech ro unk out"],
+            ["a team note on the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", "409 409 404 disp tech ro unk out"],
+            ["a contact taken off the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", "409 409 404 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
+            "POST { salesRep: 'x' }": ". . dgate disp tech ro unk out",   // §0.365: a rep's create names only themselves
         },
     },
     'netlify/functions/pipeline-alerts.mjs': {   // §0.348: scheduled, no caller — as backup-runs and export-schedule-runs: it signs a tick for its background run
@@ -819,6 +853,10 @@ export const ANSWERS = {
             ["a rep deletes only their own or an unassigned record: another rep's", "200 200 own disp tech ro unk out"],
             ["a rep deletes only their own or an unassigned record: their own (an account: an Admin alone)", "200 200 200 disp tech ro unk out"],
             ["the org-wide wipe is an Admin's alone", "200 role role disp tech ro unk out"],
+            ["a save naming a name no member holds (§0.365)", "400 400 400 disp tech ro unk out"],
+            ["a create naming a name no member holds", "400 400 400 disp tech ro unk out"],
+            ["a save naming a deactivated member", "400 400 400 disp tech ro unk out"],
+            ["a delete's Undo of a task whose owner is deactivated", "201 201 201 disp tech ro unk out"],
         ],
         also: {
             "DELETE ?clear=true": ". role role disp tech ro unk out",

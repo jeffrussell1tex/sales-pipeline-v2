@@ -5,7 +5,8 @@ import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './
 import { crmReadScope } from '../../src/utils/roles.js';
 import {
     serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
-    stampOwnerId, stampOwnerIds, ownerIdForUpdate, rekeyBulkOwners, ambiguousOwnerResponse, rosterUserById,
+    stampOwnerIds, rekeyBulkOwners, ambiguousOwnerResponse,
+    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     ownIdTaken, ownerWriteFilter, missedWrite, ownerClaim, claimRefused,
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
@@ -317,13 +318,17 @@ export const handler = async (event) => {
                 : placeAccount(asked.parentAccountId ? await orgTreeOf(orgId) : [], { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: data.accountTier });
             if (placed.error) return refusedPlace(placed, headers);
             const territoryAssign = data.restore === true && mayRestore ? null : await resolveTerritory(orgId, sanitize(data));
-            // The caller owns what they create unless the payload names someone else; a restore
-            // keeps the owner it was stored with.
+            // The caller owns what they create unless the payload names someone else — an active member of this org, by
+            // the one owner rule (state §0.365); a restore keeps the owner it was stored with, by id, any status, its
+            // name dropped with an id it drops (the rule's restore step, restoreOwner.js — the inline copy that stood
+            // here is gone, one rule).
+            const owner = await ownerDecided({ entity: 'account', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), restore: data.restore === true && mayRestore });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
             const newRow = data.restore === true && mayRestore
-                ? { ...sanitize(data), ownerId: (await rosterUserById(data.ownerId, orgId))?.id ?? null, accountTier: placed.tiers.get(asked.id),
-                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}) }
-                : await stampOwnerId({ ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}) }, 'account', { clerkUserId: userId, orgId });
-            if (data.restore === true && mayRestore && data.ownerId && !newRow.ownerId) newRow.accountOwner = null;
+                ? { ...sanitize(data), accountTier: placed.tiers.get(asked.id),
+                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write }
+                : { ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}), ...owner.write };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(accounts).values({ ...newRow, orgId }).onConflictDoNothing({ target: accounts.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -474,10 +479,12 @@ export const handler = async (event) => {
             }
             const territoryAssignPut = restored ? null : await resolveTerritory(orgId, clean);
             const mergedPut = { ...clean, ...(territoryAssignPut || {}) };
-            // Re-key ownership only when the payload actually mentioned the owner.
+            // Re-key ownership only when the payload actually mentioned the owner, by the one owner rule (state §0.365).
             // A partial PUT that says nothing about it must not blank it (18b13).
-            const ownPut = await ownerIdForUpdate({ payload: data, entity: 'account', orgId, stored: prior });
-            if (ownPut.change) mergedPut.ownerId = ownPut.ownerId;
+            const owner = await ownerDecided({ entity: 'account', sent: data, stored: prior, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole) });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            if (owner.write) Object.assign(mergedPut, owner.write);
             const { id: _putId, ...updateDataMerged } = mergedPut;
             // One write: the account; the deals of any account the move made a site, moved up
             // (D22); the accounts under a moved one, with the tiers the move gave them (D17, D21).

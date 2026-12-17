@@ -205,7 +205,7 @@ test('the three PUTs this batch made updates: the stored row read in the org, a 
         "if (data.listPrice == null && data.customPrice !== true) return { statusCode: 400,",
         'const refused = productRefused(data);',
         '...pricesOf(data),',
-        'createdBy: (await getCallerName(auth.userId, orgId)) || null,',
+        'createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,',   // read past the cache (§0.365)
         'const [inserted] = await db.insert(products).values(payload).onConflictDoNothing({ target: products.id }).returning();',
         "if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That id is already in use.' }) };");
     assert.ok(!pPost.includes('data.createdBy'), 'the body\'s maker never read');

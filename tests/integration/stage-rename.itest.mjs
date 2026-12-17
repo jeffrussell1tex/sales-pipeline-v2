@@ -75,11 +75,13 @@ const DEALS = [
     ['none', 'Bid sent', null],
     ['object', 'Bid sent', { stage: 'Bid sent' }],
 ];
+// Reps see unassigned deals here (the Admin's switch): since §0.365 a deal a rep cannot read is not found to her save
+// (opportunities.mjs mayReadDeal) — the rep below saves the org's unassigned deals.
 const seed = async () => {
     await clear();
     for (const org of ORGS) {
         const at = (x) => (org === A ? ID(x) : ID('B_' + x));
-        await db.insert(settings).values({ id: org, orgId: org, stages: LIST, extra: { funnelStages: LIST, dealModel: { trained: false, usual: { stageDays: { 'Bid sent': 9, 'Site visit': 3 }, revenue: 5 } } } });
+        await db.insert(settings).values({ id: org, orgId: org, stages: LIST, extra: { unassignedDealsVisibleToReps: true, funnelStages: LIST, dealModel: { trained: false, usual: { stageDays: { 'Bid sent': 9, 'Site visit': 3 }, revenue: 5 } } } });
         await db.insert(opportunities).values(DEALS.map(([x, stage, stageHistory]) => ({ id: at(x), opportunityName: x, salesRep: REP, arr: '10', stage, stageHistory, orgId: org, pipelineId: 'default', probability: 33, stageChangedDate: '2026-01-02' })));
         await db.insert(automations).values([
             { id: at('rule'), orgId: org, name: 'r', triggerEvent: 'opportunity.stage_changed', active: true, conditions: [

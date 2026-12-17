@@ -34,6 +34,14 @@ export function ownerMayWrite(column, callerId) {
     return isAppUserId(callerId) ? sql`(${unassigned} or btrim(${column}) = ${callerId})` : unassigned;
 }
 
+// ownerMayWrite narrowed by the read rule (state §0.365, the review): where the caller may not READ a row nobody owns (a
+// rep whose org hides unassigned deals from reps — _dealAccess.mjs readHeldWrite), the write is held to rows that are the
+// caller's own, so a row whose owner was taken off between the read rule's check and the write is touched by nothing. A
+// caller with no app id writes none. The same compare as ownerMayWrite's owned arm.
+export function ownerOnlyWrite(column, callerId) {
+    return isAppUserId(callerId) ? sql`btrim(${column}) = ${callerId}` : sql`false`;
+}
+
 // ── bulkInsert ───────────────────────────────────────────────────────────────
 // The INSERT half of the same problem. bulkUpsert fixed the PUT path last
 // session; POST was still `db.insert(t).values(allRows)` — ONE statement for

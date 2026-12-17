@@ -98,20 +98,20 @@ test('RULE: the import\'s Overwrite (partialRows over the stored rows) writes no
     for (const r of rows) assert.equal('createdBy' in r, false, `REGRESSION (§0.250): an import row ${r.id} writes the maker`);
     assert.equal(rows[0].nextSteps, 'b', 'the row\'s own cells land');
     // the file's bulk PUT builds its rows so
-    assert.ok(src.includes("const keyed = await rekeyBulkOwners(partialRows(staged.rows, sanitize, priors), 'opportunity', { table: opportunities, orgId });"));
+    assert.ok(src.includes("const keyed = rowsWithOwners(partialRows(staged.rows, sanitize, priors), owners.decided, priors, 'opportunity');"));   // moved in §0.365
 });
 
 // ── the creates ──────────────────────────────────────────────────────────────
 
 // A stub roster: the caller's member name in the caller's org only, none otherwise.
-const roster = (asked) => async (clerkUserId, orgId) => {
-    asked.push([clerkUserId, orgId]);
+const roster = (asked) => async (clerkUserId, orgId, ...opts) => {
+    asked.push([clerkUserId, orgId, ...opts]);
     return clerkUserId === 'clerk_bob' && orgId === 'org_A' ? 'Bob Member' : null;
 };
 
 test('RULE: the single create stamps the caller\'s member name, read in the caller\'s org before the insert — never the body\'s; none for no member', async () => {
     const stamp = between(raw,
-        "            const newRow = await stampOwnerId(sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), 'opportunity', { clerkUserId: userId, orgId });\n",
+        "            const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };\n",   // moved in §0.365: the owner rule
         '            const [inserted] = await db.insert(opportunities)');
     const run = new AsyncFunction('newRow', 'data', 'resolveCaller', 'userId', 'orgId', `${stamp}\nreturn { newRow, creatorName };`);
     for (const [userId, want] of [['clerk_bob', 'Bob Member'], ['clerk_ghost', null]]) {
@@ -120,7 +120,7 @@ test('RULE: the single create stamps the caller\'s member name, read in the call
         const out = await run({ ...sanitize(data), ownerId: 'usr_x' }, data, async (...a) => ({ id: 'usr_b', name: await roster(asked)(...a) }), userId, 'org_A');
         assert.equal(out.newRow.createdBy, want, `REGRESSION (§0.250): the create stored ${JSON.stringify(out.newRow.createdBy)} for ${userId}`);
         assert.equal(out.creatorName, want ?? null, 'the email reads the same name');
-        assert.deepEqual(asked, [[userId, 'org_A']], 'read once, for the caller, in the caller\'s org');
+        assert.deepEqual(asked, [[userId, 'org_A', { fresh: true }]], 'read once, for the caller, in the caller\'s org — past the cache, the name stored (§0.365)');
     }
 });
 
@@ -130,15 +130,15 @@ test('WIRING: the single create — the stamp before the insert, the pinned line
     const order = [
         'const named = { ...data, ...people.set };',
         'const dated = { ...named, createdDate: createdDayOf(named) };',
-        "const newRow = await stampOwnerId(sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), 'opportunity', { clerkUserId: userId, orgId });",
-        '            const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId);',
+        "const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };",   // moved in §0.365: the owner rule
+        '            const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId, { fresh: true });',   // read past the cache: stored (§0.365)
         '            Object.assign(newRow, { createdBy: creatorName || null });\n',
         'const [inserted] = await db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning();',
         "            await maybeEmail(inserted, creatorId, 'opportunityCreated', {",   // to its owner, by app id, never their own (§0.292, §0.304)
         "createdBy:     creatorName || 'Someone',",
     ].map(at);
     assert.deepEqual([...order].sort((a, b) => a - b), order, 'in order: stamped before the insert; the email after, on the same name');
-    once(src, 'const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId);');
+    once(src, 'const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId, { fresh: true });');
 });
 
 test('RULE: the import\'s new deals each carry the importer\'s member name, never the row\'s own; none for no member', async () => {
@@ -149,7 +149,7 @@ test('RULE: the import\'s new deals each carry the importer\'s member name, neve
         const owned = { rows: [{ id: 'a', createdBy: 'Mallory' }, { id: 'b', createdBy: '' }, { id: 'c' }] };
         const out = await run(owned, roster(asked), userId, 'org_A');
         assert.deepEqual(out.rows.map((r) => [r.id, r.createdBy]), [['a', want], ['b', want], ['c', want]], `REGRESSION (§0.250): an import row's maker for ${userId}`);
-        assert.deepEqual(asked, [[userId, 'org_A']], 'read once for the batch, in the caller\'s org');
+        assert.deepEqual(asked, [[userId, 'org_A', { fresh: true }]], 'read once for the batch, in the caller\'s org — past the cache, the name stored (§0.365)');
     }
     const post = between(raw, '// Bulk insert — body is an array', '// Single insert');
     assert.ok(post.includes('owned.rows = importer.stamp(owned.rows);') && post.indexOf('owned.rows = importer.stamp(owned.rows);') < post.indexOf('owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));')

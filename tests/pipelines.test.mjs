@@ -284,7 +284,7 @@ test('the server asks one rule: each write of a deal, and the settings save — 
     // A create's is filled after it is asked, and before the row is built; a save's blank dropped before either.
     const order = (s, ...xs) => { let at = -1; for (const x of xs) { const i = s.indexOf(x, at + 1); assert.ok(i > at, x); at = i; } };
     order(o, 'const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);', 'if (people.rows.some(r => !r.pipelineId))', 'await stampOwnerIds(people.rows.map(', 'const people = await checkLinks(DEAL_LINKS, data, null, orgId);', 'if (!data.pipelineId) data.pipelineId', 'const named = { ...data, ...people.set };',
-        'data.splice(0, data.length, ...data.map(blankPipelineOff));', 'const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: priors });', "if ('pipelineId' in data && !data.pipelineId) delete data.pipelineId;", 'const people = await checkLinks(DEAL_LINKS, data, existing, orgId);');
+        'data.splice(0, data.length, ...data.map(blankPipelineOff));', 'const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: seen });', "if ('pipelineId' in data && !data.pipelineId) delete data.pipelineId;", 'const people = await checkLinks(DEAL_LINKS, data, existing, orgId);');
     const l = code('netlify/functions/_links.mjs');
     assert.equal(count(l, 'export const defaultPipelineIn = async (orgId) => defaultPipelineOf(await pipelinesInOrg(orgId)).id;'), 1);
     assert.equal(count(l, 'return pipelinesOf(listed.flatMap((r) => (Array.isArray(r.pipelines) ? r.pipelines : [])));'), 1);

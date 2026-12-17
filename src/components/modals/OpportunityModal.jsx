@@ -26,6 +26,7 @@ import { mayChangeNote } from '../../utils/dealNotes.js';
 import { closeDateMovesOf } from '../../utils/dealHistory.js';
 import { quarterOf, fiscalStartOf } from '../../utils/quarters.js';
 import { painPointGroups } from '../../utils/painPoints.js';
+import { ownerPicksOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
 
 // ─────────────────────────────────────────────────────────────
 //  Design tokens (inline — no build-time import needed)
@@ -1227,6 +1228,11 @@ export default function OpportunityModal({
 
     const comments = (opportunity?.comments || []).slice().sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     const teamMembers = (settings?.users || []).map(u => u.name).filter(Boolean).sort();
+    // The Sales Rep a deal may be given (state §0.365's review; src/utils/ownerPicks.js): an active member who has joined —
+    // the server refuses any other named anew. The rep the deal holds that the picks leave out is drawn as itself, disabled
+    // (§0.320); a save that leaves it keeps it.
+    const repPicks = ownerPicksOf(settings?.users);
+    const heldRep = opportunity?.id ? heldOwnerPick(opportunity.salesRep, repPicks.map(u => u.name)) : null;
 
     // Auto-populate rep when a new one is created — once (state §0.193). The name was
     // never cleared, so every deal window opened after a "+ New Rep" put that rep in its
@@ -1890,7 +1896,13 @@ export default function OpportunityModal({
                                             {validationErrors.salesRep && <div className="opp-field-error" style={{ color: T.danger, fontSize: 11, fontWeight: 600, marginTop: 3, fontFamily: T.sans }}>⚠ {validationErrors.salesRep}</div>}
                                             {showRepSuggestions && (
                                                 <div style={suggestionDropStyle}>
-                                                    {(settings?.users || []).filter(u => u.name.toLowerCase().startsWith(repSearch.toLowerCase())).map(user => (
+                                                    {heldRep && heldRep.toLowerCase().startsWith(repSearch.toLowerCase()) && (
+                                                        <div aria-disabled="true" onMouseDown={e => e.preventDefault()}
+                                                            style={{ padding: '8px 10px', cursor: 'default', borderBottom: `1px solid ${T.border}`, fontSize: 13, color: T.inkMuted, fontFamily: T.sans }}>
+                                                            {heldRep} — {HELD_OWNER_WORDS}
+                                                        </div>
+                                                    )}
+                                                    {repPicks.filter(u => u.name.toLowerCase().startsWith(repSearch.toLowerCase())).map(user => (
                                                         <div key={user.id} onMouseDown={e => e.preventDefault()}
                                                             onClick={() => { setRepSearch(user.name); handleChange('salesRep', user.name); setShowRepSuggestions(false); }}
                                                             style={{ padding: '8px 10px', cursor: 'pointer', borderBottom: `1px solid ${T.border}`, fontWeight: 600, fontSize: 13, fontFamily: T.sans }}

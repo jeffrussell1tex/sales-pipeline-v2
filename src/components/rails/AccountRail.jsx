@@ -14,6 +14,7 @@ import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '..
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
 import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
+import { ownerPickNamesOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
 
 // A deal's close date as "Nov 30, 2026"; a value that is not a date shows as it is
 // written. The row read closeDate, which a deal does not have — its close date is
@@ -236,9 +237,10 @@ export default function AccountRail() {
     }, [accountRailId, accountRailMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Derived lists ─────────────────────────────────────────────────────────
-    const allRepNames = [...new Set(
-        (settings?.users || []).filter(u => u.name && !NON_REP_ROLES.includes(u.userType)).map(u => u.name)
-    )].sort();
+    // The reps offered (state §0.365's review; src/utils/ownerPicks.js): active members who have joined, no manager roles;
+    // the rep the account holds that they leave out stays in the box as itself, said beside it (§0.320).
+    const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });
+    const heldRep = account ? heldOwnerPick(account.assignedRep, allRepNames) : null;
 
     const allTerritories = [...new Set([
         ...((settings?.territories || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean)),
@@ -732,6 +734,7 @@ export default function AccountRail() {
                                 </FieldGroup>
                                 <FieldGroup label="Assign Rep">
                                     <Typeahead value={repSearch} onChange={setRepSearch} suggestions={allRepNames} onSelect={setRepSearch} placeholder="Select rep…" dropUp maxLength={COLUMN_MAX['accounts.assigned_rep']} />
+                                    {heldRep && repSearch.trim() === heldRep && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{heldRep} — {HELD_OWNER_WORDS}</div>}
                                 </FieldGroup>
                                 <FieldGroup label="Territory">
                                     <Typeahead value={territorySearch} onChange={setTerritorySearch} suggestions={allTerritories} onSelect={setTerritorySearch} placeholder="Select territory…" dropUp maxLength={COLUMN_MAX['accounts.assigned_territory']} />

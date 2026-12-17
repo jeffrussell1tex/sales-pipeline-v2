@@ -254,8 +254,10 @@ test('AW7 RUN §0.358: a deal\'s answer is the deal as its rules left it — nev
     assert.equal((await rep(ME.id)).body.opportunity.nextSteps, 'Send the proposal', 'still theirs: as it stands');
     const gone = (await rep('usr_rep')).body.opportunity;
     assert.deepEqual([gone.ownerId, gone.nextSteps ?? null], [ME.id, null], 'REGRESSION: a deal the rep may no longer read, handed to them whole');
-    const given = (await rep('usr_rep', { salesRep: 'Ray Rep' })).body.opportunity;
-    assert.deepEqual([given.ownerId, given.nextSteps ?? null], ['usr_rep', null], 'REGRESSION: handed on by this save: what another wrote since is not theirs to read');
+    // Handed on by this save: since §0.365 (Q13 A) a Sales Rep hands no deal on — refused in words, nothing written, so
+    // the answer never comes to be read after its rules.
+    const given = await rep('usr_rep', { salesRep: 'Ray Rep' });
+    assert.deepEqual([given.status, given.body.code, given.body.opportunity], [403, 'ownerGate', undefined], 'a rep hands no deal on (§0.365)');
     for (const [what, then] of [['gone', () => []], ['unread', () => { throw new Error('connection terminated'); }]]) {
         const r = await moved(then);
         assert.deepEqual([r.status, r.body.opportunity.id, r.body.opportunity.nextSteps ?? null, r.body.opportunity.ownerId], [200, DEAL.id, null, null], what);

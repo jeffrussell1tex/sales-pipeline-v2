@@ -705,6 +705,8 @@ Split from the first design's single B12, which was too large to verify in one c
 - **Harness:** :106 and :319 (the leads assignment gate, which this mirrors) checked; new: "a rep hands a deal on", single and bulk.
 - **Browser check:** Karen: naming a colleague on her deal is refused in words, nothing saved; read the row back. Jeff: hands a QA deal to a member; read back.
 
+**As built (§0.365, 17 Dec; B12a and B12b as one batch):** one pure rule, `decideOwner` (src/utils/ownerDecide.js), read by `ownerDecided` / `ownersDecided` (_lib.mjs) over a roster read fresh (its cache removed). B12a's "a body `ownerId` equal to the stored one keeps the owner, whatever the text says" is departed from: every edit screen sends the stored id beside the name it edits, so an equal id is not named and the name decides until B12c-f; an id named anew beside a name that is not that member's is a 409 `stale`. An open invitation is refused whatever its flag. An ambiguous name refuses the bulk PUT whole, 409 (Jeff, 17 Dec: "Refuse it"); a row the read rule hides is answered as none; a lead request's Approve refuses a deactivated or invited requester (Jeff: "Fix it now"). The screens that pick an owner offer only active, joined members (src/utils/ownerPicks.js). Left on the older rule, filed: activities, the bulk POST imports, the contact and account bulk PUTs (state §0.365; OPEN_ITEMS "Left by §0.365").
+
 ### B12c — The deal window's picker
 
 - OpportunityModal.jsx:1884 → `repChoices` (a rep: themselves only), sending `ownerId`; a held value drawn as itself.

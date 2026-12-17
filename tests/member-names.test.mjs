@@ -66,7 +66,7 @@ test("the same name: whitespace collapsed, trimmed, any case — the resolver's 
     // nameKey can never give it two matches.
     const lib = read('netlify/functions/_lib.mjs');
     assert.ok(lib.includes("    const wanted = String(name ?? '').trim().toLowerCase();"));
-    assert.ok(lib.includes("        .filter((u) => String(u.name ?? '').trim().toLowerCase() === wanted);"));
+    assert.ok(lib.includes("    return (roster || []).filter((u) => String(u.name ?? '').trim().toLowerCase() === wanted);"));   // moved in §0.365: membersNamed, the one match
 });
 
 test('nameRefusal: a name another member holds is refused; a write that keeps its own row\'s name is not — and an old pair is never respaced onto each other', () => {
@@ -534,7 +534,7 @@ test('THE GUARD: every write of a name to the users table is a listed site, and 
     assert.ok(!/\bpatch\.name\s*=|patch\[['"]name['"]\]/.test(sync), 'users-sync.mjs: the update takes no name');
     assert.ok(fn('backup.mjs').includes('membersLanding(await memberNamesOf(orgId), ents.users, { erased, teamNames })'), 'backup.mjs: the restore (membersLanding runs restorableMembers, above)');
     // §0.279: the approve's claim on its requester names no name — the table handed to ownerClaim alone, a select for update.
-    assert.ok(fn('lead-requests.mjs').includes('...ownerClaim(users, requester.id, orgId, sql`true`),'), 'lead-requests.mjs: the requester claimed');
+    assert.ok(fn('lead-requests.mjs').includes('...ownerClaim(users, requester.id, orgId, eq(users.active, true)),'), 'lead-requests.mjs: the requester claimed, still active (§0.365)');
     assert.ok(fn('_lib.mjs').includes('export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? [] : [db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${filter} for update) select 1 / count(*) from c`)]);'),
         'ownerClaim reads and locks the row — it writes nothing');
     for (const f of files) {

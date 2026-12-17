@@ -174,6 +174,7 @@ One commit per verified batch; doc patch in the same commit.
   Since §0.362 Reports' figures (B8, B9): the sellers' own wins by id over their quota, `arr` alone, a deal in its `periodDayOf`; Home's pinned reports read `roleGateOf` / `reportDataIn` (guide §18b179 rule 13).
   Since §0.363 Activity History (B10): its pickers and a report's record filter `historyListsOf`; a saved history names its record by id, its rows the screen's (guide §18b179 rule 14).
   Since §0.364 the report engine and deliveries (B11): a report's owners by id, an email what its owner's Reports tab shows, its slot taken before any send (guide §18b179 rule 15).
+  Since §0.365 the owner a save names (B12a, B12b): one rule for deals (bulk PUT too), tasks, leads, contacts and accounts — an active, joined member of this org, by id where an id is named anew, their roster name written beside it; a name for no member, a deactivated member or an invitation refused in words, a held name never asked, an id beside another member's name a 409 `stale`; a Sales Rep's deal names only themselves; the screens offer only who may own (`decideOwner`, src/utils/ownerDecide.js; `ownerPicksOf`, src/utils/ownerPicks.js; guide §18b179 rule 16; THE GUARD, tests/owner-decide.test.mjs).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow

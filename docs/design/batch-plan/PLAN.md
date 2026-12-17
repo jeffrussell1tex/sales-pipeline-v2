@@ -29,8 +29,8 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 12 | B11 Report engine owner dimensions and deliveries — **built 16 Dec (§0.364, with 11)** | Claude | L | 6 |
 | 13 | Sitting: B7-B11 browser checks — **passed 17 Dec (state §0.361-§0.364)** | Jeff | — | 1 |
 | 14 | Scoped run and dev push 2 | Jeff | — | 1 |
-| 15 | B12a The owner named by id on writes (server) | Claude | L | 5 |
-| 16 | B12b The deal rep gate | Claude | M | 2 |
+| 15 | B12a The owner named by id on writes (server) — **built 17 Dec (§0.365, with 16; harness deferred, not pushed)** | Claude | L | 5 |
+| 16 | B12b The deal rep gate — **built 17 Dec (§0.365, with 15; harness deferred, not pushed)** | Claude | M | 2 |
 | 17 | B12c The deal window's Sales Rep picker by id | Claude | M | 4 |
 | 18 | B12d The task assignee picker and the task rail | Claude | M | 7 |
 | 19 | B12e The contact owner picker | Claude | S | 2 |

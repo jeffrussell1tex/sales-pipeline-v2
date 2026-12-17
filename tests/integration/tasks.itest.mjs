@@ -129,12 +129,14 @@ test('cross-tenant write — A cannot overwrite B\'s task via PUT with B\'s id',
 // sender cannot arm the wipe, which is exactly how the leads bug detonated.
 
 test('REGRESSION — a partial PUT does not un-complete the task or wipe its fields', async () => {
-    await handler(ev(A, 'POST', {
-        id: 'task_A_merge1', title: 'Precious Task', description: 'the details',
+    // Seeded as stored (since §0.365 a create naming 'Someone' — no member of this org — is refused, state §0.365): an
+    // assignee label from before member ids, which every save after keeps (a name the record holds is never asked).
+    await db.insert(tasks).values({
+        id: 'task_A_merge1', orgId: A, title: 'Precious Task', description: 'the details',
         type: 'Call', dueDate: '2026-09-05', assignedTo: 'Someone', priority: 'High',
         status: 'Open', opportunityId: 'itest_tasks_opp_rel_1', relatedTo: 'Acme',
         contacts: [{ id: 'itest_tasks_ct_1', name: 'Jane Contact' }],
-    }));
+    });
     // Complete it the field-present way.
     const done = await handler(ev(A, 'PUT', {
         id: 'task_A_merge1', status: 'Completed', completed: true, completedDate: '2026-09-01',

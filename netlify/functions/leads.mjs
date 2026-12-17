@@ -10,7 +10,8 @@ import { fromWebForm } from '../../src/utils/webToLead.js';
 import { convertedAtRefused, firstConversion } from '../../src/utils/leadConversion.js';   // the converted date is the server's (state §0.343)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkInsert, assertOwnership,
-    stampOwnerId, stampOwnerIds, ownerIdForUpdate, resolveOwnerId, ambiguousOwnerResponse,
+    stampOwnerIds, ambiguousOwnerResponse,
+    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
 import { deletionAudit } from './_audit.mjs';
@@ -168,37 +169,22 @@ export const handler = async (event) => {
             // Single insert
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
 
-            // §0.58 on CREATE. Creating is not assigning — but NAMING someone
-            // else on create is. A non-canSeeAll caller may create leads that
-            // are blank (→ caller-owned, the standing ownerIdForWrite rule) or
-            // that name THEMSELVES; any other name is refused, closing the
-            // rep-POSTs-a-lead-pre-assigned-to-a-colleague hole the §0.58
-            // entry recorded as open. (The bulk/import branch above is NOT
-            // gated — reps importing rosters with owner columns is a separate
-            // recorded question.)
-            const suppliedNamePost = String(data.assignedTo ?? '').trim();
-            if (!canSeeAll(userRole) && suppliedNamePost) {
-                const selfId = await getCallerId(userId, orgId);
-                const suppliedId = await resolveOwnerId(suppliedNamePost, orgId);
-                if (!selfId || suppliedId !== selfId) {
-                    return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only managers and admins can assign leads to someone else. Leave the assignment blank to own the lead yourself.' }) };
-                }
-            }
-            // A canSeeAll caller whose payload MENTIONS assignedTo and leaves
-            // it blank means deliberately UNASSIGNED — the request-flow pool
-            // seed. An ABSENT key keeps caller-owns-what-they-create, so API
-            // callers that never mention assignment are unchanged. Mention
-            // detection mirrors 18b13's rule on the update path.
-            const explicitlyUnassigned = canSeeAll(userRole) && ('assignedTo' in data) && !suppliedNamePost;
+            // §0.58 on CREATE, by the one owner rule (state §0.365, gate 'lead'): creating is not assigning — but NAMING
+            // someone else on create is. A non-canSeeAll caller may create leads that are blank (→ caller-owned) or that
+            // name THEMSELVES; any other name is refused 403. A canSeeAll caller whose payload MENTIONS assignedTo and
+            // leaves it blank means deliberately UNASSIGNED — the request-flow pool seed; an ABSENT key keeps
+            // caller-owns-what-they-create. A member named is an active member of this org, refused in words otherwise
+            // (Q12 A). (The bulk/import branch above keeps the older rule — Q12 "file imports filed".)
+            const owner = await ownerDecided({ entity: 'lead', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'lead' });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
             const datedPost = convertedAtRefused(data, null);   // the converted date is the server's (state §0.343)
             if (datedPost) return { statusCode: 400, headers, body: JSON.stringify(datedPost) };
 
             const cleanPost = sanitize(data);
             const cfgPost = await getLeadScoring(orgId);
             const scoredPost = await scoreColumns(orgId, { ...cleanPost, createdAt: new Date().toISOString() }, cfgPost);
-            const newRow = explicitlyUnassigned
-                ? { ...cleanPost, ...scoredPost, assignedTo: null, ownerId: null }
-                : await stampOwnerId({ ...cleanPost, ...scoredPost }, 'lead', { clerkUserId: userId, orgId });
+            const newRow = { ...cleanPost, ...scoredPost, ...owner.write };
             // A taken id writes nothing and is answered 409 (state §0.261, the unknown-save rule's Part 6): it was a primary-key
             // 500. Held in THIS org — an earlier press of this create landed — it says code 'idInUse', read by the screen as landed.
             const [inserted] = await db.insert(leads).values({ ...newRow, orgId }).onConflictDoNothing({ target: leads.id }).returning();
@@ -254,42 +240,27 @@ export const handler = async (event) => {
             // stored value. This also fixes scoring on partial PUTs, which was
             // recomputing from a mostly-null row.
             //
-            // ownerIdForUpdate below still receives the RAW body on purpose: its
+            // ownerDecided below still receives the RAW body on purpose: its
             // 18b13 change-detection keys on whether the REQUEST mentioned
             // assignedTo, and merging first would make every PUT look like a
             // reassignment.
             const clean = sanitize({ ...existing, ...data });
-            // Reassigning a lead re-keys its ownership; a PUT that never
-            // mentioned assignedTo leaves it alone (18b13). Applied to `clean`
-            // AFTER sanitize, which would otherwise not carry the column.
-            const ownPut = await ownerIdForUpdate({ payload: data, entity: 'lead', orgId, stored: existing });
-            // Assignment is a MANAGED action (§0.58, Jeff's call 2 Sep): only
-            // Admin/Manager may change who owns a lead. Reps claim through the
-            // request flow (lead-requests.mjs), never by writing the owner —
-            // this retires the reps-claim-by-editing-unassigned-rows rule for
-            // the ownership field specifically. assertOwnership above still
-            // governs which ROWS a rep may edit; this governs one FIELD on them.
-            //
-            // Denied only on an actual CHANGE, not on any mention of the key:
-            // a caller may send the stored row back whole (an API client does), so
-            // a rep's ordinary edit can carry an UNCHANGED assignedTo and must keep
-            // working. Both halves are compared — the resolved owner id AND the
-            // display-name string —
-            // because they can disagree exactly once: a name that resolves to
-            // nobody on an unassigned row is null === null on the id side while
-            // writing a label that makes the lead LOOK assigned. Fail closed on
-            // either differing.
-            if (ownPut.change && !canSeeAll(userRole)) {
-                const sameOwner = (ownPut.ownerId ?? null) === (existing.ownerId ?? null);
-                const sameName  = String(data.assignedTo ?? '').trim() === String(existing.assignedTo ?? '').trim();
-                if (!sameOwner || !sameName) {
-                    return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only managers and admins can change lead assignment. You can request an unassigned lead instead.' }) };
-                }
-            }
+            // Reassigning a lead re-keys its ownership, by the one owner rule (state §0.365); a PUT that never
+            // mentioned assignedTo leaves it alone (18b13). Applied to `clean` AFTER sanitize, which would otherwise
+            // not carry the column.
+            // Assignment is a MANAGED action (§0.58, Jeff's call 2 Sep): only Admin/Manager may change who owns a
+            // lead (gate 'lead'). Reps claim through the request flow (lead-requests.mjs), never by writing the owner.
+            // assertOwnership above still governs which ROWS a rep may edit; this governs one FIELD on them. Denied
+            // only on an actual CHANGE of owner by id, not on any mention of the key: a name the lead already holds is
+            // never asked (a rep's ordinary edit can carry it back unchanged), and a name that names no member on an
+            // unassigned lead names no one the rep may give it to — refused, never written as a label.
+            const owner = await ownerDecided({ entity: 'lead', sent: data, stored: existing, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'lead' });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
             // The converted date is the server's (state §0.343): a body naming any but the stored one is refused, nothing written.
             const datedPut = convertedAtRefused(data, existing);
             if (datedPut) return { statusCode: 400, headers, body: JSON.stringify(datedPut) };
-            if (ownPut.change) clean.ownerId = ownPut.ownerId;
+            if (owner.write) Object.assign(clean, owner.write);
             const today = new Date().toISOString().slice(0, 10);
 
             // A lead's first conversion (state §0.343): the stored row not Converted and holding no converted date, this one

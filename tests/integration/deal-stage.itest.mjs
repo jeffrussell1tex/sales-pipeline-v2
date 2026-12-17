@@ -69,6 +69,10 @@ before(async () => {
     await db.insert(users).values([
         { id: 'usr_itest_deal_stage_rep', orgId: A, clerkUserId: CLERK, name: REP, email: 'itest-stage-rep@example.test', role: 'User', active: true },
         { id: 'usr_itest_deal_stage_adm', orgId: A, clerkUserId: ADMIN, name: 'Itest Stage Admin', email: 'itest-stage-admin@example.test', role: 'Admin', active: true },
+        // The rep is a member of B and C too: since §0.365 a deal a Sales Rep makes names herself (Q13 A) — a caller
+        // with no roster row in an org names nobody there.
+        { id: 'usr_itest_deal_stage_rep_b', orgId: B, clerkUserId: CLERK, name: REP, email: 'itest-stage-rep-b@example.test', role: 'User', active: true },
+        { id: 'usr_itest_deal_stage_rep_c', orgId: C, clerkUserId: CLERK, name: REP, email: 'itest-stage-rep-c@example.test', role: 'User', active: true },
     ]);
 });
 after(async () => {

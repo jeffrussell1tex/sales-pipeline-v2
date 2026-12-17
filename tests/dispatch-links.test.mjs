@@ -215,7 +215,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
 
     const p = fn('dispatch-plan-visits');
     assert.ok(p.includes("const PLAN_VISIT_LINKS = [{ key: 'customerId', kind: 'customer' }, { key: 'planId', kind: 'plan' }];"));
-    assert.ok(inOrder(p, '            const linked = await checkLinks(PLAN_VISIT_LINKS, data, null, orgId);', REFUSE, '            const me = await resolveCaller(userId, orgId);'), "both asked — the record's identity — before it is written");
+    assert.ok(inOrder(p, '            const linked = await checkLinks(PLAN_VISIT_LINKS, data, null, orgId);', REFUSE, '            const me = await resolveCaller(userId, orgId, { fresh: true });'), "both asked — the record's identity — before it is written");
     assert.ok(!p.includes('if (!cust) return') && p.includes('entityName: cust ? cust.name : null,'),
         "checkLinks is the visit's one customer check — the name read for the log only (a second refusal behind it made a mutant of the first prove nothing)");
 

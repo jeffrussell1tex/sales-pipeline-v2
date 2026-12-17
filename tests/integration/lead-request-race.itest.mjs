@@ -51,11 +51,12 @@ const { handler } = await import('../../netlify/functions/lead-requests.mjs');
 const { leadClaimRequests, leads, users, auditLog } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
+const { OWNER_WORDS } = await import('../../src/utils/ownerDecide.js');
 
 // ORG NAMESPACE: this file owns 'itest_lreq_race_*', and only this file writes to it.
 const A = 'itest_lreq_race_A';
 const CLERK = { admin: 'clerk_itest_lreq_race_admin', rep: 'clerk_itest_lreq_race_rep' };
-const USR = { admin: 'usr_itest-lreq-race-admin', rep: 'usr_itest-lreq-race-rep', other: 'usr_itest-lreq-race-other', gone: 'usr_itest-lreq-race-gone' };
+const USR = { admin: 'usr_itest-lreq-race-admin', rep: 'usr_itest-lreq-race-rep', other: 'usr_itest-lreq-race-other', gone: 'usr_itest-lreq-race-gone', off: 'usr_itest-lreq-race-off' };
 
 const ev = (role, user, method, body, qs) => ({
     httpMethod: method,
@@ -98,6 +99,7 @@ before(async () => {
         { id: USR.rep,   clerkUserId: CLERK.rep,   orgId: A, name: 'Itest Lreq Rep',   email: 'lreq-race-rep@itest.local',   role: 'User' },
         { id: USR.other, clerkUserId: 'clerk_itest_lreq_race_other', orgId: A, name: 'Itest Lreq Other', email: 'lreq-race-other@itest.local', role: 'User' },
         { id: USR.gone,  clerkUserId: 'clerk_itest_lreq_race_gone',  orgId: A, name: 'Itest Lreq Gone',  email: 'lreq-race-gone@itest.local',  role: 'User' },
+        { id: USR.off,   clerkUserId: 'clerk_itest_lreq_race_off',   orgId: A, name: 'Itest Lreq Off',   email: 'lreq-race-off@itest.local',   role: 'User', active: true },
     ]);
     invalidateRoster();
 });
@@ -187,6 +189,20 @@ test('§0.279 an Approve whose requester left the roster after the check passed 
     assert.deepEqual([res.statusCode, said(res).error], [409, 'The requester is no longer in the roster — deny the request instead.']);
     assert.equal((await leadOf(lead)).ownerId, null);
     assert.equal((await requestOf(mine)).status, 'pending');
+});
+
+test("§0.365 (F7(a), the review): an Approve whose requester is deactivated after the check read them active assigns nothing — the batch's own claim (users.active) misses, 409 'inactive' in words; the lead unassigned, the request pending", async () => {
+    const { lead, mine } = await seed('deactivated', { requester: USR.off });
+    const read = (await db.select({ active: users.active }).from(users).where(and(eq(users.id, USR.off), eq(users.orgId, A))))[0];
+    assert.equal(read.active, true, 'the requester is read active by the check');
+    arm(async () => { await db.update(users).set({ active: false, updatedAt: new Date() }).where(and(eq(users.id, USR.off), eq(users.orgId, A))).execute(); });
+    const res = await handler(asAdmin('PUT', { id: mine, action: 'approve' }));
+    assert.equal(ran, true, 'the deactivation ran between the check and the batch');
+    assert.equal(res.statusCode, 409, res.body);
+    assert.deepEqual([said(res).code, said(res).error], ['inactive', OWNER_WORDS.requesterInactive('Itest Lreq Off')]);
+    const l = await leadOf(lead);
+    assert.deepEqual([l.ownerId, l.assignedTo], [null, null], 'REGRESSION: the lead went to a deactivated member');
+    assert.equal((await requestOf(mine)).status, 'pending', 'nothing of the batch landed');
 });
 
 test("§0.279 an Approve beaten by the same Approve is done — 409 code 'already'; a Deny after an Approve says approved", async () => {

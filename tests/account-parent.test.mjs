@@ -457,7 +457,10 @@ test("K2: a restore is refused over an account under it that would not rank belo
 test("K3: an owner id a restore drops takes the owner's name with it — and a restore's created date is never a Date made of a body: area 13 took K4's round trip out, since the driver reads a `timestamp without time zone` in the process's own time zone (state §0.91) and a date read back and written again moved by its offset; §0.316 put the date back as the text its delete answered (tests/restore-created.test.mjs runs it) (accounts.mjs)", () => {
     const src = read('netlify/functions/accounts.mjs');
     const post = between(src, '// Single insert', "if (event.httpMethod === 'PUT') {");
-    assert.ok(post.includes("            if (data.restore === true && mayRestore && data.ownerId && !newRow.ownerId) newRow.accountOwner = null;\n"), 'an owner id the restore dropped: no owner name either (a row stored with a name and no id keeps it)');
+    // Moved in §0.365: the restore's owner is the owner rule's restore step (restoreOwner.js restoredOwner, run in
+    // tests/deal-data.test.mjs and tests/owner-decide.test.mjs) — one rule; the inline copy that stood here is gone.
+    assert.ok(post.includes("            const owner = await ownerDecided({ entity: 'account', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), restore: data.restore === true && mayRestore });\n"), 'an owner id the restore dropped: no owner name either (a row stored with a name and no id keeps it)');
+    assert.ok(!post.includes('newRow.accountOwner = null'), 'no second copy of the restore rule');
     // Moved by design in §0.316: the restore takes the text its delete answered (createdAtText), written back as text —
     // restore-created.test.mjs counts its one read and its one write; no Date is made of a body anywhere.
     assert.ok(!/storedDate|data\.createdAt\b|new Date\(data\./.test(src), "no created date made a Date from a body — a restore's is text (§0.316), and no create reads one");
@@ -665,7 +668,7 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     const src = read('netlify/functions/accounts.mjs');
     assert.ok(src.includes("import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';"));   // moved in §0.316: the created date as text
     assert.ok(src.includes("import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';"));
-    assert.ok(src.includes('    stampOwnerId, stampOwnerIds, ownerIdForUpdate, rekeyBulkOwners, ambiguousOwnerResponse, rosterUserById,\n'), "J6: a restore's owner is read in this org's roster");
+    assert.ok(src.includes('    stampOwnerIds, rekeyBulkOwners, ambiguousOwnerResponse,\n    ownerDecided, ownerAnswer,'), "J6: a restore's owner is read in this org's roster (the owner rule, §0.365)");
     const rule = between(src, "// ── An account's parent and tier", 'export const handler');
     assert.ok(!/readScope|getCallerId|crmReadScope/.test(rule), "the org's rows decide, never the caller's read scope");
     const tree = between(src, 'const orgTreeOf = (orgId) => db.select({', ';\n');
@@ -688,8 +691,9 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(post.includes(': placeAccount(asked.parentAccountId ? await orgTreeOf(orgId) : [], { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: data.accountTier });'), 'a create: the tier the body asks for, kept where it fits');
     assert.ok(post.includes('            if (placed.error) return refusedPlace(placed, headers);\n            const territoryAssign = data.restore === true && mayRestore ? null : await resolveTerritory(orgId, sanitize(data));'), 'refused before anything is written; a restore meets no territory rule (J6)');
     // Moved in §0.316: the restore row carries the created date its delete answered, as text, held to now.
-    assert.ok(post.includes('            const newRow = data.restore === true && mayRestore\n                ? { ...sanitize(data), ownerId: (await rosterUserById(data.ownerId, orgId))?.id ?? null, accountTier: placed.tiers.get(asked.id),\n                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}) }\n                : await stampOwnerId('), "J6: a restore keeps the owner id it was stored with where that is a member of THIS org, else none — never the caller's — and its created date as its delete answered it, as text (§0.316); a create is stamped as before");
-    assert.ok(post.includes('{ ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}) }'), "the rule's tier, never the body's unchecked");
+    // Moved in §0.365: the owner by the one rule — a restore's by id as stored (any status), a create's an active member.
+    assert.ok(post.includes('            const newRow = data.restore === true && mayRestore\n                ? { ...sanitize(data), accountTier: placed.tiers.get(asked.id),\n                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write }\n                : { ...sanitize(data), accountTier'), "J6: a restore keeps the owner id it was stored with where that is a member of THIS org, else none — never the caller's — and its created date as its delete answered it, as text (§0.316); a create is stamped by the owner rule (§0.365)");
+    assert.ok(post.includes('{ ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}), ...owner.write }'), "the rule's tier, never the body's unchecked");
     const put = between(src, 'const clean = sanitize({ ...prior, ...data });', "if (event.httpMethod === 'DELETE') {");
     const owned = put.indexOf('if (forbiddenPut) return forbiddenPut;');
     const move = put.indexOf('if ((clean.parentAccountId || null) !== (prior.parentAccountId || null)) {');

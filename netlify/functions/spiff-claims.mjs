@@ -46,7 +46,7 @@ const pairFree = (orgId, { id, opportunityId, spiffId }) => (blankText(opportuni
 const claimsSeen = async (auth, rows) => {
     if (canSeeAll(auth.userRole)) return rows;
     if (!rows.length || crmReadScope(auth.userRole) === 'none') return [];
-    const { name: me } = await resolveCaller(auth.userId, auth.orgId);   // decided on: a failed read throws (state §0.292)
+    const { name: me } = await resolveCaller(auth.userId, auth.orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)
     const deals = await readableDealIds(auth, rows.map((c) => c.opportunityId));
     return rows.filter((c) => sameName(c.repName, me) || deals.has(c.opportunityId));
 };
@@ -126,7 +126,7 @@ export const handler = async (event) => {
             // own deal. A manager files for the deal's rep, as sent.
             let claim = sanitize(data);
             if (!isAdmin && !isManager) {
-                const { name: me } = await resolveCaller(auth.userId, orgId);   // decided on: a failed read throws (state §0.292)
+                const { name: me } = await resolveCaller(auth.userId, orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)
                 if (!me) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Your account is not on this organization\'s team list.' }) };
                 claim = { ...claim, repName: me, status: 'pending', approvedAt: null, approvedBy: null, paidAt: null };
             }
@@ -185,7 +185,7 @@ export const handler = async (event) => {
             if (Object.hasOwn(data, 'fromStatus') && typeof data.fromStatus !== 'string') return { statusCode: 400, headers, body: JSON.stringify({ error: 'fromStatus is the status the claim was seen in.', field: 'fromStatus' }) };
             let changes = data;
             const isRep = !isAdmin && !isManager;
-            const me = isRep ? (await resolveCaller(auth.userId, orgId)).name : null;   // the rep's roster name, asked once — a failed read throws (state §0.292)
+            const me = isRep ? (await resolveCaller(auth.userId, orgId, { fresh: true })).name : null;   // the rep's roster name, asked once — a failed read throws (state §0.292)
             if (isRep) {
                 // A rep edits their own claim, while it is pending; its approval and
                 // payment are a manager's (state §0.169) — a rep could edit any rep's

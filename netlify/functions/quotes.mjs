@@ -415,7 +415,7 @@ export const handler = async (event) => {
                 approvalTier: null, approvalReason: null, approvalNote: null,
                 // Who made it (guide §18b125 rule 2): the server's, never the body's — the caller's name from the
                 // roster, none when the roster names none. A new version is a create: its maker is whoever made it.
-                createdBy: (await getCallerName(auth.userId, orgId)) || null,
+                createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,
             };
 
             // Resolved inside the retry so a collision re-reads the maximum. Note a
@@ -581,7 +581,7 @@ export const handler = async (event) => {
             if (moved && to === 'Approved') {
                 // The approver's NAME — it is what "Recent decisions" shows; the audit
                 // row records who, by id. It used to hold the Clerk id.
-                stamps.approvedBy = (await getCallerName(auth.userId, orgId)) || 'Approver';
+                stamps.approvedBy = (await getCallerName(auth.userId, orgId, { fresh: true })) || 'Approver';
                 stamps.approvedAt = new Date();
                 stamps.approvalNote = null;   // the send-back it answered is settled
             }

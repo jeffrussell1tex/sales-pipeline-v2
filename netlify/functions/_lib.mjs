@@ -5,6 +5,9 @@ import { auditLog, users } from '../../db/schema.js';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import { bulkInsert as coreBulkInsert, bulkUpsert as coreBulkUpsert, ownerMayWrite } from './_bulk.mjs';
 import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, isAppUserId, keepsOwner } from './_ownership.mjs';
+// The owner a save names, one rule (state §0.365): the pure decision, and the one compare of the name the row holds.
+import { sendsHeldName } from './_ownership.mjs';
+import { decideOwner, ownerReads, rowsRefusal, ambiguousWords } from '../../src/utils/ownerDecide.js';
 // Audit streaming (state §0.87): every row written here is delivered to the
 // org's destinations after the insert. _auditStream.mjs must not import this file.
 import { streamAudit } from './_auditStream.mjs';
@@ -156,14 +159,19 @@ export async function recordAuditAs(orgId, clerkUserId, fields) {
 // with no owner -- any writer's to change -- a rep's list came back short, and their
 // own record read "not yours". Neither a miss nor a failure is ever taken for the
 // other; a failure is not cached. getCallerName alone answers none on a failure.
+//
+// `{ fresh: true }` reads the row past the cache (state §0.365): every name a write STORES — a record's owner name
+// stamped for its maker, a maker's or approver's name — and every decision a name keys (a rep's SPIFF claims and
+// recommendation log). A member renamed in another function's warm container was stamped by their old name for up to
+// 30 s (OPEN_ITEMS 4.6 create-stamps-old-name); the id half and the labels keep the cache.
 const callerCache = new Map();
 const CALLER_NAME_TTL_MS = 30_000;
 
-export async function resolveCaller(clerkUserId, orgId) {
+export async function resolveCaller(clerkUserId, orgId, { fresh = false } = {}) {
     const empty = { id: null, name: null };
     if (!clerkUserId || !orgId) return empty;
     const key = `${orgId}::${clerkUserId}`;
-    const cached = callerCache.get(key);
+    const cached = fresh ? undefined : callerCache.get(key);
     if (cached && Date.now() - cached.ts < CALLER_NAME_TTL_MS) return cached.caller;
     const [row] = await db
         .select({ id: users.id, name: users.name })
@@ -193,7 +201,8 @@ export async function resolveCaller(clerkUserId, orgId) {
 // unscoped query. Guide 18b19: where a lookup feeds a decision, absence must be
 // an error and never a value -- a missing orgId that quietly widened the search
 // is exactly the failure this rule exists to prevent.
-export async function getCallerName(clerkUserId, orgId) {
+// `opts` is resolveCaller's: `{ fresh: true }` where the name is stored (state §0.365).
+export async function getCallerName(clerkUserId, orgId, opts) {
     if (!orgId) {
         throw new Error(
             '_lib.getCallerName: orgId is required. Pass the orgId from verifyAuth() -- ' +
@@ -201,7 +210,7 @@ export async function getCallerName(clerkUserId, orgId) {
         );
     }
     try {
-        return (await resolveCaller(clerkUserId, orgId)).name;
+        return (await resolveCaller(clerkUserId, orgId, opts)).name;
     } catch (e) {
         console.warn('getCallerName: the caller could not be read:', e.message);
         return null;
@@ -251,25 +260,21 @@ export async function getCallerId(clerkUserId, orgId) {
 // or reject the row.
 //
 // Matching is trimmed and case-insensitive because CSV data is neither. The
-// roster is small (tens of rows) and cached per warm container, so this is one
-// query per org rather than one per row of an import.
-const rosterCache = new Map();
-const ROSTER_TTL_MS = 30_000;
-
+// roster is small (tens of rows) and read once per request — a batch hands the
+// one read to every row (stampOwnerIds, rekeyBulkOwners, ownersDecided).
+//
+// Read fresh, never cached (state §0.365; OPEN_ITEMS 4.2 s0295a-roster-cache): the owner rule decides a write on a
+// member's status, and a 30 s cache per warm container let a member deactivated, renamed or removed in another
+// container be given records by their old row. One select per request is cheap; a read that fails throws (§0.292).
 async function orgRoster(orgId) {
-    const cached = rosterCache.get(orgId);
-    if (cached && Date.now() - cached.ts < ROSTER_TTL_MS) return cached.rows;
-    const rows = await db.select({ id: users.id, name: users.name, email: users.email })
+    return db.select({ id: users.id, name: users.name, email: users.email, active: users.active, clerkUserId: users.clerkUserId, profile: users.profile })
         .from(users).where(eq(users.orgId, orgId));
-    rosterCache.set(orgId, { rows, ts: Date.now() });
-    if (rosterCache.size > 200) rosterCache.delete(rosterCache.keys().next().value);
-    return rows;
 }
 
 /**
- * The roster row (id, name, email) with this app id in THIS org, else null
+ * The roster row (id, name, email, …) with this app id in THIS org, else null
  * (state §0.126). An id from another org is a miss, never a lookup across orgs.
- * Read through the 30 s roster cache: the account and contact restores and
+ * Read fresh (orgRoster, §0.365): the account and contact restores before §0.365, and
  * importerOwners. The automation engine read a rule's picked assignee here
  * until §0.308; it reads it fresh by id now (dispatch-automations.mjs ownerRowOf).
  */
@@ -292,25 +297,22 @@ export async function memberNamesOf(orgId) {
 }
 
 /**
- * Clears the cached views of the `users` table for one org. Call after ANY write
+ * Clears the cached view of the `users` table for one org. Call after ANY write
  * to `users` in the same request.
  *
- * There are TWO caches over that table and both are 30s, so clearing one and not
- * the other leaves half a stale answer:
+ * One cache is left over that table (the roster is read fresh since §0.365):
  *
- *   rosterCache  orgId              name -> id resolution (resolveOwnerId)
  *   callerCache  orgId::clerkUserId this caller's own id and name (resolveCaller)
  *
- * The caller cache is the one with teeth. It cached a MISS as `{id: null}` until
- * §0.295 (not since: resolveCaller), and a null caller id fails CLOSED in mayMutate()
- * — so a user whose roster row was created or linked moments ago owned nothing at all
- * until the entry expired; what is left to clear is a name from before a rename, and
- * the id of a row removed or replaced since.
- * Dropping both together is why this takes an orgId and not a user id.
+ * It cached a MISS as `{id: null}` until §0.295 (not since: resolveCaller), and a null
+ * caller id fails CLOSED in mayMutate() — so a user whose roster row was created or
+ * linked moments ago owned nothing at all until the entry expired; what is left to
+ * clear is a name from before a rename, and the id of a row removed or replaced since.
+ * Every caller of the org is dropped together, which is why this takes an orgId and
+ * not a user id.
  */
 export function invalidateRoster(orgId) {
-    if (!orgId) { rosterCache.clear(); callerCache.clear(); return; }
-    rosterCache.delete(orgId);
+    if (!orgId) { callerCache.clear(); return; }
     const prefix = `${orgId}::`;
     for (const key of callerCache.keys()) {
         if (key.startsWith(prefix)) callerCache.delete(key);
@@ -328,23 +330,26 @@ export function isOpenInvitationRow(row) {
     return !!row && !row.clerkUserId && /^invited$/i.test(row.profile?.status || '');
 }
 
-export async function resolveOwnerId(name, orgId) {
-    if (!orgId) throw new Error('_lib.resolveOwnerId: orgId is required.');
+// The members a typed name names (trimmed, any case) — the one place a name is matched to members (state §0.365:
+// resolveOwnerId and the owner rule's server reader, ownerDecided, both ask it).
+export function membersNamed(roster, name) {
     const wanted = String(name ?? '').trim().toLowerCase();
-    if (!wanted) return null;
+    if (!wanted) return [];
+    return (roster || []).filter((u) => String(u.name ?? '').trim().toLowerCase() === wanted);
+}
 
-    const matches = (await orgRoster(orgId))
-        .filter((u) => String(u.name ?? '').trim().toLowerCase() === wanted);
+// `roster`: one already read in this request (a batch reads it once); else read here.
+export async function resolveOwnerId(name, orgId, roster = null) {
+    if (!orgId) throw new Error('_lib.resolveOwnerId: orgId is required.');
+    if (!String(name ?? '').trim()) return null;
+
+    const matches = membersNamed(roster || await orgRoster(orgId), name);
 
     if (matches.length === 0) return null;
     if (matches.length > 1) {
         // The words say what to do, and carry no member's email: a rep reads this, and
-        // the directory keeps addresses from reps (state §0.193).
-        const err = new Error(
-            `${matches.length} members of this organization are named "${String(name).trim()}", ` +
-            `so the app cannot tell which one is meant. An Admin can rename one of them in ` +
-            `Settings → Users; then choose the right person on this record and save again.`
-        );
+        // the directory keeps addresses from reps (state §0.193). One copy: src/utils/ownerDecide.js.
+        const err = new Error(ambiguousWords(matches.length, name));
         err.statusCode = 409;
         err.ambiguous = true;
         err.candidates = matches.map((m) => ({ id: m.id }));
@@ -405,7 +410,7 @@ export async function stampOwnerId(row, entity, { clerkUserId, orgId }) {
     // two columns cannot disagree at creation. A caller with no roster row stamps
     // null for both — unassigned, as before; one whose row could not be read stores
     // nothing: resolveCaller throws (state §0.292).
-    const caller = await resolveCaller(clerkUserId, orgId);
+    const caller = await resolveCaller(clerkUserId, orgId, { fresh: true });   // the name stored: read past the cache (§0.365)
     return { ...row, ownerId: caller.id, [nameKey]: caller.name || null };
 }
 
@@ -437,6 +442,8 @@ export async function stampOwnerIds(rows, entity, { clerkUserId, orgId, defaultT
     const fallback = defaultToCaller ? await getCallerId(clerkUserId, orgId) : null;
     const ambiguous = new Set();
     const unmatched = new Set();
+    // The roster read once for the batch, when any row names an owner (§0.365: no cache to share it).
+    const roster = rows.some((r) => String(r?.[nameKey] ?? '').trim()) ? await orgRoster(orgId) : [];
 
     const out = [];
     for (const row of rows) {
@@ -444,7 +451,7 @@ export async function stampOwnerIds(rows, entity, { clerkUserId, orgId, defaultT
         let ownerId = fallback;
         if (supplied) {
             try {
-                ownerId = await resolveOwnerId(supplied, orgId);
+                ownerId = await resolveOwnerId(supplied, orgId, roster);
                 if (ownerId === null) unmatched.add(supplied);
             } catch (err) {
                 if (!err?.ambiguous) throw err;
@@ -519,6 +526,7 @@ export async function rekeyBulkOwners(rows, entity, { table, orgId }) {
     const stored = await db.select({ id: table.id, name: table[nameKey], ownerId: table[idKey] }).from(table)
         .where(and(eq(table.orgId, orgId), inArray(table.id, rows.map((r) => r.id))));
     const priors = new Map(stored.map((s) => [s.id, { [nameKey]: s.name, [idKey]: s.ownerId }]));
+    const roster = await orgRoster(orgId);   // read once for the batch (§0.365)
     const ambiguous = new Set();
     const unmatched = new Set();
     const out = [];
@@ -532,7 +540,7 @@ export async function rekeyBulkOwners(rows, entity, { table, orgId }) {
             if (!supplied) ownerId = null;
             else {
                 try {
-                    ownerId = await resolveOwnerId(supplied, orgId);
+                    ownerId = await resolveOwnerId(supplied, orgId, roster);
                     if (ownerId === null) unmatched.add(supplied);
                 } catch (err) {
                     if (!err?.ambiguous) throw err;
@@ -547,6 +555,83 @@ export async function rekeyBulkOwners(rows, entity, { table, orgId }) {
             : { ...row, [idKey]: ownerId });
     }
     return { rows: out, ambiguousOwners: [...ambiguous], unmatchedOwners: [...unmatched] };
+}
+
+// ── The owner a save names (state §0.365; guide §18b179 rule 16) ─────────────────────
+//
+// The server half of src/utils/ownerDecide.js: this org's roster read fresh, the caller read fresh, and the two
+// compares of text the rule takes as answers — the name the row holds (sendsHeldName) and the members a typed name
+// names (membersNamed). Every single create and save of a deal, task, lead, contact and account, and every row of the
+// deals bulk save, asks here; the rule answers what to write or a refusal in words, nothing written.
+
+// A roster row as the rule reads it. `active` is a boolean on every row (users.active is not null): a select that left it
+// out would read every member active, so its absence throws (the 18b20 shape bulkUpsert refuses; CRITIQUE F4).
+export function asMember(row) {
+    if (typeof row?.active !== 'boolean') {
+        throw new Error(`_lib.asMember: the roster row '${row?.id}' came back without its active flag — refusing to read a member's status as active.`);
+    }
+    return { id: row.id, name: row.name ?? null, active: row.active, invited: isOpenInvitationRow(row) };
+}
+
+const ownerAsk = ({ entity, sent, stored, canSeeAll, gate, restore }) => ({
+    entity, sent: sent && typeof sent === 'object' ? sent : {}, stored: stored || null,
+    canSeeAll: !!canSeeAll, gate: gate || null, restore: !!restore,
+    held: !!stored && sendsHeldName(stored, sent, entity),
+});
+const typedName = (sent, entity) => {
+    const nameKey = ownerNameKeyFor(entity);
+    return sent && Object.prototype.hasOwnProperty.call(sent, nameKey) ? String(sent[nameKey] ?? '').trim() : '';
+};
+
+/**
+ * One save's owner: { write } or { refused } (src/utils/ownerDecide.js decideOwner). `sent` is the RAW body, `stored` the
+ * row as read in this org (an update) or null (a create); `restore` a delete's Undo (the owner as stored, by id).
+ */
+export async function ownerDecided({ entity, sent, stored = null, orgId, clerkUserId, canSeeAll = false, gate = null, restore = false }) {
+    if (!orgId) throw new Error('_lib.ownerDecided: orgId is required.');
+    const ask = ownerAsk({ entity, sent, stored, canSeeAll, gate, restore });
+    const need = ownerReads(ask);
+    const roster = need.members ? await orgRoster(orgId) : [];
+    const typed = typedName(ask.sent, entity);
+    return decideOwner({
+        ...ask,
+        members: roster.map(asMember),
+        matches: typed ? membersNamed(roster, typed).map(asMember) : [],
+        caller: need.caller ? await resolveCaller(clerkUserId, orgId, { fresh: true }) : null,
+    });
+}
+
+/**
+ * A bulk save's owners (the deals bulk PUT): each row `mayAsk` passes decided against its stored row (`priors`), the
+ * roster and the caller read once. Answers { decided: Map(id → decision), refused } — `refused` the batch's refusal
+ * (rowsRefusal: the first kind by OWNER_REFUSAL_ORDER, every row of it named by its deal, `ids` beside the words), else
+ * null. A row the caller may not save is not asked: bulkUpsert answers it, and no refusal tells of a deal she cannot open.
+ */
+export async function ownersDecided(rows, { entity, orgId, clerkUserId, canSeeAll = false, gate = null, priors, mayAsk, labelOf }) {
+    if (!orgId) throw new Error('_lib.ownersDecided: orgId is required.');
+    const asks = (rows || []).filter((r) => r && (!mayAsk || mayAsk(r)))
+        .map((r) => ({ row: r, ask: ownerAsk({ entity, sent: r, stored: priors?.get?.(r.id) || null, canSeeAll, gate }) }));
+    const needs = asks.map(({ ask }) => ownerReads(ask));
+    const roster = needs.some((n) => n.members) ? await orgRoster(orgId) : [];
+    const members = roster.map(asMember);
+    const caller = needs.some((n) => n.caller) ? await resolveCaller(clerkUserId, orgId, { fresh: true }) : null;
+    const decided = new Map();
+    const refusedRows = [];
+    for (const { row, ask } of asks) {
+        const typed = typedName(ask.sent, entity);
+        const d = decideOwner({ ...ask, members, matches: typed ? membersNamed(roster, typed).map(asMember) : [], caller });
+        decided.set(row.id, d);
+        if (d.refused) refusedRows.push({ id: row.id, refused: d.refused, label: labelOf ? labelOf(row) : row.id });
+    }
+    return { decided, refused: rowsRefusal(refusedRows) };
+}
+
+// A refusal as the answer, nothing written; null when the owner may be written (one decision or a batch's).
+export function ownerAnswer(decision, headers) {
+    const r = decision?.refused;
+    if (!r) return null;
+    const { status, ...body } = r;
+    return { statusCode: status, headers, body: JSON.stringify(body) };
 }
 
 /**

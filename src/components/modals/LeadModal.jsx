@@ -4,6 +4,7 @@ import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords, landedBefore, maybeSaid, writeRefusal } from '../../utils/refusalWords.js';
 import { T } from '../../tokens.js';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
+import { ownerPickNamesOf, leadRoutingOf } from '../../utils/ownerPicks.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -72,20 +73,7 @@ function computeScore(form) {
 }
 
 // ── Auto-routing ───────────────────────────────────────────────
-function computeRouting(form, repNames, leads) {
-    if (!repNames || repNames.length === 0) return null;
-    // Count current lead load per rep
-    const loads = {};
-    repNames.forEach(r => { loads[r] = 0; });
-    (leads || []).forEach(l => {
-        if (l.assignee && loads[l.assignee] !== undefined) loads[l.assignee]++;
-    });
-    // Round-robin: pick rep with fewest leads
-    const sorted = [...repNames].sort((a,b) => (loads[a]||0) - (loads[b]||0));
-    const assignee = sorted[0];
-    const rrPos = repNames.indexOf(assignee) + 1;
-    return { assignee, load: loads[assignee]||0, rrPos, total: repNames.length, rule: 'Round-robin' };
-}
+// Round-robin among the members who may own a lead (src/utils/ownerPicks.js leadRoutingOf, state §0.365's review).
 
 // ── Duplicate detection ────────────────────────────────────────
 function findDuplicate(form, leads, contacts) {
@@ -267,9 +255,9 @@ const UNASSIGNED = '__unassigned__';
 export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
     const { leads, contacts, settings, showConfirm, canSeeAll, currentUser, escapeBlocked } = useApp();
 
-    const repNames = useMemo(() =>
-        (settings?.users || []).filter(u => u.name && u.role !== 'ReadOnly').map(u => u.name).sort()
-    , [settings?.users]);
+    // The members who may own a lead (state §0.365's review): active and joined — never a deactivated member or an
+    // invitation, whom the server refuses (an invitation's 0 leads ranked it first) — and no ReadOnly.
+    const repNames = useMemo(() => ownerPickNamesOf(settings?.users, { keep: u => u.role !== 'ReadOnly' }), [settings?.users]);
 
     const leadSources = useMemo(() => {
         const fromSettings = settings?.leadSources;
@@ -296,7 +284,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
     // whichever COLLEAGUE had the fewest, which the server now 403s. A rep's
     // new lead is simply theirs (the server's caller-owns-what-they-create
     // rule); a manager can reassign it later.
-    const routing = useMemo(() => canSeeAll ? computeRouting(form, repNames, leads?.map ? leads.map(l => l) : []) : null, [canSeeAll, repNames, leads, form.company]);
+    const routing = useMemo(() => canSeeAll ? leadRoutingOf(repNames, leads?.map ? leads.map(l => l) : []) : null, [canSeeAll, repNames, leads, form.company]);
     const assignee = canSeeAll
         ? (manualAssignee === UNASSIGNED ? null : (manualAssignee || routing?.assignee || null))
         : (currentUser || null);

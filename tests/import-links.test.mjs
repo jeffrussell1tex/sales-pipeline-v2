@@ -544,7 +544,7 @@ test("THE GUARD (state §0.216, §0.217): the deals and contacts bulk creates st
         assert.ok(post.includes('if (importer.error) return { statusCode: importer.status, headers, body: JSON.stringify({ error: importer.error, field: importer.field, ids: importer.ids }) };'), `${file}: the refusal is answered, naming its rows — never a 500 from a stranger's id`);
         assert.ok(post.includes('owned.rows = importer.stamp(owned.rows);') && post.indexOf('owned.rows = importer.stamp(owned.rows);') < post.indexOf('const result = await bulkInsert('), `${file}: the member stamped on the rows written`);
     }
-    assert.ok(read('netlify/functions/opportunities.mjs').includes("const keyed = await rekeyBulkOwners(partialRows(staged.rows, sanitize, priors), 'opportunity', { table: opportunities, orgId });"));
+    assert.ok(read('netlify/functions/opportunities.mjs').includes("const keyed = rowsWithOwners(partialRows(staged.rows, sanitize, priors), owners.decided, priors, 'opportunity');"));   // moved in §0.365: the owners as the rule decided
     const san = read('netlify/functions/_sanitize.mjs');
     assert.ok(san.includes('export function partialRows(rows, sanitize, stored = null) {'));
     assert.ok(san.includes('if (was) for (const key of supplied) if (!Object.hasOwn(row, key) && Object.hasOwn(was, key)) filled[key] = was[key];') && san.includes('const full = sanitize({ ...filled, ...row });'));

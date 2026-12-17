@@ -138,8 +138,8 @@ test('products PUT: an update read in the org first, 404 for an id it does not h
 
 test('products POST: the maker stamped by the server, a taken id a 409', () => {
     const { post } = handlerOf(code(read('netlify/functions/products.mjs')));
-    assert.ok(post.includes('createdBy: (await getCallerName(auth.userId, orgId)) || null,'));
-    order(post, '...sanitize(data),', 'createdBy: (await getCallerName(auth.userId, orgId)) || null,');
+    assert.ok(post.includes('createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,'));
+    order(post, '...sanitize(data),', 'createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,');
     assert.ok(post.includes('.onConflictDoNothing({ target: products.id }).returning();'));
     assert.ok(post.includes("if (!inserted) return { statusCode: 409,"));
 });

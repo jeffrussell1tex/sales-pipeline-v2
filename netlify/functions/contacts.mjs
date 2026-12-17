@@ -7,12 +7,11 @@ import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
-    stampOwnerId, stampOwnerIds, ownerIdForUpdate, rekeyBulkOwners, ambiguousOwnerResponse, importerOwners,
-    rosterUserById,
+    stampOwnerIds, rekeyBulkOwners, ambiguousOwnerResponse, importerOwners,
+    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
-import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor } from './_ownership.mjs';
-import { restoredOwner } from '../../src/utils/restoreOwner.js';
+import { ownerColumnOf } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
 import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282)
@@ -153,13 +152,16 @@ export const handler = async (event) => {
             // Each link it names is one of this org's (state §0.199).
             const linked = await checkLinks(CONTACT_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
-            // A delete's Undo marks its POST a restore (state §0.236; Jeff's Q4 "Any role, by id"): the owner it was
-            // stored with, by id — a member of THIS org, else none and the name with it — never the caller, never a
-            // name looked up again. For any role that may delete a contact (reps delete their own and unassigned
-            // ones); a forged mark gains nothing a create naming any member's name does not already give.
-            const newRow = data.restore === true
-                ? restoredOwner(sanitize({ ...data, ...linked.set }), data.ownerId, await rosterUserById(data.ownerId, orgId), ownerNameKeyFor('contact'))
-                : await stampOwnerId(sanitize({ ...data, ...linked.set }), 'contact', { clerkUserId: userId, orgId });
+            // Its owner by the one owner rule (state §0.365). A delete's Undo marks its POST a restore (state §0.236;
+            // Jeff's Q4 "Any role, by id"): the owner it was stored with, by id — a member of THIS org, any status, else
+            // none and the name with it — never the caller, never a name looked up again (the rule's restore step,
+            // restoreOwner.js). For any role that may delete a contact (reps delete their own and unassigned ones); a
+            // forged mark is filed (OPEN_ITEMS, Left by §0.365). A create names an active member of this org, or none:
+            // the caller.
+            const owner = await ownerDecided({ entity: 'contact', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), restore: data.restore === true });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(contacts).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: contacts.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -227,17 +229,23 @@ export const handler = async (event) => {
             if (!target) {
                 return { statusCode: 404, headers, body: JSON.stringify({ error: 'Contact not found' }) };
             }
-            const clean = sanitize({ ...target, ...data });
-            const ownPut = await ownerIdForUpdate({ payload: data, entity: 'contact', orgId, stored: target });
-            if (ownPut.change) clean.ownerId = ownPut.ownerId;
-            const { id, ...updateData } = clean;
             // Object-level authorization. Previously selected contacts.createdBy,
             // which does not exist -- db.select({ owner: undefined }) THREW, so a
-            // rep editing any contact got a 500 rather than an answer.
+            // rep editing any contact got a 500 rather than an answer. Asked FIRST (state §0.365; OPEN_ITEMS 4.6
+            // contacts-owner-before-check): the owner was decided before it, so a rep's save of another's contact
+            // naming a name two members share answered the 409 naming them instead of "not yours".
             const forbiddenPut = await assertOwnership({
                 table: contacts, entity: 'contact', id: data.id, orgId, userId, userRole, headers, row: target,
             });
             if (forbiddenPut) return forbiddenPut;
+            // Reassigning a contact re-keys its ownership by the one owner rule (state §0.365); a PUT that never
+            // mentioned the rep leaves it alone (18b13).
+            const owner = await ownerDecided({ entity: 'contact', sent: data, stored: target, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole) });
+            const refusal = ownerAnswer(owner, headers);
+            if (refusal) return refusal;
+            const clean = sanitize({ ...target, ...data });
+            if (owner.write) Object.assign(clean, owner.write);
+            const { id, ...updateData } = clean;
             // Each link it names anew is one of this org's; one the contact already holds is not asked
             // again (state §0.199).
             const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);

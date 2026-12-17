@@ -115,7 +115,9 @@ before(async () => {
     const now = new Date();
     await db.insert(settings).values([
         // A's SPIFF list holds the SPIFF its claims name: a claim's SPIFF is an entry of the org's list (state §0.204).
-        { id: 'settings_' + A, orgId: A, extra: { dispatchEnabled: true, aiScoringEnabled: true, slackConfig: { webhookUrl: SLACK_URL, channel: '#wins', enabled: true },
+        // Reps see unassigned deals here (the Admin's switch): since §0.365 a deal a rep cannot read is not found to her
+        // AI score too (ai-score.mjs, dealVisibleTo) — the unassigned deal below is one she can read.
+        { id: 'settings_' + A, orgId: A, extra: { dispatchEnabled: true, aiScoringEnabled: true, unassignedDealsVisibleToReps: true, slackConfig: { webhookUrl: SLACK_URL, channel: '#wins', enabled: true },
             spiffs: [{ id: 'spiff_itest_inorg', name: 'Q4 push', type: 'flat', amount: 500, active: true }] } },
         { id: 'settings_' + B, orgId: B, extra: { dispatchEnabled: true } },
     ]);

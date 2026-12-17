@@ -12,8 +12,9 @@ import { db } from '../../db/index.js';
 import { opportunities, settings as settingsTable } from '../../db/schema.js';
 import { eq, and, inArray } from 'drizzle-orm';
 import { crmReadScope, canSeeAll, dealVisibleTo } from '../../src/utils/roles.js';
-import { mayMutate } from './_ownership.mjs';
-import { getCallerId } from './_lib.mjs';
+import { mayMutate, ownerColumnOf } from './_ownership.mjs';
+import { getCallerId, missedWrite } from './_lib.mjs';
+import { ownerOnlyWrite } from './_bulk.mjs';
 
 // Whether unassigned deals reach a rep — an Admin's switch (Settings → Lead & deal
 // visibility), OFF when the key is absent (Jeff: "Reps should only see their own
@@ -37,6 +38,38 @@ export async function dealReadContext(auth) {
         callerId: own ? await getCallerId(auth.userId, auth.orgId) : null,
         unassignedVisible: own ? await getUnassignedDealsVisible(auth.orgId) : false,
     };
+}
+
+// A deal's owner as the write rule reads it (_ownership.mjs mayMutate trims; state §0.365): an owner id of spaces is
+// nobody's, one padded with spaces its member's. A save asks the read rule of the deal so read, never refusing as hidden
+// a deal the write rule lets the caller change (tests/integration/owner-race.itest.mjs: blank, padded).
+export const ownerAsWritten = (deal) => (deal ? { ...deal, ownerId: String(deal.ownerId ?? '').trim() || null } : deal);
+
+// The read rule in a deal's write's own SQL (state §0.365, the review; OPEN_ITEMS "Left by §0.298" (e)): `mine` is
+// ownerWriteFilter's (§0.275) — the caller's or nobody's, undefined for a caller the whole org's. The read rule was asked
+// once, of the deal read before the write; a deal whose owner an Admin took off between that check and the write still
+// matched the write rule, and was written and answered whole to a rep whose org hides unassigned deals from reps. Where
+// her read context hides them, the filter is narrowed to her own deals (ownerOnlyWrite); anywhere else it stands as given.
+export async function readHeldWrite(auth, mine) {
+    if (mine === undefined) return undefined;
+    const ctx = await dealReadContext(auth);
+    if (crmReadScope(auth.userRole) !== 'own' || ctx.unassignedVisible === true) return mine;
+    return ownerOnlyWrite(ownerColumnOf(opportunities, 'opportunity'), ctx.callerId);
+}
+
+// A deal's save that touched no row (state §0.275), answered as the checks before it answer: a deal still in this org that
+// the write rule takes and the read rule hides — its owner taken off since, where the org hides unassigned deals from her —
+// is not found (readHeldWrite held the write from it; the review of §0.365); else missedWrite's (403 another's, `gone`).
+export async function missedDealWrite({ auth, id, headers, gone }) {
+    const [now] = await db.select({ id: opportunities.id, ownerId: opportunities.ownerId, salesRep: opportunities.salesRep })
+        .from(opportunities)
+        .where(and(eq(opportunities.id, String(id)), eq(opportunities.orgId, auth.orgId)));
+    if (now && !canSeeAll(auth.userRole)) {
+        const ctx = await dealReadContext(auth);
+        const callerId = ctx.callerId ?? await getCallerId(auth.userId, auth.orgId);
+        if (mayMutate({ ownerId: now.ownerId, callerId }) && !dealVisibleTo(ownerAsWritten(now), ctx)) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) };
+    }
+    return await missedWrite({ table: opportunities, id, orgId: auth.orgId, headers, gone });
 }
 
 // Of these deals, the ones of this org the caller may read (state §0.298): their ids. Asked for what hangs on a

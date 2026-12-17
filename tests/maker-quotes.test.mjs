@@ -26,7 +26,7 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const SRC = read('netlify/functions/quotes.mjs');
 const POST = between(SRC, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
 const PUT = between(SRC, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
-const STAMP = 'createdBy: (await getCallerName(auth.userId, orgId)) || null,';
+const STAMP = 'createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,';   // the name stored, read past the cache (§0.365)
 
 // The file's own allowlist and sanitize, run.
 const sanitizeOf = () => {

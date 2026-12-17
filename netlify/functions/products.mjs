@@ -110,7 +110,7 @@ export const handler = async (event) => {
                 taxable: taxableOf(data.taxable),
                 // Who made it (guide §18b125 rule 2): the server's, never the body's — the caller's name from the roster,
                 // as products.created_by has always held a name (and quotes.mjs stamps a quote's).
-                createdBy: (await getCallerName(auth.userId, orgId)) || null,
+                createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,
             };
             // A taken id — this org's or another's — writes nothing and is answered 409 (state §0.242, as accounts
             // §0.199): it was a primary-key 500.

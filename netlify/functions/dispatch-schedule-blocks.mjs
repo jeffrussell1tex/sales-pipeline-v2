@@ -132,7 +132,7 @@ export const handler = async (event) => {
                 startTime: partial ? data.startTime : null,
                 endTime:   partial ? data.endTime : null,
                 notes:     data.notes     ?? null,
-                createdBy: await getCallerName(userId, orgId),
+                createdBy: await getCallerName(userId, orgId, { fresh: true }),
                 createdAt: new Date(),
                 updatedAt: new Date(),
             };

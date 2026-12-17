@@ -69,7 +69,7 @@ test('saved-reports.mjs: the create stamps the caller\'s member name after the b
     order(post,
         'const payload = sanitize({',
         '...data, orgId, ownerId: userId, config: configFor(data.config, null, delivery),',
-        'ownerName: (await getCallerName(userId, orgId)) || null,',
+        'ownerName: (await getCallerName(userId, orgId, { fresh: true })) || null,',   // read past the cache: stored (§0.365)
         'const [inserted] = await db.insert(savedReports).values(payload).onConflictDoNothing({ target: savedReports.id }).returning();',
         "if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That report id is already in use.' }) };",
         'await auditAs(orgId, userId, {',

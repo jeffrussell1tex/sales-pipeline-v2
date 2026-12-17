@@ -973,7 +973,9 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.363, B10: 58 entries holding 66 sites — Reports' Activity History, its pickers, its deals and its Email to
+// THE CEILING (§0.365, B12a: 57 entries holding 65 sites — the leads PUT's name compare gone onto the owner rule (by id);
+// keepsOwner's blank-over-blank compare kept in sendsHeldName (Q12 A: a held name is never asked), its entry re-marked
+// kept; none added. §0.363, B10: 58 entries holding 66 sites — Reports' Activity History, its pickers, its deals and its Email to
 // owner, moved onto the rule (nine sites); none added. §0.361, B7: 78 entries holding 101 sites — Reports' role gate and its Rep, Team and Territory slice, the
 // Performance leaderboard, the activity grid and the one rep's deals moved onto the rule, the team quota's members with them,
 // App's dead activities list gone; none added. §0.356, B6: 102 entries holding 138 sites — Accounts' Owner filter, its Unassigned and its Mine, and Contacts'
@@ -991,14 +993,13 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 58, sites: 66 };
+const CEILING = { entries: 57, sites: 65 };
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
     ['netlify/functions/_jobRoster.mjs D5 .get(rep.name)', { n: 1, until: 'kept', why: 'a rep\'s manager by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['netlify/functions/_jobRoster.mjs D5 .set(rep)', { n: 1, until: 'kept', why: 'a rep\'s manager by managedReps names — kept (Q11 A: no row holds managedReps)' }],
-    ['netlify/functions/_ownership.mjs D1 sent === held', { n: 1, until: 'kept', why: 'keepsOwner: the name sent back unchanged keeps the stored owner id — a write, kept' }],
-    ['netlify/functions/leads.mjs D1 String(data.assignedTo ?? \'\').trim() === String(existing.assignedTo ?? \'\').trim()', { n: 1, until: 'B12a', why: 'the leads PUT\'s gate (a rep assigns a lead only to themselves) compares the name sent with the name stored — B12a: the gate compares ids (DESIGN.md B12a, leads.mjs:281-287)' }],
+    ['netlify/functions/_ownership.mjs D1 sent === held', { n: 1, until: 'kept', why: 'sendsHeldName (keepsOwner\'s compare, split out in §0.365): the name sent back unchanged is the name the record holds — never asked again (Q12 A), the stored owner kept — a write, kept' }],
     ['netlify/functions/pipeline-alerts.mjs D6 eq(recommendationLog.repName, repName)', { n: 1, until: 'kept', why: 'the alert ledger\'s rows are the recommendation log\'s, by repName — filed (Q14 A)' }],
     ['netlify/functions/public-api.mjs D6 eq(activities.author, params.rep)', { n: 1, until: 'kept', why: 'the public API\'s rep filters match the stored name, as documented — filed (Q14 A)' }],
     ['netlify/functions/public-api.mjs D6 eq(leads.assignedTo, params.assigned_to)', { n: 1, until: 'kept', why: 'the public API\'s rep filters match the stored name, as documented — filed (Q14 A)' }],
@@ -1015,7 +1016,7 @@ const HELD = new Map([
     ['src/App.jsx D3 isRepVisible(opp.salesRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(t.assignedTo)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/components/modals/LeadModal.jsx D1 r === assignee', { n: 1, until: 'B12f', why: 'the lead window\'s load count and pick by assignee name — B12f: by id' }],
-    ['src/components/modals/LeadModal.jsx D5 [l.assignee]', { n: 2, until: 'B12f', why: 'the lead window\'s load count and pick by assignee name — B12f: by id' }],
+    ['src/utils/ownerPicks.js D5 [l.assignee]', { n: 2, until: 'B12f', why: 'the lead window\'s load count by assignee name (leadRoutingOf, moved out of LeadModal.jsx in §0.365\'s review, the same two reads) — B12f: by id' }],
     ['src/components/rails/ContactRail.jsx D8 x.id === row.ownerId', { n: 1, until: 'B12e', why: 'the contact rail draws its owner (ownerNameOf) — the stored Assign Rep name first, else the roster row found by id by hand — B12e: ownerShownOf (added to B12e by B1\'s ledger, DESIGN.md B1 as built)' }],
     ['src/hooks/useOpportunities.js D1 prevOpp?.salesRep !== enrichedData.salesRep', { n: 1, until: 'kept', why: 'the SMS change detection compares the name sent with the name held; the server picks the member by id — kept' }],
     ['src/hooks/useTasks.js D1 editingTask.assignedTo !== taskData.assignedTo', { n: 1, until: 'kept', why: 'the SMS change detection on a task\'s assignee; the server picks by id — kept' }],
@@ -1049,7 +1050,7 @@ const HELD = new Map([
     ['netlify/functions/_jobRoster.mjs D5 .set(u.team)', { n: 1, until: 'kept', why: 'the manager copied on a rep\'s alert, mapped by team name inside one org (team and teamId written together since §0.222) — kept with managerOf (Q11 A)' }],
     ['netlify/functions/_jobRoster.mjs D5 .get(rep.team)', { n: 1, until: 'kept', why: 'the manager copied on a rep\'s alert, found by the rep\'s team name inside one org — kept with managerOf (Q11 A)' }],
     ['netlify/functions/_lib.mjs D4 String(u.name ?? \'\').trim().toLowerCase() === wanted', { n: 1, until: 'kept', why: 'resolveOwnerId — the one place a typed name becomes an id, at a write (409 on two) — kept (DESIGN.md B1, kept at the end)' }],
-    ['netlify/functions/_ownership.mjs D7 !held.trim()', { n: 1, until: 'B12a', why: 'keepsOwner: a blank name sent keeps an owned row only where its stored name is blank too — B12a: a body ownerId equal to the stored one keeps the owner (DESIGN.md B12a, _ownership.mjs:155-166)' }],
+    ['netlify/functions/_ownership.mjs D7 !held.trim()', { n: 1, until: 'kept', why: 'sendsHeldName (§0.365, split out of keepsOwner): a blank name sent is the name the record holds only where its stored name is blank too — kept: Q12 A\'s "a name the record already holds is never asked" needs the text compare, and the owner rule (ownerDecide.js) reads it as `held` (B12a built, CRITIQUE graft 5)' }],
     ['netlify/functions/merge.mjs D1 name === String(surv[key] ?? \'\')', { n: 1, until: 'kept', why: 'mergedOwnerId: the name a merge keeps pairs with the record that held it, its ownerId carried — kept (DESIGN.md B1, kept at the end; wrong only when both records show one text with two owners, §8)' }],
     ['netlify/functions/merge.mjs D1 name === String(arch[key] ?? \'\')', { n: 1, until: 'kept', why: 'mergedOwnerId: the name a merge keeps pairs with the record that held it, its ownerId carried — kept (DESIGN.md B1, kept at the end)' }],
     // §0.355, B5 (Jeff, 14 Dec: "Hold it in the ledger"): a Pipeline saved view kept in this browser holds its rep by name
@@ -1107,6 +1108,7 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
     assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B12f >= 1, JSON.stringify(by));
+    assert.equal(by.B12a, undefined, 'B12a (the owner a save names, by id) is built: its entries are gone or kept (state §0.365)');
     assert.equal(by.B10, undefined, 'B10 (Activity History) is built: its entries are gone (state §0.363)');
     assert.equal(by.B8, undefined, 'B8');
     assert.equal(by.B9, undefined, 'B9');

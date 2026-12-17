@@ -444,9 +444,12 @@ async function restoreEntities(orgId, userId, payload, { source = null, sizeByte
                 catch (e) { errs.push(`${key}: ${e.message}`); }
                 sayRefused(key, table);
             }
-            // Members restored: this function's own roster and caller caches are dropped, as after any write of users in a
-            // request (state §0.205 — _lib.mjs). Each other warm function's 30-second caches — another endpoint resolving
-            // an owner by name — still miss them until they expire, as after every write of users.
+            // Members restored: this function's caller cache is dropped, as after any write of users in a request (state
+            // §0.205 — _lib.mjs invalidateRoster). Since §0.365 the roster is read fresh and the call clears the caller cache
+            // alone — each caller's own id and name. A restore adds a member inactive with no login and overwrites none, so
+            // no cached caller is one it wrote and nothing it clears is stale: the call stays so a later write of users here
+            // (a restore that links or renames) clears it by the rule, with no new site to remember (its harness entries
+            // retired as equivalent, §0.365).
             if (Array.isArray(ents.users) && ents.users.length) invalidateRoster(orgId);
             // A renamed member is reported only once its row is here — a row whose id
             // another org holds was skipped by the insert, and was never restored.

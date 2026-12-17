@@ -137,7 +137,7 @@ test('quotes.mjs: a quote reaches the caller where its deal does; a POST and a P
     assert.ok(s.includes("if (!canApproveQuotes(userRole)) return refuse(403, 'Forbidden: approval statistics are for an Admin or a Manager');"));
     const post = s.slice(s.indexOf("if (event.httpMethod === 'POST') {"), s.indexOf("if (event.httpMethod === 'PUT') {"));
     assert.ok(post.includes('const access = await dealAccess(auth, data.opportunityId);') && post.includes('if (!access.canWrite) return refuse(403,'), 'a quote only on a deal the caller may change');
-    assert.ok(post.includes("status: 'Draft',") && post.includes('createdBy: (await getCallerName(auth.userId, orgId)) || null,'), 'a Draft, by the roster\'s name — never the body\'s (§0.250; tests/maker-quotes.test.mjs)');
+    assert.ok(post.includes("status: 'Draft',") && post.includes('createdBy: (await getCallerName(auth.userId, orgId, { fresh: true })) || null,'), 'a Draft, by the roster\'s name — never the body\'s (§0.250; tests/maker-quotes.test.mjs)');
     const put = s.slice(s.indexOf("if (event.httpMethod === 'PUT') {"), s.indexOf("if (event.httpMethod === 'DELETE') {"));
     assert.ok(put.includes('if (!existing) return refuse(404, NOT_FOUND);'), 'a PUT never creates');
     assert.ok(!/onConflictDoUpdate|\.insert\(quotes\)/.test(put), 'no upsert');
@@ -147,7 +147,7 @@ test('quotes.mjs: a quote reaches the caller where its deal does; a POST and a P
     assert.ok(put.includes('const edit = quoteEditOutcome({ status: from, termsChanged });') && put.includes('if (edit.refusal) return refuse(409, edit.refusal);'));
     assert.ok(put.includes('const moveRefusal = quoteTransitionRefusal({'));
     assert.ok(put.includes('...(accepting ? [syncToOpportunity(orgId, existing.opportunityId, totals.totalValue)] : []),'), 'an accept syncs the stored deal — in the save\'s batch (§0.277)');
-    assert.ok(put.includes("stamps.approvedBy = (await getCallerName(auth.userId, orgId)) || 'Approver';"), 'the approver by name');
+    assert.ok(put.includes("stamps.approvedBy = (await getCallerName(auth.userId, orgId, { fresh: true })) || 'Approver';"), 'the approver by name');
     assert.ok(put.includes("if (moved && to === 'Sent to Customer') stamps.sentAt = new Date();"));
     assert.ok(s.includes("'Sent to Customer': 'quote.sent',") && s.includes("'Rejected / Lost':  'quote.rejected',"), 'the audit words are the stored words');
 });

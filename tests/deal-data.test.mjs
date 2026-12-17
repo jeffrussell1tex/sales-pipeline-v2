@@ -191,7 +191,7 @@ test('WIRING: the endpoint applies a note by compare-and-set, stamps it from the
     assert.ok(branch.length > 0, 'the note branch, before the whole-list refusal');
     assert.ok(s.includes('if (forbiddenPut) return forbiddenPut;') && s.indexOf("if ('note' in data) {") > s.indexOf('if (forbiddenPut) return forbiddenPut;'), 'after the ownership check');
     assert.ok(branch.includes("if (Object.keys(data).some(k => k !== 'id' && k !== 'note')) return { statusCode: 400"), 'a note alone');
-    assert.ok(branch.includes('const me = await resolveCaller(userId, orgId);'), 'the caller from the session, never the body');
+    assert.ok(branch.includes('const me = await resolveCaller(userId, orgId, { fresh: true });'), 'the caller from the session, never the body — read past the cache, the author stored (§0.365)');
     assert.ok(branch.includes("const applied = applyNoteOp(stored.comments, op, { me, now: new Date().toISOString(), newId: 'note_' + crypto.randomUUID(), names });"));
     // Moved pin (§0.275): only while the deal is still the caller's or nobody's.
     assert.ok(branch.includes('.where(and(eq(opportunities.id, data.id), eq(opportunities.orgId, orgId), notesStill(stored.comments), mine))'), 'the compare-and-set, in this org, while still the caller\'s or nobody\'s');
@@ -225,7 +225,7 @@ test('WIRING: the screens send operations and dealBody; the drag no history; the
     // (tests/restore-created.test.mjs runs restoreBody).
     assert.ok(undo.includes('body: JSON.stringify(restoreBody(c, answered.get(c.id))),'), 'the Undo marks a restore (Q4)');
     const c = code(read('netlify/functions/contacts.mjs'));
-    assert.ok(c.includes('const newRow = data.restore === true'), 'the restore mark read');
+    assert.ok(c.includes("const owner = await ownerDecided({ entity: 'contact', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), restore: data.restore === true });"), 'the restore mark read (the owner rule\'s restore step, §0.365)');
     assert.ok(!c.includes("data.restore === true && userRole === 'Admin'"), 'for any role that may delete (Q4)');
 });
 

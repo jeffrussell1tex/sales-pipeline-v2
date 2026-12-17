@@ -99,7 +99,7 @@ test('§0.316 the source: the date read off a body in one place — after the id
     assert.ok(post.includes(ID) && post.indexOf(ID) < post.indexOf(CHECK), 'read after the id check');
     assert.ok(post.includes(CHECK) && post.indexOf(CHECK) < post.indexOf(REFUSE), 'refused at once, naming the field');
     assert.ok(post.includes(REFUSE) && post.indexOf(REFUSE) < post.indexOf(PLACED), 'before the org is read');
-    assert.ok(post.includes("                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}) }\n                : await stampOwnerId("), 'written in the restore row alone, as text, held to now');
+    assert.ok(post.includes("                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write }\n                : { ...sanitize(data), accountTier"), 'written in the restore row alone, as text, held to now');   // moved in §0.365: the owner rule's write after it
     assert.equal(src.split('data.createdAtText').length - 1, 1, 'read off a body once');
     assert.equal(src.split('createdAt:').length - 1, 1, 'written once');
     assert.ok(!/data\.createdAt\b|new Date\(data\.|storedDate/.test(src), 'no Date made of a body, no round trip');

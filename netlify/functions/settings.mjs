@@ -661,6 +661,9 @@ const handle = async (event, retry) => {
             const membersRenamed = renamedRows.reduce((n, rows) => n + rows.length, 0);
             const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
             const carriedWords = `${many(dealsCarried, 'deal')}, ${many(rulesCarried, 'automation')}, ${many(reportsCarried, 'saved report')}`;
+            // Members renamed: this function's caller cache is dropped, as after any write of users (_lib.mjs invalidateRoster).
+            // Since §0.365 it holds each caller's own id and name alone (the roster is read fresh), and a team rename writes
+            // neither — kept so a write of users here clears it by the rule (its harness entry retired as equivalent, §0.365).
             if (membersRenamed) invalidateRoster(orgId);
 
             // Audit the write. Org-wide config changes are exactly the kind of

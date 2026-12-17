@@ -24,9 +24,29 @@ const requests = (table, row, change) => {
     ];
 };
 
+// The owner a save names (state §0.365): a deactivated member and two members of one name, after the caller (the fakes
+// answer the first row as the caller).
+const roster365 = [...users,
+    { id: 'usr_dee', clerkUserId: 'user_dee', orgId: 'org_a', name: 'Dee Crm1', email: 'dee@example.com', role: 'User', active: false, profile: { status: 'Deactivated' } },
+    { id: 'usr_twin1', clerkUserId: 'user_twin1', orgId: 'org_a', name: 'Twin Crm1', email: 't1@example.com', role: 'User', active: true },
+    { id: 'usr_twin2', clerkUserId: 'user_twin2', orgId: 'org_a', name: 'Twin Crm1', email: 't2@example.com', role: 'User', active: true }];
+const owners = (table, row, nameKey, create) => {
+    const on = (r) => ({ users: roster365, [table]: [r] });
+    return [
+        { what: 'a save naming a name no member holds (§0.365)', method: 'PUT', body: { id: 'x1', [nameKey]: 'Nobody Crm1' }, rows: on(own(row)), userId },
+        { what: 'a create naming a name no member holds', method: 'POST', body: { ...create, [nameKey]: 'Nobody Crm1' }, rows: { users: roster365 }, userId },
+        { what: 'a save naming a deactivated member', method: 'PUT', body: { id: 'x1', [nameKey]: 'Dee Crm1' }, rows: on(own(row)), userId },
+    ];
+};
+
 export const REQUESTS = {
-    accounts: requests('accounts', account, { city: 'Dallas' }),
+    accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' })],
     activities: requests('activities', activity, { notes: 'Left a message' }),
-    contacts: requests('contacts', contact, { city: 'Dallas' }),
-    tasks: requests('tasks', task, { priority: 'High' }),
+    contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }),
+        // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
+        { what: "a rep naming a name two members hold on another rep's contact", method: 'PUT', body: { id: 'x1', assignedRep: 'Twin Crm1' }, rows: { users: roster365, contacts: [other(contact)] }, userId }],
+    tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }),
+        // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.
+        { what: "a delete's Undo of a task whose owner is deactivated", method: 'POST', body: { id: 'n1', title: 'Call', restore: true, ownerId: 'usr_dee', assignedTo: 'Dee Crm1' },
+            rows: (op) => ({ users: roster365, tasks: op.kind === 'insert' ? [{ ...task, id: 'n1', ownerId: 'usr_dee', assignedTo: 'Dee Crm1' }] : [] }[op.table] || []), userId }],
 };
