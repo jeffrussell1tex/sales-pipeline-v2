@@ -195,9 +195,14 @@ test('an explicit null still clears — field-present semantics, not field-prote
 // them was not tested.
 
 test('REGRESSION — an ARRAY body inserts every row instead of returning 400', async () => {
+    // Repointed §0.369: an import's Assigned To is the single saves' rule — a name no member holds ('Rep One', this test's
+    // name before) refuses the whole file, nothing written; the rows name a member of the org.
+    const nobody = await handler(ev(A, 'POST', [{ id: 'lead_A_bulk0', firstName: 'Bulk', lastName: 'Zero', status: 'New', assignedTo: 'Rep One' }]));
+    assert.equal(nobody.statusCode, 400, 'a name no member holds refuses the file');
+    assert.equal((await db.select().from(leads).where(eq(leads.id, 'lead_A_bulk0'))).length, 0, 'nothing written');
     const batch = [
-        { id: 'lead_A_bulk1', firstName: 'Bulk', lastName: 'One',   status: 'New',       source: 'Referral', assignedTo: 'Rep One' },
-        { id: 'lead_A_bulk2', firstName: 'Bulk', lastName: 'Two',   status: 'Contacted', source: 'Web Form', assignedTo: 'Rep One' },
+        { id: 'lead_A_bulk1', firstName: 'Bulk', lastName: 'One',   status: 'New',       source: 'Referral', assignedTo: 'Itest Rep A' },
+        { id: 'lead_A_bulk2', firstName: 'Bulk', lastName: 'Two',   status: 'Contacted', source: 'Web Form', assignedTo: 'Itest Rep A' },
         { id: 'lead_A_bulk3', firstName: 'Bulk', lastName: 'Three', status: 'New',       source: 'Referral', assignedTo: '' },
     ];
     const res = await handler(ev(A, 'POST', batch));

@@ -8,6 +8,7 @@ import { receiptFromError, describeReceipt, describeOwners } from '../../utils/i
 import { failureWords } from '../../utils/refusalWords.js';
 import { parseCsv, readCsvFile, NOT_UTF8 } from '../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
 import { leadRowsOf, planLeadImport, pastedTextRefusal } from '../../utils/leadImport.js';   // each row by its row in the file (state §0.337)
+import { importOwnerWords } from '../../utils/importRows';   // whose the leads are (state §0.369)
 
 const LEAD_FIELDS = [
     { key: 'firstName',    label: 'First Name',     required: true },
@@ -35,7 +36,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
     const [pasteText, setPasteText]     = useState('');   // read on its button, never at a keystroke (state §0.337)
     // Escape closes it, as its × does — never mid-import (state §0.186) — while no layer
     // above the draggable windows is open.
-    const { escapeBlocked } = useApp();
+    const { escapeBlocked, canSeeAll } = useApp();   // canSeeAll: an Admin's or a Manager's blank goes to the pool, a Sales Rep's is hers (state §0.369)
     // Held, too, while another window is drawn over this one (state §0.252; guide §18b80 rule 5) — read at key time.
     useEscapeLayer(true, () => { if (!importing) onClose(); }, () => escapeBlocked('draggable') || !onTop());
     const fileRef = useRef();
@@ -264,6 +265,8 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                             failed import set an error nobody could see and the
                             modal simply sat there having done nothing. */}
                         {parseError && <div style={{ background:`${T.danger}14`, border:`1px solid ${T.danger}33`, borderRadius:'8px', padding:'0.75rem', color:T.danger, fontSize:'0.8125rem', marginBottom:'1rem' }}>{parseError}</div>}
+                        {/* Whose the leads are (state §0.369; PLAN step 31, C-3). */}
+                        {preview.leads.length > 0 && <div style={{ fontSize:'0.8125rem', color:T.inkMid, background:T.surface2, borderRadius:'8px', padding:'0.625rem 0.875rem', marginBottom:'1rem' }}>{importOwnerWords('leads', canSeeAll)}</div>}
                         <div style={{ display:'flex', gap:'0.75rem', marginBottom:'1rem', flexWrap:'wrap' }}>
                             <div style={{ background:`${T.ok}18`, border:`1px solid ${T.ok}40`, borderRadius:'8px', padding:'0.5rem 0.875rem', textAlign:'center' }}>
                                 <div style={{ fontSize:'1.25rem', fontWeight:'800', color:T.ok }}>{preview.added}</div>

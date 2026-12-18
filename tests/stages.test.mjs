@@ -386,7 +386,7 @@ test('THE GUARD: every write of a deal asks the one rule, in order, and answers 
     assert.equal(count(o, 'if (inStage.error) return { statusCode: inStage.status, headers, body: JSON.stringify({ error: inStage.error, field: inStage.field }) };'), 2);
     assert.equal(count(o, 'if (inStages.error) return { statusCode: inStages.status, headers, body: JSON.stringify({ error: inStages.error, field: inStages.field, ids: inStages.ids }) };'), 2);
     const order = (src, ...xs) => { let at = -1; for (const x of xs) { const i = src.indexOf(x, at + 1); assert.ok(i > at, x); at = i; } };
-    order(o, 'await checkStages(people.rows, orgId, { create: true });', 'people.rows = inStages.rows;', 'await stampOwnerIds(people.rows.map(',
+    order(o, 'await checkStages(people.rows, orgId, { create: true });', 'people.rows = inStages.rows;', 'const owned = { rows: people.rows.map(',   // repointed §0.369
         'await checkStages([data], orgId, { create: true });', 'data.stage = inStage.rows[0].stage;', 'const named = { ...data, ...people.set };',
         'await checkStages(data, orgId, { priors, mayAsk: mayNameSeen });', 'data.splice(0, data.length, ...inStages.rows);', 'const staged = applyStageChanges(',
         'await checkStages([data], orgId, { priors: new Map([[data.id, existing]]) });', "if ('stage' in inStage.rows[0]) data.stage = inStage.rows[0].stage; else delete data.stage;", 'const move = stageMoveOf(existing, data, {');

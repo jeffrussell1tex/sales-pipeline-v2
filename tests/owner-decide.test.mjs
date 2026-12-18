@@ -484,9 +484,17 @@ test('THE GUARD: every ownerDecided hands in the RAW body, its entity, the calle
         }
     }
     const deals = read('netlify/functions/opportunities.mjs');
+    // Moved in §0.369: the bulk POST asks too (create: true) — the PUT's call is the one with its priors.
     const bulk = callsIn(deals, ['ownersDecided']);
-    assert.equal(bulk.length, 1);
-    const b = deals.slice(bulk[0].start, bulk[0].end);
+    assert.equal(bulk.length, 2);
+    const b = bulk.map((c) => deals.slice(c.start, c.end)).find((t) => t.includes('priors'));
+    assert.ok(bulk.map((c) => deals.slice(c.start, c.end)).some((t) => t.startsWith('ownersDecided(data, {') && t.includes('create: true') && t.includes("gate: 'deal'") && t.includes('canSeeAll: canSeeAll(userRole)')), 'the bulk create: the RAW rows, its gate, the role\'s own predicate');
+    for (const [f, entity, gate] of [['leads', 'lead', "gate: 'lead'"], ['contacts', 'contact', null], ['accounts', 'account', null]]) {
+        const src = read(`netlify/functions/${f}.mjs`);
+        const cs = callsIn(src, ['ownersDecided']).map((c) => src.slice(c.start, c.end));
+        assert.equal(cs.length, 1, `${f}: the bulk create alone (§0.369)`);
+        assert.ok(cs[0].startsWith('ownersDecided(data, {') && cs[0].includes(`entity: '${entity}'`) && cs[0].includes('create: true') && cs[0].includes('canSeeAll: canSeeAll(userRole)') && (gate ? cs[0].includes(gate) : !cs[0].includes('gate:')), `${f}: ${cs[0]}`);
+    }
     for (const t of ["entity: 'opportunity'", 'canSeeAll: canSeeAll(userRole)', "gate: 'deal'", 'priors', 'mayAsk: (r) => mayName(r) && !hidden.has(r.id)', 'labelOf: (r) => priors.get(r.id)?.opportunityName']) assert.ok(b.includes(t), t);
 });
 
@@ -533,6 +541,7 @@ test('THE GUARD (graft 3): every stored maker or rep name is read past the calle
     const FRESH = {
         '_lib.mjs': 3, 'dispatch-plan-visits.mjs': 1, 'dispatch-schedule-blocks.mjs': 1, 'documents.mjs': 3, 'opportunities.mjs': 5,
         'products.mjs': 1, 'quotes.mjs': 2, 'recommendation-log.mjs': 1, 'saved-reports.mjs': 1, 'spiff-claims.mjs': 4,   // §0.367: the GET's own claims, the POST's and the PUT's rep, the approver's label
+        'activities.mjs': 1,   // §0.369: an activity's author, by id, the caller's roster name stored beside it
     };
     const seen = {}, fresh = {}, handedOn = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs'))) {

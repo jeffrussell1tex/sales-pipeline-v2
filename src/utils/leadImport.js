@@ -51,7 +51,8 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
         const id = 'lead_' + crypto.randomUUID() + '_' + i;
         leads.push({ id, firstName, lastName, company: get('company'), title: get('title'),
             email: shown, phone: get('phone'), source, status, score,
-            estimatedARR: estARR, assignedTo: get('assignedTo'), notes: get('notes') });
+            estimatedARR: estARR, assignedTo: get('assignedTo'), notes: get('notes'),
+            _row: row });   // its row in the file, never sent — the import's check names a refused row by it (state §0.369)
         if (email) firstRowOf.set(email, row);
     });
     return { leads, added: leads.length, missingName, duplicates, errors };

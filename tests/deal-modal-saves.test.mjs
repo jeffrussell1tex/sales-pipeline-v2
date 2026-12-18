@@ -33,7 +33,8 @@ test('ModalLayer: the deal modal logs, deletes and notes through the hooks — n
     const src = read('src/components/layout/ModalLayer.jsx');
     const props = between(src, '<OpportunityModal', 'onClose={() => {');
     // Moved in §0.261 (Part 6): the form's id, kept across its presses.
-    assert.ok(props.includes("onSaveActivity={(activityData) => handleLogActivity({ ...activityData, id: activityData.id || ('id_' + crypto.randomUUID()), createdAt: new Date().toISOString(), author: currentUser || '' })}"));
+    assert.ok(props.includes("onSaveActivity={(activityData) => handleLogActivity({ ...activityData, id: activityData.id || ('id_' + crypto.randomUUID()), createdAt: new Date().toISOString() })}"));   // repointed §0.369: who logs it is the server's, by id — no author sent
+    assert.ok(!props.includes('author: currentUser'), 'REGRESSION (§0.369): the deal History tab sent a name as the author');
     assert.ok(props.includes('onDeleteActivity={(activityId) => handleDeleteActivity(activityId)}'));
     // Since §0.236 each is one operation the server applies (tests/deal-data.test.mjs holds the rule).
     assert.ok(props.includes("onSaveComment={(oppId, text) => saveNotes(oppId, { op: 'add', text })}"));

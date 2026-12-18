@@ -12,7 +12,7 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { dealEventData } from '../../src/utils/automationEvents.js';
 import {
     serverErrorBody, writeAudit, auditAs, getCallerName, getCallerId, bulkInsert, bulkUpsert, assertOwnership,
-    stampOwnerIds, ambiguousOwnerResponse, importerOwners,
+    ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     resolveCaller, memberNamesOf,
     ownIdTaken, ownerWriteFilter,
@@ -55,7 +55,8 @@ import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 // org whose own ids differ does not have.
 const blankPipelineOff = (d) => { if (!d || typeof d !== 'object' || !('pipelineId' in d) || d.pipelineId) return d; const { pipelineId: _blank, ...rest } = d; return rest; };
 // A `?check=true` on the deals bulk saves (state §0.366): a list of rows, its every refusal, nothing written.
-export const CHECK_LIST_WORDS = 'A check takes a list of rows.';
+import { CHECK_LIST_WORDS } from '../../src/utils/importCheck.js';   // one copy of the words (state §0.369)
+export { CHECK_LIST_WORDS };
 const isCheck = (event) => event?.queryStringParameters?.check === 'true';
 const checkPassed = (data, headers) => ({ statusCode: 200, headers, body: JSON.stringify({ checked: data.length }) });
 const DEAL_LINKS = [{ key: 'contactIds', kind: 'contact', shape: 'many' }, { key: 'pipelineId', kind: 'pipeline' }];
@@ -412,22 +413,25 @@ export const handler = async (event) => {
                 const likely = decideProbabilities(people.rows);   // each row's probability, a whole 0-100 or none (state §0.300)
                 if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field, ids: likely.ids }) };
                 people.rows = likely.rows;
-                // A deal naming no Sales Rep with an ownerId is that member's, by id (Q11, state §0.216 — importerOwners, _lib.mjs).
-                const importer = await importerOwners(people.rows, orgId, 'opportunity');
-                if (importer.error) return { statusCode: importer.status, headers, body: JSON.stringify({ error: importer.error, field: importer.field, ids: importer.ids }) };
+                // Every row's owner by the single saves' rule (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four imports",
+                // "Refuse whole file"): a Sales Rep named is an active, joined member of this org, by id or by a name one
+                // member holds; a Sales Rep's rows name only herself. A blank Sales Rep is the importer's by id — or, where the
+                // row sends `ownerId: null` (the screen's "Rows with no Sales Rep go to: Unassigned", "Pick on the import"),
+                // none, an Admin's or a Manager's alone. A row naming any other refuses the file whole, each row named.
+                const owners = await ownersDecided(data, { entity: 'opportunity', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'deal', create: true, labelOf: (r) => r.opportunityName });
+                const ownerRefusal = ownerAnswer(owners, headers);
+                if (ownerRefusal) return ownerRefusal;
                 if (checking) return checkPassed(data, headers);   // every refusal asked, nothing written (state §0.366)
                 // Same unbatched single statement as accounts/contacts — the
                 // handoff named two files, this is the third. See bulkInsert in
                 // _lib.mjs (18b8).
-                const owned = await stampOwnerIds(people.rows.map(d => sanitize({ ...d, createdDate: createdDayOf(d) })), 'opportunity', { clerkUserId: userId, orgId });
-                owned.rows = importer.stamp(owned.rows);
+                // Each row written with the owner decided for it (both columns, from one roster row).
+                const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };
                 // Who made each deal is the importer (state §0.250; guide §18b125 rule 2): their member name on every row,
                 // never the row's own; none when the importer is no member of this org.
                 const maker = await getCallerName(userId, orgId, { fresh: true });   // stored: read past the cache (§0.365)
                 owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));
                 const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId });
-                result.ambiguousOwners = owned.ambiguousOwners;
-                result.unmatchedOwners = owned.unmatchedOwners;
                 // Each deal written scored (AI scoring batch 2A); the screens reload the deals after an import.
                 await rescoreDeals(orgId, result.insertedIds);
                 return { statusCode: 201, headers, body: JSON.stringify(result) };

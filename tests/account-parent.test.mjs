@@ -668,7 +668,8 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     const src = read('netlify/functions/accounts.mjs');
     assert.ok(src.includes("import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';"));   // moved in §0.316: the created date as text
     assert.ok(src.includes("import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';"));
-    assert.ok(src.includes('    stampOwnerIds, rekeyBulkOwners, ambiguousOwnerResponse,\n    ownerDecided, ownerAnswer,'), "J6: a restore's owner is read in this org's roster (the owner rule, §0.365)");
+    assert.ok(src.includes('    rekeyBulkOwners, ambiguousOwnerResponse,\n    ownerDecided, ownersDecided, ownerAnswer,'),   // repointed §0.369: stampOwnerIds gone, the import's rows by the rule
+        "J6: a restore's owner is read in this org's roster (the owner rule, §0.365)");
     const rule = between(src, "// ── An account's parent and tier", 'export const handler');
     assert.ok(!/readScope|getCallerId|crmReadScope/.test(rule), "the org's rows decide, never the caller's read scope");
     const tree = between(src, 'const orgTreeOf = (orgId) => db.select({', ';\n');

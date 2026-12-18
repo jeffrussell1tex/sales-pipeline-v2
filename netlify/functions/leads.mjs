@@ -8,10 +8,11 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { leadEventData } from '../../src/utils/automationEvents.js';
 import { fromWebForm } from '../../src/utils/webToLead.js';
 import { convertedAtRefused, firstConversion } from '../../src/utils/leadConversion.js';   // the converted date is the server's (state §0.343)
+import { checkOf, checkPassedOf, checkNotListOf } from '../../src/utils/importCheck.js';   // the import's whole-file check (state §0.369)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkInsert, assertOwnership,
-    stampOwnerIds, ambiguousOwnerResponse,
-    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
+    ambiguousOwnerResponse,
+    ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
 import { deletionAudit } from './_audit.mjs';
@@ -121,6 +122,10 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
+            // The leads import's whole-file check (state §0.369; PLAN step 31): `?check=true` runs the bulk branch's every
+            // refusal and stops before its write, as the deals import's (state §0.366). A single body is never checked.
+            const checking = checkOf(event) === 'true';
+            if (checking && !Array.isArray(data)) return checkNotListOf(headers);
 
             // Bulk insert — body is an array. The CSV importer has always sent
             // one, and this branch did not exist: an array has no `.id`, so
@@ -129,11 +134,19 @@ export const handler = async (event) => {
             // import had therefore never worked. Mirrors the accounts and
             // contacts POST branches (18b8).
             if (Array.isArray(data)) {
-                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ leads: [], inserted: 0, failed: [] }) };
+                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { leads: [], inserted: 0, failed: [] }) };
                 if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // A lead's converted date is the server's (state §0.343): a batch naming one is refused whole, naming its rows.
                 const dated = data.filter(d => convertedAtRefused(d, null));
                 if (dated.length) return { statusCode: 400, headers, body: JSON.stringify({ ...convertedAtRefused(dated[0], null), ids: dated.map(d => d.id) }) };
+                // Every row's assignee by the single create's rule (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
+                // imports", "Refuse whole file", "As creating one"): a name is an active, joined member of this org that one
+                // member holds; a Sales Rep's rows name only herself, and her blank is hers; an Admin's or a Manager's blank
+                // goes to the unassigned pool. A row naming any other refuses the file whole, each row named.
+                const owners = await ownersDecided(data, { entity: 'lead', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'lead', create: true, labelOf: (r) => [r.firstName, r.lastName].map(x => String(x ?? '').trim()).filter(Boolean).join(' ') || r.company });
+                const ownerRefusal = ownerAnswer(owners, headers);
+                if (ownerRefusal) return ownerRefusal;
+                if (checking) return checkPassedOf(data, headers);   // every refusal asked, nothing written (state §0.369)
 
                 // Config read ONCE for the batch, not once per row.
                 const cfgBulk = await getLeadScoring(orgId);
@@ -147,16 +160,13 @@ export const handler = async (event) => {
                     // lead, which at 400 rows a chunk is the difference between
                     // finishing and hitting the function timeout.
                     const sc = scoreLead({ ...clean, createdAt: nowIso }, cfgBulk, Date.now(), []);
-                    return { ...clean, ...(sc ? { ...sc, scoreUpdatedAt: new Date() } : {}) };
+                    return { ...clean, ...(sc ? { ...sc, scoreUpdatedAt: new Date() } : {}), ...owners.decided.get(d.id).write };
                 });
 
                 // Chunked with per-row isolation by bisection — see bulkInsert
                 // in _bulk.mjs (18b8). One malformed row no longer discards the
                 // whole import.
-                const owned = await stampOwnerIds(rows, 'lead', { clerkUserId: userId, orgId });
-                const result = await bulkInsert({ table: leads, rows: owned.rows, orgId });
-                result.ambiguousOwners = owned.ambiguousOwners;
-                result.unmatchedOwners = owned.unmatchedOwners;
+                const result = await bulkInsert({ table: leads, rows, orgId });
 
                 // Deliberately no lead.created webhook or automation dispatch on
                 // this path: firing N of them inline would exceed the same time
@@ -174,7 +184,7 @@ export const handler = async (event) => {
             // name THEMSELVES; any other name is refused 403. A canSeeAll caller whose payload MENTIONS assignedTo and
             // leaves it blank means deliberately UNASSIGNED — the request-flow pool seed; an ABSENT key keeps
             // caller-owns-what-they-create. A member named is an active member of this org, refused in words otherwise
-            // (Q12 A). (The bulk/import branch above keeps the older rule — Q12 "file imports filed".)
+            // (Q12 A). The bulk/import branch above asks the same rule of every row since §0.369.
             const owner = await ownerDecided({ entity: 'lead', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), gate: 'lead' });
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;

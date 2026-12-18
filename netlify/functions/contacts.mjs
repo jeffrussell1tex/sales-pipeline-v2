@@ -7,8 +7,8 @@ import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
-    stampOwnerIds, rekeyBulkOwners, ambiguousOwnerResponse, importerOwners,
-    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
+    rekeyBulkOwners, ambiguousOwnerResponse,
+    ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
 import { ownerColumnOf } from './_ownership.mjs';
@@ -18,6 +18,7 @@ import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a mer
 import { partialRows } from './_sanitize.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { checkLinks, checkBulkLinks, clearStrayLinks } from './_links.mjs';
+import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
 
 // The links a contact stores, each a live row of this org when a write names it anew (state §0.199):
 // its account, and the contacts on its org chart.
@@ -106,10 +107,27 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
+            // The contacts import's owner check (state §0.369; PLAN step 31): `?check=owners` decides every row's owner, below,
+            // and stops — the rows name companies the import makes first, so their links are asked at the write. A whole-file
+            // check (`?check=true`) is refused here, never taken as a write (the review of §0.369).
+            const check = checkOf(event);
+            if (check === 'true') return checkOwnersOnlyOf(headers);
+            const checking = check === 'owners';
+            if (checking && !Array.isArray(data)) return checkNotListOf(headers);
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
-                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ contacts: [], inserted: 0, failed: [] }) };
+                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { contacts: [], inserted: 0, failed: [] }) };
                 if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                // Every row's owner by the single create's rule, first (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
+                // imports", "Refuse whole file"): an Assign Rep named, or an owner by id, is an active, joined member of this
+                // org that one member holds. A blank goes where the import's "New contacts go to:" says — the importer by id
+                // (the default), a member by id, or an Admin's or a Manager's Unassigned sent as a null id; a row asking nothing
+                // the importer's (importBlankOf). A row naming any other refuses the file whole, each row named — before anything
+                // is read or written.
+                const owners = await ownersDecided(data, { entity: 'contact', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), create: true, labelOf: (r) => [r.firstName, r.lastName].map(x => String(x ?? '').trim()).filter(Boolean).join(' ') || r.email });
+                const ownerRefusal = ownerAnswer(owners, headers);
+                if (ownerRefusal) return ownerRefusal;
+                if (checking) return checkPassedOf(data, headers);   // the owners asked, nothing written (state §0.369)
                 // Chunked with per-row isolation by bisection — see bulkInsert in
                 // _lib.mjs (18b8). The removed onConflictDoNothing() could never
                 // fire: the only unique constraint is the id primary key and every
@@ -122,13 +140,8 @@ export const handler = async (event) => {
                 const taken = new Set((await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.orgId, orgId), inArray(contacts.id, batchIds)))).map(r => r.id));
                 const linked = await checkBulkLinks(CONTACT_LINKS, data, orgId, { also: { kind: 'contact', ids: new Set(batchIds.filter(id => !taken.has(id))) } });
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field, ids: linked.ids }) };
-                // A contact naming no rep with an ownerId is that member's, by id — the contact import's new contacts
-                // are the importer's (state §0.217; Jeff, 30 Oct: "Imported contacts become the owners"); an id that
-                // is no member of this org refuses the request whole (importerOwners, _lib.mjs).
-                const importer = await importerOwners(linked.rows, orgId, 'contact');
-                if (importer.error) return { statusCode: importer.status, headers, body: JSON.stringify({ error: importer.error, field: importer.field, ids: importer.ids }) };
-                const owned = await stampOwnerIds(linked.rows.map(d => sanitize(d)), 'contact', { clerkUserId: userId, orgId });
-                owned.rows = importer.stamp(owned.rows);
+                // Each row written with the owner decided for it, above (both columns, from one roster row).
+                const owned = { rows: linked.rows.map(d => ({ ...sanitize(d), ...owners.decided.get(d.id).write })) };
                 const result = await bulkInsert({ table: contacts, rows: owned.rows, orgId });
                 // A row of the batch that did not land leaves no link to it: an org-chart entry naming one is
                 // cleared (state §0.199 — the batch's own rows were counted live).
@@ -137,8 +150,6 @@ export const handler = async (event) => {
                     result.linksCleared = swept.cleared;
                     if (swept.failed.length) result.linksNotChecked = swept.failed;   // said, not left silent
                 }
-                result.ambiguousOwners = owned.ambiguousOwners;
-                result.unmatchedOwners = owned.unmatchedOwners;
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert

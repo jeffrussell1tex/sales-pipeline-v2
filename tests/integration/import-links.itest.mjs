@@ -247,33 +247,44 @@ test("3b: a deals bulk create links each row by the single save's rule — an id
     assert.equal(r.body.error, 'A row id is sent twice in one batch.');
 });
 
+// REVERSED §0.369 (PLAN step 31): the bulk create is the single saves' rule — a name beside an id of another member is
+// a 409 `stale` refusing the file whole (it was "a name sent wins"; no screen sends both), and a refusal names its rows in
+// the rule's words with its code. The rest of the run: tests/integration/import-owners.itest.mjs.
 test("3b, Q11: a new deal naming no Sales Rep is the importer's by id — a member of this org, its name stamped with it; another id refuses the request; a Sales Rep named is resolved by name", async () => {
-    let r = await call(WHO.admin, 'POST', [newDeal('q_mine', { accountId: SHELL, ownerId: USR_REP }), newDeal('q_named', { accountId: SHELL, salesRep: 'Other Rep', ownerId: USR_REP })], A, dealsFn);
+    let r = await call(WHO.admin, 'POST', [newDeal('q_mine', { accountId: SHELL, ownerId: USR_REP }), newDeal('q_named', { accountId: SHELL, salesRep: 'Other Rep' })], A, dealsFn);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const mine = await deal(ID('q_mine'));
     assert.deepEqual([mine.ownerId, mine.salesRep], [USR_REP, 'Karen Imp'], 'the id and the name together');
     const named = await deal(ID('q_named'));
-    assert.deepEqual([named.ownerId, named.salesRep], [USR_REP2, 'Other Rep'], 'a name sent wins');
+    assert.deepEqual([named.ownerId, named.salesRep], [USR_REP2, 'Other Rep'], 'a name resolved by name');
+    r = await call(WHO.admin, 'POST', [newDeal('q_ok2', { accountId: SHELL }), newDeal('q_pair', { accountId: SHELL, salesRep: 'Other Rep', ownerId: USR_REP })], A, dealsFn);
+    assert.deepEqual([r.status, r.body.code, r.body.ids], [409, 'stale', [ID('q_pair')]], JSON.stringify(r.body));
+    assert.equal(await deal(ID('q_ok2')), undefined, 'refused whole');
     r = await call(WHO.admin, 'POST', [newDeal('q_ok', { accountId: SHELL }), newDeal('q_stranger', { accountId: SHELL, ownerId: 'usr_itest_imp3_nobody' })], A, dealsFn);
     assert.equal(r.status, 400, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { error: 'That owner is not a member of your organization.', field: 'ownerId', ids: [ID('q_stranger')] });
+    assert.deepEqual([r.body.code, r.body.field, r.body.ids], ['notMember', 'ownerId', [ID('q_stranger')]]);
+    assert.ok(r.body.error.startsWith('These rows') && r.body.error.includes('Nothing was saved.'), r.body.error);
     assert.equal(await deal(ID('q_ok')), undefined, 'refused whole');
 });
 
 test("§0.217: a new contact naming no rep is the importer's by id — a member of this org, its name stamped with it; a rep named is resolved by name; a member of org B, or no member, refuses the request whole, nothing written", async () => {
     const newCon = (k, extra = {}) => ({ id: ID(k), firstName: 'Imp', lastName: k, ...extra });
     const con = async (id) => (await db.select().from(contacts).where(eq(contacts.id, id)))[0];
-    let r = await call(WHO.karen, 'POST', [newCon('c_mine', { ownerId: USR_REP }), newCon('c_named', { assignedRep: 'Other Rep', ownerId: USR_REP }), newCon('c_none')], A, contactsFn);
+    // REVERSED §0.369: a name beside another member's id is a 409 `stale` (it was "a name sent wins"), and a contact with no
+    // id and no name is the importer's by id (it was unassigned) — the single create's rule.
+    let r = await call(WHO.karen, 'POST', [newCon('c_pair', { assignedRep: 'Other Rep', ownerId: USR_REP })], A, contactsFn);
+    assert.deepEqual([r.status, r.body.code, r.body.ids], [409, 'stale', [ID('c_pair')]], JSON.stringify(r.body));
+    r = await call(WHO.karen, 'POST', [newCon('c_mine', { ownerId: USR_REP }), newCon('c_named', { assignedRep: 'Other Rep' }), newCon('c_none')], A, contactsFn);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const mine = await con(ID('c_mine'));
     assert.deepEqual([mine.ownerId, mine.assignedRep], [USR_REP, 'Karen Imp'], 'the id and the name together (REGRESSION: the id dropped, the contact unassigned)');
     const named = await con(ID('c_named'));
-    assert.deepEqual([named.ownerId, named.assignedRep], [USR_REP2, 'Other Rep'], 'a name sent wins');
-    assert.equal((await con(ID('c_none'))).ownerId, null, 'no id, no name: unassigned, as before');
+    assert.deepEqual([named.ownerId, named.assignedRep], [USR_REP2, 'Other Rep'], 'a name resolved by name');
+    assert.deepEqual([(await con(ID('c_none'))).ownerId, (await con(ID('c_none'))).assignedRep], [USR_REP, 'Karen Imp'], 'no id, no name: the importer\'s (§0.369)');
     for (const stranger of [USR_B, 'usr_itest_imp3_nobody']) {
         r = await call(WHO.admin, 'POST', [newCon('c_ok'), newCon('c_stranger', { ownerId: stranger })], A, contactsFn);
         assert.equal(r.status, 400, JSON.stringify(r.body));
-        assert.deepEqual(r.body, { error: 'That owner is not a member of your organization.', field: 'ownerId', ids: [ID('c_stranger')] }, stranger === USR_B ? "org B's member is none of A's" : 'no member at all');
+        assert.deepEqual([r.body.code, r.body.field, r.body.ids], ['notMember', 'ownerId', [ID('c_stranger')]], stranger === USR_B ? "org B's member is none of A's" : 'no member at all');
         assert.equal(await con(ID('c_ok')), undefined, 'refused whole');
     }
 });

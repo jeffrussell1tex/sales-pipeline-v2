@@ -51,14 +51,41 @@ const picks = (table, row) => {
     ];
 };
 
+// The accounts and contacts imports (state §0.369, PLAN step 31): every new row's owner checked by ?check=owners before
+// anything is made, by the single saves' rule — a name for a deactivated member refused whole; no gate (a rep may name any
+// member who can own records, as on the rail); one record, not a list, is no check.
+const imports = (table, nameKey, create) => [
+    { what: "a check of a bulk create's owners naming a deactivated member (§0.369)", method: 'POST', qs: { check: 'owners' }, body: [{ ...create, [nameKey]: 'Dee Crm1' }], rows: { users: roster365 }, userId },
+    { what: "a check of a bulk create's owners naming another member by id (§0.369)", method: 'POST', qs: { check: 'owners' }, body: [{ ...create, ownerId: 'usr_twin1' }], rows: { users: roster365 }, userId },
+    { what: "a check of a bulk create's owners naming a name two members hold (§0.369)", method: 'POST', qs: { check: 'owners' }, body: [{ ...create, [nameKey]: 'Twin Crm1' }], rows: { users: roster365 }, userId },
+    { what: 'a check of one record, not a list (§0.369)', method: 'POST', qs: { check: 'owners' }, body: create, rows: { users: roster365 }, userId },
+    // The review of §0.369: a whole-file check asked of this import, which checks its owners alone — refused, nothing written.
+    { what: 'a whole-file check of a bulk create, refused (the review of §0.369)', method: 'POST', qs: { check: 'true' }, body: [create], rows: { users: roster365 }, userId },
+    { what: 'a bulk create naming a deactivated member — the write the check asks (§0.369)', method: 'POST', body: [{ ...create, [nameKey]: 'Dee Crm1' }], rows: { users: roster365 }, userId },
+    // "Rows with no … go to: Unassigned" (Jeff, 18 Dec: "offer the same choice on contacts and accounts imports").
+    { what: 'a bulk create with Unassigned for its blank owner (§0.369)', method: 'POST', body: [{ ...create, ownerId: null }], rows: { users: roster365 }, userId },
+    { what: "a check of a bulk create's owners with Unassigned for its blank owner (§0.369)", method: 'POST', qs: { check: 'owners' }, body: [{ ...create, ownerId: null }], rows: { users: roster365 }, userId },
+];
+// Who logged an activity is the caller, by id (state §0.369): a create naming another member, or an edit naming any owner
+// but the stored one, is a 400; a delete's Undo keeps the stored owner by id, any status.
+const authored = (op) => ({ users: roster365, activities: op.kind === 'insert' ? [{ ...activity, id: 'n1', ownerId: 'usr_crm1', author: 'Me Rep' }] : [] }[op.table] || []);
+const authors = [
+    { what: 'a create naming another member as who logged it (§0.369)', method: 'POST', body: { id: 'n1', type: 'Call', date: '2026-11-20', subject: 'Intro', ownerId: 'usr_twin1' }, rows: authored, userId },
+    { what: 'a create naming the caller by id (§0.369)', method: 'POST', body: { id: 'n1', type: 'Call', date: '2026-11-20', subject: 'Intro', ownerId: 'usr_crm1' }, rows: authored, userId },
+    { what: 'an edit naming another owner than the stored one (§0.369)', method: 'PUT', body: { id: 'x1', ownerId: 'usr_twin1' }, rows: { users: roster365, activities: [own(activity)] }, userId },
+    { what: "a delete's Undo of an activity whose author is deactivated (§0.369)", method: 'POST', body: { id: 'n1', type: 'Call', date: '2026-11-20', subject: 'Intro', restore: true, ownerId: 'usr_dee', author: 'Dee Crm1' }, rows: authored, userId },
+];
+
 export const REQUESTS = {
     // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
     // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
-    accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account)],
-    activities: requests('activities', activity, { notes: 'Left a message' }),
+    accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account),
+        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' })],
+    activities: [...requests('activities', activity, { notes: 'Left a message' }), ...authors],
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
-        { what: "a rep naming a name two members hold on another rep's contact", method: 'PUT', body: { id: 'x1', assignedRep: 'Twin Crm1' }, rows: { users: roster365, contacts: [other(contact)] }, userId }],
+        { what: "a rep naming a name two members hold on another rep's contact", method: 'PUT', body: { id: 'x1', assignedRep: 'Twin Crm1' }, rows: { users: roster365, contacts: [other(contact)] }, userId },
+        ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' })],
     tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }), ...picks('tasks', task),
         // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.
         { what: "a delete's Undo of a task whose owner is deactivated", method: 'POST', body: { id: 'n1', title: 'Call', restore: true, ownerId: 'usr_dee', assignedTo: 'Dee Crm1' },

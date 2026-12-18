@@ -120,7 +120,7 @@ test('THE GUARD: every write of a deal asks the one rule, after its stage, and a
     assert.equal(count(o, 'if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field }) };'), 2);
     assert.equal(count(o, 'if (likely.error) return { statusCode: likely.status, headers, body: JSON.stringify({ error: likely.error, field: likely.field, ids: likely.ids }) };'), 2);
     const order = (s, ...xs) => { let at = -1; for (const x of xs) { const i = s.indexOf(x, at + 1); assert.ok(i > at, x); at = i; } };
-    order(o, 'people.rows = inStages.rows;', 'decideProbabilities(people.rows);', 'people.rows = likely.rows;', 'await stampOwnerIds(people.rows.map(',
+    order(o, 'people.rows = inStages.rows;', 'decideProbabilities(people.rows);', 'people.rows = likely.rows;', 'const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };',   // repointed §0.369
         'data.stage = inStage.rows[0].stage;', 'decideProbabilities([data]);', 'data.probability = likely.rows[0].probability ?? null;', 'const named = { ...data, ...people.set };',
         'data.splice(0, data.length, ...inStages.rows);', 'decideProbabilities(data, { priors, mayAsk: mayNameSeen });', 'data.splice(0, data.length, ...likely.rows);', 'const staged = applyStageChanges(',
         "if ('stage' in inStage.rows[0]) data.stage", 'decideProbabilities([data], { priors: new Map(', 'if (likely.rows[0].probability !== undefined) data.probability = likely.rows[0].probability; else delete data.probability;', 'const move = stageMoveOf(existing, data, {',

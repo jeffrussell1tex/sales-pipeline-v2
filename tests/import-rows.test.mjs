@@ -94,7 +94,10 @@ test('a new deal gets every column, because the row does not exist yet', () => {
 test('a new deal falls back sensibly when the file is thin', () => {
     const row = buildOpportunityRow({ account: 'Acme' }, opts);
     assert.equal(row.opportunityName, 'Acme', 'name falls back to the account');
-    assert.equal(row.salesRep, 'Jeff');
+    // REVERSED §0.369: with no id for the importer the name is no longer sent — the server's blank is the caller, by id
+    // (a name resolved by name refused, or left the deal unowned, where another member shared it).
+    assert.equal(row.salesRep, '');
+    assert.ok(!('ownerId' in row), 'no owner sent: the server decides the caller');
     assert.equal(row.stage, '', "a blank Stage is the server's to decide (state §0.299) — the org's first, never one written in the app");
     assert.equal(row.arr, 0);
     assert.equal(row.probability, null);

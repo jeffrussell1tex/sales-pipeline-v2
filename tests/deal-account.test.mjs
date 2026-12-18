@@ -492,7 +492,7 @@ test("THE ENDPOINT: a deal keeps the account id; a new one must be this org's ac
     assert.ok(bulk.includes('if (link.keep) return { ...r, accountId: stored.accountId, account: stored.account, ...(link.lifted ? { site: stored.site } : {}) };'), 'the link as stored, its Site Name too where lifted');
     assert.ok(bulk.includes('if (!r || !asked(r)) return r;'), 'a row not asked goes as sent: bulkUpsert answers it forbidden or not found');
     assert.ok(bulk.includes("if (notInOrg.length) return { status: 400, error: ACCOUNT_NOT_IN_ORG, field: 'accountId', ids: notInOrg };") && bulk.includes("if (sites.length) return { status: 400, error: ACCOUNT_IS_SITE, field: 'accountId', ids: sites };"), 'refused whole, naming its rows');
-    const bulkPost = between(s, 'if (Array.isArray(data)) {', 'const owned = await stampOwnerIds(');
+    const bulkPost = between(s, 'if (Array.isArray(data)) {', 'const owned = { rows: people.rows.map(');   // repointed §0.369: the rows written with the owners decided
     assert.ok(bulkPost.includes('const linked = await bulkDealLinks(data, orgId);') && bulkPost.indexOf('const linked = await bulkDealLinks(data, orgId);') < bulkPost.indexOf('const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);'), 'a bulk create: every row asked, before its contacts');
     assert.ok(bulkPost.includes("if (new Set(data.map(d => d.id)).size !== data.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.' }) };"), 'a row sent twice is refused (state §0.216)');
     const bulkPut = between(s, 'const priors = new Map(priorRows.map(r => [r.id, r]));', 'const staged = applyStageChanges(bulkAccountLinks(data, priors), priors, importDate);');

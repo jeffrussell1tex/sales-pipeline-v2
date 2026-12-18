@@ -90,13 +90,15 @@ export const coerceCsvColumns = (row) => {
  * @param {Object}  row          a record from mapCsvRows — only mapped columns
  * @param {Object}  opts
  * @param {string}  [opts.existingId]  set => OVERWRITE
- * @param {string}  opts.currentUser
+ * @param {string}  [opts.currentUser]  not read since §0.369 — the importer's name is never sent
  * @param {string}  [opts.currentUserId]  the importer's app id (users.id)
+ * @param {string|null} [opts.blankOwnerId]  where a row with no Sales Rep goes (state §0.369): undefined the importer, a
+ *                  member's app id that member, null Unassigned (the import's "Rows with no Sales Rep go to:")
  * @param {string}  [opts.pipelineId]  none: the server makes the deal in the org's default pipeline (state §0.297)
  * @param {string}  opts.today         ISO date, yyyy-mm-dd
  * @param {() => string} opts.newId
  */
-export function buildOpportunityRow(row, { existingId = null, currentUser = '', currentUserId = '', pipelineId = null, today = '', newId } = {}) {
+export function buildOpportunityRow(row, { existingId = null, currentUserId = '', blankOwnerId, pipelineId = null, today = '', newId } = {}) {
     const fromCsv = coerceCsvColumns(row);
 
     // OVERWRITE: the id, and strictly what the file described. Anything else is
@@ -113,12 +115,13 @@ export function buildOpportunityRow(row, { existingId = null, currentUser = '', 
     const { daysInStage, ...csvColumns } = fromCsv;
     const merged = { ...CREATE_DEFAULTS, ...csvColumns };
     merged.opportunityName = merged.opportunityName || merged.account || 'Imported Deal';
-    // A blank Sales Rep is the importer's, by id (state §0.216; Jeff, 29 Oct, Q11: "Importer, by id"): their app id
-    // goes as `ownerId` with no name, and the server stamps the member's name with it (_lib.mjs importerOwners)
-    // — the importer's NAME, resolved by name, left the deal unowned where another member shared it.
-    // A member with no row here has no id (the import waits for the profile, §0.296): the name, as before.
-    const byImporter = !merged.salesRep && !!currentUserId;
-    merged.salesRep        = merged.salesRep        || (byImporter ? '' : currentUser);
+    // A blank Sales Rep goes where the import says (state §0.369; Jeff, 18 Dec: "Pick on the import"): the importer by
+    // default, by id (state §0.216, Q11 "Importer, by id"), a member an Admin or a Manager chose, by id, or Unassigned
+    // (`ownerId: null`) — no name sent: the server writes the member's own name with the id (ownerDecide.js). With no id
+    // to send (no profile yet), nothing: the server's blank is the caller, by id — never the importer's name, resolved
+    // by name (it refused, or left the deal unowned, where another member shared it).
+    const blankKeys = blankOwnerKeysOf(merged, 'salesRep', { currentUserId, blankOwnerId });
+    merged.salesRep        = merged.salesRep        || '';
     // A blank Stage is sent blank: the server makes the deal in the org's first stage (state §0.299).
 
     // A past win or loss closed on the file's Close Date (state §0.362): named as its won or lost date, or every figure
@@ -131,7 +134,7 @@ export function buildOpportunityRow(row, { existingId = null, currentUser = '', 
         id: typeof newId === 'function' ? newId() : undefined,
         ...(pipelineId ? { pipelineId } : {}),   // none named: the server makes it in the org's default (state §0.297)
         ...merged,
-        ...(byImporter ? { ownerId: currentUserId } : {}),
+        ...blankKeys,
         createdDate: fromCsv.createdDate || today,
         // No createdBy (state §0.250): who made an imported deal is the server's — the importer's member name.
         // The deal entered its stage in this system today. Leaving it unset
@@ -149,17 +152,59 @@ export function buildOpportunityRow(row, { existingId = null, currentUser = '', 
     };
 }
 
+// What each import says of its owners (state §0.369; PLAN step 31, C-3; Jeff, 18 Dec: "All four imports", "Refuse whole
+// file", "As creating one", "Pick on the import"): a named owner is an active member who has joined, else the file is
+// refused whole; what a blank cell does. `wholeOrg`: an Admin's or a Manager's import (canSeeAll).
+export function importOwnerWords(importType, wholeOrg) {
+    const named = (cell) => `${cell} the file names must be an active member who has joined — an invited member must accept the invitation first. A file naming anyone else is refused whole: nothing is imported, and each row is named.`;
+    const mine = (cell) => `${cell} the file names must be you. A file naming anyone else is refused whole: nothing is imported, and each row is named.`;
+    if (importType === 'opportunities') return wholeOrg ? `Rows with no Sales Rep go to the member chosen below. A ${named('Sales Rep')}` : `Rows with no Sales Rep are yours. A ${mine('Sales Rep')}`;
+    // The contacts file names no owner (the import maps no Assign Rep column): every new contact goes where its choice says.
+    if (importType === 'contacts') return wholeOrg ? 'The contacts this file adds go to the member chosen below; a contact it overwrites keeps its owner.' : 'The contacts this file adds are yours; a contact it overwrites keeps its owner.';
+    if (importType === 'accounts') return wholeOrg ? `Rows with no Account Owner go to the member chosen below. An ${named('Account Owner')}` : `Rows with no Account Owner are yours. An ${named('Account Owner')}`;
+    if (importType === 'leads') return wholeOrg ? `A lead with no Assigned To goes to the unassigned pool. An ${named('Assigned To')}` : `A lead with no Assigned To is yours. An ${mine('Assigned To')}`;
+    return '';
+}
+
+// An import's "Rows with no … go to:" (the deals, contacts and accounts imports) as the row builders' blankOwnerId (state
+// §0.369): a Sales Rep has no choice (undefined — the importer); '' is Unassigned (null); a member's app id that member.
+export const blankOwnerIdOf = (pick, wholeOrg) => (!wholeOrg || pick == null ? undefined : pick === '' ? null : pick);
+
+// Where a NEW row naming no owner goes (state §0.369; Jeff, 18 Dec: "Pick on the import", "offer the same choice on
+// contacts and accounts imports"), as the keys to spread on it: `blankOwnerId` undefined the importer (`currentUserId`), a
+// member's app id that member, null Unassigned — each by id, no name sent (the server writes the member's own name with
+// the id, ownerDecide.js). No id to send (no profile yet): nothing — the server's blank. A row naming its owner: nothing.
+export function blankOwnerKeysOf(row, nameKey, { currentUserId = '', blankOwnerId } = {}) {
+    if (String(row?.[nameKey] ?? '').trim()) return {};
+    const to = blankOwnerId === undefined ? (currentUserId || '') : blankOwnerId;
+    return to === '' ? {} : { ownerId: to };
+}
+
 /**
  * A new contact the CSV import makes is the importer's, by id (state §0.217; Jeff, 30 Oct: "Imported contacts become
  * the owners"), as a deal's blank Sales Rep is (Q11): their app id goes as `ownerId` with no name, and the server
- * stamps the member's name with it (_lib.mjs importerOwners). A row naming a rep keeps it; with no row here
- * there is no id, and the contact is saved with no owner, as before. An overwrite never comes here: it keeps its owner.
+ * stamps the member's name with it (ownerDecide.js since §0.369) — unless an Admin or a Manager chose another member,
+ * or Unassigned, on the import (state §0.369; Jeff, 18 Dec: "offer the same choice on contacts and accounts imports").
+ * A row naming a rep keeps it; with no row here there is no id, and the server's blank is the caller, by id (§0.369;
+ * it was saved with no owner before). An overwrite never comes here: it keeps its owner.
  * @param {Object} row               a contact the import sends new
  * @param {string} [currentUserId]   the importer's app id (users.id)
+ * @param {string|null} [blankOwnerId]  as buildOpportunityRow's
  */
-export function newContactRow(row, currentUserId = '') {
-    const byImporter = !String(row?.assignedRep ?? '').trim() && !!currentUserId;
-    return byImporter ? { ...row, ownerId: currentUserId } : row;
+export function newContactRow(row, currentUserId = '', blankOwnerId) {
+    return { ...row, ...blankOwnerKeysOf(row, 'assignedRep', { currentUserId, blankOwnerId }) };
+}
+
+/**
+ * A new account the CSV import makes with no Account Owner goes where the import says (state §0.369; Jeff, 18 Dec: "offer
+ * the same choice on contacts and accounts imports"): the importer by default, by id, a member an Admin or a Manager chose,
+ * by id, or Unassigned (`ownerId: null`). A row naming its Account Owner keeps it; an overwrite never comes here.
+ * @param {Object} row
+ * @param {string} [currentUserId]   the importer's app id
+ * @param {string|null} [blankOwnerId]  as buildOpportunityRow's
+ */
+export function newAccountRow(row, currentUserId = '', blankOwnerId) {
+    return { ...row, ...blankOwnerKeysOf(row, 'accountOwner', { currentUserId, blankOwnerId }) };
 }
 
 /**

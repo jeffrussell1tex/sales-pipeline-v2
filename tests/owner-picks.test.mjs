@@ -311,6 +311,8 @@ test('WIRING (§0.368, A4): every owner select in the app is fed by the one comp
         'src/components/rails/AccountRail.jsx': ['ownerOpts', 'const ownerOpts = ownerOptionsOf('],
         'src/components/rails/ContactRail.jsx': ['ownerOpts', 'const ownerOpts = ownerOptionsOf('],
         'src/components/rails/TaskRail.jsx': ['ownerOpts', 'const ownerOpts = taskOwnerOptionsOf('],
+        // §0.369: the deals import's "Rows with no Sales Rep go to:" — who may own a deal, Unassigned as the blank.
+        'src/components/modals/CsvImportModal.jsx': ['blankOpts', 'const blankOpts = ownerOptionsOf('],
         // Held, with its why: a SPIFF claim's member is who may read claims (src/utils/spiffClaims.js claimRepOptionsOf over
         // ownerPicksOf, §0.367) — the claim names its member, it gives no record an owner.
         'src/components/layout/ModalLayer.jsx': ['repPicks.options', 'const repPicks = picksMember ? claimRepOptionsOf(settings.users, opp) : null;'],

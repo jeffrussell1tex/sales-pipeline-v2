@@ -11043,7 +11043,8 @@ const P12FXL2_LEADS = 'src/Tabs/LeadsTab.jsx';
 const P12FXL2_LAYER = 'src/components/layout/ModalLayer.jsx';
 const P12FXL2_MODAL = 'src/components/modals/LeadImportModal.jsx';
 const { receiptFromInsert: p12fxL2Insert, isClean: p12fxL2Clean, ImportError: P12FXL2_IMPORT_ERROR, receiptFromError: p12fxL2FromError,
-    describeReceipt: p12fxL2Describe, describeOwners: p12fxL2Owners } = await import('../src/utils/importReceipt.js');
+    describeReceipt: p12fxL2Describe, describeOwners: p12fxL2Owners, emptyReceipt: p12fxL2Empty } = await import('../src/utils/importReceipt.js');
+const { precheckImport: p12fxL2Precheck } = await import('../src/utils/bulkClient.js');   // the lead import's whole-file check (§0.369)
 const P12FXL2_PENDING_REQ = Object.freeze([{ id: 'lcr_1', leadId: 'l1', status: 'pending' }]);
 const P12FXL2_UNREAD_NEXT = 'Your requests could not be read — reload the page to request this lead';
 const p12fxL2MyRequestOf = () => new Function(`${between(code(read(P12FXL2_LEADS)), 'const myRequestOf = ', '\n\n')}\nreturn myRequestOf;`)();
@@ -11120,13 +11121,22 @@ const p12fxL2Settle = () => new Function('isClean', 'ImportError',
 const p12fxL2Leads = (n) => Array.from({ length: n }, (_, i) => ({ id: `lead_${i}`, firstName: `F${i}`, lastName: 'L' }));
 // `answers[i]` answers request i: 'ok' lands the chunk, else the answer itself (or a thrown Error). `switchAt`: the org
 // switches as request `switchAt` goes out.
-const p12fxL2Handler = ({ answers, switchAt = -1, switchInRead = false }) => {
+// Moved in §0.369: the handler checks the whole file first (`?check=true`, PLAN step 31) — a check is answered by `check`
+// (rows → an answer, or a thrown Error), a pass by default, and never takes one of `answers`.
+const p12fxL2Handler = ({ answers, switchAt = -1, switchInRead = false, check = null }) => {
     const head = '                    onImport={async (newLeads) => {';
     const body = between(code(read(P12FXL2_LAYER)), head, '\n                    }}\n                />').slice(head.length);
     const did = { sent: [], leads: stateOf([]), reads: 0 };   // reads: the list read again, for whose each lead is (state §0.361)
     const org = { now: 'org_a' };
+    did.checks = [];
     const fetch = async (url, opts) => {
         const rows = JSON.parse(opts.body);
+        if (url.includes('?check=')) {
+            did.checks.push([url, opts.method, rows.map((r) => r.id), rows.some((r) => '_row' in r)]);
+            const c = check ? check(rows) : null;
+            if (c instanceof Error) throw c;
+            return c || onceOf(200, { checked: rows.length });
+        }
         did.sent.push([url, opts.method, rows.length]);
         const i = did.sent.length - 1;
         if (i === switchAt) org.now = 'org_b';
@@ -11134,9 +11144,9 @@ const p12fxL2Handler = ({ answers, switchAt = -1, switchInRead = false }) => {
         if (a instanceof Error) throw a;
         return a === 'ok' ? onceOf(200, { insertedIds: rows.map((r) => r.id) }) : a;
     };
-    const onImport = new Function('requestOrg', 'stillOrg', 'stopped', 'bulk', 'setLeads', 'settle', 'receiptFromInsert', 'loadLeads',
+    const onImport = new Function('requestOrg', 'stillOrg', 'stopped', 'bulk', 'setLeads', 'settle', 'receiptFromInsert', 'loadLeads', 'precheckImport', 'ImportError', 'emptyReceipt',
         `return async (newLeads) => {${body}\n};`)(() => org.now, (o) => o === org.now, () => new Promise(() => {}), p12cBulk(fetch),
-        did.leads.set, p12fxL2Settle(), p12fxL2Insert, async () => { did.reads += 1; if (switchInRead) org.now = 'org_b'; });
+        did.leads.set, p12fxL2Settle(), p12fxL2Insert, async () => { did.reads += 1; if (switchInRead) org.now = 'org_b'; }, p12fxL2Precheck, P12FXL2_IMPORT_ERROR, p12fxL2Empty);
     return { onImport, did };
 };
 const p12fxL2DoImport = async (onImport, leads = p12fxL2Leads(3)) => {
@@ -11176,6 +11186,18 @@ test('Part 12 fixes, round 2 (L2): the lead import — a chunk refused after ear
     assert.equal(await p12cOutcome(switched.onImport(p12fxL2Leads(3))), P12C_PENDING);
     assert.deepEqual([switched.did.leads.value, switched.did.reads], [[], 0]);
     assert.equal(await p12cOutcome(p12fxL2Handler({ answers: ['ok'], switchInRead: true }).onImport(p12fxL2Leads(3))), P12C_PENDING, 'switched while the list was read: nothing said');
+    // §0.369: the whole file checked first, every part, the rows as sent — no row's place in the file sent; a refusal sends
+    // nothing and names the file's rows; a check that proves nothing sends nothing.
+    assert.deepEqual(clean.did.checks.map((c) => [c[0], c[1], c[2].length, c[3]]), [['/.netlify/functions/leads?check=true', 'POST', 400, false], ['/.netlify/functions/leads?check=true', 'POST', 400, false], ['/.netlify/functions/leads?check=true', 'POST', 100, false]]);
+    const filed = p12fxL2Leads(3).map((l, i) => ({ ...l, _row: i + 4 }));
+    const refusedCheck = p12fxL2Handler({ answers: ['ok'], check: (rows) => onceOf(403, { error: 'Only managers and admins can assign leads to someone else. The rows that do: "F1 L".', code: 'ownerGate', ids: [rows[1].id] }) });
+    const said = await refusedCheck.onImport(filed).then(() => null, (e) => e);
+    assert.ok(said instanceof P12FXL2_IMPORT_ERROR, String(said));
+    assert.equal(said.receipt.error, 'Nothing was imported. Only managers and admins can assign leads to someone else. The rows that do: "F1 L". Row 5 of the file.');
+    assert.deepEqual([refusedCheck.did.sent, refusedCheck.did.reads], [[], 0], 'REGRESSION (§0.369): a refused check imported anyway');
+    const unproven = p12fxL2Handler({ answers: ['ok'], check: () => P11_PAGE() });
+    const unsaid = await unproven.onImport(filed).then(() => null, (e) => e);
+    assert.deepEqual([unsaid?.receipt?.error, unproven.did.sent], ['The file could not be checked — nothing was imported. Try again.', []]);
     assert.ok(read(P12FXL2_LAYER).includes('setLeads(prev => [...(prev||[]), lead]);\n                        if (!lead.orgId) loadLeads();'), "a lead kept from the window's own copy is read back: it holds no owner id and no org");
     assert.ok(read(P12FXL2_LAYER).includes('loadContacts, loadTasks, loadActivities, loadLeads,') && read('src/App.jsx').replace(/\r\n/g, '\n').includes('        leads, setLeads, loadLeads,\n'), 'handed to the layer');
 });
@@ -13221,13 +13243,15 @@ const p12fxF2Run = async (thrown) => {
     const R = await import('../src/utils/importReceipt.js');
     const did = { called: 0, stats: [], steps: [] };
     const noop = () => {};
-    const runImport = p12aFn(P12FXI_MODAL, '    const runImport = async (data, resolvedConflicts, droppedCount = 0, refused = []) => {', '\n    };', '\n    };',
+    const runImport = p12aFn(P12FXI_MODAL, '    const runImport = async (data, resolvedConflicts, droppedCount = 0, refused = [], rowNumbers = []) => {', '\n    };', '\n    };',
         ['setImporting', 'setImportProgress', 'setRefusals', 'setImportWarning', 'setRefusedRows', 'setParentsIgnored', 'importType', 'window', 'filledCells',
             'receiptFromPreflight', 'onImportContacts', 'onImportOpportunities', 'onImportAccounts', 'onImportUsers', 'inviteFrom', 'teams', 'territories',
-            'mergeReceipts', 'emptyReceipt', 'receiptFromError', 'failureWords', 'setImportStats', 'setStep'], 'runImport')(
+            'mergeReceipts', 'emptyReceipt', 'receiptFromError', 'failureWords', 'setImportStats', 'setStep',
+            'blankOwnerIdOf', 'blankShown', 'canSeeAll'], 'runImport')(   // the import's blank owner choice (§0.369)
         noop, noop, noop, noop, noop, noop, 'contacts', {}, (x) => x,
         R.receiptFromPreflight, async () => { did.called++; throw thrown; }, noop, noop, noop, (x) => x, [], [],
-        R.mergeReceipts, R.emptyReceipt, R.receiptFromError, failureWords, (v) => did.stats.push(v), (v) => did.steps.push(v));
+        R.mergeReceipts, R.emptyReceipt, R.receiptFromError, failureWords, (v) => did.stats.push(v), (v) => did.steps.push(v),
+        () => undefined, null, false);
     await runImport([{ firstName: 'Ann' }], []);
     assert.equal(did.called, 1, 'the handler ran — the failure is the one it threw');
     return { stats: did.stats.at(-1), steps: did.steps };
@@ -13253,7 +13277,7 @@ test('Part 12 fixes, last pass (F2): the CSV import — a thrown failure with no
 test('Part 12 fixes, last pass (F2): WIRING — the CSV import says a thrown failure through failureWords, imported from the house rule; no raw message', () => {
     const m = code(read(P12FXI_MODAL));
     assert.ok(m.includes("import { failureWords } from '../../utils/refusalWords.js';"));
-    const run = between(m, '    const runImport = async (data, resolvedConflicts, droppedCount = 0, refused = []) => {', '\n    };');
+    const run = between(m, '    const runImport = async (data, resolvedConflicts, droppedCount = 0, refused = [], rowNumbers = []) => {', '\n    };');
     assert.ok(run.includes('fromHandler || { ...emptyReceipt(), error: failureWords(err) },'), 'REGRESSION: a thrown failure drawn as its raw message');
     assert.ok(!run.includes('err.message'), 'REGRESSION: a raw message');
 });

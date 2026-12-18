@@ -11,6 +11,9 @@ import { useApp } from '../../AppContext';
 import { emailPartsOf, emailEnvelopeOf, canEditActivity } from '../../utils/activityView';
 import { parseLocalDate } from '../../utils/dateLocal';
 import { T } from '../../tokens.js';
+// Who logged it, by id (state §0.369): the member's current name, read off the team by the record-owner rule.
+import { rosterById, ownerLineWords } from '../../utils/recordOwner.js';
+import { unreadWords } from '../../utils/listLoads.js';
 
 
 const fmtWhen = (v) => {
@@ -22,11 +25,12 @@ const fmtWhen = (v) => {
  * props:
  *   activity     — the row as the activities endpoint returns it
  *   contactName, accountName, dealName — resolved by the host ('' when none)
+ *   authorWords  — who logged it, by id (ownerLineWords), resolved by the host ('' when none)
  *   canEdit      — whether to offer Edit (the host decides through canEditActivity)
  *   onEdit       — () => void; opens the existing editor on this activity
  *   onClose      — () => void
  */
-export default function ActivityDetailDialog({ activity, contactName = '', accountName = '', dealName = '', canEdit = false, onEdit, onClose, isMobile = false }) {
+export default function ActivityDetailDialog({ activity, contactName = '', accountName = '', dealName = '', authorWords = '', canEdit = false, onEdit, onClose, isMobile = false }) {
     const { subject, body } = emailPartsOf(activity);
     const envelope = emailEnvelopeOf(activity);   // item 27: From / To / Cc / Message-ID, when the row has them
     const type = activity?.type || 'Note';
@@ -42,7 +46,7 @@ export default function ActivityDetailDialog({ activity, contactName = '', accou
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ background: 'rgba(58,90,122,0.1)', color: T.ink, padding: '1px 6px', borderRadius: 3, fontSize: 10.5, fontWeight: 700 }}>{type}</span>
                             <span style={{ fontSize: 12, color: T.inkMuted }}>{fmtWhen(activity?.date)}</span>
-                            {activity?.author && <span style={{ fontSize: 12, color: T.inkMuted }}>· {activity.author}</span>}
+                            {authorWords && <span style={{ fontSize: 12, color: T.inkMuted }}>· {authorWords}</span>}
                         </div>
                         {subject && <div style={{ fontSize: 15, fontWeight: 700, color: T.ink, marginTop: 6, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{subject}</div>}
                         {links.length > 0 && <div style={{ fontSize: 11.5, color: T.inkMid, marginTop: 4 }}>{links.join(' · ')}</div>}
@@ -93,7 +97,7 @@ export default function ActivityDetailDialog({ activity, contactName = '', accou
 export function ActivityDetailDialogHost() {
     const {
         viewingActivity, setViewingActivity, contacts, accounts, opportunities,
-        userRole, currentUserId, setEditingActivity, setShowActivityModal, isMobile,
+        userRole, currentUserId, setEditingActivity, setShowActivityModal, isMobile, settings, loads,
     } = useApp();
     if (!viewingActivity) return null;
     const a = viewingActivity;
@@ -103,9 +107,10 @@ export function ActivityDetailDialogHost() {
     const opp = (opportunities || []).find(o => o.id === a.opportunityId);
     const dealName = opp ? (opp.opportunityName || opp.account || '') : '';
     const canEdit = canEditActivity(a, { userRole, currentUserId });
+    const authorWords = ownerLineWords(a, rosterById(settings?.users), 'activity', unreadWords(loads, ['users']));
     const onEdit = () => { setViewingActivity(null); setEditingActivity(a); setShowActivityModal(true); };
     return (
-        <ActivityDetailDialog activity={a} contactName={contactName} accountName={accountName} dealName={dealName}
+        <ActivityDetailDialog activity={a} contactName={contactName} accountName={accountName} dealName={dealName} authorWords={authorWords}
             canEdit={canEdit} onEdit={onEdit} onClose={() => setViewingActivity(null)} isMobile={isMobile} />
     );
 }

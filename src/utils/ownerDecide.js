@@ -5,8 +5,10 @@
 // save — is decided here: an id or a name NEW on the record names one ACTIVE member of THIS org, the member's own name
 // written with the id; a name the record already holds is never asked, so a deactivated owner keeps their records and a
 // label no member holds (the demo deals) still saves; a Sales Rep names only themselves on a deal (blank keeps it) and,
-// as before, on a lead. Activities, the bulk POST imports and the contact and account Overwrites keep the older name
-// rule (filed).
+// as before, on a lead. Since §0.369 every row of the four bulk POST imports too (leads, deals, contacts, accounts — PLAN
+// step 31; Jeff, 18 Dec: "All four imports", "Refuse whole file"), a row's blank decided by importBlankOf (below). An
+// activity's author is the caller's by id (src/utils/activityOwner.js); the contact and account Overwrites keep the older
+// name rule (filed).
 //
 // Pure: no reads, and no name compared here. The server (_lib.mjs ownerDecided / ownersDecided) reads this org's roster
 // and the caller fresh, and hands in the two answers that compare text — `held` (the name sent is the text the row holds:
@@ -16,7 +18,8 @@ import { OWNER_NAME_KEYS, ownerShownOf, ownerWords } from './recordOwner.js';
 import { OWNER_NOT_MEMBER } from './importerOwner.js';
 import { restoredOwner } from './restoreOwner.js';
 
-// The entities the rule decides. An activity's author keeps the older name rule (DESIGN.md B12a "Left as they are").
+// The entities the rule decides. An activity's author is its own rule since §0.369 (src/utils/activityOwner.js): who
+// logged it, the caller by id — never a member named, nor moved by an edit.
 export const OWNER_RULED = Object.freeze(['opportunity', 'account', 'lead', 'contact', 'task']);
 
 // The words a refusal says — a member's name only, never an email (state §0.193: a rep reads these).
@@ -43,6 +46,8 @@ export const OWNER_WORDS = Object.freeze({
     dealGate: 'Only managers and admins can give a deal to someone else or take its owner off. Name yourself, or leave the Sales Rep as it is.',
     leadAssign: 'Only managers and admins can assign leads to someone else. Leave the assignment blank to own the lead yourself.',
     leadReassign: 'Only managers and admins can change lead assignment. You can request an unassigned lead instead.',
+    // An import's contact or account asking for no owner from a Sales Rep (§0.369): her rows with no owner are hers.
+    noOwnerGate: (entity) => `Only managers and admins can add ${OWNER_RECORD[entity] || 'record'}s with no owner. Leave the owner out to make it yours.`,
     // A lead request's Approve (lead-requests.mjs; Jeff, 17 Dec, F7(a) "Fix it now"): the requester is an active member.
     requesterInvited: (name) => `"${name}" has been invited but has not joined yet, so the lead cannot be given to them — deny the request instead.`,
     requesterInactive: (name) => `"${name}" is deactivated in this organization, so the lead cannot be given to them — deny the request instead.`,
@@ -51,6 +56,11 @@ export const OWNER_WORDS = Object.freeze({
 // A batch's words (the deals bulk save): the rows named by their deals (F1), never the people — the first five, then a count.
 export const OWNER_ROWS_WORDS = Object.freeze({
     ownerGate: 'Only managers and admins can give a deal to someone else or take its owner off. Nothing was saved. The rows that do:',
+    // A lead import's rows naming another member (§0.369): the lead's own words.
+    leadGate: 'Only managers and admins can assign leads to someone else; leave the assignee blank to own a lead yourself. Nothing was saved. The rows that do:',
+    // A contact or account import's rows asking for no owner from a Sales Rep (§0.369).
+    contactGate: 'Only managers and admins can add contacts with no owner. Nothing was saved. The rows that do:',
+    accountGate: 'Only managers and admins can add accounts with no owner. Nothing was saved. The rows that do:',
     stale: 'These rows send an owner\'s name and a member that are not the same member, or an owner that changed after they were read. Nothing was saved. Reload and choose again; the rows:',
     ambiguous: 'These rows name an owner two or more members of this organization share; an Admin can rename one of them in Settings → Users. Nothing was saved. The rows:',
     notMember: 'These rows name an owner who is not a member of your organization. Nothing was saved. The rows:',
@@ -92,6 +102,20 @@ function namedOf({ entity, sent, stored, held }) {
     return { entity, nameKey, create, storedId, sentId, idAnew, sentName, nameAnew, staleFrom };
 }
 
+// What a bulk import's row with no owner named is (§0.369; PLAN step 31): 'caller' (the importer's, by id — the single
+// create's rule) or 'none' (no owner). A lead keeps the single create's rule (Jeff, 18 Dec: "As creating one"): an Admin's
+// or a Manager's goes to the unassigned pool, a Sales Rep's is hers. A deal's, a contact's or an account's row asks for none
+// where it sends a null owner id beside a blank owner name — its import screen's "Rows with no … go to: Unassigned" (Jeff,
+// 18 Dec: "Pick on the import"; "offer the same choice on contacts and accounts imports") — refused from any but an Admin
+// or a Manager (step 3). A row sending neither: an account an Admin's or a Manager's none (as before §0.369), a Sales
+// Rep's hers; a deal or a contact the importer's (§0.216, §0.217). Every screen sends the member it chose by id.
+export function importBlankOf(entity, row, canSeeAll) {
+    if (entity === 'lead') return canSeeAll ? 'none' : 'caller';
+    if (has(row, 'ownerId') && row.ownerId === null && textOf(row?.[OWNER_NAME_KEYS[entity]]) === '') return 'none';
+    if (entity === 'account') return canSeeAll ? 'none' : 'caller';
+    return 'caller';
+}
+
 // A Sales Rep's blank Sales Rep on a deal save is no clear: blank keeps the deal as it is (Q13 "blank = theirs").
 const repBlankKeeps = (ask, n) => ask.gate === 'deal' && !ask.canSeeAll && !n.create && n.nameAnew && n.sentName === '' && !n.idAnew;
 
@@ -100,7 +124,7 @@ export function ownerReads(ask) {
     if (!OWNER_RULED.includes(ask?.entity)) throw new Error(`ownerDecide: '${ask?.entity}' keeps the older name rule — not decided here.`);
     if (ask.restore) return { members: textOf(ask.sent?.ownerId) !== '', caller: false };
     const n = namedOf(ask);
-    if (!n.idAnew && !n.nameAnew) return { members: false, caller: n.create && !(ask.gate === 'lead' && ask.canSeeAll && has(ask.sent, n.nameKey)) };
+    if (!n.idAnew && !n.nameAnew) return { members: false, caller: n.create && ask.blank !== 'none' && !(ask.gate === 'lead' && ask.canSeeAll && has(ask.sent, n.nameKey)) };
     if (repBlankKeeps(ask, n)) return { members: false, caller: false };
     const gated = !!ask.gate && !ask.canSeeAll;
     return {
@@ -133,6 +157,8 @@ export function ownerNowOf(stored, members, entity) {
  *   caller   { id, name } of the caller in this org, read fresh; null when not needed
  *   gate     'deal' (Q13), 'lead' (§0.58) or null (tasks — batch-plan Q17; contacts; accounts)
  *   restore  a delete's Undo: the owner as stored, by id, any status — never the caller, no name looked up
+ *   blank    a create naming no owner: 'caller' (the default — the caller's) or 'none' (an import's row with no owner,
+ *            importBlankOf; a Sales Rep refused)
  *   held     the name sent is the text the row holds (sendsHeldName); matches: the members the typed name names
  * Answers { write: null } (leave the owner as the merged row holds it), { write: { ownerId, [nameKey] } } (onto the row
  * it writes) or { refused: { status, code, field, error, … } } (nothing written).
@@ -156,6 +182,12 @@ export function decideOwner(ask) {
     //    Manager's lead that names its assignee blank, which is unassigned (the request flow's pool, leads.mjs).
     if (!n.idAnew && !n.nameAnew) {
         if (!n.create) return { write: null };
+        // An import's row with no owner (§0.369): none — an Admin's or a Manager's alone; a Sales Rep may not ask for that
+        // on any record (her own blank is hers).
+        if (ask.blank === 'none') {
+            if (!canSeeAll) return refused('ownerGate', 'ownerId', gate === 'deal' ? OWNER_WORDS.dealGate : gate === 'lead' ? OWNER_WORDS.leadAssign : OWNER_WORDS.noOwnerGate(n.entity));
+            return { write: { ownerId: null, [nameKey]: null } };
+        }
         if (gate === 'lead' && canSeeAll && has(sent, nameKey)) return { write: { ownerId: null, [nameKey]: null } };
         return { write: { ownerId: caller?.id ?? null, [nameKey]: caller?.name || null } };
     }
@@ -219,16 +251,18 @@ export function decideOwner(ask) {
     return { write: { ownerId: m.id, [nameKey]: m.name || null } };
 }
 
-// The deals bulk save's refusal: the first kind present by OWNER_REFUSAL_ORDER, every row of that kind named by its deal.
-// refusedRows: [{ id, refused, label }] in the order sent.
-export function rowsRefusal(refusedRows) {
+// A bulk save's refusal: the first kind present by OWNER_REFUSAL_ORDER, every row of that kind named by its record.
+// refusedRows: [{ id, refused, label }] in the order sent; `entity` picks a lead's, a contact's or an account's own gate
+// words (§0.369).
+const GATE_ROWS = Object.freeze({ lead: 'leadGate', contact: 'contactGate', account: 'accountGate' });
+export function rowsRefusal(refusedRows, entity = 'opportunity') {
     const list = (refusedRows || []).filter((r) => r?.refused);
     if (!list.length) return null;
     const code = OWNER_REFUSAL_ORDER.find((c) => list.some((r) => r.refused.code === c)) || list[0].refused.code;
     const these = list.filter((r) => r.refused.code === code);
     return {
         status: STATUS[code] || these[0].refused.status, code, field: these[0].refused.field,
-        error: `${OWNER_ROWS_WORDS[code] || these[0].refused.error} ${rowsNamed(these.map((r) => r.label))}.`,
+        error: `${OWNER_ROWS_WORDS[code === 'ownerGate' ? (GATE_ROWS[entity] || code) : code] || these[0].refused.error} ${rowsNamed(these.map((r) => r.label))}.`,
         ids: these.map((r) => r.id),
     };
 }

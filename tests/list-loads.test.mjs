@@ -534,6 +534,8 @@ const TEAM_NAMED = {
     'src/components/modals/MergeReviewModal.jsx': 'the cards\' owner and the Owner row by id: the load\'s words while the team was not read (below)',
     'src/components/modals/ContactMergeReviewModal.jsx': 'the Assigned rep row by id: the same',
     'src/Tabs/DuplicateScanView.jsx': 'each card\'s Owner by id: the same',
+    // §0.369: who logged an activity, by id (ownerLineWords) — the load\'s words while the team was not read (below).
+    'src/components/modals/ActivityDetailDialog.jsx': 'who logged it by id: the load\'s words while the team was not read (below)',
     'src/components/rails/ContactRail.jsx': 'the same; an owner named from it says a team that was not read (below)', 'src/components/rails/TaskRail.jsx': 'the same', 'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx': 'a comment: it reads the technicians',
 };
 test('THE GUARD — every file that reads the team of the settings copy is held until it was read, or named with what it does instead', () => {
@@ -551,7 +553,8 @@ test('THE GUARD — every file that reads the team of the settings copy is held 
         ['src/components/modals/MergeReviewModal.jsx', "    const unread = unreadWords(loads, ['users']);"], ['src/components/modals/MergeReviewModal.jsx', 'accountOwnerLineOf(acc, roster, { unread }).words'],
         ['src/components/modals/MergeReviewModal.jsx', "ownerCase(survivor, archived, 'account', roster, { unread })"],
         ['src/components/modals/ContactMergeReviewModal.jsx', "    const unread = unreadWords(loads, ['users']);"], ['src/components/modals/ContactMergeReviewModal.jsx', "ownerCase(survivor, archived, 'contact', roster, { unread })"],
-        ['src/Tabs/DuplicateScanView.jsx', "        unread: unreadWords(loads, ['users']),"]]) assert.ok(code(f).includes(p), `${f}: ${p}`);
+        ['src/Tabs/DuplicateScanView.jsx', "        unread: unreadWords(loads, ['users']),"],
+        ['src/components/modals/ActivityDetailDialog.jsx', "ownerLineWords(a, rosterById(settings?.users), 'activity', unreadWords(loads, ['users']))"]]) assert.ok(code(f).includes(p), `${f}: ${p}`);
     const av = code('src/Tabs/AdminView.jsx');
     assert.ok(av.includes("const cardSettings = areRead(loads, ['users']) ? settings : { ...settings, users: undefined };") && av.includes("failedOf(loads, ['users']).length ? { ...liveCounts, unread: [...(liveCounts.unread || []), 'teams'] } : liveCounts;") && av.includes('<V2Card key={it.id} item={it} settings={cardSettings}'));
     const healthy = (users) => healthChecksOf({ users, pipelines: [1] }, {}).find((c) => c.id === 'teams');

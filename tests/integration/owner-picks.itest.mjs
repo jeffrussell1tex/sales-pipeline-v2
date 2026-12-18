@@ -264,9 +264,10 @@ test('CHECK: for each refusing file, the check answers what the write answers �
     const repRows = [{ id: four, salesRep: 'Bob Owner' }];
     sameAnswer(await call('opportunity', REP, 'PUT', repRows, { check: 'true' }), await call('opportunity', REP, 'PUT', repRows), 'a rep handing her deal on');
     const made = (n, more = {}) => ({ id: idOf('opportunity', A, n), opportunityName: `Picks new ${n}`, pipelineId: 'default', stage: 'Discovery', ...more });
-    // The bulk create's own owner rule is §0.216's (importerOwners — a name is not asked; OPEN_ITEMS "Left by §0.365" (d), filed):
-    // its refusals here are the ones it has.
+    // The bulk create's owner rule is the single saves' since §0.369 (ownersDecided, create: true; it was §0.216's importerOwners,
+    // where a name was not asked): a deactivated member and a name two members hold are refused too.
     for (const [label, rows] of [['a probability over 100', [made(30), made(31, { probability: 140 })]], ['a stage the org has not', [made(32, { stage: 'No Such Stage' })]], ['another org\'s member by id', [made(33, { ownerId: U.bobB })]],
+        ['a deactivated member by name (§0.369)', [made(37, { salesRep: 'Otto Gone' })]], ['a name two members hold (§0.369)', [made(38, { salesRep: 'Sam Same' })]],
         ['an account of no record here', [made(34, { accountId: 'acc_itest_picks_none' })]], ['org B\'s contact', [made(35, { contactIds: [idOf('contact', B, 1)] })]],
         ['a pipeline the org has not', [made(36, { pipelineId: 'pl_itest_picks_none' })]]]) {
         const before_ = await dealRows();

@@ -52,7 +52,8 @@ test('_lib.mjs: a failed read of the caller throws and is not kept; no roster ro
     await assert.rejects(lib.resolveCaller('user_me', 'org_a'), /lookup down/);
     await assert.rejects(lib.getCallerId('user_me', 'org_a'), /lookup down/);
     await assert.rejects(lib.stampOwnerId({ firstName: 'A' }, 'contact', who), /lookup down/);
-    await assert.rejects(lib.stampOwnerIds([{ firstName: 'A' }], 'contact', { ...who, defaultToCaller: true }), /lookup down/);
+    // Repointed §0.369: stampOwnerIds is gone — an import's rows are decided by ownersDecided, whose blank reads the caller.
+    await assert.rejects(lib.ownersDecided([{ id: 'c1', firstName: 'A' }], { entity: 'contact', ...who, create: true }), /lookup down/);
     await assert.rejects(lib.ownerIdForWrite({ suppliedName: '', ...who }), /lookup down/);
     const { contacts } = await import(new URL('db/schema.ts', ROOT).href);
     const asRep = { table: contacts, entity: 'contact', id: 'c1', orgId: 'org_a', userId: 'user_me', userRole: 'User', headers: {}, row: { ownerId: 'usr_me' } };

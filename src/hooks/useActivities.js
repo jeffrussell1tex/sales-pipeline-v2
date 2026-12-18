@@ -148,7 +148,9 @@ export function useActivities(deps) {
             // The id its form gave it (state §0.261, Part 6): a second press after an answer that proved nothing is the same
             // activity, answered already stored if the first landed. A caller that gives none gets one per press.
             const newId = activityData.id || ('id_' + crypto.randomUUID());
-            const newActivity = { ...activityData, id: newId, createdAt: new Date().toISOString(), author: currentUser || '' };
+            // Who logs it is the server's, by id (state §0.369): no author, no owner sent — the answer's row holds both.
+            const { author: _author, ownerId: _ownerId, ...logged } = activityData;
+            const newActivity = { ...logged, id: newId, createdAt: new Date().toISOString() };
             try {
                 const res = await dbFetch('/.netlify/functions/activities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newActivity) });
                 // As the edit's (§0.248, §0.261); a second press answered already stored landed with the first: the list read again.

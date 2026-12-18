@@ -266,6 +266,8 @@ export default function ActivityRail() {
             ...(links.untouched.company ? ['accountId', 'company'] : []),
             ...(links.untouched.deal ? ['opportunityId'] : []),
             ...(sameList(selectedContactIds, contactsSeedRef.current) ? ['contactIds', 'contactId'] : []),
+            // Who logged it never changes and is the server's (state §0.369): neither sent from an edit.
+            'author', 'ownerId',
         ] : []);
 
         await handleSaveActivity(saveData, {

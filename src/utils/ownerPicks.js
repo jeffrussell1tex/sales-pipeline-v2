@@ -105,6 +105,17 @@ export function heldOwnerOption(record, entity, options, users, { unread = '' } 
     return { value: shown.id, label: `${shown.name} — ${HELD_OWNER_WORDS}` };
 }
 
+// An import's "Rows with no … go to:" as drawn and sent (state §0.369; the review of §0.369): the member it holds — the one
+// picked, '' for Unassigned, else the viewer (Me, the default: the importer by id), else none when the viewer has no row
+// here — and, where its options leave that member out, the member held, drawn as itself, disabled (state §0.320): the
+// load's words while the team is unread (no option yet holds even Me), else who it is "(not in your choices)" — a member
+// picked who since may not own records. The select and the send read the one value: what is drawn is what is sent.
+export function blankChoiceOf({ pick = null, me = null, entity, options, users, unread = '' } = {}) {
+    const value = pick ?? (me || null);
+    if (!value || (options || []).some((o) => o.value === value)) return { value, held: null };
+    return { value, held: { value, label: unread || `${ownerWords(ownerShownOf({ ownerId: value }, rosterById(users), entity))} (not in your choices)` } };
+}
+
 // The value a picker opens on for a stored record: its owner id, HELD_NAME for a name no member holds, '' for none.
 export function openedOwnerOf(record, entity) {
     const id = ownerIdOf(record);

@@ -142,7 +142,8 @@ test('WIRING: the single create — the stamp before the insert, the pinned line
 });
 
 test('RULE: the import\'s new deals each carry the importer\'s member name, never the row\'s own; none for no member', async () => {
-    const stamp = between(raw, '                owned.rows = importer.stamp(owned.rows);\n', '                const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId });');
+    // Repointed §0.369: the rows open on the owners the rule decided (importer.stamp is gone).
+    const stamp = between(raw, '                const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };\n', '                const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId });');
     const run = new AsyncFunction('owned', 'getCallerName', 'userId', 'orgId', `${stamp}\nreturn owned;`);
     for (const [userId, want] of [['clerk_bob', 'Bob Member'], ['clerk_ghost', null]]) {
         const asked = [];
@@ -152,7 +153,8 @@ test('RULE: the import\'s new deals each carry the importer\'s member name, neve
         assert.deepEqual(asked, [[userId, 'org_A', { fresh: true }]], 'read once for the batch, in the caller\'s org — past the cache, the name stored (§0.365)');
     }
     const post = between(raw, '// Bulk insert — body is an array', '// Single insert');
-    assert.ok(post.includes('owned.rows = importer.stamp(owned.rows);') && post.indexOf('owned.rows = importer.stamp(owned.rows);') < post.indexOf('owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));')
+    const decided = 'const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };';   // repointed §0.369
+    assert.ok(post.includes(decided) && post.indexOf(decided) < post.indexOf('owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));')
         && post.indexOf('owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));') < post.indexOf('const result = await bulkInsert('), 'stamped after the owners, before the insert');
 });
 

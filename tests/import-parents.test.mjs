@@ -94,7 +94,8 @@ test('sendLevels: a request that failed whole sends no level after it, and the a
 test("THE GUARD: ModalLayer's account import sends the plan's rows level by level, each level knowing which rows landed; a failed request sends no level after it; an overwrite sends neither the name nor the Parent Account", () => {
     const m = code(read('src/components/layout/ModalLayer.jsx'));
     assert.ok(m.includes("import { importLevels, sendLevels } from '../../utils/importParents.js';"));
-    assert.ok(m.includes('const levels = importLevels(newAccounts, () => crypto.randomUUID());'));
+    // Repointed §0.369: each row's row in the file kept apart, never sent.
+    assert.ok(m.includes('const levels = importLevels(newAccounts, () => crypto.randomUUID())\n                            .map((level) => level.map(({ _row: fileRow, ...r }) => { if (Number.isFinite(fileRow)) rowOfId.set(r.id, fileRow); return newAccountRow(r, currentUserId, blankOwnerId); }));'));   // repointed §0.369: each row's blank owner as the import chose
     assert.ok(!/importPasses|importParentId|subsAfterParents|allAccountsSoFar/.test(m), 'no parent found by name in the handler — the plan found it at Preview');
     assert.ok(m.includes('const sentLevels = await sendLevels(levels,'), 'the levels sent by sendLevels (run above)');
     assert.ok(m.includes("(rows, offset) => bulk.postNew('/.netlify/functions/accounts', rows, { onProgress, progressOffset: offset, progressTotal: totalProgress, stillOrg: still }),"), 'each level at its offset, stopping on an org switch');

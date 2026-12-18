@@ -7,9 +7,11 @@ import { restoredCreated } from '../../src/utils/restoredCreated.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
     serverErrorBody, writeAudit, getCallerId, assertOwnership,
-    stampOwnerId, ownerIdForUpdate, ambiguousOwnerResponse,
+    ambiguousOwnerResponse, resolveCaller, rosterUserById,
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
+// Who an activity is by: the member who logs it, by app id (state §0.369; BRIEF item 14).
+import { activityOwnerOf } from '../../src/utils/activityOwner.js';
 import { ownerColumnOf, ownerKeyFor } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
 import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
@@ -131,7 +133,18 @@ export const handler = async (event) => {
             // Each link it names is one of this org's (state §0.199).
             const linked = await checkLinks(ACTIVITY_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
-            const newRow = await stampOwnerId(sanitize({ ...data, ...linked.set }), 'activity', { clerkUserId: userId, orgId });
+            // Its author by app id (state §0.369): the caller, their roster name with it — never the body's author text; a
+            // body naming another member's id refused, nothing written. A delete's Undo keeps the owner stored, by id in THIS
+            // org (restoreOwner.js's rule, as a contact's).
+            const restoring = data.restore === true;
+            const sentOwner = String(data.ownerId ?? '').trim();
+            const owner = activityOwnerOf({
+                sent: data, restore: restoring,
+                caller: restoring ? null : await resolveCaller(userId, orgId, { fresh: true }),   // decided on: a failed read throws (§0.292)
+                member: restoring && sentOwner ? await rosterUserById(sentOwner, orgId) : null,
+            });
+            if (owner.refused) return { statusCode: owner.refused.status, headers, body: JSON.stringify({ error: owner.refused.error, field: owner.refused.field }) };
+            const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(activities).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: activities.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -180,10 +193,12 @@ export const handler = async (event) => {
                 const relinked = sanitize({ ...base, ...data, ...linked.set });
                 for (const k of Object.keys(relinked)) if (k !== 'id' && k in updateData) { clean[k] = relinked[k]; updateData[k] = relinked[k]; }
             }
-            // Changing the author re-keys ownership; a PUT that never mentioned
-            // it leaves it alone (18b13).
-            const ownPut = await ownerIdForUpdate({ payload: data, entity: 'activity', orgId, stored: target });
-            if (ownPut.change) { clean.ownerId = ownPut.ownerId; updateData.ownerId = ownPut.ownerId; }
+            // Who logged it never changes (state §0.369): the body's author text is not read — the stored author stands —
+            // and an owner id naming another member is refused, nothing written.
+            const keptOwner = activityOwnerOf({ sent: data, stored: target });
+            if (keptOwner.refused) return { statusCode: keptOwner.refused.status, headers, body: JSON.stringify({ error: keptOwner.refused.error, field: keptOwner.refused.field }) };
+            clean.author = target.author ?? null; clean.ownerId = target.ownerId ?? null;
+            delete updateData.author; delete updateData.ownerId;
             const mine = await ownerWriteFilter({ table: activities, entity: 'activity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
             const [upserted] = await db.insert(activities).values({ ...clean, orgId })
                 .onConflictDoUpdate({ target: activities.id, setWhere: and(eq(activities.orgId, orgId), mine), set: { ...updateData, updatedAt: new Date() } })

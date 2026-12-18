@@ -71,6 +71,10 @@ export const SAID = {
     reassign: "403 Only managers and admins can change lead assignment. You can request an unassigned lead instead.",
     dgrows: "403 Only managers and admins can give a deal to someone else or take its owner off. Nothing was saved. The rows that do: \"Acme renewal\".",   // §0.365: the bulk save, its rows named (F1)
     dgate: "403 Only managers and admins can give a deal to someone else or take its owner off. Name yourself, or leave the Sales Rep as it is.",   // §0.365
+    dnew: "403 Only managers and admins can give a deal to someone else or take its owner off. Nothing was saved. The rows that do: \"New\".",   // §0.369: an import's rows, by the single saves' rule
+    lgrows: "403 Only managers and admins can assign leads to someone else; leave the assignee blank to own a lead yourself. Nothing was saved. The rows that do: \"Acme\".",   // §0.369
+    anone: "403 Only managers and admins can add accounts with no owner. Nothing was saved. The rows that do: \"New Co\".",   // §0.369: the accounts import's Unassigned
+    cnone: "403 Only managers and admins can add contacts with no owner. Nothing was saved. The rows that do: \"Bo Chen\".",   // §0.369: the contacts import's Unassigned
     claim: "403 You can only edit your own claims.",
     pending: "403 A claim can only be edited while it is pending.",
     cdel: "403 Only managers and admins can delete claims",
@@ -105,6 +109,18 @@ export const ANSWERS = {
             ["a pick taking the owner off the caller's record, from an owner it no longer has (§0.366)", "409 409 409 disp tech ro unk out"],
             ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
             ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
+            // §0.369 (PLAN step 31): the import's owners checked whole by ?check=owners before anything is made — the single
+            // saves' rule, no gate; a name two members hold a 409; one record, not a list, no check (400).
+            ["a check of a bulk create's owners naming a deactivated member (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a check of a bulk create's owners naming another member by id (§0.369)", "200 200 200 disp tech ro unk out"],
+            ["a check of a bulk create's owners naming a name two members hold (§0.369)", "409 409 409 disp tech ro unk out"],
+            ["a check of one record, not a list (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a whole-file check of a bulk create, refused (the review of §0.369)", "400 400 400 disp tech ro unk out"],
+            ["a bulk create naming a deactivated member — the write the check asks (§0.369)", "400 400 400 disp tech ro unk out"],
+            // §0.369 (Jeff, 18 Dec: "offer the same choice on contacts and accounts imports"): "Rows with no … go to: Unassigned" —
+            // a null owner id beside a blank owner — an Admin's or a Manager's alone, its check answering alike.
+            ["a bulk create with Unassigned for its blank owner (§0.369)", "201 201 anone disp tech ro unk out"],
+            ["a check of a bulk create's owners with Unassigned for its blank owner (§0.369)", "200 200 anone disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -118,6 +134,12 @@ export const ANSWERS = {
             ["a rep deletes only their own or an unassigned record: another rep's", "200 200 own disp tech ro unk out"],
             ["a rep deletes only their own or an unassigned record: their own (an account: an Admin alone)", "200 200 200 disp tech ro unk out"],
             ["the org-wide wipe is an Admin's alone", "200 role role disp tech ro unk out"],
+            // §0.369: who logged it is the caller, by id — another member named is a 400, as is an edit naming another owner;
+            // a delete's Undo keeps the stored owner by id, any status.
+            ["a create naming another member as who logged it (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a create naming the caller by id (§0.369)", "201 201 201 disp tech ro unk out"],
+            ["an edit naming another owner than the stored one (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a delete's Undo of an activity whose author is deactivated (§0.369)", "201 201 201 disp tech ro unk out"],
         ],
         also: {
             "DELETE ?clear=true": ". role role disp tech ro unk out",
@@ -306,6 +328,17 @@ export const ANSWERS = {
             ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
             ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
             ["a rep naming a name two members hold on another rep's contact", "409 409 own disp tech ro unk out"],
+            // §0.369: as the accounts import's.
+            ["a check of a bulk create's owners naming a deactivated member (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a check of a bulk create's owners naming another member by id (§0.369)", "200 200 200 disp tech ro unk out"],
+            ["a check of a bulk create's owners naming a name two members hold (§0.369)", "409 409 409 disp tech ro unk out"],
+            ["a check of one record, not a list (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a whole-file check of a bulk create, refused (the review of §0.369)", "400 400 400 disp tech ro unk out"],
+            ["a bulk create naming a deactivated member — the write the check asks (§0.369)", "400 400 400 disp tech ro unk out"],
+            // §0.369 (Jeff, 18 Dec: "offer the same choice on contacts and accounts imports"): "Rows with no … go to: Unassigned" —
+            // a null owner id beside a blank owner — an Admin's or a Manager's alone, its check answering alike.
+            ["a bulk create with Unassigned for its blank owner (§0.369)", "201 201 cnone disp tech ro unk out"],
+            ["a check of a bulk create's owners with Unassigned for its blank owner (§0.369)", "200 200 cnone disp tech ro unk out"],
         ],
         also: {
             "DELETE ?clear=true": ". role role disp tech ro unk out",
@@ -620,6 +653,15 @@ export const ANSWERS = {
             ["a pick taking the caller's lead off, from an owner it no longer has (§0.366)", "409 409 reassign disp tech ro unk out"],
             ["an assign from none, the lead assigned since to another (§0.366, Auto-assign)", "409 409 own disp tech ro unk out"],
             ["an assign from none, the lead still unassigned (§0.366)", "200 200 reassign disp tech ro unk out"],
+            // §0.369 (PLAN step 31): the leads import on the single saves' rule, checked whole by ?check=true first — a rep's
+            // row naming another refused whole (lgrows), an invitation refused (400; a rep's gate first); a blank a rep's own,
+            // an Admin's or a Manager's unassigned.
+            ["a check of a bulk create naming another member (§0.369)", "200 200 lgrows disp tech ro unk out"],
+            ["a check of one lead, not a list (§0.369)", "400 400 400 disp tech ro unk out"],
+            ["a check of a bulk create with a blank owner (§0.369)", "200 200 200 disp tech ro unk out"],
+            ["a bulk create naming another member — the write the check asks (§0.369)", "201 201 lgrows disp tech ro unk out"],
+            ["a bulk create with a blank owner (§0.369)", "201 201 201 disp tech ro unk out"],
+            ["a bulk create naming an invitation (§0.369)", "400 400 lgrows disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -688,10 +730,18 @@ export const ANSWERS = {
             ["a check of a bulk save handing a deal on (§0.366)", "200 200 dgrows disp tech ro unk out"],
             ["a check of a bulk save that would be taken (§0.366)", "200 200 200 disp tech ro unk out"],
             ["a check of one deal, not a list (§0.366)", "400 400 400 disp tech ro unk out"],
-            ["a check of a bulk create naming another member (§0.366)", "200 200 200 disp tech ro unk out"],
+            // REVERSED §0.369 for a Sales Rep (was 200): the bulk create is the single saves' rule — her row naming another refused whole.
+            ["a check of a bulk create naming another member (§0.366)", "200 200 dnew disp tech ro unk out"],
             ["a check of a bulk create of the caller's own (§0.366)", "200 200 200 disp tech ro unk out"],
             ["a check of one create, not a list (§0.366)", "400 400 400 disp tech ro unk out"],
-            ["a bulk create naming another member — the write the check asks (§0.366)", "201 201 201 disp tech ro unk out"],
+            ["a bulk create naming another member — the write the check asks (§0.366)", "201 201 dnew disp tech ro unk out"],   // REVERSED §0.369 (was 201)
+            // §0.369: "Rows with no Sales Rep go to:" Unassigned an Admin's or a Manager's; a member by id the same; a name for a
+            // deactivated member refused (400; a rep's gate first).
+            ["a bulk create with Unassigned for its blank Sales Rep (§0.369)", "201 201 dnew disp tech ro unk out"],
+            ["a check of a bulk create with Unassigned for its blank Sales Rep (§0.369)", "200 200 dnew disp tech ro unk out"],
+            ["a bulk create naming another member by id (§0.369)", "201 201 dnew disp tech ro unk out"],
+            ["a bulk create naming the caller by id (§0.369)", "201 201 201 disp tech ro unk out"],
+            ["a check of a bulk create naming a deactivated member (§0.369)", "400 400 dnew disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",

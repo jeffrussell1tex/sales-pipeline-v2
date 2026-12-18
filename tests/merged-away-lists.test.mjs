@@ -1279,7 +1279,9 @@ test("T8 — THE GUARD, class-wide (state §0.208): every file that takes the ap
             if (text != null && /^\/\.netlify\/functions\/(accounts|contacts)(?=$|[?/])/.test(text)) {
                 const call = /CallExpression$/.test(parent?.type) && key === 'arguments' && parent.arguments[0] === n ? parent : null;
                 const opts = call?.arguments[1];
-                const write = !!call && ((opts?.type === 'ObjectExpression' && opts.properties.some((q) => q.type === 'ObjectProperty' && !q.computed && q.key.name === 'method' && !(q.value.type === 'StringLiteral' && q.value.value === 'GET')))
+                // An import's owner check (bulkClient.js precheckImport, §0.369): its `url` a POST's, `?check=owners`, nothing read.
+                const checkUrl = parent?.type === 'ObjectProperty' && key === 'value' && !parent.computed && parent.key.name === 'url';
+                const write = checkUrl || !!call && ((opts?.type === 'ObjectExpression' && opts.properties.some((q) => q.type === 'ObjectProperty' && !q.computed && q.key.name === 'method' && !(q.value.type === 'StringLiteral' && q.value.value === 'GET')))
                     || (/MemberExpression$/.test(call.callee.type) && /^(postNew|putBulk)$/.test(call.callee.property.name)));
                 if (!write) gets.push(`${file} — ${it.lines[n.loc.start.line - 1].trim()}`);
             }

@@ -75,6 +75,14 @@ export const REQUESTS = {
         { what: 'a pick taking the caller\'s lead off, from an owner it no longer has (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: null, fromOwnerId: OTHERS }, rows: lead365(MINE) },
         { what: 'an assign from none, the lead assigned since to another (§0.366, Auto-assign)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: MINE, fromOwnerId: null }, rows: lead365(OTHERS) },
         { what: 'an assign from none, the lead still unassigned (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: OTHERS, fromOwnerId: null }, rows: lead365(null) },
+        // §0.369 (PLAN step 31): the leads import on the single saves' rule — every row checked by ?check=true first, a rep's
+        // row naming another member refused whole (lgrows), a blank a rep's own and an Admin's or a Manager's unassigned.
+        { what: 'a check of a bulk create naming another member (§0.369)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'n1', company: 'Acme', assignedTo: 'Olive Crm2' }], rows: { users: roster365 } },
+        { what: 'a check of one lead, not a list (§0.369)', method: 'POST', userId: REP, qs: { check: 'true' }, body: { id: 'n1', company: 'Acme' }, rows: { users: roster365 } },
+        { what: 'a check of a bulk create with a blank owner (§0.369)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'n1', company: 'Acme' }], rows: { users: roster365 } },
+        { what: 'a bulk create naming another member — the write the check asks (§0.369)', method: 'POST', userId: REP, body: [{ id: 'n1', company: 'Acme', assignedTo: 'Olive Crm2' }], rows: { users: roster365 } },
+        { what: 'a bulk create with a blank owner (§0.369)', method: 'POST', userId: REP, body: [{ id: 'n1', company: 'Acme' }], rows: { users: roster365 } },
+        { what: 'a bulk create naming an invitation (§0.369)', method: 'POST', userId: REP, body: [{ id: 'n1', company: 'Acme', ownerId: 'usr_crm2_inv' }], rows: { users: roster365 } },
     ],
     'lead-requests': [
         { what: 'a request by a caller on no roster', method: 'POST', userId: GONE, body: { id: 'x1', leadId: 'l1' }, rows: { leads: [{ id: 'l1', orgId: 'org_a', ownerId: null }] } },
@@ -134,9 +142,17 @@ export const REQUESTS = {
         { what: 'a check of a bulk create naming another member (§0.366)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'x2', opportunityName: 'New', salesRep: 'Olive Crm2', pipelineId: 'default' }], rows: made365 },
         { what: 'a check of a bulk create of the caller\'s own (§0.366)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'x2', opportunityName: 'New', pipelineId: 'default' }], rows: made365 },
         { what: 'a check of one create, not a list (§0.366)', method: 'POST', userId: REP, qs: { check: 'true' }, body: { id: 'x2', opportunityName: 'New', pipelineId: 'default' }, rows: made365 },
-        // The write the check above asks, the same body: the bulk create's own owner rule (importerOwners — OPEN_ITEMS
-        // "Left by §0.365" (d), filed), answered alike — the check is the write's answer, never its own.
+        // The write the check above asks, the same body: answered alike — the check is the write's answer, never its own.
+        // Since §0.369 the bulk create is the single saves' rule (ownersDecided, create: true): a rep's row naming another
+        // member is refused whole (dnew), where importerOwners took it (OPEN_ITEMS "Left by §0.365" (d)).
         { what: 'a bulk create naming another member — the write the check asks (§0.366)', method: 'POST', userId: REP, body: [{ id: 'x2', opportunityName: 'New', salesRep: 'Olive Crm2', pipelineId: 'default' }], rows: made365 },
+        // §0.369 (PLAN step 31; Jeff, 18 Dec: "Pick on the import"): "Rows with no Sales Rep go to:" Unassigned — a null owner id
+        // beside a blank Sales Rep — an Admin's or a Manager's; a member by id; a name for a deactivated member refused whole.
+        { what: 'a bulk create with Unassigned for its blank Sales Rep (§0.369)', method: 'POST', userId: REP, body: [{ id: 'x2', opportunityName: 'New', ownerId: null, pipelineId: 'default' }], rows: made365 },
+        { what: 'a check of a bulk create with Unassigned for its blank Sales Rep (§0.369)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'x2', opportunityName: 'New', ownerId: null, pipelineId: 'default' }], rows: made365 },
+        { what: 'a bulk create naming another member by id (§0.369)', method: 'POST', userId: REP, body: [{ id: 'x2', opportunityName: 'New', ownerId: OTHERS, pipelineId: 'default' }], rows: made365 },
+        { what: 'a bulk create naming the caller by id (§0.369)', method: 'POST', userId: REP, body: [{ id: 'x2', opportunityName: 'New', ownerId: MINE, pipelineId: 'default' }], rows: made365 },
+        { what: 'a check of a bulk create naming a deactivated member (§0.369)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'x2', opportunityName: 'New', salesRep: 'Otto Crm2', pipelineId: 'default' }], rows: made365 },
     ],
     'saved-reports': [
         { what: "sending another member's report", method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: report('user_crm2_other') },

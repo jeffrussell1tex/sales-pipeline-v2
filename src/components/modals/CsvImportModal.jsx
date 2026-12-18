@@ -15,6 +15,19 @@ import { DEFAULT_INVITE_EXPIRY_DAYS } from '../../utils/inviteExpiry.js';
 import { T } from '../../tokens.js';
 import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+// Who an import's rows are (state §0.369): the words, the deals, contacts and accounts imports' blank owner choice by id, held
+// while the team is unread.
+import { importOwnerWords, blankOwnerIdOf } from '../../utils/importRows';
+import { ownerOptionsOf, blankChoiceOf } from '../../utils/ownerPicks.js';
+import { unarchived } from '../../utils/pickLink.js';
+import { unreadWords } from '../../utils/listLoads.js';
+import OwnerSelect from '../ui/OwnerSelect.jsx';
+
+// The blank owner choice each import offers an Admin or a Manager (state §0.369; Jeff, 18 Dec: "Pick on the import", "offer
+// the same choice on contacts and accounts imports"): its words. The contacts file maps no owner column, so every new contact.
+const BLANK_CHOICE = Object.freeze({ opportunities: 'Rows with no Sales Rep go to', accounts: 'Rows with no Account Owner go to', contacts: 'New contacts go to' });
+// The record each choice's member owns — whose words a member it holds that its options leave out is drawn in.
+const BLANK_ENTITY = Object.freeze({ opportunities: 'opportunity', accounts: 'account', contacts: 'contact' });
 
 const modalActions = { display:'flex', justifyContent:'flex-end', gap:8, marginTop:20, paddingTop:16, borderTop:`1px solid ${T.border}` };
 const priBtn = { padding:'8px 16px', background:T.ink, color:T.surface, border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans };
@@ -115,7 +128,22 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
     const [importing, setImporting] = useState(false);
     // Escape closes it, as its × does — never mid-import (state §0.186) — while no layer
     // above the draggable windows is open.
-    const { escapeBlocked } = useApp();
+    const { escapeBlocked, myIdHere, activeOrgId, canSeeAll, loads } = useApp();
+    // "Rows with no Sales Rep go to:" (state §0.369; Jeff, 18 Dec: "Pick on the import") — and the same on the contacts and
+    // accounts imports ("offer the same choice on contacts and accounts imports"): an Admin's or a Manager's import picks the
+    // member by id — Me by default — from who may own that record (its window's or rail's rule), or Unassigned (''); a
+    // Sales Rep has no choice, her blanks are hers.
+    const [blankPick, setBlankPick] = useState(null);
+    const blankChoice = BLANK_CHOICE[importType] || null;
+    const blankRecords = importType === 'contacts' ? unarchived(contacts) : importType === 'accounts' ? unarchived(accounts) : opportunities;
+    const blankOpts = ownerOptionsOf(users, blankRecords, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });
+    const teamUnread = unreadWords(loads, ['users']);
+    // Me until picked (blankChoiceOf); a member with no row here has no id to send — the server's blank, drawn as none. What
+    // the choice holds that its options leave out — the team unread, a member picked who may no longer own records — is drawn
+    // as itself (the review of §0.369: it was drawn as Unassigned while it sent the member), and while the team is unread the
+    // import waits: the choice cannot yet show whom it sends.
+    const { value: blankShown, held: blankHeld } = blankChoiceOf({ pick: blankPick, me: myIdHere, entity: BLANK_ENTITY[importType], options: blankOpts, users, unread: teamUnread });
+    const choiceUnread = !!(blankChoice && canSeeAll && teamUnread);
     // Held, too, while another window is drawn over this one (state §0.252; guide §18b80 rule 5) — read at key time.
     useEscapeLayer(true, () => { if (!importing) onClose(); }, () => escapeBlocked('draggable') || !onTop());
     const [importProgress, setImportProgress] = useState(0);
@@ -291,7 +319,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         } else {
             // No duplicates — go straight to import
             setConflicts([]);
-            runImport(data, [], dropped.length, refused);
+            runImport(data, [], dropped.length, refused, checked.rowNumbers || []);
         }
     };
 
@@ -312,7 +340,7 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
     // Passes { newRecords, overwrites } to the ModalLayer callback.
     // ---------------------------------------------------------------------------
 
-    const runImport = async (data, resolvedConflicts, droppedCount = 0, refused = []) => {
+    const runImport = async (data, resolvedConflicts, droppedCount = 0, refused = [], rowNumbers = []) => {
         setImporting(true);
         setImportProgress(0);
         setRefusals([]);
@@ -330,8 +358,10 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
             resolvedConflicts.filter(c => c.action === 'skip').map(c => c.incomingIndex)
         );
 
-        // Records that are not conflicted at all → always INSERT
-        const newRecords = data.filter((_, idx) => !conflictIndexSet.has(idx));
+        // Records that are not conflicted at all → always INSERT. A contact's and an account's carry their row in the file
+        // (`_row`, never sent — the handler keeps it apart) so the owner check names a refused row by it (state §0.369).
+        const fileRowOf = (rec, idx) => ((importType === 'contacts' || importType === 'accounts') && Number.isFinite(rowNumbers?.[idx]) ? { ...rec, _row: rowNumbers[idx] } : rec);
+        const newRecords = data.map(fileRowOf).filter((_, idx) => !conflictIndexSet.has(idx));
 
         // Records the user chose to overwrite → UPDATE (carry existing id) — the cells the file fills: a blank one
         // keeps what is stored (state §0.216; Jeff, 30 Oct, Q14: "Keep what's stored"; csvMapping.js filledCells).
@@ -349,11 +379,11 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
         try {
             let result;
             if (importType === 'contacts') {
-                result = await onImportContacts(newRecords, overwrites);
+                result = await onImportContacts(newRecords, overwrites, { blankOwnerId: blankOwnerIdOf(blankShown, canSeeAll) });
             } else if (importType === 'opportunities') {
-                result = await onImportOpportunities(newRecords, overwrites);
+                result = await onImportOpportunities(newRecords, overwrites, { blankOwnerId: blankOwnerIdOf(blankShown, canSeeAll) });
             } else if (importType === 'accounts') {
-                result = await onImportAccounts(newRecords, overwrites);
+                result = await onImportAccounts(newRecords, overwrites, { blankOwnerId: blankOwnerIdOf(blankShown, canSeeAll) });
             } else if (importType === 'users') {
                 // Invitations, not rows: the handler answers with the receipt and
                 // the addresses the server refused. A refusal is a counted result,
@@ -392,8 +422,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
 
     // Called from the conflicts step "Import" button
     const handleImportFromConflicts = () => {
-        const { records, dropped, refused = [] } = checkedMap || getMapped();
-        runImport(records, conflicts, dropped.length, refused);
+        const { records, dropped, refused = [], rowNumbers = [] } = checkedMap || getMapped();
+        runImport(records, conflicts, dropped.length, refused, rowNumbers);
     };
 
     // Called from the preview step when there are no duplicates detected
@@ -708,6 +738,22 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                             </div>
                         )}
                         <RefusedList rows={previewRefused} />
+                        {/* Whose the rows are (state §0.369; PLAN step 31, C-3): a named owner an active member who has joined, else
+                            the file refused whole; a blank cell's owner — on the deals, contacts and accounts imports, an Admin's or
+                            a Manager's pick. */}
+                        {!isUsers && previewData.length > 0 && (
+                            <div style={{ fontSize: '13px', color: T.inkMid, marginBottom: '12px', padding: '8px 12px', background: T.surface2, borderRadius: '6px' }}>
+                                {importOwnerWords(importType, canSeeAll)}
+                                {blankChoice && canSeeAll && (
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                                        <span style={{ whiteSpace: 'nowrap', fontWeight: 600, color: T.ink }}>{blankChoice}:</span>
+                                        <OwnerSelect options={blankOpts} value={blankShown ?? ''} held={blankHeld} blank="Unassigned" disabled={!!teamUnread || importing}
+                                            onChange={setBlankPick} ariaLabel={blankChoice} style={{ maxWidth: '260px' }} />
+                                        {teamUnread && <span style={{ color: T.inkMuted }}>{teamUnread} Import waits until the team is read.</span>}
+                                    </label>
+                                )}
+                            </div>
+                        )}
                         {importType === 'contacts' && previewData.length > 0 && (
                             <div style={{ fontSize: '13px', color: T.ok, marginBottom: '16px', padding: '8px 12px', background: 'rgba(77,107,61,0.10)', borderRadius: '6px' }}>
                                 💡 A Company that names one of your accounts links the contact to it. A Company no account has is added to your Accounts list — once, however many rows name it.
@@ -750,8 +796,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                             <button
                                 type="button"
                                 onClick={handleCheckDuplicates}
-                                disabled={importing || previewData.length === 0}
-                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: (importing || previewData.length === 0) ? 0.5 : 1, cursor: previewData.length === 0 ? 'not-allowed' : 'pointer' }}
+                                disabled={importing || choiceUnread || previewData.length === 0}
+                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: (importing || choiceUnread || previewData.length === 0) ? 0.5 : 1, cursor: previewData.length === 0 ? 'not-allowed' : 'pointer' }}
                             >
                                 {importing ? (
                                     <>
@@ -1030,8 +1076,8 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                             <button
                                 type="button"
                                 onClick={handleImportFromConflicts}
-                                disabled={importing}
-                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: importing ? 0.8 : 1 }}
+                                disabled={importing || choiceUnread}
+                                style={{ ...priBtn, display: 'flex', alignItems: 'center', gap: '8px', opacity: importing ? 0.8 : choiceUnread ? 0.5 : 1 }}
                             >
                                 {importing ? (
                                     <>

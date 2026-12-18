@@ -104,7 +104,8 @@ test('Log Activity: an edit leaves out each untouched link — Company, Opportun
         "            ...(links.untouched.company ? ['accountId', 'company'] : []),\n" +
         "            ...(links.untouched.deal ? ['opportunityId'] : []),\n" +
         "            ...(sameList(selectedContactIds, contactsSeedRef.current) ? ['contactIds', 'contactId'] : []),\n" +
-        "        ] : []);\n"));
+        "            'author', 'ownerId',\n" +
+        "        ] : []);\n"));   // repointed §0.369
     assert.ok(r.includes('await handleSaveActivity(saveData, {'));
 });
 

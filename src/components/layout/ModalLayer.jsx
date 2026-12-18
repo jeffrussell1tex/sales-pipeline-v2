@@ -3,11 +3,11 @@ import { useApp } from '../../AppContext';
 import { dbFetch, requestOrg, stillOrg, stopped } from '../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../utils/refusalWords.js';
 import { heardRefusal, landedBefore, maybeSaid } from '../../utils/refusalWords.js';   // the unknown-save rule (§0.261)
-import { makeBulkClient, precheckDealImport } from '../../utils/bulkClient';
+import { makeBulkClient, precheckDealImport, precheckImport } from '../../utils/bulkClient';
 import { todayLocal } from '../../utils/dateLocal';
 import { defaultPipelineOf } from '../../utils/pipelines.js';
 import { nextStanding, standingCount, dueStands, reminderStands } from '../../utils/taskAlerts.js';
-import { buildOpportunityRow, newContactRow, heldAsStamped } from '../../utils/importRows';
+import { buildOpportunityRow, newContactRow, newAccountRow, heldAsStamped } from '../../utils/importRows';
 import { importLevels, sendLevels } from '../../utils/importParents.js';
 import { teamsWithMembers } from '../../utils/teamMembership.js';
 // A SPIFF claim's rules, the server's too (state §0.367): the member picked by id, the body with no figures, the pairs left.
@@ -252,7 +252,7 @@ export default function ModalLayer() {
                     // What the deal's History tab logs and deletes, and its team notes, are
                     // saved (state §0.177): these five set the screen and sent nothing — gone,
                     // or back, on reload. Each answers { ok, error } for the modal to show.
-                    onSaveActivity={(activityData) => handleLogActivity({ ...activityData, id: activityData.id || ('id_' + crypto.randomUUID()), createdAt: new Date().toISOString(), author: currentUser || '' })}   // the form's id (§0.261)
+                    onSaveActivity={(activityData) => handleLogActivity({ ...activityData, id: activityData.id || ('id_' + crypto.randomUUID()), createdAt: new Date().toISOString() })}   // the form's id (§0.261); who logs it the server's, by id (§0.369)
                     onDeleteActivity={(activityId) => handleDeleteActivity(activityId)}
                     currentUserId={currentUserId}
                     onSaveComment={(oppId, text) => saveNotes(oppId, { op: 'add', text })}
@@ -513,7 +513,7 @@ export default function ModalLayer() {
                     stages={stages}
                     dealPipeline={allPipelines.length > 1 ? defaultPipelineOf(allPipelines).name : ''}
                     onClose={() => { document.activeElement?.blur(); setShowCsvImportModal(false); }}
-                    onImportContacts={async (newContacts, overwrites = []) => {
+                    onImportContacts={async (newContacts, overwrites = [], { blankOwnerId } = {}) => {
                         // Three phases: auto-create missing companies, POST new
                         // contacts, PUT overwrites. Each returns a receipt; the
                         // modal renders the sum. Counts never travel as prose
@@ -537,12 +537,43 @@ export default function ModalLayer() {
                             const co = c._company;
                             if (co && co.key && !made.has(co.key)) made.set(co.key, { id: crypto.randomUUID(), name: co.name });
                         }
+                        // A row's Company as the pair it saves: an account of the list, or a new company — its id with
+                        // its own name. A row with no Company sends none. Its row in the file (`_row`) is never sent.
+                        const paired = (c) => {
+                            const { _company: co, _row: _fileRow, ...row } = c;
+                            if (!co) return row;
+                            // A Company the plan could not check (an account outside a rep's list): the stored pair stands.
+                            if (co.keep) { const { company: _held, ...kept } = row; return kept; }
+                            const to = co.id ? co : made.get(co.key);
+                            return { ...row, company: to.name, accountId: to.id };
+                        };
+
+                        // New contacts — each the importer's, by id (state §0.217; Jeff, 30 Oct: "Imported contacts become
+                        // the owners"), or where an Admin's or a Manager's "New contacts go to:" says (state §0.369); the server
+                        // stamps the member's name, read back below. Built here, before any company is made: the owners are
+                        // checked first.
+                        const rowOfId = new Map();
+                        const contactsWithIds = newContacts.map((c) => {
+                            const made1 = { ...newContactRow(paired(c), currentUserId, blankOwnerId), id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+                            if (Number.isFinite(c._row)) rowOfId.set(made1.id, c._row);
+                            return made1;
+                        });
+                        // Every new contact's owner checked before anything is sent (state §0.369; PLAN step 31; Jeff, 18 Dec:
+                        // "Refuse whole file"): an Assign Rep who cannot own records refuses the file, nothing made — no
+                        // company either. The rows' other links are asked at the write (their companies are made first).
+                        const pre = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/contacts', rows: contactsWithIds, rowOfId, stillOrg: still, check: 'owners' });
+                        if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
+                        if (pre) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'contact');
+
                         let companies = 0;
                         if (made.size > 0) {
                             const newAccts = [...made.values()].map(({ id, name }) => ({
                                 id, name,
                                 verticalMarket: '', address: '', city: '', state: '',
                                 zip: '', country: '', website: '', phone: '', accountOwner: '',
+                                // The importer's, by id (ANSWERS-2 Q100 A, "The importer"; folded by §0.369, design-B31 §3.4):
+                                // decided by the accounts import's owner rule; no id here (no profile yet), the server's blank.
+                                ...(currentUserId ? { ownerId: currentUserId } : {}),
                             }));
                             const acc = await bulk.postNew('/.netlify/functions/accounts', newAccts, { stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
@@ -563,24 +594,7 @@ export default function ModalLayer() {
                                 }, 'contact');
                             }
                         }
-                        // A row's Company as the pair it saves: an account of the list, or a new company — its id with
-                        // its own name. A row with no Company sends none.
-                        const paired = (c) => {
-                            const { _company: co, ...row } = c;
-                            if (!co) return row;
-                            // A Company the plan could not check (an account outside a rep's list): the stored pair stands.
-                            if (co.keep) { const { company: _held, ...kept } = row; return kept; }
-                            const to = co.id ? co : made.get(co.key);
-                            return { ...row, company: to.name, accountId: to.id };
-                        };
-
-                        // Phase 2: new contacts — each the importer's, by id (state §0.217; Jeff, 30 Oct: "Imported
-                        // contacts become the owners"); the server stamps the member's name, read back below.
-                        const contactsWithIds = newContacts.map((c) => ({
-                            ...newContactRow(paired(c), currentUserId),
-                            id: crypto.randomUUID(),
-                            createdAt: new Date().toISOString()
-                        }));
+                        // Phase 2: the new contacts, built and checked above.
                         let owned = false;
                         if (contactsWithIds.length > 0) {
                             const res = await bulk.postNew('/.netlify/functions/contacts', contactsWithIds, { onProgress, progressTotal: totalProgress, stillOrg: still });
@@ -609,7 +623,7 @@ export default function ModalLayer() {
 
                         return settle(mergeReceipts(...phases, { ...emptyReceipt(), companies }), 'contact');
                     }}
-                    onImportAccounts={async (newAccounts, overwrites = []) => {
+                    onImportAccounts={async (newAccounts, overwrites = [], { blankOwnerId } = {}) => {
                         const totalProgress = newAccounts.length + overwrites.length;
                         const phases = [];
                         const askedOrg = requestOrg();   // an import cut by an org switch stops (state §0.175)
@@ -621,8 +635,19 @@ export default function ModalLayer() {
                         // (src/utils/importParents.js). A row whose file parent did not save goes with no parent (the
                         // receipt names the parents lost), never naming a row that is not there — the server refuses
                         // a request whose parent is no live row of the org; a failed request sends no level after it.
-                        const levels = importLevels(newAccounts, () => crypto.randomUUID());
+                        // Each row's row in the file (`_row`) kept apart, never sent: the owner check names a refused row by it.
+                        // A row with no Account Owner goes where "Rows with no Account Owner go to:" says — the importer by id
+                        // unless an Admin or a Manager picked another member or Unassigned (state §0.369; newAccountRow).
+                        const rowOfId = new Map();
+                        const levels = importLevels(newAccounts, () => crypto.randomUUID())
+                            .map((level) => level.map(({ _row: fileRow, ...r }) => { if (Number.isFinite(fileRow)) rowOfId.set(r.id, fileRow); return newAccountRow(r, currentUserId, blankOwnerId); }));
                         const allWithIds = levels.flat();
+                        // Every new account's owner checked before the first level is sent (state §0.369; PLAN step 31; Jeff,
+                        // 18 Dec: "Refuse whole file"): an Account Owner who cannot own records refuses the file, nothing
+                        // sent. A row's Parent Account may be a row of the file a level above makes — asked at the write.
+                        const pre = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/accounts', rows: allWithIds, rowOfId, stillOrg: still, check: 'owners' });
+                        if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
+                        if (pre) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'account');
 
                         // The accounts the POST landed: the copy holds the owner names the file sent, not the ids the server
                         // read them as, so the list reads them again as stored and each owner is drawn and filtered by id
@@ -685,7 +710,7 @@ export default function ModalLayer() {
 
                         return settle(mergeReceipts(...phases), 'account');
                     }}
-                    onImportOpportunities={async (newOpps, overwrites = []) => {
+                    onImportOpportunities={async (newOpps, overwrites = [], { blankOwnerId } = {}) => {
                         // Stored on every imported deal (createdDate, stageChangedDate),
                         // so it must be the day the user is looking at (dateLocal.js).
                         const today = todayLocal();
@@ -705,8 +730,9 @@ export default function ModalLayer() {
                         // A deal goes on the account its row's Account names, by id with the account's own name
                         // (src/utils/importLinks.js planDealImport, state §0.216) — it went by the text alone, stored
                         // with no id: a site typed in full is its account, the site its Site Name (an overwrite is a
-                        // deal on that same account: with no site typed, its Site Name stands). A blank Sales Rep is
-                        // the importer's, by id (Q11).
+                        // deal on that same account: with no site typed, its Site Name stands). A blank Sales Rep goes
+                        // where the Preview's "Rows with no Sales Rep go to:" says — the importer by id unless an Admin or
+                        // a Manager picked another member or Unassigned (state §0.369) — the server deciding every row.
                         // Each deal sent, by id, its row in the file (planDealImport's `_row`): the whole-file check names a
                         // refused row by it (state §0.366).
                         const rowOfId = new Map();
@@ -714,8 +740,8 @@ export default function ModalLayer() {
                             const { _link: link, _row: fileRow, ...csv } = o;
                             const row = buildOpportunityRow(csv, {
                                 existingId,
-                                currentUser,
                                 currentUserId,
+                                blankOwnerId,   // "Rows with no Sales Rep go to:" (state §0.369; Jeff, 18 Dec: "Pick on the import")
                                 today,
                                 newId: () => crypto.randomUUID(),
                             });
@@ -739,8 +765,8 @@ export default function ModalLayer() {
                         if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
                         if (pre) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'opportunity');
 
-                        // The deals the POST landed: the server stamps each one's owner id (a blank Sales Rep the
-                        // importer's, Q11) and its account's own name, so the list reads them again as stored — once
+                        // The deals the POST landed: the server stamps each one's owner id (a blank Sales Rep where the
+                        // Preview's choice says, §0.369) and its account's own name, so the list reads them again as stored — once
                         // every request is answered, never while the overwrite is in flight (the review of 3b: a read
                         // begun before it could answer after it and put the old deals back).
                         let created = 0;
@@ -938,7 +964,15 @@ export default function ModalLayer() {
                         // neither was reachable by a test. This uses the same
                         // chunked client as the other three importers.
                         const askedOrg = requestOrg();   // an import cut by an org switch stops (state §0.175)
-                        const res = await bulk.postNew('/.netlify/functions/leads', newLeads, { stillOrg: () => stillOrg(askedOrg) });
+                        // Each lead's row in the file (`_row`) kept apart, never sent; the whole file checked before any lead
+                        // is sent (state §0.369; PLAN step 31; Jeff, 18 Dec: "Refuse whole file") — an Assigned To who cannot
+                        // own the lead refuses it, nothing sent, the rows named by their row in the file.
+                        const rowOfId = new Map();
+                        const sent = newLeads.map(({ _row: fileRow, ...l }) => { if (Number.isFinite(fileRow)) rowOfId.set(l.id, fileRow); return l; });
+                        const pre = await precheckImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/leads', rows: sent, rowOfId, stillOrg: () => stillOrg(askedOrg) });
+                        if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
+                        if (pre) throw new ImportError({ ...emptyReceipt(), failed: sent.length, attempted: sent.length, error: pre.words }, 'lead');
+                        const res = await bulk.postNew('/.netlify/functions/leads', sent, { stillOrg: () => stillOrg(askedOrg) });
                         if (!stillOrg(askedOrg)) return stopped();
 
                         // 18b15: commit what actually landed BEFORE raising, or a

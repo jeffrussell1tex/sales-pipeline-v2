@@ -102,24 +102,26 @@ test('KEEP: ownerIdForUpdate asks it first, after the omitted-name answer', () =
     assert.ok(s.includes("import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, isAppUserId, keepsOwner } from './_ownership.mjs';"));
 });
 
-test('THE GUARD: every update\'s owner call passes the stored row it loaded (ownerDecided since §0.365; an activity\'s ownerIdForUpdate)', () => {
+test('THE GUARD: every update\'s owner call passes the stored row it loaded (ownerDecided since §0.365; an activity\'s activityOwnerOf since §0.369)', () => {
     const dir = new URL('netlify/functions/', ROOT);
     const calls = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs') && n !== '_lib.mjs')) {
         const src = read(`netlify/functions/${f}`);
-        if (!src.includes('ownerIdForUpdate(') && !src.includes('ownerDecided(')) continue;
+        if (!src.includes('ownerIdForUpdate(') && !src.includes('ownerDecided(') && !src.includes('activityOwnerOf(')) continue;
         walk(parse(src, { sourceType: 'module' }), (n) => {
-            if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && (n.callee.name === 'ownerIdForUpdate' || n.callee.name === 'ownerDecided')) {
+            // Repointed §0.369: an activity's author by id (activityOwnerOf) — its create names no stored row, its edit the one it loaded.
+            if (n.callee?.type === 'Identifier' && n.callee.name === 'ownerIdForUpdate' && n.type === 'CallExpression') { calls.push(`${f} ownerIdForUpdate`); return; }
+            if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && (n.callee.name === 'activityOwnerOf' || n.callee.name === 'ownerDecided')) {
                 const arg = n.arguments[0];
                 const stored = arg?.type === 'ObjectExpression' && arg.properties.find((p) => p.key?.name === 'stored');
                 // A create names no stored row (ownerDecided's own default, null): counted apart.
-                if (n.callee.name === 'ownerDecided' && !stored) { calls.push(`${f} create`); return; }
+                if (!stored) { calls.push(`${f} create`); return; }
                 calls.push(`${f} ${stored ? src.slice(stored.value.start, stored.value.end) : '(none)'}`);
             }
         });
     }
     assert.deepEqual(calls.sort(), [
-        'accounts.mjs create', 'accounts.mjs prior', 'activities.mjs target', 'contacts.mjs create', 'contacts.mjs target',
+        'accounts.mjs create', 'accounts.mjs prior', 'activities.mjs create', 'activities.mjs target', 'contacts.mjs create', 'contacts.mjs target',
         'leads.mjs create', 'leads.mjs existing', 'opportunities.mjs create', 'opportunities.mjs existing', 'tasks.mjs create', 'tasks.mjs existing',
     ]);
     // ...and each name is the full stored row that file loaded (select() of the table, by id and org).

@@ -7,13 +7,12 @@ import { bulkInsert as coreBulkInsert, bulkUpsert as coreBulkUpsert, ownerMayWri
 import { ownerColumnOf, ownerKeyFor, ownerNameKeyFor, mayMutate, OWNERSHIP_FORBIDDEN, isAppUserId, keepsOwner } from './_ownership.mjs';
 // The owner a save names, one rule (state §0.365): the pure decision, and the one compare of the name the row holds.
 import { sendsHeldName } from './_ownership.mjs';
-import { decideOwner, ownerReads, rowsRefusal, ambiguousWords } from '../../src/utils/ownerDecide.js';
+import { decideOwner, ownerReads, rowsRefusal, ambiguousWords, importBlankOf } from '../../src/utils/ownerDecide.js';
 // Audit streaming (state §0.87): every row written here is delivered to the
 // org's destinations after the insert. _auditStream.mjs must not import this file.
 import { streamAudit } from './_auditStream.mjs';
 // One name per member of an org (state §0.196) — the pure rule the screens share.
 import { firstFreeName, numbered } from '../../src/utils/memberName.js';
-import { importerAsks, importerDecides } from '../../src/utils/importerOwner.js';
 
 // Browser origins allowed to call the API. Kept in sync with the Clerk
 // authorizedParties list in auth.mjs. Exported for the CORS follow-up; any
@@ -263,7 +262,7 @@ export async function getCallerId(clerkUserId, orgId) {
 //
 // Matching is trimmed and case-insensitive because CSV data is neither. The
 // roster is small (tens of rows) and read once per request — a batch hands the
-// one read to every row (stampOwnerIds, rekeyBulkOwners, ownersDecided).
+// one read to every row (rekeyBulkOwners, ownersDecided).
 //
 // Read fresh, never cached (state §0.365; OPEN_ITEMS 4.2 s0295a-roster-cache): the owner rule decides a write on a
 // member's status, and a 30 s cache per warm container let a member deactivated, renamed or removed in another
@@ -277,7 +276,7 @@ async function orgRoster(orgId) {
  * The roster row (id, name, email, …) with this app id in THIS org, else null
  * (state §0.126). An id from another org is a miss, never a lookup across orgs.
  * Read fresh (orgRoster, §0.365): the account and contact restores before §0.365, and
- * importerOwners. The automation engine read a rule's picked assignee here
+ * importerOwners until §0.369. The automation engine read a rule's picked assignee here
  * until §0.308; it reads it fresh by id now (dispatch-automations.mjs ownerRowOf).
  */
 export async function rosterUserById(id, orgId) {
@@ -416,68 +415,10 @@ export async function stampOwnerId(row, entity, { clerkUserId, orgId }) {
     return { ...row, ownerId: caller.id, [nameKey]: caller.name || null };
 }
 
-/**
- * A BULK create — a CSV import.
- *
- * Deliberately different from the single-create path in one respect: a blank
- * owner stays UNASSIGNED rather than defaulting to the caller.
- *
- * That difference is the point, not an inconsistency. Creating a deal in the UI
- * means you own it. Importing three hundred rows of somebody else's spreadsheet
- * does not make you the owner of all of them — and stamping the importer was
- * exactly what `importRows.js:103` did, which is why an unassigned opportunity
- * could not be created by import AT ALL. Unassigned records are mutable by any
- * writer, so leaving them null is also what lets a rep pick them up afterwards.
- *
- * Names that are ambiguous or match nobody are REPORTED, not guessed at, and the
- * row is still imported — unowned. 18b16: a row you alter must say so.
- *
- * Two importers decided otherwise for their own rows: the deal import sends a
- * new deal with no Sales Rep as the importer's, BY ID (state §0.216; Jeff, 29
- * Oct, Q11: "Importer, by id"), and the contact import every new contact
- * (state §0.217; Jeff, 30 Oct: "Imported contacts become the owners"); each
- * endpoint stamps that member after this runs (importerOwners, below). Here a
- * blank owner still stays unassigned.
- */
-export async function stampOwnerIds(rows, entity, { clerkUserId, orgId, defaultToCaller = false }) {
-    const nameKey = ownerNameKeyFor(entity);
-    const fallback = defaultToCaller ? await getCallerId(clerkUserId, orgId) : null;
-    const ambiguous = new Set();
-    const unmatched = new Set();
-    // The roster read once for the batch, when any row names an owner (§0.365: no cache to share it).
-    const roster = rows.some((r) => String(r?.[nameKey] ?? '').trim()) ? await orgRoster(orgId) : [];
-
-    const out = [];
-    for (const row of rows) {
-        const supplied = String(row?.[nameKey] ?? '').trim();
-        let ownerId = fallback;
-        if (supplied) {
-            try {
-                ownerId = await resolveOwnerId(supplied, orgId, roster);
-                if (ownerId === null) unmatched.add(supplied);
-            } catch (err) {
-                if (!err?.ambiguous) throw err;
-                ambiguous.add(supplied);
-                ownerId = null;
-            }
-        }
-        out.push({ ...row, ownerId });
-    }
-    return { rows: out, ambiguousOwners: [...ambiguous], unmatchedOwners: [...unmatched] };
-}
-
-// A row a bulk create sends with no owner name and an ownerId is that member's — a member of THIS org
-// (rosterUserById), its name stamped with its id, never resolved by a name another member may share (the deal
-// import, state §0.216, Q11; the contact import, state §0.217). An id that is no member of this org refuses the
-// request whole, naming its rows. A row naming an owner is resolved by name (stampOwnerIds), as before. The rule is
-// src/utils/importerOwner.js (pure, run by its unit test); here only the members are read, in this org.
-export async function importerOwners(rows, orgId, entity) {
-    const nameKey = ownerNameKeyFor(entity);
-    const sent = importerAsks(rows, nameKey);
-    const members = new Map();
-    for (const id of new Set(sent.filter(Boolean))) members.set(id, await rosterUserById(id, orgId));
-    return importerDecides(rows, sent, members, nameKey);
-}
+// A BULK create — a CSV import — decides every row's owner by the single saves' rule since §0.369 (ownersDecided, below,
+// with importBlankOf; PLAN step 31; Jeff, 18 Dec: "All four imports", "Refuse whole file"). stampOwnerIds — a name
+// matching no member, or two, saved the row with no owner and said the name — and importerOwners — the importer's id
+// asked apart — are gone: a file naming an owner who cannot own records is refused whole, nothing written.
 
 /**
  * An UPDATE. Answers "should ownerId be written, and to what?"
@@ -575,9 +516,9 @@ export function asMember(row) {
     return { id: row.id, name: row.name ?? null, active: row.active, invited: isOpenInvitationRow(row) };
 }
 
-const ownerAsk = ({ entity, sent, stored, canSeeAll, gate, restore }) => ({
+const ownerAsk = ({ entity, sent, stored, canSeeAll, gate, restore, blank }) => ({
     entity, sent: sent && typeof sent === 'object' ? sent : {}, stored: stored || null,
-    canSeeAll: !!canSeeAll, gate: gate || null, restore: !!restore,
+    canSeeAll: !!canSeeAll, gate: gate || null, restore: !!restore, blank: blank === 'none' ? 'none' : 'caller',
     held: !!stored && sendsHeldName(stored, sent, entity),
 });
 const typedName = (sent, entity) => {
@@ -604,15 +545,17 @@ export async function ownerDecided({ entity, sent, stored = null, orgId, clerkUs
 }
 
 /**
- * A bulk save's owners (the deals bulk PUT): each row `mayAsk` passes decided against its stored row (`priors`), the
- * roster and the caller read once. Answers { decided: Map(id → decision), refused } — `refused` the batch's refusal
- * (rowsRefusal: the first kind by OWNER_REFUSAL_ORDER, every row of it named by its deal, `ids` beside the words), else
- * null. A row the caller may not save is not asked: bulkUpsert answers it, and no refusal tells of a deal she cannot open.
+ * A bulk save's owners (the deals bulk PUT; since §0.369 the four bulk POST imports, `create: true`): each row `mayAsk`
+ * passes decided against its stored row (`priors`; a create none), the roster and the caller read once. A create's row
+ * naming no owner is decided by importBlankOf (the importer's, or none). Answers { decided: Map(id → decision), refused }
+ * — `refused` the batch's refusal (rowsRefusal: the first kind by OWNER_REFUSAL_ORDER, every row of it named by its
+ * record, `ids` beside the words), else null. A row the caller may not save is not asked: bulkUpsert answers it, and no
+ * refusal tells of a deal she cannot open.
  */
-export async function ownersDecided(rows, { entity, orgId, clerkUserId, canSeeAll = false, gate = null, priors, mayAsk, labelOf }) {
+export async function ownersDecided(rows, { entity, orgId, clerkUserId, canSeeAll = false, gate = null, priors, mayAsk, labelOf, create = false }) {
     if (!orgId) throw new Error('_lib.ownersDecided: orgId is required.');
     const asks = (rows || []).filter((r) => r && (!mayAsk || mayAsk(r)))
-        .map((r) => ({ row: r, ask: ownerAsk({ entity, sent: r, stored: priors?.get?.(r.id) || null, canSeeAll, gate }) }));
+        .map((r) => ({ row: r, ask: ownerAsk({ entity, sent: r, stored: priors?.get?.(r.id) || null, canSeeAll, gate, blank: create ? importBlankOf(entity, r, !!canSeeAll) : 'caller' }) }));
     const needs = asks.map(({ ask }) => ownerReads(ask));
     const roster = needs.some((n) => n.members) ? await orgRoster(orgId) : [];
     const members = roster.map(asMember);
@@ -625,7 +568,7 @@ export async function ownersDecided(rows, { entity, orgId, clerkUserId, canSeeAl
         decided.set(row.id, d);
         if (d.refused) refusedRows.push({ id: row.id, refused: d.refused, label: labelOf ? labelOf(row) : row.id });
     }
-    return { decided, refused: rowsRefusal(refusedRows) };
+    return { decided, refused: rowsRefusal(refusedRows, entity) };
 }
 
 // A refusal as the answer, nothing written; null when the owner may be written (one decision or a batch's).

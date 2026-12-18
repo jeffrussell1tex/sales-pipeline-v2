@@ -29,8 +29,8 @@ export const ORG_SWITCHED = 'Stopped: the organization changed before every row 
 // findable), else "The server returned N.". It said "Bulk import failed (502)." — the receipt that draws it already
 // says what did not save ("400 did not save."), so no prefix of its own.
 
-// The owner names each chunk's answer says no member matched, or more than one did (_lib.mjs stampOwnerIds,
-// rekeyBulkOwners: those rows were saved with no owner, or an overwrite kept its own) — kept across the chunks, each
+// The owner names each chunk's answer says no member matched, or more than one did (_lib.mjs rekeyBulkOwners — an
+// overwrite's; since §0.369 a bulk create refuses such a file whole: those rows were saved with no owner, or an overwrite kept its own) — kept across the chunks, each
 // name once, for the receipt to say (state §0.216; Jeff, 29 Oct, Q11). They were dropped here, and no screen said them.
 // A chunk refused after earlier chunks landed (state §0.365; CRITIQUE F2, Jeff, 17 Dec: "Say it, fix later"): a request
 // is refused whole, but a file goes BULK_CHUNK rows a request — the rows of the chunks before it are already saved. The
@@ -73,6 +73,19 @@ export async function precheckDealImport({ checkBulk, url, newRows, overwrites, 
         return { words: c.unproven ? CHECK_UNPROVEN : precheckWords(c.error, c.ids, rowOfId) };
     }
     return null;
+}
+
+// The leads, contacts and accounts imports' check (state §0.369; PLAN step 31; Jeff, 18 Dec: "Refuse whole file"): the new
+// rows asked of the bulk POST's dry run before the first write — `check` 'true' (the leads: every refusal) or 'owners'
+// (the contacts and accounts: the owners, which their rows' other links wait on an earlier part for). → null when every
+// part would be taken; { stopped: true } on an org switch; else { words } — nothing was sent.
+export async function precheckImport({ checkBulk, url, rows, rowOfId, stillOrg, check = 'true' }) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    if (stillOrg && !stillOrg()) return { stopped: true };
+    const c = await checkBulk(url, rows, { method: 'POST', stillOrg, check });
+    if (c.ok) return null;
+    if (c.stopped) return { stopped: true };
+    return { words: c.unproven ? CHECK_UNPROVEN : precheckWords(c.error, c.ids, rowOfId) };
 }
 
 const ownerNames = () => ({ ambiguous: new Set(), unmatched: new Set() });
@@ -204,12 +217,13 @@ export function makeBulkClient(fetchFn) {
     // Never throws. → { ok: true } when every part answered a check's 200 ({ checked: n } for its n rows); else the first
     // part's stop: a refusal heard in the server's words { error, ids }, an answer that proves nothing { unproven }, an
     // org switch { stopped }.
-    const checkBulk = async (url, items, { method = 'PUT', stillOrg } = {}) => {
+    // `check`: 'true' (every refusal) or 'owners' (the owners alone — state §0.369).
+    const checkBulk = async (url, items, { method = 'PUT', stillOrg, check = 'true' } = {}) => {
         for (let i = 0; i < items.length; i += BULK_CHUNK) {
             if (stillOrg && !stillOrg()) return { ok: false, stopped: true, error: ORG_SWITCHED };
             const chunk = items.slice(i, i + BULK_CHUNK);
             let r;
-            try { r = await fetchFn(`${url}?check=true`, { method, body: JSON.stringify(chunk) }); } catch { return { ok: false, unproven: true }; }
+            try { r = await fetchFn(`${url}?check=${check === 'owners' ? 'owners' : 'true'}`, { method, body: JSON.stringify(chunk) }); } catch { return { ok: false, unproven: true }; }
             const body = await readJson(r);
             if (!r.ok) {
                 if (!heardRefusal(r.status, body)) return { ok: false, unproven: true };

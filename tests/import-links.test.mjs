@@ -21,7 +21,7 @@ import {
 import { partialRows } from '../netlify/functions/_sanitize.mjs';
 import { makeBulkClient, BULK_CHUNK } from '../src/utils/bulkClient.js';
 import { buildOpportunityRow, newContactRow, heldAsStamped } from '../src/utils/importRows.js';
-import { importerAsks, importerDecides, OWNER_NOT_MEMBER } from '../src/utils/importerOwner.js';
+import { OWNER_NOT_MEMBER } from '../src/utils/importerOwner.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -215,12 +215,12 @@ test('THE GUARD: the modal plans an account import at Preview through planAccoun
     assert.ok(m.includes('const detectDuplicates = (importType, planned) => planned || [];') && m.includes('const found = detectDuplicates(importType, planned);'), "every import's conflicts are the plan's — never the first of the name (state §0.216)");
     assert.ok(!/existingAccounts\.find|norm\(a\.name\) === norm\(rec\.name\)/.test(m), 'no first-of-a-name account match left');
     assert.ok(m.includes('const checked = getMapped();\n        setCheckedMap(checked);\n        const { records: data, dropped, conflicts: planned, refused = [] } = checked;'), 'the plan Check for Duplicates read is kept');
-    assert.ok(m.includes('const { records, dropped, refused = [] } = checkedMap || getMapped();'), 'the import from Conflicts sends the plan its conflicts index (the review of 3a)');
+    assert.ok(m.includes('const { records, dropped, refused = [], rowNumbers = [] } = checkedMap || getMapped();'), 'the import from Conflicts sends the plan its conflicts index (the review of 3a) — and its rows in the file (repointed §0.369)');
     assert.ok(m.includes("? ((importing || step === 'conflicts') && checkedMap ? checkedMap : previewPlan)"), 'not planned again while the rows it sends land, nor under the Conflicts step (the review of 3a)');
     assert.ok(m.includes('const previewPlan = useMemo(() => (onPreview ? getMapped() : null),') && m.includes('[onPreview, importType, csvRows, csvLines, fieldMapping, accounts, contacts, opportunities, stages]);'), 'planned once for the file, its mapping and the lists — never on every render (the review of 3b)');
     assert.ok(m.includes("{previewData.length > 0 && conflicts.length === previewData.length && bulkMode === 'skip' && ("), 'nothing to import is said whatever was refused (the review of 3a)');
     assert.ok(m.includes('{previewRefused.length > 0\n                                    ? `Every row of this file that can be imported already exists (${previewRefused.length} refused — listed at Preview).`'), '…and never that every record exists when some were refused');
-    assert.ok(m.includes('runImport(data, [], dropped.length, refused);') && m.includes('runImport(records, conflicts, dropped.length, refused);'), 'both ways in carry the refused rows');
+    assert.ok(m.includes('runImport(data, [], dropped.length, refused, checked.rowNumbers || []);') && m.includes('runImport(records, conflicts, dropped.length, refused, rowNumbers);'), 'both ways in carry the refused rows — and the rows in the file (repointed §0.369)');
     assert.ok(m.includes('const preflight = receiptFromPreflight({ skipped: skippedCount, dropped: droppedCount, refused: refused.length });'));
     assert.ok(m.includes("setParentsIgnored(importType === 'accounts'\n            ? resolvedConflicts.filter(c => c.action === 'overwrite' && (c.incoming.parentAccount || '').trim() !== '').length"), 'Q5: an account overwrite\'s Parent Account counted');
     assert.ok(m.includes('Parent Account is not changed by an overwrite — {parentsIgnored} row{parentsIgnored === 1 ? \'\' : \'s\'} named one. Move each account on its own page.'));
@@ -446,9 +446,16 @@ test("Q11 (state §0.216): a new deal with no Sales Rep is the importer's, by id
     const named = buildOpportunityRow({ opportunityName: 'X', account: 'Shell', salesRep: 'Karen' }, opts);
     assert.equal(named.salesRep, 'Karen');
     assert.ok(!('ownerId' in named), 'a Sales Rep named: resolved by name, as before');
+    // REVERSED §0.369: with no profile yet, no name is sent — the server's blank is the caller, by id (ownerDecide.js).
     const early = buildOpportunityRow({ opportunityName: 'X', account: 'Shell' }, { ...opts, currentUserId: '' });
-    assert.equal(early.salesRep, 'Jeff Russell');
+    assert.equal(early.salesRep, '');
     assert.ok(!('ownerId' in early));
+    // "Rows with no Sales Rep go to:" (§0.369; Jeff, 18 Dec: "Pick on the import"): a member by id, or Unassigned as a null id.
+    const toBob = buildOpportunityRow({ opportunityName: 'X', account: 'Shell' }, { ...opts, blankOwnerId: 'usr_bob' });
+    assert.deepEqual([toBob.ownerId, toBob.salesRep], ['usr_bob', ''], 'the member chosen, by id');
+    const toNone = buildOpportunityRow({ opportunityName: 'X', account: 'Shell' }, { ...opts, blankOwnerId: null });
+    assert.ok('ownerId' in toNone && toNone.ownerId === null && toNone.salesRep === '', 'Unassigned: an owner id sent as none');
+    assert.ok(!('ownerId' in buildOpportunityRow({ opportunityName: 'X', account: 'Shell', salesRep: 'Karen' }, { ...opts, blankOwnerId: null })), 'a row naming its Sales Rep is never the choice\'s');
     const over = buildOpportunityRow({ opportunityName: 'X' }, { ...opts, existingId: 'd1' });
     assert.ok(!('ownerId' in over) && !('salesRep' in over), 'an overwrite sends what the file fills, no owner');
 });
@@ -468,28 +475,10 @@ test("IMPORTED CONTACTS BECOME THE OWNERS (state §0.217; Jeff, 30 Oct): a new c
     assert.ok(!contacts.slice(contacts.indexOf('const overwritesWithIds')).slice(0, 300).includes('newContactRow'), 'an overwrite keeps its owner');
 });
 
-test("THE IMPORTER RULE, RUN (state §0.217, the review): only a row naming no owner is asked by id; an id no member of this org has refuses the request whole, naming its rows; a member's id and name go on the row together; an import's own copy holds the name the server stamped", () => {
-    const rows = [
-        { id: 'r1', ownerId: 'usr_k' },                                  // asked
-        { id: 'r2', assignedRep: 'Other Rep', ownerId: 'usr_k' },        // a rep named: by name
-        { id: 'r3', assignedRep: '  ', ownerId: 'usr_k' },               // a blank name is none
-        { id: 'r4' },                                                    // nothing to ask
-    ];
-    const sent = importerAsks(rows, 'assignedRep');
-    assert.deepEqual(sent, ['usr_k', null, 'usr_k', null]);
-    assert.deepEqual(importerAsks([{ id: 'd', salesRep: '', ownerId: 'usr_k' }], 'salesRep'), ['usr_k'], "the deal's own owner name");
-    const karen = { id: 'usr_k', name: 'Karen Russell' };
-    const ok = importerDecides(rows, sent, new Map([['usr_k', karen]]), 'assignedRep');
-    assert.ok(!ok.error);
-    const owned = rows.map((r) => ({ ...r, ownerId: r.id === 'r2' ? 'usr_other' : null }));   // as stampOwnerIds left them
-    assert.deepEqual(ok.stamp(owned).map((r) => [r.id, r.ownerId, r.assignedRep ?? null]), [
-        ['r1', 'usr_k', 'Karen Russell'], ['r2', 'usr_other', 'Other Rep'], ['r3', 'usr_k', 'Karen Russell'], ['r4', null, null],
-    ], 'the id and the name together; a rep named keeps the name resolver\'s answer');
-    for (const [members, why] of [[new Map([['usr_k', null]]), 'no member of this org (another org\'s member reads as none)'], [new Map(), 'never read']]) {
-        assert.deepEqual(importerDecides(rows, sent, members, 'assignedRep'), { status: 400, error: OWNER_NOT_MEMBER, field: 'ownerId', ids: ['r1', 'r3'] }, why);
-    }
+// Retired §0.369: importerAsks / importerDecides are gone — every import row's owner is the single saves' rule (ownerDecide.js
+// importBlankOf; run in tests/import-owners.test.mjs). What stays: the words, and an import's own copy of the name stamped.
+test("THE IMPORTER'S OWN COPY (state §0.217, the review): the words a stranger's id is refused in; an import's own copy holds the name the server stamped", () => {
     assert.equal(OWNER_NOT_MEMBER, 'That owner is not a member of your organization.');
-
     const landed = [{ id: 'a', ownerId: 'usr_k' }, { id: 'b', ownerId: 'usr_k', assignedRep: 'Karen R' }, { id: 'c', ownerId: null }, { id: 'd', ownerId: 'usr_x' }];
     assert.deepEqual(heldAsStamped(landed, 'assignedRep', 'usr_k', 'Karen Russell').map((r) => r.assignedRep ?? null), ['Karen Russell', 'Karen R', null, null], "the importer's own rows with no name take theirs — REGRESSION: a blank name, and a save of it unassigned the contact");
     assert.equal(heldAsStamped(landed, 'assignedRep', '', 'Karen Russell'), landed, 'no id: nothing to hold');
@@ -514,7 +503,7 @@ test("THE GUARD (state §0.216): the modal plans the contact and deal imports at
     assert.ok(contacts.includes('if (co && co.key && !made.has(co.key)) made.set(co.key, { id: crypto.randomUUID(), name: co.name });'), 'a new company made ONCE per name, for the rows sent — a skipped row makes none');
     assert.ok(contacts.includes('for (const c of [...newContacts, ...overwrites]) {'), "an overwrite's new Company is made too (Q4)");
     assert.ok(contacts.includes('return { ...row, company: to.name, accountId: to.id };'), 'every contact linked by id, its Company the account\'s own name (REGRESSION: no contact was ever linked)');
-    assert.ok(contacts.includes('...newContactRow(paired(c), currentUserId),') && contacts.includes('const { _existingId, ...row } = paired(c);'), 'new and overwritten alike — a new one the importer\'s (§0.217), an overwrite never');
+    assert.ok(contacts.includes('...newContactRow(paired(c), currentUserId, blankOwnerId),') && contacts.includes('const { _existingId, ...row } = paired(c);'), 'new and overwritten alike — a new one the importer\'s (§0.217), an overwrite never');
     assert.ok(contacts.includes("if (companies < newAccts.length) {") && contacts.includes("}, 'contact');"), 'a company that did not save: no contact sent, every contact counted not saved, the companies apart');
     assert.ok(contacts.includes('return settle(mergeReceipts(...phases, { ...emptyReceipt(), companies }), \'contact\');'), 'the companies never summed into the contacts');
     assert.ok(!contacts.includes('existingNames') && !contacts.includes('newCompanies'), 'no whole-list name compare left');
@@ -525,24 +514,26 @@ test("THE GUARD (state §0.216): the modal plans the contact and deal imports at
     assert.ok(deals.includes('if (!isClean(receipt) && created) loadOpportunities();'), 'and before a failure is said');
 });
 
-test("THE GUARD (state §0.216, §0.217): the deals and contacts bulk creates stamp the importer by id as a member of this org — one rule, _lib.mjs importerOwners — and every bulk overwrite fills a left-out key from its stored row", () => {
+// Repointed §0.369: importerOwners is gone — the four bulk creates ask the single saves' rule of every row (ownersDecided,
+// create: true), its refusal answered before the check's return and before anything is written.
+test("THE GUARD (state §0.216, §0.217, §0.369): the four bulk creates decide every row's owner by the one rule — _lib.mjs ownersDecided, create: true — before their check answers and before anything is written; every bulk overwrite fills a left-out key from its stored row", () => {
     const lib = read('netlify/functions/_lib.mjs');
-    const own = lib.slice(lib.indexOf('export async function importerOwners(rows, orgId, entity) {'), lib.indexOf('export async function ownerIdForUpdate('));
-    assert.ok(own.includes('const nameKey = ownerNameKeyFor(entity);'), "the entity's own owner name: salesRep, assignedRep");
-    assert.ok(own.includes('const sent = importerAsks(rows, nameKey);'), 'the pure rule asks (src/utils/importerOwner.js — run below)');
-    assert.ok(own.includes('for (const id of new Set(sent.filter(Boolean))) members.set(id, await rosterUserById(id, orgId));'), 'a member of THIS org');
-    assert.ok(own.includes('return importerDecides(rows, sent, members, nameKey);'), 'and decides');
-    assert.ok(lib.includes("import { importerAsks, importerDecides } from '../../src/utils/importerOwner.js';"));
-    assert.ok(!/async function importerOwners/.test(read('netlify/functions/opportunities.mjs').replace(/\/\/.*$/gm, '')), 'one rule: no copy left in the deals endpoint');
-    for (const [file, rows, entity, from] of [
-        ['netlify/functions/opportunities.mjs', 'people.rows', 'opportunity', '// Bulk insert — body is an array'],
-        ['netlify/functions/contacts.mjs', 'linked.rows', 'contact', '// Bulk insert — body is an array'],
+    assert.ok(!/export async function (importerOwners|stampOwnerIds)\b/.test(lib), 'REGRESSION (§0.369): the older import rules came back');
+    assert.ok(!lib.includes('importerAsks') && !lib.includes('importerDecides'));
+    for (const [file, entity, gate, check] of [
+        ['netlify/functions/opportunities.mjs', 'opportunity', "gate: 'deal', ", 'if (checking) return checkPassed(data, headers);'],
+        ['netlify/functions/leads.mjs', 'lead', "gate: 'lead', ", 'if (checking) return checkPassedOf(data, headers);'],
+        ['netlify/functions/contacts.mjs', 'contact', '', 'if (checking) return checkPassedOf(data, headers);'],
+        ['netlify/functions/accounts.mjs', 'account', '', 'if (checking) return checkPassedOf(data, headers);'],
     ]) {
         const src = read(file);
-        const post = src.slice(src.indexOf(from), src.indexOf('// Single insert'));
-        assert.ok(post.includes(`const importer = await importerOwners(${rows}, orgId, '${entity}');`) && post.includes('const importer = await importerOwners(') && post.indexOf('const importer = await importerOwners(') < post.indexOf('const result = await bulkInsert('), `${file}: asked before anything is written`);
-        assert.ok(post.includes('if (importer.error) return { statusCode: importer.status, headers, body: JSON.stringify({ error: importer.error, field: importer.field, ids: importer.ids }) };'), `${file}: the refusal is answered, naming its rows — never a 500 from a stranger's id`);
-        assert.ok(post.includes('owned.rows = importer.stamp(owned.rows);') && post.indexOf('owned.rows = importer.stamp(owned.rows);') < post.indexOf('const result = await bulkInsert('), `${file}: the member stamped on the rows written`);
+        const post = src.slice(src.indexOf('// Bulk insert'), src.indexOf('// Single insert'));
+        const ask = `const owners = await ownersDecided(data, { entity: '${entity}', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), ${gate}create: true, labelOf: `;
+        const answer = 'const ownerRefusal = ownerAnswer(owners, headers);\n                if (ownerRefusal) return ownerRefusal;';
+        assert.ok(post.includes(ask), `${file}: every row asked, the RAW rows, its gate`);
+        assert.ok(post.includes(answer) && post.indexOf(ask) < post.indexOf(answer) && post.includes(check) && post.indexOf(answer) < post.indexOf(check), `${file}: refused whole before the check answers`);
+        assert.ok(post.includes('const result = await bulkInsert(') && post.indexOf(check) < post.indexOf('const result = await bulkInsert('), `${file}: before anything is written`);
+        assert.ok(post.includes('...owners.decided.get(d.id).write'), `${file}: each row written with its own decision`);
     }
     assert.ok(read('netlify/functions/opportunities.mjs').includes("const keyed = rowsWithOwners(partialRows(staged.rows, sanitize, priors), owners.decided, priors, 'opportunity');"));   // moved in §0.365: the owners as the rule decided
     const san = read('netlify/functions/_sanitize.mjs');

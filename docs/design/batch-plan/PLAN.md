@@ -45,7 +45,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 28 | Rep-deals follow-ups A2: an account Owner picker — **built 18 Dec (§0.368, with 27, 29, 30; harness deferred, not pushed)** | Claude | M | 1 |
 | 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell — **built 18 Dec (§0.368, with 27, 28, 30; harness deferred, not pushed)** | Claude | M | 4 |
 | 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; harness deferred, not pushed)** | Claude | L | 2 |
-| 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports | Claude | M | 5 |
+| 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; harness deferred, not pushed)** | Claude | M | 5 |
 | 32 | Figures follow-ups: quota pace, digest copies, Commit | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save | Claude | L | 13 |
@@ -599,13 +599,13 @@ DESIGN.md §6's writes 'only after B12a-f': the rename carry, the import gates, 
 
 After: Rep-deals follow-ups A4: the other owner pickers on one role rule.
 
-**Decided 18 Dec (Jeff):** imports: "All four imports (Recommended)" — leads, deals, contacts and accounts follow the single saves' owner rule (a named owner an active, joined member; a Sales Rep's leads or deals file names only herself), the file checked whole first; an owner a file names who cannot own records (no such member, deactivated, invited and not joined, a name two members share): "Refuse whole file (Recommended)" — nothing saved, the rows named; a deals file's blank owner the importer's; a leads import row with no owner: "As creating one (Recommended)" — a Sales Rep's hers, an Admin's or Manager's the unassigned pool. The rename carry is not built: a stored name is kept as history, never rewritten (rep-deals ANSWERS.md Q4 A, 13 Dec).
+**Decided 18 Dec (Jeff):** imports: "All four imports (Recommended)" — leads, deals, contacts and accounts follow the single saves' owner rule (a named owner an active, joined member; a Sales Rep's leads or deals file names only herself), the file checked whole first; an owner a file names who cannot own records (no such member, deactivated, invited and not joined, a name two members share): "Refuse whole file (Recommended)" — nothing saved, the rows named; a deals file's blank owner the importer's; a leads import row with no owner: "As creating one (Recommended)" — a Sales Rep's hers, an Admin's or Manager's the unassigned pool. The rename carry is not built: a stored name is kept as history, never rewritten (rep-deals ANSWERS.md Q4 A, 13 Dec). **Then (Jeff, 18 Dec, revisiting a deals file's blank owner): "Pick on the import (Recommended)"** — an Admin's or a Manager's deals import picks where rows with no Sales Rep go: Me (the importer, by id) by default, a member by id, or Unassigned; a Sales Rep's blanks are hers; **then "offer the same choice on contacts and accounts imports"** — "New contacts go to:" and "Rows with no Account Owner go to:" alike. A contact import's new companies the importer's by id (ANSWERS-2.md Q100 A, folded). **Built 18 Dec, §0.369** (activities by app id with it; harness deferred, not pushed).
 
-- `new/member-rename-carry` — A member rename carries the new name onto the rows they own in the rename's own batch (_memberRename.mjs), built only after B12a-f *(new (critic 29; DESIGN.md §6))*
-- `new/import-rep-assignment-gate` — The bulk POSTs' rep-assignment gate on imports (leads.mjs:130-158, :176-178; opportunities.mjs:391-397) by member id, as the single saves' owner rule *(new (critic 29; DESIGN.md §6))*
-- `new/activities-stamped-by-name` — A task's or activity's Undo stamps the author by name (useActivities.js:149) - by app id *(new (critic 29; DESIGN.md §6 'writes beside the item'))*
-- `new/sm-one-on-one-task-by-name` — Sales Manager's 1:1 task (SalesManagerTab.jsx:1245) is assigned by the rep's name - by app id *(new (critic 29; DESIGN.md §6))*
-- `new/rename-fires-deal-assigned` — A member rename fires dealAssigned on their deals (useOpportunities.js:177) though no owner moved *(new (critic 29; DESIGN.md §6))*
+- `new/member-rename-carry` — A member rename carries the new name onto the rows they own in the rename's own batch (_memberRename.mjs), built only after B12a-f *(new (critic 29; DESIGN.md §6))* — **decided not to be built** (rep-deals ANSWERS.md Q4 A, 13 Dec: a stored name is history; recorded 18 Dec, 8f4c889; not built in §0.369)
+- `new/import-rep-assignment-gate` — The bulk POSTs' rep-assignment gate on imports (leads.mjs:130-158, :176-178; opportunities.mjs:391-397) by member id, as the single saves' owner rule *(new (critic 29; DESIGN.md §6))* — **done in §0.369** (the four bulk POSTs decide every row by `ownersDecided(…, create: true)` — leads.mjs :146 `gate: 'lead'`, opportunities.mjs :421 `gate: 'deal'`, contacts.mjs :127, accounts.mjs :253; a file naming anyone who cannot own records refused whole)
+- `new/activities-stamped-by-name` — A task's or activity's Undo stamps the author by name (useActivities.js:149) - by app id *(new (critic 29; DESIGN.md §6 'writes beside the item'))* — **done in §0.369** (an activity is logged by its caller by app id, never moved by an edit, its Undo keeping its stored owner by id — `activityOwnerOf`, activities.mjs :139-144, :198; a task's Undo by id since §0.365)
+- `new/sm-one-on-one-task-by-name` — Sales Manager's 1:1 task (SalesManagerTab.jsx:1245) is assigned by the rep's name - by app id *(new (critic 29; DESIGN.md §6))* — **done in §0.366** (found 18 Dec, building §0.369: SalesManagerTab.jsx :1300 seeds no name, the task rail opening on the viewer by id)
+- `new/rename-fires-deal-assigned` — A member rename fires dealAssigned on their deals (useOpportunities.js:177) though no owner moved *(new (critic 29; DESIGN.md §6))* — **done in §0.366** (found 18 Dec, building §0.369: useOpportunities.js :186 and :234 send `dealAssigned` by owner id alone)
 
 ### 32. Figures follow-ups: quota pace, digest copies, Commit
 
@@ -704,7 +704,7 @@ From Jeff: Convert's account offer.
 
 *When: After Leads tab, before the Pipeline batch.*
 
-Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of the follow-ups' screens (Accounts Owner picker, AppHeader search owner, Leads assign, Sales Manager), then the dev push.
+Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of the follow-ups' screens (Accounts Owner picker, AppHeader search owner, Leads assign, Sales Manager; and §0.369's — the deals, contacts and accounts imports' "Rows with no … go to:" as Jeff, with the team list slow or failed too, and as Karen its absence and the whole-file refusals, a leads file naming another member, Log Activity, Quick log and the History log by id: state §0.369 "Not checked in a browser"), then the dev push.
 
 - `new/scoped-run-dev-push-4` — Scoped run + dev push after the rep-deals follow-ups group (with its Karen browser check) *(new (critic 12))*
 
@@ -829,7 +829,7 @@ Most are 'keep (recommended)' or a recommended wording; a batch of yeses lets Cl
 - `4.8/twins-import` — Account, contact and deal CSV imports plan over the rep's own list, so a name only another rep's account has becomes a new account or company, or refuses a new deal *(§4.8 line 5284)* Decided 15 Dec: ANSWERS-2.md Q23 A.
 - `4.2/d22-forged-restore-parent` — An Admin's marked PUT naming a parent for a never-lifted top-level account is taken as a restore (open deals left on the new site) *(§4.2 line 2219)* Decided 15 Dec: ANSWERS-2.md Q28 A.
 - `4.2/contact-scan-safe-to-merge` — The contact duplicate scan still says "These are safe to merge." (matches by company text, not the link) *(§4.2 line 2300)* Decided 15 Dec: ANSWERS-2.md Q34 A.
-- `4.2/contact-import-company-owner` — A new company the contact import makes has no owner *(§4.2 line 2309)* Decided 15 Dec: ANSWERS-2.md Q100 A.
+- `4.2/contact-import-company-owner` — A new company the contact import makes has no owner *(§4.2 line 2309)* Decided 15 Dec: ANSWERS-2.md Q100 A. — **done in §0.369** (step 31: ModalLayer.jsx :576 sends each new company with the importer's app id)
 - `4.2/undo-refused-deleted-link` — A delete's Undo of a record linking a record deleted since is refused and the record stays deleted *(§4.2 line 2385)* Decided 15 Dec: ANSWERS-2.md Q25 A.
 - `4.2/link-refusal-words` — The link refusal's words fit another org's record, not a deleted one (deals, Dispatch, claim modal, rule modal, New version) *(§4.2 line 2447)* Decided 15 Dec: ANSWERS-2.md Q26 A.
 
@@ -998,10 +998,10 @@ After: Merge Undo races and D22 edges.
 - `4.2/empty-chips-sanitize` — An empty value on a task's chips or an activity's list: read '' as an empty list in both sanitizes *(§4.2 line 1947)*
 - `4.2/activity-before-accounts-loaded` — An activity opened before the accounts list holds its account shows an empty Company; a deal picked then fills the deal's account *(§4.2 line 1987)*
 - `4.2/single-contact-logs` — QuickLog and a task completion log one contact; ActivityDetailDialog shows the first *(§4.2 line 2022)*
-- `4.2/0.317-b-undo-owner-stamp` — A task's and activity's Undo stamps the owner as a create does (unassigned comes back the presser's; renamed assignee comes back unassigned) *(§4.2 line 2145 (b))*
+- `4.2/0.317-b-undo-owner-stamp` — A task's and activity's Undo stamps the owner as a create does (unassigned comes back the presser's; renamed assignee comes back unassigned) *(§4.2 line 2145 (b))* — **done** (a task's Undo keeps its stored owner by id since §0.365, an activity's since §0.369 — `activityOwnerOf`)
 - `4.2/0.317-c-undo-email-envelope` — An activity's Undo drops its email envelope (emailFrom, emailTo, emailCc, emailMessageId not in sanitize) *(§4.2 line 2145 (c))*
 - `4.2/0.317-d-undo-screen-copy` — A task's and activity's Undo keeps the screen's copy, not the row the POST answers (restored created date shows only after reload) *(§4.2 line 2145 (d))*
-- `4.8/activity-task-undo-restamp` — The activity and task Undo re-POST resets the created time and stamps the owner again *(§4.8 line 5085)*
+- `4.8/activity-task-undo-restamp` — The activity and task Undo re-POST resets the created time and stamps the owner again *(§4.8 line 5085)* — the owner half **done** (a task's since §0.365, an activity's since §0.369); the created time put back since §0.317 (`restoreBody`, guide §18b150)
 - `4.8/activity-unknown-contact-chip` — An activity's chip for a contact outside the caller's list reads 'Unknown contact' *(§4.8 line 5211)*
 - `4.8/quicklog-draft-hidden-deal` — QuickLog's kept draft can save a deal its Opportunity list no longer shows, after a pipeline or view change *(§4.8 line 5216)*
 - `4.2/activity-rail-resets-quicklog` — A save from the activity rail closes QuickLog and empties its draft *(§4.2 line 2349)*
@@ -2019,7 +2019,7 @@ From Jeff: Preset buttons.
 
 *importers · L · low*
 
-Importers; the server's duplicate-name check (§0.294 (i)). A rep's import row whose name only another rep's account has (`4.8/twins-import`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q23 A (refused in words). A new company the contact import makes (`4.2/contact-import-company-owner`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q100 A (owned by the importer, by member id).
+Importers; the server's duplicate-name check (§0.294 (i)). A rep's import row whose name only another rep's account has (`4.8/twins-import`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q23 A (refused in words). A new company the contact import makes (`4.2/contact-import-company-owner`, listed at step 42): decided 15 Dec, ANSWERS-2.md Q100 A (owned by the importer, by member id). That item built 18 Dec in §0.369 (step 31), ahead of this step, with `4.2/account-import-owner-report` below; the rest of this step stays open.
 
 After: Dispatch settings panels.
 
@@ -2027,7 +2027,7 @@ After: Dispatch settings panels.
 - `4.7/importer-e2e-test` — An end-to-end importer test: a fixture CSV through all six modules *(§4.7 line 5052)*
 - `4.8/lead-import-resize-handles` — The lead import window's resize handles lie outside it, so its corner resize is likely dead *(§4.8 line 5353)*
 - `4.8/csv-handle-over-scrollbar` — The CSV import window's lower-right resize handle covers the foot of the body's scrollbar *(§4.8 line 5371)*
-- `4.2/account-import-owner-report` — Account import's new rows drop the owner report (ambiguous/unmatched owners) — sendLevels builds its answer without them *(§4.2 line 2244)*
+- `4.2/account-import-owner-report` — Account import's new rows drop the owner report (ambiguous/unmatched owners) — sendLevels builds its answer without them *(§4.2 line 2244)* — **done in §0.369** (step 31: no bulk create answers owner names any more — a name that is not one active, joined member's refuses the whole file, its rows named; only the contact and account Overwrites, their bulk PUTs, still answer them)
 - `new/import-dup-name-server` — No server duplicate-name check on an account or contact import (two members importing at once) *(new (critic 37; OPEN_ITEMS Left by §0.294 (i)))* Decided 15 Dec: ANSWERS-2.md Q22 A.
 
 ### 107. Scoped run and dev push 8 (Jeff)

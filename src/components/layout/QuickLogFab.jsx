@@ -210,7 +210,6 @@ export default function QuickLogFab() {
                                     opportunityId: quickLogForm.opportunityId || null,
                                     accountId: dealAccount ? held(dealAccount) : held(links.contactAccountOf(quickLogForm.contactId)),
                                     contactId: quickLogForm.contactId || null,
-                                    author: currentUser,
                                     createdAt: new Date().toISOString(),
                                 };
                                 setActivities(prev => [newActivity, ...(prev || [])]);

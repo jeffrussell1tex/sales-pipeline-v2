@@ -472,7 +472,7 @@ test('DRIVEN (the review of §0.366): the deals import checks the whole file fir
     const receipts = await import('../src/utils/importReceipt.js');
     const { buildOpportunityRow, heldAsStamped } = await import('../src/utils/importRows.js');
     const ml = code('src/components/layout/ModalLayer.jsx');
-    const src = between(ml, 'onImportOpportunities={async (newOpps, overwrites = []) => {', '\n                    onImportUsers={').replace(/\}\}\s*$/, '}').slice('onImportOpportunities={'.length);
+    const src = between(ml, 'onImportOpportunities={async (newOpps, overwrites = [], { blankOwnerId } = {}) => {', '\n                    onImportUsers={').replace(/\}\}\s*$/, '}').slice('onImportOpportunities={'.length);   // repointed §0.369
     const names = ['todayLocal', 'requestOrg', 'stillOrg', 'buildOpportunityRow', 'currentUser', 'currentUserId', 'precheckDealImport', 'bulk', 'stopped', 'ImportError',
         'emptyReceipt', 'onProgress', 'setOpportunities', 'heldAsStamped', 'receiptFromInsert', 'receiptFromUpdate', 'isClean', 'mergeReceipts', 'loadOpportunities', 'applyOverwrites', 'settle'];
     const importOf = (bulk, org) => new Function(...names, `return ${src};`)(

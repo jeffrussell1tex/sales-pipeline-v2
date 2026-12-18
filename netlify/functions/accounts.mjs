@@ -5,8 +5,8 @@ import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './
 import { crmReadScope } from '../../src/utils/roles.js';
 import {
     serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
-    stampOwnerIds, rekeyBulkOwners, ambiguousOwnerResponse,
-    ownerDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
+    rekeyBulkOwners, ambiguousOwnerResponse,
+    ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite, ownerClaim, claimRefused,
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
@@ -14,6 +14,7 @@ import { deletionAudit } from './_audit.mjs';
 import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282)
 import { partialRows } from './_sanitize.mjs';
+import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
 import { checkBulkLinks, clearStrayLinks } from './_links.mjs';
 import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
@@ -231,10 +232,28 @@ export const handler = async (event) => {
         }
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
+            // The accounts import's owner check (state §0.369; PLAN step 31): `?check=owners` decides every row's owner, below,
+            // and stops — a row's Parent Account may be a row of the file an earlier level makes, asked at the write. A
+            // whole-file check (`?check=true`) is refused here, never taken as a write (the review of §0.369).
+            const check = checkOf(event);
+            if (check === 'true') return checkOwnersOnlyOf(headers);
+            const checking = check === 'owners';
+            if (checking && !Array.isArray(data)) return checkNotListOf(headers);
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
-                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ accounts: [], inserted: 0, failed: [] }) };
+                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { accounts: [], inserted: 0, failed: [] }) };
                 if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
+                // Every row's owner by the single create's rule, first (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
+                // imports", "Refuse whole file"): an Account Owner named, or an owner by id, is an active, joined member of this
+                // org that one member holds. A blank goes where the import's "Rows with no Account Owner go to:" says — the
+                // importer by id (the default), a member by id, or an Admin's or a Manager's Unassigned sent as a null id; a row
+                // asking nothing (no ownerId key — no screen sends one) an Admin's or a Manager's none, a Sales Rep's her own
+                // (importBlankOf). A row naming any other refuses the file whole, each row named — before anything is read or
+                // written.
+                const owners = await ownersDecided(data, { entity: 'account', orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), create: true, labelOf: (r) => r.name });
+                const ownerRefusal = ownerAnswer(owners, headers);
+                if (ownerRefusal) return ownerRefusal;
+                if (checking) return checkPassedOf(data, headers);   // the owners asked, nothing written (state §0.369)
                 // A parent among the batch's own new rows needs no read; an id this org already holds is no new
                 // row (its insert will not land), so a parent naming it is asked as any parent is (state §0.199).
                 const batchIds = data.map(d => d.id);
@@ -258,14 +277,11 @@ export const handler = async (event) => {
                 const rules = await loadTerritoryRules(orgId);
                 const rows = data.map(d => {
                     const clean = { ...sanitize(d), ...(placed.tiers.has(d.id) ? { accountTier: placed.tiers.get(d.id) } : {}) };
-                    return { ...clean, ...(applyTerritoryRules(rules, clean) || {}) };
+                    return { ...clean, ...(applyTerritoryRules(rules, clean) || {}), ...owners.decided.get(d.id).write };
                 });
                 // Chunked with per-row isolation by bisection — see bulkInsert in
                 // _lib.mjs (18b8). One malformed row no longer discards the import.
-                // A blank owner stays UNASSIGNED on an import — it is not
-                // stamped with whoever ran it. See stampOwnerIds.
-                const owned = await stampOwnerIds(rows, 'account', { clerkUserId: userId, orgId });
-                const result = await bulkInsert({ table: accounts, rows: owned.rows, orgId });
+                const result = await bulkInsert({ table: accounts, rows, orgId });
                 // A row of the batch that did not land leaves no link to it: a parent naming one is cleared
                 // (state §0.199 — the batch's own rows were counted live).
                 if (result.failed.length) {
@@ -273,11 +289,7 @@ export const handler = async (event) => {
                     result.linksCleared = swept.cleared;
                     if (swept.failed.length) result.linksNotChecked = swept.failed;   // said, not left silent
                 }
-                return { statusCode: 201, headers, body: JSON.stringify({
-                    ...result,
-                    ambiguousOwners: owned.ambiguousOwners,
-                    unmatchedOwners: owned.unmatchedOwners,
-                }) };
+                return { statusCode: 201, headers, body: JSON.stringify(result) };
             }
             // Single insert
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };

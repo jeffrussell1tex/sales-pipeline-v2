@@ -347,7 +347,7 @@ test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anyt
     assert.ok(c.includes('const taken = new Set((await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.orgId, orgId), inArray(contacts.id, batchIds)))).map(r => r.id));'), 'the batch ids this org already holds, read in this org');
     assert.ok(c.includes("const linked = await checkBulkLinks(CONTACT_LINKS, data, orgId, { also: { kind: 'contact', ids: new Set(batchIds.filter(id => !taken.has(id))) } });"),
         "the batch's own NEW contacts live for its org chart alone — a row this org holds is asked as any link is (the review, server S1; the fix review, server F2)");
-    assert.ok(c.includes("const owned = await stampOwnerIds(linked.rows.map(d => sanitize(d)), 'contact', { clerkUserId: userId, orgId });"));
+    assert.ok(c.includes('const owned = { rows: linked.rows.map(d => ({ ...sanitize(d), ...owners.decided.get(d.id).write })) };'));   // repointed §0.369: each row's owner by the rule
     assert.ok(inOrder(c, 'const result = await bulkInsert({ table: contacts, rows: owned.rows, orgId });', 'if (result.failed.length) {',
         'const swept = await clearStrayLinks(orgId, new Map([[contacts, result.insertedIds]]));', 'result.linksCleared = swept.cleared;',
         'if (swept.failed.length) result.linksNotChecked = swept.failed;'),
@@ -357,7 +357,7 @@ test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anyt
     assert.ok(c.includes("const keyed = await rekeyBulkOwners(partialRows(linked.rows, sanitize, storedById), 'contact', { table: contacts, orgId });"), 'a key one row leaves out is its stored value (Q14)');
     const o = fn('opportunities');
     assert.ok(o.includes('const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);'), "a create's contacts asked of the rows as linked (state §0.216)");
-    assert.ok(o.includes("const owned = await stampOwnerIds(people.rows.map(d => sanitize({ ...d, createdDate: createdDayOf(d) })), 'opportunity', { clerkUserId: userId, orgId });"));   // dated by the server's rule (§0.240)
+    assert.ok(o.includes('const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };'));   // dated by the server's rule (§0.240); repointed §0.369
     assert.ok(o.includes('const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: seen });'));
     assert.ok(o.includes('const priorRows = await db\n                    .select()\n                    .from(opportunities)'), 'the stored contacts are read with the priors — the stored rows whole (state §0.216)');
     assert.ok(o.includes('data.splice(0, data.length, ...people.rows);'));
@@ -365,7 +365,7 @@ test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anyt
     assert.ok(ac.includes('const taken = new Set((await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.orgId, orgId), inArray(accounts.id, batchIds)))).map(r => r.id));'));
     assert.ok(ac.includes('const newIds = new Set(batchIds.filter(id => !taken.has(id)));'));
     assert.ok(ac.includes("const parents = await checkBulkLinks(PARENT_LINK, data, orgId, { also: { kind: 'account', ids: newIds } });"), "a create's parent may be one of the batch's own new rows");
-    assert.ok(inOrder(ac, 'const result = await bulkInsert({ table: accounts, rows: owned.rows, orgId });', 'if (result.failed.length) {',
+    assert.ok(inOrder(ac, 'const result = await bulkInsert({ table: accounts, rows, orgId });', 'if (result.failed.length) {',   // repointed §0.369: the rows carry their decided owners
         'const swept = await clearStrayLinks(orgId, new Map([[accounts, result.insertedIds]]));', 'result.linksCleared = swept.cleared;',
         'if (swept.failed.length) result.linksNotChecked = swept.failed;'),
         'a parent row that did not land leaves no link to it, and the answer says so');
