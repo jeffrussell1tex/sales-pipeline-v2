@@ -774,7 +774,8 @@ test("T12 — the scan pages: the scan's key is the list's length and its merged
         const keys = [live, dropped, mergedAway, live].map(keyOf);
         assert.deepEqual(keys, ['3:0', '2:0', '3:1', '3:0'], 'the merge\'s drop, the list read again, the Undo\'s list: each a new key');
     }
-    once(code(read(DS)), ind(16, '<PairCard key={`${pair.a.id}::${pair.b.id}::${i}`} pair={pair} tier={tier} onMerge={openMerge} />'));
+    // Repointed in §0.368 (F-11): each card is handed the owner line by id (ownerOf).
+    once(code(read(DS)), ind(16, '<PairCard key={`${pair.a.id}::${pair.b.id}::${i}`} pair={pair} tier={tier} onMerge={openMerge} ownerOf={ownerOf} />'));
 });
 
 const srcFiles = (dir = 'src') => readdirSync(new URL(`${dir}/`, ROOT), { withFileTypes: true })
@@ -1260,14 +1261,16 @@ test('T22 — the contact window\'s Company by its link (Q17, Jeff, 30 Oct: "Sho
     }
     // the window's own field loop and buildResolved, run as written: its Company row by link, its pair sent
     const src = code(read(CMRM));
-    once(src, "import { companyCase, companyResolved, companyOption } from '../../utils/mergeWindow.js';");
+    // Repointed in §0.368 (F-8): the Assigned rep by id too (ownerCase; its rule run in T24).
+    once(src, "import { companyCase, companyResolved, companyOption, ownerCase } from '../../utils/mergeWindow.js';");
     once(src, ind(8, 'contacts, accounts, opportunities, activities, tasks,'), 'the window reads the accounts its options name');
     const FIELDS = between(src, 'const FIELDS = [', '];');
     const helpers = [ind(0, "const norm = (v) => String(v ?? '').trim().toLowerCase();"), ind(0, "const has = (v) => String(v ?? '').trim() !== '';")];
     for (const h of helpers) once(src, h);
     const body = between(src, ind(4, 'const conflicts = []; // both non-empty + differ -> user picks'), '\n    };\n');
-    const win = (survivor, archived, choices = {}) => new Function('survivor', 'archived', 'accounts', 'choices', 'companyCase', 'companyResolved', 'companyOption',
-        `${FIELDS}\n${helpers.join('\n')}\n${body}\nreturn { conflicts, fills, resolved: buildResolved() };`)(survivor, archived, W_ACCOUNTS, choices, companyCase, companyResolved, companyOption);
+    const { ownerCase } = await import('../src/utils/mergeWindow.js');
+    const win = (survivor, archived, choices = {}) => new Function('survivor', 'archived', 'accounts', 'choices', 'companyCase', 'companyResolved', 'companyOption', 'ownerCase', 'roster', 'unread',
+        `${FIELDS}\n${helpers.join('\n')}\n${body}\nreturn { conflicts, fills, resolved: buildResolved() };`)(survivor, archived, W_ACCOUNTS, choices, companyCase, companyResolved, companyOption, ownerCase, new Map(), '');
     const twins = win({ ...wc('k_unit'), title: 'Buyer' }, { ...wc('k_site'), title: 'Lead buyer' }, { company: 'archived', title: 'archived' });
     assert.deepEqual(twins.conflicts.map((f) => [f.key, f.sv, f.svNote, f.av, f.avNote]), [
         ['title', 'Buyer', undefined, 'Lead buyer', undefined],
@@ -1283,7 +1286,8 @@ test('T22 — the contact window\'s Company by its link (Q17, Jeff, 30 Oct: "Sho
     // its words (re-pinned on purpose, state §0.218): the shared Undo tail is T13's
     once(src, ind(24, "Choose the record that survives. The other is archived, and its opportunities, activities, tasks and org-chart places move to the survivor. You can undo the merge afterward under Past merges on this page."), 'the window says what moves');
     once(src, ind(20, "Merging puts “{displayName(survivor)}” in place of “{displayName(archived)}” on <b style={{ fontWeight: 700 }}>{aCounts.opps} opportunities</b>, <b style={{ fontWeight: 700 }}>{aCounts.activities} activities</b>, <b style={{ fontWeight: 700 }}>{aCounts.tasks} tasks</b>{aCounts.orgChart ? <>, and <b style={{ fontWeight: 700 }}>{aCounts.orgChart} org-chart link{aCounts.orgChart > 1 ? 's' : ''}</b></> : null}, then archives “{displayName(archived)}”. A Company moves with its account: the survivor keeps its own unless you pick the other's above, or only the other has an account."), 'the window\'s summary: what the merge puts in place, and the Company with its account');
-    once(src, ind(48, '<span style={{ overflow: \'hidden\', textOverflow: \'ellipsis\', whiteSpace: \'nowrap\' }}>{String(f.av)}{f.avNote ? <span style={{ color: C.faint }}> · {f.avNote}</span> : null}</span>'), 'REGRESSION: the options drawn without what tells twins apart');
+    // Repointed in §0.368 (F-8): a row with its own drawn words (the Assigned rep by id) draws them.
+    once(src, ind(48, '<span style={{ overflow: \'hidden\', textOverflow: \'ellipsis\', whiteSpace: \'nowrap\' }}>{f.avShown ?? String(f.av)}{f.avNote ? <span style={{ color: C.faint }}> · {f.avNote}</span> : null}</span>'), 'REGRESSION: the options drawn without what tells twins apart');
 });
 
 test('T23 — the account window counts contacts as an account\'s rail reads them (railLinks.js linkedAccount; contactsByAccount, run): by the account id — one merged away counts on the one it was merged into — else the ONE live account the Company names, never twins; a contact merged away counts nowhere; and its words say what merge.mjs does: contacts and deals moved by their link with the survivor\'s name, the SPIFF claims on them renamed, Dispatch\'s customers and jobs moved, into a site the deals moved up (D22)', async () => {
@@ -1295,7 +1299,8 @@ test('T23 — the account window counts contacts as an account\'s rail reads the
     const old = (acc) => W_CONTACTS.filter((c) => !isMergeArchived(c) && c.company === acc.name).length;
     assert.deepEqual(W_ACCOUNTS.filter((a) => !isMergeArchived(a)).map((a) => [a.id, old(a)]), [['a_shell', 0], ['a_unit', 3], ['a_site', 3], ['a_res', 0]], 'the old rule');
     const src = code(read(MRM));
-    once(src, "import { contactsByAccount, mergeMoves, mergeWarning } from '../../utils/mergeWindow.js';");
+    // Repointed in §0.368 (F-8): the Account Owner by id too (ownerCase; T24).
+    once(src, "import { contactsByAccount, mergeMoves, mergeWarning, ownerCase } from '../../utils/mergeWindow.js';");
     once(src, ind(8, 'const contactsOn = contactsByAccount(contacts, accounts);'));
     once(src, ind(12, 'const cts = contactsOn.get(acc.id) || 0;'), 'REGRESSION: the account window counts contacts by `company === name`');
     // The summary (the review of §0.218): what merge.mjs moves by id — every deal and contact linked to the record merged
@@ -1353,4 +1358,49 @@ test('T24 — SPIFF claims read again after a merge and after its Undo (state §
     loadSpiffClaims(); await settle(); setRequestOrg('org_b'); answer(2, 'other org'); await settle();
     setRequestOrg(null);
     assert.deepEqual(sets, [['new']], 'REGRESSION: an answer for an org switched away from set');
+});
+
+test('T25 — the merge windows\' owner by id (§0.368, F-8; mergeWindow.js ownerCase, run, and both windows\' field loops, run as written): one member\'s two records are no conflict whatever names they were saved under; two members\' a conflict, each drawn by their name now; a survivor owned by id with no name stored asked; a fill only where the survivor has no owner at all; the team not read said in its load\'s words', async () => {
+    const { ownerCase } = await import('../src/utils/mergeWindow.js');
+    const KAREN = { id: 'usr_mu_karen', name: 'Karen Russell', active: true };
+    const BOB = { id: 'usr_mu_bob', name: 'Bob Rep', active: true };
+    const roster = new Map([[KAREN.id, KAREN], [BOB.id, BOB]]);
+    const acc = (ownerId, accountOwner) => ({ ownerId, accountOwner });
+    const kinds = (s, a, o) => { const c = ownerCase(s, a, 'account', roster, o); return [c.kind, c.svShown, c.avShown]; };
+    assert.deepEqual(kinds(acc(KAREN.id, 'Karen Smith'), acc(KAREN.id, 'Karen Russell')), [null, 'Karen Russell', 'Karen Russell'],
+        'REGRESSION (§0.368, F-8): one member\'s two accounts, saved under her old and new names, asked as two owners');
+    assert.deepEqual(kinds(acc(KAREN.id, 'Karen Smith'), acc(BOB.id, 'Bob Rep')), ['conflict', 'Karen Russell', 'Bob Rep'], 'two members: asked, each by their name now');
+    assert.deepEqual(kinds(acc(KAREN.id, ''), acc(BOB.id, 'Bob Rep')), ['conflict', 'Karen Russell', 'Bob Rep'], 'a survivor owned by id with no name stored: asked, never filled over');
+    assert.deepEqual(kinds(acc(null, ''), acc(BOB.id, 'Bob Rep')), ['fill', 'Unassigned', 'Bob Rep'], 'the survivor has no owner: the other\'s fills');
+    assert.deepEqual(kinds(acc(KAREN.id, 'Karen Russell'), acc(null, '')), [null, 'Karen Russell', 'Unassigned']);
+    assert.deepEqual(kinds(acc(KAREN.id, ''), acc(null, 'Typed Name')), [null, 'Karen Russell', 'Typed Name (not a member)'], 'a survivor owned by id, no name stored: a typed name never fills over it');
+    assert.deepEqual(kinds(acc('usr_mu_gone', 'Gil Gone'), acc(BOB.id, 'Bob Rep')), ['conflict', 'Gil Gone (former member)', 'Bob Rep']);
+    assert.deepEqual(kinds(acc('usr_mu_gone', 'Gil Gone'), acc(BOB.id, 'Bob Rep'), { unread: 'Loading the team…' }).slice(1), ['Loading the team…', 'Bob Rep'], 'the team not read: its words, never "a former member"');
+    const c = ownerCase({ ownerId: KAREN.id, assignedRep: 'Karen Smith' }, { ownerId: KAREN.id, assignedRep: 'Karen R.' }, 'contact', roster);
+    assert.equal(c.kind, null, 'a contact\'s Assigned rep the same');
+    assert.throws(() => ownerCase({}, {}, 'nothing', roster), /no owner on 'nothing'/);
+    // Both windows' field loops, run as written: the owner row by id, its drawn words handed to the row — the roster each
+    // window builds from the team, run as written too (the review of §0.368: an empty one drew every owner a former member's).
+    const { rosterById } = await import('../src/utils/recordOwner.js');
+    const rosterOf = (file) => new Function('useMemo', 'rosterById', 'settings',
+        `${between(code(read(file)), ind(4, 'const roster = useMemo(() => rosterById(settings?.users), [settings?.users]);'), '\n')}\nreturn roster;`)((f) => f(), rosterById, { users: [KAREN, BOB] });
+    const runLoop = (file, survivor, archived) => {
+        const src = code(read(file));
+        const FIELDS = between(src, 'const FIELDS = [', '];');
+        const helpers = [ind(0, "const norm = (v) => String(v ?? '').trim().toLowerCase();"), ind(0, "const has = (v) => String(v ?? '').trim() !== '';")];
+        const body = between(src, ind(4, 'const conflicts = []; // both non-empty + differ -> user picks'), '\n    }\n');   // the field loop's close
+        return new Function('survivor', 'archived', 'accounts', 'companyCase', 'companyOption', 'ownerCase', 'roster', 'unread',
+            `${FIELDS}\n${helpers.join('\n')}\n${body}\nreturn { conflicts, fills };`)(survivor, archived, [], () => ({ kind: null }), () => ({}), ownerCase, rosterOf(file), '');
+    };
+    const pick = (r) => [r.conflicts.map((f) => [f.key, f.svShown, f.avShown]), r.fills.map((f) => [f.key, f.av])];
+    assert.deepEqual(pick(runLoop(MRM, { name: 'Acme', ...acc(KAREN.id, 'Karen Smith') }, { name: 'Acme', ...acc(KAREN.id, 'Karen Russell') })), [[], []], 'REGRESSION (F-8): the account window asked one member\'s two accounts');
+    assert.deepEqual(pick(runLoop(MRM, { name: 'Acme', ...acc(KAREN.id, 'Karen Smith') }, { name: 'Acme', ...acc(BOB.id, 'Bob Rep') })), [[['accountOwner', 'Karen Russell', 'Bob Rep']], []]);
+    assert.deepEqual(pick(runLoop(MRM, { name: 'Acme', ...acc(null, '') }, { name: 'Acme', ...acc(BOB.id, 'Bob Rep') })), [[], [['accountOwner', 'Bob Rep']]]);
+    assert.deepEqual(pick(runLoop(CMRM, { firstName: 'Lee', ownerId: KAREN.id, assignedRep: 'Karen Smith' }, { firstName: 'Lee', ownerId: BOB.id, assignedRep: 'Bob Rep' })), [[['assignedRep', 'Karen Russell', 'Bob Rep']], []], 'the contact window\'s Assigned rep by id');
+    assert.deepEqual(pick(runLoop(CMRM, { firstName: 'Lee', ownerId: KAREN.id, assignedRep: 'Karen Smith' }, { firstName: 'Lee', ownerId: KAREN.id, assignedRep: 'Karen Russell' })), [[], []]);
+    // Each row draws its own words where it has them.
+    for (const f of [MRM, CMRM]) {
+        const s = read(f);
+        assert.ok(s.includes('{f.svShown ?? String(f.sv)}') && s.includes('{f.avShown ?? String(f.av)}'), `${f}: the owner row drawn by id`);
+    }
 });

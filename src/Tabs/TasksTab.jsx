@@ -10,7 +10,7 @@ import { pressNoticeOf } from '../utils/pressNotice.js';
 import { isoLocal, shortDayLabel } from '../utils/dateLocal';
 import { T } from '../tokens.js';
 import { isMineOrOpen } from '../utils/recordOwner.js';
-import { slicedTo, viewingNameOf, MEMBER_NOT_READ } from '../utils/viewingSlice.js';
+import { slicedTo, viewingNameOf, MEMBER_NOT_READ, sliceSeedOf } from '../utils/viewingSlice.js';
 import { areRead, unreadWords } from '../utils/listLoads.js';
 import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 import { accountLinks, logAccountName } from '../utils/accountRecords.js';
@@ -629,7 +629,9 @@ export default function TasksTab() {
     // by an org switch — never the one-slot toast a later toast replaces, never on a timer.
     const sayRefused = (task, words) => setPressNotices(list => [...list, pressNoticeOf(task.title || 'A task', words)]);
     const qRowProps = { opportunities, canEdit, handleCompleteTask, setTasks, setViewingTask, setEditingTask, onOpen: openFeedItem, onRefused: sayRefused };
-    const handleAddTask = () => { setTaskRailId('new'); setTaskRailMode('new'); };
+    // Under a slice a new task opens on the viewed rep by id (§0.368, A1; the task rail decides whether it offers them, and
+    // says why where not); with none, no seed — a stale one cleared.
+    const handleAddTask = () => { setEditingTask(sliceSeedOf(viewingRep, { kind: 'task', tab: 'tasks' })); setTaskRailId('new'); setTaskRailMode('new'); };
 
     // ── View tabs config ───────────────────────────────────────
     const views = [

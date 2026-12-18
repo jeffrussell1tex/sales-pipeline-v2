@@ -263,7 +263,8 @@ test('SAME NAMES (state §0.220 — Jeff, 1 Nov: "do that"; its review): where a
     // the window: each card names its level, as the words do; the server's refusal in the warm colours (red is for deletes)
     const w = read('src/components/modals/MergeReviewModal.jsx');
     assert.ok(w.includes("import { levelName } from '../../utils/accountParent.js';"));
-    assert.ok(w.includes("<div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{levelName(acc.accountTier)} · {(acc.accountOwner || acc.assignedRep || 'Unassigned')}"), 'REGRESSION: two cards of one name told apart by nothing');
+    // Repointed in §0.368 (F-7): the owner by id in the one line (accountOwnerLineOf), "Unassigned" where none.
+    assert.ok(w.includes("<div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{levelName(acc.accountTier)} · {accountOwnerLineOf(acc, roster, { unread }).words}"), 'REGRESSION: two cards of one name told apart by nothing');
     for (const f of ['src/components/modals/MergeReviewModal.jsx', 'src/components/modals/ContactMergeReviewModal.jsx']) {
         const box = between(read(f), '{mergeError && (', '{mergeError}');
         assert.ok(box.includes("background: C.warnBg, border: `1px solid ${C.warn}`") && box.includes("color: '#7a5a2c'"), f + ': the warm colours');

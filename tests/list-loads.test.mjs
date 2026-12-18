@@ -527,7 +527,13 @@ const TEAM_NAMED = {
     'src/Tabs/QuotesTab.jsx': 'an approver\'s name by id',
     'src/utils/reportQuery.js': 'the report engine, whose a record is by id (§0.364): run by the Reports tab and Home, which wait for the team (TAB_LISTS), and by the delivery job over the org\'s own roster read',
     'src/components/layout/AppHeader.jsx': 'a comment, and a rename of one row', 'src/components/layout/ModalLayer.jsx': 'handed to the team import, which waits (TEAM_LISTS)',
-    'src/components/modals/CoachingNoteDialog.jsx': 'whom a note is to: none to pick, none sent', 'src/components/modals/OpportunityModal.jsx': 'a rep picker: none to pick, the one stored kept', 'src/components/rails/AccountRail.jsx': 'the same',
+    'src/components/modals/CoachingNoteDialog.jsx': 'whom a note is to: none to pick, none sent', 'src/components/modals/OpportunityModal.jsx': 'a rep picker: none to pick, the one stored kept', 'src/components/rails/AccountRail.jsx': 'the same; since §0.368 its Owner picker disabled with the load\'s words, and its Owner row said in them, while the team is not read (below)',
+    // §0.368 (F-7, F-8, F-11): an account's owner drawn by id in one line (accountOwnerLineOf / ownerLineWords) — an owner the
+    // team does not hold reads the load's words while it was not read, never "a former member".
+    'src/components/layout/MeetingPrepPanel.jsx': 'the matched account\'s Owner by id: the team not read says the load\'s words (below)',
+    'src/components/modals/MergeReviewModal.jsx': 'the cards\' owner and the Owner row by id: the load\'s words while the team was not read (below)',
+    'src/components/modals/ContactMergeReviewModal.jsx': 'the Assigned rep row by id: the same',
+    'src/Tabs/DuplicateScanView.jsx': 'each card\'s Owner by id: the same',
     'src/components/rails/ContactRail.jsx': 'the same; an owner named from it says a team that was not read (below)', 'src/components/rails/TaskRail.jsx': 'the same', 'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx': 'a comment: it reads the technicians',
 };
 test('THE GUARD — every file that reads the team of the settings copy is held until it was read, or named with what it does instead', () => {
@@ -539,6 +545,13 @@ test('THE GUARD — every file that reads the team of the settings copy is held 
     assert.ok(!TAB_LISTS.tasks.includes('users'), 'the Tasks tab waits for no team: only the Viewing banner names one, and says when it was not read (§0.354)');
     // Moved in §0.366: the owner drawn by id (ownerShownOf) — an owner id the team does not hold says the team was not read.
     assert.ok(code('src/components/rails/ContactRail.jsx').includes("if (shown.kind === 'former') return unreadWords(loads, ['users']) || ownerWords(shown);"), 'REGRESSION: an owned contact reads as nobody\'s over a team that was not read');
+    // §0.368: the account rail's Owner row and each owner line say the load's words over a team that was not read.
+    assert.ok(code('src/components/rails/AccountRail.jsx').includes("    if (shown.kind === 'former') return unreadWords(loads, ['users']) || ownerWords(shown);") && code('src/components/rails/AccountRail.jsx').includes('<ReadRow label="Owner" value={accountOwnerRowOf(account, settings?.users, loads)} />'), 'REGRESSION: an owned account reads as a former member\'s over a team that was not read');
+    for (const [f, p] of [['src/components/layout/MeetingPrepPanel.jsx', "accountOwnerLineOf(matchedAccount, rosterById(settings?.users), { unread: unreadWords(loads, ['users']) })"],
+        ['src/components/modals/MergeReviewModal.jsx', "    const unread = unreadWords(loads, ['users']);"], ['src/components/modals/MergeReviewModal.jsx', 'accountOwnerLineOf(acc, roster, { unread }).words'],
+        ['src/components/modals/MergeReviewModal.jsx', "ownerCase(survivor, archived, 'account', roster, { unread })"],
+        ['src/components/modals/ContactMergeReviewModal.jsx', "    const unread = unreadWords(loads, ['users']);"], ['src/components/modals/ContactMergeReviewModal.jsx', "ownerCase(survivor, archived, 'contact', roster, { unread })"],
+        ['src/Tabs/DuplicateScanView.jsx', "        unread: unreadWords(loads, ['users']),"]]) assert.ok(code(f).includes(p), `${f}: ${p}`);
     const av = code('src/Tabs/AdminView.jsx');
     assert.ok(av.includes("const cardSettings = areRead(loads, ['users']) ? settings : { ...settings, users: undefined };") && av.includes("failedOf(loads, ['users']).length ? { ...liveCounts, unread: [...(liveCounts.unread || []), 'teams'] } : liveCounts;") && av.includes('<V2Card key={it.id} item={it} settings={cardSettings}'));
     const healthy = (users) => healthChecksOf({ users, pipelines: [1] }, {}).find((c) => c.id === 'teams');

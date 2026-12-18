@@ -208,6 +208,26 @@ test('Performance, an Admin: a row a member who sells, their wins by id — a re
     assert.equal(times(t, '2.00×'), 1);
 });
 
+test('§0.368 the won deals no member owns, said to an Admin or a Manager reading the whole company — counted in Closed won, toward no one\'s attainment; no figure changes — RULE and RENDERED', async () => {
+    const { noOwnerWinsLineOf, showsNoOwnerLine } = await import('../src/utils/reportScope.js');
+    const W = (id, ownerId, arr) => ({ id, orgId: ORG, ownerId, arr, stage: 'Closed Won' });
+    assert.equal(noOwnerWinsLineOf([W('a', KAY.id, '100'), W('b', null, '1234.4'), W('c', 'usr_rs_gone', 5000)], USERS),
+        'Closed won includes 2 won deals ($6,234) with no member owner — they count toward no one\'s attainment.', 'nobody\'s and a removed member\'s');
+    assert.equal(noOwnerWinsLineOf([W('b', null, '1000')], USERS), 'Closed won includes 1 won deal ($1,000) with no member owner — it counts toward no one\'s attainment.');
+    assert.equal(noOwnerWinsLineOf([W('a', KAY.id, '100'), W('o', OLLIE.id, 50)], USERS), null, 'every deal a member\'s (a deactivated member still a member): nothing said');
+    assert.equal(noOwnerWinsLineOf(undefined, USERS), null);
+    assert.equal(noOwnerWinsLineOf([W('b', null, 'x')], USERS), 'Closed won includes 1 won deal ($0) with no member owner — it counts toward no one\'s attainment.', 'an amount it cannot read counts 0, as Closed won does');
+    assert.deepEqual([showsNoOwnerLine('Admin', null), showsNoOwnerLine('Manager', null), showsNoOwnerLine('Admin', new Set([KAY.id])), showsNoOwnerLine('Dispatcher', null), showsNoOwnerLine('User', null), showsNoOwnerLine(null, null)],
+        [true, true, false, false, false, false], 'an Admin or a Manager, the whole company — never a slice, a team, a Dispatcher or a rep');
+    const LINE = 'Closed won includes 1 won deal ($60,000) with no member owner — it counts toward no one\'s attainment.';
+    const admin = draw('performance', ADA, 'Admin', { period: 'FY' });
+    assert.ok(admin.includes(LINE), 'REGRESSION (§0.368): an Admin\'s whole-company Closed won holds a deal nobody owns and says nothing');
+    assert.ok(admin.indexOf(LINE) < admin.indexOf('Quota attainment — leaderboard'), 'beside the figures, above the leaderboard');
+    assert.ok(!draw('performance', ADA, 'Admin', { period: 'FY', rep: KAY.id }).includes('with no member owner'), 'a rep picked: not said');
+    assert.ok(!draw('performance', MAX, 'Manager', { period: 'FY' }).includes('with no member owner'), 'a Manager\'s Reports is their team (roleGateOf): not the whole company, not said');
+    assert.ok(!draw('performance', DIS, 'Dispatcher', { period: 'FY' }).includes('with no member owner'), 'a Dispatcher: not said');
+});
+
 test('Performance, one of two members of a name picked: their wins, their quota and their deals alone — RENDERED', () => {
     const t = draw('performance', ADA, 'Admin', { period: 'FY', rep: SAM.id });
     assert.ok(t.includes('Team attainment 6% $500 of $8K ') && t.includes(' 1 won / 0 lost '), 'REGRESSION: both members of the name');

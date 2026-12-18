@@ -2,7 +2,6 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
 import { canEditCrm, crmReadScope } from '../utils/roles.js';
-import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { T } from '../tokens.js';
 import { unarchived } from '../utils/pickLink.js';
 // Imported under another name: a standing's own `daysSince` (its key) reads beside it.
@@ -11,7 +10,7 @@ import { accountLinks, accountStandings } from '../utils/accountRecords.js';
 import { bookLanes, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';
 import { contactsByAccount } from '../utils/mergeWindow.js';
 import { isMineOrOpen, rosterById, ownerShownOf, ownerExportName } from '../utils/recordOwner.js';
-import { UNASSIGNED, ownerChoicesOf, heldOwnerWords, ownerFilterHolds, assignRepChoicesOf, assignRepHolds, heldAssignRepWords, ownerCellOf, ownerSortKey, mineNoteOf } from '../utils/accountOwner.js';
+import { UNASSIGNED, ownerChoicesOf, heldOwnerWords, ownerFilterHolds, assignRepChoicesOf, assignRepHolds, heldAssignRepWords, ownerCellOf, ownerSortKey, mineNoteOf, formerOwnedOf } from '../utils/accountOwner.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -662,7 +661,7 @@ function BusinessBookView({ filtered, warmthMap, empty, laneProps }) {
 // ── Main AccountsTab ──────────────────────────────────────────
 export default function AccountsTab({ initialAccountSegmentFilter = '__all__', initialIndustryFilter = '__all__', onDeepFilterConsumed } = {}) {
     const {
-        accounts, setAccounts,
+        accounts,
         opportunities, contacts, activities, tasks, settings,
         myIdHere, activeOrgId, userRole,
         exportToCSV, exportingCSV,
@@ -706,7 +705,8 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // The Owner and Assign Rep boxes offer what every account the role sees here holds, Mine or All (state §0.356).
     const boxChoices = useMemo(() => {
         const seen = unarchived(allVisibleAccounts);
-        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen) };
+        // How many a removed member owns, over the whole list (§0.368, F-9): Mine's Unassigned says they are under All.
+        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen), formerOwned: formerOwnedOf(seen, rosterById(settings?.users)) };
     }, [settings?.users, allVisibleAccounts, myIdHere, activeOrgId, wholeOrg]);
     // The contacts a row's "N contacts" and the Sub-accounts drawer count: each live contact once, on the account its
     // rail reads it on (state §0.339; mergeWindow.js contactsByAccount) — one merged away is not counted (state §0.206,
@@ -903,7 +903,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // ── What the views are handed (they are drawn at module scope, state §0.339) ──────────
     const filtering = !!search || warmthFilter !== 'all' || activePanelFilterCount > 0;
     // When Mine can show none of what is asked: no member record here, or an Owner filter on another member (§0.356).
-    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users });
+    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users, formerOwned: boxChoices.formerOwned });
     const empty = { filtering, canEdit, onAdd: handleAddAccount };
     const header = {
         selectMode, allSelected: selectedIds.length === filtered.length && filtered.length > 0, onSelectAll: toggleSelectAll,

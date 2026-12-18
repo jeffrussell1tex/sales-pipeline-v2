@@ -849,6 +849,8 @@ Split from the first design's single B12, which was too large to verify in one c
 - **A rename fires `dealAssigned`** (useOpportunities.js:177).
 - **A "N deals have no owner" note** on Reports' totals (if Q2 B is not chosen).
 
+**As built (§0.368, 18 Dec; the rep-deals follow-ups A1-A4, the batch plan's steps 27 to 30, as one batch):** of the list above, an account Owner picker on the rail by member id (the Assign Rep stays a typed name — Q10 A; its "by id" not built); the dead Viewing bar's file deleted (ViewingBar.jsx; its rebuild stays filed); and the no-owner note as one line on Reports' Performance for an Admin or a Manager reading the whole company — "Closed won includes N won deals ($X) with no member owner — they count toward no one's attainment." (Jeff, 18 Dec: "Reports line (Recommended)", then "Use "Closed won""). With them the Viewing slice is set only as its move is taken, a new deal or task under it opens on the viewed rep by id, an account's owner is drawn by id wherever it is named, and the merge windows compare owners by id; merge.mjs's pick by name (above) stays filed. Left, filed: state §0.368; OPEN_ITEMS "Left by §0.368".
+
 **OPEN_ITEMS this closes:** (c) :3369; the Activity History by name :3833-3865 (B10).
 
 **OPEN_ITEMS this narrows:**

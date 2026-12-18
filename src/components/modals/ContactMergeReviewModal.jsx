@@ -4,7 +4,9 @@ import { requestOrg, stillOrg } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
-import { companyCase, companyResolved, companyOption } from '../../utils/mergeWindow.js';
+import { companyCase, companyResolved, companyOption, ownerCase } from '../../utils/mergeWindow.js';
+import { rosterById } from '../../utils/recordOwner.js';
+import { unreadWords } from '../../utils/listLoads.js';
 
 // ── Palette (Accelerep warm-stone, per style guide) ───────────────────────────
 const C = {
@@ -49,8 +51,11 @@ export default function ContactMergeReviewModal() {
         contactMergeModal, setContactMergeModal,
         contacts, accounts, opportunities, activities, tasks,
         handleContactMerge, mergeSaving, mergeError, setMergeError,
-        escapeBlocked,
+        escapeBlocked, settings, loads,
     } = useApp();
+    // Whose each contact is, by owner id (§0.368, F-8): the Assigned rep row, never the stored name.
+    const roster = useMemo(() => rosterById(settings?.users), [settings?.users]);
+    const unread = unreadWords(loads, ['users']);
 
     // Escape closes it, as its × does — never mid-merge (state §0.186) — while no layer
     // above it is open.
@@ -123,6 +128,13 @@ export default function ContactMergeReviewModal() {
             const s = companyOption(survivor, accounts), a = companyOption(archived, accounts);
             if (kind === 'conflict') conflicts.push({ label, key, sv: s.text, av: a.text, svNote: s.note, avNote: a.note });
             else if (kind === 'fill') fills.push({ label, key, av: a.text });
+            continue;
+        }
+        // The Assigned rep by id (mergeWindow.js ownerCase, §0.368): one member's two contacts no conflict; drawn by id.
+        if (key === 'assignedRep') {
+            const o = ownerCase(survivor, archived, 'contact', roster, { unread });
+            if (o.kind === 'conflict') conflicts.push({ label, key, sv: o.sv, av: o.av, svShown: o.svShown, avShown: o.avShown });
+            else if (o.kind === 'fill') fills.push({ label, key, av: o.av });
             continue;
         }
         const sv = survivor[key], av = archived[key];
@@ -236,11 +248,11 @@ export default function ContactMergeReviewModal() {
                                             <span style={{ fontSize: 12, color: C.muted }}>{f.label}</span>
                                             <label style={radioLabel(choice === 'survivor')} onClick={() => setChoices(p => ({ ...p, [f.key]: 'survivor' }))}>
                                                 <input type="radio" readOnly checked={choice === 'survivor'} style={{ accentColor: C.ink }} />
-                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(f.sv)}{f.svNote ? <span style={{ color: C.faint }}> · {f.svNote}</span> : null}</span>
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.svShown ?? String(f.sv)}{f.svNote ? <span style={{ color: C.faint }}> · {f.svNote}</span> : null}</span>
                                             </label>
                                             <label style={radioLabel(choice === 'archived')} onClick={() => setChoices(p => ({ ...p, [f.key]: 'archived' }))}>
                                                 <input type="radio" readOnly checked={choice === 'archived'} style={{ accentColor: C.ink }} />
-                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(f.av)}{f.avNote ? <span style={{ color: C.faint }}> · {f.avNote}</span> : null}</span>
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.avShown ?? String(f.av)}{f.avNote ? <span style={{ color: C.faint }}> · {f.avNote}</span> : null}</span>
                                             </label>
                                         </div>
                                     );

@@ -72,8 +72,12 @@ export function heldAssignRepWords(value, choices) {
 // The Owner cell (Q10 A; DESIGN.md B6): the owner by id in Q4's words — a member's current name, "X (former member)",
 // "X (not a member)" — else, where the account has no owner at all, its Assign Rep, said so on hover; else none.
 // `name` is the plain name the avatar's initials and colour are drawn from (none drawn without one).
+// Since §0.368 (ANSWERS-2 Q5 A): a removed member's id with no name left, on an account with an Assign Rep, draws the
+// Assign Rep — said on hover that the owner is a former member; the export keeps Owner and Assign Rep apart.
 export function ownerCellOf(account, byId) {
     const shown = ownerShownOf(account, byId, 'account');
+    const formerRep = textOf(account?.assignedRep);
+    if (shown.kind === 'former' && !shown.name && formerRep) return { words: formerRep, name: formerRep, title: `Assign Rep: ${formerRep} — the account's owner is a former member` };
     if (shown.kind !== 'none') {
         const words = ownerWords(shown);
         return { words, name: shown.name, title: words };
@@ -89,14 +93,44 @@ export const ownerSortKey = (account, byId) => {
     return words === '—' ? '' : words;
 };
 
+// An account's owner as one line where it is named beside other facts, with no hover to say more (§0.368, F-7 — the
+// header's search, Meeting prep, the merge and duplicate cards, Reports' account glance): the owner by id in Q4's words;
+// where no member owns it and it holds an Assign Rep, "<owner words> · Assign Rep <X>" — "Unassigned · Assign Rep Karen",
+// "A former member · Assign Rep Karen" — so a typed name is never read as the owner (Q10 A, Q5 A). { words, none } —
+// `none`: no owner and no Assign Rep (words 'Unassigned'), for a line that leaves an empty value out.
+// `unread` (unreadWords(loads, ['users'])): while the team was not read every owner reads as a former member — the line
+// says the load's words instead. A copy with no `ownerId` key at all (a scan's pair the app's list lacks) reads its
+// stored text, never "(not a member)".
+export function accountOwnerLineOf(account, byId, { unread = '' } = {}) {
+    if (!account) return { words: '', none: true };
+    const rep = textOf(account.assignedRep);
+    if (!('ownerId' in account)) {
+        const text = textOf(account.accountOwner) || rep;
+        return { words: text, none: !text };
+    }
+    const shown = ownerShownOf(account, byId, 'account');
+    if (shown.kind === 'former' && unread) return { words: unread, none: false };
+    if (shown.kind === 'member' || !rep) return { words: ownerWords(shown), none: shown.kind === 'none' };
+    return { words: `${ownerWords(shown)} · Assign Rep ${rep}`, none: false };
+}
+
+// How many accounts a removed member owns (an owner id no member holds) — counted over the whole list handed in.
+export const formerOwnedOf = (accounts, byId) => (Array.isArray(accounts) ? accounts : []).filter((a) => ownerShownOf(a, byId, 'account').kind === 'former').length;
+
 // What a Mine list says when it can show none of what it is asked for (Jeff: "None, say why") — kept beside the list
 // while it holds, never on a timer: a viewer with no member record here (every Mine is by their id), or, on Accounts,
 // an Owner filter on another member under Mine (Mine shows the viewer's own and the open pool). `noun` the list's
 // records ('accounts'), `one` a record ('account'). Null when there is nothing to say.
-export function mineNoteOf({ me, mine, noun, one, owner = null, users = null }) {
+// Since §0.368 (rep-deals Q2 A, Q3 A kept): under Mine the Owner box's Unassigned (no member owner) never shows an account
+// a removed member owns — Mine's open pool is the accounts with no owner id — so, where the whole list holds any
+// (`formerOwned`, counted over it), it says they are under All. No list changes.
+export function mineNoteOf({ me, mine, noun, one, owner = null, users = null, formerOwned = 0 }) {
     if (!mine) return null;
     const meId = memberIdOf(me);
     if (!meId) return `You have no member record in this organization, so Mine shows no ${noun} — choose All to see every ${one} you can.`;
+    if (owner === UNASSIGNED && formerOwned > 0) {
+        return `Mine shows your own ${noun} and unassigned ones — ${formerOwned === 1 ? `1 ${one} owned by a former member is` : `${formerOwned} ${noun} owned by a former member are`} under All.`;
+    }
     if (owner && owner !== ALL && owner !== UNASSIGNED && owner !== meId) {
         const byId = rosterById(users);
         const who = byId.has(owner) ? nameOf(byId.get(owner)) : 'a former member';

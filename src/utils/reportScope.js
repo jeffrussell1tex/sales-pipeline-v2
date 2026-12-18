@@ -12,7 +12,7 @@
 // A team's members are the members' own side (teamId, the stored team name only where it is empty — Q9 A); a
 // territory's are its list's, else the name on the profile. Pure: no React, no db.
 import { NON_REP_ROLES, crmReadScope, isManager } from './roles.js';
-import { memberIdOf, memberIdSet, inMembers } from './recordOwner.js';
+import { memberIdOf, memberIdSet, inMembers, rosterById, hasNoMemberOwner } from './recordOwner.js';
 import { teamIdOfMember, teamMemberIds, teamNamesOf, territoryNamesOf } from './teamMembership.js';
 import { repChoices, territoryIdsOf } from './repFilter.js';
 import { sellersOf } from './sellers.js';
@@ -166,3 +166,20 @@ export function teamScopeWords(teamChoices, gate, me, users) {
 
 /** The pick that stands: one the choices hold, else none — what is counted is what the box draws (a member removed, another org). */
 export const pickIn = (choices, pick) => (pick && choices.some((c) => c.value === pick) ? pick : null);
+
+// ── the no-owner line (§0.368; rep-deals PLAN step 29 — Jeff, 18 Dec: "Reports line (Recommended)") ──────────────────
+/**
+ * What Reports says beside its totals when won deals have no member owner (none, a removed member's id, a name no member
+ * holds): Closed won counts them, and Team attainment — the sellers' own wins — does not. Counted over the won deals the
+ * total is (`wonDeals`, the whole list, never a cut), the roster by id; null when there are none. No figure changes.
+ */
+export function noOwnerWinsLineOf(wonDeals, users) {
+    const byId = rosterById(users);
+    const none = listOf(wonDeals).filter((o) => hasNoMemberOwner(o, byId, 'opportunity'));
+    if (!none.length) return null;
+    const total = Math.round(none.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0));
+    const one = none.length === 1;
+    return `Closed won includes ${none.length} won deal${one ? '' : 's'} ($${total.toLocaleString('en-US')}) with no member owner — ${one ? 'it counts' : 'they count'} toward no one's attainment.`;
+}
+/** Whom it is said to: an Admin or a Manager reading the whole company — no role gate and no slice (scopeIds null). */
+export const showsNoOwnerLine = (role, scopeIds) => scopeIds === null && (role === 'Admin' || role === 'Manager');

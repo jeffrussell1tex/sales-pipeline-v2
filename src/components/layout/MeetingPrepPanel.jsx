@@ -13,13 +13,16 @@ import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
 import { isExplanation } from '../../utils/aiScore.js';
 import { accountLinks } from '../../utils/accountRecords.js';
+import { rosterById } from '../../utils/recordOwner.js';
+import { accountOwnerLineOf } from '../../utils/accountOwner.js';
+import { unreadWords } from '../../utils/listLoads.js';
 
 export default function MeetingPrepPanel() {
     const {
         meetingPrepOpen, meetingPrepEvent, meetingPrepOppId, setMeetingPrepOpen, setMeetingPrepOppId,
         opportunities, contacts, accounts, activities, tasks, dealScoreOf,
         handleAddActivity, setTaskRailId, setTaskRailMode, setEditingTask,
-        escapeBlocked,
+        escapeBlocked, settings, loads,
     } = useApp();
     // Escape closes it, as its ✕ and its backdrop do (state §0.186), while no layer above it is open.
     useEscapeLayer(!!(meetingPrepOpen && meetingPrepEvent), () => { setMeetingPrepOpen(false); setMeetingPrepOppId(null); }, escapeBlocked('meetingPrep'));
@@ -159,7 +162,8 @@ export default function MeetingPrepPanel() {
                             <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: '8px', padding: '0.75rem 1rem', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.5rem' }}>{/* minmax(0, …): a long value is cut off with "…", not widened past the panel (state §0.187) */}
                                 {[
                                     ['Industry', matchedAccount.industry],
-                                    ['Owner', matchedAccount.accountOwner],
+                                    // The owner by id, in the one line form (accountOwner.js accountOwnerLineOf, §0.368, F-7); none, no row.
+                                    ['Owner', (({ words, none }) => (none ? null : words))(accountOwnerLineOf(matchedAccount, rosterById(settings?.users), { unread: unreadWords(loads, ['users']) }))],
                                     ['Size', matchedAccount.employeeCount ? matchedAccount.employeeCount + ' employees' : null],
                                     ['Website', matchedAccount.website],
                                 ].filter(([, v]) => v).map(([label, value]) => (

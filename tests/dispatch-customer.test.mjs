@@ -706,5 +706,6 @@ test('the readers: quote -> job, the placeholder, New Job\'s field and Save, the
 
     const h = read('src/components/layout/AppHeader.jsx');
     assert.ok(h.includes('    const openDealsOf = React.useMemo(() => openDealsByAccount(opportunities, accounts), [opportunities, accounts]);'));
-    assert.ok(h.includes("const od = openDealsOf.get(a.id) || 0; const sub = [parentLabel(a, accountsById.get(a.parentAccountId)), a.accountOwner, od > 0 ? `${od} open deal${od>1?'s':''}` : ''].filter(Boolean).join(' · ');"));
+    // Repointed in §0.368 (F-7): the owner by id in the one line (accountOwner.js accountOwnerLineOf), never the stored name.
+    assert.ok(h.includes("const od = openDealsOf.get(a.id) || 0; const sub = [parentLabel(a, accountsById.get(a.parentAccountId)), accountOwnerLine(a), od > 0 ? `${od} open deal${od>1?'s':''}` : ''].filter(Boolean).join(' · ');"));
 });

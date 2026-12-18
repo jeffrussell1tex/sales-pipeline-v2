@@ -11,6 +11,7 @@ import { lossBucketOf } from './lossAnalysis.js';
 import { CLOSED_STAGES } from './stageOrder.js';
 import { canSeeAll } from './roles.js';
 import { memberIdOf, ownerIdOf, ownerShownOf, ownerWords } from './recordOwner.js';
+import { accountOwnerLineOf } from './accountOwner.js';
 import { reachable } from './approvalNotices.js';
 
 // ── the periods ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -65,12 +66,8 @@ export function whoseOf(record, byId, entity) {
     return shown.kind === 'none' ? '' : ownerWords(shown);
 }
 
-/** An account's Owner: its owner id's member (guide §18b179 rule 11) — its Assign Rep, a typed name, only where it has no owner, said as that. */
-export function accountOwnerWords(account, byId) {
-    const shown = ownerShownOf(account, byId, 'account');
-    const rep = typeof account?.assignedRep === 'string' ? account.assignedRep.trim() : '';
-    return shown.kind === 'none' && rep ? `Unassigned · Assign Rep ${rep}` : ownerWords(shown);
-}
+/** An account's Owner: its owner id's member (guide §18b179 rule 11) — its Assign Rep, a typed name, only where no member owns it, said as that: the one line rule (accountOwner.js accountOwnerLineOf, §0.368). */
+export const accountOwnerWords = (account, byId) => accountOwnerLineOf(account, byId).words;
 
 // ── Email to owner ───────────────────────────────────────────────────────────────────────────────────────────────────
 /** The roles whose list of members carries emails (users.mjs: its DIRECTORY_FIELDS, for every other role, has none). */

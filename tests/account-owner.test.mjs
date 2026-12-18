@@ -20,7 +20,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ALL, UNASSIGNED, ownerChoicesOf, heldOwnerWords, ownerFilterHolds, assignRepChoicesOf, assignRepHolds, heldAssignRepWords, ownerCellOf, ownerSortKey, mineNoteOf } from '../src/utils/accountOwner.js';
+import { ALL, UNASSIGNED, ownerChoicesOf, heldOwnerWords, ownerFilterHolds, assignRepChoicesOf, assignRepHolds, heldAssignRepWords, ownerCellOf, ownerSortKey, mineNoteOf, accountOwnerLineOf, formerOwnedOf } from '../src/utils/accountOwner.js';
 import { rosterById, ownerShownOf, ownerExportName, isOwnedBy } from '../src/utils/recordOwner.js';
 import { unarchived } from '../src/utils/pickLink.js';
 import { TAB_LISTS } from '../src/utils/listLoads.js';
@@ -111,7 +111,13 @@ test('AO1 the rule: the Owner box by id, Owner by id alone, Unassigned, the Assi
     assert.deepEqual(cell('Assign Only Co'), { words: 'Dana Rep', name: 'Dana Rep', title: 'Assign Rep: Dana Rep — the account has no owner' }, 'Q10: the Assign Rep shown where there is no owner, said on hover');
     assert.deepEqual(cell('Bare Co'), { words: '—', name: '', title: '' });
     assert.deepEqual(ownerCellOf({ ownerId: RITA }, ROSTER), { words: 'A former member', name: '', title: 'A former member' }, 'no name to draw an avatar from');
-    assert.deepEqual(ownerCellOf({ ownerId: KAREN.id, assignedRep: 'Dana Rep' }, new Map()).words, 'A former member', 'a team not read reads every owner as former: the tab waits for it (AO4)');
+    // REVERSED in §0.368 (rep-deals Q5 A; Jeff, 18 Dec): a former member with no name holding an Assign Rep draws the Assign
+    // Rep, said on hover — so an unread team (every owner former, none named) draws it too; the tab still waits for the team (AO4).
+    assert.deepEqual(ownerCellOf({ ownerId: KAREN.id, assignedRep: 'Dana Rep' }, new Map()).words, 'Dana Rep', 'a team not read: the Assign Rep, as a former owner with no name draws (the tab waits for it, AO4)');
+    assert.deepEqual(ownerCellOf({ ownerId: RITA, assignedRep: 'Dana Rep' }, ROSTER), { words: 'Dana Rep', name: 'Dana Rep', title: 'Assign Rep: Dana Rep — the account\'s owner is a former member' },
+        'REGRESSION (§0.368, Q5 A): a former member\'s account with an Assign Rep drew "A former member" — the Assign Rep is drawn, the hover says whose it is');
+    assert.equal(ownerCellOf({ ownerId: RITA, accountOwner: 'Rita Removed', assignedRep: 'Dana Rep' }, ROSTER).words, 'Rita Removed (former member)', 'a former member with a name: their name, as before');
+    assert.equal(ownerCellOf({ ownerId: KAREN.id, assignedRep: 'Dana Rep' }, ROSTER).words, 'Karen Russell', 'a member: the owner, never the Assign Rep');
     // The sort: as the cell reads, none first
     assert.deepEqual([...LIVE].sort((a, b) => ownerSortKey(a, ROSTER).localeCompare(ownerSortKey(b, ROSTER))).map((a) => ownerSortKey(a, ROSTER)),
         ['', 'Ada Admin', 'Dana Rep', 'Dana Rep', 'Gus Gone', 'Karen Russell', 'Mo Manager', 'Nobody TEST3b (not a member)', 'Rita Removed (former member)']);
@@ -126,6 +132,28 @@ test('AO1 the rule: the Owner box by id, Owner by id alone, Unassigned, the Assi
     assert.equal(mineNoteOf({ me: ADA.id, mine: true, noun: 'accounts', one: 'account', owner: KAREN.id, users: USERS }), 'Mine shows your own accounts and unassigned ones — choose All to see Karen Russell\'s.');
     assert.equal(mineNoteOf({ me: ADA.id, mine: true, noun: 'accounts', one: 'account', owner: RITA, users: USERS }), 'Mine shows your own accounts and unassigned ones — choose All to see a former member\'s.');
     for (const owner of [null, ALL, UNASSIGNED, ADA.id]) assert.equal(mineNoteOf({ me: ADA.id, mine: true, noun: 'accounts', one: 'account', owner, users: USERS }), null, String(owner));
+    // Since §0.368 (F-9): Mine with Unassigned says where a removed member's accounts are, counted over the whole list.
+    assert.equal(mineNoteOf({ me: ADA.id, mine: true, noun: 'accounts', one: 'account', owner: UNASSIGNED, users: USERS, formerOwned: 2 }), 'Mine shows your own accounts and unassigned ones — 2 accounts owned by a former member are under All.');
+    assert.equal(mineNoteOf({ me: ADA.id, mine: true, noun: 'accounts', one: 'account', owner: UNASSIGNED, users: USERS, formerOwned: 1 }), 'Mine shows your own accounts and unassigned ones — 1 account owned by a former member is under All.');
+    assert.equal(mineNoteOf({ me: ADA.id, mine: false, noun: 'accounts', one: 'account', owner: UNASSIGNED, users: USERS, formerOwned: 2 }), null, 'All shows them');
+    assert.equal(mineNoteOf({ me: ADA.id, mine: true, noun: 'accounts', one: 'account', owner: ALL, users: USERS, formerOwned: 2 }), null, 'the Owner box at All: nothing to say');
+    assert.equal(formerOwnedOf(LIVE, ROSTER), LIVE.filter((a) => ownerShownOf(a, ROSTER, 'account').kind === 'former').length);
+    assert.ok(formerOwnedOf(LIVE, ROSTER) >= 1, 'the fixture holds a removed member\'s account');
+    assert.equal(formerOwnedOf([{ ownerId: RITA }, { ownerId: KAREN.id }, { ownerId: null, accountOwner: 'Nobody' }, {}], ROSTER), 1, 'a removed member\'s alone — never a member\'s, a name\'s or none');
+    assert.equal(formerOwnedOf(undefined, ROSTER), 0);
+    // The one line (§0.368, F-7): the owner by id; where no member owns it and it holds an Assign Rep, both said.
+    const line = (a, by = ROSTER, o) => accountOwnerLineOf(a, by, o);
+    assert.deepEqual(line({ ownerId: KAREN.id, accountOwner: 'Karen Smith', assignedRep: 'Dana Rep' }), { words: 'Karen Russell', none: false }, 'a member: the name now, the Assign Rep not said');
+    assert.deepEqual(line({ ownerId: null, assignedRep: 'Dana Rep' }), { words: 'Unassigned · Assign Rep Dana Rep', none: false }, 'REGRESSION (F-7): a typed Assign Rep read as the owner');
+    assert.deepEqual(line({ ownerId: RITA, assignedRep: 'Dana Rep' }), { words: 'A former member · Assign Rep Dana Rep', none: false });
+    assert.deepEqual(line({ ownerId: null, accountOwner: 'Nobody TEST3b', assignedRep: 'Dana Rep' }), { words: 'Nobody TEST3b (not a member) · Assign Rep Dana Rep', none: false });
+    assert.deepEqual(line({ ownerId: null }), { words: 'Unassigned', none: true }, 'none: said where a line is drawn, left out where a fact is');
+    assert.deepEqual(line({ ownerId: RITA }), { words: 'A former member', none: false });
+    assert.deepEqual(line({ ownerId: KAREN.id }, new Map(), { unread: 'Loading the team…' }), { words: 'Loading the team…', none: false }, 'the team not read: the load\'s words, never "a former member"');
+    assert.deepEqual(line({ accountOwner: 'Typed Name' }), { words: 'Typed Name', none: false }, 'a row with no owner id key (a search hit built elsewhere): its stored text');
+    assert.deepEqual(line({ assignedRep: 'Dana Rep' }), { words: 'Dana Rep', none: false });
+    assert.deepEqual(line({}), { words: '', none: true });
+    assert.deepEqual(line(null), { words: '', none: true });
     assert.equal(mineNoteOf({ me: ADA.id, mine: false, noun: 'accounts', one: 'account', owner: KAREN.id, users: USERS }), null, 'All shows Karen\'s');
 });
 
@@ -243,7 +271,8 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     const once = (s, x, why = x) => assert.equal(s.split(x).length - 1, 1, why);
     once(a, "        return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;\n    }, [scope, allVisibleAccounts, myIdHere, activeOrgId]);");
     once(a, "        const seen = unarchived(allVisibleAccounts);\n", 'the boxes offer what a live account holds — never a merged-away one');
-    once(a, "        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen) };");
+    // Repointed in §0.368 (F-9): the box's choices carry the removed members' accounts counted over the same live list.
+    once(a, "        return { owners: ownerChoicesOf(settings?.users, seen, { me: myIdHere, orgId: activeOrgId, wholeOrg }), assignReps: assignRepChoicesOf(seen), formerOwned: formerOwnedOf(seen, rosterById(settings?.users)) };");
     once(a, "    const wholeOrg   = crmReadScope(userRole) === 'all';");
     once(a, "            list = list.filter(a => ownerFilterHolds(a, panelFilters.owner, { byId: roster, orgId: activeOrgId }));");
     once(a, "            list = list.filter(a => assignRepHolds(a, panelFilters.assignRep));");
@@ -254,7 +283,7 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     once(a, "    const owner = ownerCellOf(account, roster);");
     once(a, "        getSubAccounts, roster,\n");
     once(a, "                    ownerChoices={boxChoices.owners}\n                    assignRepChoices={boxChoices.assignReps}\n");
-    once(a, "    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users });");
+    once(a, "    const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users, formerOwned: boxChoices.formerOwned });");
     once(a, "            {mineNote && <div role=\"status\"");
     once(a, "        onApply({ industry, owner, assignRep, hasPipe, accountType, accountSegment });");
     once(a, "<select value={owner} onChange={e => setOwner(e.target.value)} style={selStyle}>", 'the Owner box sets the owner');
@@ -288,11 +317,65 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     assert.ok(m.includes('setAccounts(prev => [...prev, ...acc.landed.map(r => ({ ...r, orgId: askedOrg }))]);'), 'a contact import\'s new companies');
     assert.ok(m.includes("heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))"), 'a contact import\'s contacts');
     assert.ok(m.includes('onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))])'), 'an account import\'s accounts');
-    assert.ok(read('src/hooks/useAccounts.js').includes("const saved = data.account || (method === 'PUT' ? payload : { ...payload, orgId: askedOrg });"), 'an account create\'s copy sent');
+    // Repointed in §0.368 (A2): the copy kept is the copy sent without its left-out marker (leaveOut.js shownRow).
+    assert.ok(read('src/hooks/useAccounts.js').includes("const saved = data.account || (method === 'PUT' ? shownRow(payload) : { ...shownRow(payload), orgId: askedOrg });"), 'an account create\'s copy sent');
     assert.ok(read('src/hooks/useContacts.js').includes('data.contact || { ...newContact, orgId: askedOrg }'), 'a contact create\'s copy sent');
     assert.ok(read('src/components/rails/AccountPicker.jsx').includes('const saved = data.account || { ...newAccount, orgId: askedOrg };'), 'a picker create\'s copy sent');
     // what is sent is unchanged: the org is the server's
     assert.ok(read('src/components/rails/AccountPicker.jsx').includes('body: JSON.stringify(newAccount),'));
+});
+
+test('AO6 (§0.368, F-7, F-11; ModalLayer\'s task popups — "Left by §0.366" (i)): an account\'s owner where it is named beside other facts is the one line by id — the header\'s search rows, Meeting prep, the merge and duplicate cards, Reports\' glance — and a task popup\'s owner by id; none left out where a fact is — RUN as written', async () => {
+    const { ownerLineWords } = await import('../src/utils/recordOwner.js');
+    const { accountOwnerWords } = await import('../src/utils/historyEvents.js');
+    // a task's owner line: the member's name now, a former member said so, none nothing, the team not read its words
+    assert.equal(ownerLineWords({ ownerId: KAREN.id, assignedTo: 'Karen Smith' }, ROSTER, 'task'), 'Karen Russell', 'REGRESSION: a task popup named the name the task was saved with');
+    assert.equal(ownerLineWords({ ownerId: RITA, assignedTo: 'Rita Removed' }, ROSTER, 'task'), 'Rita Removed (former member)');
+    assert.equal(ownerLineWords({ ownerId: RITA, assignedTo: 'Rita Removed' }, new Map(), 'task', 'Loading the team…'), 'Loading the team…');
+    assert.equal(ownerLineWords({ ownerId: null, assignedTo: '' }, ROSTER, 'task'), '', 'none: no Assigned row');
+    assert.equal(ownerLineWords({ ownerId: null, assignedTo: 'Typed Name' }, ROSTER, 'task'), 'Typed Name (not a member)');
+    // Reports' glance: the one line, words always (it draws "Owner" itself)
+    assert.equal(accountOwnerWords({ ownerId: null, assignedRep: 'Dana Rep' }, ROSTER), 'Unassigned · Assign Rep Dana Rep');
+    assert.equal(accountOwnerWords({ ownerId: KAREN.id, accountOwner: 'Karen Smith' }, ROSTER), 'Karen Russell');
+    // the duplicate cards: the app's own account by the scan row's id (the server's row carries no owner id — F-11)
+    const ds = read('src/Tabs/DuplicateScanView.jsx');
+    const factSrc = ds.slice(ds.indexOf('function ownerFactOf('), ds.indexOf('\n}\n', ds.indexOf('function ownerFactOf(')) + 2);
+    const { accountOwnerLineOf } = await import('../src/utils/accountOwner.js');
+    const ownerFactOf = new Function('accountOwnerLineOf', `${factSrc}\nreturn ownerFactOf;`)(accountOwnerLineOf);
+    const app = new Map([['a1', { id: 'a1', ownerId: KAREN.id, accountOwner: 'Karen Smith' }], ['a2', { id: 'a2', ownerId: null, accountOwner: '' }]]);
+    const scope = { byAccountId: app, roster: ROSTER, unread: '' };
+    assert.equal(ownerFactOf({ id: 'a1', accountOwner: 'Karen Smith' }, scope), 'Karen Russell', 'REGRESSION (F-11): a card named the owner by the name the account was saved with');
+    assert.equal(ownerFactOf({ id: 'a2', accountOwner: '' }, scope), '', 'none: no Owner fact');
+    assert.equal(ownerFactOf({ id: 'a9', accountOwner: 'Server Text' }, scope), 'Server Text', 'a row the app does not hold: its own text');
+    assert.equal(ownerFactOf({ id: 'a1' }, { ...scope, roster: new Map(), unread: 'Loading the team…' }), 'Loading the team…');
+    // The view's own scope and its ownerOf, RUN as written over the app's lists (the review of §0.368: the roster it builds
+    // from the team, never handed in — an empty one drew every owned account a former member's, the suite green).
+    const scopeSrc = ds.slice(ds.indexOf('    const ownerScope = React.useMemo(() => ({'), ds.indexOf('\n', ds.indexOf('    const ownerOf = (a) => ownerFactOf(a, ownerScope);')));
+    const viewOwnerOf = (users, unread = '') => new Function('React', 'accounts', 'settings', 'loads', 'rosterById', 'unreadWords', 'ownerFactOf', `${scopeSrc}\nreturn ownerOf;`)(
+        { useMemo: (f) => f() }, [...app.values()], { users }, {}, rosterById, () => unread, ownerFactOf);
+    assert.equal(viewOwnerOf(USERS)({ id: 'a1', accountOwner: 'Karen Smith' }), 'Karen Russell', 'REGRESSION (the review of §0.368): the duplicate cards read no team — every owner a former member');
+    assert.equal(viewOwnerOf(USERS)({ id: 'a2', accountOwner: '' }), '');
+    assert.equal(viewOwnerOf([], 'Loading the team…')({ id: 'a1' }), 'Loading the team…');
+    // the header's search rows: the line, none left out — run as written
+    const h = read('src/components/layout/AppHeader.jsx');
+    // The roster line and the row's line, RUN together as written (the review of §0.368: the roster is the header's own, from
+    // the team — an empty one drew every owned account in the search a former member's, the suite green).
+    const lineSrc = h.match(/\n( {4}const roster = React\.useMemo\(\(\) => rosterById\(settings\?\.users\), \[settings\?\.users\]\);\n {4}const accountOwnerLine = \(a\) => \{.*\};)\n/)[1];
+    const headerLine = (users, loads) => new Function('React', 'rosterById', 'settings', 'accountOwnerLineOf', 'unreadWords', 'loads', `${lineSrc}\nreturn accountOwnerLine;`)(
+        { useMemo: (f) => f() }, rosterById, { users }, accountOwnerLineOf, () => (loads ? '' : 'Loading the team…'), loads);
+    assert.equal(headerLine(USERS, {})({ ownerId: null, assignedRep: 'Dana Rep' }), 'Unassigned · Assign Rep Dana Rep', 'REGRESSION (F-7): a typed Assign Rep read as the owner in the search');
+    assert.equal(headerLine(USERS, {})({ ownerId: null }), '', 'none: left out of the line');
+    assert.equal(headerLine(USERS, {})({ ownerId: KAREN.id, accountOwner: 'Karen Smith' }), 'Karen Russell', 'REGRESSION (the review of §0.368): the search read no team — a member drawn a former member');
+    assert.equal(headerLine([], null)({ ownerId: KAREN.id, accountOwner: 'Karen Smith' }), 'Loading the team…', 'the team not read: its words');
+    // each site reads the line
+    for (const [f, p] of [['src/components/layout/AppHeader.jsx', 'accountOwnerLine(a), od > 0'],
+        ['src/components/layout/MeetingPrepPanel.jsx', "['Owner', (({ words, none }) => (none ? null : words))(accountOwnerLineOf(matchedAccount, rosterById(settings?.users), { unread: unreadWords(loads, ['users']) }))"],
+        ['src/components/modals/MergeReviewModal.jsx', '{levelName(acc.accountTier)} · {accountOwnerLineOf(acc, roster, { unread }).words}'],
+        ['src/Tabs/DuplicateScanView.jsx', "['Owner', owner],"], ['src/Tabs/DuplicateScanView.jsx', '<AccountFacts a={pair.a} owner={ownerOf(pair.a)} />'],
+        ['src/components/layout/ModalLayer.jsx', "const taskOwnerLine = (task) => ownerLineWords(task, rosterById(settings?.users), 'task', unreadWords(loads, ['users']));"],
+        ['src/components/layout/ModalLayer.jsx', '{reminderOwner}</span>'], ['src/components/layout/ModalLayer.jsx', '{dueOwner}</span>']]) assert.ok(read(f).includes(p), `${f}: ${p}`);
+    for (const [f, gone] of [['src/components/layout/MeetingPrepPanel.jsx', 'matchedAccount.accountOwner'], ['src/Tabs/DuplicateScanView.jsx', 'a.accountOwner || a.assignedRep'],
+        ['src/components/layout/ModalLayer.jsx', 'taskReminderPopup.assignedTo'], ['src/components/layout/ModalLayer.jsx', 'taskDuePopup.assignedTo']]) assert.ok(!read(f).includes(gone), `REGRESSION: ${f} draws the stored name — ${gone}`);
 });
 
 test('AO5: this file is graded by the harness (§0.356)', () => {

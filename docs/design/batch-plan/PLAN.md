@@ -41,10 +41,10 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 24 | Prod ship 2: rep-deals B1-B13 (B7-B13 under (b)) | Jeff | — | 1 |
 | 25 | Sitting: dashboards (Netlify, Anthropic, Clerk, Neon, Cloudflare, Intuit, Twilio, Resend) | Jeff | — | 17 |
 | 26 | Sitting: read-only database counts | Jeff | — | 6 |
-| 27 | Rep-deals follow-ups A1: the Viewing slice prefill and its Keep-editing edge | Claude | M | 2 |
-| 28 | Rep-deals follow-ups A2: an account Owner picker | Claude | M | 1 |
-| 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell | Claude | M | 4 |
-| 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule | Claude | L | 2 |
+| 27 | Rep-deals follow-ups A1: the Viewing slice prefill and its Stay-here edge — **built 18 Dec (§0.368, with 28-30; harness deferred, not pushed)** | Claude | M | 2 |
+| 28 | Rep-deals follow-ups A2: an account Owner picker — **built 18 Dec (§0.368, with 27, 29, 30; harness deferred, not pushed)** | Claude | M | 1 |
+| 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell — **built 18 Dec (§0.368, with 27, 28, 30; harness deferred, not pushed)** | Claude | M | 4 |
+| 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; harness deferred, not pushed)** | Claude | L | 2 |
 | 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports | Claude | M | 5 |
 | 32 | Figures follow-ups: quota pace, digest copies, Commit | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes | Claude | L | 15 |
@@ -536,16 +536,16 @@ Say 'go' and Claude runs counts-only SELECTs (no writes): the merge-log third co
 - `4.3/settings-row-id-not-org` — A settings row whose id is not its org cannot be saved (409 stale after retries) *(§4.3 line 3145)*
 - `4.2/ukg-shell-port-allen` — UKG "Shell - Port Allen" twins: census (no same-name pair) and eight code comments disagree *(§4.2 line 2304)*
 
-### 27. Rep-deals follow-ups A1: the Viewing slice prefill and its Keep-editing edge
+### 27. Rep-deals follow-ups A1: the Viewing slice prefill and its Stay-here edge
 
 *rep-deals follow-ups (Viewing slice) · M · low*
 
-OPEN_ITEMS §1 item 8 'Filed by B4' calls the slice prefill 'a batch of its own' (n=20): under a Viewing slice, New task and New deal prefill the viewed rep by id (B12c/B12d's pickers send ownerId), and Sales Manager's Keep editing no longer leaves the slice set with no banner (state §0.354 Left).
+OPEN_ITEMS §1 item 8 'Filed by B4' calls the slice prefill 'a batch of its own' (n=20): under a Viewing slice, New task and New deal prefill the viewed rep by id (B12c/B12d's pickers send ownerId), and the leave guard's Stay here (the dialog's button; written "Keep editing" here until §0.368 — CRITIQUE F-14) no longer leaves the slice set with no banner (state §0.354 Left).
 
 After: B12c The deal window's Sales Rep picker by id; B12d The task assignee picker and the task rail; B12e The contact owner picker; B12f The lead pickers by id.
 
-- `1.8/slice-new-record-prefill` — Under a Viewing slice, New task and New deal prefill the viewed rep (now they open empty and the record becomes the viewer's, leaving the viewed rep's list without a word) *(§1 item 8, line 736 (Filed by B4))*
-- `new/slice-keep-editing-no-banner` — Sales Manager sets the Viewing slice before its guarded move: on Keep editing the slice stays set with no banner until Pipeline or Tasks opens, and the phone's badge counts the rep's *(new (critic 34; state §0.354 Left (ACCELEREP_CURRENT_STATE.md:9112)))*
+- `1.8/slice-new-record-prefill` — Under a Viewing slice, New task and New deal prefill the viewed rep (they opened on no one — a task left blank became the viewer's; a deal, since §0.366, an Admin's Sales Rep empty and required, written here as the viewer's until §0.368, CRITIQUE F-14 — leaving the viewed rep's list without a word) *(§1 item 8, line 736 (Filed by B4))*
+- `new/slice-keep-editing-no-banner` — Sales Manager sets the Viewing slice before its guarded move: on the dialog's Stay here (written Keep editing until §0.368) the slice stays set with no banner until Pipeline or Tasks opens, and the phone's badge counts the rep's *(new (critic 34; state §0.354 Left (ACCELEREP_CURRENT_STATE.md:9112)))*
 
 ### 28. Rep-deals follow-ups A2: an account Owner picker
 
@@ -553,13 +553,13 @@ After: B12c The deal window's Sales Rep picker by id; B12d The task assignee pic
 
 A new screen write (n=20): no screen can change an account's owner today (the rail edits only the typed Assign Rep); an Owner picker by member id on the account rail through accounts.mjs's B12a path, offering the NOW answer's members.
 
-After: Rep-deals follow-ups A1: the Viewing slice prefill and its Keep-editing edge.
+After: Rep-deals follow-ups A1: the Viewing slice prefill and its Stay-here edge.
 
 From Jeff: Nothing beyond the NOW picker answer.
 
 **Decided 18 Dec (Jeff; steps 27-30 built as one batch, state §0.368):** a Sales Rep's account Owner picker offers herself alone, and the server is not gated: "Screen only, file it (Recommended)" — as contacts, 17 Dec Q6; filed. The Assign Rep stays a typed name with its own filter (rep-deals ANSWERS.md Q10 A, 13 Dec) — "and the Assign Rep by id" below is not built.
 
-- `new/account-owner-picker` — No screen can change an account's owner (the rail edits only the typed Assign Rep): an account Owner picker by member id, and the Assign Rep by id (DESIGN.md §6 'account Assign Rep by id plus an account Owner picker') *(new (critics 9, 25, 29; 'Filed by B6' (b); DESIGN.md §6))*
+- `new/account-owner-picker` — No screen can change an account's owner (the rail edits only the typed Assign Rep): an account Owner picker by member id~~, and the Assign Rep by id~~ (the Assign Rep by id not built: it stays a typed name — rep-deals ANSWERS.md Q10 A, corrected 18 Dec, §0.368) (DESIGN.md §6 'account Assign Rep by id plus an account Owner picker') *(new (critics 9, 25, 29; 'Filed by B6' (b); DESIGN.md §6))*
 
 ### 29. Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell
 
@@ -571,7 +571,7 @@ After: Rep-deals follow-ups A2: an account Owner picker.
 
 From Jeff: The former-member cell.
 
-**Decided 18 Dec (Jeff):** the no-owner note: "Reports line (Recommended)" — one line on Reports for Admins and Managers viewing the whole company, "Won Revenue includes N won deals ($X) with no member owner — they count toward no one's attainment."; no figure changes; not on Sales Manager.
+**Decided 18 Dec (Jeff):** the no-owner note: "Reports line (Recommended)" — one line on Reports for Admins and Managers viewing the whole company, "Won Revenue includes N won deals ($X) with no member owner — they count toward no one's attainment."; no figure changes; not on Sales Manager. **Then (Jeff, 18 Dec, on the review's question — "Won Revenue" is a label Performance never draws): "Use "Closed won""** — the line names the figure the screen draws: "Closed won includes N won deals ($X) with no member owner — they count toward no one's attainment." (one deal: "1 won deal … it counts"); built in §0.368.
 
 - `new/owner-by-id-other-screens` — An account's owner is still drawn by its stored name in AppHeader search (:553, :572), MeetingPrepPanel.jsx:162, MergeReviewModal.jsx:202 and DuplicateScanView.jsx:23 - draw the owner by id (ownerShownOf / ownerWords) *(new (critics 9 and 25; OPEN_ITEMS §1 item 8 'Filed by B6' (a)))*
 - `new/mine-unassigned-former-owned` — Under Mine, Accounts' 'Unassigned' shows no account owned by a former member (hasNoMemberOwner vs isMineOrOpen) *(new (critics 9 and 25; 'Filed by B6' (f)))*
@@ -851,7 +851,7 @@ After: Sitting: read-only database counts.
 - `4.4/open-deal-two-rules` — The open-deal rule exists twice (dealOpen vs contactDeals isOpenDeal) *(§4.4 line 3310 (Left by §0.339 (h)))*
 - `4.4/orphan-subaccount-row` — A sub-account under an account the member cannot read appears on no Accounts row *(§4.4 line 3310 (Left by §0.339 (i)))*
 - `4.4/contact-role-reads` — Contacts still draws contact.role (a key no contact has): take both reads off *(§4.4 line 3312 (Left by §0.337 (b)))*
-- `new/accounts-tab-unused-imports` — AccountsTab.jsx unused imports and bindings: dbFetch, dbWrite, requestOrg, stillOrg, setAccounts *(new (critics 9 and 25; 'Filed by B6' (g)))*
+- `new/accounts-tab-unused-imports` — AccountsTab.jsx unused imports and bindings: dbFetch, dbWrite, requestOrg, stillOrg, setAccounts *(new (critics 9 and 25; 'Filed by B6' (g)))* — **done in §0.368** (folded into steps 27-30 — CRITIQUE F-15)
 
 ### 44. Account rail, its stale save and twin account names
 
@@ -2042,7 +2042,7 @@ Scoped run over the quotes and Dispatch group; Karen check of Quotes; a Dispatch
 
 *housekeeping · L · low*
 
-dead-code-328 narrowed: QuotaRepCard goes in the Sales Manager batch and the Viewing bar and SliceDropdown stay (VS4, Q5 A); dead-code-account-rollup narrowed to Reports c.opportunityId (:6193) and the unread visible* lists (getAccountRollup is gone). From Jeff, below (handleEditUser): decided 15 Dec, ANSWERS-2.md Q42 A (remove it).
+dead-code-328 narrowed: QuotaRepCard goes in the Sales Manager batch and the Viewing bar and SliceDropdown stay (VS4, Q5 A — the Viewing bar's file, ViewingBar.jsx, deleted in §0.368, its rebuild still filed); dead-code-account-rollup narrowed to Reports c.opportunityId (:6193) and the unread visible* lists (getAccountRollup is gone). From Jeff, below (handleEditUser): decided 15 Dec, ANSWERS-2.md Q42 A (remove it).
 
 After: Scoped run and dev push 8.
 
@@ -2415,8 +2415,8 @@ From Jeff: Features question.
   Plan-only XL; its own design if Jeff wants it.
 - `new/who-manager-manages-managerid` — Who a Manager manages, with profile.managerId ('reports to', by id) as its home - filed by Q11 A; replaces the three managedReps entries *(new (critic 28; ANSWERS.md Q11 A))*
   Filed by ANSWERS.md Q11 A as its own item ('who a Manager manages', profile.managerId as home); no design yet - its own design when Jeff asks.
-- `new/rebuild-viewing-bar` — Rebuild the Viewing bar (ViewingBar.jsx, kept on disk by VS4, imported nowhere) on the slice by app id - filed by Q5 A *(new (critic 33; ANSWERS.md Q5 A; tests/viewing-slice.test.mjs VS4))*
-  Filed by ANSWERS.md Q5 A as a feature; VS4 keeps ViewingBar.jsx on disk until it is rebuilt by app id. Not asked for now.
+- `new/rebuild-viewing-bar` — Rebuild the Viewing bar (ViewingBar.jsx was kept on disk by VS4, imported nowhere — deleted in §0.368, VS4 now holding it off disk) on the slice by app id - filed by Q5 A *(new (critic 33; ANSWERS.md Q5 A; tests/viewing-slice.test.mjs VS4))*
+  Filed by ANSWERS.md Q5 A as a feature; VS4 kept ViewingBar.jsx on disk until §0.368 deleted it (drawn nowhere, imported by nothing); a rebuild starts fresh by app id. Not asked for now.
 
 ## Questions for later batches (61)
 

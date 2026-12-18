@@ -4,6 +4,9 @@ import { T } from '../tokens.js';
 import { isMergeArchived } from '../utils/pickLink.js';
 import PastMerges from './PastMerges';
 import { failureWords } from '../utils/refusalWords.js';
+import { rosterById } from '../utils/recordOwner.js';
+import { accountOwnerLineOf } from '../utils/accountOwner.js';
+import { unreadWords } from '../utils/listLoads.js';
 
 // ── Theme (mirrors SettingsTab T) ──────────────────────────────────────────
 
@@ -20,15 +23,20 @@ const IN_HIERARCHY = new Set(['parent-child', 'ancestor', 'siblings', 'same-tree
 const LEVEL = { account: 'Account', business_unit: 'Business unit', site: 'Site' };
 
 const fmtLoc = (a) => [a.city, a.state].filter(Boolean).join(', ');
-const ownerOf = (a) => a.accountOwner || a.assignedRep || '';
+// An account's Owner as the cards draw it (§0.368, F-7/F-11): its owner by id from the app's own copy of the account (the
+// scan's pair is the server's copy), in the one line form (accountOwner.js accountOwnerLineOf) — left out with none.
+function ownerFactOf(a, { byAccountId, roster, unread } = {}) {
+    const line = accountOwnerLineOf((byAccountId && byAccountId.get(a?.id)) || a, roster, { unread });
+    return line.none ? '' : line.words;
+}
 
 // ── One account's quick facts inside a compare card ─────────────────────────
-function AccountFacts({ a }) {
+function AccountFacts({ a, owner }) {
     const rows = [
         ['Level', LEVEL[a.accountTier] || ''],
         ['Parent', a.parentName || ''],
         ['Industry', a.industry],
-        ['Owner', ownerOf(a)],
+        ['Owner', owner],
         ['Location', fmtLoc(a)],
         ['Website', a.website],
         ['Phone', a.phone],
@@ -51,7 +59,7 @@ function AccountFacts({ a }) {
 }
 
 // ── A single duplicate / related pair ───────────────────────────────────────
-function PairCard({ pair, tier, onMerge }) {
+function PairCard({ pair, tier, onMerge, ownerOf }) {
     const reasons = (pair.reasons || []).join(' · ');
     const relLabel = pair.relationship ? REL_LABEL[pair.relationship] || pair.relationship : null;
     // A pair in one hierarchy is reviewed like a related one: the outlined button, never the dark one.
@@ -59,9 +67,9 @@ function PairCard({ pair, tier, onMerge }) {
     return (
         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 6, padding: 16, marginBottom: 12 }}>
             <div style={{ display: 'flex', alignItems: 'stretch', gap: 16 }}>
-                <AccountFacts a={pair.a} />
+                <AccountFacts a={pair.a} owner={ownerOf(pair.a)} />
                 <div style={{ width: 1, background: T.border, flexShrink: 0 }} />
-                <AccountFacts a={pair.b} />
+                <AccountFacts a={pair.b} owner={ownerOf(pair.b)} />
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.border}`, flexWrap: 'wrap' }}>
@@ -94,7 +102,14 @@ function PairCard({ pair, tier, onMerge }) {
 
 // ── Main panel ──────────────────────────────────────────────────────────────
 export default function DuplicateScanView({ onBack }) {
-    const { findDuplicates, setMergeModal, accounts } = useApp();
+    const { findDuplicates, setMergeModal, accounts, settings, loads } = useApp();
+    // Each card's Owner by id (§0.368): the app's own account by its id, the roster, the team's load words while unread.
+    const ownerScope = React.useMemo(() => ({
+        byAccountId: new Map((accounts || []).map((a) => [a.id, a])),
+        roster: rosterById(settings?.users),
+        unread: unreadWords(loads, ['users']),
+    }), [accounts, settings?.users, loads]);
+    const ownerOf = (a) => ownerFactOf(a, ownerScope);
 
     const [tier, setTier]       = useState('duplicate'); // 'duplicate' | 'related'
     const [data, setData]       = useState(null);        // { tier, pairs, counts, scanned, truncated }
@@ -226,7 +241,7 @@ export default function DuplicateScanView({ onBack }) {
             )}
 
             {pairs.map((pair, i) => (
-                <PairCard key={`${pair.a.id}::${pair.b.id}::${i}`} pair={pair} tier={tier} onMerge={openMerge} />
+                <PairCard key={`${pair.a.id}::${pair.b.id}::${i}`} pair={pair} tier={tier} onMerge={openMerge} ownerOf={ownerOf} />
             ))}
 
             <PastMerges entityType="account" version={scanKey} />

@@ -18,8 +18,10 @@ import { statusMove } from '../../utils/taskStatus.js';
 import { todayLocal } from '../../utils/dateLocal.js';
 // Assigned To by id (state §0.366; Q17 A): every member who may own a task, the held one drawn as itself; a save sends the
 // member's id and the owner the rail opened on, never a name.
-import { taskOwnerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf } from '../../utils/ownerPicks.js';
-import { ownerIdOf, ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
+import { taskOwnerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf, seedOwnerOf } from '../../utils/ownerPicks.js';
+import { sliceSeedNoteOf } from '../../utils/viewingSlice.js';
+import { unreadWords } from '../../utils/listLoads.js';
+import { ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
 import { pressNoticeOf, notesEdited } from '../../utils/pressNotice.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
 
@@ -159,7 +161,7 @@ export default function TaskRail() {
         taskModalSaving,
         userRole,
         escapeBlocked,
-        myIdHere,
+        myIdHere, loads,
     } = useApp();
 
     const isNew     = taskRailId === 'new';
@@ -184,6 +186,8 @@ export default function TaskRail() {
     // the rail opened on, sent as `fromOwnerId` with a pick — a stale refusal adopts who has it now (Q1).
     const [ownerPick, setOwnerPick] = useState('');
     const openedOwner = useRef(null);
+    // Why a new task's seed member is not who it opens on (§0.368 — a slice's rep the rail does not offer), until a pick.
+    const [ownerNote, setOwnerNote] = useState(null);
     const [dirty,         setDirty]         = useState(false);
     const [saveError,     setSaveError]     = useState(null);
     // A refused Save says why in the banner at the top of the body, out of sight once the rail
@@ -210,7 +214,10 @@ export default function TaskRail() {
     // Seed form when rail opens
     useEffect(() => {
         if (!isOpen) return;
-        const src = isNew ? { ...EMPTY_TASK, ...(editingTask || {}) } : { ...EMPTY_TASK, ...(task || {}) };
+        // A new task's seed is split (§0.368, F-1; ownerPicks.js seedOwnerOf): its member is read once, for the picker, and
+        // the form holds none of the seed's owner keys — a create sends the picker's owner alone.
+        const seeded = isNew ? seedOwnerOf(editingTask, 'task') : null;
+        const src = isNew ? { ...EMPTY_TASK, ...seeded.form } : { ...EMPTY_TASK, ...(task || {}) };
         setFormData(src);
         // The links the rail opens with, taken once (state §0.198): a saved task's stored ids,
         // or a new task's prefilled ones — an account's own rail (D10), a contact's (D19), a
@@ -229,8 +236,10 @@ export default function TaskRail() {
         // A new task opens on its seed's member when they may own it, else the viewer — what a create naming no one is
         // (the server's); an edit on its owner (§0.366).
         const opts = taskOwnerOptionsOf(settings?.users);
-        const startNew = [ownerIdOf(src), myIdHere].find((id) => id && opts.some((o) => o.value === id)) || '';
+        const startNew = [seeded?.ownerId, myIdHere].find((id) => id && opts.some((o) => o.value === id)) || '';
         setOwnerPick(isNew ? startNew : openedOwnerOf(src, 'task'));
+        // A seed member it cannot offer is said, once the team was read (F-2): the task is the viewer's unless they pick.
+        setOwnerNote(isNew && !unreadWords(loads, ['users']) ? sliceSeedNoteOf('task', { ownerId: seeded?.ownerId }, opts, { users: settings?.users }) : null);
         openedOwner.current = isNew ? null : openedOwnerOf(src, 'task');
         setDirty(false);
         setSaveError(null);
@@ -274,7 +283,9 @@ export default function TaskRail() {
     // refuses any other named anew. The owner the task holds that they leave out is drawn as itself, disabled (§0.320); an
     // untouched save keeps it.
     const ownerOpts = taskOwnerOptionsOf(settings?.users);
-    const heldOwner = !isNew && task ? heldOwnerOption(task, 'task', ownerOpts, settings?.users) : null;
+    // While the team was not read (§0.368, F-10): the picker held, the load's words beside it and as the held owner.
+    const teamUnread = unreadWords(loads, ['users']);
+    const heldOwner = !isNew && task ? heldOwnerOption(task, 'task', ownerOpts, settings?.users, { unread: teamUnread }) : null;
     // Who has it, drawn by id: the member's name now (ownerWords).
     const ownerShown = task ? ownerShownOf(task, rosterById(settings?.users), 'task') : null;
     const dealOptions = (opportunities || []).filter(o => !!dealText(o));   // each deal its own row, told apart by "<account> · <stage>" (D9)
@@ -720,8 +731,9 @@ export default function TaskRail() {
                                     where the viewer is no member here. */}
                                 <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Assigned To"
                                     blank={ownerBlankOf({ entity: 'task', create: isNew, options: ownerOpts, me: myIdHere })}
-                                    style={{ padding: '6px 8px', fontSize: 13 }}
-                                    onChange={(v) => { setOwnerPick(v); setDirty(true); }}/>
+                                    style={{ padding: '6px 8px', fontSize: 13 }} disabled={!!teamUnread}
+                                    onChange={(v) => { setOwnerPick(v); setOwnerNote(null); setDirty(true); }}/>
+                                {(teamUnread || ownerNote) && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{teamUnread || ownerNote}</div>}
                             </FieldGroup>
                             <FieldGroup label="Description" wide>
                                 <textarea value={formData.description || ''} onChange={e => hc('description', e.target.value)} rows={3}

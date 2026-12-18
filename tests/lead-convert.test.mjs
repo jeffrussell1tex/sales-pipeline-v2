@@ -176,7 +176,9 @@ test('WIRING: the window opens on the seed — the form, the Account and Sales R
     assert.ok(m.includes("            pipelineId: activePipelineId || 'default',\n            id: 'id_' + crypto.randomUUID(),\n            ...seeded,\n        };"), 'over the blank form');
     assert.ok(m.includes("useState(opportunity?.account || (!opportunity && seed?.account) || '')"));
     // Moved in §0.366: the Sales Rep is a member by id — the seed's owner when the window offers them (CRITIQUE A8).
-    assert.ok(m.includes("const start = (!opportunity && seed?.ownerId) || ownerIdOf(opportunity);") && m.includes("const [ownerNote, setOwnerNote] = useState(() => (!opportunity?.id && seed?.ownerNote) || null);"));
+    // Repointed in §0.368 (A1): a new deal's note is the Convert seed's, else the slice seed's words where the window does
+    // not offer the viewed rep (tests/viewing-slice.test.mjs VS8); an edit's none, as before.
+    assert.ok(m.includes("const start = (!opportunity && seed?.ownerId) || ownerIdOf(opportunity);") && m.includes("const [ownerNote, setOwnerNote] = useState(() => (opportunity?.id ? null\n        : seed?.ownerNote || (teamUnread ? null : sliceSeedNoteOf('deal', seed, ownerOpts, { users: settings?.users }))));"));
     assert.ok(m.includes('    useEffect(() => { if (seed && onSeedTaken) onSeedTaken(); }, [seed]);'), 'cleared as it opens, and whenever one is set while it is open, so the next new deal opens blank (the review, 16 Nov)');
     // The seeded fields themselves (the review: dropping one left every test green, though a blank form was the bug).
     assert.ok(m.includes("            opportunityName: seed.opportunityName || '', account: seed.account || '', salesRep: seed.salesRep || '',"), 'the name, account and rep');

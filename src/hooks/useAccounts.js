@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { readList } from '../utils/listLoads.js';
-import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
+import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
+import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { isOpenDeal } from '../utils/contactDeals.js';
 import { tierUnder, branchTiers, parentRefusal, withTiers, withRows, parentsFirst, undoOfDeletes } from '../utils/accountParent.js';
 import { isMergeArchived } from '../utils/pickLink.js';
@@ -270,7 +271,8 @@ export function useAccounts(deps) {
                 method = 'POST'; auditAction = 'create'; auditId = newId;
                 auditName = formData.name || newId; auditDetail = formData.industry || '';
             }
-            const res = await dbFetch('/.netlify/functions/accounts', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            // An Owner nobody touched is left out (§0.368, A2; utils/leaveOut.js): the account's owner stands as stored.
+            const res = await dbFetch('/.netlify/functions/accounts', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sentBody(payload)) });
             // The ok check first, the house words (state §0.248, docs/design/refusal-sweep Part 10; Jeff's Q3): the server's
             // words with their ref, else "The server returned N." — a 502's page was said as a lost connection.
             // The unknown-save rule (state §0.261; Jeff's Q1, Q2): only a 4xx in the server's words wrote nothing — any other
@@ -287,12 +289,14 @@ export function useAccounts(deps) {
                     return;
                 }
                 const why = refusalWords(res, body);
-                setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${auditName}"`, 'saved', why)); setAccountModalSaving(false); return;
+                setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${auditName}"`, 'saved', why)); setAccountModalSaving(false);
+                const current = currentOwnerOf(res.status, body);   // who has it now (§0.368, as a contact's, Q1): the rail adopts it
+                return current ? { current } : undefined;
             }
             data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
             if (!stillOrg(askedOrg)) return;
             // A create's copy sent carries the org it was sent to: Mine reads it (§0.356). An edit's holds the stored one.
-            const saved = data.account || (method === 'PUT' ? payload : { ...payload, orgId: askedOrg });
+            const saved = data.account || (method === 'PUT' ? shownRow(payload) : { ...shownRow(payload), orgId: askedOrg });
             if (method === 'PUT') {
                 setAccounts(prev => prev.map(acc => acc.id === saved.id ? saved : acc));
                 // The accounts under a moved one, with the tiers the server gave them (D17).

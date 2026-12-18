@@ -167,6 +167,16 @@ export function ownerWords(shown) {
     }
 }
 
+// A record's owner as one line beside other facts (§0.368 — the task popups, "Left by §0.366" (i)): Q4's words by id, ''
+// for none. `unread` — the team's load words while it was not read (listLoads.js unreadWords) — stands in for a former
+// member: an unread roster reads every owner as one.
+export function ownerLineWords(record, byId, entity, unread = '') {
+    const shown = ownerShownOf(record, byId, entity);
+    if (shown.kind === 'none') return '';
+    if (shown.kind === 'former' && unread) return unread;
+    return ownerWords(shown);
+}
+
 // A file's cell: the member's current name, else the stored text — never a suffix, so a file sent back through
 // an import resolves by name as it does today (Q4).
 export function ownerExportName(shown) {

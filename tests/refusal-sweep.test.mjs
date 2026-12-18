@@ -4356,11 +4356,13 @@ const saveAccount = async ({ answer, create = false, switchOrg = false, formId =
     const handleSaveAccount = p10Fn('src/hooks/useAccounts.js', '    const handleSaveAccount = async (', '\n    };\n',
         ['accounts', 'setAccounts', 'setAccountModalError', 'setAccountModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'refusalWords', 'failureWords',
             'heardRefusal', 'landedBefore', 'maybeSaid', 'loadAccounts',
-            'addAudit', 'branchTiers', 'parentRefusal', 'tierUnder', 'byIdOf', 'withTiers', 'console'], 'handleSaveAccount', '\n    };')(
+            'addAudit', 'branchTiers', 'parentRefusal', 'tierUnder', 'byIdOf', 'withTiers', 'console',
+            'sentBody', 'shownRow', 'currentOwnerOf'], 'handleSaveAccount', '\n    };')(   // §0.368: an untouched Owner left out, a stale owner handed back
         list, accts.set, (v) => did.errors.push(v), (v) => did.saving.push(v), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg),
         refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid, () => did.reloads.push(1),
         (...a) => did.audits.push(a), () => ({ tiers: new Map() }), () => 'refused', () => 'account',
-        (l) => new Map(l.map((a) => [a.id, a])), withTiers, quiet);
+        (l) => new Map(l.map((a) => [a.id, a])), withTiers, quiet,
+        sentBody, shownRow, currentOwnerOf);
     await handleSaveAccount({ name: 'Acme', industry: 'Glass', ...(formId ? { id: formId } : {}) }, { editingAccount: create ? null : ACME, editingSubAccount: null, parentAccountForSub: null,
         setShowAccountModal: (v) => did.closed.push(v), setOpportunities: () => {}, setContacts: () => {} });
     return { ...did, list: accts.value, same: accts.value === list, said: did.errors[did.errors.length - 1] };

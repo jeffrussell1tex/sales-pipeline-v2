@@ -13,7 +13,7 @@ import KanbanView from '../components/KanbanView';
 import FunnelView from '../components/FunnelView';
 import ListView from '../components/ListView';
 import { T } from '../tokens.js';
-import { slicedTo, viewingNameOf } from '../utils/viewingSlice.js';
+import { slicedTo, viewingNameOf, sliceSeedOf } from '../utils/viewingSlice.js';
 import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 // The Rep and Territory filters and Mine by owner id (state §0.355, B5): the rule, the Rep box's side of it, a territory's members.
 import { isMineOrOpen, inMembers, rosterById, ownerShownOf, ownerWords, ownerExportName } from '../utils/recordOwner.js';
@@ -365,7 +365,7 @@ export default function PipelineTab() {
         setUndoToast, activePipeline, allPipelines,
         handleDeleteDeals, handleSave, completeLostSave,
         viewingRep, setViewingRep,
-        setEditingOpp, setShowModal,
+        setEditingOpp, setShowModal, setNewDealSeed,
         setActivityInitialContext, setEditingActivity, setShowActivityModal,
         setSpiffClaimContext, setShowSpiffClaimModal,
         setLostReasonModal, setCsvImportType, setShowCsvImportModal,
@@ -401,7 +401,9 @@ export default function PipelineTab() {
     // Whose the slice is, by their current name on this org's roster.
     const viewingName = viewingRep ? viewingNameOf(viewingRep, settings?.users) : null;
 
-    const handleAddNew = () => { setEditingOpp(null); setShowModal(true); };
+    // Under a slice a new deal opens on the viewed rep by id (§0.368, A1; the deal window decides whether it offers them,
+    // and says why where not); with none, no seed — a stale one cleared.
+    const handleAddNew = () => { setNewDealSeed(sliceSeedOf(viewingRep, { kind: 'deal', tab: 'pipeline' })); setEditingOpp(null); setShowModal(true); };
     const handleEdit   = (opp) => { setEditingOpp(opp); setShowModal(true); };
 
     // ── View state ────────────────────────────────────────────

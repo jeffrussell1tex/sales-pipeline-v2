@@ -136,9 +136,12 @@ test('every button on the Sales Manager tab has a handler (the batch-6 class, §
 test('Coach → / Coach / Open coaching open the note dialog addressed to that rep; Pipeline / Their pipeline view as them', () => {
     const coach = sm.match(/showCoachingNote\(\{ recipientIds: \[rs\.rep\.id\] \}\)/g) || [];
     assert.equal(coach.length, 3, 'the Forecast ledger, the Team card and the Today tab');
-    const pipe = sm.match(/setViewingRep\(rs\.rep\.id\); setActiveTab\('pipeline'\);/g) || [];   // by app id since §0.354 (was rs.rep.name)
+    // Repointed in §0.368 (A1): the press asks for the board WITH the slice — set as the move is taken, never on the leave
+    // guard's Stay here (tests/viewing-slice.test.mjs VS7 runs it); by app id since §0.354 (was rs.rep.name).
+    const pipe = sm.match(/setActiveTab\('pipeline', \{ viewing: rs\.rep\.id \}\)/g) || [];
     assert.equal(pipe.length, 2, 'the Team card and the Today tab');
-    assert.ok(!/setViewingRep\(rs\.rep\.name\)/.test(sm), 'REGRESSION (§0.354): the slice set by the rep\'s name');
+    assert.ok(!/setViewingRep/.test(sm), 'REGRESSION (§0.368): Sales Manager sets the slice itself — before the guard asks, so Stay here left it set');
+    assert.ok(!/viewing: rs\.rep\.name/.test(sm), 'REGRESSION (§0.354): the slice set by the rep\'s name');
     assert.ok(sm.includes("const scheduleOneOnOne = (rep) => {"), 'Schedule 1:1 opens a new task in the rail');
     assert.ok(sm.includes("setTaskRailId('new');") && sm.includes("setTaskRailMode('new');"));
     assert.ok(sm.includes("fn: () => scheduleOneOnOne(rs.rep)"));

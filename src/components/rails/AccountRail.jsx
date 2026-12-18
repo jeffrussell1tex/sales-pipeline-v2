@@ -14,7 +14,12 @@ import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '..
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
 import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
-import { ownerPickNamesOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
+import { ownerPickNamesOf, heldOwnerPick, HELD_LABEL_WORDS, ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf } from '../../utils/ownerPicks.js';
+// The Owner by id (state §0.368, A2; Q16): an account's owner is its owner id, picked here as the contact's is.
+import { ownerIdOf, ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
+import { leaveOut } from '../../utils/leaveOut.js';
+import { unreadWords } from '../../utils/listLoads.js';
+import OwnerSelect from '../ui/OwnerSelect.jsx';
 
 // A deal's close date as "Nov 30, 2026"; a value that is not a date shows as it is
 // written. The row read closeDate, which a deal does not have — its close date is
@@ -52,6 +57,16 @@ function monogram(name) {
     const parts = (name || '').trim().split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
     return (name || '?')[0].toUpperCase();
+}
+
+// An account's Owner as its read row draws it (§0.368, A2): its owner by id — the member's name now, a former member's
+// stored name, a name no member holds said so — and "Unassigned" for none (the Assign Rep is its own row beside it,
+// never read as the owner); the team not read yet, said (a roster not read reads every owner as former).
+function accountOwnerRowOf(account, roster, loads) {
+    if (!account) return '';
+    const shown = ownerShownOf(account, rosterById(roster), 'account');
+    if (shown.kind === 'former') return unreadWords(loads, ['users']) || ownerWords(shown);
+    return ownerWords(shown);
 }
 
 function ReadRow({ label, value, wide }) {
@@ -165,6 +180,7 @@ export default function AccountRail() {
         escapeBlocked,
         openMeetingPrep,
         getSubAccounts,
+        myIdHere, activeOrgId, canSeeAll, loads,
     } = useApp();
 
     const isNew    = accountRailId === 'new';
@@ -183,6 +199,10 @@ export default function AccountRail() {
     const [dupWarning,        setDupWarning]        = useState(null);
     const [dirty,             setDirty]             = useState(false);
     const [saveError,         setSaveError]         = useState(null);
+    // The Owner picked, by app id (§0.368, A2): '' none; the held value a name no member holds. `openedOwner`: the owner the
+    // rail opened on, sent as `fromOwnerId` with a pick — a stale refusal adopts who has it now (Q1 "Keep edits, name owner").
+    const [ownerPick, setOwnerPick] = useState('');
+    const openedOwner = useRef(null);
     // Prep's list of open deals (state §0.187) — closed again when the rail shows another account.
     const [showPrepPick,      setShowPrepPick]      = useState(false);
     useEffect(() => { setShowPrepPick(false); }, [accountRailId]);
@@ -203,6 +223,8 @@ export default function AccountRail() {
             const snap = restoreNewRef.current;
             restoreNewRef.current = null;
             setFormData(snap.formData);
+            setOwnerPick(snap.ownerPick);
+            openedOwner.current = null;
             setVerticalSearch(snap.verticalSearch);
             setRepSearch(snap.repSearch);
             setTerritorySearch(snap.territorySearch);
@@ -223,6 +245,9 @@ export default function AccountRail() {
         setVerticalSearch(src.verticalMarket || src.industry || '');
         setRepSearch(src.assignedRep || '');
         setTerritorySearch(src.assignedTerritory || '');
+        // A new account opens on the viewer — what a create naming no one is (the server's); an edit on its owner (§0.368).
+        setOwnerPick(account ? openedOwnerOf(account, 'account') : (ownerIdOf({ ownerId: myIdHere }) || ''));
+        openedOwner.current = account ? openedOwnerOf(account, 'account') : null;
         const parentAcct = src.parentAccountId
             ? (accounts || []).find(a => a.id === src.parentAccountId)
             : null;
@@ -241,6 +266,13 @@ export default function AccountRail() {
     // the rep the account holds that they leave out stays in the box as itself, said beside it (§0.320).
     const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });
     const heldRep = account ? heldOwnerPick(account.assignedRep, allRepNames) : null;
+    // The members an account may be given (§0.368, A2; Q16 A, as the contact rail's): an Admin or a Manager Pipeline's rule +
+    // you, counted over the org's live accounts (unarchived); a Sales Rep herself alone and no Unassigned (Jeff, 18 Dec:
+    // "Screen only, file it" — the server still takes any active member: filed). The owner the account holds that they
+    // leave out is drawn as itself, disabled (§0.320); while the team was not read, the picker is held, said (F-10).
+    const ownerOpts = ownerOptionsOf(settings?.users, unarchived(accounts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });
+    const teamUnread = unreadWords(loads, ['users']);
+    const heldOwner = account ? heldOwnerOption(account, 'account', ownerOpts, settings?.users, { unread: teamUnread }) : null;
 
     const allTerritories = [...new Set([
         ...((settings?.territories || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean)),
@@ -338,8 +370,13 @@ export default function AccountRail() {
     const handleSave = async () => {
         setSaveError(null);
         setAccountModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
+        // The owner by id (§0.368): a pick and the owner it opened on; a create's name blank; an edit whose Owner nobody touched
+        // names neither owner key — the account's owner stands as stored (a rail opened before another's reassignment never
+        // writes it back; F-13).
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'account' });
         const saveData = {
             ...formData,
+            ...own.set,
             verticalMarket: verticalSearch,
             industry:       verticalSearch,
             assignedRep:    repSearch,
@@ -384,7 +421,7 @@ export default function AccountRail() {
             if (dups) { setDupWarning(dups); return; }
         }
 
-        await handleSaveAccount(saveData, {
+        const answered = await handleSaveAccount(leaveOut(saveData, isNew ? [] : own.leave), {
             editingAccount:   isNew ? null : account,
             editingSubAccount: null,
             parentAccountForSub: saveData.parentAccountId
@@ -404,6 +441,9 @@ export default function AccountRail() {
                 }
             },
         });
+        // Changed by someone else after the rail opened (Q1): the rail keeps the pick and every edit, the words kept; the owner
+        // it opened on is now theirs — a second Save gives the account to the pick.
+        if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
     };
 
     // Nothing while the save is out (state §0.252; guide §18b80 rule 4): a Discard then closed a new record's rail, or
@@ -418,6 +458,8 @@ export default function AccountRail() {
             setVerticalSearch(src.verticalMarket || '');
             setRepSearch(src.assignedRep || '');
             setTerritorySearch(src.assignedTerritory || '');
+            setOwnerPick(openedOwnerOf(src, 'account'));
+            openedOwner.current = openedOwnerOf(src, 'account');
             const parentAcct = src.parentAccountId
                 ? (accounts || []).find(a => a.id === src.parentAccountId)
                 : null;
@@ -658,7 +700,7 @@ export default function AccountRail() {
                             <div key={d.id} style={{ fontSize: 12, color: T.warn, marginBottom: 2 }}><strong>{d.name}</strong>{d.verticalMarket ? ` · ${d.verticalMarket}` : ''}</div>
                         ))}
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                            <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, verticalSearch, repSearch, territorySearch, parentSearch, customerTypeInput, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'account', id: accountRailId, mode: accountRailMode }]); setAccountRailId(d.id); setAccountRailMode('view'); }}
+                            <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, ownerPick, verticalSearch, repSearch, territorySearch, parentSearch, customerTypeInput, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'account', id: accountRailId, mode: accountRailMode }]); setAccountRailId(d.id); setAccountRailMode('view'); }}
                                 style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Open existing
                             </button>
@@ -732,9 +774,18 @@ export default function AccountRail() {
                                         maxLength={COLUMN_MAX['accounts.industry']}
                                     />
                                 </FieldGroup>
+                                <FieldGroup label="Owner">
+                                    {/* By id (§0.368): an Admin's or a Manager's edit may clear it (Unassigned); a Sales Rep is
+                                        offered herself alone — an unassigned account she opens shows the placeholder. */}
+                                    <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Owner"
+                                        blank={ownerBlankOf({ entity: 'account', create: isNew, wholeOrg: canSeeAll, options: ownerOpts, me: myIdHere })}
+                                        style={{ padding: '6px 8px', fontSize: 13 }} disabled={!!teamUnread}
+                                        onChange={(v) => { setOwnerPick(v); setDirty(true); }}/>
+                                    {teamUnread && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{teamUnread}</div>}
+                                </FieldGroup>
                                 <FieldGroup label="Assign Rep">
                                     <Typeahead value={repSearch} onChange={setRepSearch} suggestions={allRepNames} onSelect={setRepSearch} placeholder="Select rep…" dropUp maxLength={COLUMN_MAX['accounts.assigned_rep']} />
-                                    {heldRep && repSearch.trim() === heldRep && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{heldRep} — {HELD_OWNER_WORDS}</div>}
+                                    {heldRep && repSearch.trim() === heldRep && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{heldRep} — {HELD_LABEL_WORDS}</div>}
                                 </FieldGroup>
                                 <FieldGroup label="Territory">
                                     <Typeahead value={territorySearch} onChange={setTerritorySearch} suggestions={allTerritories} onSelect={setTerritorySearch} placeholder="Select territory…" dropUp maxLength={COLUMN_MAX['accounts.assigned_territory']} />
@@ -785,6 +836,7 @@ export default function AccountRail() {
                                 <ReadRow label="Industry" value={account?.verticalMarket || account?.industry} />
                                 <ReadRow label="Segment" value={account?.accountSegment} />
                                 <ReadRow label="Customer type" value={((account?.customerTypes && account.customerTypes.length) ? account.customerTypes : (account?.customerType ? [account.customerType] : [])).join(', ')} />
+                                <ReadRow label="Owner" value={accountOwnerRowOf(account, settings?.users, loads)} />
                                 <ReadRow label="Assigned Rep" value={account?.assignedRep} />
                                 <ReadRow label="Territory" value={account?.assignedTerritory} />
                                 {account?.parentAccountId && (() => {

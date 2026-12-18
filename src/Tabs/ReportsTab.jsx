@@ -6,7 +6,7 @@ import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timeline
 // the reports used to read the free-text notes instead of the picked category,
 // and the closing history entry's own stage instead of the stage it came from.
 import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, lostToRowsOf } from '../utils/lossAnalysis';
-import { roleGateOf, reportDataIn, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords, historyListsOf } from '../utils/reportScope.js';
+import { roleGateOf, reportDataIn, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords, historyListsOf, noOwnerWinsLineOf, showsNoOwnerLine } from '../utils/reportScope.js';
 import { recordChoices, twinSubs } from '../utils/recordChoices.js';
 import { isOwnedBy, recordsOf, ownerIdOf, memberIdOf, memberIdSet, rosterById, ownerShownOf, ownerWords, hasNoMemberOwner } from '../utils/recordOwner.js';
 import { memberChoices } from '../utils/repFilter.js';
@@ -260,6 +260,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                 const sellerIds = memberIdSet(scopeSellers);
                 const teamWonOf = (list) => recordsIn(list, sellerIds, inThisOrg).reduce((s, o) => s + (parseFloat(o.arr)||0), 0);
                 const teamWonRevenue = teamWonOf(wonOpps);
+                // Closed won's deals no member owns, said to an Admin or a Manager reading the whole company (§0.368; reportScope.js).
+                const noOwnerLine = showsNoOwnerLine(userRole, scopeIds) ? noOwnerWinsLineOf(wonOpps, roster) : null;
                 const avgDealSize = wonOpps.length > 0 ? totalWonRevenue / wonOpps.length : 0;
                 const winRate = (wonOpps.length + lostOpps.length) > 0 ? (wonOpps.length / (wonOpps.length + lostOpps.length) * 100) : 0;
 
@@ -1012,6 +1014,8 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                     </div>
                                   );
                                 })()}
+
+                                {noOwnerLine && <div role="note" style={{ margin:'0 8px', padding:'8px 12px', background:T.surface2, borderRadius:T.r, fontSize:12, color:T.inkMid, fontFamily:T.sans }}>{noOwnerLine}</div>}
 
                                 {/* Leaderboard — segmented bars */}
                                 {repRows.length > 0 && (

@@ -22,7 +22,8 @@ import {
 import OpportunityModal from '../modals/OpportunityModal';
 import ContactRail from '../rails/ContactRail';
 import ListsWait from '../ui/ListsWait.jsx';
-import { areRead, RECORD_LISTS, LEAD_LISTS, TEAM_LISTS } from '../../utils/listLoads.js';
+import { areRead, unreadWords, RECORD_LISTS, LEAD_LISTS, TEAM_LISTS } from '../../utils/listLoads.js';
+import { rosterById, ownerLineWords } from '../../utils/recordOwner.js';
 import { Unread } from '../ui/ListsGate.jsx';
 import AccountRail from '../rails/AccountRail';
 import TaskRail from '../rails/TaskRail';
@@ -162,6 +163,10 @@ export default function ModalLayer() {
     const leadsRead = areRead(loads, LEAD_LISTS);
     const teamRead = areRead(loads, TEAM_LISTS);
     const claimsRead = areRead(loads, ['spiffClaims']);
+    // A task popup's Assigned: its owner by id (§0.368 — "Left by §0.366" (i)), never the name the row carries; none, no line.
+    const taskOwnerLine = (task) => ownerLineWords(task, rosterById(settings?.users), 'task', unreadWords(loads, ['users']));
+    const reminderOwner = taskReminderPopup ? taskOwnerLine(taskReminderPopup) : '';
+    const dueOwner = taskDuePopup ? taskOwnerLine(taskDuePopup) : '';
     const csvReads = csvImportType !== 'users';
     // Close: each window that waits is let go, its seed with it (a task's, an activity's, a deal's), the rails' stack whole.
     const stopWaiting = () => {
@@ -1099,10 +1104,10 @@ export default function ModalLayer() {
                                         </span>
                                     </div>
                                 )}
-                                {taskReminderPopup.assignedTo && (
+                                {reminderOwner && (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                         <span style={{ fontSize: '0.75rem', color: T.inkMid, width: '55px' }}>Assigned:</span>
-                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{taskReminderPopup.assignedTo}</span>
+                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{reminderOwner}</span>
                                     </div>
                                 )}
                                 {taskReminderPopup.notes && (
@@ -1208,10 +1213,10 @@ export default function ModalLayer() {
                                         {taskDuePopup.dueTime && <span style={{ marginLeft: '0.375rem' }}>at {taskDuePopup.dueTime}</span>}
                                     </span>
                                 </div>
-                                {taskDuePopup.assignedTo && (
+                                {dueOwner && (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
                                         <span style={{ fontSize: '0.6875rem', fontWeight: '700', color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.05em', width: '60px', flexShrink: 0 }}>Assigned</span>
-                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{taskDuePopup.assignedTo}</span>
+                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{dueOwner}</span>
                                     </div>
                                 )}
                                 {taskDuePopup.account && (

@@ -139,6 +139,38 @@ test('DRIVEN (A3): a seeded task\'s create sends its Assigned To blank beside th
     assert.deepEqual([r2.bodies[0][1].assignedTo, 'ownerId' in r2.bodies[0][1]], ['', false], 'the caller\'s, the server\'s rule');
 });
 
+test('DRIVEN (§0.368, A1; CRITIQUE F-1): a new task opened on a seed — the slice\'s, a deal\'s "+ Task", the 1:1 — sends the picker\'s owner alone: the seed\'s owner keys never ride the form — RUN as the rail writes it', async () => {
+    const { seedOwnerOf } = await import('../src/utils/ownerPicks.js');
+    const { statusMove } = await import('../src/utils/taskStatus.js');
+    const rail = code('src/components/rails/TaskRail.jsx');
+    const EMPTY_TASK = new Function(`${between(rail, 'const EMPTY_TASK = ', ';\n')};\nreturn EMPTY_TASK;`)();
+    const seedSrc = between(rail, '        const seeded = isNew ? seedOwnerOf(', '        setFormData(src);');
+    const startSrc = between(rail, '        const startNew = ', '\n');
+    const saveSrc = between(rail, '        const own = ownerSaveOf({ picked: ownerPick', '        const editingTaskForSave');
+    const opts = [{ value: 'usr_karen', label: 'Karen Russell' }, { value: 'usr_adm', label: 'Ada Admin' }];
+    // The rail's open, then its Save, as written: the form seeded, the picker set, the body built.
+    const press = (editingTask, pick) => {
+        const opened = new Function('isNew', 'editingTask', 'task', 'EMPTY_TASK', 'seedOwnerOf', 'opts', 'myIdHere', `${seedSrc}\n${startSrc}\nreturn { src, startNew };`)(
+            true, editingTask, null, EMPTY_TASK, seedOwnerOf, opts, 'usr_adm');
+        const links = { opportunityId: '', contacts: [], contactId: '', accountId: '', untouched: {} };
+        const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'task', 'newTaskId', 'links', 'ownerSaveOf', 'leaveOut', 'statusMove', 'todayLocal', `${saveSrc}\nreturn saveData;`)(
+            { ...opened.src, title: 'Call back' }, pick === undefined ? opened.startNew : pick, { current: null }, true, null, 'id_t', links, ownerSaveOf, leaveOut, statusMove, () => '2026-12-18');
+        return { startNew: opened.startNew, body: sentBody(body) };
+    };
+    const seed = { ownerId: 'usr_karen', assignedTo: 'Karen Smith', fromOwnerId: 'usr_old', ownerNote: 'words', title: '', opportunityId: 'd1' };
+    const kept = press(seed);
+    assert.equal(kept.startNew, 'usr_karen', 'the picker opens on the seed\'s member, offered');
+    assert.deepEqual([kept.body.ownerId, kept.body.assignedTo, 'fromOwnerId' in kept.body, 'ownerNote' in kept.body, kept.body.opportunityId], ['usr_karen', '', false, false, ''],
+        'the pick by id, its name blank; the seed\'s link fields its own (links)');
+    const cleared = press(seed, '');
+    assert.deepEqual(['ownerId' in cleared.body, cleared.body.assignedTo, 'fromOwnerId' in cleared.body], [false, '', false],
+        'REGRESSION (§0.368, F-1): the picker moved to none, and the seed\'s ownerId rode the form to the server — the task Karen\'s');
+    const other = press(seed, 'usr_adm');
+    assert.equal(other.body.ownerId, 'usr_adm');
+    const unoffered = press({ ownerId: 'usr_gone' });
+    assert.equal(unoffered.startNew, 'usr_adm', 'a seed member it cannot offer: the viewer (said, VS8)');
+});
+
 test('DRIVEN G1: a task\'s and a contact\'s pick refused stale answers who has it now; adopted, the next Save names it as its from', async () => {
     for (const [kind, entity, editing] of [['task', 'task', { id: 't1', ownerId: 'usr_ann' }], ['contact', 'contact', { id: 'c1', ownerId: 'usr_ann' }]]) {
         let opened = 'usr_ann';
@@ -168,6 +200,138 @@ test('DRIVEN (G8): a task\'s reassignment text goes by the id sent and the id la
     assert.deepEqual(same.sms, [], 'landed on the same member: no text');
     const cleared = await railPress('task', { title: 'x', ownerId: null, fromOwnerId: 'usr_ann' }, editing, answerOf(200, { task: { id: 't1', ownerId: null } }));
     assert.deepEqual(cleared.sms, [], 'taken off: nobody to text');
+});
+
+// ── the account rail (§0.368, A2) ────────────────────────────────────────────────────────────────────────────────────
+
+const ACC = code('src/hooks/useAccounts.js');
+const accSaveOf = new Function('accounts', 'setAccounts', 'setAccountModalError', 'setAccountModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'sentBody', 'shownRow', 'currentOwnerOf',
+    'refusalWords', 'heardRefusal', 'maybeSaid', 'landedBefore', 'failureWords', 'loadAccounts', 'addAudit', 'console', 'branchTiers', 'parentRefusal', 'tierUnder', 'byIdOf', 'withTiers',
+    between(ACC, '    const handleSaveAccount = async (', '\n    };\n') + '\n    };\nreturn handleSaveAccount;');
+const STORED_ACC = Object.freeze({ id: 'a1', name: 'Acme', ownerId: 'usr_ann', accountOwner: 'Ann Rep', assignedRep: 'Ann Rep', notes: '' });
+// The rail's Save as AccountRail builds it (the two lines pinned below): ownerSaveOf over the pick and the owner the rail
+// opened on, the edit's untouched owner keys left out.
+const accountBody = (form, picked, opened, isNew = false) => {
+    const own = ownerSaveOf({ picked, opened, create: isNew, entity: 'account' });
+    return leaveOut({ ...form, ...own.set }, isNew ? [] : own.leave);
+};
+const accPress = async (body, editing, answer) => {
+    const did = { bodies: [], errors: [], closed: [], list: [STORED_ACC] };
+    const quiet = { error: none, warn: none, log: none };
+    const h = accSaveOf([STORED_ACC], (f) => { did.list = typeof f === 'function' ? f(did.list) : f; }, (v) => did.errors.push(v), none, () => 'org_a', () => true,
+        async (u, o) => { did.bodies.push([o.method, JSON.parse(o.body)]); return answer; }, sentBody, shownRow, currentOwnerOf,
+        refusalWords, heardRefusal, maybeSaid, landedBefore, failureWords, none, none, quiet, () => ({}), none, none, () => new Map(), (l) => l);
+    const answered = await h(body, { editingAccount: editing, editingSubAccount: null, parentAccountForSub: null, setShowAccountModal: (v) => did.closed.push(v), setOpportunities: none, setContacts: none });
+    return { ...did, answered };
+};
+
+test('DRIVEN (§0.368, A2; CRITIQUE F-13): an account edit whose Owner nobody touched sends neither owner key — the owner stands as stored, the list keeping it on an unreadable answer', async () => {
+    const form = { ...STORED_ACC, notes: 'typed' };   // the rail's form holds the stored owner keys
+    const r = await accPress(accountBody(form, 'usr_ann', 'usr_ann'), STORED_ACC, { ok: true, status: 200, json: async () => { throw new Error('unreadable'); } });
+    assert.deepEqual([r.bodies[0][0], 'ownerId' in r.bodies[0][1], 'accountOwner' in r.bodies[0][1], 'fromOwnerId' in r.bodies[0][1], r.bodies[0][1].notes], ['PUT', false, false, false, 'typed'],
+        'REGRESSION (F-13): an untouched Owner sent back the owner the rail opened on — another\'s reassignment since written over');
+    assert.deepEqual([r.list[0].ownerId, r.list[0].accountOwner, '__leftOut' in r.list[0]], ['usr_ann', 'Ann Rep', false], 'the copy shown keeps the stored owner, no marker');
+    assert.deepEqual(r.closed, [false], 'landed: the rail closes');
+    // A create sends the pick by id with its name blank (the server writes the roster name); one naming no one, no id.
+    const made = await accPress(accountBody({ name: 'NewCo' }, 'usr_link', null, true), null, answerOf(201, { account: { id: 'a2', name: 'NewCo', ownerId: 'usr_link' } }));
+    assert.deepEqual([made.bodies[0][0], made.bodies[0][1].ownerId, made.bodies[0][1].accountOwner], ['POST', 'usr_link', '']);
+    const nobody = await accPress(accountBody({ name: 'NoCo' }, '', null, true), null, answerOf(201, { account: { id: 'a3', name: 'NoCo' } }));
+    assert.deepEqual(['ownerId' in nobody.bodies[0][1], nobody.bodies[0][1].accountOwner], [false, ''], 'the caller\'s, the server\'s rule');
+    // The rail composes its save so (AccountRail handleSave), and adopts a stale refusal's owner.
+    const rail = code('src/components/rails/AccountRail.jsx');
+    for (const p of ["const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'account' });", '            ...own.set,\n',
+        'const answered = await handleSaveAccount(leaveOut(saveData, isNew ? [] : own.leave), {', 'if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);']) assert.ok(rail.includes(p), p);
+});
+
+test('DRIVEN G1 (§0.368, A2): an account\'s pick refused stale answers who has it now, the rail open and every edit kept; adopted, the next Save names it as its from', async () => {
+    let opened = 'usr_ann';
+    const form = { ...STORED_ACC, notes: 'typed' };
+    const first = await accPress(accountBody(form, 'usr_link', opened), STORED_ACC, answerOf(409, { error: OWNER_WORDS.moved('account', 'Bob Rep'), code: 'stale', field: 'ownerId', current: BOB }));
+    assert.deepEqual([first.bodies[0][1].ownerId, first.bodies[0][1].fromOwnerId, 'accountOwner' in first.bodies[0][1]], ['usr_link', 'usr_ann', false], 'the pick and the owner the rail opened on, never a name');
+    assert.deepEqual(first.answered, { current: BOB }, 'REGRESSION (§0.368): the rail never learns who has the account now');
+    assert.deepEqual(first.closed, [], 'the rail stays open');
+    assert.match(first.errors[first.errors.length - 1], /was changed to Bob Rep after you opened it/);
+    opened = adoptedOwnerOf(first.answered.current);
+    const second = await accPress(accountBody(form, 'usr_link', opened), STORED_ACC, answerOf(200, { account: { ...STORED_ACC, ownerId: 'usr_link', accountOwner: 'Lin Linked' } }));
+    assert.deepEqual([second.bodies[0][1].ownerId, second.bodies[0][1].fromOwnerId, second.bodies[0][1].notes], ['usr_link', 'usr_bob', 'typed'], 'REGRESSION (G1)');
+    assert.equal(second.answered, undefined);
+    const other = await accPress(accountBody(form, 'usr_link', 'usr_ann'), STORED_ACC, answerOf(409, { error: 'Already', code: 'already' }));
+    assert.equal(other.answered, undefined, 'a 409 that is no stale names no one');
+});
+
+// The rail's own open, its "Open existing" and Back, and its Save, cut from AccountRail and RUN as written over a small model
+// of its state (the review of §0.368: the F-13 and G1 tests above build the body by hand from an owner handed in — the
+// rail's open effect, which sets the owner it opened on, and the snapshot "Open existing" keeps were never run).
+const accountRailOf = async () => {
+    const { openedOwnerOf, ownerSaveOf: saveOf } = await import('../src/utils/ownerPicks.js');
+    const { ownerIdOf } = await import('../src/utils/recordOwner.js');
+    const rail = code('src/components/rails/AccountRail.jsx');
+    const EMPTY_ACCOUNT = new Function(`${between(rail, 'const EMPTY_ACCOUNT = ', ';\n')};\nreturn EMPTY_ACCOUNT;`)();
+    const openSrc = between(rail, '        if (!isOpen) return;\n', '    }, [accountRailId, accountRailMode]);');
+    const pressSrc = between(rail, '{ const d = dupWarning[0];', ' }}\n').slice(1);
+    const saveSrc = between(rail, '        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current', '\n\n        if (!saveData.name?.trim())');
+    const sentSrc = between(rail, 'const answered = await handleSaveAccount(', ', {\n').slice('const answered = await handleSaveAccount('.length);
+    const st = { formData: null, ownerPick: undefined, verticalSearch: '', repSearch: '', territorySearch: '', parentSearch: '', customerTypeInput: '', activeTab: 'general', dupWarning: null, railId: null, mode: 'view', stack: [] };
+    const set = (k) => (v) => { st[k] = typeof v === 'function' ? v(st[k]) : v; };
+    const openedOwner = { current: undefined };
+    const restoreNewRef = { current: null };
+    const seededParentRef = { current: { id: '', text: '' } };
+    const open = new Function('isOpen', 'accountRailId', 'account', 'accounts', 'restoreNewRef', 'openedOwner', 'seededParentRef', 'EMPTY_ACCOUNT', 'crypto', 'openedOwnerOf', 'ownerIdOf', 'myIdHere',
+        'setFormData', 'setOwnerPick', 'setVerticalSearch', 'setRepSearch', 'setTerritorySearch', 'setParentSearch', 'setCustomerTypeInput', 'setActiveTab', 'setDupWarning', 'setDirty', 'setSaveError', 'setAccountModalError', openSrc);
+    const press = new Function('dupWarning', 'restoreNewRef', 'formData', 'ownerPick', 'verticalSearch', 'repSearch', 'territorySearch', 'parentSearch', 'customerTypeInput', 'activeTab',
+        'setDupWarning', 'setRailStack', 'accountRailId', 'accountRailMode', 'setAccountRailId', 'setAccountRailMode', pressSrc);
+    const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'verticalSearch', 'repSearch', 'territorySearch', 'ownerSaveOf', 'leaveOut', `${saveSrc}\nreturn ${sentSrc};`);
+    return {
+        st, openedOwner,
+        // The rail opens on a record (id, account) — the effect as written.
+        openOn: (id, account, me = 'usr_me') => { st.railId = id; open(true, id, account, [], restoreNewRef, openedOwner, seededParentRef, EMPTY_ACCOUNT, crypto, openedOwnerOf, ownerIdOf, me,
+            set('formData'), set('ownerPick'), set('verticalSearch'), set('repSearch'), set('territorySearch'), set('parentSearch'), set('customerTypeInput'), set('activeTab'), set('dupWarning'), none, none, none); },
+        // "Open existing" on the duplicate warning, as written: the rail moves to the account found.
+        openExisting: (dup) => press([dup], restoreNewRef, st.formData, st.ownerPick, st.verticalSearch, st.repSearch, st.territorySearch, st.parentSearch, st.customerTypeInput, st.activeTab,
+            set('dupWarning'), set('stack'), st.railId, st.mode, set('railId'), set('mode')),
+        // The Save's body as handleSave builds it and hands it to the hook.
+        sent: () => sentBody(body(st.formData, st.ownerPick, openedOwner, st.railId === 'new', st.verticalSearch, st.repSearch, st.territorySearch, saveOf, leaveOut)),
+    };
+};
+
+test('DRIVEN (the review of §0.368, A2): the account rail opens on the owner it stands on — a pick names it as its from, an untouched Owner neither key; the F-13 race never writes the old owner back — RUN as the rail writes it', async () => {
+    const r = await accountRailOf();
+    r.openOn('a1', STORED_ACC);
+    assert.deepEqual([r.st.ownerPick, r.openedOwner.current], ['usr_ann', 'usr_ann'], 'the picker and the owner it opened on: the account\'s, by id');
+    const untouched = r.sent();
+    assert.deepEqual(['ownerId' in untouched, 'accountOwner' in untouched, 'fromOwnerId' in untouched], [false, false, false],
+        'REGRESSION (the review of §0.368): the rail opened on no owner, and an untouched Owner sent the stored one as new — a reassignment since written back');
+    r.st.ownerPick = 'usr_link';
+    const picked = r.sent();
+    assert.deepEqual([picked.ownerId, picked.fromOwnerId, 'accountOwner' in picked], ['usr_link', 'usr_ann', false],
+        'REGRESSION (the review of §0.368): a pick sent from none — every first Owner change refused stale');
+    // Driven through the hook: the race of F-13 (Bob given the account after the rail opened on Ann) — an untouched Save
+    // names no owner, so the stored one stands.
+    r.st.ownerPick = 'usr_ann';
+    const raced = await accPress(r.sent(), STORED_ACC, answerOf(200, { account: { ...STORED_ACC, ownerId: 'usr_bob', accountOwner: 'Bob Rep' } }));
+    assert.deepEqual(['ownerId' in raced.bodies[0][1], 'fromOwnerId' in raced.bodies[0][1]], [false, false]);
+    // A new account opens on the viewer, from none.
+    const n = await accountRailOf();
+    n.openOn('new', null, 'usr_me');
+    assert.deepEqual([n.st.ownerPick, n.openedOwner.current], ['usr_me', null]);
+    n.st.formData = { ...n.st.formData, name: 'NewCo' };
+    assert.deepEqual([n.sent().ownerId, n.sent().accountOwner], ['usr_me', '']);
+});
+
+test('DRIVEN (the review of §0.368, A2): "Open existing" on a duplicate and Back keep the new account\'s Owner pick — never the owner of the account peeked at — RUN as the rail writes it', async () => {
+    const r = await accountRailOf();
+    r.openOn('new', null, 'usr_me');
+    r.st.formData = { ...r.st.formData, name: 'Acme Corp' };
+    r.st.ownerPick = 'usr_link';                       // picked on the new account
+    r.openExisting({ id: 'a9', name: 'Acme' });
+    assert.deepEqual([r.st.railId, r.st.mode], ['a9', 'view'], 'the rail moved to the account found');
+    r.openOn('a9', { id: 'a9', name: 'Acme', ownerId: 'usr_bob', accountOwner: 'Bob Rep' });
+    assert.equal(r.st.ownerPick, 'usr_bob', 'the account peeked at shows its own owner');
+    r.openOn('new', null, 'usr_me');                   // Back
+    assert.deepEqual([r.st.ownerPick, r.openedOwner.current, r.st.formData.name], ['usr_link', null, 'Acme Corp'],
+        'REGRESSION (the review of §0.368): Back put the new account on the owner of the account peeked at, or on none');
+    const sent = r.sent();
+    assert.deepEqual([sent.ownerId, sent.accountOwner, 'fromOwnerId' in sent], ['usr_link', '', false], 'the create gives it to the pick, by id');
 });
 
 // ── the riders ───────────────────────────────────────────────────────────────────────────────────────────────────────

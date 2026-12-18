@@ -609,6 +609,7 @@ const WHOLE_READS = {
     // ── stay ──
     'src/Tabs/DuplicateScanView.jsx': [
         ['accounts', 'const scanKey = `${(accounts || []).length}:${(accounts || []).filter(isMergeArchived).length}`;', 2, "the duplicate scan's key — the list's length and its merged-away count — runs the scan again after a merge or its Undo (state §0.207); the scan itself leaves merged-away rows out (duplicates.mjs)", STAY],
+        ['accounts', 'byAccountId: new Map((accounts || []).map((a) => [a.id, a])),', 1, "§0.368 (F-11): each card's owner by id, from the app's own account by the scan row's id — a lookup by id, never drawn, counted or offered; the scan's pairs leave merged-away rows out (duplicates.mjs)", STAY],
     ],
     'src/Tabs/ContactDuplicateScanView.jsx': [
         ['contacts', 'const scanKey = `${(contacts || []).length}:${(contacts || []).filter(isMergeArchived).length}`;', 2, "the duplicate scan's key, as the accounts' (state §0.207)", STAY],

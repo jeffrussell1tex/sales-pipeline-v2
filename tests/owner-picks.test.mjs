@@ -8,11 +8,11 @@
 // records anew; taskOwnerOptionsOf; leadRouteOptionsOf) and sends the member's id with the owner it opened on (ownerSaveOf).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { parse } from '@babel/parser';
-import { buildSync } from 'esbuild';
+import { buildSync, transformSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import './gates/engine.mjs';
@@ -250,18 +250,23 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
             'const dealOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });',
             'const seeded = convertOwnerSeedOf(normalized.raw || normalized, dealOpts, { me: myIdHere, users: settings?.users, wholeOrg: canSeeAll });'],
         'src/components/modals/OpportunityModal.jsx': ['const ownerOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: addedRepIds });',
-            "const heldOwner = opportunity?.id ? heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users) : null;",
+            "const heldOwner = opportunity?.id ? heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users, { unread: teamUnread }) : null;",
             'if (ownerOptionsOf(settings?.users, [], { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: [lastCreatedRepId] }).some((o) => o.value === lastCreatedRepId)) {'],
-        'src/components/rails/AccountRail.jsx': ['const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });'],
+        // Since §0.368 (A2) the account rail's Owner by id, on the contact rail's rule (Q16); its Assign Rep a typed label still.
+        'src/components/rails/AccountRail.jsx': ['const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });',
+            'const ownerOpts = ownerOptionsOf(settings?.users, unarchived(accounts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });',
+            "const heldOwner = account ? heldOwnerOption(account, 'account', ownerOpts, settings?.users, { unread: teamUnread }) : null;"],
         'src/components/rails/ContactRail.jsx': ['const ownerOpts = ownerOptionsOf(settings?.users, unarchived(contacts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });',
-            "const heldOwner = contact ? heldOwnerOption(contact, 'contact', ownerOpts, settings?.users) : null;"],
+            "const heldOwner = contact ? heldOwnerOption(contact, 'contact', ownerOpts, settings?.users, { unread: teamUnread }) : null;"],
         'src/components/rails/TaskRail.jsx': ['const opts = taskOwnerOptionsOf(settings?.users);', 'const ownerOpts = taskOwnerOptionsOf(settings?.users);',
-            "const heldOwner = !isNew && task ? heldOwnerOption(task, 'task', ownerOpts, settings?.users) : null;"],
+            "const heldOwner = !isNew && task ? heldOwnerOption(task, 'task', ownerOpts, settings?.users, { unread: teamUnread }) : null;"],
     };
     // The reads of settings.users each file keeps, none of them a pick: the roster by id that draws each lead's owner and a
     // lead request's requester (LeadsTab rosterIds, `reps`), the @mention list (OpportunityModal teamMembers), the owner's
-    // name drawn by id (ContactRail ownerLineOf, TaskRail ownerShown).
-    const OTHER = { 'src/Tabs/LeadsTab.jsx': 2, 'src/components/modals/OpportunityModal.jsx': 1, 'src/components/rails/ContactRail.jsx': 1, 'src/components/rails/AccountRail.jsx': 0, 'src/components/rails/TaskRail.jsx': 1, 'src/components/modals/LeadModal.jsx': 0 };
+    // name drawn by id (ContactRail ownerLineOf, TaskRail ownerShown). Moved in §0.368: the account rail's Owner read row
+    // (accountOwnerRowOf) 0 → 1; the deal window's and the task rail's slice-seed words name the viewed rep (sliceSeedNoteOf)
+    // 1 → 2 each — none a pick.
+    const OTHER = { 'src/Tabs/LeadsTab.jsx': 2, 'src/components/modals/OpportunityModal.jsx': 2, 'src/components/rails/ContactRail.jsx': 1, 'src/components/rails/AccountRail.jsx': 1, 'src/components/rails/TaskRail.jsx': 2, 'src/components/modals/LeadModal.jsx': 0 };
     for (const [f, pins] of Object.entries(SITES)) {
         const s = read(f);
         assert.ok(/import \{[^}]*\} from '(\.\.\/)+utils\/ownerPicks\.js';/.test(s), `${f}: imports the rule`);
@@ -270,7 +275,7 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
         assert.equal(reads, OTHER[f], `${f}: a new read of the roster — a pick goes through ownerPicks.js, any other named here`);
     }
     // No picker sends a name any more: the deal, task and contact saves send ownerSaveOf's keys, the lead window an id.
-    for (const [f, entity] of [['src/components/modals/OpportunityModal.jsx', 'opportunity'], ['src/components/rails/TaskRail.jsx', 'task'], ['src/components/rails/ContactRail.jsx', 'contact']]) {
+    for (const [f, entity] of [['src/components/modals/OpportunityModal.jsx', 'opportunity'], ['src/components/rails/TaskRail.jsx', 'task'], ['src/components/rails/ContactRail.jsx', 'contact'], ['src/components/rails/AccountRail.jsx', 'account']]) {
         const s = read(f);
         assert.ok(s.includes(`ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: `) && s.includes(`entity: '${entity}' })`), `${f}: the save's owner keys`);
         assert.ok(s.includes('<OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner}'), `${f}: one select, by id`);
@@ -289,12 +294,98 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
     for (const p of ['saveLead(lead.id, { ownerId: rep.id, fromOwnerId: lead.ownerId ?? null })', 'saveLead(lead.id, { ownerId: null, fromOwnerId: lead.ownerId ?? null })']) assert.ok(lt.includes(p), `by id, with the owner the row showed: ${p}`);
 });
 
+test('WIRING (§0.368, A4): every owner select in the app is fed by the one composition — ownerOptionsOf or taskOwnerOptionsOf — and the SPIFF claim\'s by its own rule on ownerPicksOf, named; a new picker on any other rule fails', () => {
+    const srcFiles = (dir) => readdirSync(new URL(dir, ROOT), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? srcFiles(`${dir}${e.name}/`) : /\.jsx?$/.test(e.name) ? [`${dir}${e.name}`] : []);
+    const found = [];
+    for (const f of srcFiles('src/')) {
+        const s = read(f);
+        const ast = parse(s, { sourceType: 'module', plugins: ['jsx'] });
+        walk(ast, (n) => {
+            if (n.type !== 'JSXOpeningElement' || n.name.name !== 'OwnerSelect') return;
+            const opt = n.attributes.find((a) => a.name?.name === 'options');
+            found.push([f, opt ? s.slice(opt.value.expression.start, opt.value.expression.end) : '(none)']);
+        });
+    }
+    const FED = {
+        'src/components/modals/OpportunityModal.jsx': ['ownerOpts', 'const ownerOpts = ownerOptionsOf('],
+        'src/components/rails/AccountRail.jsx': ['ownerOpts', 'const ownerOpts = ownerOptionsOf('],
+        'src/components/rails/ContactRail.jsx': ['ownerOpts', 'const ownerOpts = ownerOptionsOf('],
+        'src/components/rails/TaskRail.jsx': ['ownerOpts', 'const ownerOpts = taskOwnerOptionsOf('],
+        // Held, with its why: a SPIFF claim's member is who may read claims (src/utils/spiffClaims.js claimRepOptionsOf over
+        // ownerPicksOf, §0.367) — the claim names its member, it gives no record an owner.
+        'src/components/layout/ModalLayer.jsx': ['repPicks.options', 'const repPicks = picksMember ? claimRepOptionsOf(settings.users, opp) : null;'],
+    };
+    assert.deepEqual(found.map(([f, o]) => `${f} ${o}`).sort(), Object.entries(FED).map(([f, [o]]) => `${f} ${o}`).sort(),
+        'REGRESSION (§0.368, A4): an owner select fed by anything but the named composition — a new one goes through ownerPicks.js, or is named here with its why');
+    for (const [f, [, built]] of Object.entries(FED)) {
+        const s = read(f);
+        assert.equal(s.split(built).length - 1, 1, `${f}: its options built once, by ${built}`);
+    }
+    assert.ok(read('src/utils/spiffClaims.js').includes('const options = memberChoices(ownerPicksOf(users, { keep: mayReadClaims }));'), 'the claim\'s members: who may own records, kept to who may read claims');
+});
+
+test('WIRING + RULE (§0.368, A4; CRITIQUE F-10): while the team is not read, each owner select is held — disabled, the load\'s words beside it, its stored owner said in them, never "a former member"', () => {
+    const offered = [{ value: 'usr_ann', label: 'Ann Active' }];
+    // The rule: unread, a held owner is drawn as the load's words, its value kept — a member, a name, none of them judged.
+    assert.deepEqual(heldOwnerOption({ ownerId: 'usr_gone', assignedRep: 'Gil Gone' }, 'contact', offered, [], { unread: 'Loading the team…' }), { value: 'usr_gone', label: 'Loading the team…' });
+    assert.deepEqual(heldOwnerOption({ ownerId: null, assignedRep: 'Nan Named' }, 'contact', offered, [], { unread: 'Loading the team…' }), { value: HELD_NAME, label: 'Loading the team…' });
+    assert.match(heldOwnerOption({ ownerId: 'usr_gone', assignedRep: 'Gil Gone' }, 'contact', offered, [], {}).label, /former member/, 'read: a former member said so');
+    assert.equal(heldOwnerOption({ ownerId: 'usr_ann' }, 'contact', offered, [ANN], { unread: 'Loading the team…' }), null, 'offered: nothing held');
+    // The four selects: disabled on the unread words, which they say.
+    for (const f of ['src/components/modals/OpportunityModal.jsx', 'src/components/rails/AccountRail.jsx', 'src/components/rails/ContactRail.jsx', 'src/components/rails/TaskRail.jsx']) {
+        const s = read(f);
+        assert.ok(/const teamUnread = unreadWords\((ownerLoads|loads), \['users'\]\);/.test(s), `${f}: the team's load read`);
+        assert.ok(s.includes('ownerOpts, settings?.users, { unread: teamUnread })'), `${f}: the held owner said in the load's words`);
+        const sel = s.slice(s.indexOf('<OwnerSelect options={ownerOpts}'), s.indexOf('/>', s.indexOf('<OwnerSelect options={ownerOpts}')));
+        assert.ok(sel.includes('disabled={!!teamUnread}'), `REGRESSION (F-10): ${f}'s owner select picked from before the team was read`);
+        assert.ok(/\{\(?teamUnread( \|\| ownerNote\))? && <div role="note"[^>]*>\{teamUnread( \|\| ownerNote)?\}<\/div>\}/.test(s), `${f}: the load's words said beside it`);
+    }
+    // Drawn: the select disabled.
+    const { OwnerSelect } = built();
+    assert.ok(renderToStaticMarkup(createElement(OwnerSelect, { options: offered, value: 'usr_ann', disabled: true, onChange: () => {} })).startsWith('<select disabled=""'), 'drawn disabled');
+});
+
+test('DRIVEN (the review of §0.368, F-2): the deal window and the task rail say why a slice seed was not offered beside their owner select, and a pick clears it — the note line and the pick RUN as written', async () => {
+    const { sliceSeedNoteOf } = await import('../src/utils/viewingSlice.js');
+    const React = await import('react');
+    const USERS = [{ id: 'usr_gil', name: 'Gil Gone', userType: 'User', active: false }];
+    for (const [f, kind] of [['src/components/modals/OpportunityModal.jsx', 'deal'], ['src/components/rails/TaskRail.jsx', 'task']]) {
+        const s = read(f);
+        const selAt = s.indexOf('<OwnerSelect options={ownerOpts}');
+        const selEnd = s.indexOf('/>', selAt);
+        assert.ok(selAt >= 0 && selEnd > selAt, f);
+        // The line drawn right under the select, compiled and drawn as written.
+        const lineAt = s.indexOf('\n', selEnd) + 1;
+        const line = s.slice(lineAt, s.indexOf('\n', lineAt)).trim();
+        assert.ok(line.startsWith('{') && line.endsWith('}'), `${f}: the line under the select is an expression`);
+        const js = transformSync(`module.exports = (teamUnread, ownerNote, T, React) => (${line.slice(1, -1)});`, { loader: 'jsx', jsx: 'transform', format: 'cjs' }).code;
+        const m = { exports: {} };
+        new Function('module', js)(m);
+        const drawn = (unread, note) => { const el = m.exports(unread, note, { inkMuted: '#777', sans: 'x' }, React); return el ? renderToStaticMarkup(el) : ''; };
+        const note = sliceSeedNoteOf(kind, { ownerId: 'usr_gil' }, [], { users: USERS });
+        assert.match(note, /You are viewing Gil Gone, who cannot be given/);
+        assert.ok(drawn(null, note).includes(note) && drawn(null, note).includes('role="note"'),
+            `REGRESSION (the review of §0.368, F-2): ${f} opened on the viewer under a slice and never said why`);
+        assert.ok(drawn('Loading the team…', null).includes('Loading the team…'), `${f}: the load's words while unread`);
+        assert.equal(drawn(null, null), '', 'nothing to say: no line');
+        // The pick, as written: it clears the note.
+        const sel = s.slice(selAt, selEnd);
+        const onChange = sel.slice(sel.indexOf('onChange={') + 'onChange={'.length, sel.lastIndexOf('}'));
+        const did = { note: 'kept', pick: null };
+        new Function('setOwnerPick', 'setOwnerNote', 'setDirty', 'validationErrors', 'setValidationErrors', `return ${onChange};`)(
+            (v) => { did.pick = v; }, (v) => { did.note = v; }, () => {}, {}, () => {})('usr_ann');
+        assert.deepEqual([did.pick, did.note], ['usr_ann', null], `REGRESSION (the review of §0.368): ${f}'s pick left the slice note standing beside the member picked`);
+    }
+});
+
 test('WIRING (§0.320): a held owner the picks leave out is drawn as itself, greyed, never picked anew — the owner select by heldOwnerOption; the account rail\'s typed label by heldOwnerPick', () => {
     const HELD = {
-        'src/components/modals/OpportunityModal.jsx': ["heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users)", 'held={heldOwner}'],
-        'src/components/rails/ContactRail.jsx': ["heldOwnerOption(contact, 'contact', ownerOpts, settings?.users)", 'held={heldOwner}'],
-        'src/components/rails/TaskRail.jsx': ["heldOwnerOption(task, 'task', ownerOpts, settings?.users)", 'held={heldOwner}'],
-        'src/components/rails/AccountRail.jsx': ['const heldRep = account ? heldOwnerPick(account.assignedRep, allRepNames) : null;', '{heldRep && repSearch.trim() === heldRep && <div role="note"', '{heldRep} — {HELD_OWNER_WORDS}</div>}'],
+        'src/components/modals/OpportunityModal.jsx': ["heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users, { unread: teamUnread })", 'held={heldOwner}'],
+        'src/components/rails/ContactRail.jsx': ["heldOwnerOption(contact, 'contact', ownerOpts, settings?.users, { unread: teamUnread })", 'held={heldOwner}'],
+        'src/components/rails/TaskRail.jsx': ["heldOwnerOption(task, 'task', ownerOpts, settings?.users, { unread: teamUnread })", 'held={heldOwner}'],
+        // Since §0.368: the Owner by id (held as the others), and the Assign Rep's words say nothing of who the name is (F-6).
+        'src/components/rails/AccountRail.jsx': ["heldOwnerOption(account, 'account', ownerOpts, settings?.users, { unread: teamUnread })", 'held={heldOwner}',
+            'const heldRep = account ? heldOwnerPick(account.assignedRep, allRepNames) : null;', '{heldRep && repSearch.trim() === heldRep && <div role="note"', '{heldRep} — {HELD_LABEL_WORDS}</div>}'],
     };
     for (const [f, pins] of Object.entries(HELD)) { const s = read(f); for (const p of pins) assert.equal(s.split(p).length, 2, `${f}: ${p}`); }
     // The select's held option is disabled, its placeholder too (tests/held-options.test.mjs names both).
@@ -327,6 +418,17 @@ test('RULE + RENDERED (§0.366, Q6; the review): a Sales Rep\'s contact picker o
     assert.ok(c.includes('const ownerOpts = ownerOptionsOf(settings?.users, unarchived(contacts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });'), 'wholeOrg false: the viewer alone (RULE above)');
     const t = read('src/components/rails/TaskRail.jsx');
     assert.equal(t.split("blank={ownerBlankOf({ entity: 'task', create: isNew, options: ownerOpts, me: myIdHere })}").length, 2);
+    // Since §0.368 (A2, Q16): the account's Owner on the contact's rule — a Sales Rep herself alone, no Unassigned; an
+    // Admin's or a Manager's edit Unassigned; a create on the viewer.
+    assert.equal(blank('account', false, false), null, 'REGRESSION (§0.368): a Sales Rep offered Unassigned on her account');
+    assert.equal(blank('account', false, true), 'Unassigned', 'an Admin\'s or a Manager\'s edit may clear it');
+    assert.equal(blank('account', true, false), null, 'a create opens on the viewer, offered');
+    assert.equal(blank('account', true, true, []), 'Me', 'the viewer not offered — Me');
+    const a = read('src/components/rails/AccountRail.jsx');
+    assert.equal(a.split("blank={ownerBlankOf({ entity: 'account', create: isNew, wholeOrg: canSeeAll, options: ownerOpts, me: myIdHere })}").length, 2);
+    assert.ok(a.includes('const ownerOpts = ownerOptionsOf(settings?.users, unarchived(accounts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });'), 'wholeOrg false: the viewer alone');
+    assert.ok(a.includes("        setOwnerPick(account ? openedOwnerOf(account, 'account') : (ownerIdOf({ ownerId: myIdHere }) || ''));"), 'a create opens on the viewer by id, an edit on its owner');
+    assert.deepEqual(ownerOptionsOf([ANN, LINKED, ADMIN], [], { me: 'usr_ann', orgId: 'org_a', wholeOrg: false }).map((o) => o.value), ['usr_ann'], 'a Sales Rep\'s options: herself');
 });
 
 test('RULE (the review of §0.366): a record held by a name no member holds is cleared by Unassigned — the name sent blank with the id, and the server\'s rule clears both', () => {

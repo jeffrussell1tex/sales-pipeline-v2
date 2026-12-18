@@ -256,7 +256,8 @@ test('the task rail: the seed taken once, each link field held by its id, and th
     for (const line of ['setOppSearch(opened.deal.text);', 'setOppHeldId(opened.deal.id);', 'setSelectedContacts(opened.chips);', 'setAccountSearch(opened.account.text);', 'setAccountHeldId(opened.account.id);']) {
         assert.ok(seeding.includes(`        ${line}\n`), line);
     }
-    assert.ok(r.includes('const src = isNew ? { ...EMPTY_TASK, ...(editingTask || {}) } : { ...EMPTY_TASK, ...(task || {}) };'), "a new task opens from editingTask (an account's or a contact's rail)");
+    // Repointed in §0.368 (F-1): the seed's owner keys taken off first (seedOwnerOf; tests/owner-pickers.test.mjs runs it).
+    assert.ok(r.includes("const seeded = isNew ? seedOwnerOf(editingTask, 'task') : null;\n        const src = isNew ? { ...EMPTY_TASK, ...seeded.form } : { ...EMPTY_TASK, ...(task || {}) };"), "a new task opens from editingTask (an account's or a contact's rail)");
     const saving = between(r, 'const handleSave = async () => {', 'const editingTaskForSave');
     assert.ok(saving.includes([
         '        const links = taskLinks({',

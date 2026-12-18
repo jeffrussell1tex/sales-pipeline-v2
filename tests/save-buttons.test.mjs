@@ -202,9 +202,11 @@ test('one dialog: the shared LeaveGuardModal, in AdminView and App', () => {
 test('every way out of a tab asks first on a page with unsaved edits — the guard nothing called is wired', () => {
     const app = code(read('src/App.jsx'));
     assert.ok(!app.includes('handleNavClick'), 'the uncalled guard is gone');
-    const nav = between(app, 'const navigateTo = React.useCallback((tab) => {', '}, [activeTab, settingsDirty, setActiveTab]);');
+    // Repointed in §0.368 (A1): a move may carry the Viewing slice (pendingMoveOf), held while the guard asks, taken by arrive.
+    const nav = between(app, 'const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, settingsDirty, arrive]);');
     assert.ok(nav.includes("if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirty && tab !== activeTab) {"), 'Settings and the Sales Manager page');
     assert.ok(nav.includes('return false;') && nav.includes('return true;'));
+    assert.ok(nav.includes('setPendingNavTab(move);') && nav.includes('arrive(move);'), 'the move held while the guard asks, else taken at once');
     assert.ok(app.includes('navigateToRef.current = navigateTo;'));
     assert.ok(app.includes('activeTab, setActiveTab: navigateTo,'), 'the context hands every consumer the guarded switch — the header\'s tabs, search, in-page links');
     for (const tab of ['home', 'pipeline', 'tasks', 'accounts', 'contacts', 'leads', 'quotes', 'dispatch', 'documents', 'reports', 'salesManager', 'settings']) {
@@ -214,9 +216,9 @@ test('every way out of a tab asks first on a page with unsaved edits — the gua
     for (const tab of ['home', 'pipeline', 'tasks', 'accounts', 'contacts', 'leads', 'quotes', 'reports']) {
         assert.ok(app.includes(`e.preventDefault(); navigateToRef.current('${tab}'); break;`), `the shortcut to ${tab}`);
     }
-    assert.ok(app.includes("if (navigateToRef.current('pipeline')) setTimeout(() => { if (!stillOrg(askedOrg)) return; setEditingOpp(null); setShowModal(true); }, 100);"),
+    assert.ok(app.includes("if (navigateToRef.current('pipeline')) setTimeout(() => { if (!stillOrg(askedOrg)) return; setNewDealSeed(sliceSeedOf(sliceNowRef.current.rep, { kind: 'deal', tab: 'pipeline' })); setEditingOpp(null); setShowModal(true); }, 100);"),
         'the new deal opens only once the pipeline is open — not over the dialog — and only in the org it was asked in (§0.175)');
-    const save = between(app, 'const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, setActiveTab]);');
+    const save = between(app, 'const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
     // Moved in §0.264 (the unknown-save rule, Part 5): a save whose answer proved nothing (`unknown: true`) keeps the
     // dialog too, marked 'unknown' — LeaveGuardModal says it may have gone through.
     assert.ok(/try \{\s*await save\(\);\s*\} catch \(e\) \{\s*setNavGuardSaving\(false\);\s*setNavGuardFailed\(e\?\.tookLatest \? \(e\.partial \? 'stale-partial' : 'stale'\) : e\?\.unknown === true \? 'unknown' : true\);\s*return;/.test(save),

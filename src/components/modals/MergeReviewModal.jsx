@@ -4,7 +4,10 @@ import { requestOrg, stillOrg } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
-import { contactsByAccount, mergeMoves, mergeWarning } from '../../utils/mergeWindow.js';
+import { contactsByAccount, mergeMoves, mergeWarning, ownerCase } from '../../utils/mergeWindow.js';
+import { rosterById } from '../../utils/recordOwner.js';
+import { accountOwnerLineOf } from '../../utils/accountOwner.js';
+import { unreadWords } from '../../utils/listLoads.js';
 import { levelName } from '../../utils/accountParent.js';
 
 // ── Palette (Accelerep warm-stone, per style guide) ───────────────────────────
@@ -45,8 +48,11 @@ export default function MergeReviewModal() {
         mergeModal, setMergeModal,
         accounts, opportunities, contacts, activities, tasks,
         handleMerge, mergeSaving, mergeError, setMergeError,
-        escapeBlocked,
+        escapeBlocked, settings, loads,
     } = useApp();
+    // Whose each record is, by owner id (§0.368, F-8): the cards' line and the Owner row, never the stored name.
+    const roster = useMemo(() => rosterById(settings?.users), [settings?.users]);
+    const unread = unreadWords(loads, ['users']);
 
     // Escape closes it, as its × does — never mid-merge (state §0.186) — while no layer
     // above it is open.
@@ -119,6 +125,13 @@ export default function MergeReviewModal() {
     const conflicts = []; // both non-empty + differ -> user picks
     const fills = [];     // survivor empty + archived has value -> auto-applied
     for (const [label, key] of FIELDS) {
+        // The Owner by id (mergeWindow.js ownerCase, §0.368): one member's two records no conflict; each side drawn by id.
+        if (key === 'accountOwner') {
+            const o = ownerCase(survivor, archived, 'account', roster, { unread });
+            if (o.kind === 'conflict') conflicts.push({ label, key, sv: o.sv, av: o.av, svShown: o.svShown, avShown: o.avShown });
+            else if (o.kind === 'fill') fills.push({ label, key, av: o.av });
+            continue;
+        }
         const sv = survivor[key], av = archived[key];
         if (has(sv) && has(av) && norm(sv) !== norm(av)) conflicts.push({ label, key, sv, av });
         else if (!has(sv) && has(av)) fills.push({ label, key, av });
@@ -199,7 +212,7 @@ export default function MergeReviewModal() {
                                         <span style={{ fontSize: 10, color: C.faint }}>{c.total} linked</span>
                                     </div>
                                     <div style={{ fontSize: '0.95rem', fontWeight: 700, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{acc.name}</div>
-                                    <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{levelName(acc.accountTier)} · {(acc.accountOwner || acc.assignedRep || 'Unassigned')}{acc.industry ? ` · ${acc.industry}` : ''}</div>
+                                    <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{levelName(acc.accountTier)} · {accountOwnerLineOf(acc, roster, { unread }).words}{acc.industry ? ` · ${acc.industry}` : ''}</div>
                                     <StatRow acc={acc} counts={c} />
                                 </div>
                             );
@@ -223,11 +236,11 @@ export default function MergeReviewModal() {
                                             <span style={{ fontSize: 12, color: C.muted }}>{f.label}</span>
                                             <label style={radioLabel(choice === 'survivor')} onClick={() => setChoices(p => ({ ...p, [f.key]: 'survivor' }))}>
                                                 <input type="radio" readOnly checked={choice === 'survivor'} style={{ accentColor: C.ink }} />
-                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(f.sv)}</span>
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.svShown ?? String(f.sv)}</span>
                                             </label>
                                             <label style={radioLabel(choice === 'archived')} onClick={() => setChoices(p => ({ ...p, [f.key]: 'archived' }))}>
                                                 <input type="radio" readOnly checked={choice === 'archived'} style={{ accentColor: C.ink }} />
-                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(f.av)}</span>
+                                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.avShown ?? String(f.av)}</span>
                                             </label>
                                         </div>
                                     );

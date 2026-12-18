@@ -3061,14 +3061,20 @@ test('S11 — AdminView\'s guardSave, run as written: a refusal that took the la
 // ── S12 — the pins ───────────────────────────────────────────────────────────
 
 test('S12 — App\'s leave guard (navGuardSave), run as written: a refusal that took the latest says so — \'stale\', \'stale-partial\'; any other, true; a save that lands moves on', async () => {
+    // Repointed in §0.368 (A1): the move held is data (viewingSlice.js pendingMoveOf) and is taken by App's own `arrive`,
+    // built here as written too — a Save that lands moves on through it (tests/viewing-slice.test.mjs VS7 runs the slice).
+    const { pendingMoveOf, arrivalOf } = await import('../src/utils/viewingSlice.js');
     const run = async (save) => {
         const st = { failed: [], saving: [], shown: [], went: [] };
-        await runAs(handlerIn(read('src/App.jsx'), 'App', 'navGuardSave'), {
+        const app = read('src/App.jsx');
+        const arrive = new Function('React', 'arrivalOf', 'requestOrg', 'setViewingRep', 'setActiveTab', `return (${handlerIn(app, 'App', 'arrive')});`)(
+            { useCallback: (fn) => fn }, arrivalOf, () => 'org_A', () => {}, (v) => st.went.push(v));
+        await runAs(handlerIn(app, 'App', 'navGuardSave'), {
             React: { useCallback: (fn) => fn },
-            settingsSaveRef: { current: save }, pendingNavTab: 'reports',
+            settingsSaveRef: { current: save }, pendingNavTab: pendingMoveOf('reports', undefined, 'org_A'), arrive,
             setNavGuardSaving: (v) => st.saving.push(v), setNavGuardFailed: (v) => st.failed.push(v),
             setSettingsDirty: () => {}, setShowNavGuard: (v) => st.shown.push(v),
-            setActiveTab: (v) => st.went.push(v), setPendingNavTab: () => {},
+            setPendingNavTab: () => {},
         });
         return st;
     };

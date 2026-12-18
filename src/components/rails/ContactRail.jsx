@@ -280,7 +280,9 @@ export default function ContactRail() {
     // alone and no Unassigned (Q6 "Screen only" — the server still takes any active member: filed). Each may own records
     // named anew; the owner the contact holds that they leave out is drawn as itself, disabled (§0.320).
     const ownerOpts = ownerOptionsOf(settings?.users, unarchived(contacts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });
-    const heldOwner = contact ? heldOwnerOption(contact, 'contact', ownerOpts, settings?.users) : null;
+    // While the team was not read (§0.368, F-10): the picker held, the load's words beside it and as the held owner.
+    const teamUnread = unreadWords(loads, ['users']);
+    const heldOwner = contact ? heldOwnerOption(contact, 'contact', ownerOpts, settings?.users, { unread: teamUnread }) : null;
 
 
     const buyerPersonas = (settings?.buyerPersonas || []).filter(p => p.active !== false);
@@ -881,8 +883,9 @@ export default function ContactRail() {
                                         is offered herself alone (G6) — an unassigned contact she opens shows the placeholder. */}
                                     <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Assign Rep"
                                         blank={ownerBlankOf({ entity: 'contact', create: isNew, wholeOrg: canSeeAll, options: ownerOpts, me: myIdHere })}
-                                        style={{ padding: '6px 8px', fontSize: 13 }}
+                                        style={{ padding: '6px 8px', fontSize: 13 }} disabled={!!teamUnread}
                                         onChange={(v) => { setOwnerPick(v); setDirty(true); }}/>
+                                    {teamUnread && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{teamUnread}</div>}
                                 </FieldGroup>
                                 <FieldGroup label="Buyer Persona">
                                     <Typeahead

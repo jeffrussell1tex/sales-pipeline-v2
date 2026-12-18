@@ -11,6 +11,7 @@ import { unarchived, isMergeArchived, survivorOf, HIDDEN_ACCOUNT } from './pickL
 import { linkedAccount } from './railLinks.js';
 import { accountNote } from './importLinks.js';
 import { mergePlacement, namesApart } from './accountParent.js';
+import { OWNER_NAME_KEYS, ownerIdOf, ownerLineWords } from './recordOwner.js';
 
 const idOf = (v) => (v == null || v === '' ? null : String(v));
 const has = (v) => String(v ?? '').trim() !== '';
@@ -109,4 +110,24 @@ export function companyOption(contact, accounts) {
     }
     const byId = new Map(list.map((a) => [a.id, a]));
     return { text, note: accountNote(acc, byId) };
+}
+
+// ── The owner, in both windows (§0.368, F-8) ───────────────────────────────────────────────────────────────────────────
+// A merge's Owner (an account's) or Assigned rep (a contact's) is a member by id: two records one member owns are no
+// conflict, whatever names they carry (a renamed member's two spellings asked which to keep, and either kept the same
+// owner); a survivor a member owns by id is never filled from the record merged away. Each side is drawn as its owner
+// by id (Q4's words; the team's load words while it was not read — `unread`), never the stored text. What is sent is
+// unchanged — the stored name, which merge.mjs pairs with that record's owner id (mergedOwnerId; its pick by name is
+// "Left by §0.368": two members of one stored name are not asked, the survivor's kept, as before). { kind: 'conflict' | 'fill' | null, sv, av, svShown, avShown }.
+export function ownerCase(surv, arch, entity, byId, { unread = '' } = {}) {
+    const key = OWNER_NAME_KEYS[entity];
+    if (!key) throw new Error(`ownerCase: no owner on '${entity}'`);
+    const s = ownerIdOf(surv), a = ownerIdOf(arch);
+    const sv = surv?.[key], av = arch?.[key];
+    const shownOf = (r) => ownerLineWords(r, byId, entity, unread) || 'Unassigned';
+    const out = (kind) => ({ kind, sv, av, svShown: shownOf(surv), avShown: shownOf(arch) });
+    if (s && a && s === a) return out(null);
+    if (has(sv) && has(av) && norm(sv) !== norm(av)) return out('conflict');
+    if (s && a && !has(sv) && has(av)) return out('conflict');   // a survivor owned by id with no name stored: asked
+    return out(!has(sv) && !s && has(av) ? 'fill' : null);
 }

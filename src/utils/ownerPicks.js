@@ -9,9 +9,11 @@
 // list, the Leads tab's picker, Distribute and Auto-assign, the deal window's Sales Rep, the contact rail's Assign Rep
 // and the task rail's Assigned To. A held value the picks leave out is drawn as itself, disabled — seen, never picked
 // anew (state §0.320) — and an untouched save keeps it (the server never asks a held name).
-// The account rail's Assign Rep is not an owner: it is a typed label with a box of its own (state §0.356 — an account's
-// owner is its `ownerId`, which no single account save names, the owner rule never asking the label). Its suggestions
-// are narrowed to the same members as a courtesy, its held label said beside it; its typeahead still takes any text.
+// The account rail's Assign Rep is not an owner: it is a typed label with a box of its own (state §0.356; rep-deals Q10 A —
+// the owner rule never asks the label). Since §0.368 (A2) an account's owner, its `ownerId`, is picked on the rail by id —
+// the Owner select beside the Assign Rep, on the rule below — and an untouched Owner sends neither owner key. The Assign
+// Rep's suggestions stay as built (a courtesy list; it takes any text), and a name they leave out is said as kept,
+// never as "not an active member" — it may be an Admin's or a Manager's (HELD_LABEL_WORDS; F-6 of the §0.368 critique).
 //
 // Pure: the team list's rows as the screens hold them (users.mjs flatten — `active`, `clerkUserId` and the profile's `status` on the row).
 //
@@ -49,6 +51,9 @@ export const heldOwnerPick = (held, names) => {
 export const HELD_OWNER_WORDS = 'not an active member — kept as it is; pick an active member to change it';
 // Beside a held owner who IS an active member, not offered to this viewer (the review of §0.366).
 export const HELD_MEMBER_WORDS = 'kept as it is';
+// Beside the account rail's Assign Rep (a typed label) when its suggestions leave the name out (§0.368, F-6): it says
+// nothing of who the name is — the list leaves out every active Admin and Manager, and telling would decide by a name.
+export const HELD_LABEL_WORDS = 'kept as it is — not one of the names offered here';
 
 // ── §0.366: by id ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -85,11 +90,15 @@ export const HELD_NAME = '__held_name__';
 
 // What a picker holds that its options leave out, drawn as itself, disabled (state §0.320): { value, label } — a
 // `named` owner, a former member's id, a member who may not own anew; null for none or an option.
-export function heldOwnerOption(record, entity, options, users) {
+// `unread` (§0.368, F-10 — unreadWords(loads, ['users'])): while the team was not read every owner reads as a former
+// member; the stored owner is drawn as the load's words instead, and the screen holds its picker (disabled) meanwhile.
+export function heldOwnerOption(record, entity, options, users, { unread = '' } = {}) {
     const shown = ownerShownOf(record, rosterById(users), entity);
     if (shown.kind === 'none') return null;
+    if (shown.kind !== 'named' && (options || []).some((o) => o.value === shown.id)) return null;
+    // The team not read (§0.368, F-10): the owner held as the load's words — no member, name or former member judged yet.
+    if (unread) return { value: shown.kind === 'named' ? HELD_NAME : shown.id, label: unread };
     if (shown.kind === 'named') return { value: HELD_NAME, label: `${shown.name} (not a member) — kept as it is; pick a member to change it` };
-    if ((options || []).some((o) => o.value === shown.id)) return null;
     if (shown.kind === 'former') return { value: shown.id, label: `${ownerWords(shown)} — kept as it is; pick a member to change it` };
     // An active member the viewer is not offered (a viewer offered herself alone): kept, never called inactive (the review).
     if (mayOwnRecords(rosterById(users).get(shown.id))) return { value: shown.id, label: `${shown.name} — ${HELD_MEMBER_WORDS}` };
@@ -128,10 +137,11 @@ export function ownerSaveOf({ picked, opened, create, entity }) {
 }
 
 // The blank a record's picker offers (the review of §0.366; Q6 "Screen only"): an edit may take the owner off
-// (Unassigned) — a contact's only for a role reading the whole org, a Sales Rep offered herself alone; a create opens on
-// the viewer, "Me" (the server's caller) only where the viewer is not offered. Null offers none.
+// (Unassigned) — a contact's and, since §0.368, an account's only for a role reading the whole org, a Sales Rep offered
+// herself alone (Jeff, 18 Dec: "Screen only, file it"); a create opens on the viewer, "Me" (the server's caller) only
+// where the viewer is not offered. Null offers none.
 export function ownerBlankOf({ entity, create, wholeOrg = false, options, me }) {
-    if (!create) return entity === 'contact' && !wholeOrg ? null : 'Unassigned';
+    if (!create) return (entity === 'contact' || entity === 'account') && !wholeOrg ? null : 'Unassigned';
     const offered = typeof me === 'string' && !!me && (options || []).some((o) => o.value === me);
     return offered ? null : 'Me';
 }
@@ -147,6 +157,17 @@ export const lostMovedWords = (current) => {
 // Auto-assign's one notice of the leads someone assigned after the list loaded (Q1): never one toast per lead.
 export const autoAssignTallyWords = (done, moved) =>
     `${done} lead${done === 1 ? '' : 's'} assigned. ${moved} ${moved === 1 ? 'had been assigned by someone else after this list loaded — left as it is' : 'had been assigned by someone else after this list loaded — left as they are'}.`;
+
+// A new record's seed, split (§0.368, F-1): the member it names — read once, for the picker to open on when it offers
+// them — and the rest of the form, without the seed's owner keys. A create sends ownerSaveOf's owner keys alone: a seed's
+// `ownerId` left in the form went out beside a picker reading "Me" (the team not read yet, or the member not offered), and
+// the task landed on the viewed rep while the rail said it was the viewer's.
+export function seedOwnerOf(seed, entity) {
+    const nameKey = OWNER_NAME_KEYS[entity];
+    if (!nameKey) throw new Error(`seedOwnerOf: no owner on '${entity}'`);
+    const { ownerId, fromOwnerId: _from, ownerNote: _note, [nameKey]: _name, ...form } = seed || {};
+    return { ownerId: memberIdOf(ownerId), form };
+}
 
 // The owner a stale refusal names (dbWrite's `current`), as a picker's opened value: its id, else none.
 export const adoptedOwnerOf = (current) => (current && typeof current.ownerId === 'string' && current.ownerId ? current.ownerId : '');

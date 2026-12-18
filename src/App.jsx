@@ -15,7 +15,7 @@ import { featureOn, dealScoreView, withDealScores } from './utils/dealScore.js';
 import { quarterOf, fiscalStartOf } from './utils/quarters';
 import { reminderStep, dueStep, taskBellEntries } from './utils/taskAlerts.js';
 import { isDispatcher, isTechnician, canUseDispatch } from './utils/roles.js';
-import { slicedTo } from './utils/viewingSlice.js';
+import { slicedTo, pendingMoveOf, arrivalOf, sliceSeedOf } from './utils/viewingSlice.js';
 import { initialOpportunities, productOptions } from './utils/constants';
 import { orgStages } from './utils/stages.js';
 import { useSettings } from './hooks/useSettings';
@@ -584,6 +584,9 @@ loadMyProfile(organization?.id || null);
     // The guarded tab switch (navigateTo, below — state §0.170) for the shortcuts,
     // read at key time, so the handler needs no dependency on unsaved state.
     const navigateToRef = useRef(null);
+    // The Viewing slice and the tab at this render, for the N / O / T keys' seeds (§0.368, A1) — read at key time, as
+    // navigateToRef is, so the handler needs no dependency on either.
+    const sliceNowRef = useRef({ rep: null, tab: null });
     // The layers open at this render (openLayers, below — state §0.189), for the Escape:
     // read at key time, as navigateToRef is.
     const openLayersRef = useRef(null);
@@ -672,6 +675,8 @@ loadMyProfile(organization?.id || null);
             switch (e.key) {
                 case 'n': case 'N':
                     e.preventDefault();
+                    // Under a slice, on the board, the new deal opens on the viewed rep by id (§0.368; null clears a stale seed).
+                    setNewDealSeed(sliceSeedOf(sliceNowRef.current.rep, { kind: 'deal', tab: sliceNowRef.current.tab }));
                     setEditingOpp(null); setShowModal(true);
                     break;
                 case 'a': case 'A':
@@ -684,6 +689,8 @@ loadMyProfile(organization?.id || null);
                     break;
                 case 't': case 'T':
                     e.preventDefault();
+                    // Under a slice, on the Tasks tab, the new task opens on the viewed rep by id (§0.368).
+                    setEditingTask(sliceSeedOf(sliceNowRef.current.rep, { kind: 'task', tab: sliceNowRef.current.tab }));
                     setTaskRailId('new'); setTaskRailMode('new');
                     break;
                 case '1':
@@ -707,7 +714,8 @@ loadMyProfile(organization?.id || null);
                         // The new deal opens only once the pipeline is open — not over the guard.
                         e.preventDefault();
                         const askedOrg = requestOrg();
-                        if (navigateToRef.current('pipeline')) setTimeout(() => { if (!stillOrg(askedOrg)) return; setEditingOpp(null); setShowModal(true); }, 100);
+                        // On the board it opens on: a slice standing seeds it with the viewed rep by id (§0.368).
+                        if (navigateToRef.current('pipeline')) setTimeout(() => { if (!stillOrg(askedOrg)) return; setNewDealSeed(sliceSeedOf(sliceNowRef.current.rep, { kind: 'deal', tab: 'pipeline' })); setEditingOpp(null); setShowModal(true); }, 100);
                     }
                     break;
                 case '/':
@@ -1638,17 +1646,29 @@ loadMyProfile(organization?.id || null);
     // nav dropped an unsaved edit without a word. Moves made on load (an org
     // switch, a deep link, a Dispatcher's landing) use the raw setter — nothing
     // is unsaved then. Returns whether the tab changed.
-    const navigateTo = React.useCallback((tab) => {
+    // A move may carry the Viewing slice (§0.368, A1; viewingSlice.js pendingMoveOf / arrivalOf): Sales Manager's
+    // "Pipeline" asks for the board with `{ viewing: <the rep's app id> }`, and the slice is set only as the move is taken — at
+    // once, or by the guard's Save and continue / Discard and continue; Stay here drops both, and a move pressed in an org
+    // since left does nothing. It set the slice before asking, so Stay here left the board's next visit sliced, unsaid.
+    const arrive = React.useCallback((move) => {
+        const arrival = arrivalOf(move, requestOrg());
+        if (!arrival) return;
+        if (arrival.setsSlice) setViewingRep(arrival.viewing);
+        setActiveTab(arrival.tab);
+    }, [setActiveTab, setViewingRep]);
+    const navigateTo = React.useCallback((tab, opts) => {
+        const move = pendingMoveOf(tab, opts, requestOrg());
         if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirty && tab !== activeTab) {
-            setPendingNavTab(tab);
+            setPendingNavTab(move);
             setNavGuardFailed(false);
             setShowNavGuard(true);
             return false;
         }
-        setActiveTab(tab);
+        arrive(move);
         return true;
-    }, [activeTab, settingsDirty, setActiveTab]);
+    }, [activeTab, settingsDirty, arrive]);
     navigateToRef.current = navigateTo;
+    sliceNowRef.current = { rep: viewingRep, tab: activeTab };
 
     // Which layers are open, by their names in the Escape order (state §0.186): a layer
     // that takes its own Escape passes it on while one above it is open (escapeBlocked),
@@ -1694,15 +1714,15 @@ loadMyProfile(organization?.id || null);
         setNavGuardSaving(false);
         setSettingsDirty(false);
         setShowNavGuard(false);
-        if (pendingNavTab) { setActiveTab(pendingNavTab); setPendingNavTab(null); }
-    }, [pendingNavTab, setActiveTab]);
+        if (pendingNavTab) { arrive(pendingNavTab); setPendingNavTab(null); }
+    }, [pendingNavTab, arrive]);
 
     const navGuardDiscard = React.useCallback(() => {
         setSettingsDirty(false);
         setNavGuardFailed(false);
         setShowNavGuard(false);
-        if (pendingNavTab) { setActiveTab(pendingNavTab); setPendingNavTab(null); }
-    }, [pendingNavTab, setActiveTab]);
+        if (pendingNavTab) { arrive(pendingNavTab); setPendingNavTab(null); }
+    }, [pendingNavTab, arrive]);
 
     const navGuardCancel = React.useCallback(() => {
         setShowNavGuard(false);

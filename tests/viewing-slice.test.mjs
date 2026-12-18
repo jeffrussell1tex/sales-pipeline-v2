@@ -5,6 +5,8 @@
 //     Mine or All says — and each says so in a banner with the rep's current name and a Clear;
 //   - Home, Reports and Quick log never read it: App hands them the lists the caller may see, unsliced.
 // VS1 the rule (src/utils/viewingSlice.js); VS2 the board and VS3 the Tasks tab, RENDERED; VS4 who reads and sets it.
+// Since §0.368 (A1): VS7 the slice set only as its move is taken (the leave guard's Stay here sets none), App's handlers
+// run as written; VS8 a new deal and a new task under a slice open on the viewed rep by id, the window deciding.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -13,7 +15,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { slicedTo, viewingNameOf, viewingWords, UNKNOWN_MEMBER } from '../src/utils/viewingSlice.js';
+import { slicedTo, viewingNameOf, viewingWords, UNKNOWN_MEMBER, pendingMoveOf, arrivalOf, sliceSeedOf, sliceSeedNoteOf, SLICE_SCREENS } from '../src/utils/viewingSlice.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -142,22 +144,27 @@ test('VS3 the Tasks tab: a rep\'s slice is that rep\'s own open tasks and logs b
 
 test('VS4 who sets and reads the slice: Sales Manager by app id; Pipeline and Tasks alone draw it; App narrows no list to it', () => {
     const walk = (d) => readdirSync(new URL(d, ROOT), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}${e.name}/`) : /\.(jsx?|mjs)$/.test(e.name) ? [d + e.name] : []));
-    // ViewingBar.jsx — the old bar, its slice by name — is drawn nowhere: nothing imports it (its App import went in
-    // §0.354; rebuilding the bar is filed, DESIGN.md §6 "Filed instead of built"). Held to that, it is left out of the scans below.
-    const BAR = 'src/components/ui/ViewingBar.jsx';
-    const files = walk('src/').filter((f) => f !== BAR).map((f) => [f, read(f)]);
+    // ViewingBar.jsx — the old bar, its slice by name — was drawn nowhere and imported by nothing; deleted in §0.368 (A4).
+    // Rebuilding a bar is filed (DESIGN.md §6 "Filed instead of built"); none may come back by name.
+    const files = walk('src/').map((f) => [f, read(f)]);
+    assert.ok(!files.some(([f]) => /ViewingBar\.jsx?$/.test(f)), 'REGRESSION (§0.368): the dead Viewing bar is back on disk');
     assert.deepEqual(files.filter(([, s]) => /from ['"][^'"]*ViewingBar(?:\.jsx?)?['"]|import\(['"][^'"]*ViewingBar/.test(s)).map(([f]) => f), [], 'REGRESSION: the old Viewing bar is imported again — it sets the slice by name');
     const sets = files.flatMap(([f, s]) => (s.match(/setViewingRep\([^)]*\)/g) || []).map((m) => `${f} ${m}`)).sort();
+    // Repointed in §0.368 (A1): Sales Manager asks for the board with the slice (setActiveTab('pipeline', { viewing })), and
+    // App sets it as the move is taken (arrive; VS7 runs it) — never on the leave guard's Stay here.
     assert.deepEqual(sets, [
+        'src/App.jsx setViewingRep(arrival.viewing)',
         'src/Tabs/PipelineTab.jsx setViewingRep(null)',
-        'src/Tabs/SalesManagerTab.jsx setViewingRep(rs.rep.id)',
-        'src/Tabs/SalesManagerTab.jsx setViewingRep(rs.rep.id)',
         'src/Tabs/TasksTab.jsx setViewingRep(null)',
-    ], 'REGRESSION (§0.354): the slice set by anything but a rep\'s app id, or cleared elsewhere');
+    ], 'REGRESSION (§0.354, §0.368): the slice set by anything but a taken move\'s app id, or cleared elsewhere');
+    const presses = files.flatMap(([f, s]) => (s.match(/setActiveTab\('pipeline', \{ viewing: [^}]*\}\)/g) || []).map((m) => `${f} ${m}`)).sort();
+    assert.deepEqual(presses, ['src/Tabs/SalesManagerTab.jsx setActiveTab(\'pipeline\', { viewing: rs.rep.id })', 'src/Tabs/SalesManagerTab.jsx setActiveTab(\'pipeline\', { viewing: rs.rep.id })'],
+        'REGRESSION (§0.354): a press asks for a slice by anything but the rep\'s app id');
     // Every reference to the setter, not only its calls: a setter handed on uncalled (onSelect={setViewingRep}) would set
     // the slice to whatever a picker holds. Each file: the calls above, and one destructure (the hook: made and returned).
     const refs = Object.fromEntries(files.map(([f, s]) => [f, (s.match(/\bsetViewingRep\b/g) || []).length]).filter(([, n]) => n));
-    assert.deepEqual(refs, { 'src/App.jsx': 2, 'src/Tabs/PipelineTab.jsx': 2, 'src/Tabs/SalesManagerTab.jsx': 3, 'src/Tabs/TasksTab.jsx': 2, 'src/hooks/useUIState.js': 2 },
+    // Moved in §0.368: App 2 → 4 (arrive's call and its dependency); Sales Manager 3 → 0 (it asks for the move instead).
+    assert.deepEqual(refs, { 'src/App.jsx': 4, 'src/Tabs/PipelineTab.jsx': 2, 'src/Tabs/TasksTab.jsx': 2, 'src/hooks/useUIState.js': 2 },
         'REGRESSION (§0.354): the slice\'s setter reached by a file, or handed on, beyond its calls');
     const readers = files.filter(([, s]) => /\bviewingRep\b/.test(s)).map(([f]) => f).sort();
     assert.deepEqual(readers, ['src/App.jsx', 'src/Tabs/PipelineTab.jsx', 'src/Tabs/TasksTab.jsx', 'src/hooks/useUIState.js', 'src/utils/viewingSlice.js'],
@@ -165,7 +172,9 @@ test('VS4 who sets and reads the slice: Sales Manager by app id; Pipeline and Ta
     const app = read('src/App.jsx');
     assert.ok(app.includes('    const visibleAllPipelines = (opportunities || []).filter(opp => isRepVisible(opp.salesRep));\n'), 'every pipeline the caller may see, unsliced');
     assert.ok(app.includes('    const visibleTasks = (tasks || []).filter(t => isRepVisible(t.assignedTo));\n'), 'the tasks the caller may see, unsliced');
-    assert.equal((app.match(/\bviewingRep\b/g) || []).length, 3, 'App hands the slice on (its state hook, the context) and the phone\'s Tasks badge reads it');
+    // Moved in §0.368 (3 → 4): the N / O / T keys' seeds read it at key time (sliceNowRef; VS8).
+    assert.equal((app.match(/\bviewingRep\b/g) || []).length, 4, 'App hands the slice on (its state hook, the context), the phone\'s Tasks badge reads it, and the keys\' seeds');
+    assert.ok(app.includes('    sliceNowRef.current = { rep: viewingRep, tab: activeTab };\n'), 'the keys read the slice and the tab of this render');
     assert.ok(app.includes('const overdueCount = slicedTo(visibleTasks, viewingRep, activeOrgId).filter(t => {'),
         'REGRESSION (§0.354; Jeff, 14 Dec: "Follow the slice"): the phone\'s Tasks badge counts what the Tasks tab shows — under a slice the rep\'s own');
     assert.ok(!/viewingTeam|viewingTerritory|applyViewingFilter|allRepNames|allTeamNames|allTerritoryNames|ViewingBar|SliceDropdown/.test(app), 'the dead Team and Territory slices, the unused lists and the bar\'s import are gone');
@@ -183,6 +192,137 @@ test('VS6 a member\'s own new task, kept from the copy sent after an answer that
     assert.equal(isMineOrOpen({ ...sent, orgId: ORG }, ADA.id, { orgId: ORG }), true, 'in its org: the open pool, so Mine keeps it');
     assert.ok(read('src/hooks/useTasks.js').includes('if (data) setTasks(prev => [...prev, data.task || { ...newTask, orgId: askedOrg }]);'),
         'REGRESSION (§0.354): the kept copy carries no org — the member\'s own new task leaves Mine until a reload');
+});
+
+// ── §0.368 (A1 of the rep-deals follow-ups): the slice move as data, and the new-record seeds ─────────────────────────
+
+// App's own handlers, cut as written: `React.useCallback(<fn>, [deps])`, run with useCallback handing the fn back.
+const APP = read('src/App.jsx');
+const callbackOf = (start, end) => {
+    const i = APP.indexOf(start);
+    assert.ok(i >= 0, `App: ${start}`);
+    const j = APP.indexOf(end, i);
+    assert.ok(j > i, `App: ${end}`);
+    return APP.slice(APP.indexOf('React.useCallback(', i), j + end.length - 1);
+};
+const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep]);');
+const NAV = callbackOf('    const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, settingsDirty, arrive]);');
+const SAVE = callbackOf('    const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
+const DISCARD = callbackOf('    const navGuardDiscard = React.useCallback(() => {', '}, [pendingNavTab, arrive]);');
+const CANCEL = callbackOf('    const navGuardCancel = React.useCallback(() => {', '}, []);');
+
+// The leave guard as App holds it: each step builds the handlers over the state of that render, as React would.
+const guardOf = (start) => {
+    const S = { tab: 'salesManager', dirty: true, org: ORG, rep: null, pending: null, guard: false, ...start };
+    const handlers = () => {
+        const scope = {
+            React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org,
+            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; },
+            activeTab: S.tab, settingsDirty: S.dirty, pendingNavTab: S.pending,
+            setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
+            setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
+        };
+        const fnOf = (src, extra = {}) => { const all = { ...scope, ...extra }; return new Function(...Object.keys(all), `return (${src});`)(...Object.values(all)); };
+        const arrive = fnOf(ARRIVE);
+        return { navigateTo: fnOf(NAV, { arrive }), save: fnOf(SAVE, { arrive }), discard: fnOf(DISCARD, { arrive }), cancel: fnOf(CANCEL) };
+    };
+    return { S, h: handlers };
+};
+
+test('VS7 the slice move as data (§0.368, A1): a press asking for the board with the slice sets it only as the move is taken — at once, by Save and continue or Discard and continue; never on Stay here, never in an org since left; a plain move leaves it — RUN as written', async () => {
+    // the rule
+    assert.deepEqual(pendingMoveOf('pipeline', { viewing: KAREN.id }, ORG), { tab: 'pipeline', orgId: ORG, viewing: KAREN.id });
+    assert.deepEqual(pendingMoveOf('tasks', undefined, ORG), { tab: 'tasks', orgId: ORG }, 'a plain move names no slice');
+    assert.deepEqual(pendingMoveOf('pipeline', { viewing: 'Karen Smith' }, ORG), { tab: 'pipeline', orgId: ORG, viewing: null }, 'a name is no member: it clears, never a slice by name');
+    assert.deepEqual(arrivalOf(pendingMoveOf('pipeline', { viewing: KAREN.id }, ORG), ORG), { tab: 'pipeline', setsSlice: true, viewing: KAREN.id });
+    assert.deepEqual(arrivalOf(pendingMoveOf('tasks', {}, ORG), ORG), { tab: 'tasks', setsSlice: false, viewing: null });
+    assert.equal(arrivalOf(pendingMoveOf('pipeline', { viewing: KAREN.id }, ORG), 'org_vs_b'), null, 'pressed in another org: nothing');
+    assert.equal(arrivalOf(null, ORG), null);
+
+    // Stay here (F-4): the move dropped, and the slice with it
+    const stay = guardOf();
+    assert.equal(stay.h().navigateTo('pipeline', { viewing: KAREN.id }), false, 'an unsaved Sales Manager draft: the guard asks');
+    assert.deepEqual([stay.S.guard, stay.S.tab, stay.S.rep, stay.S.pending], [true, 'salesManager', null, { tab: 'pipeline', orgId: ORG, viewing: KAREN.id }], 'held while it asks — nothing set');
+    stay.h().cancel();
+    assert.deepEqual([stay.S.tab, stay.S.rep, stay.S.pending], ['salesManager', null, null],
+        'REGRESSION (§0.368, F-4): Stay here left the slice set — the board\'s next visit was Karen\'s, the banner unexplained');
+    // Discard and continue, Save and continue: the board, sliced
+    const discard = guardOf();
+    discard.h().navigateTo('pipeline', { viewing: KAREN.id });
+    discard.h().discard();
+    assert.deepEqual([discard.S.tab, discard.S.rep, discard.S.pending], ['pipeline', KAREN.id, null], 'Discard and continue: the board, Karen\'s');
+    const save = guardOf();
+    save.h().navigateTo('pipeline', { viewing: KAREN.id });
+    await save.h().save();
+    assert.deepEqual([save.S.tab, save.S.rep, save.S.pending], ['pipeline', KAREN.id, null], 'Save and continue: the board, Karen\'s');
+    // pressed in an org since left: nothing
+    const left = guardOf();
+    left.h().navigateTo('pipeline', { viewing: KAREN.id });
+    left.S.org = 'org_vs_b';
+    left.h().discard();
+    assert.deepEqual([left.S.tab, left.S.rep], ['salesManager', null], 'REGRESSION: another org\'s press sliced this org\'s board');
+    // nothing unsaved: at once; a plain move leaves a slice standing; a name clears it
+    const free = guardOf({ dirty: false });
+    assert.equal(free.h().navigateTo('pipeline', { viewing: DANA.id }), true);
+    assert.deepEqual([free.S.tab, free.S.rep, free.S.guard], ['pipeline', DANA.id, false]);
+    free.h().navigateTo('tasks');
+    assert.deepEqual([free.S.tab, free.S.rep], ['tasks', DANA.id], 'a plain move: the slice as it stands');
+    free.h().navigateTo('pipeline', { viewing: 'Dana Rep' });
+    assert.equal(free.S.rep, null, 'REGRESSION (§0.354): a slice set by a name');
+});
+
+test('VS8 under a slice a new deal (the board\'s buttons, N, O) and a new task (the Tasks button, T) open on the viewed rep by id; the window decides whether it offers them and says why where not, once the team was read — RUN as written', () => {
+    // the rule
+    assert.deepEqual(SLICE_SCREENS, { deal: 'pipeline', task: 'tasks' });
+    assert.deepEqual(sliceSeedOf(KAREN.id, { kind: 'deal', tab: 'pipeline' }), { ownerId: KAREN.id });
+    assert.deepEqual(sliceSeedOf(KAREN.id, { kind: 'task', tab: 'tasks' }), { ownerId: KAREN.id });
+    for (const [rep, kind, tab, why] of [[null, 'deal', 'pipeline', 'no slice'], [KAREN.id, 'deal', 'home', 'another screen'], [KAREN.id, 'task', 'pipeline', 'a task off the Tasks tab'],
+        ['Karen Smith', 'deal', 'pipeline', 'a name'], [KAREN.id, 'lead', 'pipeline', 'no such kind']]) assert.equal(sliceSeedOf(rep, { kind, tab }), null, why);
+    // what the window says of a seed it does not offer (F-2: once the team was read; the load's words while not)
+    const offered = [{ value: KAREN.id, label: KAREN.name }];
+    const seed = { ownerId: KAREN.id };
+    assert.equal(sliceSeedNoteOf('deal', seed, offered, { users: USERS }), null, 'offered: it opens on them, nothing said');
+    assert.equal(sliceSeedNoteOf('deal', null, [], { users: USERS }), null, 'no seed');
+    assert.equal(sliceSeedNoteOf('deal', seed, [], { users: USERS }), 'You are viewing Karen Russell, who cannot be given deals here — choose the Sales Rep.');
+    assert.equal(sliceSeedNoteOf('task', seed, [], { users: USERS }), 'You are viewing Karen Russell, who cannot be given tasks here — this task is yours unless you choose another member.');
+    assert.equal(sliceSeedNoteOf('deal', { ownerId: 'usr_vs_gone' }, [], { users: USERS }), 'You are viewing a member who is no longer in this organization — choose the Sales Rep.');
+    assert.equal(sliceSeedNoteOf('task', { ownerId: 'usr_vs_gone' }, [], { users: USERS }), 'You are viewing a member who is no longer in this organization — this task is yours unless you choose another member.');
+    assert.equal(sliceSeedNoteOf('deal', seed, [], { users: [], unread: 'Loading the team…' }), 'Loading the team…', 'REGRESSION (F-2): a team not read said as "cannot be given deals"');
+
+    // the presses, run as written
+    const lineOf = (file, re) => { const m = read(file).match(re); assert.ok(m, `${file}: ${re}`); return m[1]; };
+    const runPress = (src, scope) => { const did = {}; const all = { ...scope, setEditingOpp: () => {}, setShowModal: (v) => { did.shown = v; }, setTaskRailId: (v) => { did.rail = v; }, setTaskRailMode: () => {},
+        setNewDealSeed: (v) => { did.dealSeed = v; }, setEditingTask: (v) => { did.taskSeed = v; } };
+        new Function(...Object.keys(all), `(${src})();`)(...Object.values(all)); return did; };
+    const addDeal = lineOf('src/Tabs/PipelineTab.jsx', /\n {4}const handleAddNew = (\(\) => \{ setNewDealSeed\(.*\}); *\n/);
+    const addTask = lineOf('src/Tabs/TasksTab.jsx', /\n {4}const handleAddTask = (\(\) => \{ setEditingTask\(.*\}); *\n/);
+    assert.deepEqual(runPress(addDeal, { sliceSeedOf, viewingRep: KAREN.id }), { dealSeed: { ownerId: KAREN.id }, shown: true }, 'REGRESSION (§0.368): + New Deal under Karen\'s slice opened on the viewer');
+    assert.deepEqual(runPress(addDeal, { sliceSeedOf, viewingRep: null }), { dealSeed: null, shown: true }, 'no slice: no seed — a stale one cleared');
+    assert.deepEqual(runPress(addTask, { sliceSeedOf, viewingRep: KAREN.id }), { taskSeed: { ownerId: KAREN.id }, rail: 'new' }, 'REGRESSION (§0.368): + New Task under Karen\'s slice opened on the viewer');
+    assert.deepEqual(runPress(addTask, { sliceSeedOf, viewingRep: null }), { taskSeed: null, rail: 'new' });
+    // the keys: one screen, one result
+    const caseOf = (open) => { const i = APP.indexOf(open); assert.ok(i >= 0, open); return APP.slice(i + open.length, APP.indexOf('                    break;', i)); };
+    const key = (open, now, more = {}) => {
+        const did = {};
+        const all = { e: { preventDefault: () => {}, target: { tagName: 'BODY' } }, sliceSeedOf, sliceNowRef: { current: now },
+            setNewDealSeed: (v) => { did.dealSeed = v; }, setEditingTask: (v) => { did.taskSeed = v; }, setEditingOpp: () => {}, setShowModal: (v) => { did.shown = v; },
+            setTaskRailId: (v) => { did.rail = v; }, setTaskRailMode: () => {}, requestOrg: () => ORG, stillOrg: () => true,
+            navigateToRef: { current: () => true }, setTimeout: (fn) => fn(), ...more };
+        new Function(...Object.keys(all), caseOf(open))(...Object.values(all));
+        return did;
+    };
+    assert.deepEqual(key("case 'n': case 'N':", { rep: KAREN.id, tab: 'pipeline' }), { dealSeed: { ownerId: KAREN.id }, shown: true }, 'N on the board, sliced');
+    assert.deepEqual(key("case 'n': case 'N':", { rep: KAREN.id, tab: 'home' }), { dealSeed: null, shown: true }, 'N elsewhere: the board\'s slice is not there');
+    assert.deepEqual(key("case 't': case 'T':", { rep: KAREN.id, tab: 'tasks' }), { taskSeed: { ownerId: KAREN.id }, rail: 'new' }, 'T on the Tasks tab, sliced');
+    assert.deepEqual(key("case 't': case 'T':", { rep: KAREN.id, tab: 'pipeline' }), { taskSeed: null, rail: 'new' }, 'T elsewhere');
+    assert.deepEqual(key("case 'o': case 'O':", { rep: KAREN.id, tab: 'home' }), { dealSeed: { ownerId: KAREN.id }, shown: true }, 'O opens the board: its slice seeds the deal');
+    assert.deepEqual(key("case 'o': case 'O':", { rep: KAREN.id, tab: 'settings' }, { navigateToRef: { current: () => false } }), {}, 'O held by the leave guard: nothing opened');
+    // the windows decide, once the team was read
+    const om = read('src/components/modals/OpportunityModal.jsx');
+    assert.ok(om.includes("        : seed?.ownerNote || (teamUnread ? null : sliceSeedNoteOf('deal', seed, ownerOpts, { users: settings?.users }))));"), 'the deal window says why it does not open on the viewed rep');
+    assert.ok(om.includes('const start = (!opportunity && seed?.ownerId) || ownerIdOf(opportunity);') && om.includes('if (offered(start)) return start;'), 'the deal window opens on the seed when it offers them');
+    const tr = read('src/components/rails/TaskRail.jsx');
+    assert.ok(tr.includes("setOwnerNote(isNew && !unreadWords(loads, ['users']) ? sliceSeedNoteOf('task', { ownerId: seeded?.ownerId }, opts, { users: settings?.users }) : null);"), 'the task rail says why it does not open on the viewed rep');
 });
 
 test('VS5: this file is graded by the harness (§0.354)', () => {

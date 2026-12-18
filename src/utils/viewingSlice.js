@@ -33,3 +33,48 @@ export const viewingWords = (what, name) => `Viewing ${what} for ${name}`;
 
 // Whom the slice is for while the team has not been read: never "Unknown member" (that says no member holds the id).
 export const MEMBER_NOT_READ = 'a member';
+
+// ── §0.368 (A1 of the rep-deals follow-ups; OPEN_ITEMS "Filed by B4") ────────────────────────────────────────────────
+// A move that carries the slice. Sales Manager's "Pipeline" and "Their pipeline" ask App for the board WITH the slice
+// (the move's `{ viewing: <the rep's app id> }`). Until §0.368 they set it themselves before the move, and the leave
+// guard's Stay here (an unsaved Sales Manager draft) dropped the move and left the slice set with no banner. The slice
+// is set only once its move is taken — at once, or by the guard's Save and continue / Discard and continue — never on
+// Stay here (the move dropped), never in an org since left; a plain move carries none and leaves a slice as it stands.
+export const pendingMoveOf = (tab, opts, orgId) => ({
+    tab, orgId: orgId ?? null,
+    ...(opts && Object.hasOwn(opts, 'viewing') ? { viewing: memberIdOf(opts.viewing) } : {}),
+});
+// What a taken move does in the org on screen: null — nothing (none held, or pressed in another org); else its tab, and
+// whether it sets the slice and to whom — a move naming `viewing` sets it, to the member's app id; one that is no app id
+// (a name) clears it, never a slice by name; a move naming none leaves the slice as it stands.
+export function arrivalOf(pending, orgId) {
+    if (!pending || pending.orgId !== (orgId ?? null)) return null;
+    return { tab: pending.tab, setsSlice: Object.hasOwn(pending, 'viewing'), viewing: pending.viewing ?? null };
+}
+
+// Under a slice a new deal made on the board, and a new task made on the Tasks tab, open on the viewed rep by app id
+// (OPEN_ITEMS "Filed by B4"; the buttons and the N / O / T keys on those screens alike). The seed names the member alone —
+// the window decides whether it offers them, and says why where it does not (sliceSeedNoteOf). Null with no slice, or
+// on any other screen — which also clears a seed left from before.
+export const SLICE_SCREENS = Object.freeze({ deal: 'pipeline', task: 'tasks' });
+export function sliceSeedOf(viewingRep, { kind, tab } = {}) {
+    const id = memberIdOf(viewingRep);
+    if (!id || SLICE_SCREENS[kind] !== tab) return null;
+    return { ownerId: id };
+}
+
+// What a new record's window says of a slice seed it does not offer (a deactivated rep, an invitation, a member removed
+// since): null when it offers them (it opens on them) or has no seed; while the team was not read, the load's words
+// (`unread`, unreadWords(loads, ['users'])) — an unread team offers no one, so it is never "cannot be given" (F-2).
+export function sliceSeedNoteOf(kind, seed, options, { users, unread = '' } = {}) {
+    const id = memberIdOf(seed?.ownerId);
+    if (!id || (options || []).some((o) => o.value === id)) return null;
+    if (unread) return unread;
+    const name = viewingNameOf(id, users);
+    if (kind === 'deal') return name === UNKNOWN_MEMBER
+        ? 'You are viewing a member who is no longer in this organization — choose the Sales Rep.'
+        : `You are viewing ${name}, who cannot be given deals here — choose the Sales Rep.`;
+    return name === UNKNOWN_MEMBER
+        ? 'You are viewing a member who is no longer in this organization — this task is yours unless you choose another member.'
+        : `You are viewing ${name}, who cannot be given tasks here — this task is yours unless you choose another member.`;
+}

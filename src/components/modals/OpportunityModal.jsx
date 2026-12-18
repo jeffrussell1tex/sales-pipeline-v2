@@ -29,6 +29,7 @@ import { painPointGroups } from '../../utils/painPoints.js';
 // The Sales Rep by id (state §0.366): the members Pipeline offers + you, those who may own a deal named anew; the held one drawn
 // as itself; a save sends the id and the owner the window opened on, never a name.
 import { ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf } from '../../utils/ownerPicks.js';
+import { sliceSeedNoteOf } from '../../utils/viewingSlice.js';
 import { ownerIdOf } from '../../utils/recordOwner.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
 
@@ -1088,7 +1089,9 @@ export default function OpportunityModal({
     const { escapeBlocked } = useApp();     // the Escape order (state §0.252)
     // Who may be given the deal (state §0.366; Q16 A "Pipeline's rule + you"): counted over the deals the role sees, every
     // pipeline (visibleAllPipelines), in this org; a Sales Rep herself alone (Q13 A).
-    const { myIdHere, activeOrgId, canSeeAll: seesAll, visibleAllPipelines } = useApp();
+    const { myIdHere, activeOrgId, canSeeAll: seesAll, visibleAllPipelines, loads: ownerLoads } = useApp();
+    // While the team was not read (§0.368, F-10): the Sales Rep held, the load's words beside it and as the held owner.
+    const teamUnread = unreadWords(ownerLoads, ['users']);
     const [addedRepIds, setAddedRepIds] = useState([]);   // the members '+ New Rep' made here, offered by the same rule
     const ownerOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: addedRepIds });
     const offered = (id) => !!id && ownerOpts.some((o) => o.value === id);
@@ -1187,8 +1190,10 @@ export default function OpportunityModal({
         if (offered(start)) return start;
         return !seesAll && offered(myIdHere) ? myIdHere : '';
     });
-    // Why a new deal's Sales Rep opened empty (a Convert of a lead whose owner cannot be given deals here, A8); kept until a pick.
-    const [ownerNote, setOwnerNote] = useState(() => (!opportunity?.id && seed?.ownerNote) || null);
+    // Why a new deal's Sales Rep opened empty (a Convert of a lead whose owner cannot be given deals here, A8; a slice's rep
+    // the window does not offer, said once the team was read — §0.368, F-2); kept until a pick.
+    const [ownerNote, setOwnerNote] = useState(() => (opportunity?.id ? null
+        : seed?.ownerNote || (teamUnread ? null : sliceSeedNoteOf('deal', seed, ownerOpts, { users: settings?.users }))));
     const [selectedContacts, setSelectedContacts]       = useState(() => listedContacts(opportunity?.contacts).map((t) => t.raw));
     const [selectedContactIds, setSelectedContactIds]   = useState(opportunity?.contactIds || []);
     const [nestedModal, setNestedModal]                 = useState(null);
@@ -1251,7 +1256,7 @@ export default function OpportunityModal({
     const teamMembers = (settings?.users || []).map(u => u.name).filter(Boolean).sort();
     // The owner the deal holds that the choices leave out — a deactivated member, a former one, a name no member holds — is
     // drawn as itself, disabled (§0.320); a save that leaves it keeps it (state §0.365's review, §0.366).
-    const heldOwner = opportunity?.id ? heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users) : null;
+    const heldOwner = opportunity?.id ? heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users, { unread: teamUnread }) : null;
 
     // The member '+ New Rep' made, picked by id once (state §0.193, §0.366) — only while they may be given a deal: an
     // invitation not yet joined is said, never shown picked (the select would draw its first member).
@@ -1916,9 +1921,9 @@ export default function OpportunityModal({
                                         <div style={{ position: 'relative' }}>
                                             <label style={fieldLabelStyle}>Sales Rep *</label>
                                             <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Sales Rep"
-                                                invalid={!!validationErrors.salesRep} style={inputStyle(validationErrors.salesRep)}
+                                                invalid={!!validationErrors.salesRep} style={inputStyle(validationErrors.salesRep)} disabled={!!teamUnread}
                                                 onChange={(v) => { setOwnerPick(v); setOwnerNote(null); if (validationErrors.salesRep) setValidationErrors(prev => { const n = { ...prev }; delete n.salesRep; return n; }); }}/>
-                                            {ownerNote && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{ownerNote}</div>}
+                                            {(teamUnread || ownerNote) && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{teamUnread || ownerNote}</div>}
                                             {validationErrors.salesRep && <div className="opp-field-error" style={{ color: T.danger, fontSize: 11, fontWeight: 600, marginTop: 3, fontFamily: T.sans }}>⚠ {validationErrors.salesRep}</div>}
                                             {/* '+ New Rep' where a member may be made and given a deal (an Admin or a Manager; §0.366). */}
                                             {seesAll && onAddRep && (

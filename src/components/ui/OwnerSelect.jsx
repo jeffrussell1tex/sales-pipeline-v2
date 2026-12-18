@@ -1,6 +1,7 @@
 // OwnerSelect — the one member picker of a record's owner (state §0.366; B12c-f of docs/design/rep-deals/DESIGN.md;
 // OPEN_ITEMS "Left by §0.365" (a), (h), (j)): the deal window's Sales Rep, the task rail's Assigned To and the contact
-// rail's Assign Rep. A select of members BY ID (src/utils/ownerPicks.js — ownerOptionsOf / taskOwnerOptionsOf), as the
+// rail's Assign Rep; since §0.368 the account rail's Owner, each held while the team is not read (`disabled`), and the
+// SPIFF claim window's member (spiffClaims.js claimRepOptionsOf, §0.367) — tests/owner-picks.test.mjs names every one. A select of members BY ID (src/utils/ownerPicks.js — ownerOptionsOf / taskOwnerOptionsOf), as the
 // house's other by-id member pickers are (Pipeline's Rep box, Accounts' Owner, a member's manager): no free text, so no
 // name nobody holds can be typed, and no popover.
 //
