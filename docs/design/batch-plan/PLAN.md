@@ -557,6 +557,8 @@ After: Rep-deals follow-ups A1: the Viewing slice prefill and its Keep-editing e
 
 From Jeff: Nothing beyond the NOW picker answer.
 
+**Decided 18 Dec (Jeff; steps 27-30 built as one batch, state §0.368):** a Sales Rep's account Owner picker offers herself alone, and the server is not gated: "Screen only, file it (Recommended)" — as contacts, 17 Dec Q6; filed. The Assign Rep stays a typed name with its own filter (rep-deals ANSWERS.md Q10 A, 13 Dec) — "and the Assign Rep by id" below is not built.
+
 - `new/account-owner-picker` — No screen can change an account's owner (the rail edits only the typed Assign Rep): an account Owner picker by member id, and the Assign Rep by id (DESIGN.md §6 'account Assign Rep by id plus an account Owner picker') *(new (critics 9, 25, 29; 'Filed by B6' (b); DESIGN.md §6))*
 
 ### 29. Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell
@@ -568,6 +570,8 @@ The 'Filed by B6' screens (n=20): an account's owner drawn by id in AppHeader se
 After: Rep-deals follow-ups A2: an account Owner picker.
 
 From Jeff: The former-member cell.
+
+**Decided 18 Dec (Jeff):** the no-owner note: "Reports line (Recommended)" — one line on Reports for Admins and Managers viewing the whole company, "Won Revenue includes N won deals ($X) with no member owner — they count toward no one's attainment."; no figure changes; not on Sales Manager.
 
 - `new/owner-by-id-other-screens` — An account's owner is still drawn by its stored name in AppHeader search (:553, :572), MeetingPrepPanel.jsx:162, MergeReviewModal.jsx:202 and DuplicateScanView.jsx:23 - draw the owner by id (ownerShownOf / ownerWords) *(new (critics 9 and 25; OPEN_ITEMS §1 item 8 'Filed by B6' (a)))*
 - `new/mine-unassigned-former-owned` — Under Mine, Accounts' 'Unassigned' shows no account owned by a former member (hasNoMemberOwner vs isMineOrOpen) *(new (critics 9 and 25; 'Filed by B6' (f)))*
@@ -594,6 +598,8 @@ From Jeff: Nothing beyond the NOW picker answer.
 DESIGN.md §6's writes 'only after B12a-f': the rename carry, the import gates, the by-name stamps and the rename's dealAssigned.
 
 After: Rep-deals follow-ups A4: the other owner pickers on one role rule.
+
+**Decided 18 Dec (Jeff):** imports: "All four imports (Recommended)" — leads, deals, contacts and accounts follow the single saves' owner rule (a named owner an active, joined member; a Sales Rep's leads or deals file names only herself), the file checked whole first; an owner a file names who cannot own records (no such member, deactivated, invited and not joined, a name two members share): "Refuse whole file (Recommended)" — nothing saved, the rows named; a deals file's blank owner the importer's; a leads import row with no owner: "As creating one (Recommended)" — a Sales Rep's hers, an Admin's or Manager's the unassigned pool. The rename carry is not built: a stored name is kept as history, never rewritten (rep-deals ANSWERS.md Q4 A, 13 Dec).
 
 - `new/member-rename-carry` — A member rename carries the new name onto the rows they own in the rename's own batch (_memberRename.mjs), built only after B12a-f *(new (critic 29; DESIGN.md §6))*
 - `new/import-rep-assignment-gate` — The bulk POSTs' rep-assignment gate on imports (leads.mjs:130-158, :176-178; opportunities.mjs:391-397) by member id, as the single saves' owner rule *(new (critic 29; DESIGN.md §6))*
