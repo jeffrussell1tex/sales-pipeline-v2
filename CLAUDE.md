@@ -176,6 +176,7 @@ One commit per verified batch; doc patch in the same commit.
   Since §0.364 the report engine and deliveries (B11): a report's owners by id, an email what its owner's Reports tab shows, its slot taken before any send (guide §18b179 rule 15).
   Since §0.365 the owner a save names (B12a, B12b): one rule for deals (bulk PUT too), tasks, leads, contacts and accounts — an active, joined member of this org, by id where an id is named anew, their roster name written beside it; a name for no member, a deactivated member or an invitation refused in words, a held name never asked, an id beside another member's name a 409 `stale`; a Sales Rep's deal names only themselves; the screens offer only who may own (`decideOwner`, src/utils/ownerDecide.js; `ownerPicksOf`, src/utils/ownerPicks.js; guide §18b179 rule 16; THE GUARD, tests/owner-decide.test.mjs).
   Since §0.366 the pickers (B12c-B12f): the deal window, the task and contact rails and the Leads pickers send the owner by id with the owner they opened on, an untouched one neither (`OwnerSelect`, `ownerSaveOf`, src/utils/ownerPicks.js); a pick from an owner since changed a 409 `stale` with `current`, the window keeping every edit; the deals CSV import checked whole by `?check=true` before any write; the round-robin to reps and lead owners (guide §18b179 rule 17; THE GUARD, tests/owner-pickers.test.mjs, tests/owner-picks.test.mjs, tests/owner-decide.test.mjs, tests/integration/owner-picks.itest.mjs).
+  Since §0.367 a SPIFF claim (B13 and its endpoint's hardening): its member by app id, `spiff_claims.rep_id` — one filed before it by the name it holds until the backfill; read by an Admin and a Manager whole, a Sales Rep her own, every other role none (`claimReadOf`; ANSWERS-2 Q4 A); its figures the server's, from the SPIFF and the deal as stored; a new claim on an active SPIFF and, where it names a deal, a Closed Won one (a claim with no deal still allowed), a Sales Rep's only on her own deal by owner id, an Admin's or a Manager's for the member picked by id; its status forward only, its deal, SPIFF, member and figures fixed (src/utils/spiffClaims.js; guide §18b179 rule 18; THE GUARD, tests/spiff-claims.test.mjs, tests/record-owner.test.mjs, tests/integration/spiff-claims.itest.mjs).
 - Role gate is an allowlist (`APP_ROLES` / `isAppRole`); unrecognised values
   are denied. Stored role `'User'` displays as "Sales Rep" — never conflate.
 - Managers: server-side `canSeeAll` hands them the whole org; three narrow
@@ -328,8 +329,8 @@ One commit per verified batch; doc patch in the same commit.
   location id; Dispatch's technician, vehicle, equipment unit, service
   plan or job id, a time-off block's type (an entry of the org's
   time-off types, the defaults where it saved none; §0.322, guide
-  §18b154); a SPIFF claim's deal and SPIFF (an entry of the org's
-  SPIFF list), a quote line's product, an automation's task assignee (a
+  §18b154); a SPIFF claim's deal, SPIFF (an entry of the org's
+  SPIFF list) and member (an Admin's or a Manager's pick, by id; §0.367), a quote line's product, an automation's task assignee (a
   member); a member's team (an entry of the org's teams list), manager (a
   member of the org, never themselves) and pinned reports (saved reports
   of the org)) must name a live row of the org
@@ -451,7 +452,7 @@ One commit per verified batch; doc patch in the same commit.
   whole, so text the app builds or copies is cut where it is written, on the server, by the column itself
   (`fitColumn(table.col, value)`, src/utils/columnFit.js — a rule's task title, a merge log's names, a document
   link's record name, an inbound author, a quote's and a service location's names, an account's territory, rep,
-  segment, industry and vertical, a contact's persona, a member's team and territory, a SPIFF claim's name);
+  segment, industry and vertical, a contact's persona, a member's team and territory, a SPIFF claim's names — `repName`, `spiffName`, `opportunityName`, `account`, `approvedBy`);
   a screen that builds a name cuts it too (`fitWithTail`, `COLUMN_MAX`); a Settings list's name named anew
   longer than the column it is copied into is a 400 naming the list (`listNamesRefused` over
   `LIST_NAME_LIMITS`; a held one never asked, a plain-string entry its own name where the screens read one so);

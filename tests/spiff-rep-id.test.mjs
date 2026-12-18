@@ -56,3 +56,21 @@ test('db/apply-spiff-rep-id.mjs: what it built is read back — type, nullable, 
         'if (!/\\(org_id, rep_id\\)/.test(ix.def)) throw',
     ]) assert.ok(readBack.includes(check), check);
 });
+
+test('db/schema.ts names what the script built — rep_id text, nullable, no default, and the index on (org_id, rep_id) by the same name; the integration suites refuse a test database without it (§0.367)', () => {
+    const schema = read('db/schema.ts');
+    const table = schema.slice(schema.indexOf("export const spiffClaims = pgTable('spiff_claims', {"), schema.indexOf(']);', schema.indexOf("export const spiffClaims = pgTable('spiff_claims', {")));
+    assert.ok(table.length > 0, 'the table');
+    assert.match(table, /\n    repId:\s+text\('rep_id'\),/, 'a nullable text column, no default — as the ALTER added it');
+    assert.ok(!/repId:[^\n]*(notNull|default)/.test(table), 'never NOT NULL, never a default');
+    const script = code(read('db/apply-spiff-rep-id.mjs'));
+    const name = /const INDEX = '([^']+)';/.exec(script)[1];
+    assert.ok(table.includes(`index('${name}').on(t.orgId, t.repId),`), 'the index the script built, by its name, on its columns');
+    const guard = read('tests/integration/_schema-guard.mjs');
+    assert.ok(guard.includes("['spiff_claims', 'rep_id'],"), 'REQUIRED names it');
+});
+
+test('this file is graded by the harness (§0.367)', () => {
+    const suites = readFileSync(new URL('../scripts/mutate-import.mjs', import.meta.url), 'utf8').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
+    assert.ok(suites.includes('tests/spiff-rep-id.test.mjs'), 'SUITES runs this file');
+});

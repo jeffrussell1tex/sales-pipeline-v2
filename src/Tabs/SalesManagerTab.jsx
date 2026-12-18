@@ -17,6 +17,7 @@ import { listChanged, revsAfter } from '../utils/settingsRevs.js';
 import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';
 import { sellersOf, isSalesRep, canCoach } from '../utils/sellers.js';
+import { claimInMembers, claimRepNameOf } from '../utils/spiffClaims.js';   // a SPIFF claim's member by id, drawn by their name now (state §0.367)
 import { ROLE_OPTIONS } from '../utils/roles.js';
 
 // ── V1 Design tokens ──────────────────────────────────────────
@@ -518,16 +519,19 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // loaded is a 404 (the Delete below).
     // The status the list shows is sent with the move (fromStatus, state §0.276): the server moves the claim only while it
     // is still that — one another Manager approved, rejected or paid since, or a second press after the first landed, is
-    // refused in its words (409), and the list is read again to show what it is now.
+    // refused in its words (409), and the list is read again to show what it is now. Since §0.367 (Q6 A) the time and the
+    // approver are the server's: the press sends the move alone, and the list takes the claim the server answers.
     const updateClaimStatus = async (claim, status) => {
-        const approvedAt = new Date().toISOString(), approvedBy = currentUser;
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
+        const readClaimsAgain = () => dbFetch('/.netlify/functions/spiff-claims')
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => { if (stillOrg(askedOrg) && Array.isArray(data?.spiffClaims)) setSpiffClaims(data.spiffClaims); })
+            .catch(() => { /* the list as it was; the words say to reload */ });
         try {
             const res = await dbFetch('/.netlify/functions/spiff-claims', {
-                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: claim.id, status, approvedAt, approvedBy, fromStatus: claim.status || 'pending' }),
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: claim.id, status, fromStatus: claim.status || 'pending' }),
             });
-            // The ok check first (state §0.249, docs/design/refusal-sweep Part 12): only a refusal's body is read, for its
-            // words; a landed change reads none — the list takes the change it sent.
+            // The ok check first (state §0.249, docs/design/refusal-sweep Part 12): a refusal's body read for its words.
             if (!res.ok) {
                 const d = await res.json().catch(() => ({}));
                 if (!stillOrg(askedOrg)) return;
@@ -536,19 +540,19 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                 // nothing: the row stays, and the words say to reload and see (§0.249, the last pass).
                 if (res.status === 404 && ownRefusal(res.status, d)) setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));
                 // Changed since the list loaded (409 in the server's words, §0.276): the claims read again, to show it as it is.
-                if (res.status === 409 && ownRefusal(res.status, d)) {
-                    dbFetch('/.netlify/functions/spiff-claims')
-                        .then(r => (r.ok ? r.json() : null))
-                        .then(data => { if (stillOrg(askedOrg) && Array.isArray(data?.spiffClaims)) setSpiffClaims(data.spiffClaims); })
-                        .catch(() => { /* the list as it was; the words say to reload */ });
-                }
+                if (res.status === 409 && ownRefusal(res.status, d)) readClaimsAgain();
                 setSaveState({ status: 'error', msg: claimRefused('saved', d, res.status) });
                 return;
             }
+            // Landed: the claim as the server stored it — its status, time and approver (state §0.367; the list kept its own
+            // copy, the browser's clock and name) — once it is this claim. An answer that cannot be read: the move it sent, and
+            // the claims read again.
+            let payload = null;
+            try { payload = await res.json(); } catch { /* an answer that is no JSON */ }
             if (!stillOrg(askedOrg)) return;
-            // The change it sent, over the row as the list holds it now — never the row as it was at the press (§0.276, the
-            // review: a list read again while the save was out kept its newer amount and note).
-            setSpiffClaims(prev => prev.map(c => c.id === claim.id ? { ...c, status, approvedAt, approvedBy } : c));
+            const stored = payload && payload.spiffClaim && payload.spiffClaim.id === claim.id ? payload.spiffClaim : null;
+            if (stored) setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? stored : c)));
+            else { setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? { ...c, status } : c))); readClaimsAgain(); }
             setSaveState({ status: 'saved', msg: '' });
         } catch (err) {
             console.error('[SalesManagerTab] claim ' + status, err);
@@ -563,7 +567,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // (state §0.175). Its SPIFF can then be claimed again on that deal.
     // Each Delete holds its own row while it is out — one slot let a second Delete's answer free the first's row.
     const [deletingIds, setDeletingIds] = useState(() => new Set());
-    const deleteClaim = (claim) => showConfirm(`Delete ${claim.repName || 'this rep'}'s ${claim.spiffName || 'SPIFF'} claim (${claim.status || 'pending'})? This cannot be undone.`, async () => {
+    const deleteClaim = (claim) => showConfirm(`Delete ${claimRepNameOf(claim, settings.users) || 'this rep'}'s ${claim.spiffName || 'SPIFF'} claim (${claim.status || 'pending'})? This cannot be undone.`, async () => {
         const askedOrg = requestOrg();
         setDeletingIds(s => new Set(s).add(claim.id));
         try {
@@ -586,15 +590,14 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
         }
     }, true);
 
-    // The claims in view (state §0.204 — Jeff, 16 Oct: "Narrow to their team"): a Manager's are the claims named for
-    // their own team's reps, the reps the quota board shows them (visibleReps), so a Delete — for good — reaches only
-    // those; an Admin's are every claim. A claim names its rep by name only, compared as the claims endpoint compares
-    // it, trimmed and in any case: a claim filed under a name its rep has since changed drops out of their Manager's
-    // list (an Admin's still holds it), and one filed for a removed rep whose name a new member of the team takes
-    // joins it. The Sales Reps' alone (state §0.359): a claim of a Manager who sells, or of any other member who owns a
-    // deal, is an Admin's to see — as before the board listed them.
-    const teamRepNames = new Set(visibleReps.filter(isSalesRep).map(u => String(u.name ?? '').trim().toLowerCase()));
-    const claimInView = (c) => isAdmin || teamRepNames.has(String(c.repName ?? '').trim().toLowerCase());
+    // The claims in view (state §0.204 — Jeff, 16 Oct: "Narrow to their team"): a Manager's are the claims of their own
+    // team's Sales Reps, the reps the quota board shows them (visibleReps, by team id), so a Delete — for good — reaches only
+    // those; an Admin's are every claim. Since §0.367 (Q3 A: the server stays org-wide, the screen narrows by id) a claim is
+    // its member's by id — a renamed rep's stays in view, and a new member taking a removed rep's name gains none; a claim
+    // filed before rep_id by the name it holds (src/utils/spiffClaims.js). The Sales Reps' alone (state §0.359): a claim of a
+    // Manager who sells, or of any other member who owns a deal, is an Admin's to see — as before the board listed them.
+    const teamReps = visibleReps.filter(isSalesRep);
+    const claimInView = (c) => isAdmin || claimInMembers(c, teamReps);
 
     // The commission plan and the SPIFF board on screen: the page's draft while
     // one is open (state §0.170), else what is saved. They used to change the
@@ -882,7 +885,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                         <div key={claim.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'8px 0', borderBottom:ci<filtered.length-1?`1px solid ${T.border}`:'none', flexWrap:'wrap', fontFamily:T.sans }}>
                             <div style={{ flex:1, minWidth:0 }}>
                                 <div style={{ fontWeight:600, fontSize:12, color:T.ink }}>{claim.spiffName}</div>
-                                <div style={{ fontSize:10, color:T.inkMuted }}>{claim.repName} · {claim.opportunityName} · {new Date(claim.claimedAt).toLocaleDateString()}</div>
+                                <div style={{ fontSize:10, color:T.inkMuted }}>{claimRepNameOf(claim, settings.users)} · {claim.opportunityName} · {new Date(claim.claimedAt).toLocaleDateString()}</div>
                             </div>
                             <div style={{ fontWeight:700, color:claim.spiffType==='multiplier'?T.info:T.ok, fontSize:13 }}>
                                 {/* No amount reads a dash: it threw here and took the whole tab down (state §0.204) */}

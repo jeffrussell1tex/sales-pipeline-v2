@@ -278,7 +278,7 @@ test("§0.198 (the re-check) — an older activity re-posted as the list read it
 
 // ── 2. SPIFF claims ──────────────────────────────────────────────────────────
 
-test('a rep’s claim is filed in their roster name, pending — whatever rep, status, approval and payment the body names', async () => {
+test('a rep’s claim is filed in their roster name and member id, pending, worth what its SPIFF says — whatever rep, amount, status, approval and payment the body names', async () => {
     const r = await call('spiff-claims', WHO.karen, 'POST', {
         id: 'claim_itest_inorg_new', spiffId: 'spiff_itest_inorg', spiffName: 'Q4 push', repName: 'Ravi Inorg',
         amount: 250, status: 'approved', approvedBy: 'Karen Inorg', approvedAt: '2026-10-01', paidAt: '2026-10-02',
@@ -286,17 +286,24 @@ test('a rep’s claim is filed in their roster name, pending — whatever rep, s
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const row = await one(spiffClaims, 'claim_itest_inorg_new');
     assert.equal(row.repName, 'Karen Inorg', 'the caller’s roster name, not the body’s');
+    assert.equal(row.repId, 'usr_itest_inorg_rep1', 'her member id (state §0.367)');
     assert.equal(row.status, 'pending');
     assert.equal(row.approvedBy, null);
     assert.equal(row.approvedAt, null);
     assert.equal(row.paidAt, null);
-    assert.equal(Number(row.amount), 250, 'what she claims is still hers to say');
+    // REVERSED (state §0.367, Q4 A; CRITIQUE M3): what a claim is worth is the server's, from its SPIFF — it was hers to say.
+    assert.equal(Number(row.amount), 500, 'the SPIFF’s amount, never the body’s 250');
 });
 
-test('a manager files a claim for the deal’s rep, as sent', async () => {
-    const r = await call('spiff-claims', WHO.manager, 'POST', { id: 'claim_itest_inorg_mgr', spiffId: 'spiff_itest_inorg', repName: 'Ravi Inorg', amount: 100 });
+// REVERSED (state §0.367, Q14 A): a manager's claim was filed for the name and amount it sent; now for the member it names by
+// id, in their roster name, worth what its SPIFF says. One naming no member is refused in words.
+test('a manager files a claim for the member it names by id — their roster name, the SPIFF’s amount', async () => {
+    const none = await call('spiff-claims', WHO.manager, 'POST', { id: 'claim_itest_inorg_mgr', spiffId: 'spiff_itest_inorg', repName: 'Ravi Inorg', amount: 100 });
+    assert.deepEqual([none.status, none.body.field], [400, 'repId'], JSON.stringify(none.body));
+    const r = await call('spiff-claims', WHO.manager, 'POST', { id: 'claim_itest_inorg_mgr', spiffId: 'spiff_itest_inorg', repId: 'usr_itest_inorg_rep2', repName: 'Someone Else', amount: 100 });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal((await one(spiffClaims, 'claim_itest_inorg_mgr')).repName, 'Ravi Inorg');
+    const row = await one(spiffClaims, 'claim_itest_inorg_mgr');
+    assert.deepEqual([row.repId, row.repName, Number(row.amount)], ['usr_itest_inorg_rep2', 'Ravi Inorg', 500]);
 });
 
 test('a rep edits only their own claim, only while pending; an unknown claim is a 404', async () => {
@@ -318,9 +325,12 @@ test('a rep edits only their own claim, only while pending; an unknown claim is 
 test('a rep’s own pending claim: what she names changes; its approval, payment and rep are not hers to set', async () => {
     const r = await call('spiff-claims', WHO.karen, 'PUT', {
         id: 'claim_itest_inorg_k_pending', note: 'more detail', status: 'pending',
-        approvedBy: 'Karen Inorg', approvedAt: '2026-10-01', paidAt: '2026-10-02', repName: 'Ravi Inorg',
+        approvedBy: 'Karen Inorg', approvedAt: '2026-10-01', paidAt: '2026-10-02',
     });
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    // REVERSED (state §0.367): a body naming another rep was ignored; now refused in words, nothing written.
+    const renamed = await call('spiff-claims', WHO.karen, 'PUT', { id: 'claim_itest_inorg_k_pending', note: 'renamed', repName: 'Ravi Inorg' });
+    assert.deepEqual([renamed.status, renamed.body.field], [400, 'repName'], JSON.stringify(renamed.body));
     const row = await one(spiffClaims, 'claim_itest_inorg_k_pending');
     assert.equal(row.note, 'more detail');
     assert.equal(row.approvedBy, null);

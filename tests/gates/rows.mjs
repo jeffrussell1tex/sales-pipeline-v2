@@ -801,23 +801,14 @@ export const ROWS = {
     'spiff-claims': [
         ['GET no query', [
             'Admin Manager: spiffClaims=mine,theirs,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc',
-            'User ReadOnly Nonsense: spiffClaims=mine,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc ; from opportunities where (id in (\'opportunities:mine\', \'opportunities:theirs\', \'opportunities:none\') and org_id = \'org_a\')',
-            'Dispatcher: spiffClaims=mine,theirs,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc ; from opportunities where (id in (\'opportunities:mine\', \'opportunities:theirs\', \'opportunities:none\') and org_id = \'org_a\')',
-            'Technician: spiffClaims= ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc',
+            'User: spiffClaims=mine,by-name ; from spiff_claims where (org_id = \'org_a\' and (rep_id = \'usr_me\' or rep_id is null)) order by claimed_at desc',
+            'Dispatcher Technician ReadOnly Nonsense: spiffClaims=',
         ], {
-            'spiffClaims': 'account amount approvedAt approvedBy claimedAt createdAt dealArr id multiplier note opportunityId opportunityName orgId paidAt repName spiffId spiffName spiffType status updatedAt',
+            'spiffClaims': 'account amount approvedAt approvedBy claimedAt createdAt dealArr id multiplier note opportunityId opportunityName orgId paidAt repId repName spiffId spiffName spiffType status updatedAt',
         }],
-        ['unassigned deals shown to reps', [
-            'Admin Manager: spiffClaims=mine,theirs,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc',
-            'User ReadOnly Nonsense: spiffClaims=mine,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc ; from opportunities where (id in (\'opportunities:mine\', \'opportunities:theirs\', \'opportunities:none\') and org_id = \'org_a\')',
-            'Dispatcher: spiffClaims=mine,theirs,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc ; from opportunities where (id in (\'opportunities:mine\', \'opportunities:theirs\', \'opportunities:none\') and org_id = \'org_a\')',
-            'Technician: spiffClaims= ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc',
-        ]],
         ['a caller with no row here', [
             'Admin Manager: spiffClaims=mine,theirs,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc',
-            'User ReadOnly Nonsense: spiffClaims= ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc ; from opportunities where (id in (\'opportunities:mine\', \'opportunities:theirs\', \'opportunities:none\') and org_id = \'org_a\')',
-            'Dispatcher: spiffClaims=mine,theirs,none,by-name ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc ; from opportunities where (id in (\'opportunities:mine\', \'opportunities:theirs\', \'opportunities:none\') and org_id = \'org_a\')',
-            'Technician: spiffClaims= ; from spiff_claims where org_id = \'org_a\' order by claimed_at desc',
+            'User Dispatcher Technician ReadOnly Nonsense: spiffClaims=',
         ]],
     ],
     'task-reminders': [
@@ -882,7 +873,7 @@ export const UNREACHED = {
     '_dealScore.mjs': 1,
     '_exportRun.mjs': 1,   // §0.342: the retention sweep's update of the files it removed — the gate's store never removes one (its head always finds the file), so no request lands a remove; read as SQL, held to its org, by tests/export-schedule-runs.test.mjs
     // '_heartbeat.mjs': every statement reached since §0.341 D — the backup job's trigger stamps its error, its background takes and gives back the lease
-    '_lib.mjs': 4,
+    '_lib.mjs': 3,
     '_links.mjs': 8,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more; §0.341: its erasure restore one more
     'accounts.mjs': 6,
     'ai-score.mjs': 4,
@@ -924,7 +915,7 @@ export const UNREACHED = {
     'score-deals-batch.mjs': 1,
     'score-leads-batch.mjs': 3,
     'settings.mjs': 3,
-    'spiff-claims.mjs': 2,
+    'spiff-claims.mjs': 1,
     'task-reminders.mjs': 4,
     'users-sync.mjs': 2,
     'users.mjs': 5,

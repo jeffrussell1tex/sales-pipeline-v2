@@ -20,6 +20,7 @@ import { setRequestOrg } from '../src/utils/storage.js';
 import { REPORT_SOURCES } from '../src/utils/reportQuery.js';
 import { planAccountImport } from '../src/utils/importLinks.js';
 import { healthChecksOf, unreadChecksOf } from '../src/utils/settingsCards.js';
+import { mayOfferClaim, claimableSpiffsOf } from '../src/utils/spiffClaims.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -549,10 +550,20 @@ test('THE GUARD — every file that reads the team of the settings copy is held 
 test('SPIFF claims that were not read: the claim window opens and waits, offering none and saying none claimed; Home says it; a claim another member filed is taken from the refusal', () => {
     const app = code('src/App.jsx');
     const fn = app.slice(app.indexOf('    const promptSpiffClaim = (opp) => {'), app.indexOf('\n    };', app.indexOf('    const promptSpiffClaim = (opp) => {')) + 7);
-    const ask = (loads, spiffClaims) => { const did = []; const r = new Function('areRead', 'loads', 'settings', 'spiffClaims', 'setSpiffClaimContext', 'setShowSpiffClaimModal', `${fn}\nreturn promptSpiffClaim;`)(
-        areRead, loads, { spiffs: [{ id: 's', active: true }] }, spiffClaims, (v) => did.push(v.opp.id), (v) => did.push(v))({ id: 'd', stage: 'Closed Won' }); return [r, did]; };
+    // As an Admin (moved pin, §0.367: who is offered a claim, and which pairs, are spiffClaims.js's — tests/spiff-claims.test.mjs).
+    const ask = (loads, spiffClaims, { role = 'Admin', me = 'usr_admin', known = true, deal = { id: 'd', stage: 'Closed Won' }, held = [] } = {}) => { const did = []; const r = new Function('areRead', 'loads', 'settings', 'spiffClaims', 'setSpiffClaimContext', 'setShowSpiffClaimModal', 'mayOfferClaim', 'claimableSpiffsOf', 'userRole', 'roleKnown', 'myProfile', 'spiffPairsHeld', `${fn}\nreturn promptSpiffClaim;`)(
+        areRead, loads, { spiffs: [{ id: 's', active: true }] }, spiffClaims, (v) => did.push(v.opp.id), (v) => did.push(v), mayOfferClaim, claimableSpiffsOf, role, known, { id: me }, held)(deal); return [r, did]; };
     const CLAIMED = [{ opportunityId: 'd', spiffId: 's' }];
     assert.deepEqual([ask(allRead(), CLAIMED), ask(allRead(), []), ask({}, []), ask({ spiffClaims: FAILED('X.') }, CLAIMED)], [[false, []], [true, ['d', true]], [true, ['d', true]], [true, ['d', true]]], 'claimed, as read: no dead end; not read: the window waits');
+    // §0.367 (Q5 A, CRITIQUE M7): a Sales Rep is offered the window on her own won deal alone, by owner id, once she is known
+    // here; a pair the server said another member's claim holds (spiffPairsHeld) is claimed — no window over it.
+    const rep = { role: 'User', me: 'usr_karen' };
+    assert.deepEqual([ask(allRead(), [], { ...rep, deal: { id: 'd', stage: 'Closed Won', ownerId: 'usr_karen' } }), ask(allRead(), [], { ...rep, deal: { id: 'd', stage: 'Closed Won', ownerId: 'usr_rita' } }),
+        ask(allRead(), [], { ...rep, deal: { id: 'd', stage: 'Closed Won', ownerId: null } }), ask(allRead(), [], { ...rep, known: false, deal: { id: 'd', stage: 'Closed Won', ownerId: 'usr_karen' } }),
+        ask(allRead(), [], { role: 'ReadOnly', me: 'usr_karen', deal: { id: 'd', stage: 'Closed Won', ownerId: 'usr_karen' } })],
+        [[true, ['d', true]], [false, []], [false, []], [false, []], [false, []]], 'REGRESSION: a window whose every press is refused (another\'s deal, an unowned one, before she is known, a role that files none)');
+    assert.deepEqual([ask(allRead(), [], { held: ['d|s'] }), ask({}, [], { held: ['d|s'] }), ask(allRead(), [], { held: ['other|s'] })], [[false, []], [true, ['d', true]], [true, ['d', true]]],
+        'REGRESSION: a pair another member\'s claim holds reopens the window on every save');
     const m = code('src/components/layout/ModalLayer.jsx');
     assert.ok(m.includes("                        {!claimsRead ? (\n                            <Unread loads={loads} lists={['spiffClaims']} onRetry={retryLoads}/>\n                        ) : claimableSpiffs.length === 0 ? ("), 'REGRESSION: a SPIFF claimed already is offered over claims that were not read');
     assert.ok(m.includes("if (refused?.code === 'claimed' && refused.spiffClaim) setSpiffClaims(prev => (prev.some(c => c.id === refused.spiffClaim.id) ? prev : [...prev, refused.spiffClaim]));"));

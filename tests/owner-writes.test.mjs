@@ -170,25 +170,27 @@ test("§0.275 the review: the deals bulk import's stage moves are the rows writt
     assert.ok(!bulk.includes('staged.changedCount'), 'no count of the rows sent');
 });
 
-test("§0.276 THE GUARD: a SPIFF claim's save writes only what it names; a rep's only while the claim is still pending and still theirs, in the write's own WHERE; a missed write read again and answered in the check's words", () => {
+test("§0.276 THE GUARD: a SPIFF claim's save writes only what it names; a rep's only while the claim is still pending and still theirs, in the write's own WHERE; a missed write read again and answered in the check's words (moved pin, §0.367)", () => {
     const src = read('netlify/functions/spiff-claims.mjs');
     const put = between(src, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
-    assert.ok(put.includes('const isRep = !isAdmin && !isManager;') && put.includes('const me = isRep ? (await resolveCaller(auth.userId, orgId, { fresh: true })).name : null;'), 'the rep named once — the name the check and the write both read');
-    assert.ok(put.includes('if (!sameName(existing.repName, me)) {'), 'the check reads that name');
-    assert.ok(put.includes('const named = Object.fromEntries(Object.entries(updateData).filter(([k]) => Object.hasOwn(changes, k)));'), 'the keys the save names, as sanitize stores them');
-    assert.ok(put.includes('db.update(spiffClaims).set({ ...named, updatedAt: new Date() })') && !put.includes('set({ ...updateData'), 'never the whole row as read');
-    // The review of §0.276: compared as the check read it — never normalised again in SQL, whose trim and case are not
-    // sameName's — and for a rep alone (isRep: a Manager's save under it would match no rep and write nothing).
-    assert.ok(put.includes('const stillTheirs = isRep\n                ? and(eq(spiffClaims.repName, existing.repName), eq(spiffClaims.status, existing.status))\n                : undefined;'), 'its rep and status as the check read them — for a rep alone');
-    assert.ok(put.includes("const seen = Object.hasOwn(data, 'fromStatus') ? sql`coalesce(nullif(${spiffClaims.status}, ''), 'pending') = ${data.fromStatus || 'pending'}` : undefined;"), 'the status a screen saw, held');
-    assert.ok(put.includes("if (Object.hasOwn(data, 'fromStatus') && typeof data.fromStatus !== 'string') return { statusCode: 400,"), 'a status is text');
-    assert.ok(put.includes('.where(and(eq(spiffClaims.orgId, orgId), eq(spiffClaims.id, id), stillTheirs, seen, pairAsRead))'), 'in the write\'s own WHERE');
+    // The rep read once (§0.292: fresh, a failed read throws) — the member the check and the write both read, by id since §0.367.
+    assert.equal(put.split('caller = await resolveCaller(auth.userId, orgId, { fresh: true });').length - 1, 1, 'the rep read once');
+    assert.ok(put.includes("if (!isOwnClaim(existing, caller)) return said(403, { error: 'You can only edit your own claims.' });"), 'the check reads that member');
+    // Only what it names (Q6 A): the note and a status move, with the server's stamps — never a row built from the body.
+    assert.ok(put.includes('const set = { updatedAt: new Date() };') && put.includes('await db.update(spiffClaims).set(set)'), 'never the whole row as read');
+    // As the check read it — by id; a claim with no id by the name as read, never normalised again in SQL — and for a rep alone.
+    assert.ok(src.includes("const sameMember = (existing) => (existing.repId == null\n    ? and(isNull(spiffClaims.repId), eq(spiffClaims.repName, existing.repName))\n    : eq(spiffClaims.repId, existing.repId));"));
+    assert.ok(put.includes('const stillTheirs = isRep ? and(sameMember(existing), eq(spiffClaims.status, existing.status)) : undefined;'), 'its member and status as the check read them — for a rep alone');
+    assert.ok(put.includes("const seen = moves ? sql`coalesce(nullif(${spiffClaims.status}, ''), 'pending') = ${from}` : undefined;"), 'every move holds the status it moves from');
+    assert.ok(put.includes("if (Object.hasOwn(data, 'fromStatus') && typeof data.fromStatus !== 'string') return said(400, { error: 'fromStatus is the status the claim was seen in.', field: 'fromStatus' });"), 'a status is text');
+    assert.ok(put.includes('.where(and(eq(spiffClaims.orgId, orgId), eq(spiffClaims.id, existing.id), stillTheirs, seen))'), 'in the write\'s own WHERE');
     const missed = between(put, '            if (!updated) {\n', '\n            }\n');
-    assert.ok(missed.includes("const [now] = await db.select().from(spiffClaims).where(and(eq(spiffClaims.id, id), eq(spiffClaims.orgId, orgId)));"), 'a missed write reads the claim again, in this org');
-    const order = ['if (!now) return { statusCode: 404,', "if (isRep && (now.status || 'pending') !== 'pending') return { statusCode: 403, headers, body: JSON.stringify({ error: 'A claim can only be edited while it is pending.' }) };",
-        "if (isRep && !sameName(now.repName, me)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'You can only edit your own claims.' }) };",
-        'return { statusCode: 409, headers, body: JSON.stringify({ error: `This claim is ${now.status || \'pending\'} now — it changed since it was loaded. Nothing was saved; reload to see it.` }) };'];
+    assert.ok(missed.includes("const [now] = await db.select().from(spiffClaims).where(and(eq(spiffClaims.id, existing.id), eq(spiffClaims.orgId, orgId)));"), 'a missed write reads the claim again, in this org');
+    const order = ["if (!now) return said(404,", "if (isRep && claimStatusOf(now.status) !== 'pending') return said(403, { error: 'A claim can only be edited while it is pending.' });",
+        "if (isRep && !isOwnClaim(now, caller)) return said(403, { error: 'You can only edit your own claims.' });",
+        'return changedSince(now.status);'];
     order.forEach((line, i) => { assert.ok(missed.includes(line), line.slice(0, 60)); if (i) assert.ok(missed.indexOf(line) > missed.indexOf(order[i - 1]), 'in order'); });
+    assert.ok(src.includes("const changedSince = (status) => said(409, { error: `This claim is ${claimStatusOf(status)} now — it changed since it was loaded. Nothing was saved; reload to see it.` });"));
 });
 
 test("§0.277 THE GUARD: a quote's save is one batch — the quote as read, its deal still the caller's or nobody's, then the deal's value and the quote; a create rides behind the deal's claim; a miss is read again", () => {

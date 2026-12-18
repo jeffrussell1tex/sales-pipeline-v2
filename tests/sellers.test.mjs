@@ -106,7 +106,7 @@ test('Sales Manager: the coaching and 1:1 buttons leave out the viewer\'s own ro
     assert.ok(s.includes('recipientIds: [rs.rep.id] }), off: !canCoach(rs.rep, myIdHere) },'));
     assert.ok(s.includes('fn: () => scheduleOneOnOne(rs.rep), off: rs.rep.active === false || rs.rep.id === myIdHere },'), 'a 1:1 is the viewer\'s own task: any role, never themselves or one who left');
     assert.ok(s.includes('const unassignedReps = isAdmin ? visibleReps.filter(u => isSalesRep(u) && onNoTerritory(u)) : [];'));
-    assert.ok(s.includes("const teamRepNames = new Set(visibleReps.filter(isSalesRep).map(u => String(u.name ?? '').trim().toLowerCase()));"));
+    assert.ok(s.includes('const teamReps = visibleReps.filter(isSalesRep);') && s.includes('const claimInView = (c) => isAdmin || claimInMembers(c, teamReps);'), 'a Manager\'s claims: the Sales Reps\', by id (moved pin, §0.367)');
     assert.ok(s.includes('const adminSets = (u) => !isAdmin && !isSalesRep(u);'));
     assert.equal((s.match(/disabled=\{busy \|\| adminSets\(u\)\}/g) || []).length, 2, 'both groups of rows');
     assert.equal((s.match(/\+\(adminSets\(u\) \? ADMIN_SETS : ''\)\}/g) || []).length, 2);

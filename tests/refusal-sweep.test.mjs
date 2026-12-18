@@ -77,6 +77,8 @@
 // the account picker. Each reads the ok check first and says the house words: the server's with their ref, else "The
 // server returned N.", or "The server could not be reached."; the duplicate scans and Past merges say failureWords.
 import { test } from 'node:test';
+import { claimRepNameOf, claimRepSendable, claimKeyOf, claimBodyOf, CHOOSE_MEMBER_WORDS } from '../src/utils/spiffClaims.js';   // a claim's member drawn by name now, and named by id at the press (state §0.367)
+import { HELD_NAME } from '../src/utils/ownerPicks.js';
 import assert from 'node:assert/strict';
 import { AI_KEY_WORDS } from '../src/utils/aiModels.js';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -8534,15 +8536,17 @@ const p12bClaimPress = async (which, { answer, switchOrg = false }) => {
     } else {
         let ids = new Set();
         const h = p12aFn(P12B_SMT, '    const deleteClaim = (claim) => showConfirm(', '\n    }, true);', '\n    }, true);',
-            ['showConfirm', 'requestOrg', 'setDeletingIds', 'dbFetch', 'stillOrg', 'setSaveState', 'claimRefused', 'setSpiffClaims', 'claimUnanswered', 'console'], 'deleteClaim')(
-            async (msg, run) => run(), () => 'org_a', (f) => { ids = f(ids); }, fetch, (o) => o === org.now, (v) => did.states.push(v), claimRefused, claims.set, claimUnanswered, quiet);
+            // Moved in §0.367: the confirm names the member by their name now (claimRepNameOf over the roster).
+            ['showConfirm', 'requestOrg', 'setDeletingIds', 'dbFetch', 'stillOrg', 'setSaveState', 'claimRefused', 'setSpiffClaims', 'claimUnanswered', 'console', 'claimRepNameOf', 'settings'], 'deleteClaim')(
+            async (msg, run) => run(), () => 'org_a', (f) => { ids = f(ids); }, fetch, (o) => o === org.now, (v) => did.states.push(v), claimRefused, claims.set, claimUnanswered, quiet, claimRepNameOf, { users: [] });
         await h(P12B_CLAIM);
         assert.equal(ids.size, 0, 'the row released however the Delete ends');
     }
     return { ...did, claims: claims.value, words: { claimRefused, claimUnanswered } };
 };
 
-test('Part 12b: Sales Manager\'s claim Approve and Delete — the ok check first, a refusal\'s body read only for its words (its ref kept); a landed change reads no body; after an org switch nothing — RUN', async () => {
+// Moved in §0.367 review: the title — a landed Delete reads no body; a landed Approve reads its answer (the test below).
+test('Part 12b: Sales Manager\'s claim Approve and Delete — the ok check first, a refusal\'s body read only for its words (its ref kept); a landed Delete reads no body, a landed Approve with no claim of its own answered applies its move; after an org switch nothing — RUN', async () => {
     for (const [which, done] of [['status', 'saved'], ['delete', 'deleted']]) {
         const { claimRefused } = p12bClaimWords();
         // Moved in §0.249 (review fixes, round 3, S3): the literal sentences, never claimRefused's own echo — a pin built
@@ -8573,6 +8577,23 @@ test('Part 12b: Sales Manager\'s claim Approve and Delete — the ok check first
     }
     const gone = await p12bClaimPress('status', { answer: onceOf(404, { error: 'Not found' }) });
     assert.deepEqual(gone.claims, [P12B_CLAIM_2], 'a claim deleted since: its row goes');
+});
+
+// §0.367 review (tests-3): the Approve's landed answer, run — the claim the server stored is taken when it is this claim (its
+// status, time and approver the server's); an answer naming another claim, none, or one that cannot be read applies the move
+// sent and reads the claims again. A rework that adopts any answered claim, or reads none again, fails here, not only a pin.
+test('Part 12b: Sales Manager\'s Approve adopts the claim the server answers only when it is this claim — else its move applied and the claims read again (state §0.367) — RUN', async () => {
+    const stored = { ...P12B_CLAIM, status: 'approved', approvedBy: 'Server', approvedAt: '2026-12-17T10:00:00.000Z' };
+    const own = await p12bClaimPress('status', { answer: onceOf(200, { spiffClaim: stored }) });
+    assert.deepEqual(own.states, [{ status: 'saved', msg: '' }]);
+    assert.deepEqual(own.claims, [stored, P12B_CLAIM_2], 'REGRESSION: the claim the server stored, whole — never the list\'s copy with the move alone');
+    assert.deepEqual(own.sent, ['PUT'], 'its own claim answered: nothing read again');
+    for (const answer of [onceOf(200, { spiffClaim: { id: 'claim_other', status: 'paid', approvedBy: 'Server' } }), onceOf(200, { spiffClaim: null }), onceOf(200, { claim: { id: 'claim_1' } }), P11_UNREADABLE()]) {
+        const r = await p12bClaimPress('status', { answer });
+        assert.deepEqual(r.states, [{ status: 'saved', msg: '' }]);
+        assert.deepEqual(r.claims, [{ ...P12B_CLAIM, status: 'approved' }, P12B_CLAIM_2], 'REGRESSION: another claim answered is never taken over this one, nor added — the move sent, applied');
+        assert.deepEqual(r.sent, ['PUT', 'GET'], 'REGRESSION: an answer that is not this claim reads the claims again');
+    }
 });
 
 // The quota board's save, as written, over one drafted rep. `onRead`: the org switches while the answer's body is read.
@@ -8657,8 +8678,11 @@ test('Part 12b: WIRING — Sales Manager: each claim write and the quota save re
     assert.equal(count(s, 'answer = await res.json().catch(() => ({}));'), 0, 'REGRESSION: the quota answer read before its ok check');
     order(between(s, '    const sendQuotas = async () => {', '\n    };'), 'if (!res.ok) {', 'const refused = await res.json().catch(() => ({}));', 'const answer = await res.json().catch(() => null);');
     for (const start of ['    const updateClaimStatus = async (claim, status) => {', '    const deleteClaim = (claim) => showConfirm(']) {
+        // Moved in §0.367: Approve's landed answer is read — the claim as stored — after the ok check; Delete's reads none.
         order(between(s, start, '} catch (err) {'), 'if (!res.ok) {', 'const d = await res.json().catch(() => ({}));', 'if (!stillOrg(askedOrg)) return;', 'msg: claimRefused(',
-            '                return;\n            }\n            if (!stillOrg(askedOrg)) return;\n            setSpiffClaims(');
+            start.includes('updateClaimStatus')
+                ? '                return;\n            }\n            let payload = null;\n            try { payload = await res.json(); }'
+                : '                return;\n            }\n            if (!stillOrg(askedOrg)) return;\n            setSpiffClaims(');
     }
 });
 
@@ -8780,30 +8804,71 @@ const p12bClaimSubmit = async ({ answer, switchOrg = false }) => {
     const s = code(read(P12B_LAYER));
     const body = between(s, '                                                    setSpiffClaimBusy(spiff.id);\n', '\n                                                }}');
     const claims = stateOf([]);
-    const did = { sent: [], errors: [], busy: [] };
+    const did = { sent: [], errors: [], busy: [], reread: [], held: [] };
     const org = { now: 'org_a' };
+    // Moved in §0.367: an answer that cannot be read reads the claims again (readClaimsAgain, the press's own); a pair held by a
+    // claim this member may not read is kept for the session (setSpiffPairsHeld).
     const run = new Function('setSpiffClaimBusy', 'spiff', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setSpiffClaimError', 'setSpiffClaims', 'newClaim', 'console',
-        'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid',
+        'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'readClaimsAgain', 'setSpiffPairsHeld', 'heldPairKey', 'opp',
         `return async () => {\n${body}\n};`)(
         (v) => did.busy.push(v), { id: 'sp_1' }, () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords,
-        (v) => did.errors.push(v), claims.set, P12B_NEW_CLAIM, quiet, refusalWords, heardRefusal, landedBefore, maybeSaid);
+        (v) => did.errors.push(v), claims.set, P12B_NEW_CLAIM, quiet, refusalWords, heardRefusal, landedBefore, maybeSaid, (o) => did.reread.push(o), (f) => did.held.push(f([])), (a, b) => `${a}|${b}`, { id: 'd_1' });
     await run();
     return { ...did, said: did.errors.filter(Boolean), claims: claims.value };
 };
 
-test('Part 12b: the SPIFF claim — a refusal in the house words with its ref, never "network error. Nothing was saved."; filed with an answer that cannot be read, the claim as sent; after an org switch nothing — RUN', async () => {
+test('Part 12b: the SPIFF claim — a refusal in the house words with its ref, never "network error. Nothing was saved."; filed with an answer that cannot be read, the claims read again (moved in §0.367: the body holds no figures to show); after an org switch nothing — RUN', async () => {
     // Moved in §0.261: only the server's own 4xx is "not submitted"; any other answer may have filed it.
     for (const [answer, words, i] of p12bRefused().map((p, n) => [...p, n])) {
         const r = await p12bClaimSubmit({ answer });
         assert.deepEqual([r.said, r.claims, r.busy], [[i === 0 ? `Claim not submitted — ${words}` : maybeSaid('The claim', 'submitted', words)], [], ['sp_1', null]], `REGRESSION: ${words}`);
     }
-    const FILED = { ...P12B_NEW_CLAIM, id: 'claim_srv' };
-    assert.deepEqual((await p12bClaimSubmit({ answer: onceOf(201, { spiffClaim: FILED }) })).claims, [FILED]);
-    assert.deepEqual((await p12bClaimSubmit({ answer: P11_UNREADABLE() })).claims, [P12B_NEW_CLAIM], 'filed: the claim as sent');
+    // Moved in §0.367: the claim as the server worked it out, once it is this claim — another id is no answer to this press.
+    const FILED = { ...P12B_NEW_CLAIM, amount: 500, repId: 'usr_1' };
+    const filed = await p12bClaimSubmit({ answer: onceOf(201, { spiffClaim: FILED }) });
+    assert.deepEqual([filed.claims, filed.reread], [[FILED], []]);
+    const other = await p12bClaimSubmit({ answer: onceOf(201, { spiffClaim: { ...FILED, id: 'claim_other' } }) });
+    assert.deepEqual([other.claims, other.reread], [[], ['org_a']], 'REGRESSION: another claim taken as this press\'s');
+    const unread = await p12bClaimSubmit({ answer: P11_UNREADABLE() });
+    assert.deepEqual([unread.claims, unread.reread, unread.said], [[], ['org_a'], []], 'filed with an answer that cannot be read: the claims read again, never the body sent (no figures)');
+    const held = await p12bClaimSubmit({ answer: onceOf(409, { error: 'This SPIFF is already claimed for this deal.', code: 'claimed', held: { opportunityId: 'd_1', spiffId: 'sp_1' } }) });
+    assert.deepEqual([held.held, held.claims, held.said], [[['d_1|sp_1']], [], ['Claim not submitted — This SPIFF is already claimed for this deal.']], 'a pair another member holds: kept, not offered again');
     for (const answer of [onceOf(403, { error: 'Forbidden' }), UNSENT(), onceOf(201, { spiffClaim: FILED })]) {
         const r = await p12bClaimSubmit({ answer, switchOrg: true });
         assert.deepEqual([r.said, r.claims], [[], []], 'REGRESSION: the last org\'s answer said or filed after a switch');
     }
+});
+
+// §0.367 (Q14 A, CRITIQUE M8): the press names the member by id — an Admin's or a Manager's pick, one whose row this org holds;
+// a former member, a name no member holds or none asks for a member in words and sends nothing; a Sales Rep's names none.
+// One claim id per deal, SPIFF and member: the same press again resends it, another member is another claim.
+const p12bMemberPress = ({ picksMember, repPick, users = [{ id: 'usr_1', name: 'Una' }], ids = {} }) => {
+    const s = code(read(P12B_LAYER));
+    const body = between(s, '                                                    if (spiffClaimBusy) return;\n', '                                                    const readClaimsAgain = (askedOrg)');
+    const said = [];
+    const newClaim = new Function('spiffClaimBusy', 'picksMember', 'claimRepSendable', 'repPick', 'settings', 'setSpiffClaimError', 'CHOOSE_MEMBER_WORDS', 'claimKeyOf', 'opp', 'spiff', 'claimBodyOf', 'spiffClaimIds', 'crypto',
+        `${body}\nreturn newClaim;`)(null, picksMember, claimRepSendable, repPick, { users }, (v) => said.push(v), CHOOSE_MEMBER_WORDS, claimKeyOf, { id: 'd_1' }, { id: 'sp_1' }, claimBodyOf, { current: ids },
+        { randomUUID: () => `u${Object.keys(ids).length}` });
+    return { newClaim, said };
+};
+test('Part 12b: the claim press names the member by id — a pick this org holds; a former member, a held name or none refused in words, nothing sent; one id per deal, SPIFF and member — RUN', async () => {
+    const ids = {};
+    const una = p12bMemberPress({ picksMember: true, repPick: 'usr_1', ids });
+    assert.deepEqual([una.newClaim, una.said], [{ id: 'claim_u0', spiffId: 'sp_1', opportunityId: 'd_1', repId: 'usr_1' }, []], 'REGRESSION: an Admin\'s claim sent with no member');
+    for (const repPick of ['usr_gone', HELD_NAME, '', undefined]) {
+        const r = p12bMemberPress({ picksMember: true, repPick, ids: {} });
+        assert.deepEqual([r.newClaim, r.said], [undefined, [CHOOSE_MEMBER_WORDS]], `REGRESSION: ${String(repPick)}: a claim sent for no member of this org (M8)`);
+    }
+    const mine = p12bMemberPress({ picksMember: false, repPick: 'usr_1', ids: {} });
+    assert.deepEqual([mine.newClaim, mine.said], [{ id: 'claim_u0', spiffId: 'sp_1', opportunityId: 'd_1' }, []], 'a Sales Rep names no member');
+    assert.equal(p12bMemberPress({ picksMember: true, repPick: 'usr_1', ids }).newClaim.id, 'claim_u0', 'the same press: the same id');
+    const two = p12bMemberPress({ picksMember: true, repPick: 'usr_2', users: [{ id: 'usr_1' }, { id: 'usr_2' }], ids });
+    assert.deepEqual([two.newClaim.id, two.newClaim.repId], ['claim_u1', 'usr_2'], 'another member: another claim, never the first taken as landed');
+});
+
+test('Part 12b: an earlier press of the claim that landed (409 idInUse) reads the claims again, says nothing — RUN', async () => {
+    const again = await p12bClaimSubmit({ answer: onceOf(409, { error: 'That claim id is already in use.', code: 'idInUse' }) });
+    assert.deepEqual([again.reread, again.said, again.claims], [['org_a'], [], []], 'REGRESSION: a landed press not read again, or said as refused');
 });
 
 test('Part 12b: WIRING — the profile panel and the layer: no "HTTP N", no raw e.message; the per-invite read kept (named for the guard), its stop in refusalWords\' words', () => {

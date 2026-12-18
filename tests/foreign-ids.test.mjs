@@ -91,7 +91,8 @@ test('a PUT naming a record another org holds answers 404 — spiff claims and p
         ['spiff-claims', 'existing', 'Claim', "a rep's save, or one naming the claim's SPIFF or rep, reads the claim it did not find"],
         ['products', 'stored', 'Product', 'the audit reads the row the update did not write'],
     ]) {
-        assert.ok(fn(file).includes(`if (!${v}) return { statusCode: 404, headers, body: JSON.stringify({ error: '${noun} not found in your organization' }) };`),
+        // Moved pin (§0.367): a claim's answers through said().
+        assert.ok(fn(file).includes(file === 'spiff-claims' ? "if (!existing) return said(404, { error: 'Claim not found in your organization' });" : `if (!${v}) return { statusCode: 404, headers, body: JSON.stringify({ error: '${noun} not found in your organization' }) };`),
             `REGRESSION: ${file}'s PUT crashes on another org's record — ${crash}: a 500 that says it exists`);
     }
     // These look the record up in the org before their upsert ("PUT is strictly

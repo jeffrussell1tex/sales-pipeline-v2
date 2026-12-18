@@ -60,6 +60,7 @@ import { T } from './tokens.js';
 import { csvFile } from './utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from './utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
 import { pressNoticeOf } from './utils/pressNotice.js';
+import { mayOfferClaim, claimableSpiffsOf } from './utils/spiffClaims.js';   // who is offered a won deal's SPIFF claim, and which (state §0.367)
 
 
 function App() {
@@ -262,6 +263,7 @@ function App() {
     const {
         showModal, setShowModal, showSpiffClaimModal, setShowSpiffClaimModal,
         spiffClaimContext, setSpiffClaimContext,
+        spiffPairsHeld, setSpiffPairsHeld,
         showUserModal, setShowUserModal,
         showActivityModal, setShowActivityModal, showShortcuts, setShowShortcuts,
         viewingActivity, setViewingActivity,
@@ -442,13 +444,14 @@ function App() {
     // deal closed before SPIFFs existed can still be claimed by re-saving it.
     const promptSpiffClaim = (opp) => {
         if (!opp || opp.stage !== 'Closed Won') return false;
+        // Who may file on it (state §0.367, Q5 A): an Admin or a Manager any deal; a Sales Rep only her own, by owner id —
+        // on another's every press would be refused. Not until the role and the id are this org's.
+        if (!mayOfferClaim(opp, { role: userRole, me: roleKnown ? (myProfile?.id || null) : null })) return false;
         const active = (settings.spiffs || []).filter(s => s.active);
         if (!active.length) return false;
-        const claimed = new Set(
-            spiffClaims.filter(c => c.opportunityId === opp.id).map(c => c.spiffId)
-        );
-        // Claims that were not read say nothing of what is claimed (state §0.295): the window opens, and waits for them.
-        if (areRead(loads, ['spiffClaims']) && !active.some(s => !claimed.has(s.id))) return false;
+        // Claims that were not read say nothing of what is claimed (state §0.295): the window opens, and waits for them. A pair
+        // the server said another member's claim holds counts as claimed (spiffPairsHeld, state §0.367).
+        if (areRead(loads, ['spiffClaims']) && !claimableSpiffsOf(settings.spiffs, spiffClaims, opp.id, spiffPairsHeld).length) return false;
         setSpiffClaimContext({ opp });
         setShowSpiffClaimModal(true);
         return true;
@@ -1991,6 +1994,7 @@ loadMyProfile(organization?.id || null);
         showLeadModal, setShowLeadModal,
         showSpiffClaimModal, setShowSpiffClaimModal,
         spiffClaimContext, setSpiffClaimContext,
+        spiffPairsHeld, setSpiffPairsHeld,
         confirmModal, setConfirmModal,
         promptModal, setPromptModal,
         coachingNoteModal, setCoachingNoteModal,

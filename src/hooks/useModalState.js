@@ -102,6 +102,9 @@ export function useModalState() {
     const [snoozedReminders, setSnoozedReminders] = useOrgBoundState(remembered, {}); // { [taskId]: re-alert-at timestamp (ms) } — back through App's checker (§0.200)
     const [taskReminderQueue, setTaskReminderQueue] = useOrgBoundState(remembered, []); // reminders come due, waiting their turn behind the one open (§0.200)
     const [pressNotices, setPressNotices] = useOrgBoundState(remembered, []);   // the press notices (src/utils/pressNotice.js): a task completion's, one per press whose rail moved on (§0.199), and others
+    // A deal's SPIFF the server said another member's claim holds (state §0.367 — the 409 `claimed` with `held`, to a member who
+    // may not read that claim): 'dealId|spiffId', kept for the session so neither the claim window nor a Closed Won save offers it again.
+    const [spiffPairsHeld, setSpiffPairsHeld] = useOrgBoundState(remembered, []);
 
     return {
         resetOnOrgSwitch: resetAllOf([...resets, ...remembered]),
@@ -109,6 +112,7 @@ export function useModalState() {
         showModal, setShowModal,
         showSpiffClaimModal, setShowSpiffClaimModal,
         spiffClaimContext, setSpiffClaimContext,
+        spiffPairsHeld, setSpiffPairsHeld,
         showUserModal, setShowUserModal,
         showActivityModal, setShowActivityModal,
         showShortcuts, setShowShortcuts,

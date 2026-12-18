@@ -221,7 +221,6 @@ for (const [file, merge, why] of [
     ['accounts',     'const clean = sanitize({ ...prior, ...data });',                 'a body naming three fields blanked the rest, the territory among them'],
     ['contacts',     'const clean = sanitize({ ...target, ...data });',                'a body naming three fields blanked the rest'],
     ['activities',   'const clean = sanitize({ ...base, ...data });',                  'a body naming three fields blanked the rest, the linked contacts among them'],
-    ['spiff-claims', 'const clean = sanitize({ ...(existing || {}), ...changes });',  'a body without a status reset an approved claim to pending, or was a 500'],
 ]) {
     test(`${file}.mjs PUT merges the stored row before sanitize — ${why}`, () => {
         const src = readFileSync(new URL(`../netlify/functions/${file}.mjs`, import.meta.url), 'utf8');
@@ -230,6 +229,18 @@ for (const [file, merge, why] of [
         assert.ok(src.includes('await db.select().from(') && src.indexOf('await db.select().from(') < src.indexOf(merge), 'the stored row is read whole before the merge');
     });
 }
+
+// spiff-claims left the merge (REVERSED pin, §0.367; Q6 A): its PUT sanitizes nothing — it sets only the note and a status
+// move with the server's stamps, every other field the stored claim's untouched (a fixed field sent anew is refused). The
+// body without a status still resets nothing: the claim's status changes only when named, from the status it is in.
+test('spiff-claims.mjs PUT writes only what it names — no sanitize, no full row; a body without a status resets nothing (reversed pin, §0.367)', () => {
+    const src = readFileSync(new URL('../netlify/functions/spiff-claims.mjs', import.meta.url), 'utf8');
+    assert.equal(src.includes('sanitize('), false, 'no full-row build at all');
+    const put = src.slice(src.indexOf("if (event.httpMethod === 'PUT') {"), src.indexOf("if (event.httpMethod === 'DELETE') {"));
+    assert.ok(put.includes('const set = { updatedAt: new Date() };') && put.includes('if (notes) set.note = data.note || null;') && put.includes('set.status = data.status;'));
+    assert.ok(put.includes("const moves = Object.hasOwn(data, 'status') && data.status !== from;"), 'a status moves only when named, and different');
+    assert.ok(put.includes('await db.update(spiffClaims).set(set)'), 'the set alone is written');
+});
 
 test('activities.mjs: a body naming only the legacy contactId means that contact — the stored list does not override it', () => {
     const src = readFileSync(new URL('../netlify/functions/activities.mjs', import.meta.url), 'utf8');

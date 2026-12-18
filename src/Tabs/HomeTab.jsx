@@ -21,6 +21,7 @@ import ReportChart from '../components/ReportChart.jsx';
 import { contactIndex, dealCommittee } from '../utils/dealEngagement.js';
 import { accountLinks, logAccountName } from '../utils/accountRecords.js';
 import { unreadWords, REPORT_LISTS } from '../utils/listLoads.js';
+import { claimsOfMember } from '../utils/spiffClaims.js';   // a member's SPIFF claims by her id (state §0.367)
 
 // ─────────────────────────────────────────────────────────────
 //  Design tokens (V1 — matches variation1.jsx TOKENS exactly)
@@ -142,7 +143,7 @@ function SpiffPanel({ spiffs, claims, unread }) {
                                     <span style={{ color: T.inkMuted }}> · {c.opportunityName || c.account || ''}</span>
                                 </span>
                                 <span style={{ fontSize: '0.75rem', fontWeight: '700', color: T.ink, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
-                                    {c.spiffType === 'multiplier' ? `${c.multiplier || 1}×` : `$${Math.round(c.amount || 0).toLocaleString()}`}
+                                    {c.spiffType === 'multiplier' ? (c.multiplier == null ? '—' : `${c.multiplier}×`) : c.amount == null ? '—' : `$${Math.round(c.amount).toLocaleString()}`}
                                 </span>
                                 <span style={{ fontSize: '0.5625rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '2px 6px', borderRadius: '999px', background: st.color + '22', color: st.color, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
                                     {st.label}
@@ -944,7 +945,7 @@ export default function HomeTab() {
                         {['User', 'Manager', 'Admin'].includes(userRole) && (
                             <SpiffPanel
                                 spiffs={settings.spiffs}
-                                claims={(spiffClaims || []).filter(c => c.repName === currentUser)}
+                                claims={claimsOfMember(spiffClaims, { id: myIdHere, name: myProfileHere?.name })}   // mine by my member id; one filed before it by my name in this org (state §0.367)
                                 unread={unreadWords(loads, ['spiffClaims'])}
                             />
                         )}

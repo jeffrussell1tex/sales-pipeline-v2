@@ -39,7 +39,7 @@ const { eq, and, inArray } = await import('drizzle-orm');
 const A = 'itest_spiff_double_A', B = 'itest_spiff_double_B';
 const REP = 'Itest Double Rep', REP2 = 'Itest Second Rep';
 const CLERK = { rep: 'clerk_itest_spiff_double_rep', rep2: 'clerk_itest_spiff_double_rep2', mgr: 'clerk_itest_spiff_double_mgr' };
-const DEAL = 'itest_spiff_double_deal', DEAL2 = 'itest_spiff_double_deal2', DEAL_B = 'itest_spiff_double_dealB';
+const DEAL = 'itest_spiff_double_deal', DEAL2 = 'itest_spiff_double_deal2', DEAL3 = 'itest_spiff_double_deal3', DEAL_B = 'itest_spiff_double_dealB';
 
 const call = async (method, body, { role = 'User', user = CLERK.rep, org = A, id = null } = {}) => {
     const r = await handler({ httpMethod: method, headers: { 'x-test-org': org, 'x-test-role': role, 'x-test-user': user, 'content-type': 'application/json' },
@@ -47,7 +47,10 @@ const call = async (method, body, { role = 'User', user = CLERK.rep, org = A, id
     return { status: r.statusCode, body: JSON.parse(r.body) };
 };
 const mgr = { role: 'Manager', user: CLERK.mgr };
-const claim = (id, more = {}) => ({ id: `itest_spiff_double_${id}`, spiffId: 'spf_1', spiffName: 'Itest SPIFF', opportunityId: DEAL, repName: REP, amount: 100, ...more });
+const ID = { rep: 'usr_itest_spiff_double_rep', rep2: 'usr_itest_spiff_double_rep2' };
+// Since §0.367 a claim's member, figures and names are the server's: a Sales Rep's is hers, on her own won deal; an Admin's or
+// a Manager's names the member by id (repId).
+const claim = (id, more = {}) => ({ id: `itest_spiff_double_${id}`, spiffId: 'spf_1', opportunityId: DEAL, ...more });
 const stored = async (org = A) => (await db.select().from(spiffClaims).where(eq(spiffClaims.orgId, org))).map((c) => c.id.replace('itest_spiff_double_', '')).sort();
 const clear = async () => { await db.delete(spiffClaims).where(inArray(spiffClaims.orgId, [A, B])); await db.delete(auditLog).where(inArray(auditLog.orgId, [A, B])); };
 const CLAIMED = 'This SPIFF is already claimed for this deal.';
@@ -63,31 +66,41 @@ before(async () => {
     const spiffs = [{ id: 'spf_1', name: 'Itest SPIFF', type: 'flat', amount: 100, active: true }, { id: 'spf_2', name: 'Other', type: 'flat', amount: 50, active: true }];
     for (const org of [A, B]) await db.insert(settings).values({ id: `itest_spiff_double_set_${org}`, orgId: org, extra: { spiffs } });
     await db.insert(users).values([
-        { id: 'usr_itest_spiff_double_rep', orgId: A, clerkUserId: CLERK.rep, name: REP, email: 'double-rep@itest.invalid', role: 'User', active: true },
-        { id: 'usr_itest_spiff_double_rep2', orgId: A, clerkUserId: CLERK.rep2, name: REP2, email: 'double-rep2@itest.invalid', role: 'User', active: true },
+        { id: ID.rep, orgId: A, clerkUserId: CLERK.rep, name: REP, email: 'double-rep@itest.invalid', role: 'User', active: true },
+        { id: ID.rep2, orgId: A, clerkUserId: CLERK.rep2, name: REP2, email: 'double-rep2@itest.invalid', role: 'User', active: true },
         { id: 'usr_itest_spiff_double_mgr', orgId: A, clerkUserId: CLERK.mgr, name: 'Itest Double Mgr', email: 'double-mgr@itest.invalid', role: 'Manager', active: true },
     ]);
-    await db.insert(opportunities).values([{ id: DEAL, orgId: A, opportunityName: 'Deal', stage: 'Closed Won', pipelineId: 'default' }, { id: DEAL2, orgId: A, opportunityName: 'Deal 2', stage: 'Closed Won', pipelineId: 'default' }, { id: DEAL_B, orgId: B, opportunityName: 'Deal B', stage: 'Closed Won', pipelineId: 'default' }]);
+    // DEAL and DEAL2 the rep's, DEAL3 the second rep's (Q5 A: a Sales Rep claims on her own won deal).
+    await db.insert(opportunities).values([
+        { id: DEAL, orgId: A, opportunityName: 'Deal', stage: 'Closed Won', pipelineId: 'default', ownerId: ID.rep },
+        { id: DEAL2, orgId: A, opportunityName: 'Deal 2', stage: 'Closed Won', pipelineId: 'default', ownerId: ID.rep },
+        { id: DEAL3, orgId: A, opportunityName: 'Deal 3', stage: 'Closed Won', pipelineId: 'default', ownerId: ID.rep2 },
+        { id: DEAL_B, orgId: B, opportunityName: 'Deal B', stage: 'Closed Won', pipelineId: 'default' },
+    ]);
 });
 after(clean);
 
-test('a second claim of a deal\'s SPIFF is refused, writing nothing — another member\'s, a Manager\'s, or the rep\'s own; the claim that stands is handed back', async () => {
+test('a second claim of a deal\'s SPIFF is refused, writing nothing — the rep\'s own press, a Manager\'s; the claim that stands is handed back where the caller may read it, else the pair alone', async () => {
     await clear();
     assert.equal((await call('POST', claim('one'))).status, 201);
-    // Handed back where the caller may read it (state §0.298 - reversed by design for another rep, on a deal that is not theirs).
-    for (const [who, held] of [[{}, 'itest_spiff_double_one'], [{ user: CLERK.rep2 }, undefined], [mgr, 'itest_spiff_double_one']]) {
-        const r = await call('POST', claim('two'), who);
+    for (const [who, more, held] of [[{}, {}, 'itest_spiff_double_one'], [mgr, { repId: ID.rep2 }, 'itest_spiff_double_one']]) {
+        const r = await call('POST', claim('two', more), who);
         assert.deepEqual([r.status, r.body.error, r.body.code, r.body.spiffClaim?.id], [409, CLAIMED, 'claimed', held]);
-        assert.deepEqual((await call('GET', null, who)).body.spiffClaims.map((c) => c.id), held ? [held] : [], 'the list likewise');
     }
-    assert.deepEqual((await call('GET', null, { role: 'Technician', user: CLERK.rep })).body.spiffClaims, [], 'a technician reads none');
-    await db.update(opportunities).set({ ownerId: 'usr_itest_spiff_double_rep2' }).where(eq(opportunities.id, DEAL));
-    assert.deepEqual((await call('GET', null, { user: CLERK.rep2 })).body.spiffClaims.length, 1, 'on their own deal, theirs to read');
-    await db.update(opportunities).set({ ownerId: null }).where(eq(opportunities.id, DEAL));
+    // A claim a Manager filed for the rep on the second rep's deal: to the second rep, the pair alone — no member, amount or
+    // status (state §0.367, CRITIQUE §5 item 5).
+    assert.equal((await call('POST', claim('three', { opportunityId: DEAL3, repId: ID.rep }), mgr)).status, 201);
+    const theirs = await call('POST', claim('four', { opportunityId: DEAL3 }), { user: CLERK.rep2 });
+    assert.deepEqual([theirs.status, theirs.body.code, theirs.body.spiffClaim, theirs.body.held], [409, 'claimed', undefined, { opportunityId: DEAL3, spiffId: 'spf_1' }],
+        "REGRESSION: another member's claim, and its amount, to whoever names the deal");
+    assert.deepEqual((await call('GET', null)).body.spiffClaims.map((c) => c.id).sort(), ['itest_spiff_double_one', 'itest_spiff_double_three'], 'the rep reads her own, by id');
+    // REVERSED (§0.367, Q4 A): a claim no longer follows its deal — the second rep reads none of the rep's, on her own deal too.
+    assert.deepEqual((await call('GET', null, { user: CLERK.rep2 })).body.spiffClaims, [], 'not hers: none, on her own deal too');
+    assert.deepEqual((await call('GET', null, { role: 'Technician', user: CLERK.rep })).body.spiffClaims, [], 'a technician reads none, her own claims too');
     assert.deepEqual((await call('GET', null, { ...mgr, org: B })).body.spiffClaims, [], "another org's: none");
-    assert.deepEqual(await stored(), ['one'], 'REGRESSION: one deal\'s SPIFF claimed twice — and paid twice');
+    assert.deepEqual(await stored(), ['one', 'three'], 'REGRESSION: one deal\'s SPIFF claimed twice — and paid twice');
     const audits = await db.select().from(auditLog).where(eq(auditLog.orgId, A));
-    assert.equal(audits.filter((x) => x.action === 'spiff_claim.submitted').length, 1, 'no audit row for a claim not filed');
+    assert.equal(audits.filter((x) => x.action === 'spiff_claim.submitted').length, 2, 'no audit row for a claim not filed');
 });
 
 test('whatever state the claim is in — approved, paid, rejected — as the screen offers none over it; a deleted one frees it', async () => {
@@ -104,7 +117,7 @@ test('whatever state the claim is in — approved, paid, rejected — as the scr
 test('two at once: one lands, the other is refused', async () => {
     for (let i = 0; i < 4; i++) {
         await clear();
-        const both = await Promise.all([call('POST', claim('one')), call('POST', claim('two'), { user: CLERK.rep2 }), call('POST', claim('three'), mgr)]);
+        const both = await Promise.all([call('POST', claim('one')), call('POST', claim('two', { repId: ID.rep2 }), mgr), call('POST', claim('three', { repId: ID.rep }), mgr)]);
         assert.deepEqual(both.map((r) => r.status).sort(), [201, 409, 409], `round ${i}: REGRESSION: two presses at once both landed`);
         assert.equal((await stored()).length, 1);
     }
@@ -122,32 +135,22 @@ test('the same press sent again is the earlier one (idInUse), not a refusal; ano
     assert.deepEqual(await stored(), ['five', 'four', 'one', 'three', 'two']);
 });
 
-test('a save that moves a claim onto a deal and SPIFF another claim holds is refused, nothing written; its own pair, and any other save, are not asked', async () => {
+// REVERSED (§0.367): a save no longer moves a claim onto another deal or SPIFF — its deal and SPIFF are set when it is filed
+// (FIXED_CLAIM_FIELDS); a save naming another is refused in words, nothing written, before any pair is asked. The race of two
+// moves at once (§0.295's second half) has nothing left to race: both are refused.
+test('a save naming another deal or SPIFF is refused, nothing written — two at once both; its own pair sent back is not asked; a pair stored twice before §0.295 is still approved', async () => {
     await clear();
     await call('POST', claim('one'));
     await call('POST', claim('two', { opportunityId: DEAL2 }));
     const moved = await call('PUT', { id: 'itest_spiff_double_two', opportunityId: DEAL, note: 'moved' }, mgr);
-    assert.deepEqual([moved.status, moved.body.error, moved.body.code], [409, CLAIMED, 'claimed']);
+    assert.deepEqual([moved.status, moved.body.field], [400, 'opportunityId']);
+    const both = await Promise.all([call('PUT', { id: 'itest_spiff_double_two', opportunityId: DEAL }, mgr), call('PUT', { id: 'itest_spiff_double_two', spiffId: 'spf_2' }, mgr)]);
+    assert.deepEqual(both.map((r) => [r.status, r.body.field]), [[400, 'opportunityId'], [400, 'spiffId']]);
     const [two] = await db.select().from(spiffClaims).where(and(eq(spiffClaims.id, 'itest_spiff_double_two'), eq(spiffClaims.orgId, A)));
-    assert.deepEqual([two.opportunityId, two.note], [DEAL2, null]);
-    assert.equal((await call('PUT', { id: 'itest_spiff_double_two', spiffId: 'spf_2', opportunityId: DEAL }, mgr)).status, 200, 'the deal\'s other SPIFF');
-    assert.equal((await call('PUT', { id: 'itest_spiff_double_two', spiffId: 'spf_1' }, mgr)).status, 409, 'the SPIFF named alone, the deal as stored');
+    assert.deepEqual([two.opportunityId, two.spiffId, two.note], [DEAL2, 'spf_1', null]);
     assert.equal((await call('PUT', { id: 'itest_spiff_double_one', opportunityId: DEAL, spiffId: 'spf_1', status: 'approved', fromStatus: 'pending' }, mgr)).status, 200, 'its own pair');
-    // A pair stored twice before this rule: an approval or a note still lands on either.
     await db.insert(spiffClaims).values({ id: 'itest_spiff_double_old', orgId: A, spiffId: 'spf_1', opportunityId: DEAL, repName: REP2, status: 'pending' });
     assert.equal((await call('PUT', { id: 'itest_spiff_double_old', status: 'rejected', fromStatus: 'pending' }, mgr)).status, 200);
-});
-
-test('two saves of one claim, each naming a half of the pair, at once: neither lands on what the other left; a save naming the half it read is refused once it moved', async () => {
-    for (let i = 0; i < 4; i++) {
-        await clear();
-        await call('POST', claim('one', { spiffId: 'spf_2', opportunityId: DEAL2 }));   // holds (deal 2, SPIFF 2)
-        await call('POST', claim('two'));                                              // (deal, SPIFF 1)
-        const both = await Promise.all([call('PUT', { id: 'itest_spiff_double_two', opportunityId: DEAL2 }, mgr), call('PUT', { id: 'itest_spiff_double_two', spiffId: 'spf_2' }, mgr)]);
-        assert.deepEqual(both.map((r) => r.status).sort(), [200, 409], `round ${i}: REGRESSION: the claim landed on a pair another holds`);
-        const pairs = (await db.select().from(spiffClaims).where(eq(spiffClaims.orgId, A))).map((c) => c.opportunityId + '|' + c.spiffId);
-        assert.equal(new Set(pairs).size, 2);
-    }
 });
 
 test('another org: its claims are neither seen nor held against this one — the same id and SPIFF there, and its deal refused here', async () => {
@@ -155,6 +158,6 @@ test('another org: its claims are neither seen nor held against this one — the
     await db.insert(spiffClaims).values({ id: 'itest_spiff_double_b', orgId: B, spiffId: 'spf_1', opportunityId: DEAL, repName: 'B Rep', status: 'pending' });   // a made-up row naming A's deal
     const r = await call('POST', claim('one'));
     assert.deepEqual([r.status, r.body.spiffClaim?.orgId], [201, A], 'REGRESSION: another org\'s claim held against this org\'s');
-    assert.equal((await call('POST', claim('two', { opportunityId: DEAL_B }))).status, 404, 'another org\'s deal');
+    assert.equal((await call('POST', claim('two', { opportunityId: DEAL_B, repId: ID.rep }), mgr)).status, 404, 'another org\'s deal');
     assert.deepEqual([await stored(), await stored(B)], [['one'], ['b']]);
 });

@@ -10,6 +10,9 @@ import { nextStanding, standingCount, dueStands, reminderStands } from '../../ut
 import { buildOpportunityRow, newContactRow, heldAsStamped } from '../../utils/importRows';
 import { importLevels, sendLevels } from '../../utils/importParents.js';
 import { teamsWithMembers } from '../../utils/teamMembership.js';
+// A SPIFF claim's rules, the server's too (state §0.367): the member picked by id, the body with no figures, the pairs left.
+import { claimFigures, claimRepOptionsOf, claimRepSendable, claimBodyOf, claimKeyOf, heldPairKey, claimableSpiffsOf, CHOOSE_MEMBER_WORDS } from '../../utils/spiffClaims.js';
+import OwnerSelect from '../ui/OwnerSelect.jsx';
 // The member import's teams save (state §0.225): the one settings sender, with the list's token.
 import { addToSettingsList } from '../../Tabs/settings/shared/saveSettings.js';
 import { TEAMS_CHANGED_TWICE } from '../../utils/settingsRevs.js';
@@ -114,6 +117,7 @@ export default function ModalLayer() {
         showLeadImportModal, setShowLeadImportModal,
         showLeadModal, setShowLeadModal,
         showSpiffClaimModal, setShowSpiffClaimModal, spiffClaimContext, setSpiffClaimContext,
+        spiffPairsHeld, setSpiffPairsHeld, userRole,
         confirmModal, setConfirmModal,
         promptModal, setPromptModal,
         blockedDeleteModal, setBlockedDeleteModal,
@@ -1281,15 +1285,17 @@ export default function ModalLayer() {
                 const { opp } = spiffClaimContext;
                 const activeSpiffsList = (settings.spiffs||[]).filter(s => s.active);
                 const existingClaims = spiffClaims.filter(c => c.opportunityId === opp.id);
-                const claimedSpiffIds = new Set(existingClaims.map(c => c.spiffId));
-                const claimableSpiffs = activeSpiffsList.filter(s => !claimedSpiffIds.has(s.id));
+                // What is left to claim (state §0.367): none of this member's claims on the deal, nor a pair the server said
+                // another member's claim holds (the 409's `held`, kept for the session — spiffPairsHeld).
+                const claimableSpiffs = claimableSpiffsOf(settings.spiffs, spiffClaims, opp.id, spiffPairsHeld);
                 const dealArr = parseFloat(opp.arr) || 0;
-                const calcClaimAmt = (spiff) => {
-                    const amt = parseFloat(spiff.amount) || 0;
-                    if (spiff.type === 'flat') return amt;
-                    if (spiff.type === 'pct') return dealArr * amt / 100;
-                    return 0; // multiplier shown separately
-                };
+                // The figure shown is an estimate by the server's own rule (Q4 A): what is filed is worked out when filed.
+                const estimateOf = (spiff) => claimFigures(spiff, opp).figures || null;
+                // Whose claim (Q14 A): an Admin or a Manager picks the member by id, opening on the deal's owner; a Sales
+                // Rep's is her own (the server stamps her).
+                const picksMember = userRole === 'Admin' || userRole === 'Manager';
+                const repPicks = picksMember ? claimRepOptionsOf(settings.users, opp) : null;
+                const repPick = picksMember ? (spiffClaimContext.repPick ?? repPicks.opened) : null;
                 return (
                 <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', zIndex:10100, display:'flex', alignItems:'center', justifyContent:'center', padding:'1rem' }}
                     onClick={() => { if (!spiffClaimBusy) closeClaimModal(); }}>
@@ -1315,7 +1321,7 @@ export default function ModalLayer() {
                                         <div key={c.id} style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0.5rem 0.75rem', background:T.bg, border:`1px solid ${T.border}`, borderRadius:'6px', marginBottom:'4px', fontSize:'0.8125rem' }}>
                                             <span style={{ fontWeight:'600', color:'#1c1917' }}>{sp.name || 'SPIFF'}</span>
                                             <div style={{ display:'flex', alignItems:'center', gap:'0.5rem' }}>
-                                                <span style={{ fontWeight:'700', color:T.goldInk }}>${Math.round(c.amount).toLocaleString()}</span>
+                                                <span style={{ fontWeight:'700', color:T.goldInk }}>{c.spiffType === 'multiplier' ? (c.multiplier == null ? '—' : `${c.multiplier}×`) : c.amount == null ? '—' : `$${Math.round(c.amount).toLocaleString()}`}</span>
                                                 <span style={{ fontSize:'0.625rem', padding:'2px 7px', borderRadius:'999px', fontWeight:'700', textTransform:'uppercase', letterSpacing:'0.04em',
                                                     background: c.status==='approved'?`${T.ok}18`:c.status==='rejected'?`${T.danger}18`:c.status==='paid'?`${T.ink}18`:`${T.warn}18`,
                                                     color: c.status==='approved'?T.ok:c.status==='rejected'?T.danger:c.status==='paid'?T.info:T.warn }}>
@@ -1326,6 +1332,18 @@ export default function ModalLayer() {
                                     );
                                 })}
                             </div>
+                        )}
+
+                        {/* Whose claim (state §0.367): the member by id, the deal's owner offered first; one the picks leave out drawn as itself, disabled. A pick clears only the window's own
+                            "Choose the member" words — a refusal or a "may have been submitted" stays until its × (§0.367 review). */}
+                        {picksMember ? (
+                            <div style={{ marginBottom:'1rem' }}>
+                                <div style={{ fontSize:'0.6875rem', fontWeight:'700', color:T.inkMuted, textTransform:'uppercase', letterSpacing:'0.07em', marginBottom:'0.375rem' }}>Claim for</div>
+                                <OwnerSelect options={repPicks.options} value={repPick} held={repPicks.held} ariaLabel="Claim for" disabled={!!spiffClaimBusy}
+                                    onChange={(v) => { setSpiffClaimError(e => (e === CHOOSE_MEMBER_WORDS ? null : e)); setSpiffClaimContext(prev => (prev ? { ...prev, repPick: v } : prev)); }}/>
+                            </div>
+                        ) : (
+                            <div style={{ fontSize:'0.75rem', color:T.inkMuted, marginBottom:'0.75rem' }}>Filed for you.</div>
                         )}
 
                         {spiffClaimError && (
@@ -1347,13 +1365,13 @@ export default function ModalLayer() {
                                 <div style={{ fontSize:'0.6875rem', fontWeight:'700', color:T.inkMuted, textTransform:'uppercase', letterSpacing:'0.07em', marginBottom:'0.5rem' }}>Select SPIFFs to claim</div>
                                 <div style={{ display:'flex', flexDirection:'column', gap:'0.5rem', maxHeight:'300px', overflowY:'auto' }}>
                                     {claimableSpiffs.map(spiff => {
-                                        const estAmt = calcClaimAmt(spiff);
+                                        const est = estimateOf(spiff);
                                         return (
                                             <div key={spiff.id} style={{ border:`1px solid ${T.border}`, borderRadius:'8px', padding:'0.75rem', background:T.surface }}>
                                                 <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'0.375rem' }}>
                                                     <div style={{ fontWeight:'600', fontSize:'0.875rem', color:'#1c1917' }}>{spiff.name || 'Unnamed SPIFF'}</div>
                                                     <div style={{ fontWeight:'700', color:T.goldInk, fontSize:'0.875rem' }}>
-                                                        {spiff.type === 'multiplier' ? `${spiff.amount}× multiplier` : `$${Math.round(estAmt).toLocaleString()}`}
+                                                        {spiff.type === 'multiplier' ? `${spiff.amount}× multiplier` : est?.amount == null ? '—' : `about $${est.amount.toLocaleString()}`}
                                                     </div>
                                                 </div>
                                                 <div style={{ fontSize:'0.75rem', color:T.inkMuted, marginBottom:'0.625rem' }}>
@@ -1364,26 +1382,24 @@ export default function ModalLayer() {
                                                     // One claim at a time (state §0.252): a second while the first was out
                                                     // took the busy mark, and the first's answer cleared it under the second.
                                                     if (spiffClaimBusy) return;
-                                                    const claimKey = `${opp.id}|${spiff.id}`;
-                                                    const newClaim = {
+                                                    // An Admin's or a Manager's claim names its member by id (Q14 A): one whose row this org
+                                                    // holds — a former member, a name no member holds, or none asks for a member, nothing sent (M8).
+                                                    const repId = picksMember && claimRepSendable(repPick, settings.users) ? repPick : null;
+                                                    if (picksMember && !repId) { setSpiffClaimError(CHOOSE_MEMBER_WORDS); return; }
+                                                    const claimKey = claimKeyOf(opp.id, spiff.id, repId);
+                                                    // The claim's id, SPIFF, deal and member — no figure, name, status or time: the server's (Q4 A, Q6 A).
+                                                    const newClaim = claimBodyOf({
                                                         id: spiffClaimIds.current[claimKey] || (spiffClaimIds.current[claimKey] = 'claim_' + crypto.randomUUID()),
                                                         spiffId: spiff.id,
-                                                        spiffName: spiff.name || 'Unnamed SPIFF',
                                                         opportunityId: opp.id,
-                                                        opportunityName: opp.opportunityName || opp.account,
-                                                        account: opp.account,
-                                                        repName: opp.salesRep || opp.assignedTo || currentUser,
-                                                        amount: spiff.type === 'multiplier' ? 0 : Math.round(estAmt),
-                                                        multiplier: spiff.type === 'multiplier' ? parseFloat(spiff.amount)||1 : null,
-                                                        spiffType: spiff.type,
-                                                        dealArr,
-                                                        status: 'pending',
-                                                        claimedAt: new Date().toISOString(),
-                                                        approvedAt: null,
-                                                        approvedBy: null,
-                                                        paidAt: null,
-                                                        note: '',
-                                                    };
+                                                        repId,
+                                                    });
+                                                    // The claims as the server holds them, read again: an earlier press that landed, a filed claim
+                                                    // whose answer could not be read.
+                                                    const readClaimsAgain = (askedOrg) => dbFetch('/.netlify/functions/spiff-claims')
+                                                        .then(r => (r.ok ? r.json() : null))
+                                                        .then(data => { if (stillOrg(askedOrg) && data?.spiffClaims) setSpiffClaims(data.spiffClaims); })
+                                                        .catch(() => { /* the list as it was; a reload reads it */ });
                                                     // dbFetch returns a Response and does NOT throw on 4xx/5xx.
                                                     setSpiffClaimError(null);
                                                     setSpiffClaimBusy(spiff.id);
@@ -1403,23 +1419,24 @@ export default function ModalLayer() {
                                                             const refused = await res.json().catch(() => null);
                                                             if (!stillOrg(askedOrg)) return;
                                                             if (landedBefore(res.status, refused)) {
-                                                                dbFetch('/.netlify/functions/spiff-claims')
-                                                                    .then(r => (r.ok ? r.json() : null))
-                                                                    .then(data => { if (stillOrg(askedOrg) && data?.spiffClaims) setSpiffClaims(data.spiffClaims); })
-                                                                    .catch(() => { /* the list as it was; a reload reads it */ });
+                                                                readClaimsAgain(askedOrg);
                                                                 return;
                                                             }
                                                             // Claimed already — this screen lacked it (state §0.295): the claim that holds it.
                                                             if (refused?.code === 'claimed' && refused.spiffClaim) setSpiffClaims(prev => (prev.some(c => c.id === refused.spiffClaim.id) ? prev : [...prev, refused.spiffClaim]));
+                                                            // …held by a claim this member may not read (state §0.367): the pair alone — not offered again this session.
+                                                            else if (refused?.code === 'claimed' && refused.held) setSpiffPairsHeld(prev => (prev.includes(heldPairKey(opp.id, spiff.id)) ? prev : [...prev, heldPairKey(opp.id, spiff.id)]));
                                                             const why = refusalWords(res, refused);
                                                             setSpiffClaimError(heardRefusal(res.status, refused) ? `Claim not submitted — ${why}` : maybeSaid('The claim', 'submitted', why));
                                                             return;
                                                         }
-                                                        // Filed, with an answer that cannot be read: the claim as sent.
+                                                        // Filed: the claim as the server worked it out. An answer that cannot be read: the claims
+                                                        // read again — the body sent holds no figures to show (state §0.367).
                                                         let payload = null;
                                                         try { payload = await res.json(); } catch { /* an answer that is no JSON */ }
                                                         if (!stillOrg(askedOrg)) return;
-                                                        setSpiffClaims(prev => [...prev, (payload && payload.spiffClaim) || newClaim]);
+                                                        if (payload && payload.spiffClaim && payload.spiffClaim.id === newClaim.id) setSpiffClaims(prev => (prev.some(c => c.id === newClaim.id) ? prev : [...prev, payload.spiffClaim]));
+                                                        else readClaimsAgain(askedOrg);
                                                     } catch (err) {
                                                         if (!stillOrg(askedOrg)) return;
                                                         console.error('Failed to submit SPIFF claim:', err);

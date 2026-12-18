@@ -532,7 +532,7 @@ test('THE GUARD (graft 3): every stored maker or rep name is read past the calle
     };
     const FRESH = {
         '_lib.mjs': 3, 'dispatch-plan-visits.mjs': 1, 'dispatch-schedule-blocks.mjs': 1, 'documents.mjs': 3, 'opportunities.mjs': 5,
-        'products.mjs': 1, 'quotes.mjs': 2, 'recommendation-log.mjs': 1, 'saved-reports.mjs': 1, 'spiff-claims.mjs': 3,
+        'products.mjs': 1, 'quotes.mjs': 2, 'recommendation-log.mjs': 1, 'saved-reports.mjs': 1, 'spiff-claims.mjs': 4,   // §0.367: the GET's own claims, the POST's and the PUT's rep, the approver's label
     };
     const seen = {}, fresh = {}, handedOn = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.mjs'))) {

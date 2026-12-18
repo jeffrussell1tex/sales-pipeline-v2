@@ -139,51 +139,53 @@ test('a Technician reads their own time off — the clause is added before any t
 
 // ── 2. SPIFF claims ──────────────────────────────────────────────────────────
 
-test('SPIFF POST: a rep’s claim is filed in their roster name, pending, nothing approved or paid', () => {
+test('SPIFF POST: a rep’s claim is filed for her by her member id and roster name, pending, nothing approved or paid (moved pin, §0.367)', () => {
     const s = code(read('netlify/functions/spiff-claims.mjs'));
-    assert.ok(s.includes("import { serverErrorBody, auditAs, resolveCaller } from './_lib.mjs';"));
+    assert.ok(s.includes("import { serverErrorBody, auditAs, resolveCaller, getCallerName, rosterUserById } from './_lib.mjs';"));
     const post = between(s, "if (event.httpMethod === 'POST') {", '.returning()]);');   // the batch's last statement (§0.295)
-    const rep = between(post, 'if (!isAdmin && !isManager) {', "claim = { ...claim, repName: me, status: 'pending', approvedAt: null, approvedBy: null, paidAt: null };");
-    assert.ok(rep.includes('const { name: me } = await resolveCaller(auth.userId, orgId, { fresh: true });'));   // the name stored, read past the cache (§0.365)
-    assert.ok(rep.includes('if (!me) return { statusCode: 403,'), 'no roster row, no claim');
-    assert.ok(post.includes('.values({ ...claim, orgId })'), 'the stamped claim is the one written');
-    assert.ok(!post.includes('.values({ ...sanitize(data), orgId })'), 'never the body as sent');
+    const rep = between(post, 'if (isRep) {', '} else if (blankText(data.repId)) {');
+    assert.ok(rep.includes('caller = await resolveCaller(auth.userId, orgId, { fresh: true });'));   // read past the cache (§0.365)
+    assert.ok(rep.includes("if (!caller.id || blankText(caller.name)) return said(403, { error: 'Your account is not on this organization\\'s team list.' });"), 'no roster row, or no name, no claim');
+    const built = between(post, 'const claim = {', '};');
+    assert.ok(built.includes('repId: member.id, repName: fitColumn(spiffClaims.repName, member.name),'), 'the member by id, her name now beside it');
+    assert.ok(built.includes("status: 'pending', note: data.note || null, claimedAt: new Date(), approvedAt: null, approvedBy: null, paidAt: null,"), 'filed pending, the time the server\'s');
+    assert.ok(post.includes('.values(claim)'), 'the built claim is the one written');
+    assert.ok(!post.includes('sanitize('), 'never the body as sent');
 });
 
-test('SPIFF PUT: over the stored claim; a rep edits their own, while pending, and never its approval or payment', () => {
+test('SPIFF PUT: over the stored claim; a rep edits her own, while pending, and never its approval or payment (moved pin, §0.367)', () => {
     const s = code(read('netlify/functions/spiff-claims.mjs'));
-    const put = between(s, "if (event.httpMethod === 'PUT') {", '.returning()]);');
+    const put = between(s, "if (event.httpMethod === 'PUT') {", '.returning();');
     assert.ok(put.includes('.where(and(eq(spiffClaims.id, data.id), eq(spiffClaims.orgId, orgId)));'), 'the stored claim, in this org');
-    // Moved pin (§0.276): the rep's block names the rep once (isRep, me — asked once, and written into the WHERE).
-    const rep = between(put, 'if (isRep) {', 'changes = ownFields;');
-    // A claim this org does not hold is not found for every role (§0.204 — "(1) and (2) now"): after the stored
-    // claim is read, before the rep's block — a manager's save of an unknown id created a claim.
-    before(put, '.where(and(eq(spiffClaims.id, data.id), eq(spiffClaims.orgId, orgId)));', "if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };", 'after the stored claim is read');
-    before(put, "if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };", 'if (isRep) {', "every role's 404, before the rep's block");
-    assert.ok(put.includes('const isRep = !isAdmin && !isManager;') && put.includes('const me = isRep ? (await resolveCaller(auth.userId, orgId, { fresh: true })).name : null;'));
+    const rep = between(put, 'if (isRep) {', 'const fixed = fixedFieldRefusal(data, existing);');
+    before(put, '.where(and(eq(spiffClaims.id, data.id), eq(spiffClaims.orgId, orgId)));', "if (!existing) return said(404, { error: 'Claim not found in your organization' });", 'after the stored claim is read');
+    before(put, "if (!existing) return said(404, { error: 'Claim not found in your organization' });", 'if (isRep) {', "every role's 404, before the rep's block");
     assert.ok(!rep.includes('if (!existing)'), "not the rep's alone");
-    assert.ok(rep.includes('if (!sameName(existing.repName, me)) {'), 'their own claim');
-    assert.ok(rep.includes("if ((existing.status || 'pending') !== 'pending') {"), 'while pending');
-    assert.ok(rep.includes('const { status: _status, approvedAt: _approvedAt, approvedBy: _approvedBy, paidAt: _paidAt, repName: _repName, ...ownFields } = data;'),
-        'status, approval, payment and the rep are not a rep’s to set');
-    assert.ok(put.includes('const clean = sanitize({ ...(existing || {}), ...changes });'), 'built over the stored claim');
-    assert.ok(!s.includes('const clean = sanitize(data);'), 'the full-row build from the body alone is gone');
-    // The §0.166 answer stays — a manager naming an id another org holds writes nothing — and the write is an update
-    // now (§0.204): a claim deleted while the save was out is not found, never put back.
-    // Moved pin (§0.276): a write that touched nothing reads the claim again — gone, the 404 (a rep's approved or another's
-    // since the check, the check's own words).
-    assert.ok(s.includes('            if (!updated) {\n') && s.includes("                if (!now) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };\n"));   // the review of §0.276: the claim read again, gone first
+    assert.ok(rep.includes("if (!isOwnClaim(existing, caller)) return said(403, { error: 'You can only edit your own claims.' });"), 'her own claim, by id');
+    assert.ok(rep.includes("if (claimStatusOf(existing.status) !== 'pending') return said(403, { error: 'A claim can only be edited while it is pending.' });"), 'while pending');
+    // A rep never sets a status but pending (the cappr 403, before the stored claim is read).
+    before(put, "if (['approved','rejected','paid'].includes(data.status) && !isAdmin && !isManager) {", 'const [existing] = await db.select().from(spiffClaims)');
+    assert.ok(!s.includes('const clean = sanitize('), 'the full-row build is gone — a save sets only what it names');
+    assert.ok(s.includes('            if (!updated) {\n') && s.includes("                if (!now) return said(404, { error: 'Claim not found in your organization' });\n"));   // the claim read again, gone first
 });
 
-test('SPIFF: a claim is a rep’s by name — trimmed, any case, never an empty name', () => {
+test('SPIFF: a claim is a member’s by her id — one filed before rep_id by her name, trimmed, any case, never an empty name (moved pin, §0.367)', async () => {
+    const { isOwnClaim } = await import('../src/utils/spiffClaims.js');
+    const me = { id: 'usr_1', name: 'Karen Rep' };
+    assert.equal(isOwnClaim({ repId: 'usr_1', repName: 'Someone Else' }, me), true, 'by id, whatever name it holds');
+    assert.equal(isOwnClaim({ repId: 'usr_2', repName: 'Karen Rep' }, me), false, 'another member of her name holds none of hers');
+    assert.equal(isOwnClaim({ repId: null, repName: '  karen rep ' }, me), true, 'a claim with no id by her name, trimmed, any case');
+    assert.equal(isOwnClaim({ repId: null, repName: '' }, { id: 'usr_1', name: '' }), false, 'an empty name matches nothing');
+    assert.equal(isOwnClaim({ repId: null, repName: 'Karen Rep' }, { id: null, name: 'Karen Rep' }), false, 'a member with no id owns nothing');
+    // The two that decide on a member read it from resolveCaller — a failed read throws (§0.292); the approver's name alone is a label.
     const s = code(read('netlify/functions/spiff-claims.mjs'));
-    const fn = between(s, 'const sameName = (a, b) => {', '};');
-    assert.ok(fn.includes("const x = String(a ?? '').trim().toLowerCase();"));
-    assert.ok(fn.includes("return !!x && x === String(b ?? '').trim().toLowerCase();"), 'an empty name matches nothing');
-    // The two that decide on a name read it from resolveCaller — a failed read throws (moved pin, §0.292) — written where the rule is.
-    const lib = read('netlify/functions/_lib.mjs');
-    assert.ok(lib.includes('FOR RENDERING, AUDIT AND EXPORT — nothing decides on it.') && lib.includes('those two decide on a name, and read it from resolveCaller'), 'getCallerName’s note names the two');
-    assert.ok(!/getCallerName/.test(s), 'REGRESSION (§0.292): a rep’s claim decided on a label — a failed read their claim refused');
+    // Re-pinned in §0.367 review (tests-2): getCallerName's note, reworded — the recommendation log decides on a name, a claim
+    // reads this label only for its approver.
+    const lib = read('netlify/functions/_lib.mjs').replace(/\r\n/g, '\n');   // CRLF on disk in a checkout: the two-line pins below read LF
+    assert.ok(lib.includes('FOR RENDERING, AUDIT AND EXPORT — nothing decides on it.') && lib.includes('it decides on a name, and reads it from\n// resolveCaller')
+        && lib.includes("spiff-claims.mjs reads this label only for a\n// claim's approver"), 'getCallerName’s note names the one that decides on a name, and the claim’s approver as a label');
+    assert.equal((s.match(/getCallerName\(/g) || []).length, 1, 'one label: the approver');
+    assert.ok(s.includes('set.approvedBy = fitColumn(spiffClaims.approvedBy, await getCallerName(auth.userId, orgId, { fresh: true }));'));
 });
 
 // ── 3. Export ────────────────────────────────────────────────────────────────

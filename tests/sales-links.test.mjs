@@ -332,39 +332,50 @@ test("_links.mjs: a product is a TABLES kind, read in the org as every row is; a
 
 // ── spiff-claims.mjs ────────────────────────────────────────────────────────
 
-const NOT_HELD = "if (!existing) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };";
+const NOT_HELD = "if (!existing) return said(404, { error: 'Claim not found in your organization' });";
 const BLANK_TEXT = "const blankText = (v) => (typeof v === 'string' ? !v.trim() : !v);";
-const BLANK = "            const blank = ['spiffId', 'repName'].find((k) => k in changes && !blankText(existing[k]) && blankText(changes[k]));";
-const BLANK_REFUSAL = "            if (blank) return { statusCode: 400, headers, body: JSON.stringify({ error: blank === 'spiffId' ? 'A claim names its SPIFF — it cannot be cleared.' : 'A claim names its rep — it cannot be cleared.', field: blank }) };";
+const LINKED = 'if (linked.error) return said(linked.status, { error: linked.error, field: linked.field });';
 
-test("spiff-claims POST: an id and a SPIFF are required — a SPIFF of spaces is none; a rep's own name stamped, then the rep tested on the claim as written — spaces name none, and a rep's own claim is her roster name, whatever the body sent; then an id that is no text refused, then the claim's deal and SPIFF asked of the claim as written — before the insert, which writes nothing for a taken id and answers 409 before the audit", () => {
+// Moved pin (§0.367): the create's order — the body read, the id and SPIFF, the member (a Sales Rep herself, read fresh; an
+// Admin's or a Manager's named by id), the links asked of the claim as named, the member's row, the SPIFF active, the deal won
+// and a rep's own, the figures the server's — before the insert, which writes nothing for a taken id and answers 409 before
+// the audit. Each refusal is run in tests/spiff-claims.test.mjs.
+test("spiff-claims POST: the body a JSON object; an id and a SPIFF required, a SPIFF of spaces none; the member a Sales Rep's own or one an Admin names by id; the links asked as named; the SPIFF active, the deal won and a rep's own; the figures the server's — before the insert, which writes nothing for a taken id and answers 409 before the audit (moved pin, §0.367)", () => {
     const s = fn('spiff-claims');
     once(s, "import { checkLinks } from './_links.mjs';");
     const post = between(s, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
     order(post,
-        ind(12, "if (!data.id || blankText(data.spiffId)) {"),
-        ind(16, "return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, repName, spiffId required' }) };"),
-        ind(12, 'let claim = sanitize(data);'),
-        ind(12, 'if (!isAdmin && !isManager) {'),
-        ind(16, "claim = { ...claim, repName: me, status: 'pending', approvedAt: null, approvedBy: null, paidAt: null };"),
-        ind(12, "if (blankText(claim.repName)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id, repName, spiffId required' }) };"),
-        ind(12, "if (typeof data.id !== 'string') return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };"),
-        ind(12, 'const linked = await checkLinks(CLAIM_LINKS, claim, null, orgId);'),
-        ind(12, ONE('linked')),
-        // Moved pin (§0.295): the insert is the last statement of its pair's batch — the deal locked, the pair free.
-        ind(16, 'const done = await db.batch([...pairFree(orgId, claim), db.insert(spiffClaims)'),
-        ind(20, '.values({ ...claim, orgId })'),
+        ind(12, 'const data = bodyOf(event);'),
+        ind(12, 'if (!data) return said(400, { error: NOT_JSON });'),
+        ind(12, "if (!data.id || blankText(data.spiffId)) return said(400, { error: 'A claim names its id and its SPIFF.' });"),
+        ind(12, "if (typeof data.id !== 'string') return said(400, { error: 'id required' });"),
+        ind(12, 'if (isRep) {'),
+        ind(16, 'caller = await resolveCaller(auth.userId, orgId, { fresh: true });   // decided on: a failed read throws (state §0.292)'),
+        ind(12, '} else if (blankText(data.repId)) {'),
+        ind(16, "return said(400, { error: CHOOSE_MEMBER_WORDS, field: 'repId' });"),
+        ind(12, 'const named = { opportunityId: data.opportunityId, spiffId: data.spiffId, ...(isRep ? {} : { repId: data.repId }) };'),
+        ind(12, 'const linked = await checkLinks(isRep ? CLAIM_LINKS : [...CLAIM_LINKS, MEMBER_LINK], named, null, orgId);'),
+        ind(12, LINKED),
+        ind(12, 'const asked = { ...named, ...linked.set };'),
+        ind(16, 'const row = await rosterUserById(asked.repId, orgId);   // in this org, read fresh'),
+        ind(12, 'const spiff = (await spiffsIn(orgId)).find((s) => s && typeof s === \'object\' && s.id === asked.spiffId);'),
+        ind(12, 'const worked = claimFigures(spiff, deal);'),
+        ind(16, 'const done = await db.batch([...pairFree(orgId, claim), ...(deal ? [dealAsRead(orgId, deal)] : []), db.insert(spiffClaims)'),
+        ind(20, '.values(claim)'),
         ind(20, '.onConflictDoNothing({ target: spiffClaims.id }).returning()]);'),
         ind(16, '[inserted] = done.at(-1);'),
         ind(16, 'if (!claimRefused(e)) throw e;'),
-        ind(16, 'if (!(await ownIdTaken(spiffClaims, claim.id, orgId))) return await alreadyClaimed(auth, claim);'),
-        ind(12, "if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That claim id is already in use.' }) };"));
-    before(post, "if (!inserted) return { statusCode: 409,", "action: 'spiff_claim.submitted'", 'answered before the audit, which reads the row');
-    assert.ok(!post.includes('data.repName'), "REGRESSION: the rep tested on the body — a rep's claim refused for a name the server replaces with hers (review F1)");
+        ind(16, 'if (!(await ownIdTaken(spiffClaims, claim.id, orgId))) {'),
+        ind(12, "if (!inserted) return said(409, { error: 'That claim id is already in use.' });"));
+    before(post, "if (!inserted) return said(409,", "action: 'spiff_claim.submitted'", 'answered before the audit, which reads the row');
+    assert.ok(!post.includes('data.repName') && !post.includes('data.amount') && !post.includes('data.status'), "REGRESSION: the body's name, figures or status read — a claim is the server's (Q4 A)");
     assert.ok(!post.includes('!data.spiffId'), 'REGRESSION: a SPIFF of spaces taken as one, then asked as an id — a 404, not the 400 (review F2)');
+    assert.ok(post.includes('const linked = await checkLinks(') && post.indexOf('const linked = await checkLinks(') < post.indexOf('const spiff = (await spiffsIn(orgId))'), 'the links first: another org\'s SPIFF is its 404, never "not active"');
 });
 
-test('one claim for a deal and a SPIFF (state §0.295): the statements the create, and a save that moves the pair, open with, rendered — the deal of this org locked, then an abort while another claim of THIS org holds the pair; none with no deal; the refusal its own', async () => {
+// Moved pin (§0.367): the pair's statements as §0.295 rendered them, held; no save moves a pair now (Q6 A: the deal and the
+// SPIFF fixed once filed), so the save's half is gone — the refusal handing back only what its caller may read.
+test('one claim for a deal and a SPIFF (state §0.295): the statements the create opens with, rendered — the deal of this org locked, then an abort while another claim of THIS org holds the pair; none with no deal; the refusal its own; no save moves a pair (moved pin, §0.367)', async () => {
     const s = fn('spiff-claims');
     const { and, eq, ne, sql } = await import('drizzle-orm');
     const { PgDialect } = await import('drizzle-orm/pg-core');
@@ -382,94 +393,72 @@ test('one claim for a deal and a SPIFF (state §0.295): the statements the creat
     ], 'REGRESSION: the pair is not held — two claims at once both land — or another org\'s claim refuses this one\'s');
     for (const opportunityId of [null, undefined, '', '  ']) assert.deepEqual(pairFree('org_a', { id: 'c2', opportunityId, spiffId: 's1' }), [], 'no deal: nothing to claim twice');
     assert.equal(sent.length, 2);
-    assert.equal(count(s, 'if (!claimRefused(e)) throw e;'), 2, 'REGRESSION: a failed write answered as claimed already');
-    assert.ok(s.includes("body: JSON.stringify({ error: 'This SPIFF is already claimed for this deal.', code: 'claimed', ...(held ? { spiffClaim: held } : {}) })") && s.includes('const [held] = await claimsSeen(auth, await db.select().from(spiffClaims).where(pairOf(auth.orgId, opportunityId, spiffId, id)).limit(1));'));
-    assert.ok(s.includes('const pair = { id, opportunityId: clean.opportunityId, spiffId: clean.spiffId };'), 'as the row would stand, not as the body names it');
-    assert.ok(s.includes("const pairAsRead = ['opportunityId', 'spiffId'].some((k) => Object.hasOwn(named, k))\n                ? and(sql`${spiffClaims.opportunityId} is not distinct from ${existing.opportunityId}`, eq(spiffClaims.spiffId, existing.spiffId))\n                : undefined;"));
+    assert.equal(count(s, 'if (!claimRefused(e)) throw e;'), 1, 'the create\'s alone — REGRESSION: a failed write answered as claimed already');
+    assert.equal(count(s, 'pairFree('), 1, 'asked once: the create — no save moves a pair (Q6 A)');
+    assert.ok(s.includes("...(held && seesClaim(auth.userRole, caller, held) ? { spiffClaim: held } : { held: { opportunityId: pair.opportunityId, spiffId: pair.spiffId } }),"), 'the holder only to who may read it, else the pair alone');
+    assert.ok(s.includes('(await db.select().from(spiffClaims).where(pairOf(orgId, opportunityId, spiffId, id)).limit(1))[0] || null;'), 'the holder read in this org');
 });
 
-test("a claim's SPIFF or rep is blank as its write would store it (blankText, run): text empty or spaces, or what sanitize's `|| null` stores as none — 0 and false too (they read as set through String() and met the NOT NULL, a 500); an object or a number is not blank — the link check refuses it — and never throws (String() threw on an object with no usable toString; re-check R1)", () => {
+test("a claim's SPIFF, deal and member are blank as a write would store them (blankText, run): text empty or spaces, or a value that is none — 0 and false too; an object or a number is not blank — the link check refuses it — and never throws (re-check R1)", () => {
     const s = fn('spiff-claims');
     once(s, BLANK_TEXT);
     assert.ok(s.indexOf('\n' + BLANK_TEXT) >= 0 && s.includes(BLANK_TEXT) && s.indexOf(BLANK_TEXT) < s.indexOf('export const handler'), 'module scope, before the handler');
-    assert.equal(count(s, 'blankText('), 5, "the POST's SPIFF and rep, the PUT's two sides, and the pair's deal (§0.295) — each blank test the claim's");
-    assert.ok(!s.includes("String(data.spiffId ?? '')") && !s.includes("String(claim.repName ?? '')") && !s.includes("String(changes[k] ?? '')"), 'REGRESSION: a blank test reads the raw value through String()');
+    // Moved count (§0.367): the POST's SPIFF, a rep's roster name, an Admin's member and that member's name, and the deal twice
+    // (the pair's and the read's); the save asks none — it names no link (Q6 A).
+    assert.equal(count(s, 'blankText('), 6, "each blank test the claim's");
+    assert.ok(!s.includes("String(data.spiffId ?? '')"), 'REGRESSION: a blank test reads the raw value through String()');
     const blankText = new Function(`${BLANK_TEXT}\nreturn blankText;`)();
-    const sanitize = new Function('fitColumn', 'spiffClaims', `${between(s, 'const sanitize = (d) => ({', '\n});')}\nreturn sanitize;`)(fitColumn, CLAIM_COLUMNS);   // the SPIFF's name cut to its column since §0.335
     for (const v of ['', '   ', null, undefined, 0, false]) assert.equal(blankText(v), true, `${JSON.stringify(v)} is blank`);
     for (const v of ['sp_1', ' sp_1 ', 5, true, { toString: 1 }, ['sp_1']]) {
         assert.doesNotThrow(() => blankText(v), `${JSON.stringify(v)}: no throw`);
         assert.equal(blankText(v), false, `${JSON.stringify(v)} is not blank`);
     }
-    for (const v of ['', '   ', null, 0, false, 'sp_1', 5, { toString: 1 }]) {
-        const stored = sanitize({ id: 'c1', spiffId: v, repName: v }).spiffId;
-        if (stored == null) assert.equal(blankText(v), true, `${JSON.stringify(v)}: sanitize stores none, so it is refused — never the NOT NULL's 500`);
-    }
 });
 
-test("spiff-claims PUT: an id that is no text is 400; a claim this org does not hold is 404 for every role, before the rep's block; a save that turns the SPIFF or the rep from set to blank — spaces too — is 400 before any link is asked; the links it names anew are asked after that, over the stored claim, before the merge; the write updates only, org first, and a claim deleted meanwhile is 404", () => {
+// Moved pin (§0.367): the save's order — a status one of the four, a rep's never past pending, the claim read in the org
+// (another org's a 404 for every role, before the rep's block), the rep's own and pending, a fixed field named anew refused,
+// then the move judged from the status as stored — the write an update of what it names, held to the status it moves from.
+test("spiff-claims PUT: the body a JSON object; an id that is no text 400; a status one of the four; a claim this org does not hold 404 for every role, before the rep's block; a fixed field named anew refused before the move is judged; the write updates only what it names, org first, held to the status it moves from (moved pin, §0.367)", () => {
     const s = fn('spiff-claims');
     const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
     order(put,
-        ind(12, "if (!data.id || typeof data.id !== 'string') return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };"),
+        ind(12, 'if (!data) return said(400, { error: NOT_JSON });'),
+        ind(12, "if (!data.id || typeof data.id !== 'string') return said(400, { error: 'id required' });"),
+        ind(12, "if (Object.hasOwn(data, 'status') && !CLAIM_STATUSES.includes(data.status)) return said(400, { error: 'A claim\\'s status is pending, approved, rejected or paid.', field: 'status' });"),
+        ind(12, "if (['approved','rejected','paid'].includes(data.status) && !isAdmin && !isManager) {"),
         ind(12, 'const [existing] = await db.select().from(spiffClaims)'),
         ind(16, '.where(and(eq(spiffClaims.id, data.id), eq(spiffClaims.orgId, orgId)));'),
         ind(12, NOT_HELD),
-        ind(12, 'let changes = data;'),
-        ind(12, 'if (isRep) {'),   // moved pin (§0.276): isRep, asked once
-        ind(16, 'changes = ownFields;'),
-        BLANK,
-        BLANK_REFUSAL,
-        ind(12, 'const linked = await checkLinks(CLAIM_LINKS, changes, existing, orgId);'),
-        ind(12, ONE('linked')),
-        ind(12, 'const clean = sanitize({ ...(existing || {}), ...changes });'),
-        ind(12, 'const { id, ...updateData } = clean;'),
-        // Moved pin (§0.276): only the keys named are written, a rep's only while still pending and theirs.
-        // Moved pin (§0.295): behind the pair's claim when the save moves it.
-        ind(12, 'const movesPair = clean.opportunityId !== existing.opportunityId || clean.spiffId !== existing.spiffId;'),
-        ind(16, 'const done = await db.batch([...(movesPair ? pairFree(orgId, pair) : []), db.update(spiffClaims).set({ ...named, updatedAt: new Date() })'),
-        ind(20, '.where(and(eq(spiffClaims.orgId, orgId), eq(spiffClaims.id, id), stillTheirs, seen, pairAsRead))'),
-        ind(20, '.returning()]);'),
-        ind(16, '[updated] = done.at(-1);'),
-        ind(16, 'if (!claimRefused(e)) throw e;'),
-        ind(16, 'return await alreadyClaimed(auth, pair);'),
-        ind(16, "if (!now) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Claim not found in your organization' }) };"));
+        ind(12, 'if (isRep) {'),
+        ind(12, 'const fixed = fixedFieldRefusal(data, existing);'),
+        ind(12, 'if (fixed) return said(400, fixed);'),
+        ind(12, 'const from = claimStatusOf(existing.status);'),
+        ind(12, "if (Object.hasOwn(data, 'fromStatus') && claimStatusOf(data.fromStatus) !== from) return changedSince(existing.status);"),
+        ind(16, 'const refusal = claimMoveRefusal(from, data.status);'),
+        ind(16, "if (refusal) return said(409, { code: 'move', error: refusal });"),
+        ind(12, "if (!moves && !notes) return said(400, { error: 'Nothing to save on this claim.' });"),
+        ind(12, 'const [updated] = await db.update(spiffClaims).set(set)'),
+        ind(16, '.where(and(eq(spiffClaims.orgId, orgId), eq(spiffClaims.id, existing.id), stillTheirs, seen))'),
+        ind(16, '.returning();'),
+        ind(16, "if (!now) return said(404, { error: 'Claim not found in your organization' });"));
     assert.equal(count(put, NOT_HELD), 1, "one 404 for a claim this org does not hold — every role's");
-    assert.ok(!between(put, ind(12, 'if (isRep) {'), 'changes = ownFields;').includes('if (!existing)'), "not the rep's alone: a manager's save of an unknown id created a claim");
-    assert.ok(!between(put, NOT_HELD, BLANK.trim()).includes('checkLinks('), "(1) first: nothing is asked before a SPIFF or rep turned blank is refused — a SPIFF of spaces was asked as an id, a 404 'not in your organization' (review F2)");
-    assert.ok(!put.includes('db.insert(') && !put.includes('onConflictDoUpdate'), 'REGRESSION: a save creates a claim — an unknown id, or one deleted while the save was out (the upsert put it back)');
-    assert.equal(count(s, ONE('linked')), 2, "each check's refusal answered — the create's and the save's");
-    assert.equal(count(s, 'checkLinks(CLAIM_LINKS,'), 2);
+    assert.ok(!between(put, ind(12, 'if (isRep) {'), 'const fixed = fixedFieldRefusal(data, existing);').includes('if (!existing)'), "not the rep's alone: a manager's save of an unknown id created a claim");
+    assert.ok(!put.includes('db.insert(') && !put.includes('onConflictDoUpdate'), 'REGRESSION: a save creates a claim — an unknown id, or one deleted while the save was out');
+    assert.ok(!put.includes('checkLinks('), 'a save names no link (Q6 A) — a fixed field named anew is refused');
+    assert.ok(!put.includes('db.batch('), 'one statement: no pair to hold');
+    assert.equal(count(s, LINKED), 1, "the create's refusal answered");
+    assert.equal(count(s, 'checkLinks('), 1);
 });
 
-test("(1): a claim save that turns its SPIFF or its rep from set to blank — '', null or spaces — is refused, naming the field, on what the save sends (spiff-claims.mjs's own line, run; each refusal one its own sanitize would have stored blank); a field the save does not name, or one stored blank before, is not this save's to refuse", () => {
+// REVERSED (§0.367; Q6 A): (1)'s refusal of a SPIFF or rep cleared is gone with every write of either — a save naming the deal,
+// the SPIFF, the member or a figure with another value than stored is refused (fixedFieldRefusal, run in
+// tests/spiff-claims.test.mjs), a cleared one too; a claim stored with blanks is approved and noted, never refused for them.
+test("(1), reversed: no save writes a claim's SPIFF or member, so none clears them — one naming either anew, cleared too, is refused as fixed; a claim stored blank is still saved (reversed pin, §0.367)", () => {
     const s = fn('spiff-claims');
-    const sanitize = new Function('fitColumn', 'spiffClaims', `${between(s, 'const sanitize = (d) => ({', '\n});')}\nreturn sanitize;`)(fitColumn, CLAIM_COLUMNS);   // the SPIFF's name cut to its column since §0.335
-    const blankOf = new Function('changes', 'existing', `${BLANK_TEXT}\n${BLANK.trim()}\nreturn blank;`);
-    const stored = { id: 'cl1', spiffId: 'sp_gone', spiffName: 'Q4 push', repName: 'Karen', status: 'pending', claimedAt: '2026-10-01T00:00:00.000Z' };
-    const run = (changes, existing = stored) => {
-        const k = blankOf(changes, existing);
-        if (k) assert.equal(String(sanitize({ ...existing, ...changes })[k] ?? '').trim(), '', `${k}: the write would have stored it blank`);
-        return k;
-    };
-    assert.equal(run({ spiffId: '' }), 'spiffId', 'a cleared SPIFF (it was the write\'s NOT NULL, a 500)');
-    assert.equal(run({ spiffId: null }), 'spiffId');
-    assert.equal(run({ spiffId: '   ' }), 'spiffId', "a SPIFF of spaces (it was asked as an id — a 404, 'not in your organization')");
-    assert.equal(run({ repName: '' }), 'repName', 'a cleared rep');
-    assert.equal(run({ repName: '  ' }), 'repName', "a Manager's rep of spaces (it was stored)");
-    // The converse (re-check R1): every value the write would store blank over a set one is refused — 0 and false
-    // passed a String() test and met the NOT NULL (a 500).
-    for (const k of ['spiffId', 'repName']) {
-        for (const v of ['', null, '   ', 0, false]) {
-            if (!String(sanitize({ ...stored, [k]: v })[k] ?? '').trim()) assert.equal(run({ [k]: v }), k, `${k} ${JSON.stringify(v)}: stored blank, so refused`);
-        }
-    }
-    assert.equal(run({ spiffId: { toString: 1 } }), undefined, 'an object is no blank — the link check refuses it as no id (String() threw on it, a 500)');
-    assert.equal(run({ status: 'approved', approvedBy: 'Jeff' }), undefined, 'D2: an Approve names neither');
-    assert.equal(run({ spiffId: 'sp_on', note: 'n' }), undefined, 'a SPIFF changed, not cleared');
-    assert.equal(run({ repName: '  ' }, { ...stored, repName: '  ' }), undefined, "a rep stored blank before is not this save's (census C1)");
-    const words = between(s, BLANK.trim(), "field: blank }) };");
-    assert.ok(words.includes("'A claim names its SPIFF — it cannot be cleared.'") && words.includes("'A claim names its rep — it cannot be cleared.'"), 'the words, naming the field');
+    assert.ok(!s.includes("'A claim names its SPIFF — it cannot be cleared.'") && !s.includes("'A claim names its rep — it cannot be cleared.'"), 'the clear-refusal words are gone with the writes they refused');
+    const put = between(s, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
+    before(put, 'const fixed = fixedFieldRefusal(data, existing);', 'const set = { updatedAt: new Date() };', 'a fixed field refused before anything is set');
+    assert.ok(!/set\.(spiffId|repName|repId|opportunityId|amount)\b/.test(put), 'the set names none of them');
 });
 
 // ── export-runs.mjs ─────────────────────────────────────────────────────────
@@ -674,7 +663,8 @@ test("a claim's Delete: every claim, every status, for whoever the tab shows (an
     const m = smt();
     const admin = between(m, 'function AdminTab({', '\n}\n');
     const HOLD = '    const [deletingIds, setDeletingIds] = useState(() => new Set());';
-    const DELETE = "    const deleteClaim = (claim) => showConfirm(`Delete ${claim.repName || 'this rep'}'s ${claim.spiffName || 'SPIFF'} claim (${claim.status || 'pending'})? This cannot be undone.`, async () => {";
+    // Moved pin (§0.367): the confirm names the member by their name now, by id (claimRepNameOf).
+    const DELETE = "    const deleteClaim = (claim) => showConfirm(`Delete ${claimRepNameOf(claim, settings.users) || 'this rep'}'s ${claim.spiffName || 'SPIFF'} claim (${claim.status || 'pending'})? This cannot be undone.`, async () => {";
     order(admin, HOLD, DELETE);
     const head = admin.slice(0, admin.indexOf(HOLD));
     assert.ok(!head.split('\n').some((l) => /^ {4}(if|return)\b/.test(l)), "a hook at AdminTab's top level — nothing returns before it");
@@ -748,27 +738,31 @@ test("a claim's Approve and Reject send only the change (D2) and say the server'
     const m = smt();
     const upd = between(m, '    const updateClaimStatus = async (claim, status) => {', '\n    };');
     order(upd,
-        ind(8, 'const approvedAt = new Date().toISOString(), approvedBy = currentUser;'),
-        // Moved pin (§0.276): the status the list shows sent with the move — held in the write, a claim moved since refused.
-        ind(16, "method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: claim.id, status, approvedAt, approvedBy, fromStatus: claim.status || 'pending' }),"),
-        // Moved in §0.249 (the refusal sweep, Part 12): the ok check first, only a refusal's body read.
+        // Moved pin (§0.367; Q6 A): the move alone, from the status the list shows — the time and the approver the server's.
+        ind(16, "method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: claim.id, status, fromStatus: claim.status || 'pending' }),"),
+        // Moved in §0.249 (the refusal sweep, Part 12): the ok check first, a refusal's body read for its words.
         ind(12, 'if (!res.ok) {'),
         ind(16, 'const d = await res.json().catch(() => ({}));'),
         ind(16, 'if (!stillOrg(askedOrg)) return;'),
         // Moved in §0.249 (review fixes, last pass, F4): a 404 drops the row only in the server's words — a wordless 404 (a gateway's page) proves nothing.
         ind(16, 'if (res.status === 404 && ownRefusal(res.status, d)) setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));'),
+        ind(16, 'if (res.status === 409 && ownRefusal(res.status, d)) readClaimsAgain();'),
         ind(16, "setSaveState({ status: 'error', msg: claimRefused('saved', d, res.status) });"),
         ind(16, 'return;'),
         ind(12, '}'),
+        // Moved pin (§0.367): landed — the claim as the server stored it, once it is this claim; an answer that cannot be read
+        // the move sent, and the claims read again.
+        ind(12, 'try { payload = await res.json(); } catch { /* an answer that is no JSON */ }'),
         ind(12, 'if (!stillOrg(askedOrg)) return;'),
-        // Moved pin (§0.276, the review): the change over the row as the list holds it now, never the row at the press.
-        ind(12, 'setSpiffClaims(prev => prev.map(c => c.id === claim.id ? { ...c, status, approvedAt, approvedBy } : c));'),
+        ind(12, 'const stored = payload && payload.spiffClaim && payload.spiffClaim.id === claim.id ? payload.spiffClaim : null;'),
+        ind(12, 'if (stored) setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? stored : c)));'),
+        ind(12, 'else { setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? { ...c, status } : c))); readClaimsAgain(); }'),
         ind(12, "setSaveState({ status: 'saved', msg: '' });"),
         ind(8, '} catch (err) {'),
         ind(12, "if (stillOrg(askedOrg)) setSaveState({ status: 'error', msg: claimUnanswered('saved') });"));
-    assert.ok(!upd.includes('const u = { ...claim'), "the list's own copy takes the same change — over its row now, never the press's copy (§0.276)");
-    assert.ok(upd.includes("if (res.status === 409 && ownRefusal(res.status, d)) {") && upd.includes('if (stillOrg(askedOrg) && Array.isArray(data?.spiffClaims)) setSpiffClaims(data.spiffClaims);'), 'a claim moved since the list loaded (409 in the server\'s words): the claims read again, in the org asked (§0.276)');
-    assert.ok(!upd.includes('JSON.stringify(u)'), 'REGRESSION: the whole claim sent — a stale copy put back');
+    assert.ok(!upd.includes('approvedBy') && !upd.includes('approvedAt') && !upd.includes('currentUser'), "REGRESSION: the browser's clock and name sent as the approval — the server's (§0.367)");
+    assert.ok(upd.includes('if (stillOrg(askedOrg) && Array.isArray(data?.spiffClaims)) setSpiffClaims(data.spiffClaims);'), 'the claims read again, in the org asked (§0.276)');
+    assert.ok(!upd.includes('JSON.stringify(u)') && !upd.includes('JSON.stringify(claim)'), 'REGRESSION: the whole claim sent — a stale copy put back');
     assert.ok(!m.includes('only Admins can approve'), 'the server says who may');
     order(m,
         ind(36, "<button onClick={()=>updateClaimStatus(claim,'approved')} disabled={deletingIds.has(claim.id)}"),
@@ -878,26 +872,27 @@ test("the suites: every suite's 'graded by the harness' pin reads the SUITES val
     }
 });
 
-test("a Manager's claims list is their own team's reps' claims, as the quota board's reps are; an Admin's is every claim (Jeff, 16 Oct: \"Narrow to their team\" — the Delete is for good); a claim names its rep by name, compared trimmed and in any case (the rule, run as written)", () => {
+test("a Manager's claims list is their own team's Sales Reps' claims, as the quota board's reps are; an Admin's is every claim (Jeff, 16 Oct: \"Narrow to their team\" — the Delete is for good); a claim is its member's by id, one filed before rep_id by the name it holds (the rule, run as written — moved pin, §0.367)", async () => {
+    const { claimInMembers } = await import('../src/utils/spiffClaims.js');
     const m = smt();
-    const NAMES = ind(4, "const teamRepNames = new Set(visibleReps.filter(isSalesRep).map(u => String(u.name ?? '').trim().toLowerCase()));");
-    const IN_VIEW = ind(4, "const claimInView = (c) => isAdmin || teamRepNames.has(String(c.repName ?? '').trim().toLowerCase());");
+    const REPS = ind(4, 'const teamReps = visibleReps.filter(isSalesRep);');
+    const IN_VIEW = ind(4, 'const claimInView = (c) => isAdmin || claimInMembers(c, teamReps);');
     const LIST = ind(20, "const filtered = spiffClaims.filter(c=>claimInView(c)&&(filter==='all'||c.status===filter)).sort((a,b)=>new Date(b.claimedAt)-new Date(a.claimedAt));");
     const tab = between(m, 'function AdminTab({', '\n}\n');
-    order(tab, NAMES, IN_VIEW, LIST);
-    once(m, NAMES); once(m, IN_VIEW); once(m, LIST);
+    order(tab, REPS, IN_VIEW, LIST);
+    once(m, REPS); once(m, IN_VIEW); once(m, LIST);
     assert.equal(count(m, 'spiffClaims.filter('), 1, 'the one list of claims on screen reads the claims in view');
-    const inView = (isAdmin, visibleReps) => new Function('isAdmin', 'visibleReps', 'isSalesRep', `${NAMES.trim()}\n${IN_VIEW.trim()}\nreturn claimInView;`)(isAdmin, visibleReps, isSalesRep);
-    const east = [{ name: 'Karen Russell', userType: 'User' }, { name: 'Ravi Shah ', userType: 'User' }, { name: 'Max East', userType: 'Manager' }];
+    const inView = (isAdmin, visibleReps) => new Function('isAdmin', 'visibleReps', 'isSalesRep', 'claimInMembers', `${REPS.trim()}\n${IN_VIEW.trim()}\nreturn claimInView;`)(isAdmin, visibleReps, isSalesRep, claimInMembers);
+    const east = [{ id: 'usr_karen', name: 'Karen Russell', userType: 'User' }, { id: 'usr_ravi', name: 'Ravi Shah ', userType: 'User' }, { id: 'usr_max', name: 'Max East', userType: 'Manager' }];
     const mgr = inView(false, east);
-    assert.equal(mgr({ repName: 'Karen Russell' }), true, "a Manager's own team's rep");
-    assert.equal(mgr({ repName: '  karen russell ' }), true, 'trimmed and in any case, as the claims endpoint compares');
-    assert.equal(mgr({ repName: 'Ravi Shah' }), true);
-    assert.equal(mgr({ repName: 'Wes West' }), false, "REGRESSION: another team's claim in a Manager's list — and its Delete, for good");
-    assert.equal(mgr({ repName: null }), false, 'a claim naming no rep is no team rep');
-    assert.equal(mgr({ repName: 'Max East' }), false, "REGRESSION (§0.359): a Manager listed for a deal of their own decided their own claim");
-    assert.equal(inView(false, [])({ repName: 'Karen Russell' }), false, 'a Manager with no team sees no claims, as the quota board shows them no reps');
-    assert.equal(inView(true, [])({ repName: 'Wes West' }), true, 'an Admin sees every claim');
+    assert.equal(mgr({ repId: 'usr_karen', repName: 'Karen Old-Name' }), true, "a Manager's own team's rep, by id — renamed since");
+    assert.equal(mgr({ repId: 'usr_wes', repName: 'Karen Russell' }), false, "REGRESSION: another member's claim in view by a name a team rep shares — and its Delete, for good");
+    assert.equal(mgr({ repId: null, repName: '  karen russell ' }), true, 'one filed before rep_id: by the name it holds, trimmed and in any case');
+    assert.equal(mgr({ repId: null, repName: 'Wes West' }), false, "REGRESSION: another team's claim in a Manager's list");
+    assert.equal(mgr({ repId: null, repName: null }), false, 'a claim naming no member is no team rep');
+    assert.equal(mgr({ repId: 'usr_max', repName: 'Max East' }), false, "REGRESSION (§0.359): a Manager listed for a deal of their own decided their own claim");
+    assert.equal(inView(false, [])({ repId: 'usr_karen' }), false, 'a Manager with no team sees no claims, as the quota board shows them no reps');
+    assert.equal(inView(true, [])({ repId: 'usr_wes' }), true, 'an Admin sees every claim');
 });
 
 test("a Manager's claims list is their team's because the reps the Admin tab is handed are (re-check S1 — each break below survived every suite): visibleReps, run as written on made-up members — a Manager sees their own team's Sales Reps, by each rep's team id or by the team's name where a rep holds no id (Q9 A, §0.351), and none on no team; the viewer found by their id, never by name; an Admin every Sales Rep; and the Admin tab is handed exactly these, with the caller's own isAdmin", () => {

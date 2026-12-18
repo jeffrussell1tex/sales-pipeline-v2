@@ -6,12 +6,13 @@
 // database, with the REAL verifyAuth (only the Clerk SDK is a stand-in: verifyToken reads the claims a test
 // token carries, so each caller's role is their row's in this org's roster) and the real handlers:
 //   CLAIMS   a claim's deal is a deal of this org and its SPIFF an entry of this org's SPIFF list — another
-//            org's, or one naming nothing, 404 naming the field; an inactive SPIFF and another rep's deal stand;
+//            org's, or one naming nothing, 404 naming the field; since §0.367 an inactive SPIFF (400) and another
+//            rep's deal (403) are refused a Sales Rep's new claim, a Manager filing it for her by id;
 //            a value that is not an id, or a claim id that is not text, 400 — and no row; a claim's held SPIFF
 //            (removed since) and deal (deleted since) re-sent, and an Approve that names only its status
 //            (D2), stand; a rep's claim is filed in her roster name, whatever rep its body names; a SPIFF of
-//            spaces, 0 or false is none (400); a save that turns a set SPIFF or rep blank — spaces, 0 and false
-//            too — is 400 ("(1) and (2) now"); a claim id
+//            spaces, 0 or false is none (400); a save naming a SPIFF or rep other than the stored — blank, spaces,
+//            0 and false too — is 400, set when filed (§0.367; "(1) and (2) now"); a claim id
 //            this org does not hold is 404 on every save, B's untouched; a POST with B's claim id is 409; a
 //            Manager deletes (audited), a rep cannot
 //   EXPORT   a run stores no schedule, whatever the body names; a run with B's run id is 409, no file handed over
@@ -182,7 +183,8 @@ before(async () => {
     const deal = (id, org, owner, rep) => ({ id, orgId: org, pipelineId: 'default', stage: 'Proposal', opportunityName: id, account: 'Slinks Co', ownerId: owner, salesRep: rep, arr: '1000.00' });
     await db.insert(opportunities).values([
         deal(DEAL_K, A, USR.karen, 'Karen Slinks'), deal(DEAL_R, A, USR.ravi, 'Ravi Slinks'), deal(DEAL_B, B, USR.repB, 'Bo Slinks'),
-        deal(DEAL_R2, A, USR.ravi, 'Ravi Slinks'), ...[DEAL_K2, DEAL_K3, DEAL_K4].map((id) => deal(id, A, USR.karen, 'Karen Slinks')),
+        // The claims' own deals are won (state §0.367, Q5 A: a new claim is on a won deal).
+        { ...deal(DEAL_R2, A, USR.ravi, 'Ravi Slinks'), stage: 'Closed Won' }, ...[DEAL_K2, DEAL_K3, DEAL_K4].map((id) => ({ ...deal(id, A, USR.karen, 'Karen Slinks'), stage: 'Closed Won' })),
     ]);
     await db.insert(products).values([
         { id: PROD_ON, orgId: A, name: 'Slinks Platform', listPrice: '100.00', active: true },
@@ -240,18 +242,23 @@ test("a claim naming org B's SPIFF is refused 404 naming spiffId — and nothing
     assert.equal(await one(spiffClaims, ID('n_claim_bspiff')), undefined);
 });
 
-test("an inactive SPIFF of this org stands (\"Any of this org's\") — 201", async () => {
-    const r = await call('spiff-claims', WHO.karen, 'POST', newClaim(ID('n_claim_off'), { spiffId: SP_OFF, spiffName: 'Old push' }));
-    assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal((await one(spiffClaims, ID('n_claim_off'))).spiffId, SP_OFF);
+// REVERSED (state §0.367, Q5 A): an inactive SPIFF stood ("Any of this org's"); a new claim now names an active one.
+test("a new claim on an inactive SPIFF of this org is refused 400 code inactive — no row (Q5 A; it stood until §0.367)", async () => {
+    const r = await call('spiff-claims', WHO.karen, 'POST', newClaim(ID('n_claim_off'), { spiffId: SP_OFF, spiffName: 'Old push', opportunityId: DEAL_K2 }));
+    assert.deepEqual([r.status, r.body.code, r.body.field], [400, 'inactive', 'spiffId'], JSON.stringify(r.body));
+    assert.equal(await one(spiffClaims, ID('n_claim_off')), undefined);
 });
 
-test("a rep's claim on another rep's deal of this org stands (E3: any deal of the org) — 201", async () => {
+// REVERSED (state §0.367, Q5 A): a rep's claim on another rep's deal stood (E3); a Sales Rep now claims on her own won deal —
+// a Manager files it for her, by her member id, its figures the server's.
+test("a rep's claim on another rep's deal is refused 403 notYourDeal — no row; a Manager files it for her by id, 201, the amount the SPIFF's (Q5 A; it stood until §0.367)", async () => {
     const r = await call('spiff-claims', WHO.karen, 'POST', newClaim(ID('n_claim_ravideal'), { opportunityId: DEAL_R2 }));
-    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual([r.status, r.body.code], [403, 'notYourDeal'], JSON.stringify(r.body));
+    assert.equal(await one(spiffClaims, ID('n_claim_ravideal')), undefined);
+    const m = await call('spiff-claims', WHO.mgr, 'POST', newClaim(ID('n_claim_ravideal'), { opportunityId: DEAL_R2, repId: USR.karen, amount: 9999, repName: 'Ravi Slinks' }));
+    assert.equal(m.status, 201, JSON.stringify(m.body));
     const row = await one(spiffClaims, ID('n_claim_ravideal'));
-    assert.equal(row.opportunityId, DEAL_R2);
-    assert.equal(row.repName, 'Karen Slinks', 'filed in her roster name');
+    assert.deepEqual([row.opportunityId, row.repId, row.repName, Number(row.amount), row.status], [DEAL_R2, USR.karen, 'Karen Slinks', 500, 'pending'], 'her id and roster name, the SPIFF\'s amount — never the body\'s');
 });
 
 test('a claim whose spiffId is not text is refused 400 — and nothing is written', async () => {
@@ -273,10 +280,10 @@ test('a claim id that is not text is refused 400 — no row of its text afterwar
     assert.equal(await one(spiffClaims, String(NUM)), undefined, 'nor by a save');
 });
 
-test("a Manager's claim filed for a rep of spaces is refused 400 — no row (a name no rep's matches; critic F11)", async () => {
-    const r = await call('spiff-claims', WHO.mgr, 'POST', newClaim(ID('n_claim_blankrep'), { repName: '   ' }));
+test("a Manager's claim that names no member by id is refused 400 naming repId — no row; a rep's name of spaces is not read (state §0.367; critic F11)", async () => {
+    const r = await call('spiff-claims', WHO.mgr, 'POST', newClaim(ID('n_claim_blankrep'), { repName: '   ', repId: '  ' }));
     assert.equal(r.status, 400, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { error: 'id, repName, spiffId required' });
+    assert.deepEqual(r.body, { error: 'Choose the member this claim is for.', field: 'repId' });
     assert.equal(await one(spiffClaims, ID('n_claim_blankrep')), undefined);
 });
 
@@ -300,11 +307,14 @@ test("D2: an Approve that names only its status — { id, status, approvedAt, ap
     assert.equal(await audits(A, 'spiff_claim.approved', CLAIM_HELD), 1);
 });
 
-test("the same claim re-pointed to org B's SPIFF is refused 404 naming spiffId — the claim unchanged", async () => {
+const FILED = (label) => `A claim's ${label} is set when it is filed — delete the claim and file it again to change it.`;
+// Since §0.367 no save names a claim's deal, SPIFF or member anew: one other than the stored is refused in words, before any
+// link is asked (it was the link check's 404).
+test("the same claim re-pointed to org B's SPIFF is refused 400 naming spiffId — the claim unchanged", async () => {
     const was = await one(spiffClaims, CLAIM_HELD);
     const r = await call('spiff-claims', WHO.mgr, 'PUT', { id: CLAIM_HELD, spiffId: SP_B });
-    assert.equal(r.status, 404, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { error: NOT_IN_ORG.spiff, field: 'spiffId' });
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+    assert.deepEqual(r.body, { error: FILED('SPIFF'), field: 'spiffId' });
     assert.deepEqual(await one(spiffClaims, CLAIM_HELD), was);
 });
 
@@ -322,7 +332,7 @@ test("(1): a rep's save that clears her claim's SPIFF is refused 400 naming spif
     for (const spiffId of ['', null]) {
         const r = await call('spiff-claims', WHO.karen, 'PUT', { id: CLAIM_K, spiffId });
         assert.equal(r.status, 400, `${JSON.stringify(spiffId)}: ${JSON.stringify(r.body)}`);
-        assert.deepEqual(r.body, { error: 'A claim names its SPIFF — it cannot be cleared.', field: 'spiffId' });
+        assert.deepEqual(r.body, { error: FILED('SPIFF'), field: 'spiffId' });
     }
     assert.deepEqual(await one(spiffClaims, CLAIM_K), was);
 });
@@ -331,7 +341,7 @@ test("(1): a Manager's save that turns a set rep to spaces is refused 400 naming
     const was = await one(spiffClaims, CLAIM_K);
     const r = await call('spiff-claims', WHO.mgr, 'PUT', { id: CLAIM_K, repName: '  ' });
     assert.equal(r.status, 400, JSON.stringify(r.body));
-    assert.deepEqual(r.body, { error: 'A claim names its rep — it cannot be cleared.', field: 'repName' });
+    assert.deepEqual(r.body, { error: FILED('member'), field: 'repName' });
     assert.deepEqual(await one(spiffClaims, CLAIM_K), was);
 });
 
@@ -347,10 +357,10 @@ test("a new claim whose SPIFF is spaces, 0 or false is refused 400 — no row (a
     for (const [who, tag, spiffId] of [[WHO.mgr, 'spspaces_m', '   '], [WHO.karen, 'spspaces_k', '   '], [WHO.mgr, 'spzero', 0], [WHO.karen, 'spfalse', false]]) {
         const r = await call('spiff-claims', who, 'POST', newClaim(ID(`n_claim_${tag}`), { spiffId }));
         assert.equal(r.status, 400, `${tag}: ${JSON.stringify(r.body)}`);
-        assert.deepEqual(r.body, { error: 'id, repName, spiffId required' });
+        assert.deepEqual(r.body, { error: 'A claim names its id and its SPIFF.' });
         assert.equal(await one(spiffClaims, ID(`n_claim_${tag}`)), undefined);
     }
-    const r = await call('spiff-claims', WHO.mgr, 'POST', newClaim(ID('n_claim_spobj'), { spiffId: { toString: 1 } }));
+    const r = await call('spiff-claims', WHO.mgr, 'POST', newClaim(ID('n_claim_spobj'), { spiffId: { toString: 1 }, repId: USR.karen }));
     assert.equal(r.status, 400, JSON.stringify(r.body));
     assert.deepEqual(r.body, { error: NOT_AN_ID, field: 'spiffId' });
     assert.equal(await one(spiffClaims, ID('n_claim_spobj')), undefined);
@@ -358,7 +368,7 @@ test("a new claim whose SPIFF is spaces, 0 or false is refused 400 — no row (a
 
 test("(1): a save turning a set SPIFF to spaces is refused 400 'cannot be cleared' — a Manager's and the rep's own, never the link's 404 (review F2) — and so is 0 or false for the SPIFF or the rep (re-check R1); an object SPIFF is no id, 400; the claim unchanged", async () => {
     const was = await one(spiffClaims, CLAIM_K);
-    const WORDS = { spiffId: 'A claim names its SPIFF — it cannot be cleared.', repName: 'A claim names its rep — it cannot be cleared.' };
+    const WORDS = { spiffId: FILED('SPIFF'), repName: FILED('member') };
     for (const [who, change, field] of [[WHO.mgr, { spiffId: '   ' }, 'spiffId'], [WHO.karen, { spiffId: '   ' }, 'spiffId'],
         [WHO.mgr, { spiffId: 0 }, 'spiffId'], [WHO.karen, { spiffId: false }, 'spiffId'], [WHO.mgr, { repName: 0 }, 'repName'], [WHO.mgr, { repName: false }, 'repName']]) {
         const r = await call('spiff-claims', who, 'PUT', { id: CLAIM_K, ...change });
@@ -368,7 +378,7 @@ test("(1): a save turning a set SPIFF to spaces is refused 400 'cannot be cleare
     for (const who of [WHO.mgr, WHO.karen]) {
         const r = await call('spiff-claims', who, 'PUT', { id: CLAIM_K, spiffId: { toString: 1 } });
         assert.equal(r.status, 400, JSON.stringify(r.body));
-        assert.deepEqual(r.body, { error: NOT_AN_ID, field: 'spiffId' });
+        assert.deepEqual(r.body, { error: FILED('SPIFF'), field: 'spiffId' });
     }
     assert.deepEqual(await one(spiffClaims, CLAIM_K), was);
 });
@@ -391,7 +401,7 @@ test("(2): an Admin's save of org B's claim id is 404 — B's row byte-identical
 
 test("a claim POST with org B's claim id is 409 — it crashed, a 500 — and B's row is byte-identical", async () => {
     const was = await one(spiffClaims, CLAIM_B);
-    const r = await call('spiff-claims', WHO.mgr, 'POST', newClaim(CLAIM_B, { repName: 'Ravi Slinks', amount: 50, opportunityId: DEAL_K4 }));
+    const r = await call('spiff-claims', WHO.mgr, 'POST', newClaim(CLAIM_B, { repName: 'Ravi Slinks', repId: USR.ravi, amount: 50, opportunityId: DEAL_K4 }));
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.deepEqual(r.body, { error: 'That claim id is already in use.' });
     assert.deepEqual(await one(spiffClaims, CLAIM_B), was);
@@ -641,7 +651,7 @@ test("org B's Admin reads none of org A's new records — the claims, quotes, ru
         rules: ids(await db.select().from(automations).where(eq(automations.orgId, A))),
         runs: ids(await db.select().from(exportRuns).where(eq(exportRuns.orgId, A))),
     };
-    for (const id of [ID('n_claim_off'), ID('n_claim_ravideal')]) assert.ok(aMade.claims.includes(id), `A made ${id}`);
+    for (const id of [ID('n_claim_spacesrep'), ID('n_claim_ravideal')]) assert.ok(aMade.claims.includes(id), `A made ${id}`);
     for (const id of [ID('n_q_off'), ID('n_q_race')]) assert.ok(aMade.quotes.includes(id), `A made ${id}`);
     assert.ok(aMade.rules.length >= 2, 'A made a rule');
     assert.ok(aMade.runs.includes(ID('xrun_a')), 'A made a run');

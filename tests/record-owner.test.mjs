@@ -363,7 +363,32 @@ test('MR3 Home for a renamed member: her win under her old name counts, her feed
     assert.equal(tile(html, 'Activities'), '1');
 });
 
-test('MR3 Home reads the rule: its own figures by owner id in this org, the card through quarterAttainment — no Home site keyed on a name but the SPIFF list (B13)', () => {
+// §0.367 review (tests-4): Home's SPIFF card — her claims by her member id; each figure as filed, a percent claim with no amount
+// (Q4 A: a percent SPIFF on a deal with no ARR stores none) a dash, never "$0"; a multiplier its multiplier, none a dash as Sales Manager
+// and the claim window draw it (the recheck's nit 2), never "1×".
+test('MR3 Home\'s SPIFF card: her claims by id; a percent claim with no amount reads a dash, never $0; a flat claim its amount; a multiplier its multiplier (B13, state §0.367, Q4 A) — RENDERED', () => {
+    const me = withPlan(A_KAREN);
+    const at = { orgId: A, status: 'pending', claimedAt: '2026-12-01T10:00:00Z' };
+    const spiffClaims = [
+        { ...at, id: 'sc1', repId: A_KAREN.id, repName: 'Karen Russell', spiffName: 'PCT-NOARR', opportunityName: 'Deal P', spiffType: 'pct', amount: null, multiplier: null },
+        { ...at, id: 'sc2', repId: A_KAREN.id, repName: 'Karen Russell', spiffName: 'FLAT-500', opportunityName: 'Deal F', spiffType: 'flat', amount: '500.00', multiplier: null },
+        { ...at, id: 'sc3', repId: A_KAREN.id, repName: 'Karen Russell', spiffName: 'MULT-2', opportunityName: 'Deal M', spiffType: 'multiplier', amount: '0.00', multiplier: '2.000' },
+        { ...at, id: 'sc5', repId: A_KAREN.id, repName: 'Karen Russell', spiffName: 'MULT-NONE', opportunityName: 'Deal Z', spiffType: 'multiplier', amount: '0.00', multiplier: null },
+        { ...at, id: 'sc4', repId: A_KAREN_2.id, repName: 'Karen Russell', spiffName: 'NAMESAKE', opportunityName: 'Deal N', spiffType: 'flat', amount: '900.00', multiplier: null },
+    ];
+    const html = drawHome(homeCtx(me, { deals: [] }, { spiffClaims, settings: { fiscalYearStart: '', users: ROSTER_A, spiffs: [{ id: 's1', name: 'Live push', type: 'flat', amount: 100, active: true }] },
+        loads: { spiffClaims: { read: true } } }));
+    const t = textOfHtml(html);
+    const mine = t.slice(t.indexOf('My claims'));
+    assert.ok(t.includes('My claims'), `the card draws her claims: ${t.slice(t.indexOf('SPIFFs'), t.indexOf('SPIFFs') + 300)}`);
+    assert.ok(mine.includes(' PCT-NOARR · Deal P — Pending '), `REGRESSION: a percent claim with no amount drawn as $0 (Q4 A: a dash): ${mine.slice(0, 300)}`);
+    assert.ok(mine.includes(' FLAT-500 · Deal F $500 Pending '), mine.slice(0, 300));
+    assert.ok(mine.includes(' MULT-2 · Deal M 2.000× Pending '), mine.slice(0, 300));
+    assert.ok(mine.includes(' MULT-NONE · Deal Z — Pending '), `REGRESSION: a multiplier claim with none drawn as 1× (Sales Manager and the window draw a dash): ${mine.slice(0, 400)}`);
+    assert.ok(!mine.includes('NAMESAKE'), 'her namesake\'s claim is not hers');
+});
+
+test('MR3 Home reads the rule: its own figures by owner id in this org, the card through quarterAttainment, its SPIFF claims by id (B13, §0.367) — no Home site keyed on a name', () => {
     const home = read('src/Tabs/HomeTab.jsx');
     assert.ok(home.includes("import { recordsOf, isMineOrOpen, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';"));
     assert.ok(home.includes('    const myOwn      = (rows) => recordsOf(myIdHere, rows, { orgId: activeOrgId });'));
@@ -373,7 +398,8 @@ test('MR3 Home reads the rule: its own figures by owner id in this org, the card
     assert.ok(!/\bvisibleTasks\b/.test(home), 'the slice\'s task list is not Home\'s');
     const app = read('src/App.jsx');
     assert.ok(app.includes('        myIdHere: roleKnown ? (myProfile?.id || null) : null,'), 'the id checked against the active org, as myProfileHere');
-    assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/HomeTab.jsx ')), ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser'], 'Home holds the SPIFF list alone (B13)');
+    assert.ok(home.includes('claims={claimsOfMember(spiffClaims, { id: myIdHere, name: myProfileHere?.name })}'), 'the SPIFF card: her claims by her id in this org (B13)');
+    assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/HomeTab.jsx ')), [], 'Home holds none (B13, §0.367)');
 });
 
 // ── MR4: Sales Manager reads the rule (B3, state §0.351; DESIGN.md B3, Q1, Q9 A; Jeff, 13 Dec: "Start B3", "List, then
@@ -505,6 +531,16 @@ test('MR4 Sales Manager for a Manager: their team by each rep\'s team id, the st
     assert.ok(!none.includes(' Dana Newname ') && !ledgerRow(none, 'Karen Russell'), 'no viewer id: no team, no reps');
 });
 
+test('MR4 SPIFF Claims: each claim drawn by its member\'s name now, by id — a renamed member\'s new name, never the one the claim stored; a claim filed before rep_id by the name it holds (B13, state §0.367, CRITIQUE M2) — RENDERED', () => {
+    const at = { opportunityName: 'Deal X', spiffName: 'Q4 push', status: 'pending', claimedAt: '2026-12-01T10:00:00Z', amount: 500 };
+    const claims = [{ ...at, id: 'c1', repId: SM_DANA.id, repName: 'Dana Oldname' }, { ...at, id: 'c2', repId: null, repName: 'Kim Legacy', opportunityName: 'Deal Y' }];
+    let t = '';
+    for (const sub of ['admin', 'forecast', 'team']) { t = textOfHtml(drawManager(sub, smCtx({ spiffClaims: claims }))); if (t.includes('Deal X')) break; }
+    assert.ok(t.includes(' Dana Newname · Deal X '), `REGRESSION: a claim drawn by the name it stored: ${t.slice(t.indexOf('SPIFF Claims'), t.indexOf('SPIFF Claims') + 400)}`);
+    assert.ok(!t.includes('Dana Oldname'), 'the stored name is a label, never drawn over the member\'s name now');
+    assert.ok(t.includes(' Kim Legacy · Deal Y '), 'a claim filed before rep_id: the name it holds');
+});
+
 test('MR4 Administration: a rep\'s yearly won by owner id; the territories by each territory\'s own list, then the name on a rep\'s profile, a rep on two lists under both (Jeff: "List, then name", "Under every list") — RENDERED', () => {
     const t = textOfHtml(drawManager('admin', smCtx()));
     const at = (s) => t.indexOf(s);
@@ -594,7 +630,7 @@ test('MR4 Stuck Deals tile: every stuck deal counted and totalled, the card list
     assert.ok(t.includes('Stuck-01 ') && t.indexOf('Stuck-01 ') < t.indexOf('Stuck-08 '), 'longest-stuck first');
 });
 
-test('MR4 Sales Manager reads the rule: every list by owner id in this org, the viewer by id, the team and territory readers — no Sales Manager site keyed on a name but the SPIFF claims (B13)', () => {
+test('MR4 Sales Manager reads the rule: every list by owner id in this org, the viewer by id, the team and territory readers, the SPIFF claims by id (B13, §0.367) — no Sales Manager site keyed on a name', () => {
     const sm = read('src/Tabs/SalesManagerTab.jsx');
     assert.ok(sm.includes("import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';"));
     assert.ok(sm.includes("import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';"));
@@ -613,7 +649,8 @@ test('MR4 Sales Manager reads the rule: every list by owner id in this org, the 
         '            .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && ']) assert.ok(sm.includes(line), line);
     assert.ok(sm.includes('                activeOrgId={activeOrgId}'), 'AdminTab is handed the org');
     assert.ok(!/rs\.rep\.territory|u\.territory/.test(sm), 'no label reads the profile\'s territory field: every one the board\'s rule (Jeff, 13 Dec: "One rule everywhere")');
-    assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/SalesManagerTab.jsx ')), ["src/Tabs/SalesManagerTab.jsx D2 .has(String(c.repName ?? '').trim().toLowerCase())"], 'Sales Manager holds the SPIFF claims alone (B13)');
+    assert.ok(sm.includes('    const claimInView = (c) => isAdmin || claimInMembers(c, teamReps);'), 'the SPIFF claims: the team\'s Sales Reps\', by id (B13)');
+    assert.deepEqual([...HELD.keys()].filter((k) => k.startsWith('src/Tabs/SalesManagerTab.jsx ')), [], 'Sales Manager holds none (B13, §0.367)');
 });
 
 // ── MR5: who stands on a team or a territory (Q9 A; teamMembership.js, B3) ─────────────────────────────────────────
@@ -973,7 +1010,11 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.366, B12c-f: 50 entries holding 56 sites — the pickers by id: the lead window's and Distribute's
+// THE CEILING (§0.367, B13: 46 entries holding 52 sites — the SPIFF claims by their member's id (src/utils/spiffClaims.js):
+// the endpoint's reads and writes, Home's card and Sales Manager's claims list moved onto it (five); the D6 write hold on a
+// claim filed before rep_id re-marked kept; and one added (Jeff, 17 Dec, Q2: "Once, after prod ship 2 (Recommended)") —
+// isOwnClaim's name read for a claim with no id: old claims are read by name until the backfill gives every claim one.
+// §0.366, B12c-f: 50 entries holding 56 sites — the pickers by id: the lead window's and Distribute's
 // round-robin and load bars by owner id (leadRoutingOf, isOwnedBy), the Leads tab's unassigned by owner id (isUnassigned),
 // the contact rail's owner drawn by ownerShownOf, and the deal's and task's SMS on reassignment by the id sent and the id
 // landed (two entries marked kept, gone with the name they compared); none added.
@@ -997,7 +1038,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 50, sites: 56 };
+const CEILING = { entries: 46, sites: 52 };   // B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1010,19 +1051,14 @@ const HELD = new Map([
     ['netlify/functions/public-api.mjs D6 eq(opportunities.salesRep, params.rep)', { n: 1, until: 'kept', why: 'the public API\'s rep filters match the stored name, as documented — filed (Q14 A)' }],
     ['netlify/functions/public-api.mjs D6 eq(tasks.assignedTo, params.rep)', { n: 1, until: 'kept', why: 'the public API\'s rep filters match the stored name, as documented — filed (Q14 A)' }],
     ['netlify/functions/recommendation-log.mjs D6 eq(recommendationLog.repName, repName)', { n: 2, until: 'kept', why: 'the recommendation log holds only repName — read and written by name; filed (Q14 A)' }],
-    ['netlify/functions/spiff-claims.mjs D3 sameName(c.repName, me)', { n: 1, until: 'B13', why: 'a SPIFF claim holds only repName — matched by name until B13\'s rep_id (Q14 A)' }],
-    ['netlify/functions/spiff-claims.mjs D3 sameName(existing.repName, me)', { n: 1, until: 'B13', why: 'a SPIFF claim holds only repName — matched by name until B13\'s rep_id (Q14 A)' }],
-    ['netlify/functions/spiff-claims.mjs D3 sameName(now.repName, me)', { n: 1, until: 'B13', why: 'a SPIFF claim holds only repName — matched by name until B13\'s rep_id (Q14 A)' }],
-    ['netlify/functions/spiff-claims.mjs D6 eq(spiffClaims.repName, existing.repName)', { n: 1, until: 'B13', why: 'a SPIFF claim holds only repName — matched by name until B13\'s rep_id (Q14 A)' }],
+    ['netlify/functions/spiff-claims.mjs D6 eq(spiffClaims.repName, existing.repName)', { n: 1, until: 'kept', why: 'a rep\'s save of a claim filed before rep_id is held to the name the check read (sameMember) — a claim with an id is held by its id; kept until the backfill gives every claim one (state §0.367, B13)' }],
     ['src/App.jsx D1 c.author !== currentUser', { n: 1, until: 'kept', why: 'the nav bell skips the viewer\'s own notes by author name — notes since §0.236 carry authorId, so this half could move to it (§0.349\'s review; not in any batch); the mention it counts is stored as a name (dealNotes.js) — kept, as DESIGN.md\'s kept-at-the-end list keeps App.jsx:2140' }],
     ['src/App.jsx D3 isRepVisible(acc.accountOwner)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(c.assignedRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(opp.salesRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(t.assignedTo)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
-    ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser', { n: 1, until: 'B13', why: 'Home\'s SPIFF card finds the rep\'s claims by name — a claim holds only repName until B13\'s rep_id' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId!==clerkUserId', { n: 2, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
-    ['src/Tabs/SalesManagerTab.jsx D2 .has(String(c.repName ?? \'\').trim().toLowerCase())', { n: 1, until: 'B13', why: 'the SPIFF claims a rep holds, matched by name — a claim holds only repName until B13' }],
     ['src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx D4 u.name === uid', { n: 1, until: 'kept', why: 'a crew\'s member list may hold a legacy name (§0.221) — kept' }],
     ['src/Tabs/settings/people/memberPickers.js D4 u.name === name', { n: 1, until: 'kept', why: 'a held manager stored by name only, said as itself (§0.320) — kept' }],
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D1 u.territory === oldName', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
@@ -1034,6 +1070,7 @@ const HELD = new Map([
     ['src/utils/dealNotes.js D1 note.author === me.name', { n: 1, until: 'kept', why: 'a note written before §0.236 has no authorId — its author\'s name decides who may change it; kept' }],
     ['src/utils/quoteRecipient.js D8 r.ownerId === callerId', { n: 1, until: 'kept', why: 'contactsReadable is the server\'s contacts read scope for the quote email (quote-email.mjs), mirroring contacts.mjs — a caller with no row reads the unassigned alone, which isMineOrOpen would not; ids compared on the server — kept' }],
     ['src/utils/roles.js D2 .includes(deal.salesRep)', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],
+    ['src/utils/spiffClaims.js D1 held === nameKey(member?.name)', { n: 1, until: 'kept', why: 'isOwnClaim: a claim filed before rep_id is its member\'s by the name it holds, trimmed, any case — a claim with an id never by name; kept until the backfill gives every claim one (state §0.367, B13; Jeff, 17 Dec, Q2: "Once, after prod ship 2 (Recommended)" — old claims are read by name until the backfill)' }],
     ['src/utils/roles.js D7 !deal.salesRep', { n: 1, until: 'kept', why: 'the server\'s Manager narrowing by managedReps names — kept (Q11 A: no row holds managedReps)' }],
     ['src/utils/teamMembership.js D1 u.team !== renamed.name', { n: 1, until: 'kept', why: 'a team rename carries members by the old team name — a member\'s team, not a record\'s owner; kept' }],
     // Q9 A's fallbacks (§0.351, B3 — Jeff, 13 Dec: "All Recommended", Q9 A "held by the guard"; the territory's, "List, then
@@ -1104,7 +1141,8 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // Kept (Q11 A, Q14 A and the design's "kept at the end"): the Manager narrowing by managedReps, the name-only
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
-    assert.ok(by.kept >= 1 && by.B13 >= 1, JSON.stringify(by));
+    assert.ok(by.kept >= 1, JSON.stringify(by));
+    assert.equal(by.B13, undefined, 'B13 (the SPIFF claims by id) is built: its entries are gone or kept (state §0.367)');
     for (const b of ['B12c', 'B12d', 'B12e', 'B12f']) assert.equal(by[b], undefined, `${b} (the pickers by id) is built: its entries are gone (state §0.366)`);
     assert.equal(by.B12a, undefined, 'B12a (the owner a save names, by id) is built: its entries are gone or kept (state §0.365)');
     assert.equal(by.B10, undefined, 'B10 (Activity History) is built: its entries are gone (state §0.363)');
@@ -1117,9 +1155,8 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     assert.equal(by.B2, undefined, 'B2 (Home) is built: its entries are gone (state §0.350)');
     assert.equal(by.B3, undefined, 'B3 (Sales Manager) is built: its entries are gone (state §0.351)');
     for (const [key, h] of HELD) {
-        if (key.startsWith('src/Tabs/HomeTab.jsx ')) assert.equal(h.until, 'B13', key);
-        if (key.startsWith('src/Tabs/SalesManagerTab.jsx ')) assert.equal(h.until, 'B13', key);
-        if (key.startsWith('netlify/functions/spiff-claims.mjs ')) assert.equal(h.until, 'B13', key);
+        assert.ok(!key.startsWith('src/Tabs/HomeTab.jsx ') && !key.startsWith('src/Tabs/SalesManagerTab.jsx '), `${key}: Home and Sales Manager hold none since B13 (state §0.367)`);
+        if (key.startsWith('netlify/functions/spiff-claims.mjs ') || key.startsWith('src/utils/spiffClaims.js ')) assert.equal(h.until, 'kept', `${key}: a claim filed before rep_id, by its name alone (§0.367)`);
         if (key.startsWith('src/utils/roles.js ')) assert.equal(h.until, 'kept', `${key} — Q11 A keeps the Manager narrowing`);
     }
 });
@@ -1233,11 +1270,10 @@ test('teeth: the sites the design names as matched today are in the scan', () =>
         'src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId',
         'netlify/functions/_jobRoster.mjs D5 .get(rep.name)',
         'netlify/functions/_jobRoster.mjs D5 .set(rep)',
-        'src/Tabs/HomeTab.jsx D1 c.repName === currentUser',
         'src/utils/roles.js D7 !deal.salesRep',   // a real D7 site, held (kept, Q11 A) — Home's went in B2 (state §0.350)
         'src/utils/roles.js D2 .includes(deal.salesRep)',
         'src/App.jsx D3 isRepVisible(opp.salesRep)',
-        'netlify/functions/spiff-claims.mjs D3 sameName(c.repName, me)',
+        'src/utils/spiffClaims.js D1 held === nameKey(member?.name)',   // kept: the claims filed before rep_id (state §0.367)
         'netlify/functions/public-api.mjs D6 eq(opportunities.salesRep, params.rep)',
         'src/utils/quoteRecipient.js D8 r.ownerId === callerId',   // kept: the tabs' went in B5 and B6 (state §0.355, §0.356)
         'netlify/functions/_ownership.mjs D1 sent === held',

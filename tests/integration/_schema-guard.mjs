@@ -27,6 +27,7 @@ import { sql } from 'drizzle-orm';
 // [table, column] pairs the suites need. Newest first -- the most recently added
 // column is the one most likely to be missing.
 const REQUIRED = [
+    ['spiff_claims', 'rep_id'],                      // §0.367: a SPIFF claim's member by app id (db/apply-spiff-rep-id.mjs --test --apply)
     ['export_schedules', 'frequency'],               // §0.342: export schedule runs (db/apply-export-schedule-runs.mjs --test --apply)
     ['export_schedules', 'weekday'],                 // (same script)
     ['export_schedules', 'day_of_month'],            // (same script)

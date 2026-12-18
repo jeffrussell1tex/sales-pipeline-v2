@@ -365,6 +365,7 @@ export const spiffClaims = pgTable('spiff_claims', {
     opportunityName: varchar('opportunity_name', { length: 500 }),
     account:         varchar('account', { length: 255 }),
     repName:         varchar('rep_name', { length: 255 }).notNull(),
+    repId:           text('rep_id'),   // the member the claim is for, by app id (state §0.367; db/apply-spiff-rep-id.mjs) — none on a claim filed before it
     amount:          decimal('amount', { precision: 12, scale: 2 }),
     multiplier:      decimal('multiplier', { precision: 6, scale: 3 }),
     spiffType:       varchar('spiff_type', { length: 50 }),
@@ -379,6 +380,7 @@ export const spiffClaims = pgTable('spiff_claims', {
     updatedAt:       timestamp('updated_at').notNull().defaultNow(),
 }, (t) => [
     index('spiff_claims_org_id_idx').on(t.orgId),
+    index('spiff_claims_org_rep_idx').on(t.orgId, t.repId),
 ]);
 // ── RECOMMENDATION LOG ────────────────────────────────────────────────────────
 export const recommendationLog = pgTable('recommendation_log', {

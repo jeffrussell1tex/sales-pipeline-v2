@@ -35,8 +35,8 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 18 | B12d The task assignee picker and the task rail — **built 17 Dec (§0.366, with 17, 19, 20; harness deferred, not pushed)** | Claude | M | 7 |
 | 19 | B12e The contact owner picker — **built 17 Dec (§0.366, with 17, 18, 20; harness deferred, not pushed)** | Claude | S | 2 |
 | 20 | B12f The lead pickers by id — **built 17 Dec (§0.366, with 17-19; harness deferred, not pushed)** | Claude | M | 4 |
-| 21 | B13 SPIFF claims by rep id | Claude | L | 5 |
-| 22 | SPIFF claims endpoint hardening | Claude | M | 6 |
+| 21 | B13 SPIFF claims by rep id — **built 17 Dec (§0.367, with 22; the column on the TEST database and the shared database; harness deferred, not pushed)** | Claude | L | 5 |
+| 22 | SPIFF claims endpoint hardening — **built 17 Dec (§0.367, with 21; harness deferred, not pushed)** | Claude | M | 6 |
 | 23 | Sitting: B12a-B13 browser checks, then scoped run and dev push 3 | Jeff | — | 2 |
 | 24 | Prod ship 2: rep-deals B1-B13 (B7-B13 under (b)) | Jeff | — | 1 |
 | 25 | Sitting: dashboards (Netlify, Anthropic, Clerk, Neon, Cloudflare, Intuit, Twilio, Resend) | Jeff | — | 17 |

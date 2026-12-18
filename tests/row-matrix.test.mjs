@@ -42,7 +42,7 @@ const valueOf = (table, k, c, who) => {
     if (k === 'id') return table === 'users' ? { mine: 'usr_me', theirs: 'usr_other', none: 'usr_none' }[who] : `${table}:${who}`;
     if (k === 'orgId') return 'org_a';
     if (k === 'requesterId' && !id) return 'usr_none';   // NOT NULL
-    if (/^(ownerId|requesterId|authorId|byId)$/.test(k)) return table === 'saved_reports' || table === 'documents' ? clerk : id;   // the two whose owner is a Clerk id
+    if (/^(ownerId|requesterId|authorId|byId|repId)$/.test(k)) return table === 'saved_reports' || table === 'documents' ? clerk : id;   // the two whose owner is a Clerk id
     if (/^(salesRep|assignedTo|assignedRep|accountOwner|author|repName|ownerName|createdBy|changedBy|byName|authorName)$/.test(k)) return name;
     if (k === 'clerkUserId' || k === 'userId') return clerk;
     if (k === 'visibilityKind') return who === 'none' ? 'team' : 'private';
@@ -65,7 +65,10 @@ SEED.users = SEED.users.map((u, i) => ({ ...u, name: ['Me Rep', 'Other Rep', 'No
 SEED.coaching_notes = SEED.coaching_notes.map((n) => ({ ...n, teamId: null }));
 SEED.audit_log = [...SEED.audit_log, { ...SEED.audit_log[0], id: 'audit_log:note', entityType: 'coaching_note', detail: 'the note' }];
 SEED.audit_log = SEED.audit_log.map((a, i) => ({ ...a, entityType: i < 3 ? 'quote' : a.entityType, action: i < 3 ? 'quote.approved' : a.action, entityId: i < 3 ? `quotes:${Object.keys(WHO)[i]}` : a.entityId }));
-SEED.spiff_claims = [...SEED.spiff_claims, { ...SEED.spiff_claims[0], id: 'spiff_claims:by-name', opportunityId: 'opportunities:theirs' }];   // their own, on a deal they may not read
+// Their own, filed before rep_id (state §0.367): no member id, her name — read as hers by the name alone, on a deal she may not
+// read (a claim no longer follows its deal). The claim 'mine' names the caller by id whatever her role: a Dispatcher's,
+// Technician's, Read-only's or unknown role's reads none of it (Q4 A; CRITIQUE M5).
+SEED.spiff_claims = [...SEED.spiff_claims, { ...SEED.spiff_claims[0], id: 'spiff_claims:by-name', repId: null, opportunityId: 'opportunities:theirs' }];
 SEED.saved_reports = SEED.saved_reports.map((r) => ({ ...r, isShared: true, config: { delivery: { enabled: true, cadence: 'daily', emailTo: ['usr_other'], lastError: 'email to other@itest.invalid: refused' } } }));
 process.env.SETTINGS_ENCRYPTION_KEY = 'row-matrix';
 const { encrypt } = await import(new URL('netlify/functions/crypto.mjs', ROOT).href);
@@ -210,7 +213,7 @@ const NO_ORG_IN_TEXT = [
         .map(([f, x]) => [f, `db.select().${x}`, "a scheduled job: every org's rows in one read, each handled by its own org (scheduled-job-orgs)"]),
     ...[['score-deals-batch.mjs', 'db.selectDistinct({ orgId: opportunities.orgId })'], ['score-leads-batch.mjs', 'db.selectDistinct({ orgId: leads.orgId })'], ['pipeline-alerts.mjs', "db.select({ orgId: automations.orgId }).from(automations).where(and(eq(automations.triggerEvent, 'task.overdue')"]].map(([f, x]) => [f, x, 'a scheduled job: which orgs there are, nothing of theirs']),
     ['_heartbeat.mjs', 'db.update(siteJobHeartbeats)', 'the site, no org'], ['_heartbeat.mjs', 'db.update(siteJobHeartbeats)', 'the site, no org — the lease row of a job the site runs (§0.341)'], ['email-inbound.mjs', 'from(users).where(eq(users.id, userId))', "a member's own signed address"],
-    ['spiff-claims.mjs', 'where(pairOf(auth.orgId, opportunityId, spiffId, id))', "pairOf's first condition (sales-links pins it)"],
+    ['spiff-claims.mjs', 'where(pairOf(orgId, opportunityId, spiffId, id))', "pairOf's first condition (sales-links pins it)"],
     ['dispatch-status.mjs', 'eq(dispatchJobs.publicToken, token)', "the job's own token"], ['lead-intake.mjs', "'webToLead'->>'token'", "the form's own token"], ['public-api.mjs', 'eq(apiKeys.keyHash, keyHash)', "the key's own hash"], ['job-status.mjs', 'eq(siteJobHeartbeats.site, site)', 'the site, no org'],
     ['documents.mjs', 'where(eq(documents.id, documentId))', 'a new id held by any org'], ['documents.mjs', 'where(eq(documents.id, row.id))', 'a new id held by any org'],
     ...[['dispatch-customers.mjs', 'from(dispatchServiceLocations).where(where)'], ['dispatch-plan-visits.mjs', 'where(and(...clauses))'], ['dispatch-schedule-blocks.mjs', 'where(and(...clauses))'], ['documents.mjs', 'from(documentLinks).where(linkWhere)'], ['invoices.mjs', 'from(invoices).where(where)'], ['recommendation-log.mjs', 'and(...base,'], ['saved-reports.mjs', 'from(savedReports).where(where)']]
@@ -449,12 +452,20 @@ test('a write hands back, and keeps beside it, only what its caller may read: a 
     const reads = () => G.ops.filter((o) => o.table === 'opportunities').map((o) => o.sql().params);
     assert.deepEqual(reads(), [['opportunities:mine', 'org_a']], 'the ids that are text, of this org');
     G.ops = []; assert.equal((await readableDealIds({ orgId: 'org_a', userId: 'user_me', userRole: 'Technician' }, ['opportunities:mine'])).size, 0); assert.deepEqual(reads(), [], 'a role that reads no deal asks for none');
-    // The claim that holds a deal's SPIFF: handed back where the caller may read it.
+    // The claim that holds a deal's SPIFF: handed back where the caller may read it — to a Sales Rep her own claim alone, by
+    // its member id; to her, another member's claim on her won deal is the pair alone, no member, amount or status
+    // (state §0.367, CRITIQUE §5 item 5); to a Manager, any.
     const aborted = Object.assign(new Error('division by zero'), { code: '22012' });
-    const refused = async (who, role) => { const rows = (op) => { if (op.kind === 'insert' && op.table === 'spiff_claims') throw aborted; return op.table === 'spiff_claims' ? (op.fields ? [] : SEED.spiff_claims.filter((c) => c.id === `spiff_claims:${who}`)) : SEED[op.table] || []; };
-        const [status, b] = await body('spiff-claims', { method: 'POST', body: { id: 'c9', spiffId: 'sp', opportunityId: `opportunities:${who}`, repName: 'Me Rep' }, rows: (op) => (op.table === 'settings' ? [{ ...SEED.settings[0], extra: { ...SEED.settings[0].extra, spiffs: [{ id: 'sp' }] } }] : rows(op)) }, role);
-        return [status, b.code, b.spiffClaim?.id]; };
-    assert.deepEqual([await refused('mine', 'User'), await refused('theirs', 'User'), await refused('theirs', 'Manager')], [[409, 'claimed', 'spiff_claims:mine'], [409, 'claimed', undefined], [409, 'claimed', 'spiff_claims:theirs']], "REGRESSION: another rep's claim, and its amount, to whoever names their deal");
+    const SP = { id: 'sp', name: 'SP', type: 'flat', amount: 100, active: true };
+    const refused = async (holder, role) => { const rows = (op) => { if (op.kind === 'insert' && op.table === 'spiff_claims') throw aborted;
+            if (op.table === 'settings') return [{ ...SEED.settings[0], extra: { ...SEED.settings[0].extra, spiffs: [SP] }, spiffs: [SP] }];
+            if (op.table === 'opportunities') return SEED.opportunities.filter((d) => d.id === 'opportunities:mine').map((d) => ({ ...d, stage: 'Closed Won', arr: '1000' }));
+            return op.table === 'spiff_claims' ? (op.fields ? [] : SEED.spiff_claims.filter((c) => c.id === `spiff_claims:${holder}`)) : SEED[op.table] || []; };
+        const [status, b] = await body('spiff-claims', { method: 'POST', body: { id: 'c9', spiffId: 'sp', opportunityId: 'opportunities:mine', repId: 'usr_me' }, rows }, role);
+        return [status, b.code, b.spiffClaim?.id, b.spiffClaim ? undefined : b.held]; };
+    assert.deepEqual([await refused('mine', 'User'), await refused('theirs', 'User'), await refused('theirs', 'Manager')],
+        [[409, 'claimed', 'spiff_claims:mine', undefined], [409, 'claimed', undefined, { opportunityId: 'opportunities:mine', spiffId: 'sp' }], [409, 'claimed', 'spiff_claims:theirs', undefined]],
+        "REGRESSION: another rep's claim, and its amount, to whoever names their deal");
     // A coaching note's words stay the note's: the audit log is every Manager's.
     const [made, , ops] = await body('coaching-notes', { method: 'POST', body: { id: 'n1', text: 'what only they may read', date: '2026-11-01', recipientIds: ['usr_other'] } }, 'Admin');
     const kept = ops.filter((o) => o.kind === 'insert' && o.table === 'audit_log').flatMap((o) => o.given);

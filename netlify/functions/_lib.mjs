@@ -189,11 +189,13 @@ export async function resolveCaller(clerkUserId, orgId, { fresh = false } = {}) 
 // Display-name half. FOR RENDERING, AUDIT AND EXPORT — nothing decides on it.
 //
 // Ownership compares ids (see getCallerId below and mayMutate in
-// _ownership.mjs). Two tables name their rep and hold no owner id — a rep's SPIFF
-// claims (spiff-claims.mjs, state §0.169) and their recommendation log
-// (recommendation-log.mjs, state §0.191) — so a rep's own row there is the one whose
-// name is theirs: those two decide on a name, and read it from resolveCaller, which
-// throws on a failed read. This is a label: many of its reads come after the write
+// _ownership.mjs). One table names its rep and holds no owner id — a rep's
+// recommendation log (recommendation-log.mjs, state §0.191) — so a rep's own row there
+// is the one whose name is theirs: it decides on a name, and reads it from
+// resolveCaller, which throws on a failed read. A SPIFF claim is its member's by id
+// since §0.367 (spiff_claims.rep_id; one filed before it by the name it holds, the
+// caller read from resolveCaller too): spiff-claims.mjs reads this label only for a
+// claim's approver, a name stored beside the move. This is a label: many of its reads come after the write
 // they name, so a failed read is none here, warned, and never undoes or refuses what
 // it labels (Jeff, 16 Nov: "A" — a maker is shown, never checked; state §0.292).
 //

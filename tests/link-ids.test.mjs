@@ -314,8 +314,8 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
     for (const [name, v, single, bulkN] of [
         ['contacts', 'linked', 2, 2], ['activities', 'linked', 2, 0], ['tasks', 'linked', 2, 0], ['opportunities', 'people', 2, 2],
         ['accounts', 'parents', 0, 1], ['dispatch-customers', 'linked', 2, 0], ['dispatch-jobs', 'linked', 2, 0],
-        // a sales record's (§0.204): a claim's create and save, a quote's, a rule's — none takes a batch
-        ['spiff-claims', 'linked', 2, 0], ['quotes', 'lined', 2, 0], ['automations', 'assigned', 2, 0],
+        // a sales record's (§0.204): a quote's, a rule's — none takes a batch (a claim's below, since §0.367 its create's alone)
+        ['quotes', 'lined', 2, 0], ['automations', 'assigned', 2, 0],
         // a member's (§0.205): the create's and the PUT's team, the member's own pins; since §0.212 the create's and the
         // PUT's manager
         ['users', 'teamed', 2, 0], ['users', 'pinned', 1, 0], ['users', 'managed', 2, 0],
@@ -324,6 +324,10 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
         assert.equal(count(s, ONE(v)), single, `${name}: each single write's refusal is answered`);
         assert.equal(count(s, BULK(v)), bulkN, `${name}: each bulk write's refusal is answered, naming the ids`);
     }
+    // A claim's (moved pin, §0.367; Q6 A): its create alone asks — its deal, its SPIFF and an Admin's or a Manager's member —
+    // and stores what was decided; a save names no link (a fixed field sent anew is refused).
+    assert.equal(count(fn('spiff-claims'), 'if (linked.error) return said(linked.status, { error: linked.error, field: linked.field });'), 1, 'spiff-claims: the create\'s refusal is answered');
+    assert.ok(fn('spiff-claims').includes('const asked = { ...named, ...linked.set };'), 'spiff-claims: the survivor of a deal merged away is the one filed on');
     assert.equal(count(fn('dispatch-customers'), 'Object.assign(data, linked.set);'), 2, 'a customer create and update store the survivor');
     assert.equal(count(fn('dispatch-jobs'), 'Object.assign(data, linked.set);'), 2, 'a job create and update store the survivor');
     assert.equal(count(fn('tasks'), 'Object.assign(data, linked.set);'), 1);
@@ -381,7 +385,8 @@ test('THE GUARD: each single create answers 409 for an id another org holds — 
         // Moved in §0.280: a quote's create answers the quote with its stamp (`returning(STAMPED())`).
         // Moved in §0.295: a claim's rides in its pair's batch.
         assert.ok(s.includes(`.onConflictDoNothing({ target: ${table}.id }).returning(${name === 'quotes' ? 'STAMPED())]);' : name === 'spiff-claims' ? ')]);' : ');'}`), `${name}: the create writes nothing for a taken id`);
-        assert.ok(s.includes(`if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That ${noun} id is already in use.' }) };`), name);
+        // Moved in §0.367: a claim's answers through said().
+        assert.ok(s.includes(name === 'spiff-claims' ? "if (!inserted) return said(409, { error: 'That claim id is already in use.' });" : `if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That ${noun} id is already in use.' }) };`), name);
     }
 });
 

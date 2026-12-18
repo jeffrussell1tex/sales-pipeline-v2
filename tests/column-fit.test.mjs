@@ -309,7 +309,12 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     assert.ok(sync.includes('const territory = fitColumn(users.territory, cu.publicMetadata?.territory ?? null);'));
     assert.equal(count(sync, 'publicMetadata?.territory'), 1);
     const spiff = code(read('netlify/functions/spiff-claims.mjs'));
-    assert.ok(between(spiff, 'const sanitize = (d) => ({', '});').includes('spiffName:       fitColumn(spiffClaims.spiffName, d.spiffName || null),'));
+    // Since §0.367 a claim's every copy is the server's, built where it is filed — each cut by its column (the POST, run, in
+    // tests/spiff-claims.test.mjs; the approver's on a move).
+    const filed = between(spiff, 'const claim = {', '};');
+    for (const cut of ['repName: fitColumn(spiffClaims.repName, member.name),', 'spiffName: fitColumn(spiffClaims.spiffName, f.spiffName),',
+        'opportunityName: fitColumn(spiffClaims.opportunityName, f.opportunityName),', 'account: fitColumn(spiffClaims.account, f.account),']) assert.ok(filed.includes(cut), cut);
+    assert.ok(spiff.includes('set.approvedBy = fitColumn(spiffClaims.approvedBy, await getCallerName(auth.userId, orgId, { fresh: true }));'));
     for (const [f, imp] of [
         ['dispatch-automations', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['merge', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['documents', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['email-inbound', "import { fitColumn } from '../../src/utils/columnFit.js';"],

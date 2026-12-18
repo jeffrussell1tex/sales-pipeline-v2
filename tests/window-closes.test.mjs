@@ -206,7 +206,7 @@ test('THE GUARD: the task, contact and account rails, Quick Log and the document
     }
     const rd = read('src/components/documents/RecordDocuments.jsx');
     assert.ok(rd.includes('        sending.current = true;\n        if (onBusy) onBusy(true);') && rd.includes('            sending.current = false;\n            if (onBusy) onBusy(false);'), 'a batch tells its host as it starts and as it ends — from the batch itself');
-    assert.ok(read('src/components/layout/ModalLayer.jsx').includes('                                                    if (spiffClaimBusy) return;\n') && read('src/components/layout/ModalLayer.jsx').includes('disabled={!!spiffClaimBusy}'), 'one SPIFF claim at a time');
+    assert.ok(read('src/components/layout/ModalLayer.jsx').includes('                                                    if (spiffClaimBusy) return;\n') && read('src/components/layout/ModalLayer.jsx').includes("disabled={!!spiffClaimBusy}\n                                                style={{ width:'100%'"), 'one SPIFF claim at a time — every Submit drawn held while one is out (the button\'s own, since §0.367 the Claim for picker holds one too)');
     const c = read('src/components/rails/ContactRail.jsx');
     assert.ok(c.includes('    const handleSave = async () => {\n        if (contactModalSaving || checkingDupRef.current) return;'), 'a second Create during the check sends nothing');
     assert.ok(c.includes('            checkingDupRef.current = true; setCheckingDup(true);\n            let dups;\n            try { dups = await checkDuplicate(saveData); } finally { checkingDupRef.current = false; setCheckingDup(false); }'), 'held through the check');
