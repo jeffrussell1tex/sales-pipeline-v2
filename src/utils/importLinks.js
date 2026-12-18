@@ -508,7 +508,8 @@ export function planDealImport(records, rowNumbers, accounts, deals, stages = nu
         const link = linkOf.get(i);
         const existing = existingOf.get(i) || null;
         // A new deal is named as nameOf names it; an overwrite's blank Opportunity Name is not sent (Q14).
-        const row = { ...rec, ...(existing ? {} : { opportunityName: nameOf(i) }), account: link.name, _link: link, ...(stageOf.has(i) ? { stage: stageOf.get(i) } : {}) };
+        // `_row`: its row in the file, carried to the send — the whole-file check names a refused row by it (state §0.366).
+        const row = { ...rec, ...(existing ? {} : { opportunityName: nameOf(i) }), account: link.name, _link: link, _row: rowOf(i), ...(stageOf.has(i) ? { stage: stageOf.get(i) } : {}) };
         if (existing) conflicts.push({ incomingIndex: kept.length, rowNumber: rowOf(i), incoming: row, existing, note: dealNote(existing), matchReason: 'same name + account', action: 'skip' });
         kept.push(row); keptRows.push(rowOf(i));
     });

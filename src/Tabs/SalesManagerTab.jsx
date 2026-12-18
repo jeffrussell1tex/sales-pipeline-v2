@@ -1294,7 +1294,7 @@ export default function SalesManagerTab() {
     // assigned to the caller, typed Meeting when the org's task types include it.
     const scheduleOneOnOne = (rep) => {
         const types = settings.taskTypes || ['Call', 'Meeting', 'Email', 'Demo', 'Follow-up'];
-        setEditingTask({ title: `1:1 with ${rep.name}`, type: types.includes('Meeting') ? 'Meeting' : '', assignedTo: currentUser, priority: 'High' });
+        setEditingTask({ title: `1:1 with ${rep.name}`, type: types.includes('Meeting') ? 'Meeting' : '', priority: 'High' });   // the rail opens on the viewer, by id (§0.366): no name seeded
         setTaskRailId('new');
         setTaskRailMode('new');
     };

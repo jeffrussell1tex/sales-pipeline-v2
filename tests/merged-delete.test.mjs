@@ -74,7 +74,8 @@ test('THE GUARD: the accounts DELETE refuses a merged-away account — after the
 
 test('THE GUARD: dbWrite hands on the refusal\'s code; each delete hook reads its list again on a merged refusal and never puts the stale row back', () => {
     const w = read('src/utils/storage.js');
-    assert.ok(w.includes('return { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body) };'));
+    // Moved in §0.366: the refusal built once, a stale owner's `current` added beside it only where named.
+    assert.ok(w.includes('const refused = { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body) };') && w.includes('return current ? { ...refused, current } : refused;'));
     for (const [file, v, load, ns] of [['src/hooks/useContacts.js', 'c', 'loadContacts', 'contacts'], ['src/hooks/useAccounts.js', 'a', 'loadAccounts', 'accounts']]) {
         const src = read(file);
         assert.ok(src.includes(`if (!r.ok) failed.push({ ${v}, error: r.error, unknown: r.unknown, merged: r.code === 'merged' });`), `${file}: the refusal marked as merged`);

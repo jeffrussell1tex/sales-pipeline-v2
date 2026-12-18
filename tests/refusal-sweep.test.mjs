@@ -94,7 +94,8 @@ import { techChanges } from '../src/utils/techChanges.js';   // a technician's e
 import { T } from '../src/tokens.js';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, alreadySaid, maybeSaid, writeRefusal, writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
 import { withIfRevs, staleOf, STALE_ERROR } from '../src/utils/settingsRevs.js';
-import { refusalOf, NETWORK_ERROR } from '../src/utils/storage.js';
+import { refusalOf, NETWORK_ERROR, currentOwnerOf } from '../src/utils/storage.js';
+import { isUnassigned } from '../src/utils/recordOwner.js';   // the Cockpit's unassigned, by owner id (state §0.366)
 import { maybeSettingsError, settingsSaid } from '../src/Tabs/settings/shared/saveSettings.js';
 import { pressNoticeOf } from '../src/utils/pressNotice.js';
 import { erasureSubjectRefusal } from '../src/utils/dsrRules.js';   // an erasure's Subject, refused before it is sent (state §0.341)
@@ -369,6 +370,7 @@ const dealSave = () => builtSave || (builtSave = (() => {
     return new Function('opportunities', 'setOpportunities', 'setOppModalError', 'setOppModalSaving', 'requestOrg', 'stillOrg', 'dbFetch',
         'dealBody', 'sentBody', 'shownRow', 'readRefusal', 'failureWords', 'addAudit', 'fireMentionSms', 'deps', 'console',
         'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities',   // §0.261
+        'currentOwnerOf',   // §0.366
         `${fn}\nreturn handleSave;`);
 })());
 const STORED = Object.freeze({ id: 'd1', opportunityName: 'Acme renewal', account: 'Acme', stage: 'Proposal', createdDate: '2026-01-01', stageChangedDate: '2026-01-01' });
@@ -380,7 +382,7 @@ const save = async ({ answer, create = false, switchOrg = false }) => {
     const handleSave = dealSave()([STORED], opps.set, (v) => did.errors.push(v), (v) => did.saving.push(v), () => 'org_a', (o) => o === org,
         async (url, opts) => { did.sent.push(opts.method); if (switchOrg) org = 'org_b'; if (answer instanceof Error) throw answer; return answer; },
         dealBody, sentBody, shownRow, readRefusal, failureWords, (...a) => did.audits.push(a), () => {}, {}, quiet,
-        maybeSaid, landedBefore, writeRefusal, () => {});
+        maybeSaid, landedBefore, writeRefusal, () => {}, currentOwnerOf);
     const formData = { opportunityName: 'Acme renewal', account: 'Acme', stage: 'Proposal', salesRep: '' };
     handleSave(formData, create ? null : { id: 'd1' }, { id: 'pl_1' }, 'Karen Rep', (v) => did.closed.push(v), () => {});
     await settle();
@@ -449,7 +451,9 @@ test('Part 1c: WIRING — the deal window reads the ok check first; no old sente
     const hook = code(read('src/hooks/useOpportunities.js'));
     // Moved in §0.261 (the unknown-save rule): the refusal's body read once, said by writeRefusal — the server's own 4xx, else maybe.
     assert.ok(hook.includes("import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';"));
-    assert.equal(count(hook, 'setOppModalError(writeRefusal(res, body, `"${dealName}"`).words); return; }'), 2, 'the edit and the create');
+    // Moved in §0.366: the edit's refusal answers who has the deal now (`current`), on lines of its own.
+    assert.equal(count(hook, 'setOppModalError(writeRefusal(res, body, `"${dealName}"`).words); return; }'), 1, 'the create');
+    assert.equal(count(hook, '                        setOppModalError(writeRefusal(res, body, `"${dealName}"`).words);\n                        const current = currentOwnerOf(res.status, body);'), 1, 'the edit');
     assert.equal(count(hook, 'const data = await res.json().catch(() => ({}));'), 1);
     assert.equal(count(hook, '} else data = await res.json().catch(() => ({}));'), 1, 'the create, after an answer saying it is already stored');
     assert.ok(!hook.includes('Please check your connection'), 'REGRESSION: "check your connection" when the server answered');
@@ -617,7 +621,7 @@ const qRowHandlers = () => builtRow || (builtRow = (() => {
     const say = between(t, '    const sayRefused = (task, words) =>', '\n');
     return {
         row: new Function('task', 'canEdit', 'completing', 'setCompleting', 'handleCompleteTask', 'onRefused', 'setSnoozeOpen', 'setTasks',
-            'requestOrg', 'stillOrg', 'dbFetch', 'taskWriteAnswer', 'maybeSaid', `${fn}\nreturn { handleComplete, handleSnooze };`),
+            'requestOrg', 'stillOrg', 'dbFetch', 'taskWriteAnswer', 'maybeSaid', 'statusMove', 'isoLocal', `${fn}\nreturn { handleComplete, handleSnooze };`),
         say: new Function('setPressNotices', 'pressNoticeOf', `${say}\nreturn sayRefused;`),
     };
 })());
@@ -633,7 +637,7 @@ const rowPress = ({ task = FEED_ITEM, canEdit = true, done, answer, list = [TASK
         async (...a) => { did.asked.push(a); if (switchOrg) org = 'org_b'; return done; }, sayRefused, (v) => did.snoozeOpen.push(v), tasks.set,
         () => 'org_a', (o) => o === org,
         (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); return answered.then((a) => { if (a instanceof Error) throw a; return a; }); },
-        taskWriteAnswer, maybeSaid);
+        taskWriteAnswer, maybeSaid, statusMove, () => '2026-11-10');
     return {
         tick: async () => { await handlers.handleComplete({ stopPropagation: () => { did.stopped += 1; } }); return { notices: notices.value, ...did }; },
         snooze: async (newDate) => {
@@ -685,7 +689,8 @@ test('Part 2c: a refused or unsent Snooze is put back — the row without the fe
         assert.equal(r.sent.length, 1);
         const [url, method, body] = r.sent[0];
         assert.deepEqual([url, method], ['/.netlify/functions/tasks', 'PUT']);
-        assert.deepEqual(body, { ...TASK, dueDate: '2026-11-12', status: 'Open', completed: false }, 'the feed\'s source and when never sent');
+        // Moved in §0.366 (CRITIQUE G7): the move alone — the whole row sent the list copy's owner and links back.
+        assert.deepEqual(body, { id: TASK.id, dueDate: '2026-11-12', ...statusMove(TASK, 'Open', '2026-11-10') }, 'the move alone: the feed\'s source and when, and the row\'s owner, never sent');
         assert.equal(r.shown[0].dueDate, '2026-11-12', 'shown at once');
         // Moved in §0.261 (the unknown-save rule — Jeff's Q1, Q2): only a 4xx in the server's words wrote nothing; any other answer
     // may have saved — said so, the change kept.
@@ -4435,7 +4440,9 @@ const P10_HOOK_PARAMS = ['setRows', 'setContactModalError', 'setContactModalSavi
     'adoptScores',
     // §0.261 (the unknown-save rule): the words of an answer that proves nothing, and the list read again after a create an
     // earlier press landed.
-    'heardRefusal', 'landedBefore', 'maybeSaid', 'writeRefusal', 'loadContacts', 'loadTasks', 'loadActivities'];
+    'heardRefusal', 'landedBefore', 'maybeSaid', 'writeRefusal', 'loadContacts', 'loadTasks', 'loadActivities',
+    // §0.366: a stale refusal answers who has the record now.
+    'currentOwnerOf'];
 // What each window's maybe sentence names (§0.261).
 const P10_SUBJECT = { contact: '"Lee Ng"', task: '"Call back"', activity: 'The activity' };
 const ROW_C1 = Object.freeze({ id: 'c1', name: 'as loaded' });
@@ -4450,7 +4457,7 @@ const saveRecord = async (kind, { answer, create = false, switchOrg = false }) =
     const params = P10_HOOK_PARAMS.map((p) => (p === 'setRows' ? setter : p));
     const h = p10Fn(k.file, k.start, '\n    };\n', params, k.name, '\n    };')(rows.set, setError, setSaving, setError, setSaving, () => 'org_a', (o) => o === org.now,
         p10Fetch(did, answer, org, switchOrg), sentBody, shownRow, readRefusal, refusalWords, failureWords, (...a) => did.audits.push(a), quiet, () => {}, () => {},
-        heardRefusal, landedBefore, maybeSaid, writeRefusal, ...[0, 0, 0].map(() => () => did.reloads.push(kind)));
+        heardRefusal, landedBefore, maybeSaid, writeRefusal, ...[0, 0, 0].map(() => () => did.reloads.push(kind)), currentOwnerOf);
     const answered = await k.call(h, did, create, { setActivityModalError: setError, setActivityModalSaving: setSaving });
     return { ...did, answered, list: rows.value, same: rows.value === list, said: did.errors[did.errors.length - 1] };
 };
@@ -4510,10 +4517,10 @@ const saveMember = async ({ answer, create = false, switchOrg = false }) => {
     const did = { errors: [], saving: [], closed: [], sent: [], created: [] };
     const org = { now: 'org_a' };
     const h = p10Fn('src/hooks/useUserHandlers.js', '    const handleSaveUser = async (userData) => {', '\n    };\n',
-        ['editingUser', 'setUserModalError', 'setUserModalSaving', 'setSettings', 'setShowUserModal', 'setEditingUser', 'showModal', 'setLastCreatedRepName',
-            'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'console', 'maybeSaid', 'writeRefusal'], 'handleSaveUser', '\n    };')(
+        ['editingUser', 'setUserModalError', 'setUserModalSaving', 'setSettings', 'setShowUserModal', 'setEditingUser', 'showModal', 'setLastCreatedRepId',
+            'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'console', 'maybeSaid', 'writeRefusal', 'setUserModalErrorField'], 'handleSaveUser', '\n    };')(
         create ? null : { id: 'usr_1', email: 'k@x.test' }, (v) => did.errors.push(v), (v) => did.saving.push(v), settings.set, (v) => did.closed.push(v), () => {},
-        true, (n) => did.created.push(n), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords, quiet, maybeSaid, writeRefusal);
+        true, (n) => did.created.push(n), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords, quiet, maybeSaid, writeRefusal, () => {});
     await h({ name: 'Karen Rep', email: 'k@x.test', role: 'User' });
     return { ...did, same: settings.value === before, users: settings.value.users, said: did.errors[did.errors.length - 1] };
 };
@@ -4623,8 +4630,8 @@ test('Part 10: the quote window and the Price Book — each refusal in the house
 const saveLead = async ({ answer }) => {
     const did = { errors: [], saving: [], sent: [] };
     const doSave = p10Fn('src/components/modals/LeadModal.jsx', '    const doSave = async () => {', '\n    };', ['validate', 'setSaving', 'buildPayload', 'dbFetch',
-        'readRefusal', 'failureWords', 'setErrors', 'landedBefore', 'maybeSaid', 'writeRefusal', 'leadIdRef'], 'doSave')(() => true, (v) => did.saving.push(v), () => ({ id: 'id_l1', name: 'Lee Ng' }),
-        p10Fetch(did, answer, { now: 'org_a' }, false), readRefusal, failureWords, (v) => did.errors.push(v), landedBefore, maybeSaid, writeRefusal, { current: 'id_l1' });
+        'readRefusal', 'failureWords', 'setErrors', 'landedBefore', 'maybeSaid', 'writeRefusal', 'leadIdRef', 'requestOrg'], 'doSave')(() => true, (v) => did.saving.push(v), () => ({ id: 'id_l1', name: 'Lee Ng' }),
+        p10Fetch(did, answer, { now: 'org_a' }, false), readRefusal, failureWords, (v) => did.errors.push(v), landedBefore, maybeSaid, writeRefusal, { current: 'id_l1' }, () => 'org_a');
     return { ...did, saved: await doSave() };
 };
 
@@ -4638,10 +4645,11 @@ test('Part 10: the lead window — a refusal in the house words, never "Unexpect
     }
     assert.deepEqual((await saveLead({ answer: answerOf(201, { lead: { id: 'id_l1', stored: true } }) })).saved, { id: 'id_l1', stored: true });
     const unread = await saveLead({ answer: answerOf(201, new SyntaxError("Unexpected token '<'")) });
-    assert.deepEqual([unread.saved, unread.errors], [{ id: 'id_l1', name: 'Lee Ng' }, []], 'a landed answer that cannot be read: saved, the copy sent');
+    // Moved in §0.366: the copy kept names the org it was sent in (Mine reads it by org, as the other creates' do — §0.356).
+    assert.deepEqual([unread.saved, unread.errors], [{ id: 'id_l1', name: 'Lee Ng', orgId: 'org_a' }, []], 'a landed answer that cannot be read: saved, the copy sent');
     // §0.261 (Part 6): a second press answered that the lead is already stored landed with the first — saved, nothing said.
     const again = await saveLead({ answer: answerOf(409, { error: 'That lead id is already in use.', code: 'idInUse' }) });
-    assert.deepEqual([again.saved, again.errors], [{ id: 'id_l1', name: 'Lee Ng' }, []]);
+    assert.deepEqual([again.saved, again.errors], [{ id: 'id_l1', name: 'Lee Ng', orgId: 'org_a' }, []]);
 });
 
 // The account picker's Create (a deal's, a contact's Company): its words on the screen's onError, the name named.
@@ -10975,8 +10983,8 @@ const p12fxL2MyRequestOf = () => new Function(`${between(code(read(P12FXL2_LEADS
 // CockpitDetail's request state and next action, extracted and run over a rep's, a manager's and a reader's views.
 const p12fxL2Cockpit = ({ lead = { id: 'l1', status: 'New', assignee: null }, canAssign = false, canEdit = true, leadRequests = [], requestsError = '', requestsLanded = true } = {}) => {
     const block = between(between(code(read(P12FXL2_LEADS)), 'const CockpitDetail = (', 'const CockpitView'), '    const mine = canAssign ? ', '\n\n    const timeline');
-    return new Function('lead', 'canAssign', 'canEdit', 'leadRequests', 'requestsError', 'requestsLanded', 'myRequestOf',
-        `${block}\nreturn { mine, myPending, requestsUnread, requestsChecking, nextAction };`)(lead, canAssign, canEdit, leadRequests, requestsError, requestsLanded, p12fxL2MyRequestOf());
+    return new Function('lead', 'canAssign', 'canEdit', 'leadRequests', 'requestsError', 'requestsLanded', 'myRequestOf', 'isUnassigned',
+        `${block}\nreturn { mine, myPending, requestsUnread, requestsChecking, nextAction };`)(lead, canAssign, canEdit, leadRequests, requestsError, requestsLanded, p12fxL2MyRequestOf(), isUnassigned);
 };
 
 test('Part 12 fixes, round 2 (L2): a rep\'s request on a lead — over a list that did not load it is unread, never "no request", whatever the empty list holds; read, the pending request or none — RUN', () => {
@@ -11023,7 +11031,7 @@ test('Part 12 fixes, round 2 (L2): WIRING — a rep\'s Triage and Cockpit say a 
         "label={myPending ? '✓ Requested' : 'Request'}");
     const detail = between(s, 'const CockpitDetail = (', 'const CockpitView');
     assert.ok(detail.includes('canEdit, canAssign, leadRequests, requestsError, requestLead, cancelRequest }) => {'));
-    assert.ok(detail.includes("{canEdit && !((requestsUnread || requestsChecking) && lead.status === 'New' && !lead.assignee) && <button onClick={e => {"),
+    assert.ok(detail.includes("{canEdit && !((requestsUnread || requestsChecking) && lead.status === 'New' && isUnassigned(lead)) && <button onClick={e => {"),   // by owner id since §0.366
         'REGRESSION: the next action\'s Request / Cancel offered over a list that did not load');
     assert.ok(detail.includes("color: requestsUnread ? T.danger : T.inkMid, fontFamily:T.sans, overflowWrap:'anywhere' }}>"));
     assert.ok(detail.includes("{canAssign ? 'Not yet assigned' : requestsUnread ? `Your requests could not be read — ${requestsError}` : requestsChecking ? 'Checking requests…' : myPending ?"),
@@ -12042,7 +12050,7 @@ const p12fxL3AssignedWords = (st) => {
 };
 const p12fxL3NextButton = (st, lead) => {
     const expr = between(p12fxL3Detail(), '{canEdit && !(', ' && <button onClick={e => {\n                        if (!lead) return;').slice(1);
-    return new Function('canEdit', 'requestsUnread', 'requestsChecking', 'lead', `return !!(${expr});`)(st.canEdit, st.requestsUnread, st.requestsChecking, lead);
+    return new Function('canEdit', 'requestsUnread', 'requestsChecking', 'lead', 'isUnassigned', `return !!(${expr});`)(st.canEdit, st.requestsUnread, st.requestsChecking, lead, isUnassigned);
 };
 const p12fxL3Cockpit = (o = {}) => {
     const lead = o.lead || { id: 'l1', status: 'New', assignee: null };
@@ -12097,7 +12105,8 @@ test('Part 12 fixes, round 3 (L3): the Cockpit before the requests list lands �
     assert.deepEqual([mgr.requestsChecking, mgr.nextAction, mgr.assigned, mgr.button], [false, 'Assign to a rep', 'Not yet assigned', true], 'a manager assigns');
     const reader = p12fxL3Cockpit({ canEdit: false, requestsLanded: false });
     assert.deepEqual([reader.requestsChecking, reader.nextAction, reader.button], [false, 'Waiting to be assigned', false], 'a reader is offered nothing');
-    const owned = p12fxL3Cockpit({ lead: { id: 'l1', status: 'Working', assignee: 'Karen' }, requestsLanded: false });
+    // Owned by id since §0.366 (the Cockpit reads isUnassigned: a name alone is the pool's).
+    const owned = p12fxL3Cockpit({ lead: { id: 'l1', status: 'Working', assignee: 'Karen', ownerId: 'usr_karen' }, requestsLanded: false });
     assert.deepEqual([owned.nextAction, owned.button], ['Check in — keep the ball moving', true], 'an owned lead\'s next action is not a request');
 });
 

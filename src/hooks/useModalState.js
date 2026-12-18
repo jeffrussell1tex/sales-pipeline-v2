@@ -75,7 +75,7 @@ export function useModalState() {
     const [viewingActivity, setViewingActivity] = useOrgBoundState(resets, null);
     const [activityInitialContext, setActivityInitialContext] = useOrgBoundState(resets, null);
 
-    const [lastCreatedRepName, setLastCreatedRepName] = useOrgBoundState(resets, null);
+    const [lastCreatedRepId, setLastCreatedRepId] = useOrgBoundState(resets, null);
 
     const [confirmModal, setConfirmModal] = useOrgBoundState(resets, null);
     // { title, label, help, placeholder, initial, submitLabel, value, onSubmit } — the
@@ -138,7 +138,7 @@ export function useModalState() {
         editingActivity, setEditingActivity,
         viewingActivity, setViewingActivity,
         activityInitialContext, setActivityInitialContext,
-        lastCreatedRepName, setLastCreatedRepName,
+        lastCreatedRepId, setLastCreatedRepId,
         confirmModal, setConfirmModal,
         promptModal, setPromptModal,
         coachingNoteModal, setCoachingNoteModal,

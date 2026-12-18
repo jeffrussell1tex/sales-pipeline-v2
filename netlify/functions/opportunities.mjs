@@ -54,6 +54,10 @@ import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 // default one's; a save that names it blank does not name it — it was written 'default' over the stored one, a pipeline an
 // org whose own ids differ does not have.
 const blankPipelineOff = (d) => { if (!d || typeof d !== 'object' || !('pipelineId' in d) || d.pipelineId) return d; const { pipelineId: _blank, ...rest } = d; return rest; };
+// A `?check=true` on the deals bulk saves (state §0.366): a list of rows, its every refusal, nothing written.
+export const CHECK_LIST_WORDS = 'A check takes a list of rows.';
+const isCheck = (event) => event?.queryStringParameters?.check === 'true';
+const checkPassed = (data, headers) => ({ statusCode: 200, headers, body: JSON.stringify({ checked: data.length }) });
 const DEAL_LINKS = [{ key: 'contactIds', kind: 'contact', shape: 'many' }, { key: 'pipelineId', kind: 'pipeline' }];
 
 // The stored notes still as read — the compare of a note's compare-and-set (state §0.236). jsonb equality ignores
@@ -379,9 +383,14 @@ export const handler = async (event) => {
         // ── POST (create) ─────────────────────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body);
+            // The deals CSV import's whole-file check (state §0.366; OPEN_ITEMS "Left by §0.365" (f); Jeff, 17 Dec, Q2 "Check
+            // whole file"): `?check=true` runs the bulk branch's every refusal, in its own place and order, and stops before
+            // its first write — one code path, so the check answers what the write would. A single body is never checked.
+            const checking = isCheck(event);
+            if (checking && !Array.isArray(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: CHECK_LIST_WORDS }) };
             // Bulk insert — body is an array
             if (Array.isArray(data)) {
-                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ opportunities: [], inserted: 0, failed: [] }) };
+                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { opportunities: [], inserted: 0, failed: [] }) };
                 if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // One row per deal: a row sent twice could land either copy (state §0.216, as the accounts bulk create).
                 if (new Set(data.map(d => d.id)).size !== data.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.' }) };
@@ -406,6 +415,7 @@ export const handler = async (event) => {
                 // A deal naming no Sales Rep with an ownerId is that member's, by id (Q11, state §0.216 — importerOwners, _lib.mjs).
                 const importer = await importerOwners(people.rows, orgId, 'opportunity');
                 if (importer.error) return { statusCode: importer.status, headers, body: JSON.stringify({ error: importer.error, field: importer.field, ids: importer.ids }) };
+                if (checking) return checkPassed(data, headers);   // every refusal asked, nothing written (state §0.366)
                 // Same unbatched single statement as accounts/contacts — the
                 // handoff named two files, this is the third. See bulkInsert in
                 // _lib.mjs (18b8).
@@ -502,6 +512,9 @@ export const handler = async (event) => {
         // ── PUT (update) ──────────────────────────────────────────────────────
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
+            // The whole-file check (state §0.366; Q2 "Check whole file"), as the POST's: the bulk branch's refusals alone.
+            const checking = isCheck(event);
+            if (checking && !Array.isArray(data)) return { statusCode: 400, headers, body: JSON.stringify({ error: CHECK_LIST_WORDS }) };
 
             // Bulk update — body is an array. accounts.mjs and contacts.mjs both
             // grew this branch last session; opportunities did not, so the CSV
@@ -509,7 +522,7 @@ export const handler = async (event) => {
             // `!data.id` on an Array and 400'd every single time. Overwriting
             // opportunities by import has never once worked.
             if (Array.isArray(data)) {
-                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify({ updated: 0, notFound: [], forbidden: [] }) };
+                if (data.length === 0) return { statusCode: 200, headers, body: JSON.stringify(checking ? { checked: 0 } : { updated: 0, notFound: [], forbidden: [] }) };
                 if (data.some(d => !d.id)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'every row requires an id' }) };
                 // No row writes a deal's notes or its stage history (state §0.236): the notes go one at a time
                 // (below), the history is the server's (applyStageChanges). An import's overwrite sends neither.
@@ -588,6 +601,7 @@ export const handler = async (event) => {
                 const people = await checkBulkLinks(DEAL_LINKS, data, orgId, { held: seen });
                 if (people.error) return { statusCode: people.status, headers, body: JSON.stringify({ error: people.error, field: people.field, ids: people.ids }) };
                 data.splice(0, data.length, ...people.rows);   // the rows as checked: a merged-away contact, its survivor
+                if (checking) return checkPassed(data, headers);   // every refusal asked, nothing written (state §0.366)
                 // A row that sends an Account name and no id unlinks its deal when the name is not
                 // the one stored, as a single save does (below) — and the batch's other rows keep
                 // the ids their deals hold (bulkAccountLinks, src/utils/dealAccount.js).

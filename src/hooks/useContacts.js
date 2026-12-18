@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
+import { useOrgBoundState, resetAllOf } from './useOrgBoundState.js';
 import { readList } from '../utils/listLoads.js';
-import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
+import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
 import { activeDealsOf } from '../utils/contactDeals.js';
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
@@ -12,8 +13,11 @@ export function useContacts(deps) {
 
     const [contacts, setContacts] = useState([]);
     const [contactModalError, setContactModalError] = useState(null);
+    // The contact rail's save flag is the org's on screen (state §0.366's rider; §0.174): a switch mid-save left the next
+    // org's rail held. Put back by App's org switch (resetContactsOnOrgSwitch).
+    const resets = [];
     const [contactModalSaving,
-        setContactModalSaving] = useState(false);
+        setContactModalSaving] = useOrgBoundState(resets, false);
 
     // The latest load of the contacts: an answer a later load overtook is dropped (state §0.207) — a merge's
     // reload landing after its Undo's put the merge back on screen, and the next whole-row save sent it.
@@ -173,7 +177,12 @@ export function useContacts(deps) {
                 const res = await dbFetch('/.netlify/functions/contacts', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sentBody(payload)) });   // the Company nobody touched left out (§0.198)
                 // The ok check first, the house words (state §0.248, docs/design/refusal-sweep Part 10; Jeff's Q3).
                 // Only a 4xx in the server's words wrote nothing; any other refused answer may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
-                if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; setContactModalError(writeRefusal(res, body, `"${fullName || 'The contact'}"`).words); setContactModalSaving(false); return; }
+                if (!res.ok) {
+                    const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
+                    setContactModalError(writeRefusal(res, body, `"${fullName || 'The contact'}"`).words); setContactModalSaving(false);
+                    const current = currentOwnerOf(res.status, body);   // who has it now (state §0.366, Q1): the rail adopts it
+                    return current ? { current } : undefined;
+                }
                 const data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
                 if (!stillOrg(askedOrg)) return;
                 setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || shownRow(payload)) : c));
@@ -211,6 +220,7 @@ export function useContacts(deps) {
     };
 
     return {
+        resetContactsOnOrgSwitch: resetAllOf(resets),
         contacts,
         setContacts,
         contactModalError,

@@ -38,14 +38,28 @@ const owners = (table, row, nameKey, create) => {
         { what: 'a save naming a deactivated member', method: 'PUT', body: { id: 'x1', [nameKey]: 'Dee Crm1' }, rows: on(own(row)), userId },
     ];
 };
+// A pick by id names the owner its window opened on (state §0.366, Q1 "Keep edits, name owner"): one the record no longer
+// has is a 409 `stale` naming who has it now — to a role that may change it alone; a rep's refusal of another's record
+// comes first, and names no one.
+const picks = (table, row) => {
+    const on = (r) => ({ users: roster365, [table]: [r] });
+    return [
+        { what: 'a pick of the owner the record has now, from one it no longer has — no move, taken (§0.366)', method: 'PUT', body: { id: 'x1', ownerId: 'usr_crm1', fromOwnerId: 'usr_twin1' }, rows: on(own(row)), userId },
+        { what: 'a pick taking the owner off the caller\'s record, from an owner it no longer has (§0.366)', method: 'PUT', body: { id: 'x1', ownerId: null, fromOwnerId: 'usr_twin1' }, rows: on(own(row)), userId },
+        { what: 'a pick from an owner the record no longer has, the record another\'s (§0.366)', method: 'PUT', body: { id: 'x1', ownerId: 'usr_crm1', fromOwnerId: null }, rows: on(other(row)), userId },
+        { what: 'a pick taking the owner off the caller\'s record, from the owner it has (§0.366)', method: 'PUT', body: { id: 'x1', ownerId: null, fromOwnerId: 'usr_crm1' }, rows: on(own(row)), userId },
+    ];
+};
 
 export const REQUESTS = {
-    accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' })],
+    // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
+    // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
+    accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account)],
     activities: requests('activities', activity, { notes: 'Left a message' }),
-    contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }),
+    contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
         { what: "a rep naming a name two members hold on another rep's contact", method: 'PUT', body: { id: 'x1', assignedRep: 'Twin Crm1' }, rows: { users: roster365, contacts: [other(contact)] }, userId }],
-    tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }),
+    tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }), ...picks('tasks', task),
         // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.
         { what: "a delete's Undo of a task whose owner is deactivated", method: 'POST', body: { id: 'n1', title: 'Call', restore: true, ownerId: 'usr_dee', assignedTo: 'Dee Crm1' },
             rows: (op) => ({ users: roster365, tasks: op.kind === 'insert' ? [{ ...task, id: 'n1', ownerId: 'usr_dee', assignedTo: 'Dee Crm1' }] : [] }[op.table] || []), userId }],

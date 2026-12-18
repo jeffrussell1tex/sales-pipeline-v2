@@ -335,9 +335,12 @@ test('the panel renders the shared vocabulary — no local trigger list, a field
 // ── the Assign-to picker (state §0.126) ──────────────────────────────────────
 
 test('assigneeOptions / assigneeParams: the default, a roster id, a saved name matched to one user, a legacy or ambiguous name kept "by name"', () => {
-    const roster = [{ id: 'usr_b', name: 'Bob Rep', active: true }, { id: 'usr_a', name: 'Ann Rep' }, { id: 'usr_x', name: 'Gone Rep', active: false }, { id: 'usr_d1', name: 'Dup Rep' }, { id: 'usr_d2', name: 'dup rep' }];
+    // Since §0.366 (Q4) the members offered are the owner pickers' — active (`active: true`, as the team list holds it) and
+    // joined: a row with no `active` is no longer offered (moved, named in build.md).
+    const roster = [{ id: 'usr_b', name: 'Bob Rep', active: true }, { id: 'usr_a', name: 'Ann Rep', active: true }, { id: 'usr_x', name: 'Gone Rep', active: false }, { id: 'usr_d1', name: 'Dup Rep', active: true }, { id: 'usr_d2', name: 'dup rep', active: true }, { id: 'usr_i', name: 'Ivy Invited', active: true, status: 'Invited' }];
     const o = assigneeOptions(roster, {});
-    assert.deepEqual(o.options.map(x => x.value), ['', 'usr_a', 'usr_b', 'usr_d1', 'usr_d2'], 'active users by name; the default first; an inactive user is not offered');
+    assert.deepEqual(o.options.map(x => x.value).sort(), ['', 'usr_a', 'usr_b', 'usr_d1', 'usr_d2'], 'active joined users; an inactive user and an open invitation are not offered');
+    assert.equal(o.options[0].value, '', 'the default first');
     assert.equal(o.value, '');
     assert.equal(assigneeOptions(roster, { assignedToId: 'usr_b', assignedTo: 'Old Name' }).value, 'usr_b', 'the id wins over a stale name');
     assert.equal(assigneeOptions(roster, { assignedTo: 'ann rep' }).value, 'usr_a', 'a saved name matched to ONE user, case-insensitively');

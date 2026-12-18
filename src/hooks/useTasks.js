@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { readList } from '../utils/listLoads.js';
-import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
+import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
 import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
@@ -109,13 +109,20 @@ export function useTasks(deps) {
                 const res = await dbFetch('/.netlify/functions/tasks', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sentBody(payload)) });   // the links nobody touched left out (§0.198)
                 // The ok check first, the house words (state §0.248, docs/design/refusal-sweep Part 10; Jeff's Q3).
                 // Only a 4xx in the server's words wrote nothing; any other refused answer may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
-                if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; setTaskModalError(writeRefusal(res, body, `"${taskData.title || 'The task'}"`).words); setTaskModalSaving(false); return; }
+                if (!res.ok) {
+                    const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
+                    setTaskModalError(writeRefusal(res, body, `"${taskData.title || 'The task'}"`).words); setTaskModalSaving(false);
+                    const current = currentOwnerOf(res.status, body);   // who has it now (state §0.366, Q1): the rail adopts it
+                    return current ? { current } : undefined;
+                }
                 const data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
                 if (!stillOrg(askedOrg)) return;
                 setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || shownRow(payload)) : t));
+                const landed = data.task || shownRow(payload);   // the task as stored: whose it is now (§0.366)
                 addAudit('update', 'task', editingTask.id, taskData.title || editingTask.id, taskData.type || '');
-                // SMS: task reassigned to a different person
-                if (taskData.assignedTo && editingTask.assignedTo !== taskData.assignedTo) {
+                // SMS: task reassigned to a different person — by id (state §0.366, CRITIQUE G8): a save that sent the owner,
+                // landing on another member than the copy held.
+                if ('ownerId' in sentBody(payload) && landed.ownerId && landed.ownerId !== (editingTask.ownerId ?? null)) {
                     fireMentionSms({ type: 'taskAssigned', recordId: editingTask.id });
                 }
                 setShowTaskModal(false); setTaskModalError(null);
@@ -144,8 +151,8 @@ export function useTasks(deps) {
                 // the rule's org check (isMineOrOpen, the Viewing slice — §0.354) does not drop the member's own new task.
                 if (data) setTasks(prev => [...prev, data.task || { ...newTask, orgId: askedOrg }]);
                 addAudit('create', 'task', newId, taskData.title || newId, taskData.type || '');
-                // SMS: task assigned to someone on creation
-                if (taskData.assignedTo) {
+                // SMS: task assigned to someone on creation — the owner it landed with, by id (§0.366)
+                if ((data?.task || newTask).ownerId) {
                     fireMentionSms({ type: 'taskAssigned', recordId: newId });
                 }
                 setShowTaskModal(false); setTaskModalError(null);
@@ -165,13 +172,9 @@ export function useTasks(deps) {
         // A task gone from the list since (deleted, or a load that no longer holds it) is said, never a silent nothing
         // (state §0.245, docs/design/refusal-sweep 2b); undefined stays the answer of an org switch alone.
         if (!current) return { ok: false, error: 'The task could not be found. Reload the page to try again.' };
-        let next;
-        if (newStatus !== undefined) {
-            next = { ...current, ...statusMove(current, newStatus, today) };   // the Status, the flag and the day together (taskStatus.js, state §0.339)
-        } else {
-            const wasCompleted = current.completed || current.status === 'Completed';
-            next = { ...current, ...statusMove(current, wasCompleted ? 'Open' : 'Completed', today) };
-        }
+        const wasCompleted = current.completed || current.status === 'Completed';
+        const move = statusMove(current, newStatus !== undefined ? newStatus : (wasCompleted ? 'Open' : 'Completed'), today);   // the Status, the flag and the day together (taskStatus.js, state §0.339)
+        const next = { ...current, ...move };
 
         // Optimistic local update for instant UI feedback.
         setTasks(prev => prev.map(t => t.id === taskId ? next : t));
@@ -191,7 +194,9 @@ export function useTasks(deps) {
         const answer = await taskWriteAnswer(() => dbFetch('/.netlify/functions/tasks', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(next),
+            // The move alone (state §0.366, CRITIQUE G7): the whole row sent the list copy's owner and links, and after a
+            // reassignment elsewhere a stale copy's owner went back. tasks.mjs merges over the stored row.
+            body: JSON.stringify({ id: taskId, ...move }),
         }));
         if (!stillOrg(askedOrg)) return;
         // An answer that proves nothing keeps the row as pressed (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe); the caller says it as maybe.

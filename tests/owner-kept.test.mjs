@@ -224,13 +224,15 @@ test('DEAL WINDOW: a refused save is drawn inside the window, over it — and th
     assert.ok(a.includes('    }, [showActivityModal, viewingActivity, lostReasonModal,\n'));
 });
 
-test('DEAL WINDOW: a new rep\'s name is put in once — not in every deal window opened after', () => {
+test('DEAL WINDOW: a new rep is put in once, by id — not in every deal window opened after (state §0.193; §0.366: by id)', () => {
     const m = read('src/components/modals/OpportunityModal.jsx');
-    const fx = between(m, '// Auto-populate rep when a new one is created', '}, [lastCreatedRepName]);');
+    const fx = between(m, "// The member '+ New Rep' made, picked by id once", '}, [lastCreatedRepId]);');
     assert.ok(fx.includes('if (onLastCreatedRepUsed) onLastCreatedRepUsed();'));
-    assert.ok(m.includes('onAddRep, lastCreatedRepName, onLastCreatedRepUsed,'));
+    assert.ok(fx.includes('setOwnerPick(lastCreatedRepId);'), 'the id picked, never a name');
+    assert.ok(m.includes('onAddRep, lastCreatedRepId, onLastCreatedRepUsed,'));
+    assert.ok(read('src/hooks/useUserHandlers.js').includes('setLastCreatedRepId(savedUser.id);'));
     assert.ok(!m.includes('lastCreatedAccountName'), 'the created-account name the deal window took is gone with the branch that set it (D8)');
-    assert.ok(read('src/components/layout/ModalLayer.jsx').includes('onLastCreatedRepUsed={() => setLastCreatedRepName(null)}'));
+    assert.ok(read('src/components/layout/ModalLayer.jsx').includes('onLastCreatedRepUsed={() => setLastCreatedRepId(null)}'));
 });
 
 test('IMPORT: an overwrite that named owners reads the moved owner ids back', () => {

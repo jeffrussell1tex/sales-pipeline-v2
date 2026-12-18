@@ -4,7 +4,7 @@ import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords, landedBefore, maybeSaid, writeRefusal } from '../../utils/refusalWords.js';
 import { T } from '../../tokens.js';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
-import { ownerPickNamesOf, leadRoutingOf } from '../../utils/ownerPicks.js';
+import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/ownerPicks.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -253,11 +253,14 @@ const BLANK = { firstName:'', lastName:'', company:'', email:'', phone:'', title
 const UNASSIGNED = '__unassigned__';
 
 export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
-    const { leads, contacts, settings, showConfirm, canSeeAll, currentUser, escapeBlocked } = useApp();
+    const { leads, contacts, settings, showConfirm, canSeeAll, currentUser, escapeBlocked, myIdHere, activeOrgId } = useApp();
 
-    // The members who may own a lead (state §0.365's review): active and joined — never a deactivated member or an
-    // invitation, whom the server refuses (an invitation's 0 leads ranked it first) — and no ReadOnly.
-    const repNames = useMemo(() => ownerPickNamesOf(settings?.users, { keep: u => u.role !== 'ReadOnly' }), [settings?.users]);
+    // The members a new lead may be given, by id (state §0.366; src/utils/ownerPicks.js): "Reassign manually" offers
+    // Pipeline's rule + you (Q16 A, counted over the org's leads); the round-robin the Sales Reps and the members who
+    // already own a lead (Q3 "Reps + lead owners") — each active and joined, never an invitation (whose 0 leads ranked it
+    // first) or a deactivated member, whom the server refuses.
+    const pickOpts = useMemo(() => ownerOptionsOf(settings?.users, leads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll }), [settings?.users, leads, myIdHere, activeOrgId, canSeeAll]);
+    const routeOpts = useMemo(() => leadRouteOptionsOf(settings?.users, leads, { orgId: activeOrgId }), [settings?.users, leads, activeOrgId]);
 
     const leadSources = useMemo(() => {
         const fromSettings = settings?.leadSources;
@@ -284,9 +287,15 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
     // whichever COLLEAGUE had the fewest, which the server now 403s. A rep's
     // new lead is simply theirs (the server's caller-owns-what-they-create
     // rule); a manager can reassign it later.
-    const routing = useMemo(() => canSeeAll ? leadRoutingOf(repNames, leads?.map ? leads.map(l => l) : []) : null, [canSeeAll, repNames, leads, form.company]);
+    // By owner id, in the org (§0.366): a lead named for no member counts for no one.
+    const routing = useMemo(() => canSeeAll ? leadRoutingOf(routeOpts, Array.isArray(leads) ? leads : [], { orgId: activeOrgId }) : null, [canSeeAll, routeOpts, leads, activeOrgId]);
+    // The member picked, by app id — the manual pick, else the round-robin's; none for "Leave unassigned" or a rep (the
+    // server makes a rep's new lead her own).
+    const assigneeId = canSeeAll
+        ? (manualAssignee === UNASSIGNED ? null : (manualAssignee || routing?.assignee?.value || null))
+        : null;
     const assignee = canSeeAll
-        ? (manualAssignee === UNASSIGNED ? null : (manualAssignee || routing?.assignee || null))
+        ? (assigneeId ? ([...pickOpts, ...routeOpts].find(o => o.value === assigneeId)?.label || null) : null)
         : (currentUser || null);
     const choseUnassigned = canSeeAll && manualAssignee === UNASSIGNED;
 
@@ -377,11 +386,12 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
             notes:       form.notes.trim(),
             status:      'New',
             score:       scoreResult.score,
-            // Key always PRESENT on purpose: for a canSeeAll caller a blank
-            // here is the server's explicit "leave unassigned" (§0.58 pool
-            // seed); for a rep it means caller-owned. Either way the server
-            // resolves — the client never decides ownership.
-            assignedTo:  assignee || '',
+            // Key always PRESENT and blank on purpose: for a canSeeAll caller a
+            // blank with no member is the server's explicit "leave unassigned"
+            // (§0.58 pool seed); for a rep it means caller-owned. The member
+            // picked goes by id (§0.366) — never a name, which a namesake shares.
+            assignedTo:  '',
+            ...(assigneeId ? { ownerId: assigneeId } : {}),
             createdAt:   new Date().toISOString(),
         };
     };
@@ -391,6 +401,9 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
         setSaving(true);
         try {
             const payload = buildPayload();
+            // The copy kept when the answer holds no lead carries the org it was sent to (§0.366, as the deal's §0.355): the
+            // list reads it by the owner rule, in the org.
+            const kept = { ...payload, orgId: requestOrg() };
             const res = await dbFetch('/.netlify/functions/leads', {
                 method: 'POST',
                 body: JSON.stringify(payload),
@@ -401,13 +414,13 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
             // earlier press landed — the copy sent shown, its stored row the next load's.
             if (!res.ok) {
                 const body = await res.json().catch(() => null);
-                if (landedBefore(res.status, body)) { leadIdRef.current = null; return payload; }
+                if (landedBefore(res.status, body)) { leadIdRef.current = null; return kept; }
                 setErrors({ _server: writeRefusal(res, body, 'The lead').words });
                 return null;
             }
             const data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent
             leadIdRef.current = null;   // saved: a Save another is another lead
-            return data.lead || payload;
+            return data.lead || kept;
         } catch (err) {
             setErrors({ _server: maybeSaid('The lead', 'saved', failureWords(err)) });   // a throw proves nothing (§0.261)
             return null;
@@ -585,12 +598,12 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                                         </div>
                                         {showAssigneePicker && (
                                             <div style={{ position:'absolute', top:'100%', left:0, right:0, marginTop:4, zIndex:100, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, boxShadow:'0 8px 24px rgba(42,38,34,0.12)', overflow:'hidden' }}>
-                                                {repNames.map(r => (
-                                                    <div key={r} onClick={() => { setManualAssignee(r); setShowAssigneePicker(false); }}
-                                                        style={{ padding:'7px 10px', fontSize:12, color:T.ink, cursor:'pointer', fontFamily:T.sans, fontWeight: r === assignee ? 700 : 400 }}
+                                                {pickOpts.map(o => (
+                                                    <div key={o.value} onClick={() => { setManualAssignee(o.value); setShowAssigneePicker(false); }}
+                                                        style={{ padding:'7px 10px', fontSize:12, color:T.ink, cursor:'pointer', fontFamily:T.sans, fontWeight: o.value === assigneeId ? 700 : 400 }}
                                                         onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                                        {r}
+                                                        {o.label}
                                                     </div>
                                                 ))}
                                                 <div onClick={() => { setManualAssignee(UNASSIGNED); setShowAssigneePicker(false); }}

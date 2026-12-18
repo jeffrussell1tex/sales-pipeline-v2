@@ -175,7 +175,8 @@ test('WIRING: the window opens on the seed — the form, the Account and Sales R
     // Moved in §0.261: a new deal's one id is given with the blank form (Part 6), the seed over both.
     assert.ok(m.includes("            pipelineId: activePipelineId || 'default',\n            id: 'id_' + crypto.randomUUID(),\n            ...seeded,\n        };"), 'over the blank form');
     assert.ok(m.includes("useState(opportunity?.account || (!opportunity && seed?.account) || '')"));
-    assert.ok(m.includes("useState(opportunity?.salesRep || (!opportunity && seed?.salesRep) || '')"));
+    // Moved in §0.366: the Sales Rep is a member by id — the seed's owner when the window offers them (CRITIQUE A8).
+    assert.ok(m.includes("const start = (!opportunity && seed?.ownerId) || ownerIdOf(opportunity);") && m.includes("const [ownerNote, setOwnerNote] = useState(() => (!opportunity?.id && seed?.ownerNote) || null);"));
     assert.ok(m.includes('    useEffect(() => { if (seed && onSeedTaken) onSeedTaken(); }, [seed]);'), 'cleared as it opens, and whenever one is set while it is open, so the next new deal opens blank (the review, 16 Nov)');
     // The seeded fields themselves (the review: dropping one left every test green, though a blank form was the bug).
     assert.ok(m.includes("            opportunityName: seed.opportunityName || '', account: seed.account || '', salesRep: seed.salesRep || '',"), 'the name, account and rep');

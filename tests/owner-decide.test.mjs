@@ -689,3 +689,154 @@ test('F7(a), run: an approve whose requester is deactivated between its check an
     assert.equal(asked.again, 1, 'the requester read again after the claim missed');
     assert.deepEqual([res.statusCode, body.code, body.error], [409, 'inactive', OWNER_WORDS.requesterInactive('Rae Req')]);
 });
+
+// ── §0.366: the owner the screen opened with (step 5b; Jeff, 17 Dec, Q1 "Keep edits, name owner") ──────────────────────
+
+test('R18 (§0.366): a pick sent with the owner its picker opened on — taken while that is still the owner; another stored now is a 409 stale naming who has it, nothing written', () => {
+    const now = DEAL('usr_ann', 'Ann Lee');
+    assert.deepEqual(decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_ann' }, stored: now }).write, { ownerId: 'usr_bob', salesRep: 'Bob Day' }, 'the from as stored: taken');
+    const moved = decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_off' }, stored: now });
+    assert.deepEqual(moved.refused, { status: 409, code: 'stale', field: 'ownerId', error: OWNER_WORDS.moved('opportunity', 'Ann Lee'), current: { ownerId: 'usr_ann', name: 'Ann Lee' } });
+    assert.equal(moved.refused.error, 'This deal\'s Sales Rep was changed to Ann Lee after you opened it, so your choice was not saved. Check the Sales Rep and save again.');
+    // A null from is "none when it opened": a record given to someone since is refused; one still unassigned taken.
+    assert.equal(code_(decide({ sent: { ownerId: 'usr_bob', fromOwnerId: null }, stored: now })), 'stale');
+    assert.deepEqual(decide({ sent: { ownerId: 'usr_bob', fromOwnerId: null }, stored: DEAL(null, '') }).write, { ownerId: 'usr_bob', salesRep: 'Bob Day' });
+    // Unassigned now, opened on Ann: who has it is no one.
+    const freed = decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_ann' }, stored: DEAL(null, '') });
+    assert.deepEqual(freed.refused.current, { ownerId: null, name: null });
+    assert.match(freed.refused.error, /changed to no one \(unassigned\) after you opened it/);
+    // A label no member holds: the name it shows.
+    assert.deepEqual(decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_ann' }, stored: DEAL(null, 'Ghost Rep') }).refused.current, { ownerId: null, name: 'Ghost Rep' });
+    // A clear and a pick by name are asked too.
+    assert.equal(code_(decide({ sent: { ownerId: null, fromOwnerId: 'usr_bob' }, stored: now })), 'stale', 'a clear');
+    assert.equal(code_(decide({ sent: { salesRep: 'Bob Day', fromOwnerId: 'usr_bob' }, stored: now })), 'stale', 'a name');
+});
+
+test('R19 (§0.366): the from is asked only where the owner is named anew on an update — a retry that landed, a create, an Undo and a save naming nothing are taken', () => {
+    const now = DEAL('usr_bob', 'Bob Day');
+    assert.deepEqual(decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_ann' }, stored: now }), { write: null }, 'the pick is the owner now: a retry that landed');
+    assert.deepEqual(decide({ sent: { nextSteps: 'x', fromOwnerId: 'usr_ann' }, stored: now }), { write: null }, 'naming no owner');
+    assert.deepEqual(decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_ann' } }).write, { ownerId: 'usr_bob', salesRep: 'Bob Day' }, 'a create has no from');
+    assert.deepEqual(decide({ sent: { ownerId: 'usr_ann', fromOwnerId: 'usr_bob' }, restore: true }).write.ownerId, 'usr_ann', 'an Undo: as stored');
+    assert.deepEqual(ownerReads({ entity: 'opportunity', sent: { nextSteps: 'x', fromOwnerId: 'usr_ann' }, stored: now, held: false }), { members: false, caller: false }, 'nothing named: nothing read');
+    // Every entity, by its own field.
+    for (const [entity, field, record] of [['task', 'Assigned To', 'task'], ['contact', 'Assign Rep', 'contact'], ['lead', 'assignee', 'lead'], ['account', 'owner', 'account']]) {
+        const nameKey = { task: 'assignedTo', contact: 'assignedRep', lead: 'assignedTo', account: 'accountOwner' }[entity];
+        const d = decide({ entity, sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_off' }, stored: { id: 'r1', ownerId: 'usr_ann', [nameKey]: 'Ann Lee' } });
+        assert.equal(d.refused?.code, 'stale', entity);
+        assert.equal(d.refused.error, `This ${record}'s ${field} was changed to Ann Lee after you opened it, so your choice was not saved. Check the ${field} and save again.`);
+    }
+});
+
+test('R20 (§0.366): a Sales Rep reads the rep gate first — never who has a deal she may not give', () => {
+    const d = decide({ sent: { ownerId: 'usr_bob', fromOwnerId: 'usr_ann' }, stored: DEAL('usr_off', 'Otto Off'), canSeeAll: false, gate: 'deal', caller: ANN });
+    assert.deepEqual([d.refused.code, d.refused.current], ['ownerGate', undefined]);
+    const l = decide({ entity: 'lead', sent: { ownerId: 'usr_ann', fromOwnerId: null }, stored: { id: 'l1', ownerId: 'usr_bob', assignedTo: 'Bob Day' }, canSeeAll: false, gate: 'lead', caller: ANN });
+    assert.deepEqual([l.refused.code, l.refused.current], ['ownerGate', undefined]);
+});
+
+test('HANDLERS (§0.366): each endpoint refuses a pick from a stale picker — 409 stale with `current`, nothing written; the from as stored is taken and never written', async () => {
+    for (const [f, table, nameKey, stored] of ENDPOINTS) {
+        const row = { ...stored, ownerId: 'usr_me', [nameKey]: 'Me Rep' };
+        const x = await run(f, { method: 'PUT', body: { id: 'x1', ownerId: 'usr_bob', fromOwnerId: 'usr_off' }, table, row });
+        assert.deepEqual([x.status, x.body.code, x.wrote], [409, 'stale', 0], `${f}: ${JSON.stringify(x.body)}`);
+        assert.deepEqual(x.body.current, { ownerId: 'usr_me', name: 'Me Rep' }, f);
+        assert.ok(x.body.error.includes('was changed to Me Rep after you opened it'), `${f}: ${x.body.error}`);
+        const ok = await run(f, { method: 'PUT', body: { id: 'x1', ownerId: 'usr_bob', fromOwnerId: 'usr_me' }, table, row });
+        assert.equal(ok.status, 200, `${f}: ${JSON.stringify(ok.body)}`);
+        assert.ok(ok.given.some((g) => g.ownerId === 'usr_bob' && g[nameKey] === 'Bob Day'), `${f}: ${shownOf(ok.given)}`);
+        assert.ok(ok.given.every((g) => !('fromOwnerId' in g)), `${f}: the from is never a column written`);
+    }
+});
+
+test('HANDLERS (§0.366): a Sales Rep\'s stale save of a record now another\'s is answered by its ownership rule first — never a 409 with `current`', async () => {
+    for (const [f, table, nameKey, stored] of ENDPOINTS) {
+        // Accounts too (the review of §0.366): no screen sends an account's from, but its PUT asks step 5b as the others do.
+        const row = { ...stored, ownerId: 'usr_bob', [nameKey]: 'Bob Day' };
+        const x = await run(f, { method: 'PUT', role: 'User', body: { id: 'x1', ownerId: 'usr_me', fromOwnerId: 'usr_me' }, table, row });
+        assert.ok([403, 404].includes(x.status), `${f}: ${x.status} ${JSON.stringify(x.body)}`);
+        assert.equal(x.body.current, undefined, `${f}: who has it is not told`);
+        assert.ok(!JSON.stringify(x.body).includes('Bob Day'), `${f}: never named`);
+        assert.equal(x.wrote, 0, f);
+    }
+});
+
+test('HANDLERS (§0.366, Q2 "Check whole file"): the deals bulk saves\' `?check=true` answers what the write answers, nothing written; a single body is refused', async () => {
+    const deal = { ...ENDPOINTS[0][3], ownerId: 'usr_me', salesRep: 'Me Rep' };
+    const runQ = async (method, body, check, more = {}) => {
+        const handler = (await import(new URL('netlify/functions/opportunities.mjs', ROOT).href)).handler;
+        let res;
+        const answer = (op) => {
+            if (op.table === 'users') return isCaller(op) ? [ROSTER[0]] : ROSTER;
+            if (op.table === 'opportunities') return method === 'PUT' ? [deal] : [];
+            if (op.table === 'settings') return [{ orgId: 'org_a', extra: { unassignedDealsVisibleToReps: true } }];
+            return [];
+        };
+        await ask(async (e, c) => {
+            if (check) e.queryStringParameters = { ...(e.queryStringParameters || {}), check: 'true' };
+            res = await handler(e, c);
+        }, 'opportunities', { method, body, rows: answer, userId: 'user_me', ...more }, more.role || 'Admin');
+        let out = {};
+        try { out = JSON.parse(res.body); } catch { /* none */ }
+        return { status: res?.statusCode, body: out, wrote: G.ops.filter((o) => WRITES.has(o.kind)).length };
+    };
+    // Every refusal the write gives, the check gives — the same status and words.
+    const REFUSING = [
+        ['PUT', [{ id: 'x1', salesRep: 'Nobody Here' }]],
+        ['PUT', [{ id: 'x1', salesRep: 'Tess Twin' }]],
+        ['PUT', [{ id: 'x1', salesRep: 'Otto Off' }]],
+        ['PUT', [{ id: 'x1', ownerId: 'usr_bob', fromOwnerId: 'usr_off' }]],
+        ['PUT', [{ salesRep: 'Bob Day' }]],
+        ['PUT', [{ id: 'x1', comments: [] }]],
+        ['PUT', [{ id: 'x1', closeDateHistory: [] }]],
+        ['PUT', [{ id: 'x1', probability: 140 }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A' }, { id: 'n1', opportunityName: 'B' }]],
+        ['POST', [{ opportunityName: 'A' }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A', comments: [{ text: 'x' }] }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A', probability: -1, pipelineId: 'default' }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A', ownerId: 'usr_elsewhere', pipelineId: 'default' }]],
+        // The link checks (the review of §0.366: no fixture refused at bulkDealLinks or checkBulkLinks, so a check asked
+        // before them passed a file the write refuses): an account, a contact and a pipeline this org does not hold.
+        ['PUT', [{ id: 'x1', accountId: 'acc_elsewhere' }]],
+        ['PUT', [{ id: 'x1', contactIds: ['ct_elsewhere'] }]],
+        ['PUT', [{ id: 'x1', pipelineId: 'pl_elsewhere' }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A', accountId: 'acc_elsewhere', pipelineId: 'default' }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A', contactIds: ['ct_elsewhere'], pipelineId: 'default' }]],
+        ['POST', [{ id: 'n1', opportunityName: 'A', pipelineId: 'pl_elsewhere' }]],
+    ];
+    for (const [method, rows] of REFUSING) {
+        const wrote = await runQ(method, structuredClone(rows), false);
+        const checked = await runQ(method, structuredClone(rows), true);
+        assert.ok(wrote.status >= 400, `${method} ${JSON.stringify(rows)} refused: ${wrote.status} ${JSON.stringify(wrote.body)}`);
+        assert.deepEqual([checked.status, checked.body], [wrote.status, wrote.body], `${method} ${JSON.stringify(rows)}: the check answers as the write`);
+        assert.equal(checked.wrote, 0, 'nothing written by a check');
+    }
+    // A file it takes: the rows counted, nothing written, audited or scored.
+    for (const [method, rows] of [['PUT', [{ id: 'x1', salesRep: 'Bob Day' }]], ['POST', [{ id: 'n1', opportunityName: 'A', pipelineId: 'default' }]]]) {
+        const ok = await runQ(method, rows, true);
+        assert.deepEqual([ok.status, ok.body, ok.wrote], [200, { checked: 1 }, 0], `${method}: ${JSON.stringify(ok.body)}`);
+        const empty = await runQ(method, [], true);
+        assert.deepEqual([empty.status, empty.body, empty.wrote], [200, { checked: 0 }, 0]);
+    }
+    // A single body with ?check (CRITIQUE A5): refused before it is read, never written.
+    for (const method of ['PUT', 'POST']) {
+        const one = await runQ(method, { id: 'x1', salesRep: 'Bob Day', opportunityName: 'A' }, true);
+        assert.deepEqual([one.status, one.body, one.wrote], [400, { error: 'A check takes a list of rows.' }, 0], method);
+    }
+    // A rep's check: her rows by her rules — another's deal not named, a hidden one an id of no deal.
+    const rep = await runQ('PUT', [{ id: 'x1', salesRep: 'Bob Day' }], true, { role: 'User' });
+    assert.deepEqual([rep.status, rep.body.code, rep.wrote], [403, 'ownerGate', 0], JSON.stringify(rep.body));
+});
+
+test('HANDLERS (the review of §0.366): Unassigned on a task or contact held by a name no member holds clears it — the rail\'s body as ownerSaveOf builds it, both columns written none', async () => {
+    const { ownerSaveOf, openedOwnerOf } = await import(new URL('src/utils/ownerPicks.js', ROOT).href);
+    const { leaveOut } = await import(new URL('src/utils/leaveOut.js', ROOT).href);
+    for (const [f, table, nameKey, stored, entity] of [[...ENDPOINTS[1], 'task'], [...ENDPOINTS[3], 'contact']]) {
+        const row = { ...stored, ownerId: null, [nameKey]: 'Old Name' };
+        const own = ownerSaveOf({ picked: '', opened: openedOwnerOf(row, entity), create: false, entity });
+        const body = leaveOut({ ...row, ...own.set }, own.leave);
+        const x = await run(f, { method: 'PUT', body, table, row });
+        assert.equal(x.status, 200, `${f}: ${JSON.stringify(x.body)}`);
+        assert.ok(x.given.length > 0 && x.given.every((g) => g.ownerId === null && g[nameKey] === null), `REGRESSION (${f}): the name stood after Unassigned answered 200 — ${shownOf(x.given)}`);
+    }
+});

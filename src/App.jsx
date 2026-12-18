@@ -167,6 +167,7 @@ function App() {
         modalState.resetOnOrgSwitch();
         uiState.resetOnOrgSwitch();
         calState.resetOnOrgSwitch();
+        resetContactsOnOrgSwitch();   // the contact rail's save flag (§0.366's rider)
         // Nothing is read of what was just put back (state §0.296): the profile is empty now — a switch to none too, as signing
         // out is, and the next person to sign in may be another.
         resetLoads(activeOrgId);
@@ -278,7 +279,7 @@ function App() {
         newDealSeed, setNewDealSeed,
         editingUser, setEditingUser, editingTask, setEditingTask, editingContact, setEditingContact,
         editingActivity, setEditingActivity, activityInitialContext, setActivityInitialContext,
-        lastCreatedRepName, setLastCreatedRepName,
+        lastCreatedRepId, setLastCreatedRepId,
         confirmModal, setConfirmModal, promptModal, setPromptModal, coachingNoteModal, setCoachingNoteModal, blockedDeleteModal, setBlockedDeleteModal, lostReasonModal, setLostReasonModal,
         notesPopover, setNotesPopover, undoToast, setUndoToast, pressNotices, setPressNotices,
         taskReminderPopup, setTaskReminderPopup,
@@ -382,6 +383,7 @@ function App() {
         contactModalError, setContactModalError,
         contactModalSaving,
         setContactModalSaving,
+        resetContactsOnOrgSwitch,
         loadContacts,
         handleDeleteContacts, handleSaveContact,
     } = useContacts(_deps);
@@ -928,10 +930,10 @@ loadMyProfile(organization?.id || null);
     };
 
     const {
-        userModalError, setUserModalError,
+        userModalError, setUserModalError, userModalErrorField,
         userModalSaving, setUserModalSaving,
         handleAddUser, handleEditUser, handleSaveUser,
-    } = useUserHandlers({ setSettings, showConfirm: (...a) => _showConfirmRef.current?.(...a), showModal, setLastCreatedRepName, editingUser, setEditingUser, setShowUserModal });
+    } = useUserHandlers({ setSettings, showConfirm: (...a) => _showConfirmRef.current?.(...a), showModal, setLastCreatedRepId, editingUser, setEditingUser, setShowUserModal });
 
     const {
         quotes, setQuotes,
@@ -1958,7 +1960,7 @@ loadMyProfile(organization?.id || null);
         oppModalSaving, setOppModalSaving,
         accountModalError, setAccountModalError,
         accountModalSaving, setAccountModalSaving,
-        lastCreatedRepName, setLastCreatedRepName,
+        lastCreatedRepId, setLastCreatedRepId,
         editingContact, setEditingContact,
         contactModalError, setContactModalError,
         contactModalSaving, setContactModalSaving,
@@ -1974,7 +1976,7 @@ loadMyProfile(organization?.id || null);
         taskModalSaving, setTaskModalSaving,
         showUserModal, setShowUserModal,
         editingUser, setEditingUser,
-        userModalError, setUserModalError,
+        userModalError, setUserModalError, userModalErrorField,
         userModalSaving, setUserModalSaving,
         handleSaveUser,
         handleAddUser, handleEditUser,

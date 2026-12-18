@@ -45,6 +45,36 @@ export function withEarlierSaved(words, saved, heard = true, more = true) {
     return `${words} ${before} this part may have been saved too${more ? ', and the rest were not sent' : ''}.`;
 }
 
+// The whole file checked before any row is sent (state §0.366; Jeff, 17 Dec, Q2: "Check whole file"): the deals import
+// asks the server's dry run (`?check=true` on the bulk POST and PUT — every refusal the write would give, nothing
+// written) for every part, the new rows and the overwrites, before the first write. A refusal stops the import with
+// nothing sent, its rows named by their row in the file; an answer that proves nothing — thrown, a 5xx, a page, a
+// wordless 4xx, a 200 that is not a check's — stops it too, nothing sent. A member deactivated between the check and
+// the write still refuses a later part: §0.365's withEarlierSaved words stand for that (filed).
+export const CHECK_UNPROVEN = 'The file could not be checked — nothing was imported. Try again.';
+
+// "Nothing was imported. <the server's words> Rows N, M of the file." — the rows the refusal names (its `ids`), by
+// their row in the file (`rowOfId`: id → row), each once, in order; none named, the words alone.
+export function precheckWords(words, ids, rowOfId) {
+    const rows = [...new Set((Array.isArray(ids) ? ids : []).map((id) => rowOfId?.get?.(id)).filter((n) => Number.isFinite(n)))].sort((a, b) => a - b);
+    const named = rows.length ? ` Row${rows.length === 1 ? '' : 's'} ${rows.join(', ')} of the file.` : '';
+    return `Nothing was imported. ${words}${named}`;
+}
+
+// The deals import's check: the new rows (POST) then the overwrites (PUT), each in BULK_CHUNK parts. → null when every
+// part would be taken; { stopped: true } on an org switch; else { words } — nothing was sent.
+export async function precheckDealImport({ checkBulk, url, newRows, overwrites, rowOfId, stillOrg }) {
+    for (const [rows, method] of [[newRows, 'POST'], [overwrites, 'PUT']]) {
+        if (!Array.isArray(rows) || rows.length === 0) continue;
+        if (stillOrg && !stillOrg()) return { stopped: true };   // switched while the last part was checked
+        const c = await checkBulk(url, rows, { method, stillOrg });
+        if (c.ok) continue;
+        if (c.stopped) return { stopped: true };
+        return { words: c.unproven ? CHECK_UNPROVEN : precheckWords(c.error, c.ids, rowOfId) };
+    }
+    return null;
+}
+
 const ownerNames = () => ({ ambiguous: new Set(), unmatched: new Set() });
 const addOwners = (names, body) => {
     for (const n of Array.isArray(body?.ambiguousOwners) ? body.ambiguousOwners : []) names.ambiguous.add(n);
@@ -169,5 +199,27 @@ export function makeBulkClient(fetchFn) {
         return { appliedIds, updated, notFound, forbidden, discrepancy, error, attempted: items.length, unsure, ...ownersOut(owners) };
     };
 
-    return { postNew, putBulk };
+    // ── The dry run: every part asked, nothing written (state §0.366) ─────────
+    //
+    // Never throws. → { ok: true } when every part answered a check's 200 ({ checked: n } for its n rows); else the first
+    // part's stop: a refusal heard in the server's words { error, ids }, an answer that proves nothing { unproven }, an
+    // org switch { stopped }.
+    const checkBulk = async (url, items, { method = 'PUT', stillOrg } = {}) => {
+        for (let i = 0; i < items.length; i += BULK_CHUNK) {
+            if (stillOrg && !stillOrg()) return { ok: false, stopped: true, error: ORG_SWITCHED };
+            const chunk = items.slice(i, i + BULK_CHUNK);
+            let r;
+            try { r = await fetchFn(`${url}?check=true`, { method, body: JSON.stringify(chunk) }); } catch { return { ok: false, unproven: true }; }
+            const body = await readJson(r);
+            if (!r.ok) {
+                if (!heardRefusal(r.status, body)) return { ok: false, unproven: true };
+                return { ok: false, error: refusalWords(r, body), ids: Array.isArray(body?.ids) ? body.ids : [] };
+            }
+            // A 200 that is no check's answer proves nothing of the check — never read as "would be taken".
+            if (body?.checked !== chunk.length) return { ok: false, unproven: true };
+        }
+        return { ok: true };
+    };
+
+    return { postNew, putBulk, checkBulk };
 }

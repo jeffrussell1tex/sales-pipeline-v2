@@ -97,7 +97,8 @@ test('THE GUARD: the deal window — its ×, its Cancels, its quotes move and Es
     assert.ok(main.includes('        try { return await onSaveActivity(data); } finally { setActivitiesOut((n) => n - 1); }'));
     assert.ok(main.includes('        setActivitiesOut((n) => n + 1);'));
     assert.ok(main.includes('onSaveActivity={saveActivityHeld}') && !main.includes('onSaveActivity={onSaveActivity}'));
-    assert.ok(main.includes("const typedNow = () => JSON.stringify([formData, accountSearch, siteSearch, repSearch, selectedContacts, selectedContactIds, commentDraft, editedNote()]);"), 'the form, the three fields\' text, the contacts, a note being written');
+    // Moved in §0.366: the Sales Rep is the member picked by id (ownerPick), no typed text.
+    assert.ok(main.includes("const typedNow = () => JSON.stringify([formData, accountSearch, siteSearch, ownerPick, selectedContacts, selectedContactIds, commentDraft, editedNote()]);"), 'the form, the two fields\' text and the Sales Rep picked, the contacts, a note being written');
     // A note's Edit opened and unchanged is no typed work — against the text it opened with.
     assert.ok(main.includes("        return editingCommentText === editBaseRef.current ? '' : editingCommentText;"));
     assert.ok(main.includes('setEditingCommentId(c.id); setEditingCommentText(c.text); editBaseRef.current = c.text;'), 'taken when the Edit opens');

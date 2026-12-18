@@ -137,7 +137,9 @@ test('SCHEMA: every COLUMN_MAX a file of src/ names is one the module holds (an 
     const named = files('src/').flatMap((f) => [...code(read(f)).matchAll(/COLUMN_MAX\[\s*(['"])([^'"]+)\1\s*\]/g)].map((m) => [f, m[2]]));
     assert.ok(named.length >= 20, `the names read (${named.length})`);
     for (const [f, key] of named) assert.ok(Object.hasOwn(COLUMN_MAX, key), `${f}: COLUMN_MAX['${key}']`);
-    assert.ok(named.some(([f, k]) => f.endsWith('ContactRail.jsx') && k === 'contacts.assigned_rep'), 'the scan reads the rails');
+    // WEAKENED in §0.366 (named in its build): the contact rail's Assign Rep is a member picked by id (OwnerSelect) — no
+    // typed name, so no `contacts.assigned_rep` length; the scan's proof of reading the rails moves to its Buyer Persona.
+    assert.ok(named.some(([f, k]) => f.endsWith('ContactRail.jsx') && k === 'contacts.buyer_persona'), 'the scan reads the rails');
 });
 
 test('SCHEMA: each Settings list\'s name is held to the column it is copied into', () => {
@@ -355,11 +357,12 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     assert.equal(count(accountRail, '<Typeahead'), 4, 'the three typed fields and the customer types picker');
     assert.ok(accountRail.includes('placeholder="Add customer type…"\n                                        dropUp\n                                    />'), 'the customer types picker, a jsonb list');
     assert.equal(count(accountRail, 'maxLength={COLUMN_MAX['), 3);
-    before(contactRail, 'placeholder="Type or select rep…"', "maxLength={COLUMN_MAX['contacts.assigned_rep']}");
-    before(contactRail, "maxLength={COLUMN_MAX['contacts.assigned_rep']}", '<FieldGroup label="Buyer Persona">');
+    // WEAKENED in §0.366 (named in its build): the Assign Rep is no typed field any more — a member picked by id
+    // (OwnerSelect), the server's own copy of the name cut as before — so its maxLength pins go; the persona's stand.
+    assert.ok(contactRail.includes('<OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Assign Rep"'), 'the Assign Rep picks a member by id');
     before(contactRail, "onChange={v => { setPersonaSearch(v); hc('buyerPersona', v); }}", "maxLength={COLUMN_MAX['contacts.buyer_persona']}");
-    assert.equal(count(contactRail, '<Typeahead'), 2, 'the rep and the persona');
-    assert.equal(count(contactRail, 'maxLength={COLUMN_MAX['), 2);
+    assert.equal(count(contactRail, '<Typeahead'), 1, 'the persona');
+    assert.equal(count(contactRail, 'maxLength={COLUMN_MAX['), 1);
     // The old dispatch lists' import cuts what it copies.
     assert.ok(imports(read('src/utils/legacyDispatchImport.js'), "import { fitText, fitWithTail, COLUMN_MAX } from './columnFit.js';"));
 });

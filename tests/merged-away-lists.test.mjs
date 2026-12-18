@@ -1144,7 +1144,8 @@ const LIST_HOOK_KEYS = {
     useAccounts: [{ accounts: 'every row, handed on whole (T6)', getSubAccounts: "an account's sub-accounts, merged-away ones left out (T3)" },
         'accountModalError accountModalSaving handleDeleteAccounts handleSaveAccount loadAccounts setAccountModalError setAccountModalSaving setAccounts'],
     useContacts: [{ contacts: 'every row, handed on whole (T6)' },
-        'contactModalError contactModalSaving handleDeleteContacts handleSaveContact loadContacts setContactModalError setContactModalSaving setContacts'],
+        // resetContactsOnOrgSwitch (§0.366's rider): puts the contact rail's save flag back on an org switch — no rows.
+        'contactModalError contactModalSaving handleDeleteContacts handleSaveContact loadContacts resetContactsOnOrgSwitch setContactModalError setContactModalSaving setContacts'],
 };
 // Answers { hook: 'its keys, sorted' } for each list hook `fn` takes by a destructure; anything else of one fails.
 const hookKeys = (fn) => {

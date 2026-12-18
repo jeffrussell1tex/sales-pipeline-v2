@@ -316,7 +316,7 @@ const leadSave = () => new Function('useRef', 'useCallback', 'requestOrg', 'stil
 
 test('RUN (Part 3): a lead change refused in the server\'s own words puts back only its own row\'s fields — a bulk press\'s other rows that landed stay; one whose answer proves nothing is kept and said as maybe', async () => {
     const run = (answers, org = { now: 'org_a' }) => {
-        const leads = stateOf([{ id: 'l1', status: 'New', assignee: '' }, { id: 'l2', status: 'New', assignee: '' }]);
+        const leads = stateOf([{ id: 'l1', status: 'New', assignee: '', ownerId: null }, { id: 'l2', status: 'New', assignee: '', ownerId: null }]);
         const toasts = [];
         const gates = {};
         const dbWrite = (url) => new Promise((resolve) => { const id = url.split('id=')[1]; const mine = Array.isArray(answers[id]) ? answers[id].shift() : answers[id]; gates[id] = () => resolve(mine); (gates.all ??= []).push(gates[id]); });
@@ -325,13 +325,14 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     };
     const HEARD = { ok: false, status: 403, error: 'Only a manager can assign leads.', unknown: false };
     const LOST = { ok: false, status: 0, error: 'The server could not be reached.', unknown: true };
-    // A bulk press: l1 and l2 out together; l2 lands, then l1 is refused.
+    // A bulk press: l1 and l2 out together; l2 lands, then l1 is refused. (By id since §0.366: the member and the owner
+    // the press saw; the owner the press saw is the request's, never written on the row.)
     const bulk = run({ l1: HEARD, l2: { ok: true, status: 200 } });
-    const a = bulk.save('l1', { status: 'Working', assignee: 'Karen' });
-    const b = bulk.save('l2', { status: 'Working', assignee: 'Karen' });
+    const a = bulk.save('l1', { status: 'Working', ownerId: 'usr_karen', fromOwnerId: null });
+    const b = bulk.save('l2', { status: 'Working', ownerId: 'usr_karen', fromOwnerId: null });
     bulk.gates.l2(); await b;
     bulk.gates.l1(); await a;
-    assert.deepEqual(bulk.leads.value, [{ id: 'l1', status: 'New', assignee: '' }, { id: 'l2', status: 'Working', assignee: 'Karen' }],
+    assert.deepEqual(bulk.leads.value, [{ id: 'l1', status: 'New', assignee: '', ownerId: null }, { id: 'l2', status: 'Working', assignee: '', ownerId: 'usr_karen' }],
         'REGRESSION: the whole list put back as it stood before the press — the other row that landed undone (census-B L1)');
     assert.deepEqual(bulk.toasts, [{ error: 'Lead not saved — Only a manager can assign leads.' }]);
     // No answer: kept, said as maybe.
@@ -346,20 +347,22 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     later.leads.set((prev) => prev.map((l) => (l.id === 'l1' ? { ...l, status: 'Lost' } : l)));
     later.gates.l1(); await d;
     assert.equal(later.leads.value[0].status, 'Lost', 'REGRESSION: a refusal put back over a newer change to its row');
-    // An assign names the member; the lead is theirs by the id the server answers (state §0.361) — while the row still shows it.
-    const owned = (id) => ({ ok: true, status: 200, data: { lead: { id: 'l1', ownerId: id, status: 'Old' } } });
-    const given = run({ l1: owned('usr_karen') });
-    const g = given.save('l1', { assignedTo: 'Karen', assignee: 'Karen' });
+    // An assign names the member by id (state §0.366); the lead is theirs by the id the server answers, and the row takes
+    // the owner and the name it stored (state §0.361) — the newest press answered draws.
+    const owned = (id, name = null) => ({ ok: true, status: 200, data: { lead: { id: 'l1', ownerId: id, assignedTo: name, status: 'Old' } } });
+    const KAREN = { ownerId: 'usr_karen', fromOwnerId: null }, BOB = { ownerId: 'usr_bob', fromOwnerId: null };
+    const given = run({ l1: owned('usr_karen', 'Karen') });
+    const g = given.save('l1', KAREN);
     given.gates.l1(); await g;
-    assert.deepEqual(given.leads.value[0], { id: 'l1', status: 'New', assignedTo: 'Karen', assignee: 'Karen', ownerId: 'usr_karen' }, 'REGRESSION: the lead kept the owner it had, so Reports counted it as theirs until a reload');
+    assert.deepEqual(given.leads.value[0], { id: 'l1', status: 'New', assignee: '', ownerId: 'usr_karen', assignedTo: 'Karen' }, 'REGRESSION: the lead kept the owner it had, so Reports counted it as theirs until a reload');
+    assert.ok(!('fromOwnerId' in given.leads.value[0]), 'REGRESSION: the owner the press saw written on the row (CRITIQUE A9)');
     const none = run({ l1: owned(null) });
     none.leads.set((prev) => prev.map((l) => ({ ...l, ownerId: 'usr_old' })));
-    const no = none.save('l1', { assignedTo: 'Gone Name', assignee: 'Gone Name' });
+    const no = none.save('l1', { ownerId: 'usr_gone', fromOwnerId: 'usr_old' });
     none.gates.l1(); await settled(no);
-    assert.equal(none.leads.value[0].ownerId, null, 'a name no member has: nobody\'s, never still the one before');
+    assert.equal(none.leads.value[0].ownerId, null, 'the server\'s answer stands: nobody\'s, never the id pressed');
     // Two assigns out at once: the newest answered stands, whichever answer comes first.
-    const KAREN = { assignedTo: 'Karen', assignee: 'Karen' }, BOB = { assignedTo: 'Bob', assignee: 'Bob' };
-    const CLEAR = { assignedTo: '', assignee: null, ownerId: null };
+    const CLEAR = { ownerId: null, fromOwnerId: 'usr_karen' };
     const two = async (answers, presses, order) => {
         const q = run({ l1: answers });
         q.leads.set((prev) => prev.map((l) => ({ ...l, ownerId: null, assignedTo: '' })));
@@ -368,25 +371,27 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
         const { ownerId, assignedTo } = q.leads.value[0];
         return [assignedTo, ownerId];
     };
-    assert.deepEqual(await two([owned('usr_karen'), owned('usr_bob')], [KAREN, BOB], [0, 1]), ['Bob', 'usr_bob']);
-    assert.deepEqual(await two([owned('usr_karen'), owned('usr_bob')], [KAREN, BOB], [1, 0]), ['Bob', 'usr_bob'], 'an older answer, late');
-    assert.deepEqual(await two([owned('usr_karen'), HEARD], [KAREN, BOB], [0, 1]), ['Karen', 'usr_karen'], 'REGRESSION: the name put back with no owner — hers on the server, unassigned here');
-    assert.deepEqual(await two([owned('usr_karen'), HEARD], [KAREN, CLEAR], [0, 1]), ['Karen', 'usr_karen'], 'a Clear refused after hers landed');
+    assert.deepEqual(await two([owned('usr_karen', 'Karen'), owned('usr_bob', 'Bob')], [KAREN, BOB], [0, 1]), ['Bob', 'usr_bob']);
+    assert.deepEqual(await two([owned('usr_karen', 'Karen'), owned('usr_bob', 'Bob')], [KAREN, BOB], [1, 0]), ['Bob', 'usr_bob'], 'an older answer, late');
+    // The owner AND the name her landed answer stored (the review of §0.366: the owner alone came back, under the name the
+    // row had before — '' — so the row named no one beside her id).
+    assert.deepEqual(await two([owned('usr_karen', 'Karen'), HEARD], [KAREN, BOB], [0, 1]), ['Karen', 'usr_karen'], 'REGRESSION: the owner put back without the name her answer stored — hers on the server, nobody\'s name here');
+    assert.deepEqual(await two([owned('usr_karen', 'Karen'), HEARD], [KAREN, CLEAR], [0, 1]), ['Karen', 'usr_karen'], 'a Clear refused after hers landed: hers, by her stored name');
     assert.deepEqual(await two([HEARD], [CLEAR], [0]), ['', null]);
-    // The list read again under an assign (a read begun before it): its name comes back with its owner.
-    const read0 = run({ l1: owned('usr_karen') });
+    // The list read again under an assign (a read begun before it): the newest press's answer draws over it.
+    const read0 = run({ l1: owned('usr_karen', 'Karen') });
     const rd = read0.save('l1', KAREN);
     read0.leads.set(() => [{ id: 'l1', status: 'New', assignedTo: 'Bob', ownerId: 'usr_bob' }]);
     read0.gates.l1(); await settled(rd);
-    assert.deepEqual(read0.leads.value, [{ id: 'l1', status: 'New', assignedTo: 'Karen', assignee: 'Karen', ownerId: 'usr_karen' }], 'REGRESSION: one rep\'s name over another\'s id');
-    const mid = run({ l1: [owned('usr_karen'), owned('usr_bob')] });
+    assert.deepEqual(read0.leads.value, [{ id: 'l1', status: 'New', assignedTo: 'Karen', ownerId: 'usr_karen' }], 'REGRESSION: one rep\'s name over another\'s id');
+    const mid = run({ l1: [owned('usr_karen', 'Karen'), owned('usr_bob', 'Bob')] });
     const m1 = mid.save('l1', KAREN), m2 = mid.save('l1', BOB);
     mid.gates.all[0](); await settled(m1);
-    assert.equal(mid.leads.value[0].assignedTo, 'Bob', 'the earlier press answered: the later one still shows');
+    assert.equal(mid.leads.value[0].ownerId, 'usr_bob', 'the earlier press answered: the later one still shows');
     mid.gates.all[1](); await settled(m2);
     assert.deepEqual([mid.leads.value[0].assignedTo, mid.leads.value[0].ownerId], ['Bob', 'usr_bob']);
     const kept = run({ l1: HEARD });
-    kept.leads.set((prev) => prev.map((l) => ({ ...l, ...KAREN, ownerId: 'usr_karen' })));
+    kept.leads.set((prev) => prev.map((l) => ({ ...l, assignedTo: 'Karen', ownerId: 'usr_karen' })));
     const k = kept.save('l1', CLEAR);
     assert.equal(kept.leads.value[0].ownerId, null);
     kept.gates.l1(); await settled(k);
@@ -394,11 +399,39 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     const moved = run({ l1: owned('usr_karen') });
     const mv = moved.save('l1', { status: 'Working' });
     moved.gates.l1(); await mv;
-    assert.ok(!('ownerId' in moved.leads.value[0]), 'a save that names no member moves none');
+    assert.equal(moved.leads.value[0].ownerId, null, 'a save that names no member moves none');
     const gone = run({ l1: owned('usr_karen') });
-    const go = gone.save('l1', { assignedTo: 'Karen', assignee: 'Karen' });
+    const go = gone.save('l1', KAREN);
     gone.org.now = 'org_b'; gone.gates.l1(); await go;
-    assert.ok(!('ownerId' in gone.leads.value[0]), 'after an org switch: nothing');
+    assert.ok(!('assignedTo' in gone.leads.value[0]), 'after an org switch: nothing');
+    // Assigned by someone else after the list loaded (state §0.366, Q1): the row takes who has it now and says so, the
+    // second press sends what it now shows; Auto-assign's quiet press leaves the words to its own tally.
+    const STALE = { ok: false, status: 409, code: 'stale', error: 'This lead\'s assignee was changed to Bob Rep after you opened it, so your choice was not saved. Check the assignee and save again.', unknown: false, current: { ownerId: 'usr_bob', name: 'Bob Rep' } };
+    const st = run({ l1: STALE });
+    const sp = st.save('l1', KAREN);
+    st.gates.l1();
+    assert.deepEqual(await sp, { ok: false, stale: true });
+    assert.deepEqual([st.leads.value[0].ownerId, st.leads.value[0].assignedTo], ['usr_bob', 'Bob Rep'], 'REGRESSION: a stale refusal put back the owner the list loaded with');
+    assert.deepEqual(st.toasts, [{ error: `Lead not saved — ${STALE.error}` }]);
+    const quietStale = run({ l1: STALE });
+    const qp = quietStale.save('l1', KAREN, { quiet: 'stale' });
+    quietStale.gates.l1(); await qp;
+    assert.deepEqual([quietStale.toasts, quietStale.leads.value[0].ownerId], [[], 'usr_bob'], 'Auto-assign\'s tally says it, once');
+    // An older press refused stale while a newer one is out: the row keeps the newer pick (the newest press alone adopts
+    // who has it now) — REGRESSION: Bob drawn over Karen's pick, still out.
+    const older = run({ l1: [STALE, owned('usr_karen', 'Karen')] });
+    const o1 = older.save('l1', { ownerId: 'usr_cat', fromOwnerId: null }), o2 = older.save('l1', KAREN);
+    older.gates.all[0](); await settled(o1);
+    assert.equal(older.leads.value[0].ownerId, 'usr_karen', 'REGRESSION: an older press\'s stale answer drawn over the newer pick');
+    older.gates.all[1](); await settled(o2);
+    assert.deepEqual([older.leads.value[0].ownerId, older.leads.value[0].assignedTo], ['usr_karen', 'Karen']);
+    // A Clear refused after a later assign landed: the row keeps the assign's owner, never the one before the Clear.
+    const cleared = run({ l1: [HEARD, owned('usr_bob', 'Bob')] });
+    cleared.leads.set((prev) => prev.map((l) => ({ ...l, assignedTo: 'Karen', ownerId: 'usr_karen' })));
+    const c1 = cleared.save('l1', CLEAR), c2 = cleared.save('l1', BOB);
+    cleared.gates.all[1](); await settled(c2);
+    cleared.gates.all[0](); await settled(c1);
+    assert.equal(cleared.leads.value[0].ownerId, 'usr_bob', 'REGRESSION: a refused Clear put back Karen over the assign that landed since');
     // After an org switch: nothing.
     const sw = run({ l1: HEARD });
     const e = sw.save('l1', { status: 'Working' });
@@ -410,22 +443,28 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
 test('RUN (§0.361): Auto-assign all deals the pool round robin once — held until every save answers; the Cockpit keeps the lead picked, its picker its own', async () => {
     const s = read(LEADS).replace(/\r\n/g, '\n');
     const head = '<button disabled={empty || busy} onClick={';
-    const press = new Function('busy', 'pool', 'reps', 'setBusy', 'onSaveLead', `return ${between(s, head, '} style={{ marginTop:10').slice(head.length)};`);
-    const sent = []; const held = []; const gates = [];
+    const press = new Function('busy', 'pool', 'reps', 'setBusy', 'onSaveLead', 'requestOrg', 'stillOrg', 'onTally', `return ${between(s, head, '} style={{ marginTop:10').slice(head.length)};`);
+    const sent = []; const held = []; const gates = []; const tallies = [];
     const pool = ['l1', 'l2', 'l3'].map((id) => ({ id }));
     const REPS = [{ id: 'usr_a', name: 'Ann' }, { id: 'usr_b', name: 'Bob' }];
-    const save = (id, patch) => { sent.push([id, patch.assignedTo]); return new Promise((r) => gates.push(r)); };
-    const done = press(false, pool, REPS, (v) => held.push(v), save)();
-    assert.deepEqual([sent, held], [[['l1', 'Ann'], ['l2', 'Bob'], ['l3', 'Ann']], [true]]);
-    gates[0](); gates[1]();
+    // By id since §0.366: the member, and the owner the pool showed — none — each a quiet press.
+    const save = (id, patch, opts) => { sent.push([id, patch.ownerId, patch.fromOwnerId, opts?.quiet]); return new Promise((r) => gates.push(r)); };
+    const done = press(false, pool, REPS, (v) => held.push(v), save, () => 'org_a', () => true, (...t) => tallies.push(t))();
+    assert.deepEqual([sent, held], [[['l1', 'usr_a', null, 'stale'], ['l2', 'usr_b', null, 'stale'], ['l3', 'usr_a', null, 'stale']], [true]]);
+    gates[0]({ ok: true }); gates[1]({ ok: false, stale: true });
     for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
     assert.deepEqual(held, [true], 'REGRESSION: let go while a save was out — a second press deals the rest to other reps');
-    gates[2]();
+    gates[2]({ ok: true });
     for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
     assert.deepEqual(held, [true, false], 'then offered again');
     await settled(done);
-    await settled(press(true, pool, REPS, (v) => held.push(v), save)());
+    assert.deepEqual(tallies, [[2, 1]], 'one notice: the leads assigned, and the one someone else had assigned meanwhile — left as it is (Q1)');
+    await settled(press(true, pool, REPS, (v) => held.push(v), save, () => 'org_a', () => true, (...t) => tallies.push(t))());
     assert.deepEqual([sent.length, held.length], [3, 2], 'a press while one is out sends nothing');
+    // None stale: nothing said beyond the saves' own; after an org switch: nothing.
+    const quietRun = async (answers, still) => { const out = []; const g = []; const p = press(false, pool, REPS, () => {}, () => new Promise((r) => g.push(r)), () => 'org_a', still, (...t) => out.push(t))(); g.forEach((r, i) => r(answers[i])); await settled(p); return out; };
+    assert.deepEqual(await quietRun([{ ok: true }, { ok: true }, { ok: true }], () => true), []);
+    assert.deepEqual(await quietRun([{ ok: false, stale: true }, { ok: true }, { ok: true }], () => false), [], 'REGRESSION: the tally said in the org switched to');
     assert.ok(s.includes("{busy ? 'Assigning…' : 'Auto-assign all'}"));
     for (const line of ['    const [distributing, setDistributing] = useState(false);', 'busy={distributing} setBusy={setDistributing}', '                        distributing={distributing}\n                        setDistributing={setDistributing}\n'])
         assert.equal(s.split(line).length, 2, 'held by the tab, not the panel the Cockpit unmounts: ' + line);

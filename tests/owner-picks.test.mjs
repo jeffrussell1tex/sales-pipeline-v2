@@ -4,6 +4,8 @@
 // the Leads tab's Auto-assign handing leads to an invitation — its 0 leads ranked it first — and each such save refused.
 // RULE runs the helper, and holds it to the server's reading of the same rows; RENDERED draws the lead window and presses
 // Distribute's Auto-assign; WIRING reads that every picker site asks the helper.
+// Since §0.366 (B12c-f) a picker offers members BY ID (ownerOptionsOf — Pipeline's rule + you, kept where the member may own
+// records anew; taskOwnerOptionsOf; leadRouteOptionsOf) and sends the member's id with the owner it opened on (ownerSaveOf).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,11 +16,17 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import './gates/engine.mjs';
-import { isOpenInvitation, mayOwnRecords, ownerPicksOf, ownerPickNamesOf, ownerRefsOf, heldOwnerPick, leadRoutingOf, HELD_OWNER_WORDS } from '../src/utils/ownerPicks.js';
+import { isOpenInvitation, mayOwnRecords, ownerPicksOf, ownerPickNamesOf, ownerRefsOf, heldOwnerPick, leadRoutingOf, HELD_OWNER_WORDS,
+    ownerOptionsOf, taskOwnerOptionsOf, leadRouteOptionsOf, heldOwnerOption, openedOwnerOf, openedIdOf, ownerSaveOf, adoptedOwnerOf,
+    convertOwnerSeedOf, HELD_NAME, HELD_MEMBER_WORDS, ownerBlankOf, lostMovedWords, autoAssignTallyWords } from '../src/utils/ownerPicks.js';
+import { decideOwner } from '../src/utils/ownerDecide.js';
+import { ownerChoicesOf } from '../src/utils/accountOwner.js';
+import { repChoices } from '../src/utils/repFilter.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
 const lib = await import(new URL('netlify/functions/_lib.mjs', ROOT).href);
+const ownership = await import(new URL('netlify/functions/_ownership.mjs', ROOT).href);
 
 // Rows as settings.users holds them (users.mjs flatten: the profile's keys on the row), and as stored (the profile apart).
 const row = (id, name, o = {}) => ({ id, name, role: 'User', userType: 'User', active: true, clerkUserId: `user_${id}`, status: 'Active', ...o });
@@ -48,10 +56,9 @@ test('RULE: the screens\' rule is the server\'s — for every row, the same answ
     }
 });
 
-test('RULE: the picks — named, the screen\'s own role rule after; a held name they leave out is drawn as itself', () => {
+test('RULE: the picks — named, the screen\'s own role rule after; a held name they leave out is drawn as itself (the account rail\'s typed label)', () => {
     assert.deepEqual(ownerPickNamesOf(ROSTER), ['Ada Admin', 'Ann Active', 'Lin Linked', 'Rory Reader']);
     assert.deepEqual(ownerPickNamesOf(ROSTER, { keep: (u) => u.role !== 'ReadOnly' }), ['Ada Admin', 'Ann Active', 'Lin Linked']);
-    assert.deepEqual(ownerRefsOf(ROSTER, { keep: (u) => u.userType !== 'ReadOnly' }), [{ id: 'usr_adm', name: 'Ada Admin' }, { id: 'usr_ann', name: 'Ann Active' }, { id: 'usr_link', name: 'Lin Linked' }]);
     assert.deepEqual(ownerPicksOf([{ ...ANN, name: '  ' }, null, ANN]).map((u) => u.id), ['usr_ann'], 'a row with no name is no pick');
     assert.deepEqual(ownerPickNamesOf([ANN, { ...ANN, id: 'usr_ann2' }]), ['Ann Active'], 'each name once');
     assert.equal(heldOwnerPick('Otto Off', ['Ann Active']), 'Otto Off');
@@ -60,14 +67,89 @@ test('RULE: the picks — named, the screen\'s own role rule after; a held name 
     assert.match(HELD_OWNER_WORDS, /not an active member/);
 });
 
-test('RULE: the lead window\'s round-robin chooses among the picks — an invitation with no leads is never first', () => {
-    const leads = [{ assignee: 'Ann Active' }, { assignee: 'Ann Active' }, { assignee: 'Lin Linked' }];
-    const reps = [INV, OFF, ANN, BACK, LINKED];
-    assert.deepEqual(leadRoutingOf(ownerPickNamesOf(reps), leads), { assignee: 'Lin Linked', load: 1, rrPos: 2, total: 2, rule: 'Round-robin' });
+// The org's records, and the viewer — Ada, an Admin.
+const ORG = 'org_p';
+const deal = (ownerId, orgId = ORG) => ({ id: `d_${ownerId}`, ownerId, orgId });
+
+test('RULE (§0.366, CRITIQUE G5): a deal\'s, a contact\'s and a lead\'s picker is Pipeline\'s rule + you, kept where the member may own records anew — one composition, never a third copy of the role rule', () => {
+    const records = [deal('usr_ro'), deal('usr_off'), deal('usr_inv'), deal('usr_x', 'org_other')];
+    for (const wholeOrg of [true, false]) {
+        const want = ownerChoicesOf(ROSTER, records, { me: 'usr_adm', orgId: ORG, wholeOrg })
+            .filter((c) => mayOwnRecords(ROSTER.find((u) => u.id === c.value))).map((c) => c.value).sort();
+        assert.deepEqual(ownerOptionsOf(ROSTER, records, { me: 'usr_adm', orgId: ORG, wholeOrg }).map((o) => o.value).sort(), want, `wholeOrg ${wholeOrg}`);
+    }
+    const all = ownerOptionsOf(ROSTER, records, { me: 'usr_adm', orgId: ORG, wholeOrg: true });
+    assert.deepEqual(all.map((o) => o.label), ['Ada Admin', 'Ann Active', 'Lin Linked', 'Rory Reader'], 'every active rep, the owner of a deal here (a reader), and you — by label');
+    for (const id of ['usr_off', 'usr_inv', 'usr_back']) assert.ok(!all.some((o) => o.value === id), `REGRESSION: ${id} offered — the server refuses them named anew`);
+    assert.deepEqual(ownerOptionsOf(ROSTER, records, { me: 'usr_ann', orgId: ORG, wholeOrg: false }), [{ value: 'usr_ann', label: 'Ann Active' }], 'a Sales Rep: herself alone');
+    assert.deepEqual(ownerOptionsOf(ROSTER, [deal('usr_ro', 'org_other')], { me: 'usr_adm', orgId: ORG, wholeOrg: true }).map((o) => o.value).includes('usr_ro'), false, 'another org\'s deal makes no owner here');
+    // The member '+ New Rep' made: offered by id under the same filter, only to a role reading the whole org.
+    const made = row('usr_new', 'Nia New', { role: 'Admin', userType: 'Admin' });
+    assert.ok(ownerOptionsOf([...ROSTER, made], [], { me: 'usr_adm', orgId: ORG, wholeOrg: true, also: ['usr_new'] }).some((o) => o.value === 'usr_new'));
+    assert.ok(!ownerOptionsOf([...ROSTER, made], [], { me: 'usr_ann', orgId: ORG, wholeOrg: false, also: ['usr_new'] }).some((o) => o.value === 'usr_new'));
+    assert.ok(!ownerOptionsOf(ROSTER, [], { me: 'usr_adm', orgId: ORG, wholeOrg: true, also: ['usr_inv'] }).some((o) => o.value === 'usr_inv'), 'an invitation is no new rep to pick');
+});
+
+test('RULE (§0.366): a task is offered every member who may own records (Q17 A); the round-robin every active joined rep and every lead owner, the viewer as any other (Q3)', () => {
+    assert.deepEqual(taskOwnerOptionsOf(ROSTER).map((o) => o.value).sort(), ['usr_adm', 'usr_ann', 'usr_link', 'usr_ro']);
+    const leads = [deal('usr_adm'), deal('usr_ro', 'org_other')];
+    const want = repChoices(ROSTER, leads, { orgId: ORG }).filter((c) => mayOwnRecords(ROSTER.find((u) => u.id === c.value))).map((c) => c.value).sort();
+    assert.deepEqual(leadRouteOptionsOf(ROSTER, leads, { orgId: ORG }).map((o) => o.value).sort(), want);
+    assert.deepEqual(want, ['usr_adm', 'usr_ann', 'usr_link'], 'the reps, and the Admin who owns a lead here — never the reader whose lead is another org\'s');
+});
+
+test('RULE: the lead window\'s round-robin chooses among the options by the leads each owns in the org, by id — an invitation with no leads is never first', () => {
+    const leads = [{ ownerId: 'usr_ann', orgId: ORG }, { ownerId: 'usr_ann', orgId: ORG }, { ownerId: 'usr_link', orgId: ORG }, { ownerId: 'usr_link', orgId: 'org_other' }, { assignedTo: 'Lin Linked', orgId: ORG }];
+    const opts = leadRouteOptionsOf([INV, OFF, ANN, BACK, LINKED], leads, { orgId: ORG });
+    const r = leadRoutingOf(opts, leads, { orgId: ORG });
+    assert.deepEqual([r.assignee.value, r.load, r.rrPos, r.total, r.rule], ['usr_link', 1, 2, 2, 'Round-robin'], 'Lin owns one here — another org\'s lead and a name alone are no load');
     // Before the review the whole roster was offered: an invitation, with no leads, was routed every new lead.
-    assert.equal(leadRoutingOf(reps.map((u) => u.name).sort(), leads).assignee, 'Bea Back', 'the defect the rule closes');
+    assert.equal(leadRoutingOf([...opts, { value: 'usr_back', label: 'Bea Back' }], leads, { orgId: ORG }).assignee.value, 'usr_back', 'the defect the rule closes');
     assert.equal(leadRoutingOf([], leads), null, 'no member may own a lead: no routing');
-    assert.equal(leadRoutingOf(['Ann Active'], null).assignee, 'Ann Active');
+    assert.equal(leadRoutingOf([{ value: 'usr_ann', label: 'Ann Active' }], null).assignee.value, 'usr_ann');
+    assert.deepEqual(ownerRefsOf(opts), [{ id: 'usr_ann', name: 'Ann Active' }, { id: 'usr_link', name: 'Lin Linked' }], 'the Leads tab\'s { id, name }');
+});
+
+test('RULE (§0.366): what a picker opens on, holds and sends — by id, a held name never a member, a create\'s name blank', () => {
+    const opts = [{ value: 'usr_ann', label: 'Ann Active' }];
+    // Opened on
+    assert.equal(openedOwnerOf({ ownerId: 'usr_ann', salesRep: 'Old Name' }, 'opportunity'), 'usr_ann');
+    assert.equal(openedOwnerOf({ salesRep: 'Ann Active' }, 'opportunity'), HELD_NAME, 'REGRESSION (h): a name alone — even a member\'s — is held as itself, never drawn as that member');
+    assert.equal(openedOwnerOf({ assignedTo: '  ' }, 'task'), '');
+    assert.equal(openedIdOf(HELD_NAME), null);
+    // Held
+    assert.equal(heldOwnerOption({ ownerId: 'usr_ann' }, 'contact', opts, ROSTER), null, 'an option is no held value');
+    assert.equal(heldOwnerOption({}, 'contact', opts, ROSTER), null);
+    assert.deepEqual(heldOwnerOption({ ownerId: 'usr_off' }, 'contact', opts, ROSTER), { value: 'usr_off', label: `Otto Off — ${HELD_OWNER_WORDS}` });
+    assert.match(heldOwnerOption({ ownerId: 'usr_gone', assignedRep: 'Gone Guy' }, 'contact', opts, ROSTER).label, /^Gone Guy \(former member\) — kept as it is/);
+    assert.deepEqual(heldOwnerOption({ assignedTo: 'Ann Active' }, 'task', opts, ROSTER).value, HELD_NAME, 'a name alone, held');
+    // Sent
+    const save = (picked, opened, create = false, entity = 'opportunity') => ownerSaveOf({ picked, opened, create, entity });
+    assert.deepEqual(save('usr_ann', 'usr_ann'), { set: {}, leave: ['ownerId', 'salesRep'] }, 'untouched: neither key');
+    assert.deepEqual(save(HELD_NAME, HELD_NAME), { set: {}, leave: ['ownerId', 'salesRep'] }, 'a held name untouched: kept');
+    assert.deepEqual(save('usr_link', 'usr_ann'), { set: { ownerId: 'usr_link', fromOwnerId: 'usr_ann' }, leave: ['salesRep'] }, 'a pick: the member and the owner it opened on, never a name');
+    assert.deepEqual(save('usr_link', HELD_NAME, false, 'task'), { set: { ownerId: 'usr_link', fromOwnerId: null }, leave: ['assignedTo'] }, 'opened on a name: from none');
+    assert.deepEqual(save('', 'usr_ann', false, 'contact'), { set: { ownerId: null, fromOwnerId: 'usr_ann' }, leave: ['assignedRep'] }, 'a clear');
+    assert.deepEqual(save('usr_ann', null, true, 'task'), { set: { assignedTo: '', ownerId: 'usr_ann' }, leave: [] }, 'A3: a create names its name blank beside the id — a seed\'s name never named anew');
+    assert.deepEqual(save('', null, true, 'contact'), { set: { assignedRep: '' }, leave: [] }, 'a create naming no one: the caller\'s (the server\'s)');
+    assert.throws(() => save('usr_ann', '', false, 'nothing'), /no owner/);
+    // G1: a stale refusal's `current` becomes the owner the window opened on — the next Save names it as its from.
+    const opened = adoptedOwnerOf({ ownerId: 'usr_bob', name: 'Bob Rep' });
+    assert.deepEqual(save('usr_link', opened), { set: { ownerId: 'usr_link', fromOwnerId: 'usr_bob' }, leave: ['salesRep'] });
+    assert.equal(adoptedOwnerOf({ ownerId: null, name: null }), '', 'taken off since: none');
+    assert.equal(adoptedOwnerOf(null), '');
+    assert.deepEqual(save('', adoptedOwnerOf({ ownerId: null })), { set: {}, leave: ['ownerId', 'salesRep'] }, 'adopted none, none picked: nothing sent');
+});
+
+test('RULE (§0.366, CRITIQUE A8): a lead\'s Convert opens the deal on the lead\'s owner when offered, else the viewer for an unowned lead, else none with words; a Sales Rep herself', () => {
+    const opts = ownerOptionsOf(ROSTER, [], { me: 'usr_adm', orgId: ORG, wholeOrg: true });
+    const seed = (lead, me = 'usr_adm', wholeOrg = true, o = opts) => convertOwnerSeedOf(lead, o, { me, users: ROSTER, wholeOrg });
+    assert.deepEqual(seed({ ownerId: 'usr_ann' }), { value: 'usr_ann', note: null });
+    assert.deepEqual(seed({}), { value: 'usr_adm', note: null }, 'an unowned lead: the viewer');
+    assert.deepEqual(seed({ ownerId: 'usr_off', assignedTo: 'Otto Off' }), { value: '', note: 'This lead was assigned to Otto Off, who cannot be given deals here — choose the Sales Rep.' });
+    assert.deepEqual(seed({ assignedTo: 'Typed Name' }).value, '', 'a name no member holds: none, said');
+    assert.match(seed({ assignedTo: 'Typed Name' }).note, /Typed Name \(not a member\)/);
+    assert.deepEqual(seed({ ownerId: 'usr_link' }, 'usr_ann', false, [{ value: 'usr_ann', label: 'Ann Active' }]), { value: 'usr_ann', note: null }, 'a Sales Rep: herself');
 });
 
 // ── RENDERED ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -77,7 +159,7 @@ const CLERK = { useAuth: () => ({ getToken: async () => '', isSignedIn: true }),
 let builtCache = null;
 const built = () => {
     if (builtCache) return builtCache;
-    const out = buildSync({ stdin: { contents: "export { default as LeadModal } from './src/components/modals/LeadModal.jsx'; export { DistributePanel } from './src/Tabs/LeadsTab.jsx'; export { AppProvider } from './src/AppContext.jsx';", resolveDir: fileURLToPath(ROOT), loader: 'jsx' },
+    const out = buildSync({ stdin: { contents: "export { default as LeadModal } from './src/components/modals/LeadModal.jsx'; export { DistributePanel } from './src/Tabs/LeadsTab.jsx'; export { AppProvider } from './src/AppContext.jsx'; export { default as OwnerSelect } from './src/components/ui/OwnerSelect.jsx';", resolveDir: fileURLToPath(ROOT), loader: 'jsx' },
         bundle: true, write: false, format: 'cjs', jsx: 'transform', external: ['react', 'react-dom', '@clerk/clerk-react'], loader: { '.js': 'jsx' },
         banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
     const m = { exports: {} };
@@ -88,7 +170,7 @@ const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").r
 
 test('RENDERED: a new lead\'s routing, drawn by the lead window, names an active member who has joined — never the invitation with no leads', () => {
     const { LeadModal, AppProvider } = built();
-    const ctx = { leads: [{ id: 'l1', assignee: 'Ann Active' }], contacts: [], settings: { users: [INV, BACK, OFF, ANN] }, showConfirm: () => {}, canSeeAll: true, currentUser: 'Ada Admin', escapeBlocked: () => false };
+    const ctx = { leads: [{ id: 'l1', ownerId: 'usr_ann', orgId: ORG }], contacts: [], settings: { users: [INV, BACK, OFF, ANN] }, showConfirm: () => {}, canSeeAll: true, currentUser: 'Ada Admin', myIdHere: 'usr_adm', activeOrgId: ORG, escapeBlocked: () => false };
     const t = textOf(renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(LeadModal, { onClose: () => {} }))));
     assert.ok(t.includes('Ann Active'), `the active member routed — ${t.slice(0, 400)}`);
     for (const n of ['Ivy Invited', 'Bea Back', 'Otto Off']) assert.ok(!t.includes(n), `REGRESSION (§0.365's review): ${n} offered as a lead's owner`);
@@ -106,14 +188,42 @@ const elements = (node, out = []) => {
 
 test('RENDERED: Distribute\'s Auto-assign all, pressed, hands the pool round-robin among the picks alone — no invitation, no deactivated member', async () => {
     const { DistributePanel } = built();
-    const pool = Array.from({ length: 5 }, (_, i) => ({ id: `lead_${i}`, ownerId: null }));
+    const pool = Array.from({ length: 5 }, (_, i) => ({ id: `lead_${i}`, ownerId: null, orgId: ORG }));
     const sent = [];
-    const reps = ownerRefsOf([INV, OFF, ANN, BACK, LINKED, RO], { keep: (u) => u.userType !== 'ReadOnly' });
-    const tree = DistributePanel({ leads: pool, reps, onSaveLead: async (id, patch) => { sent.push([id, patch.assignedTo]); }, canDistribute: true, busy: false, setBusy: () => {} });
+    const reps = ownerRefsOf(leadRouteOptionsOf([INV, OFF, ANN, BACK, LINKED, RO], pool, { orgId: ORG }));
+    const tree = DistributePanel({ leads: pool, reps, orgId: ORG, onSaveLead: async (id, patch) => { sent.push([id, patch.ownerId, patch.fromOwnerId]); return { ok: true }; }, canDistribute: true, busy: false, setBusy: () => {} });
     const button = elements(tree).find((e) => e.type === 'button');
     assert.ok(button, 'the Auto-assign button');
     await button.props.onClick();
-    assert.deepEqual(sent, [['lead_0', 'Ann Active'], ['lead_1', 'Lin Linked'], ['lead_2', 'Ann Active'], ['lead_3', 'Lin Linked'], ['lead_4', 'Ann Active']]);
+    // By id (§0.366): each lead to a member, from none — a lead someone assigned meanwhile is refused stale, never handed on.
+    assert.deepEqual(sent, [['lead_0', 'usr_ann', null], ['lead_1', 'usr_link', null], ['lead_2', 'usr_ann', null], ['lead_3', 'usr_link', null], ['lead_4', 'usr_ann', null]]);
+});
+
+test('RENDERED (§0.366): Distribute\'s load bars count a member\'s leads in this org alone, by id; the pool is the leads with no owner id', () => {
+    const { DistributePanel } = built();
+    const leads = [
+        { id: 'l_here', ownerId: 'usr_ann', orgId: ORG },
+        { id: 'l_there', ownerId: 'usr_ann', orgId: 'org_other' },   // another org's lead carrying her id
+        { id: 'l_named', ownerId: null, assignedTo: 'Ann Active', orgId: ORG },   // a name and no owner: the pool's
+    ];
+    const t = textOf(renderToStaticMarkup(createElement(DistributePanel, { leads, reps: [{ id: 'usr_ann', name: 'Ann Active' }], orgId: ORG, onSaveLead: () => {}, canDistribute: false })));
+    assert.ok(t.includes(' Ann Active 1 '), `REGRESSION: another org's lead counted as her load — ${t}`);
+    assert.ok(t.includes(' 1 unassigned '), `the named lead with no owner is unassigned — ${t}`);
+});
+
+test('RENDERED (§0.366, CRITIQUE A1): the owner select — a value of none with no none offered draws a disabled placeholder, never the first member; a none offered is a choice; a held value is drawn as itself, disabled', () => {
+    const { OwnerSelect } = built();
+    const opts = [{ value: 'usr_ann', label: 'Ann Active' }, { value: 'usr_link', label: 'Lin Linked' }];
+    const draw = (p) => renderToStaticMarkup(createElement(OwnerSelect, { options: opts, onChange: () => {}, ...p }));
+    const none = draw({ value: '' });
+    assert.ok(none.includes('<option value="" disabled="" selected="">— Choose —</option>'), `REGRESSION (A1): a select with no none drew its first member as chosen — ${none}`);
+    assert.ok(none.includes('— Choose —') && none.indexOf('— Choose —') < none.indexOf('Ann Active'), 'the placeholder first');
+    const blank = draw({ value: '', blank: 'Unassigned' });
+    assert.ok(blank.includes('<option value="" selected="">Unassigned</option>') && !blank.includes('— Choose —'), 'a none offered: a choice, no placeholder');
+    const held = draw({ value: 'usr_off', held: { value: 'usr_off', label: 'Otto Off — not an active member' } });
+    assert.ok(held.includes('<option value="usr_off" disabled="" selected="">Otto Off — not an active member</option>'), 'held: itself, disabled, the value');
+    assert.ok(draw({ value: 'usr_link' }).includes('<option value="usr_link" selected="">Lin Linked</option>'));
+    assert.ok(!draw({ value: 'usr_link' }).includes('— Choose —'), 'a member held: no placeholder');
 });
 
 // ── WIRING ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -130,17 +240,28 @@ const walk = (n, visit) => {
 };
 
 test('WIRING: every screen that picks a member to send as an owner asks ownerPicks.js — the roster read nowhere else for a pick', () => {
+    // Since §0.366 by id: each picker's options from one composition (ownerOptionsOf, taskOwnerOptionsOf, leadRouteOptionsOf);
+    // the account rail's Assign Rep, a typed label (§0.356), still the names.
     const SITES = {
-        'src/components/modals/LeadModal.jsx': ["const repNames = useMemo(() => ownerPickNamesOf(settings?.users, { keep: u => u.role !== 'ReadOnly' }), [settings?.users]);", 'leadRoutingOf(repNames,'],
-        'src/Tabs/LeadsTab.jsx': ["const ownerReps = useMemo(() => ownerRefsOf(settings?.users, { keep: u => u.userType !== 'ReadOnly' }), [settings]);"],
-        'src/components/modals/OpportunityModal.jsx': ['const repPicks = ownerPicksOf(settings?.users);', '{repPicks.filter(u => u.name.toLowerCase().startsWith(repSearch.toLowerCase())).map(user => ('],
+        'src/components/modals/LeadModal.jsx': ['const pickOpts = useMemo(() => ownerOptionsOf(settings?.users, leads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll }), [settings?.users, leads, myIdHere, activeOrgId, canSeeAll]);',
+            'const routeOpts = useMemo(() => leadRouteOptionsOf(settings?.users, leads, { orgId: activeOrgId }), [settings?.users, leads, activeOrgId]);', 'leadRoutingOf(routeOpts,'],
+        'src/Tabs/LeadsTab.jsx': ['const ownerReps = useMemo(() => ownerRefsOf(ownerOptionsOf(settings?.users, rawLeads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll })), [settings, rawLeads, myIdHere, activeOrgId, canSeeAll]);',
+            'const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })), [settings, rawLeads, activeOrgId]);',
+            'const dealOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });',
+            'const seeded = convertOwnerSeedOf(normalized.raw || normalized, dealOpts, { me: myIdHere, users: settings?.users, wholeOrg: canSeeAll });'],
+        'src/components/modals/OpportunityModal.jsx': ['const ownerOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: addedRepIds });',
+            "const heldOwner = opportunity?.id ? heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users) : null;",
+            'if (ownerOptionsOf(settings?.users, [], { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: [lastCreatedRepId] }).some((o) => o.value === lastCreatedRepId)) {'],
         'src/components/rails/AccountRail.jsx': ['const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });'],
-        'src/components/rails/ContactRail.jsx': ['const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });'],
-        'src/components/rails/TaskRail.jsx': ['const allRepNames = ownerPickNamesOf(settings?.users);'],
+        'src/components/rails/ContactRail.jsx': ['const ownerOpts = ownerOptionsOf(settings?.users, unarchived(contacts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });',
+            "const heldOwner = contact ? heldOwnerOption(contact, 'contact', ownerOpts, settings?.users) : null;"],
+        'src/components/rails/TaskRail.jsx': ['const opts = taskOwnerOptionsOf(settings?.users);', 'const ownerOpts = taskOwnerOptionsOf(settings?.users);',
+            "const heldOwner = !isNew && task ? heldOwnerOption(task, 'task', ownerOpts, settings?.users) : null;"],
     };
-    // The reads of settings.users each file keeps, none of them a pick: a lead request's requester and a rep's name named
-    // (LeadsTab `reps`, one read), the @mention list (OpportunityModal teamMembers), the owner's name drawn (ContactRail ownerNameOf).
-    const OTHER = { 'src/Tabs/LeadsTab.jsx': 1, 'src/components/modals/OpportunityModal.jsx': 1, 'src/components/rails/ContactRail.jsx': 1, 'src/components/rails/AccountRail.jsx': 0, 'src/components/rails/TaskRail.jsx': 0, 'src/components/modals/LeadModal.jsx': 0 };
+    // The reads of settings.users each file keeps, none of them a pick: the roster by id that draws each lead's owner and a
+    // lead request's requester (LeadsTab rosterIds, `reps`), the @mention list (OpportunityModal teamMembers), the owner's
+    // name drawn by id (ContactRail ownerLineOf, TaskRail ownerShown).
+    const OTHER = { 'src/Tabs/LeadsTab.jsx': 2, 'src/components/modals/OpportunityModal.jsx': 1, 'src/components/rails/ContactRail.jsx': 1, 'src/components/rails/AccountRail.jsx': 0, 'src/components/rails/TaskRail.jsx': 1, 'src/components/modals/LeadModal.jsx': 0 };
     for (const [f, pins] of Object.entries(SITES)) {
         const s = read(f);
         assert.ok(/import \{[^}]*\} from '(\.\.\/)+utils\/ownerPicks\.js';/.test(s), `${f}: imports the rule`);
@@ -148,27 +269,97 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
         const reads = s.split('settings?.users').length - 1 - pins.reduce((n, p) => n + p.split('settings?.users').length - 1, 0);
         assert.equal(reads, OTHER[f], `${f}: a new read of the roster — a pick goes through ownerPicks.js, any other named here`);
     }
-    // The Leads tab's pickers and Distribute are handed the picks; the requests panel names every member.
+    // No picker sends a name any more: the deal, task and contact saves send ownerSaveOf's keys, the lead window an id.
+    for (const [f, entity] of [['src/components/modals/OpportunityModal.jsx', 'opportunity'], ['src/components/rails/TaskRail.jsx', 'task'], ['src/components/rails/ContactRail.jsx', 'contact']]) {
+        const s = read(f);
+        assert.ok(s.includes(`ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: `) && s.includes(`entity: '${entity}' })`), `${f}: the save's owner keys`);
+        assert.ok(s.includes('<OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner}'), `${f}: one select, by id`);
+        assert.ok(s.includes('openedOwner.current = adoptedOwnerOf('), `${f}: a stale refusal's owner adopted (Q1)`);
+    }
+    for (const gone of ['salesRep: repSearch', 'assignedTo:    assignSearch', 'assignedRep: repSearch']) for (const f of Object.keys(SITES)) assert.ok(!read(f).includes(gone), `REGRESSION: ${f} sends a typed name — ${gone}`);
+    const lm = read('src/components/modals/LeadModal.jsx');
+    assert.ok(lm.includes('...(assigneeId ? { ownerId: assigneeId } : {}),') && !lm.includes('assignedTo: assignee'), 'the lead window sends the member by id');
+    // The Leads tab's pickers and Distribute are handed the options as { id, name }; the requests panel names every member.
     const lt = read('src/Tabs/LeadsTab.jsx');
-    for (const p of ['<DistributePanel leads={allLeads} reps={ownerReps}', '{repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.rect}', 'reps={ownerReps /* its one use', 'ownerReps={ownerReps}', '<RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps}']) assert.ok(lt.includes(p), p);
+    for (const p of ['<DistributePanel leads={allLeads} reps={routeReps}', '{repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.rect}', 'reps={ownerReps /* its one use', 'ownerReps={ownerReps}', 'routeReps={routeReps}', '<RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps}']) assert.ok(lt.includes(p), p);
     const ast = parse(lt, { sourceType: 'module', plugins: ['jsx'] });
     const pickers = [];
     walk(ast, (n) => { if (n.type === 'JSXOpeningElement' && ['RepPickerPopover', 'DistributePanel'].includes(n.name.name)) pickers.push(lt.slice(n.attributes.find((a) => a.name?.name === 'reps').value.expression.start, n.attributes.find((a) => a.name?.name === 'reps').value.expression.end)); });
-    assert.deepEqual(pickers.sort(), ['ownerReps', 'reps || []', 'ownerReps'].sort(), 'the cockpit\'s picker is handed CockpitView\'s reps — LeadsTab hands it ownerReps');
+    assert.deepEqual(pickers.sort(), ['ownerReps', 'reps || []', 'routeReps'].sort(), 'the cockpit\'s picker is handed CockpitView\'s reps — LeadsTab hands it ownerReps; Distribute the round-robin\'s');
+    for (const p of ['saveLead(lead.id, { ownerId: rep.id, fromOwnerId: lead.ownerId ?? null })', 'saveLead(lead.id, { ownerId: null, fromOwnerId: lead.ownerId ?? null })']) assert.ok(lt.includes(p), `by id, with the owner the row showed: ${p}`);
 });
 
-test('WIRING (§0.320): a held owner the picks leave out is drawn as itself, greyed, never picked anew — each screen by heldOwnerPick over its own picks', () => {
+test('WIRING (§0.320): a held owner the picks leave out is drawn as itself, greyed, never picked anew — the owner select by heldOwnerOption; the account rail\'s typed label by heldOwnerPick', () => {
     const HELD = {
-        'src/components/modals/OpportunityModal.jsx': ['const heldRep = opportunity?.id ? heldOwnerPick(opportunity.salesRep, repPicks.map(u => u.name)) : null;',
-            '{heldRep && heldRep.toLowerCase().startsWith(repSearch.toLowerCase()) && (\n                                                        <div aria-disabled="true" onMouseDown={e => e.preventDefault()}', '{heldRep} — {HELD_OWNER_WORDS}'],
+        'src/components/modals/OpportunityModal.jsx': ["heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users)", 'held={heldOwner}'],
+        'src/components/rails/ContactRail.jsx': ["heldOwnerOption(contact, 'contact', ownerOpts, settings?.users)", 'held={heldOwner}'],
+        'src/components/rails/TaskRail.jsx': ["heldOwnerOption(task, 'task', ownerOpts, settings?.users)", 'held={heldOwner}'],
         'src/components/rails/AccountRail.jsx': ['const heldRep = account ? heldOwnerPick(account.assignedRep, allRepNames) : null;', '{heldRep && repSearch.trim() === heldRep && <div role="note"', '{heldRep} — {HELD_OWNER_WORDS}</div>}'],
-        'src/components/rails/ContactRail.jsx': ['const heldRep = contact ? heldOwnerPick(contact.assignedRep, allRepNames) : null;', '{heldRep && repSearch.trim() === heldRep && <div role="note"', '{heldRep} — {HELD_OWNER_WORDS}</div>}'],
-        'src/components/rails/TaskRail.jsx': ['const heldAssignee = !isNew && task ? heldOwnerPick(task.assignedTo, allRepNames) : null;', '{assignSearch && (allRepNames.includes(assignSearch) || assignSearch === heldAssignee) ? (',
-            "<span style={assignSearch === heldAssignee ? { color: T.inkMuted } : undefined}>{assignSearch}{assignSearch === heldAssignee ? ` — ${HELD_OWNER_WORDS}` : ''}</span>"],
     };
     for (const [f, pins] of Object.entries(HELD)) { const s = read(f); for (const p of pins) assert.equal(s.split(p).length, 2, `${f}: ${p}`); }
-    // The deal window's held row is no suggestion: it has no click of its own, and the picks alone are pressed.
-    const m = read('src/components/modals/OpportunityModal.jsx');
-    const row = m.slice(m.indexOf('{heldRep && heldRep.toLowerCase()'), m.indexOf('{repPicks.filter(u => u.name.toLowerCase()'));
-    assert.ok(row.length > 0 && !/onClick|setFormData|handleChange/.test(row), 'REGRESSION: the held name can be picked again');
+    // The select's held option is disabled, its placeholder too (tests/held-options.test.mjs names both).
+    const sel = read('src/components/ui/OwnerSelect.jsx');
+    assert.ok(sel.includes('{held && <option value={held.value} disabled>{held.label}</option>}'));
+    assert.ok(sel.includes('{placeholder && <option value="" disabled>{OWNER_PLACEHOLDER}</option>}'));
+});
+
+// Since the review of §0.366 the blank is one rule (ownerBlankOf), run here and drawn; the rails hand it their own role and options.
+test('RULE + RENDERED (§0.366, Q6; the review): a Sales Rep\'s contact picker offers herself alone — no Unassigned; a whole-org role\'s edit offers Unassigned; a task edit Unassigned for any role; a create with the viewer not offered, Me (the server\'s)', () => {
+    const me = [{ value: 'usr_ann', label: 'Ann Active' }];
+    const blank = (entity, create, wholeOrg, options = me, viewer = 'usr_ann') => ownerBlankOf({ entity, create, wholeOrg, options, me: viewer });
+    assert.equal(blank('contact', false, false), null, 'REGRESSION (Q6): a Sales Rep offered Unassigned on her contact');
+    assert.equal(blank('contact', false, true), 'Unassigned', 'an Admin\'s or a Manager\'s edit may clear it');
+    assert.equal(blank('task', false, false), 'Unassigned', 'a task edit may take the owner off, any role');
+    assert.equal(blank('task', false, true), 'Unassigned');
+    for (const entity of ['contact', 'task']) {
+        assert.equal(blank(entity, true, false), null, `${entity}: a create opens on the viewer, offered`);
+        assert.equal(blank(entity, true, true, []), 'Me', `${entity}: the viewer not offered — Me, the server's caller`);
+        assert.equal(blank(entity, true, false, me, null), 'Me', `${entity}: no member row here — Me`);
+    }
+    // Drawn: a Sales Rep's contact edit opened on none has the placeholder and no Unassigned; an Admin's has Unassigned.
+    const { OwnerSelect } = built();
+    const draw = (b) => renderToStaticMarkup(createElement(OwnerSelect, { options: me, value: '', blank: b, onChange: () => {} }));
+    assert.ok(!draw(blank('contact', false, false)).includes('Unassigned') && draw(blank('contact', false, false)).includes('— Choose —'));
+    assert.ok(draw(blank('contact', false, true)).includes('<option value="" selected="">Unassigned</option>'));
+    // Each rail hands the rule its own entity, role and options.
+    const c = read('src/components/rails/ContactRail.jsx');
+    assert.equal(c.split("blank={ownerBlankOf({ entity: 'contact', create: isNew, wholeOrg: canSeeAll, options: ownerOpts, me: myIdHere })}").length, 2);
+    assert.ok(c.includes('const ownerOpts = ownerOptionsOf(settings?.users, unarchived(contacts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });'), 'wholeOrg false: the viewer alone (RULE above)');
+    const t = read('src/components/rails/TaskRail.jsx');
+    assert.equal(t.split("blank={ownerBlankOf({ entity: 'task', create: isNew, options: ownerOpts, me: myIdHere })}").length, 2);
+});
+
+test('RULE (the review of §0.366): a record held by a name no member holds is cleared by Unassigned — the name sent blank with the id, and the server\'s rule clears both', () => {
+    for (const [entity, nameKey] of [['task', 'assignedTo'], ['contact', 'assignedRep']]) {
+        const stored = { id: 'r1', ownerId: null, [nameKey]: 'Old Name' };
+        const opened = openedOwnerOf(stored, entity);
+        assert.equal(opened, HELD_NAME);
+        const own = ownerSaveOf({ picked: '', opened, create: false, entity });
+        assert.deepEqual(own, { set: { ownerId: null, [nameKey]: '', fromOwnerId: null }, leave: [] }, `REGRESSION (${entity}): Unassigned on a name-only owner sent the id alone — nothing named anew, the name stood, a 200`);
+        const sent = { id: 'r1', ...own.set };
+        const held = ownership.sendsHeldName(stored, sent, entity);   // as _lib.mjs ownerDecided hands it in
+        assert.equal(held, false, 'the blank is no held name');
+        assert.deepEqual(decideOwner({ entity, sent, stored, members: [], canSeeAll: true, held }), { write: { ownerId: null, [nameKey]: null } }, `${entity}: cleared`);
+        // A held name untouched still sends nothing; a member picked from it still from none, the name left out.
+        assert.deepEqual(ownerSaveOf({ picked: HELD_NAME, opened, create: false, entity }), { set: {}, leave: ['ownerId', nameKey] });
+        assert.deepEqual(ownerSaveOf({ picked: 'usr_ann', opened, create: false, entity }), { set: { ownerId: 'usr_ann', fromOwnerId: null }, leave: [nameKey] });
+    }
+    // An owner by id cleared: the id alone, as before.
+    assert.deepEqual(ownerSaveOf({ picked: '', opened: 'usr_ann', create: false, entity: 'task' }), { set: { ownerId: null, fromOwnerId: 'usr_ann' }, leave: ['assignedTo'] });
+});
+
+test('RULE (the review of §0.366): an active member a viewer is not offered is held as kept — never called "not an active member"; an inactive one or an invitation still is', () => {
+    const opts = [{ value: 'usr_adm', label: 'Ada Admin' }];   // a viewer offered herself alone
+    assert.deepEqual(heldOwnerOption({ ownerId: 'usr_ann' }, 'contact', opts, ROSTER), { value: 'usr_ann', label: `Ann Active — ${HELD_MEMBER_WORDS}` }, 'REGRESSION: an active colleague drawn as not an active member');
+    assert.ok(!heldOwnerOption({ ownerId: 'usr_link' }, 'contact', opts, ROSTER).label.includes(HELD_OWNER_WORDS), 'joined: a login, active');
+    assert.deepEqual(heldOwnerOption({ ownerId: 'usr_off' }, 'contact', opts, ROSTER).label, `Otto Off — ${HELD_OWNER_WORDS}`);
+    assert.deepEqual(heldOwnerOption({ ownerId: 'usr_back' }, 'contact', opts, ROSTER).label, `Bea Back — ${HELD_OWNER_WORDS}`, 'reactivated before she joined: not a member who may own');
+});
+
+test('RULE (the review of §0.366): the Closed Lost dialog\'s stale words and Auto-assign\'s tally', () => {
+    assert.equal(lostMovedWords({ ownerId: 'usr_bob', name: 'Bob Rep' }), 'Not saved as Closed Lost — this deal\'s Sales Rep was changed to Bob Rep after you opened it. Save again to save it as Closed Lost with the Sales Rep you chose in the deal window, or Cancel to leave the deal as it is.');
+    assert.match(lostMovedWords({ ownerId: null, name: null }), /changed to no one \(unassigned\) after/);
+    assert.match(lostMovedWords({ ownerId: 'usr_x', name: null }), /changed to another member after/);
+    assert.equal(autoAssignTallyWords(1, 1), '1 lead assigned. 1 had been assigned by someone else after this list loaded — left as it is.');
+    assert.equal(autoAssignTallyWords(0, 2), '0 leads assigned. 2 had been assigned by someone else after this list loaded — left as they are.');
 });

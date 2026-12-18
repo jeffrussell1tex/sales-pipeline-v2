@@ -58,10 +58,15 @@ const walk = (d) => readdirSync(d, { withFileTypes: true })
 const CHOICES = new Map([
     ['src/Tabs/DispatchTab.jsx <option value="">', { n: 1, why: "time off with no block types defined: the select's one option, standing for none — a Save on it is refused in words (§0.321; it sent 'pto')" }],
     ['src/Tabs/settings/quoting/ApprovalTiersDetail.jsx <option value={NONE}>', { n: 1, why: "'No approval needed' — offered where a tier may need none, a value to pick" }],
+    ['src/components/ui/OwnerSelect.jsx <option value="">', { n: 1, why: "the owner pickers' offered none (Unassigned / Me) — drawn only where the screen hands its words, a value to pick (state §0.366)" }],
 ]);
 
 // Every held-value option the app draws as a tag, by file and opening tag — a new one joins this list, a removed one leaves it.
 const HELD = [
+    // the owner pickers (state §0.366): a value of '' where no none is offered draws a disabled placeholder (CRITIQUE A1),
+    // and an owner the options leave out is drawn as itself (§0.320)
+    'src/components/ui/OwnerSelect.jsx <option value="" disabled>',
+    'src/components/ui/OwnerSelect.jsx <option value={held.value} disabled>',
     'src/components/modals/UserModal.jsx <option value={formData.userType} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.accountId} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.customerType} disabled>',
@@ -255,7 +260,15 @@ test('§0.320 the Approval tiers: a former approver a tier holds is drawn only i
 });
 
 test('§0.320 the Automations\' Assign-to: a name no single active member has is kept as itself, disabled', () => {
-    const roster = [{ id: 'usr_b', name: 'Bob Rep' }, { id: 'usr_d1', name: 'Dup Rep' }, { id: 'usr_d2', name: 'dup rep' }];
+    const roster = [{ id: 'usr_b', name: 'Bob Rep', active: true }, { id: 'usr_d1', name: 'Dup Rep', active: true }, { id: 'usr_d2', name: 'dup rep', active: true }, { id: 'usr_x', name: 'Gone Rep', active: false }, { id: 'usr_i', name: 'Ivy Invited', active: true, status: 'Invited' }];
+    // §0.366 (Q4): a member the rule holds by id whom the owner pickers leave out — deactivated, or not yet joined — is
+    // drawn under their own name, disabled, and stays the value; never offered as a choice.
+    for (const held of ['usr_x', 'usr_i']) {
+        const h = assigneeOptions(roster, { assignedToId: held, assignedTo: 'Stale Name' });
+        assert.equal(h.value, held, 'the held member stays the value');
+        assert.deepEqual(h.options.filter(o => o.value === held), [{ value: held, label: `${roster.find(u => u.id === held).name} (not an active member)`, disabled: true }]);
+        assert.equal(assigneeOptions(roster, {}).options.some(o => o.value === held), false, 'not offered to a rule that holds none');
+    }
     const legacy = assigneeOptions(roster, { assignedTo: 'Nobody Here' });
     assert.deepEqual(legacy.options.at(-1), { value: 'name:Nobody Here', label: 'Nobody Here (by name — not in the roster)', disabled: true });
     assert.equal(assigneeOptions(roster, { assignedTo: 'Dup Rep' }).options.at(-1).disabled, true, 'more than one user: held too');

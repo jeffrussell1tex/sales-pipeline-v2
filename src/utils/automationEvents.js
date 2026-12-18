@@ -41,6 +41,7 @@ import { escapeMrkdwn, cutMrkdwn } from './escapeMarkup.js';
 import { charCount, COLUMN_MAX } from './columnFit.js';
 import { oneAddress } from './orgIdentity.js';   // one address alone (state §0.343)
 import { isAdmin } from './roles.js';
+import { taskOwnerOptionsOf } from './ownerPicks.js';   // the members a task may be given (state §0.366, Q4)
 // A rule's webhook (state §0.346): the one address rule, and how a post ended in fixed words (state §0.345).
 import { checkDestination, hostOf } from './outboundUrl.js';
 import { outboundSaid, OUTBOUND_WHYS } from './outboundOutcome.js';
@@ -740,17 +741,26 @@ const nameValue = (name) => 'name:' + name;
  * → { value, options } for the Assign-to select: '' is the default (the record's
  * owner, by app id — state §0.305), a roster id picks that user, and a saved name
  * that matches no single active user is offered as itself, "by name".
+ *
+ * Since §0.366 (Q4, "Screen only") the members offered are the task rail's — every
+ * member who may own records named anew, active and joined, namesakes told apart
+ * (ownerPicks.js taskOwnerOptionsOf): an open invitation was offered, and the run
+ * handed its task on. A member the rule holds by id whom they leave out (deactivated,
+ * not yet joined) is drawn under their own name, disabled — seen, never picked anew
+ * (state §0.320); an untouched save keeps it.
  */
 export function assigneeOptions(roster, params) {
-    const rows = (Array.isArray(roster) ? roster : [])
-        .filter(u => u && u.id && u.name && u.active !== false)
-        .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }) || String(a.id).localeCompare(String(b.id)));
-    const options = [{ value: '', label: "The record's owner (default)" }, ...rows.map(u => ({ value: u.id, label: String(u.name) }))];
+    const all = (Array.isArray(roster) ? roster : []).filter(u => u && u.id);
+    const offered = taskOwnerOptionsOf(all).map(o => ({ value: o.value, label: o.label }));
+    const rows = offered.map(o => all.find(u => u.id === o.value)).filter(Boolean);
+    const options = [{ value: '', label: "The record's owner (default)" }, ...offered];
     const p = params && typeof params === 'object' ? params : {};
     const id = str(p.assignedToId, 64);
     const name = str(p.assignedTo, 255);
+    const heldMember = id && !rows.some(u => u.id === id) ? all.find(u => u.id === id && String(u.name ?? '').trim()) : null;
     let value = '';
     if (id && rows.some(u => u.id === id)) value = id;
+    else if (heldMember) { value = id; options.push({ value: id, label: `${String(heldMember.name)} (not an active member)`, disabled: true }); }
     else if (name) {
         const byName = rows.filter(u => String(u.name).trim().toLowerCase() === name.toLowerCase());
         if (byName.length === 1) value = byName[0].id;

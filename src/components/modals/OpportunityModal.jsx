@@ -26,7 +26,11 @@ import { mayChangeNote } from '../../utils/dealNotes.js';
 import { closeDateMovesOf } from '../../utils/dealHistory.js';
 import { quarterOf, fiscalStartOf } from '../../utils/quarters.js';
 import { painPointGroups } from '../../utils/painPoints.js';
-import { ownerPicksOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
+// The Sales Rep by id (state §0.366): the members Pipeline offers + you, those who may own a deal named anew; the held one drawn
+// as itself; a save sends the id and the owner the window opened on, never a name.
+import { ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf } from '../../utils/ownerPicks.js';
+import { ownerIdOf } from '../../utils/recordOwner.js';
+import OwnerSelect from '../ui/OwnerSelect.jsx';
 
 // ─────────────────────────────────────────────────────────────
 //  Design tokens (inline — no build-time import needed)
@@ -1078,10 +1082,16 @@ export default function OpportunityModal({
     currentUser, currentUserId, activities, tasks, onSaveActivity, onDeleteActivity,
     onSaveComment, onEditComment, onDeleteComment,
     onClose, onSave,
-    onAddRep, lastCreatedRepName, onLastCreatedRepUsed,
+    onAddRep, lastCreatedRepId, onLastCreatedRepUsed,
     errorMessage, onDismissError, saving, onOpenNestedContact, seed, onSeedTaken }) {
     const { openMeetingPrep } = useApp();   // the header's Prep (state §0.187)
     const { escapeBlocked } = useApp();     // the Escape order (state §0.252)
+    // Who may be given the deal (state §0.366; Q16 A "Pipeline's rule + you"): counted over the deals the role sees, every
+    // pipeline (visibleAllPipelines), in this org; a Sales Rep herself alone (Q13 A).
+    const { myIdHere, activeOrgId, canSeeAll: seesAll, visibleAllPipelines } = useApp();
+    const [addedRepIds, setAddedRepIds] = useState([]);   // the members '+ New Rep' made here, offered by the same rule
+    const ownerOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: addedRepIds });
+    const offered = (id) => !!id && ownerOpts.some((o) => o.value === id);
     const stages = orgStages(settings);   // the org's stages (state §0.299): an entry with no name closed every window here
 
     const allPipelines = (pipelines && pipelines.length > 0) ? pipelines : [{ id: 'default', name: 'New Business', color: T.info }];
@@ -1166,8 +1176,19 @@ export default function OpportunityModal({
     // typed (state §0.198; utils/dealAccount.js siteAsAccountTyped).
     const keptSiteRef = useRef(null);
     const [showSiteSuggestions, setShowSiteSuggestions] = useState(false);
-    const [repSearch, setRepSearch]                     = useState(opportunity?.salesRep || (!opportunity && seed?.salesRep) || '');
-    const [showRepSuggestions, setShowRepSuggestions]   = useState(false);
+    // The Sales Rep picked, by id (state §0.366): an edit opens on the deal's owner (a name no member holds held as itself);
+    // a new deal on the seed's member when offered (a lead's Convert, CRITIQUE A8), else a Sales Rep herself, else none —
+    // an Admin or a Manager chooses (required, as before). `openedOwner`: what the save names as the owner it opened on —
+    // a stale refusal adopts who has it now (Q1 "Keep edits, name owner"), so a second Save gives the deal to the pick.
+    const openedOwner = useRef(opportunity?.id ? openedOwnerOf(opportunity, 'opportunity') : null);
+    const [ownerPick, setOwnerPick] = useState(() => {
+        if (opportunity?.id) return openedOwnerOf(opportunity, 'opportunity');
+        const start = (!opportunity && seed?.ownerId) || ownerIdOf(opportunity);
+        if (offered(start)) return start;
+        return !seesAll && offered(myIdHere) ? myIdHere : '';
+    });
+    // Why a new deal's Sales Rep opened empty (a Convert of a lead whose owner cannot be given deals here, A8); kept until a pick.
+    const [ownerNote, setOwnerNote] = useState(() => (!opportunity?.id && seed?.ownerNote) || null);
     const [selectedContacts, setSelectedContacts]       = useState(() => listedContacts(opportunity?.contacts).map((t) => t.raw));
     const [selectedContactIds, setSelectedContactIds]   = useState(opportunity?.contactIds || []);
     const [nestedModal, setNestedModal]                 = useState(null);
@@ -1222,28 +1243,29 @@ export default function OpportunityModal({
         if (!(opportunity?.comments || []).some((c) => c.id === editingCommentId)) return '';
         return editingCommentText === editBaseRef.current ? '' : editingCommentText;
     };
-    const typedNow = () => JSON.stringify([formData, accountSearch, siteSearch, repSearch, selectedContacts, selectedContactIds, commentDraft, editedNote()]);
+    const typedNow = () => JSON.stringify([formData, accountSearch, siteSearch, ownerPick, selectedContacts, selectedContactIds, commentDraft, editedNote()]);
     const openedWith = useRef(null);
     if (openedWith.current === null) openedWith.current = typedNow();
 
     const comments = (opportunity?.comments || []).slice().sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
     const teamMembers = (settings?.users || []).map(u => u.name).filter(Boolean).sort();
-    // The Sales Rep a deal may be given (state §0.365's review; src/utils/ownerPicks.js): an active member who has joined —
-    // the server refuses any other named anew. The rep the deal holds that the picks leave out is drawn as itself, disabled
-    // (§0.320); a save that leaves it keeps it.
-    const repPicks = ownerPicksOf(settings?.users);
-    const heldRep = opportunity?.id ? heldOwnerPick(opportunity.salesRep, repPicks.map(u => u.name)) : null;
+    // The owner the deal holds that the choices leave out — a deactivated member, a former one, a name no member holds — is
+    // drawn as itself, disabled (§0.320); a save that leaves it keeps it (state §0.365's review, §0.366).
+    const heldOwner = opportunity?.id ? heldOwnerOption(opportunity, 'opportunity', ownerOpts, settings?.users) : null;
 
-    // Auto-populate rep when a new one is created — once (state §0.193). The name was
-    // never cleared, so every deal window opened after a "+ New Rep" put that rep in its
-    // Sales Rep, and a save reassigned the deal.
+    // The member '+ New Rep' made, picked by id once (state §0.193, §0.366) — only while they may be given a deal: an
+    // invitation not yet joined is said, never shown picked (the select would draw its first member).
     useEffect(() => {
-        if (lastCreatedRepName) {
-            setRepSearch(lastCreatedRepName);
-            setFormData(prev => ({ ...prev, salesRep: lastCreatedRepName }));
-            if (onLastCreatedRepUsed) onLastCreatedRepUsed();
+        if (!lastCreatedRepId) return;
+        if (ownerOptionsOf(settings?.users, [], { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: [lastCreatedRepId] }).some((o) => o.value === lastCreatedRepId)) {
+            setAddedRepIds((prev) => (prev.includes(lastCreatedRepId) ? prev : [...prev, lastCreatedRepId]));
+            setOwnerPick(lastCreatedRepId);
+            setOwnerNote(null);
+        } else {
+            setOwnerNote('The new member cannot be given deals until they have joined — choose the Sales Rep.');
         }
-    }, [lastCreatedRepName]);
+        if (onLastCreatedRepUsed) onLastCreatedRepUsed();
+    }, [lastCreatedRepId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Fiscal quarter helper ────────────────────────────────
     // quarters.js, as every screen (state §0.203): this copy named a January company's
@@ -1329,7 +1351,7 @@ export default function OpportunityModal({
             if (resolvedAccount.site != null) setSiteSearch(resolvedAccount.site);
             setFormData(prev => ({ ...prev, account: resolvedAccount.name, accountId: resolvedAccount.id, ...(resolvedAccount.site != null ? { site: resolvedAccount.site } : {}) }));
         }
-        if (!formData.salesRep || !formData.salesRep.trim()) errors.salesRep = 'Sales rep is required';
+        if (!ownerPick) errors.salesRep = 'Sales rep is required';
         if (!formData.forecastedCloseDate) errors.forecastedCloseDate = 'Close date is required';
         if (formData.arr === '' || formData.arr === null || formData.arr === undefined || parseFloat(formData.arr) < 0)
             errors.arr = 'Revenue is required';
@@ -1352,7 +1374,14 @@ export default function OpportunityModal({
             ...(categoryTouched.current ? [] : ['forecastCategory']),
         ];
         if (stageTouched.current) stageWentOut.current = true;
-        onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id, ...(resolvedAccount.site != null ? { site: resolvedAccount.site } : {}), arr: parseFloat(formData.arr) || 0, probability: opportunity?.id && !stageTouched.current ? formData.probability ?? null : countedProbability(formData, settings?.funnelStages), closeQuarter, contactIds: selectedContactIds }, left));
+        // The owner by id (state §0.366): left out untouched; a pick sends the member's id and the owner it opened on; a create
+        // its pick, the name blank (CRITIQUE A3).
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: !opportunity?.id, entity: 'opportunity' });
+        left.push(...own.leave);
+        const answered = onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id, ...(resolvedAccount.site != null ? { site: resolvedAccount.site } : {}), arr: parseFloat(formData.arr) || 0, ...own.set, probability: opportunity?.id && !stageTouched.current ? formData.probability ?? null : countedProbability(formData, settings?.funnelStages), closeQuarter, contactIds: selectedContactIds }, left));
+        // A stale refusal names who has the deal now (Q1): the window stays open with every edit and the pick, its words
+        // kept until closed, and the owner it opened on is now theirs — a second Save gives the deal to the pick.
+        Promise.resolve(answered).then((x) => { if (x && x.current) openedOwner.current = adoptedOwnerOf(x.current); });
     };
     const handleSubmit = (e) => { e.preventDefault(); saveDeal(); };
 
@@ -1886,38 +1915,17 @@ export default function OpportunityModal({
                                         {/* Sales rep */}
                                         <div style={{ position: 'relative' }}>
                                             <label style={fieldLabelStyle}>Sales Rep *</label>
-                                            <input type="text" value={repSearch}
-                                                onChange={e => { setRepSearch(e.target.value); setShowRepSuggestions(true); handleChange('salesRep', e.target.value); }}
-                                                onFocus={() => setShowRepSuggestions(true)}
-                                                onBlur={() => setTimeout(() => setShowRepSuggestions(false), 200)}
-                                                placeholder="Assign to…"
-                                                autoComplete="off"
-                                                style={inputStyle(validationErrors.salesRep)}/>
+                                            <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Sales Rep"
+                                                invalid={!!validationErrors.salesRep} style={inputStyle(validationErrors.salesRep)}
+                                                onChange={(v) => { setOwnerPick(v); setOwnerNote(null); if (validationErrors.salesRep) setValidationErrors(prev => { const n = { ...prev }; delete n.salesRep; return n; }); }}/>
+                                            {ownerNote && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{ownerNote}</div>}
                                             {validationErrors.salesRep && <div className="opp-field-error" style={{ color: T.danger, fontSize: 11, fontWeight: 600, marginTop: 3, fontFamily: T.sans }}>⚠ {validationErrors.salesRep}</div>}
-                                            {showRepSuggestions && (
-                                                <div style={suggestionDropStyle}>
-                                                    {heldRep && heldRep.toLowerCase().startsWith(repSearch.toLowerCase()) && (
-                                                        <div aria-disabled="true" onMouseDown={e => e.preventDefault()}
-                                                            style={{ padding: '8px 10px', cursor: 'default', borderBottom: `1px solid ${T.border}`, fontSize: 13, color: T.inkMuted, fontFamily: T.sans }}>
-                                                            {heldRep} — {HELD_OWNER_WORDS}
-                                                        </div>
-                                                    )}
-                                                    {repPicks.filter(u => u.name.toLowerCase().startsWith(repSearch.toLowerCase())).map(user => (
-                                                        <div key={user.id} onMouseDown={e => e.preventDefault()}
-                                                            onClick={() => { setRepSearch(user.name); handleChange('salesRep', user.name); setShowRepSuggestions(false); }}
-                                                            style={{ padding: '8px 10px', cursor: 'pointer', borderBottom: `1px solid ${T.border}`, fontWeight: 600, fontSize: 13, fontFamily: T.sans }}
-                                                            onMouseEnter={e => e.currentTarget.style.background = T.surface2}
-                                                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                                            {user.name}
-                                                        </div>
-                                                    ))}
-                                                    <div onMouseDown={e => e.preventDefault()} onClick={() => { setShowRepSuggestions(false); if (onAddRep) onAddRep(); }}
-                                                        style={{ padding: '8px 10px', cursor: 'pointer', color: T.info, fontWeight: 600, fontSize: 13, fontFamily: T.sans }}
-                                                        onMouseEnter={e => e.currentTarget.style.background = T.surface2}
-                                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                                        + New Rep
-                                                    </div>
-                                                </div>
+                                            {/* '+ New Rep' where a member may be made and given a deal (an Admin or a Manager; §0.366). */}
+                                            {seesAll && onAddRep && (
+                                                <button type="button" onClick={() => onAddRep()}
+                                                    style={{ marginTop: 4, padding: 0, background: 'none', border: 'none', color: T.info, fontWeight: 600, fontSize: 12, cursor: 'pointer', fontFamily: T.sans }}>
+                                                    + New Rep
+                                                </button>
                                             )}
                                         </div>
                                         {/* Close date */}

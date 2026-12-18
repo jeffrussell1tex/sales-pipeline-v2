@@ -973,7 +973,11 @@ const EXEMPT = new Map([['src/utils/recordOwner.js', 'the rule itself — it rea
 // Every batch of the design (docs/design/rep-deals/DESIGN.md §3) that removes an entry, or 'kept' with its reason.
 const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 'B11', 'B12a', 'B12b', 'B12c', 'B12d', 'B12e', 'B12f', 'B13', 'kept']);
 
-// THE CEILING (§0.365, B12a: 57 entries holding 65 sites — the leads PUT's name compare gone onto the owner rule (by id);
+// THE CEILING (§0.366, B12c-f: 50 entries holding 56 sites — the pickers by id: the lead window's and Distribute's
+// round-robin and load bars by owner id (leadRoutingOf, isOwnedBy), the Leads tab's unassigned by owner id (isUnassigned),
+// the contact rail's owner drawn by ownerShownOf, and the deal's and task's SMS on reassignment by the id sent and the id
+// landed (two entries marked kept, gone with the name they compared); none added.
+// §0.365, B12a: 57 entries holding 65 sites — the leads PUT's name compare gone onto the owner rule (by id);
 // keepsOwner's blank-over-blank compare kept in sendsHeldName (Q12 A: a held name is never asked), its entry re-marked
 // kept; none added. §0.363, B10: 58 entries holding 66 sites — Reports' Activity History, its pickers, its deals and its Email to
 // owner, moved onto the rule (nine sites); none added. §0.361, B7: 78 entries holding 101 sites — Reports' role gate and its Rep, Team and Territory slice, the
@@ -993,7 +997,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 57, sites: 65 };
+const CEILING = { entries: 50, sites: 56 };
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1015,14 +1019,7 @@ const HELD = new Map([
     ['src/App.jsx D3 isRepVisible(c.assignedRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(opp.salesRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(t.assignedTo)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
-    ['src/components/modals/LeadModal.jsx D1 r === assignee', { n: 1, until: 'B12f', why: 'the lead window\'s load count and pick by assignee name — B12f: by id' }],
-    ['src/utils/ownerPicks.js D5 [l.assignee]', { n: 2, until: 'B12f', why: 'the lead window\'s load count by assignee name (leadRoutingOf, moved out of LeadModal.jsx in §0.365\'s review, the same two reads) — B12f: by id' }],
-    ['src/components/rails/ContactRail.jsx D8 x.id === row.ownerId', { n: 1, until: 'B12e', why: 'the contact rail draws its owner (ownerNameOf) — the stored Assign Rep name first, else the roster row found by id by hand — B12e: ownerShownOf (added to B12e by B1\'s ledger, DESIGN.md B1 as built)' }],
-    ['src/hooks/useOpportunities.js D1 prevOpp?.salesRep !== enrichedData.salesRep', { n: 1, until: 'kept', why: 'the SMS change detection compares the name sent with the name held; the server picks the member by id — kept' }],
-    ['src/hooks/useTasks.js D1 editingTask.assignedTo !== taskData.assignedTo', { n: 1, until: 'kept', why: 'the SMS change detection on a task\'s assignee; the server picks by id — kept' }],
     ['src/Tabs/HomeTab.jsx D1 c.repName === currentUser', { n: 1, until: 'B13', why: 'Home\'s SPIFF card finds the rep\'s claims by name — a claim holds only repName until B13\'s rep_id' }],
-    ['src/Tabs/LeadsTab.jsx D7 !lead.assignee', { n: 2, until: 'B12f', why: 'the lead window\'s next action decides unassigned by the display name (lead.assignee), where the Distribute pool decides it by owner id — B12f: by id (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
-    ['src/Tabs/LeadsTab.jsx D8 l.ownerId === id', { n: 1, until: 'B12f', why: 'the Distribute panel\'s load bars count by owner id by hand — B12f: isOwnedBy (added to B12f by B1\'s ledger, DESIGN.md B1 as built)' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId!==clerkUserId', { n: 2, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
     ['src/Tabs/SalesManagerTab.jsx D2 .has(String(c.repName ?? \'\').trim().toLowerCase())', { n: 1, until: 'B13', why: 'the SPIFF claims a rep holds, matched by name — a claim holds only repName until B13' }],
@@ -1107,7 +1104,8 @@ test('THE GUARD: the ledger names its batch — each entry a batch of the design
     // Kept (Q11 A, Q14 A and the design's "kept at the end"): the Manager narrowing by managedReps, the name-only
     // records (recommendation log, public API, alerts ledger), the writes that resolve or keep a name, the people
     // screens' own team and territory, the notes and mentions stored as names.
-    assert.ok(by.kept >= 1 && by.B13 >= 1 && by.B12f >= 1, JSON.stringify(by));
+    assert.ok(by.kept >= 1 && by.B13 >= 1, JSON.stringify(by));
+    for (const b of ['B12c', 'B12d', 'B12e', 'B12f']) assert.equal(by[b], undefined, `${b} (the pickers by id) is built: its entries are gone (state §0.366)`);
     assert.equal(by.B12a, undefined, 'B12a (the owner a save names, by id) is built: its entries are gone or kept (state §0.365)');
     assert.equal(by.B10, undefined, 'B10 (Activity History) is built: its entries are gone (state §0.363)');
     assert.equal(by.B8, undefined, 'B8');
@@ -1231,8 +1229,8 @@ test('teeth: by id is not by name — a member\'s own id, a stage find, a name d
 test('teeth: the sites the design names as matched today are in the scan', () => {
     const keys = new Set(SCAN.hits.map((h) => h.key));
     for (const key of [
-        'src/components/modals/LeadModal.jsx D1 r === assignee',   // Reports' last two went in B10 (state §0.363)
-        'src/Tabs/LeadsTab.jsx D7 !lead.assignee',
+        // The lead window's and the Leads tab's went in B12f (state §0.366); Reports' last two in B10 (state §0.363).
+        'src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId',
         'netlify/functions/_jobRoster.mjs D5 .get(rep.name)',
         'netlify/functions/_jobRoster.mjs D5 .set(rep)',
         'src/Tabs/HomeTab.jsx D1 c.repName === currentUser',

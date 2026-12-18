@@ -15,7 +15,7 @@
 //     matched zero ids rendered as success
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBulkClient, BULK_CHUNK } from '../src/utils/bulkClient.js';
+import { makeBulkClient, BULK_CHUNK, precheckDealImport, precheckWords, CHECK_UNPROVEN, ORG_SWITCHED } from '../src/utils/bulkClient.js';
 
 // ── fake fetch ───────────────────────────────────────────────────────────────
 // Records each request and replays a queued response. A response is
@@ -228,4 +228,85 @@ test('postNew POSTs and putBulk PUTs', async () => {
     reset(updatesAll);
     await client().putBulk('/x', rows(1));
     assert.equal(requests[0].method, 'PUT');
+});
+
+// ── the dry run (state §0.366, Q2 "Check whole file") ──────────────────────
+// The deals import asks every part, the new rows and the overwrites, with `?check=true` before the first write: the
+// server answers { checked: n } for a part it would take whole, or the write's own refusal, nothing written.
+
+const checks = (sent) => ({ body: { checked: sent.length } });
+
+test('checkBulk asks every part with ?check=true, in BULK_CHUNK parts, by the method named — and nothing else', async () => {
+    reset(checks);
+    assert.deepEqual(await client().checkBulk('/.netlify/functions/opportunities', rows(1000), { method: 'POST' }), { ok: true });
+    assert.deepEqual(requests.map((r) => [r.url, r.method, r.size]), [
+        ['/.netlify/functions/opportunities?check=true', 'POST', 400], ['/.netlify/functions/opportunities?check=true', 'POST', 400], ['/.netlify/functions/opportunities?check=true', 'POST', 200]]);
+    reset(checks);
+    await client().checkBulk('/x', rows(1));
+    assert.equal(requests[0].method, 'PUT', 'a PUT unless named');
+});
+
+test('checkBulk: a refusal heard in the server\'s words stops at its part, naming its ids; the parts after are never asked', async () => {
+    reset(checks);
+    queue = [{ body: { checked: 400 } }, { ok: false, status: 400, body: { error: 'Karen Russell is not an active member here.', ids: ['r401', 'r405'] } }];
+    const c = await client().checkBulk('/x', rows(1000), { method: 'PUT' });
+    assert.deepEqual(c, { ok: false, error: 'Karen Russell is not an active member here.', ids: ['r401', 'r405'] });
+    assert.equal(requests.length, 2, 'the third part never asked');
+    reset(checks);
+    queue = [{ ok: false, status: 409, body: { error: 'Two members are named Pat.' } }];
+    assert.deepEqual(await client().checkBulk('/x', rows(3)), { ok: false, error: 'Two members are named Pat.', ids: [] }, 'no ids: the words alone');
+});
+
+test('checkBulk: an answer that proves nothing is never "would be taken" — thrown, a 5xx, a page, a wordless 4xx, a 200 that is no check\'s', async () => {
+    const unproven = { ok: false, unproven: true };
+    for (const spec of [{ ok: false, status: 500, body: { error: 'Internal server error' } }, { ok: false, status: 502, nonJson: true },
+        { ok: false, status: 400, body: {} }, { body: { updated: 3, notFound: [], forbidden: [] } }, { body: { checked: 2 } }, { body: null }]) {
+        reset(checks);
+        queue = [spec];
+        assert.deepEqual(await client().checkBulk('/x', rows(3)), unproven, JSON.stringify(spec));
+    }
+    // An old server (before §0.366) answers ?check=true as the write itself: its 200 holds no `checked` — unproven.
+    reset(updatesAll);
+    assert.deepEqual(await client().checkBulk('/x', rows(3)), unproven, 'a write\'s answer is no check\'s');
+    const thrower = makeBulkClient(async () => { throw new TypeError('Failed to fetch'); });
+    assert.deepEqual(await thrower.checkBulk('/x', rows(3)), unproven, 'thrown');
+});
+
+test('checkBulk: an org switch before a part stops it, that part never sent', async () => {
+    reset(checks);
+    let asked = 0;
+    const c = await client().checkBulk('/x', rows(900), { stillOrg: () => (asked++ < 2) });
+    assert.deepEqual(c, { ok: false, stopped: true, error: ORG_SWITCHED });
+    assert.equal(requests.length, 2, 'two parts asked, the third stopped');
+});
+
+test('precheckWords: "Nothing was imported." with the server\'s words and the rows the refusal names, by their row in the file, each once, in order', () => {
+    const rowOfId = new Map([['a', 7], ['b', 3], ['c', 3]]);
+    assert.equal(precheckWords('No such member.', ['a', 'b', 'c', 'zz'], rowOfId), 'Nothing was imported. No such member. Rows 3, 7 of the file.');
+    assert.equal(precheckWords('No such member.', ['a'], rowOfId), 'Nothing was imported. No such member. Row 7 of the file.');
+    assert.equal(precheckWords('No such member.', [], rowOfId), 'Nothing was imported. No such member.');
+    assert.equal(precheckWords('No such member.', undefined, undefined), 'Nothing was imported. No such member.');
+});
+
+test('precheckDealImport: the new rows (POST) then the overwrites (PUT); the first stop answers, the rest never asked; every part taken answers null', async () => {
+    const asked = [];
+    const fake = (answers) => async (url, rs, { method }) => { asked.push([url, method, rs.length]); return answers.shift() ?? { ok: true }; };
+    const rowOfId = new Map([['n1', 2], ['o1', 5]]);
+    assert.equal(await precheckDealImport({ checkBulk: fake([]), url: '/o', newRows: rows(2), overwrites: rows(1), rowOfId }), null);
+    assert.deepEqual(asked, [['/o', 'POST', 2], ['/o', 'PUT', 1]]);
+    asked.length = 0;
+    assert.deepEqual(await precheckDealImport({ checkBulk: fake([{ ok: false, error: 'No.', ids: ['n1'] }]), url: '/o', newRows: rows(2), overwrites: rows(1), rowOfId }),
+        { words: 'Nothing was imported. No. Row 2 of the file.' });
+    assert.deepEqual(asked, [['/o', 'POST', 2]], 'a refused new part: the overwrites never asked');
+    asked.length = 0;
+    assert.deepEqual(await precheckDealImport({ checkBulk: fake([{ ok: true }, { ok: false, unproven: true }]), url: '/o', newRows: rows(2), overwrites: rows(1), rowOfId }), { words: CHECK_UNPROVEN });
+    asked.length = 0;
+    assert.equal(await precheckDealImport({ checkBulk: fake([]), url: '/o', newRows: [], overwrites: rows(1), rowOfId }), null);
+    assert.deepEqual(asked, [['/o', 'PUT', 1]], 'no new rows: no POST asked');
+    asked.length = 0;
+    assert.deepEqual(await precheckDealImport({ checkBulk: fake([{ ok: false, stopped: true }]), url: '/o', newRows: rows(1), overwrites: [], rowOfId }), { stopped: true });
+    asked.length = 0;
+    let n = 0;
+    assert.deepEqual(await precheckDealImport({ checkBulk: fake([]), url: '/o', newRows: rows(1), overwrites: rows(1), rowOfId, stillOrg: () => n++ < 1 }), { stopped: true }, 'switched after the new rows were checked');
+    assert.deepEqual(asked, [['/o', 'POST', 1]]);
 });

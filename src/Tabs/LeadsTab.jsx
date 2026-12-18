@@ -6,9 +6,11 @@ import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { popoverPlacement } from '../utils/popoverPlacement.js';
 import { T } from '../tokens.js';
 import { canEditCrm } from '../utils/roles.js';
-import { isOwnedBy } from '../utils/recordOwner.js';
+import { isOwnedBy, isUnassigned, rosterById, ownerShownOf } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
-import { ownerRefsOf } from '../utils/ownerPicks.js';
+// The members a lead may be given, by id (state §0.366): the picker Pipeline's rule + you, the round-robin reps and lead
+// owners (Q3); a pick sends the member's id with the owner the list showed (`fromOwnerId`), never a name.
+import { ownerRefsOf, ownerOptionsOf, leadRouteOptionsOf, convertOwnerSeedOf, autoAssignTallyWords } from '../utils/ownerPicks.js';
 import { daysSince } from '../utils/dateLocal';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
@@ -63,6 +65,16 @@ const norm = (l) => ({
     breakdown: l.scoreBreakdown || null,
     raw:      l,
 });
+
+// Who a lead is drawn as being with, by its owner id (state §0.366; OPEN_ITEMS "Left by §0.365" (o)): the member's name
+// now, a former member's stored name; none for a lead with no owner id — a name typed for no member is nobody's, in the
+// pool with the unassigned (the Distribute pool and the Unassigned chip read the id too).
+const assigneeShownOf = (raw, byId) => {
+    const shown = ownerShownOf(raw, byId, 'lead');
+    if (shown.kind === 'member') return shown.name;
+    if (shown.kind === 'former') return shown.name || 'A former member';
+    return null;
+};
 
 const fmtRev = (n) => n >= 1000000 ? '$'+(n/1000000).toFixed(1)+'M' : n >= 1000 ? '$'+Math.round(n/1000)+'K' : n > 0 ? '$'+n : '—';
 
@@ -340,15 +352,15 @@ const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
 // and says how many it leaves out (state §0.353): the bars were scaled to the eight drawn, so the 8th-lightest read full
 // beside reps holding five times as many. Exported for its test.
 export const LOAD_SHOWN = 8;
-export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassigned, busy = false, setBusy }) => {
+export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShowUnassigned, busy = false, setBusy, orgId, onTally }) => {
     // `busy`: held while a press's saves are out (state §0.361) — each answer takes its lead out of the pool, so a second
     // press would hand the ones still out to other reps. The tab's own state: a look at the Cockpit unmounts this panel.
-    const pool = leads.filter(l => !l.ownerId);
+    const pool = leads.filter(l => isUnassigned(l));
     const unassigned = pool.length;
     // Load bars key on ownerId, never the display name (§18b22): a stale
     // assignedTo string on an owner-less row is not load, and two reps sharing
     // a name must not pool their counts.
-    const loadAll = reps.map(({ id, name }) => ({ id, name, count: leads.filter(l => l.ownerId === id).length }))
+    const loadAll = reps.map(({ id, name }) => ({ id, name, count: leads.filter(l => isOwnedBy(l, id, { orgId })).length }))   // the rule, in the org (§0.366)
         .sort((a,b) => a.count - b.count);
     const loadByRep = loadAll.slice(0, LOAD_SHOWN);
     const maxLoad = Math.max(...loadAll.map(r => r.count), 1);
@@ -398,16 +410,17 @@ export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShow
                 return (<>
             <button disabled={empty || busy} onClick={async () => {
                 if (busy || pool.length === 0 || reps.length === 0) return;
+                const askedOrg = requestOrg();   // the tally is said only in the org the press began in
                 setBusy(true);
-                await Promise.all(pool.map((l, i) => {
+                const answers = await Promise.all(pool.map((l, i) => {
                     const rep = reps[i % reps.length];
-                    // Auto-assign via parent saveLead passed through props
-                    // Name-keyed payload on purpose: the server resolves the
-                    // name to an ownerId (ownerIdForUpdate) and refuses ambiguity
-                    // with a 409 rather than guessing.
-                    return onSaveLead ? onSaveLead(l.raw?.id || l.id, { assignedTo: rep.name, assignee: rep.name }) : null;
-                }));   // saveLead says its own refusals and never throws
+                    // By id (state §0.366): the member, and the owner the list showed — none — so a lead someone assigned
+                    // after this list loaded is left as it is (409 stale), never handed on.
+                    return onSaveLead ? onSaveLead(l.raw?.id || l.id, { ownerId: rep.id, fromOwnerId: null }, { quiet: 'stale' }) : null;
+                }));   // saveLead says its own refusals and never throws — a stale one counted here, said once
                 setBusy(false);
+                const moved = answers.filter(a => a && a.stale).length;
+                if (moved && onTally && stillOrg(askedOrg)) onTally(answers.filter(a => a && a.ok).length, moved);
             }} style={{ marginTop:10, width:'100%', background: empty ? T.surface2 : T.ink, color: empty ? T.inkMuted : T.surface, opacity: busy ? 0.6 : 1, border: empty ? `1px solid ${T.border}` : 'none', borderRadius:T.r, padding:'7px 12px', fontSize:12, fontWeight:600, cursor: empty ? 'default' : 'pointer', fontFamily:T.sans, display:'inline-flex', alignItems:'center', justifyContent:'center', gap:6 }}>
                 {busy ? 'Assigning…' : 'Auto-assign all'}
             </button>
@@ -579,7 +592,7 @@ const TriageLane = ({ title, subtitle, leads, accent, icon, onOpenLead }) => {
     );
 };
 
-const TriageView = ({ leads, allLeads, reps, ownerReps, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
+const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTally, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
     const [statusFilter, setStatusFilter] = useState('all');
     const [selected,     setSelected    ] = useState({});
     const [search,       setSearch      ] = useState('');
@@ -595,16 +608,22 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, onOpenLead, setLeads, sh
     const selectedKeys = Object.keys(selected).filter(id => selected[id]).sort().join('|');
     const bulkNoteNow = bulkNote && bulkNote.forKeys === selectedKeys ? bulkNote.text : '';
 
+    // By id (state §0.366): the member picked, and the owner the row showed when it was picked (`fromOwnerId`) — a lead
+    // someone else assigned since is refused, never taken from them unseen. Each read off the org's whole list (the review
+    // of §0.366): a lead ticked under All, then the scope switched to Mine, is still the lead it was — never a from of
+    // none, refused as assigned since, nor skipped.
+    const shownLead = (id) => allLeads.find(l => l.id === id);
     const handleRepPick = (rep) => {
         if (!repPick) return;
         if (repPick.mode === 'bulk') {
             Object.keys(selected).filter(id => selected[id]).forEach(id => {
-                const lead = leads.find(l => l.id === id);
-                if (lead) saveLead(id, { assignedTo: rep.name, assignee: rep.name });
+                const lead = shownLead(id);
+                if (lead) saveLead(id, { ownerId: rep.id, fromOwnerId: lead.ownerId ?? null });
             });
             setSelected({}); setBulkNote(null);
         } else if (repPick.leadId) {
-            saveLead(repPick.leadId, { assignedTo: rep.name, assignee: rep.name });
+            const lead = shownLead(repPick.leadId);
+            saveLead(repPick.leadId, { ownerId: rep.id, fromOwnerId: lead?.ownerId ?? null });
         }
         setRepPick(null);
     };
@@ -614,12 +633,12 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, onOpenLead, setLeads, sh
     // the picker never mounts for a rep.
     const handleRepClear = () => {
         if (!repPick) return;
-        const clear = { assignedTo: '', assignee: null, ownerId: null };
+        const clearOf = (id) => ({ ownerId: null, fromOwnerId: shownLead(id)?.ownerId ?? null });   // as a pick (§0.366)
         if (repPick.mode === 'bulk') {
-            Object.keys(selected).filter(id => selected[id]).forEach(id => saveLead(id, clear));
+            Object.keys(selected).filter(id => selected[id] && shownLead(id)).forEach(id => saveLead(id, clearOf(id)));
             setSelected({}); setBulkNote(null);
         } else if (repPick.leadId) {
-            saveLead(repPick.leadId, clear);
+            saveLead(repPick.leadId, clearOf(repPick.leadId));
         }
         setRepPick(null);
     };
@@ -823,7 +842,7 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, onOpenLead, setLeads, sh
                     {/* Org-wide lists on purpose — see the comment on DistributePanel. */}
                     {canDistribute && <RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps} onResolve={resolveRequest} onReview={onOpenLead} readError={requestsError}/>}
                     {!canDistribute && canEdit && requestsError && <RequestsUnread words={requestsError}/>}
-                    <DistributePanel leads={allLeads} reps={ownerReps} onSaveLead={saveLead} canDistribute={canDistribute} busy={distributing} setBusy={setDistributing}
+                    <DistributePanel leads={allLeads} reps={routeReps} orgId={orgId} onTally={onTally} onSaveLead={saveLead} canDistribute={canDistribute} busy={distributing} setBusy={setDistributing}
                         onShowUnassigned={() => { setStatusFilter('unassigned'); if (showAllScope) showAllScope(); }}/>
                     <LeadSourcesPanel leads={leads}/>
                 </div>
@@ -874,7 +893,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
     const requestsUnread = canEdit && mine.unread;
     const requestsChecking = canEdit && mine.loading;
 
-    const nextAction = lead.status === 'New' && !lead.assignee ? (canAssign ? 'Assign to a rep' : !canEdit ? 'Waiting to be assigned' : requestsUnread ? 'Your requests could not be read — reload the page to request this lead' : requestsChecking ? 'Checking requests…' : myPending ? 'Requested — awaiting approval' : 'Request this lead')
+    const nextAction = lead.status === 'New' && isUnassigned(lead) ? (canAssign ? 'Assign to a rep' : !canEdit ? 'Waiting to be assigned' : requestsUnread ? 'Your requests could not be read — reload the page to request this lead' : requestsChecking ? 'Checking requests…' : myPending ? 'Requested — awaiting approval' : 'Request this lead')
         : lead.status === 'New'       ? 'Send first-touch email'
         : lead.status === 'Contacted' ? 'Schedule qualification call'
         : lead.status === 'Working'   ? 'Check in — keep the ball moving'
@@ -938,9 +957,9 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                 <div style={{ fontSize:11, fontWeight:700, color:T.goldInk, textTransform:'uppercase', letterSpacing:0.8, marginBottom:6, fontFamily:T.sans }}>Recommended next action</div>
                 <div style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 14px', background:'rgba(200,185,154,0.15)', border:`1px solid ${T.gold}`, borderRadius:T.r }}>
                     <div style={{ flex:1, fontSize:13, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{nextAction}</div>
-                    {canEdit && !((requestsUnread || requestsChecking) && lead.status === 'New' && !lead.assignee) && <button onClick={e => {
+                    {canEdit && !((requestsUnread || requestsChecking) && lead.status === 'New' && isUnassigned(lead)) && <button onClick={e => {
                         if (!lead) return;
-                        if (lead.status === 'New' && !lead.assignee) {
+                        if (lead.status === 'New' && isUnassigned(lead)) {
                             // Managers pick a rep; a rep files/cancels a claim
                             // request (§0.58) — the server 403s their direct write.
                             if (canAssign) setRepPick(e.currentTarget.getBoundingClientRect());
@@ -954,7 +973,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                             if (convertLead) convertLead(lead);
                         }
                     }} style={{ background:T.ink, color:T.surface, border:'none', borderRadius:T.r, padding:'5px 12px', fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>
-                        {lead.status === 'New' && !lead.assignee && !canAssign ? (myPending ? 'Cancel' : 'Request') : 'Do it'}
+                        {lead.status === 'New' && isUnassigned(lead) && !canAssign ? (myPending ? 'Cancel' : 'Request') : 'Do it'}
                     </button>}
                 </div>
             </div>
@@ -1023,10 +1042,10 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                 </div>
             </div>
             {repPick && <RepPickerPopover reps={reps || []} anchor={repPick} onPick={rep => {
-                if (saveLead) saveLead(lead.id, { assignedTo: rep.name, assignee: rep.name });
+                if (saveLead) saveLead(lead.id, { ownerId: rep.id, fromOwnerId: lead.ownerId ?? null });   // by id (§0.366)
                 setRepPick(null);
-            }} onClear={lead.assignee ? () => {
-                if (saveLead) saveLead(lead.id, { assignedTo: '', assignee: null, ownerId: null });
+            }} onClear={!isUnassigned(lead) ? () => {
+                if (saveLead) saveLead(lead.id, { ownerId: null, fromOwnerId: lead.ownerId ?? null });
                 setRepPick(null);
             } : undefined} onClose={() => setRepPick(null)}/>}
         </div>
@@ -1110,7 +1129,7 @@ const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity
 export default function LeadsTab() {
     const {
         leads: rawLeads, setLeads,
-        settings, currentUser, myIdHere, activeOrgId, userRole, canSeeAll,
+        settings, currentUser, myIdHere, activeOrgId, userRole, canSeeAll, visibleAllPipelines,
         showConfirm, exportToCSV,
         setEditingOpp, setShowModal, setNewDealSeed,
         setEditingActivity, setShowActivityModal, setActivityInitialContext,
@@ -1160,7 +1179,8 @@ export default function LeadsTab() {
     // deliberate EXCEPTION — it receives allLeads (see its comment): strict
     // Mine zeroes the unassigned pool by construction, which made Auto-assign
     // all a silent no-op in Mine (Jeff's call, 1 Sep).
-    const allLeads = useMemo(() => (rawLeads || []).map(norm), [rawLeads]);
+    const rosterIds = useMemo(() => rosterById(settings?.users), [settings]);
+    const allLeads = useMemo(() => (rawLeads || []).map(norm).map(l => ({ ...l, assignee: assigneeShownOf(l.raw, rosterIds) })), [rawLeads, rosterIds]);
     const leads = useMemo(() => scope === 'mine'
         ? allLeads.filter(l => isOwnedBy(l, myIdHere, { orgId: activeOrgId }))
         : allLeads, [scope, allLeads, myIdHere, activeOrgId]);
@@ -1178,10 +1198,16 @@ export default function LeadsTab() {
             .map(u => ({ id: u.id, name: u.name }))
             .sort((a, b) => a.name.localeCompare(b.name)),
     [settings]);
-    // The members a lead may be GIVEN to (state §0.365's review; src/utils/ownerPicks.js): active and joined, no ReadOnly —
-    // the picker, Distribute's bars and Auto-assign's round-robin. `reps` above names every member (a request's requester,
-    // deactivated since, is still named).
-    const ownerReps = useMemo(() => ownerRefsOf(settings?.users, { keep: u => u.userType !== 'ReadOnly' }), [settings]);
+    // The members a lead may be GIVEN to, by id (state §0.366; src/utils/ownerPicks.js): the picker Pipeline's rule + you
+    // (Q16 A, counted over the org's leads); Distribute's bars and Auto-assign's round-robin the Sales Reps and the members
+    // who already own a lead (Q3 "Reps + lead owners") — each active and joined. `reps` above names every member (a
+    // request's requester, deactivated since, is still named).
+    const ownerReps = useMemo(() => ownerRefsOf(ownerOptionsOf(settings?.users, rawLeads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll })), [settings, rawLeads, myIdHere, activeOrgId, canSeeAll]);
+    const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })), [settings, rawLeads, activeOrgId]);
+    // Auto-assign's leads someone assigned after the list loaded, said once (Q1): never one toast per lead.
+    const sayTally = useCallback((done, moved) => {
+        setPressNotices(list => [...list, pressNoticeOf('Auto-assign', autoAssignTallyWords(done, moved))]);
+    }, [setPressNotices]);
 
     // ── Persist a lead field change to DB + local state ────────
     // After an org switch an answer changes nothing on screen (state §0.175).
@@ -1191,39 +1217,57 @@ export default function LeadsTab() {
     // changed at the same time (census-B L1).
     const [distributing, setDistributing] = useState(false);   // an Auto-assign's saves are out
     // The presses in order; by lead, the last assign pressed and the last one the server answered.
-    const assigns = useRef({ asked: 0, last: {}, taken: {} });
-    const saveLead = useCallback(async (id, patch) => {
+    // `stored`: the owner and name the last answer taken stored — a refusal putting the owner back puts its name with it.
+    const assigns = useRef({ asked: 0, last: {}, taken: {}, stored: {} });
+    // Answers { ok, stale, unknown } (§0.366): Auto-assign counts its stale ones; `quiet: 'stale'` leaves their words to it.
+    const saveLead = useCallback(async (id, patch, { quiet } = {}) => {
         const askedOrg = requestOrg();
         const asked = ++assigns.current.asked;
-        if ('assignedTo' in patch) assigns.current.last[id] = asked;
+        if ('ownerId' in patch) assigns.current.last[id] = asked;
+        // The owner the press saw is the request's, never the row's (CRITIQUE A9).
+        const { fromOwnerId: _from, ...shown } = patch;
         let before = null;
-        setLeads(prev => prev.map(l => { if (l.id !== id) return l; before = l; return { ...l, ...patch }; }));
+        setLeads(prev => prev.map(l => { if (l.id !== id) return l; before = l; return { ...l, ...shown }; }));
         // dbFetch resolves for ANY status (guide 18b1), so the old catch fired on a
         // network failure only and a rejected edit stayed on screen until reload.
         const r = await dbWrite(`/.netlify/functions/leads?id=${id}`, {
             method: 'PUT',
             body: JSON.stringify({ id, ...patch }),
         });
-        if (!stillOrg(askedOrg)) return;
-        // An assign names the member; the server answers with whose the lead is by id (state §0.361), and the row takes it:
-        // it kept the owner it had, so Reports went on counting it as theirs until a reload. The newest press answered
-        // stands, whatever the row shows by now — a later press the server then refuses puts back the name this one gave;
-        // the last pressed brings its name too, where a read of the list put the one before back under it.
+        if (!stillOrg(askedOrg)) return { ok: false };
+        // An assign names the member by id; the server answers with whose the lead is (state §0.361), and the row takes it —
+        // the owner and the name it stored. The newest press answered stands, whatever the row shows by now.
+        // An older press answered while a newer one is out leaves the newer one drawn — unless the row shows what it sent.
+        const newest = () => assigns.current.last[id] === asked;
         if (r.ok) {
             const stored = r.data?.lead;
-            if (stored && 'assignedTo' in patch && asked > (assigns.current.taken[id] || 0)) {
+            if (stored && 'ownerId' in patch && asked > (assigns.current.taken[id] || 0)) {
                 assigns.current.taken[id] = asked;
-                setLeads(prev => prev.map(l => (l.id === id ? { ...l, ...(assigns.current.last[id] === asked ? patch : {}), ownerId: stored.ownerId ?? null } : l)));
+                assigns.current.stored[id] = { ownerId: stored.ownerId ?? null, assignedTo: stored.assignedTo ?? null };
+                setLeads(prev => prev.map(l => (l.id === id && (newest() || l.ownerId === (shown.ownerId ?? null))
+                    ? { ...l, ownerId: stored.ownerId ?? null, assignedTo: stored.assignedTo ?? null } : l)));
             }
-            return;
+            return { ok: true };
         }
-        if (r.unknown) { setUndoToast({ error: maybeSaid('The lead', 'saved', r.error) }); return; }
-        const keys = Object.keys(patch).filter(k => k !== 'ownerId');
-        // The owner id a Clear sent is put back unless an assign answered since gave the row another.
-        const ownerBack = (l) => ('ownerId' in patch && l.ownerId === patch.ownerId ? { ownerId: before.ownerId } : {});
-        if (before) setLeads(prev => prev.map(l => (l.id === id && keys.every(k => l[k] === patch[k])
+        if (r.unknown) { setUndoToast({ error: maybeSaid('The lead', 'saved', r.error) }); return { ok: false, unknown: true }; }
+        // Assigned by someone else after the list loaded (state §0.366, Q1 "Keep edits, name owner"): the row takes who has it
+        // now, and the words say so — a second press gives it to the pick.
+        if (r.current) {
+            if (newest()) setLeads(prev => prev.map(l => (l.id === id ? { ...l, ownerId: r.current.ownerId, assignedTo: r.current.name ?? null } : l)));
+            if (quiet !== 'stale') setUndoToast({ error: `Lead not saved — ${r.error}` });
+            return { ok: false, stale: true };
+        }
+        const keys = Object.keys(shown).filter(k => k !== 'ownerId');
+        // The owner id a press sent is put back unless an assign answered since gave the row another — with the name an
+        // answer stored for that owner, else the row's (the review of §0.366: an older assign that landed while this press
+        // was out left its owner under the name the row had before).
+        const landedPair = assigns.current.stored[id];
+        const nameBack = () => (landedPair && landedPair.ownerId === (before.ownerId ?? null) ? { assignedTo: landedPair.assignedTo } : {});
+        const ownerBack = (l) => ('ownerId' in shown && l.ownerId === shown.ownerId ? { ownerId: before.ownerId, ...nameBack() } : {});
+        if (before) setLeads(prev => prev.map(l => (l.id === id && keys.every(k => l[k] === shown[k])
             ? { ...l, ...Object.fromEntries(keys.map(k => [k, before[k]])), ...ownerBack(l) } : l)));
         setUndoToast({ error: `Lead not saved — ${r.error}` });
+        return { ok: false };
     }, [setLeads]);
 
     // ── Lead claim requests (§0.58) ────────────────────────────
@@ -1409,8 +1453,14 @@ export default function LeadsTab() {
         const oppSeed = {
             opportunityName: fitText([normalized.first, normalized.last].filter(Boolean).join(' ') + (normalized.company ? ' — ' + normalized.company : ''), COLUMN_MAX['opportunities.opportunity_name']),
             account:         normalized.company || '',
-            salesRep:        normalized.assignee || currentUser || '',
             arr:             normalized.rev || 0,
+            // The Sales Rep by id (state §0.366, CRITIQUE A8 — today's behaviour kept): the lead's owner when the deal window
+            // offers them, else the viewer for a lead with no owner, else none with words; a Sales Rep herself.
+            ...(() => {
+                const dealOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });
+                const seeded = convertOwnerSeedOf(normalized.raw || normalized, dealOpts, { me: myIdHere, users: settings?.users, wholeOrg: canSeeAll });
+                return { ownerId: seeded.value || null, ownerNote: seeded.note };
+            })(),
         };
         // The window opens on the lead's values, and the lead is marked Converted once the deal lands (state §0.253; Jeff,
         // 16 Nov: "When the deal saves" — App's markLeadConverted, through useOpportunities). The seed was set as the
@@ -1419,7 +1469,7 @@ export default function LeadsTab() {
         setEditingOpp(null);
         setNewDealSeed({ ...oppSeed, fromLeadId: normalized.id });
         setShowModal(true);
-    }, [setEditingOpp, setNewDealSeed, setShowModal, currentUser]);
+    }, [setEditingOpp, setNewDealSeed, setShowModal, settings, visibleAllPipelines, myIdHere, activeOrgId, canSeeAll]);
 
     // ── Open activity modal pre-filled for a lead ─────────────
     const logActivity = useCallback((lead, type) => {
@@ -1502,6 +1552,9 @@ export default function LeadsTab() {
                         allLeads={allLeads}
                         reps={reps}
                         ownerReps={ownerReps}
+                        routeReps={routeReps}
+                        orgId={activeOrgId}
+                        onTally={sayTally}
                         onOpenLead={openInCockpit}
                         setLeads={setLeads}
                         showConfirm={showConfirm}

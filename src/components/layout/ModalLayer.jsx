@@ -3,7 +3,7 @@ import { useApp } from '../../AppContext';
 import { dbFetch, requestOrg, stillOrg, stopped } from '../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../utils/refusalWords.js';
 import { heardRefusal, landedBefore, maybeSaid } from '../../utils/refusalWords.js';   // the unknown-save rule (§0.261)
-import { makeBulkClient } from '../../utils/bulkClient';
+import { makeBulkClient, precheckDealImport } from '../../utils/bulkClient';
 import { todayLocal } from '../../utils/dateLocal';
 import { defaultPipelineOf } from '../../utils/pipelines.js';
 import { nextStanding, standingCount, dueStands, reminderStands } from '../../utils/taskAlerts.js';
@@ -97,7 +97,7 @@ export default function ModalLayer() {
         showModal, setShowModal, editingOpp, setEditingOpp, newDealSeed, setNewDealSeed,
         oppModalError, setOppModalError, oppModalSaving, setOppModalSaving,
         accountModalError, setAccountModalError, accountModalSaving, setAccountModalSaving,
-        lastCreatedRepName, setLastCreatedRepName,
+        lastCreatedRepId, setLastCreatedRepId,
         editingContact, setEditingContact,
         contactModalError, setContactModalError, contactModalSaving, setContactModalSaving,
         accountRailId, setAccountRailId, accountRailMode, setAccountRailMode,
@@ -106,7 +106,7 @@ export default function ModalLayer() {
         taskModalError, setTaskModalError, taskModalSaving, setTaskModalSaving,
         taskRailId, setTaskRailId, taskRailMode, setTaskRailMode,
         showUserModal, setShowUserModal, editingUser, setEditingUser,
-        userModalError, setUserModalError, userModalSaving, setUserModalSaving, handleSaveUser,
+        userModalError, setUserModalError, userModalErrorField, userModalSaving, setUserModalSaving, handleSaveUser,
         showActivityModal, setShowActivityModal, editingActivity, setEditingActivity,
         activityInitialContext, setActivityInitialContext,
         activityModalError, setActivityModalError, activityModalSaving, setActivityModalSaving,
@@ -258,8 +258,8 @@ export default function ModalLayer() {
                     onSave={(formData) => handleSave(formData, editingOpp, activePipeline, currentUser, setShowModal, setLostReasonModal)}
                     errorMessage={oppModalError}
                     saving={oppModalSaving}
-                    lastCreatedRepName={lastCreatedRepName}
-                    onLastCreatedRepUsed={() => setLastCreatedRepName(null)}
+                    lastCreatedRepId={lastCreatedRepId}
+                    onLastCreatedRepUsed={() => setLastCreatedRepId(null)}
                     onAddRep={() => {
                         setShowUserModal(true);
                         setEditingUser(null);
@@ -277,6 +277,7 @@ export default function ModalLayer() {
                     onDismissError={() => setUserModalError(null)}
                     onSave={handleSaveUser}
                     errorMessage={userModalError}
+                    errorField={userModalErrorField}
                     saving={userModalSaving}
                 />
             )}
@@ -697,8 +698,11 @@ export default function ModalLayer() {
                         // with no id: a site typed in full is its account, the site its Site Name (an overwrite is a
                         // deal on that same account: with no site typed, its Site Name stands). A blank Sales Rep is
                         // the importer's, by id (Q11).
+                        // Each deal sent, by id, its row in the file (planDealImport's `_row`): the whole-file check names a
+                        // refused row by it (state §0.366).
+                        const rowOfId = new Map();
                         const buildOpp = (o, existingId) => {
-                            const { _link: link, ...csv } = o;
+                            const { _link: link, _row: fileRow, ...csv } = o;
                             const row = buildOpportunityRow(csv, {
                                 existingId,
                                 currentUser,
@@ -706,6 +710,7 @@ export default function ModalLayer() {
                                 today,
                                 newId: () => crypto.randomUUID(),
                             });
+                            if (Number.isFinite(fileRow)) rowOfId.set(row.id, fileRow);
                             if (!link) return row;
                             // A rep's own deal on an account outside her list: the stored pair stands, neither sent.
                             if (link.keep) { const { account: _held, ...kept } = row; return kept; }
@@ -713,6 +718,17 @@ export default function ModalLayer() {
                         };
 
                         const phases = [];
+
+                        // Every row built once — the check asks the very rows the write sends, the new ones' ids included.
+                        const oppsWithIds = newOpps.map(o => buildOpp(o, null));
+                        const overwritesBuilt = overwrites.map(o => buildOpp(o, o._existingId));
+
+                        // The whole file checked before any row is sent (state §0.366; Jeff, 17 Dec, Q2: "Check whole
+                        // file"): every part of the new rows and the overwrites asked of the server's dry run — a refusal
+                        // stops the import with nothing sent, its rows named by their row in the file.
+                        const pre = await precheckDealImport({ checkBulk: bulk.checkBulk, url: '/.netlify/functions/opportunities', newRows: oppsWithIds, overwrites: overwritesBuilt, rowOfId, stillOrg: still });
+                        if (!stillOrg(askedOrg) || pre?.stopped) return stopped();
+                        if (pre) throw new ImportError({ ...emptyReceipt(), failed: totalProgress, attempted: totalProgress, error: pre.words }, 'opportunity');
 
                         // The deals the POST landed: the server stamps each one's owner id (a blank Sales Rep the
                         // importer's, Q11) and its account's own name, so the list reads them again as stored — once
@@ -722,7 +738,6 @@ export default function ModalLayer() {
 
                         // POST new opps
                         if (newOpps.length > 0) {
-                            const oppsWithIds = newOpps.map(o => buildOpp(o, null));
                             onProgress(0, totalProgress);
                             const res = await bulk.postNew('/.netlify/functions/opportunities', oppsWithIds, { onProgress, progressTotal: totalProgress, stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
@@ -745,7 +760,6 @@ export default function ModalLayer() {
                         // "3 overwritten" — the count the CLIENT decided to send,
                         // never a number the server agreed with.
                         if (overwrites.length > 0) {
-                            const overwritesBuilt = overwrites.map(o => buildOpp(o, o._existingId));
                             const ow = await bulk.putBulk('/.netlify/functions/opportunities', overwritesBuilt, { onProgress, progressOffset: newOpps.length, progressTotal: totalProgress, stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
                             applyOverwrites(setOpportunities, overwritesBuilt, ow.appliedIds);

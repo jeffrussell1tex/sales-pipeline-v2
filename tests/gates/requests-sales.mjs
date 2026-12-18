@@ -69,6 +69,12 @@ export const REQUESTS = {
         { what: "a delete of another rep's lead (the owner words)", method: 'DELETE', userId: REP, rows: lead(OTHERS) },
         { what: "a delete of the caller's own lead is still an Admin's (the role words)", method: 'DELETE', userId: REP, rows: lead(MINE) },
         { what: 'a create naming a deactivated member (§0.365)', method: 'POST', userId: REP, body: { id: 'n1', company: 'Acme', assignedTo: 'Otto Crm2' }, rows: lead365(null) },
+        // §0.366 (Q1): a pick by id names the owner its window opened on — one the lead no longer has is a 409 `stale`
+        // naming who has it now, to a role that may assign it; a rep's reassignment refusal comes first, naming no one.
+        { what: 'a pick of the owner the lead has now, from one it no longer has — no move, taken (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: MINE, fromOwnerId: OTHERS }, rows: lead365(MINE) },
+        { what: 'a pick taking the caller\'s lead off, from an owner it no longer has (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: null, fromOwnerId: OTHERS }, rows: lead365(MINE) },
+        { what: 'an assign from none, the lead assigned since to another (§0.366, Auto-assign)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: MINE, fromOwnerId: null }, rows: lead365(OTHERS) },
+        { what: 'an assign from none, the lead still unassigned (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: OTHERS, fromOwnerId: null }, rows: lead365(null) },
     ],
     'lead-requests': [
         { what: 'a request by a caller on no roster', method: 'POST', userId: GONE, body: { id: 'x1', leadId: 'l1' }, rows: { leads: [{ id: 'l1', orgId: 'org_a', ownerId: null }] } },
@@ -114,6 +120,23 @@ export const REQUESTS = {
         { what: "a save of the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", method: 'PUT', userId: REP, body: { id: 'x1', nextSteps: 'Call' }, rows: takenOff, afterWrite: 'its write holds the read rule, so it touches no row; the deal is read again and is not found to her' },
         { what: "a team note on the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", method: 'PUT', userId: REP, body: { id: 'x1', note: { op: 'add', text: 'Hello' } }, rows: takenOff, afterWrite: 'its write holds the read rule, so it touches no row; the deal is read again and is not found to her' },
         { what: "a contact taken off the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", method: 'PUT', userId: REP, body: { id: 'x1', people: { op: 'remove', contactId: 'c1' } }, rows: withPeople(takenOff), afterWrite: 'its write holds the read rule, so it touches no row; the deal is read again and is not found to her' },
+        // §0.366 (Q1): a pick by id names the owner its window opened on — one the deal no longer has is a 409 `stale` with
+        // who has it now, to a role that may give it; a rep's own gate (dgate) and the ownership refusal come first.
+        { what: 'a pick of the owner the deal has now, from one it no longer has — no move, taken (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: MINE, fromOwnerId: OTHERS }, rows: deal365(MINE) },
+        { what: 'a pick handing the caller\'s deal on, from an owner it no longer has (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: OTHERS, fromOwnerId: null }, rows: deal365(MINE) },
+        { what: 'a pick from an owner the deal no longer has, the deal another\'s (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: MINE, fromOwnerId: null }, rows: deal365(OTHERS) },
+        { what: 'a pick handing the caller\'s deal on, from the owner it has (§0.366)', method: 'PUT', userId: REP, body: { id: 'x1', ownerId: OTHERS, fromOwnerId: MINE }, rows: deal365(MINE) },
+        // §0.366 (Q2 "Check whole file"): the deals import asks every part with ?check=true before the first write — the
+        // write's own answer, nothing written; a single body is no import's (400).
+        { what: 'a check of a bulk save handing a deal on (§0.366)', method: 'PUT', userId: REP, qs: { check: 'true' }, body: [{ id: 'x1', salesRep: 'Olive Crm2' }], rows: deal365(MINE) },
+        { what: 'a check of a bulk save that would be taken (§0.366)', method: 'PUT', userId: REP, qs: { check: 'true' }, body: [{ id: 'x1', nextSteps: 'Call' }], rows: deal365(MINE) },
+        { what: 'a check of one deal, not a list (§0.366)', method: 'PUT', userId: REP, qs: { check: 'true' }, body: { id: 'x1', nextSteps: 'Call' }, rows: deal365(MINE) },
+        { what: 'a check of a bulk create naming another member (§0.366)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'x2', opportunityName: 'New', salesRep: 'Olive Crm2', pipelineId: 'default' }], rows: made365 },
+        { what: 'a check of a bulk create of the caller\'s own (§0.366)', method: 'POST', userId: REP, qs: { check: 'true' }, body: [{ id: 'x2', opportunityName: 'New', pipelineId: 'default' }], rows: made365 },
+        { what: 'a check of one create, not a list (§0.366)', method: 'POST', userId: REP, qs: { check: 'true' }, body: { id: 'x2', opportunityName: 'New', pipelineId: 'default' }, rows: made365 },
+        // The write the check above asks, the same body: the bulk create's own owner rule (importerOwners — OPEN_ITEMS
+        // "Left by §0.365" (d), filed), answered alike — the check is the write's answer, never its own.
+        { what: 'a bulk create naming another member — the write the check asks (§0.366)', method: 'POST', userId: REP, body: [{ id: 'x2', opportunityName: 'New', salesRep: 'Olive Crm2', pipelineId: 'default' }], rows: made365 },
     ],
     'saved-reports': [
         { what: "sending another member's report", method: 'POST', userId: REP, qs: { action: 'deliver', id: 'x1' }, rows: report('user_crm2_other') },

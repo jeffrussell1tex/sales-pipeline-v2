@@ -13,7 +13,35 @@ import { ROLE_OPTIONS as ROLES } from '../../utils/roles.js';
 const ROLE_OPTIONS = ROLES.map(o => ({ value: o.value, label: `${o.label} — ${o.desc}` }));
 const KNOWN_ROLES = ROLE_OPTIONS.map(o => o.value);
 
-export default function UserModal({ user, settings: settingsProp, onClose, onSave, errorMessage, onDismissError, saving }) {
+// A notification switch — at module scope (state §0.366's rider; the house rule: never a component inside a component),
+// its data as props. Defined in the notifications tab's render, it was a new component each render: React unmounted and
+// mounted every switch on each keystroke elsewhere in the form.
+const Toggle = ({ label, desc, checked, onChange }) => (
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', padding: '0.75rem 0', borderBottom: `1px solid ${T.surface2}` }}>
+        <div>
+            <div style={{ fontSize: '0.875rem', fontWeight: '600', color: T.ink }}>{label}</div>
+            {desc && <div style={{ fontSize: '0.75rem', color: T.inkMid, marginTop: '2px' }}>{desc}</div>}
+        </div>
+        <button
+            type="button"
+            onClick={() => onChange(!checked)}
+            style={{
+                flexShrink: 0, width: '42px', height: '24px', borderRadius: '12px', border: 'none',
+                background: checked ? '#1c1917' : T.borderStrong, cursor: 'pointer', position: 'relative',
+                transition: 'background 0.2s',
+            }}
+            aria-pressed={checked}
+        >
+            <span style={{
+                position: 'absolute', top: '3px', left: checked ? '21px' : '3px',
+                width: '18px', height: '18px', borderRadius: '50%', background: T.surface,
+                transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+            }} />
+        </button>
+    </div>
+);
+
+export default function UserModal({ user, settings: settingsProp, onClose, onSave, errorMessage, errorField = null, onDismissError, saving }) {
     // Always use context settings to ensure territories/teams/verticals are current
     const { settings: contextSettings, escapeBlocked } = useApp();
     const settings = contextSettings || settingsProp;
@@ -140,7 +168,7 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                         <div className="form-group"><label>Company</label><input type="text" value={formData.company || ''} onChange={e => handleChange('company', e.target.value)} /></div>
                         <div className="form-group"><label>Department</label><input type="text" value={formData.department || ''} onChange={e => handleChange('department', e.target.value)} /></div>
                         <div className="form-group"><label>Work Location</label><input type="text" value={formData.workLocation || ''} onChange={e => handleChange('workLocation', e.target.value)} /></div>
-                        <div className="form-group"><label>Work Email</label><input type="email" value={formData.email || ''} onChange={e => handleChange('email', e.target.value)} style={errorMessage ? { borderColor: T.danger, background: `${T.danger}14` } : {}} /></div>
+                        <div className="form-group"><label>Work Email</label><input type="email" value={formData.email || ''} onChange={e => handleChange('email', e.target.value)} style={errorMessage && errorField === 'email' ? { borderColor: T.danger, background: `${T.danger}14` } : {}} /></div>
                         <div className="form-group"><label>Personal Email</label><input type="email" value={formData.personalEmail || ''} onChange={e => handleChange('personalEmail', e.target.value)} /></div>
                         <div className="form-group"><label>Work Phone</label><input type="tel" value={formData.phone || ''} onChange={e => handleChange('phone', e.target.value)} /></div>
                         <div className="form-group"><label>Mobile</label><input type="tel" value={formData.mobile || ''} onChange={e => handleChange('mobile', e.target.value)} /></div>
@@ -221,31 +249,6 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                     {activeUserTab === 'notifications' && (() => {
                         const smsPrefs = formData.smsNotifications || {};
                         const setSmsPrefs = (patch) => handleChange('smsNotifications', { ...smsPrefs, ...patch });
-
-                        const Toggle = ({ label, desc, checked, onChange }) => (
-                            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', padding: '0.75rem 0', borderBottom: `1px solid ${T.surface2}` }}>
-                                <div>
-                                    <div style={{ fontSize: '0.875rem', fontWeight: '600', color: T.ink }}>{label}</div>
-                                    {desc && <div style={{ fontSize: '0.75rem', color: T.inkMid, marginTop: '2px' }}>{desc}</div>}
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => onChange(!checked)}
-                                    style={{
-                                        flexShrink: 0, width: '42px', height: '24px', borderRadius: '12px', border: 'none',
-                                        background: checked ? '#1c1917' : T.borderStrong, cursor: 'pointer', position: 'relative',
-                                        transition: 'background 0.2s',
-                                    }}
-                                    aria-pressed={checked}
-                                >
-                                    <span style={{
-                                        position: 'absolute', top: '3px', left: checked ? '21px' : '3px',
-                                        width: '18px', height: '18px', borderRadius: '50%', background: T.surface,
-                                        transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-                                    }} />
-                                </button>
-                            </div>
-                        );
 
                         const smsEnabled = !!smsPrefs.enabled;
 

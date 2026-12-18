@@ -12,7 +12,7 @@
 // and the caller fresh, and hands in the two answers that compare text — `held` (the name sent is the text the row holds:
 // _ownership.mjs sendsHeldName) and `matches` (the members a typed name names: _lib.mjs membersNamed) — so the one copy
 // of each comparison stays where the record-owner ledger holds it.
-import { OWNER_NAME_KEYS } from './recordOwner.js';
+import { OWNER_NAME_KEYS, ownerShownOf, ownerWords } from './recordOwner.js';
 import { OWNER_NOT_MEMBER } from './importerOwner.js';
 import { restoredOwner } from './restoreOwner.js';
 
@@ -25,6 +25,10 @@ export const ambiguousWords = (count, name) =>
     `so the app cannot tell which one is meant. An Admin can rename one of them in ` +
     `Settings → Users; then choose the right person on this record and save again.`;
 
+// Each record and its owner field, as its screen names them (the moved words).
+export const OWNER_RECORD = Object.freeze({ opportunity: 'deal', task: 'task', lead: 'lead', contact: 'contact', account: 'account' });
+export const OWNER_FIELD = Object.freeze({ opportunity: 'Sales Rep', task: 'Assigned To', lead: 'assignee', contact: 'Assign Rep', account: 'owner' });
+
 export const OWNER_WORDS = Object.freeze({
     notMember: OWNER_NOT_MEMBER,
     // A deal's own words leave out the blank (the review of §0.365): the deal window refuses a blank Sales Rep, and a Sales
@@ -33,6 +37,9 @@ export const OWNER_WORDS = Object.freeze({
     invited: (name) => `"${name}" has been invited but has not joined yet, so they cannot own records. Choose another member, or save again once they accept the invitation.`,
     inactive: (name) => `"${name}" is deactivated in this organization, so they cannot be given records. An Admin can reactivate them in Settings → Users.`,
     stale: 'The name sent for the owner is not the member sent with it. Reload the record and choose the owner again.',
+    // A pick from a picker opened on another owner than the one stored now (step 5b, state §0.366; Jeff, 17 Dec, Q1 "Keep
+    // edits, name owner"): who has it now, by the record's own field.
+    moved: (entity, now) => `This ${OWNER_RECORD[entity] || 'record'}'s ${OWNER_FIELD[entity] || 'owner'} was changed to ${now} after you opened it, so your choice was not saved. Check the ${OWNER_FIELD[entity] || 'owner'} and save again.`,
     dealGate: 'Only managers and admins can give a deal to someone else or take its owner off. Name yourself, or leave the Sales Rep as it is.',
     leadAssign: 'Only managers and admins can assign leads to someone else. Leave the assignment blank to own the lead yourself.',
     leadReassign: 'Only managers and admins can change lead assignment. You can request an unassigned lead instead.',
@@ -44,7 +51,7 @@ export const OWNER_WORDS = Object.freeze({
 // A batch's words (the deals bulk save): the rows named by their deals (F1), never the people — the first five, then a count.
 export const OWNER_ROWS_WORDS = Object.freeze({
     ownerGate: 'Only managers and admins can give a deal to someone else or take its owner off. Nothing was saved. The rows that do:',
-    stale: 'These rows send an owner\'s name and a member that are not the same member. Nothing was saved. Reload and choose again; the rows:',
+    stale: 'These rows send an owner\'s name and a member that are not the same member, or an owner that changed after they were read. Nothing was saved. Reload and choose again; the rows:',
     ambiguous: 'These rows name an owner two or more members of this organization share; an Admin can rename one of them in Settings → Users. Nothing was saved. The rows:',
     notMember: 'These rows name an owner who is not a member of your organization. Nothing was saved. The rows:',
     invited: 'These rows name a member who has been invited but has not joined yet; they cannot own records until they accept. Nothing was saved. The rows:',
@@ -79,7 +86,10 @@ function namedOf({ entity, sent, stored, held }) {
     const idAnew = has(sent, 'ownerId') && (create ? sentId !== null : sentId !== storedId);
     const sentName = has(sent, nameKey) ? textOf(sent[nameKey]) : '';
     const nameAnew = has(sent, nameKey) && (create ? sentName !== '' : !held);
-    return { entity, nameKey, create, storedId, sentId, idAnew, sentName, nameAnew };
+    // The owner the screen opened with (step 5b): asked of an update that names the owner anew and sends it — a create, a
+    // restore and a save naming nothing never are.
+    const staleFrom = !create && has(sent, 'fromOwnerId') && idOf(sent.fromOwnerId) !== storedId;
+    return { entity, nameKey, create, storedId, sentId, idAnew, sentName, nameAnew, staleFrom };
 }
 
 // A Sales Rep's blank Sales Rep on a deal save is no clear: blank keeps the deal as it is (Q13 "blank = theirs").
@@ -94,12 +104,25 @@ export function ownerReads(ask) {
     if (repBlankKeeps(ask, n)) return { members: false, caller: false };
     const gated = !!ask.gate && !ask.canSeeAll;
     return {
-        members: (n.idAnew && n.sentId !== null) || (n.nameAnew && n.sentName !== ''),
+        // A stale from (step 5b): the roster, for the owner's name as it stands now.
+        members: (n.idAnew && n.sentId !== null) || (n.nameAnew && n.sentName !== '') || (n.staleFrom && (n.idAnew || n.nameAnew)),
         caller: gated && (ask.gate === 'deal' || n.create),
     };
 }
 
 const refused = (code, field, error, extra = {}) => ({ refused: { status: STATUS[code], code, field, error, ...extra } });
+
+// The owner a record holds now, for the moved words and the answer's `current` (step 5b): a member's name as the roster
+// holds it; else the name the record holds (a former member's, or a label no member holds); none, null. `words` as the
+// screens draw it (ownerWords), none "no one (unassigned)".
+export function ownerNowOf(stored, members, entity) {
+    const id = idOf(stored?.ownerId);
+    const m = typeof id === 'string' ? (members || []).find((x) => x.id === id) : null;
+    if (m) return { name: m.name || null, words: m.name || 'a member with no name' };
+    const shown = ownerShownOf(stored, new Map(), entity);
+    if (shown.kind === 'none') return { name: null, words: 'no one (unassigned)' };
+    return { name: shown.name || null, words: ownerWords(shown) };
+}
 
 /**
  * The decision.
@@ -160,6 +183,17 @@ export function decideOwner(ask) {
         if (gate === 'deal' && !(caller?.id && target.member?.id === caller.id)) return refused('ownerGate', field, OWNER_WORDS.dealGate);
         if (gate === 'lead' && n.create && !(caller?.id && target.member?.id === caller.id)) return refused('ownerGate', field, OWNER_WORDS.leadAssign);
         if (gate === 'lead' && !n.create && !(n.storedId && target.member?.id === n.storedId)) return refused('ownerGate', field, OWNER_WORDS.leadReassign);
+    }
+    // 5b. The owner the screen opened with (state §0.366; OPEN_ITEMS "Left by §0.365" (n), (o); Jeff, 17 Dec, Q1 "Keep edits,
+    //     name owner"): an update naming the owner anew, sent with the owner its picker opened on (`fromOwnerId`, null for
+    //     none), when that is not the owner stored now — someone changed it after the window opened — is refused 409 stale,
+    //     nothing written, with who has it now (`current`) so the window can say so and keep the member's pick and edits; a
+    //     second Save sends the adopted from. Asked only where something is named anew (step 3 returned first): a retry of a
+    //     pick that landed names nothing anew and is taken. After the rep gate, so a rep reads only "name yourself"; and every
+    //     endpoint asks its ownership and read rules first, so `current` is told only to a caller who may save the record.
+    if (n.staleFrom) {
+        const now = ownerNowOf(stored, members, n.entity);
+        return refused('stale', 'ownerId', OWNER_WORDS.moved(n.entity, now.words), { current: { ownerId: n.storedId, name: now.name } });
     }
     // 6. An id named anew and the name sent beside it are one member, or neither is written (graft 1: a window loaded
     //    before a reassignment sends its stale id beside the name typed) — the name the record holds too: until the pickers

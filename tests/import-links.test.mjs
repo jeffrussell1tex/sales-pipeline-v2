@@ -519,7 +519,7 @@ test("THE GUARD (state §0.216): the modal plans the contact and deal imports at
     assert.ok(contacts.includes('return settle(mergeReceipts(...phases, { ...emptyReceipt(), companies }), \'contact\');'), 'the companies never summed into the contacts');
     assert.ok(!contacts.includes('existingNames') && !contacts.includes('newCompanies'), 'no whole-list name compare left');
     const deals = ml.slice(ml.indexOf('onImportOpportunities={async'), ml.indexOf('onImportUsers={async'));
-    assert.ok(deals.includes('const { _link: link, ...csv } = o;') && deals.includes('return { ...row, account: link.name, accountId: link.id, ...(link.site ? { site: link.site } : {}) };'), "each deal by its account's id and own name, a site typed in full its Site Name");
+    assert.ok(deals.includes('const { _link: link, _row: fileRow, ...csv } = o;') && deals.includes('return { ...row, account: link.name, accountId: link.id, ...(link.site ? { site: link.site } : {}) };'), "each deal by its account's id and own name, a site typed in full its Site Name");
     assert.ok(deals.includes('currentUserId,'), 'Q11: the importer by id');
     assert.ok(deals.includes('if (created) loadOpportunities();') && deals.includes('phases.push(receiptFromUpdate(ow));') && deals.indexOf('if (created) loadOpportunities();') > deals.indexOf('phases.push(receiptFromUpdate(ow));'), 'the deals read again as stored — the owner and name the server stamped — once the overwrite is answered (the review of 3b)');
     assert.ok(deals.includes('if (!isClean(receipt) && created) loadOpportunities();'), 'and before a failure is said');

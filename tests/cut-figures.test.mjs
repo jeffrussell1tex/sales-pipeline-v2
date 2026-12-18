@@ -417,8 +417,9 @@ test('CF3 Leads → Distribute Leads: the bars are scaled to every rep\'s load, 
     assert.equal(LOAD_SHOWN, 8);
     const loads = [0, 1, 1, 2, 2, 3, 3, 4, 20, 25];
     const reps = loads.map((_, i) => ({ id: `usr_cut_l${i}`, name: `Rep ${String.fromCharCode(65 + i)}` }));
-    const leads = reps.flatMap((r, i) => Array.from({ length: loads[i] }, (_, k) => ({ id: `lead_${i}_${k}`, ownerId: r.id })));
-    const draw = (rs, ls) => renderToStaticMarkup(createElement(DistributePanel, { leads: ls, reps: rs, onSaveLead: () => {}, canDistribute: false, onShowUnassigned: () => {} }));
+    // Each lead its org's, and the panel the org's (since §0.366 a rep's load is the leads they own in the org, isOwnedBy).
+    const leads = reps.flatMap((r, i) => Array.from({ length: loads[i] }, (_, k) => ({ id: `lead_${i}_${k}`, ownerId: r.id, orgId: 'org_cf' })));
+    const draw = (rs, ls) => renderToStaticMarkup(createElement(DistributePanel, { leads: ls, reps: rs, orgId: 'org_cf', onSaveLead: () => {}, canDistribute: false, onShowUnassigned: () => {} }));
     const html = draw(reps, leads);
     const t = textOf(html);
     for (const n of ['Rep A', 'Rep H']) assert.ok(t.includes(` ${n} `), `drawn: ${n}`);

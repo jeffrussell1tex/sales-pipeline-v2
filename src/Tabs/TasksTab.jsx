@@ -4,6 +4,7 @@ import { useApp } from '../AppContext';
 import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
+import { statusMove } from '../utils/taskStatus.js';
 import { maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { isoLocal, shortDayLabel } from '../utils/dateLocal';
@@ -171,12 +172,14 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
         setSnoozeOpen(false);
         if (!canEdit) return;
         const { source, when, ...row } = task;   // the feed's keys stay out of the body and out of the rollback
-        const updated = { ...row, dueDate: newDate, status: 'Open', completed: false };
+        // The move alone is sent (state §0.366, CRITIQUE G7): the whole row sent the list copy's owner and links back.
+        const move = { dueDate: newDate, ...statusMove(task, 'Open', isoLocal(new Date())) };
+        const updated = { ...row, ...move };
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         setTasks(prev => prev.map(t => t.id === task.id ? updated : t));
         // The ok check first, the house words (taskWriteAnswer, §0.245): a refusal threw 'HTTP ' + status and
         // put the row back without a word. The rollback puts back only this press's own copy, by identity.
-        const answer = await taskWriteAnswer(() => dbFetch('/.netlify/functions/tasks', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updated) }));
+        const answer = await taskWriteAnswer(() => dbFetch('/.netlify/functions/tasks', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: task.id, ...move }) }));
         if (!stillOrg(askedOrg)) return;
         if (!answer.ok && answer.unknown) { onRefused(task, maybeSaid('It', 'snoozed', answer.error)); return; }   // kept (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)
         if (!answer.ok) {

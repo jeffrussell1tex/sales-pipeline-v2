@@ -2,8 +2,11 @@ import { useState } from 'react';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 
-export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCreatedRepName, editingUser, setEditingUser, setShowUserModal }) {
+export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCreatedRepId, editingUser, setEditingUser, setShowUserModal }) {
     const [userModalError, setUserModalError] = useState(null);
+    // The field a refusal names (`body.field`), beside its words (state §0.366's rider): Work Email was drawn red for any
+    // refusal — a role or a team refused read as the address. Read only while an error stands.
+    const [userModalErrorField, setUserModalErrorField] = useState(null);
     const [userModalSaving, setUserModalSaving] = useState(false);
 
     const handleAddUser = () => {
@@ -19,6 +22,7 @@ export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCr
     const handleSaveUser = async (userData) => {
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         setUserModalError(null);
+        setUserModalErrorField(null);
         setUserModalSaving(true);
         if (editingUser) {
             // Not what the form only shows (team, territory and vertical are Team Builder's), nor what is not its
@@ -37,6 +41,7 @@ export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCr
                     const body = await res.json().catch(() => null);
                     if (!stillOrg(askedOrg)) return;
                     setUserModalError(writeRefusal(res, body, 'The member').words);
+                    setUserModalErrorField(typeof body?.field === 'string' ? body.field : null);
                     setUserModalSaving(false);
                     return;
                 }
@@ -75,6 +80,7 @@ export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCr
                     const body = await res.json().catch(() => null);
                     if (!stillOrg(askedOrg)) return;
                     setUserModalError(writeRefusal(res, body, 'The member').words);
+                    setUserModalErrorField(typeof body?.field === 'string' ? body.field : null);
                     setUserModalSaving(false);
                     return;
                 }
@@ -94,7 +100,7 @@ export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCr
                     users: [...(prev.users || []), savedUser]
                 }));
                 if (showModal) {
-                    setLastCreatedRepName(savedUser.name || payload.name);
+                    setLastCreatedRepId(savedUser.id);   // by id (state §0.366): a namesake is never picked in their place
                 }
                 setShowUserModal(false);
                 setUserModalError(null);
@@ -110,6 +116,7 @@ export function useUserHandlers({ setSettings, showConfirm, showModal, setLastCr
 
     return {
         userModalError, setUserModalError,
+        userModalErrorField,
         userModalSaving, setUserModalSaving,
         handleAddUser,
         handleEditUser,

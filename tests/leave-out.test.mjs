@@ -89,7 +89,8 @@ test('THE GUARD: each of the four save screens builds its Save through leaveOut,
 test('the contact rail: an untouched Company is left out of an edit, never of a new contact', () => {
     const r = code(read('src/components/rails/ContactRail.jsx'));
     assert.ok(r.includes("import { leaveOut } from '../../utils/leaveOut.js';"));
-    assert.ok(r.includes("        }, !isNew && link.untouched ? ['company', 'accountId'] : []);\n"));
+    // Moved in §0.366: an edit leaves out the owner too, unless a member was picked (ownerSaveOf's `leave`).
+    assert.ok(r.includes("        }, isNew ? [] : [...(link.untouched ? ['company', 'accountId'] : []), ...own.leave]);\n"));
     assert.ok(r.includes('await handleSaveContact(saveData, {'), 'the data as marked is what the hook sends');
 });
 
@@ -112,6 +113,7 @@ test('the task rail: an edit leaves out each untouched link — Account, Opportu
     assert.ok(r.includes("import { leaveOut } from '../../utils/leaveOut.js';"));
     assert.ok(r.includes(
         "        }, isNew ? [] : [\n" +
+        "            ...own.leave,\n" +   // the owner, unless a member was picked (§0.366)
         "            ...(links.untouched.account ? ['accountId'] : []),\n" +
         "            ...(links.untouched.deal ? ['opportunityId'] : []),\n" +
         "            ...(links.untouched.contacts ? ['contacts', 'contactId'] : []),\n" +
@@ -139,7 +141,8 @@ test('the deal window: an edit leaves out an untouched Account (and its Site Nam
     // The close date the window opened with, taken once from the form as it opened — an undated deal opens on today.
     assert.ok(m.includes("    const closeSeed = useRef(formData.forecastedCloseDate ?? '').current;"));
     assert.equal(count(m, 'closeSeed = useRef('), 1);
-    assert.ok(m.includes('        onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id,'));
+    // Moved in §0.366: the save's answer kept — a stale refusal names who has the deal now.
+    assert.ok(m.includes('        const answered = onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id,'));
 });
 
 test('THE GUARD (the fix review): the activities PUT keeps both contact columns as stored when the body names neither — sanitize rebuilds contactId from the list', () => {

@@ -192,7 +192,8 @@ const save = async (held, form, stored) => {
     for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
     return did;
 };
-const HELD = { id: 'd1', opportunityName: 'D', stage: 'Proposal', salesRep: 'Karen Rep', createdDate: '2026-01-01', stageChangedDate: '2026-01-01' };
+// An owner by id since §0.366: the stage texts go to a deal with an owner by its id (CRITIQUE G8), never a name.
+const HELD = { id: 'd1', opportunityName: 'D', stage: 'Proposal', salesRep: 'Karen Rep', ownerId: 'usr_karen', createdDate: '2026-01-01', stageChangedDate: '2026-01-01' };
 
 test("an edit that leaves the stage out sends nothing that follows one, and acts on the deal as stored — RUN", async () => {
     const untouched = (more = {}) => leaveOut({ ...HELD, notes: 'x', ...more }, ['stage', 'probability', 'account']);

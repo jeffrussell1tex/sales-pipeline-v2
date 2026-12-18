@@ -115,6 +115,12 @@ export const NETWORK_ERROR = 'The server could not be reached.';
 // wordless answer — so the write may have landed: the screen keeps the change and says so (maybeSaid), never "Not saved".
 // Only a 4xx in the server's own words (heardRefusal) is a refusal that wrote nothing. landed: a 409 saying the record
 // is already stored in this org (landedBefore) — an earlier press of the same create landed.
+// The owner a 409 stale names as the record's now (state §0.366): { ownerId, name } in the server's words, else null.
+export const currentOwnerOf = (status, body) => {
+    const c = body?.current;
+    if (status !== 409 || body?.code !== 'stale' || !c || typeof c !== 'object' || !('ownerId' in c)) return null;
+    return { ownerId: typeof c.ownerId === 'string' && c.ownerId ? c.ownerId : null, name: typeof c.name === 'string' && c.name.trim() ? c.name : null };
+};
 const bodyOf = async (res) => { try { return await res.json(); } catch { return null; } };
 export const dbWrite = async (url, options) => {
     try {
@@ -122,7 +128,10 @@ export const dbWrite = async (url, options) => {
         if (res.ok) return { ok: true, status: res.status, error: null, data: await bodyOf(res) };
         const body = await bodyOf(res);
         // The refusal's code too (state §0.282): a Delete refused as 'merged' reads its list again, never puts its stale row back.
-        return { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body) };
+        // Who has the record now (state §0.366): a pick refused because the owner changed after the window opened names them.
+        const current = currentOwnerOf(res.status, body);   // named only on a stale owner's refusal
+        const refused = { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body) };
+        return current ? { ...refused, current } : refused;
     } catch (err) {
         return { ok: false, status: 0, error: NETWORK_ERROR, unknown: true, landed: false };
     }

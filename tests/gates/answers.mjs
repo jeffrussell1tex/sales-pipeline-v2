@@ -99,6 +99,11 @@ export const ANSWERS = {
             ["a save naming a name no member holds (§0.365)", "400 400 400 disp tech ro unk out"],
             ["a create naming a name no member holds", "400 400 400 disp tech ro unk out"],
             ["a save naming a deactivated member", "400 400 400 disp tech ro unk out"],
+            // §0.366 review: the accounts PUT answers a from too (step 5b, shared) — a rep's ownership refusal first, naming no one.
+            ["a pick of the owner the record has now, from one it no longer has — no move, taken (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a pick taking the owner off the caller's record, from an owner it no longer has (§0.366)", "409 409 409 disp tech ro unk out"],
+            ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
+            ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -293,6 +298,12 @@ export const ANSWERS = {
             ["a save naming a name no member holds (§0.365)", "400 400 400 disp tech ro unk out"],
             ["a create naming a name no member holds", "400 400 400 disp tech ro unk out"],
             ["a save naming a deactivated member", "400 400 400 disp tech ro unk out"],
+            // §0.366 (Q1 "Keep edits, name owner"): a pick names the owner its window opened on — a move from one the record no
+            // longer has is a 409 `stale` naming who has it now; a rep's refusal of another's record comes first, naming no one.
+            ["a pick of the owner the record has now, from one it no longer has — no move, taken (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a pick taking the owner off the caller's record, from an owner it no longer has (§0.366)", "409 409 409 disp tech ro unk out"],
+            ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
+            ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
             ["a rep naming a name two members hold on another rep's contact", "409 409 own disp tech ro unk out"],
         ],
         also: {
@@ -602,6 +613,12 @@ export const ANSWERS = {
             ["a delete of another rep's lead (the owner words)", "200 role own disp tech ro unk out"],
             ["a delete of the caller's own lead is still an Admin's (the role words)", "200 role role disp tech ro unk out"],
             ["a create naming a deactivated member (§0.365)", "400 400 assign disp tech ro unk out"],
+            // §0.366: a move from an owner the lead no longer has is a 409 `stale` naming who has it now; a rep's reassignment
+            // and ownership refusals come first. Auto-assign's from none: a lead assigned since is refused, never handed on.
+            ["a pick of the owner the lead has now, from one it no longer has — no move, taken (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a pick taking the caller's lead off, from an owner it no longer has (§0.366)", "409 409 reassign disp tech ro unk out"],
+            ["an assign from none, the lead assigned since to another (§0.366, Auto-assign)", "409 409 own disp tech ro unk out"],
+            ["an assign from none, the lead still unassigned (§0.366)", "200 200 reassign disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -659,6 +676,21 @@ export const ANSWERS = {
             ["a save of the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", "own own 404 disp tech ro unk out"],
             ["a team note on the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", "409 409 404 disp tech ro unk out"],
             ["a contact taken off the caller's own deal whose owner is taken off before its write, where the org hides unassigned deals", "409 409 404 disp tech ro unk out"],
+            // §0.366 (Q1): a move from an owner the deal no longer has is a 409 `stale` with who has it now — a rep's own gate
+            // (dgate) and the ownership refusal first, so a rep is never handed `current`.
+            ["a pick of the owner the deal has now, from one it no longer has — no move, taken (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a pick handing the caller's deal on, from an owner it no longer has (§0.366)", "409 409 dgate disp tech ro unk out"],
+            ["a pick from an owner the deal no longer has, the deal another's (§0.366)", "409 409 own disp tech ro unk out"],
+            ["a pick handing the caller's deal on, from the owner it has (§0.366)", "200 200 dgate disp tech ro unk out"],
+            // §0.366 (Q2 "Check whole file"): ?check=true answers what the bulk write would — the same refusals, a 200
+            // { checked } where it would be taken, nothing written; one deal, not a list, is no check (400).
+            ["a check of a bulk save handing a deal on (§0.366)", "200 200 dgrows disp tech ro unk out"],
+            ["a check of a bulk save that would be taken (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a check of one deal, not a list (§0.366)", "400 400 400 disp tech ro unk out"],
+            ["a check of a bulk create naming another member (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a check of a bulk create of the caller's own (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a check of one create, not a list (§0.366)", "400 400 400 disp tech ro unk out"],
+            ["a bulk create naming another member — the write the check asks (§0.366)", "201 201 201 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -856,6 +888,12 @@ export const ANSWERS = {
             ["a save naming a name no member holds (§0.365)", "400 400 400 disp tech ro unk out"],
             ["a create naming a name no member holds", "400 400 400 disp tech ro unk out"],
             ["a save naming a deactivated member", "400 400 400 disp tech ro unk out"],
+            // §0.366 (Q1 "Keep edits, name owner"): a pick names the owner its window opened on — a move from one the record no
+            // longer has is a 409 `stale` naming who has it now; a rep's refusal of another's record comes first, naming no one.
+            ["a pick of the owner the record has now, from one it no longer has — no move, taken (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a pick taking the owner off the caller's record, from an owner it no longer has (§0.366)", "409 409 409 disp tech ro unk out"],
+            ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
+            ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
             ["a delete's Undo of a task whose owner is deactivated", "201 201 201 disp tech ro unk out"],
         ],
         also: {

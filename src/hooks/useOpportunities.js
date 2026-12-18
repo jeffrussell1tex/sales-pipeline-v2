@@ -1,9 +1,10 @@
 import { useState, useRef } from 'react';
 import { readList } from '../utils/listLoads.js';
-import { dbFetch, dbWrite, requestOrg, stillOrg, stopped, NETWORK_ERROR } from '../utils/storage';
+import { dbFetch, dbWrite, requestOrg, stillOrg, stopped, NETWORK_ERROR, currentOwnerOf } from '../utils/storage';
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { leaveOut, LEFT_OUT } from '../utils/leaveOut.js';   // what an untouched stage takes with it (state §0.300)
 import { dealBody } from '../utils/dealNotes.js';
+import { lostMovedWords } from '../utils/ownerPicks.js';   // the Closed Lost dialog's own stale words (the review of §0.366)
 import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 
 // Fire-and-forget SMS for deal assignments and stage changes. The event and
@@ -162,30 +163,37 @@ export function useOpportunities(deps) {
         if (editingOpp && editingOpp.id) {
             const updatedOpp = { ...enrichedData, id: editingOpp.id };
             setOppModalSaving(true); setOppModalError(null);
-            dbFetch('/.netlify/functions/opportunities', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dealBody(sentBody(updatedOpp))) })   // the links nobody touched left out (§0.198); never the notes or the stage history — the server keeps the one and writes the other (§0.236)
+            // Answers { current } when the owner changed after the window opened (state §0.366): the window adopts it.
+            return dbFetch('/.netlify/functions/opportunities', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dealBody(sentBody(updatedOpp))) })   // the links nobody touched left out (§0.198); never the notes or the stage history — the server keeps the one and writes the other (§0.236)
                 .then(async res => {
                     // The ok check first, the house words (state §0.245, docs/design/refusal-sweep 1c; Jeff's Q3): a 502's page
                     // said "…Please check your connection" though the server answered, and a refusal with no words a fallback.
                     // Only a 4xx in the server's words wrote nothing; any other refused answer may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
-                    if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; setOppModalError(writeRefusal(res, body, `"${dealName}"`).words); return; }
+                    if (!res.ok) {
+                        const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
+                        setOppModalError(writeRefusal(res, body, `"${dealName}"`).words);
+                        const current = currentOwnerOf(res.status, body);   // who has the deal now (Q1 "Keep edits, name owner")
+                        return current ? { current } : undefined;
+                    }
                     const data = await res.json().catch(() => ({}));
                     if (!stillOrg(askedOrg)) return;
                     setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));
                     if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));   // a pipeline picked in this save (state §0.297)
                     addAudit('update', 'opportunity', editingOpp.id, enrichedData.opportunityName || enrichedData.account || editingOpp.id, enrichedData.account || '');
-                    // SMS: rep reassigned
-                    if (enrichedData.salesRep && prevOpp?.salesRep !== enrichedData.salesRep) {
+                    const landed = data.opportunity || shownRow(updatedOpp);   // the deal as stored: its stage, not this window's copy (state §0.300)
+                    // SMS: rep reassigned — by id (state §0.366, CRITIQUE G8): a save that sent the owner, landing on another
+                    // member than the copy held.
+                    if ('ownerId' in sentBody(updatedOpp) && landed.ownerId && landed.ownerId !== (prevOpp?.ownerId ?? null)) {
                         fireMentionSms({ type: 'dealAssigned', recordId: editingOpp.id });
                     }
                     // SPIFF: offer a claim on any Closed Won save that still has
                     // an unclaimed active SPIFF. deps.onDealWon no-ops when there
                     // is nothing to claim.
-                    const landed = data.opportunity || shownRow(updatedOpp);   // the deal as stored: its stage, not this window's copy (state §0.300)
                     if (landed.stage === 'Closed Won') {
                         deps.onDealWon?.({ ...landed, id: editingOpp.id });
                     }
                     // SMS: stage changed
-                    if (stageChanged && enrichedData.salesRep) {
+                    if (stageChanged && landed.ownerId) {   // a deal with an owner, by id (§0.366)
                         if (enrichedData.stage === 'Closed Won') {
                             fireMentionSms({ type: 'dealClosedWon', recordId: editingOpp.id });
                         } else {
@@ -222,8 +230,8 @@ export function useOpportunities(deps) {
                     if (data) setOpportunities(prev => [...prev, data.opportunity || keptNew]);
                     if (data) deps.onDealElsewhere?.(data.opportunity || keptNew);   // made in a pipeline that is not on screen: said (state §0.297) — not one an earlier press made, its pill since moved
                     addAudit('create', 'opportunity', newId, enrichedData.opportunityName || enrichedData.account || newId, enrichedData.account || '');
-                    // SMS: deal assigned to rep on creation
-                    if (enrichedData.salesRep) {
+                    // SMS: deal assigned to rep on creation — the owner it landed with, by id (§0.366)
+                    if ((data?.opportunity || keptNew).ownerId) {
                         fireMentionSms({ type: 'dealAssigned', recordId: newId });
                     }
                     setShowModal(false); setOppModalError(null);
@@ -272,6 +280,13 @@ export function useOpportunities(deps) {
             if (!r.ok && r.unknown) return { ok: false, error: maybeSaid('It', 'saved as Closed Lost', r.error), unknown: true };
             if (!r.ok) {
                 setOpportunities(prev => prev.map(o => (o === shown && before ? before : o)));   // never show what was not stored; nothing else is undone — a list read again since keeps what it holds
+                // The owner changed after the window opened (state §0.366, Q1): the dialog says who has it now, and its
+                // next press gives the deal to the pick — the from adopted. In the dialog's own words: it has no Sales Rep
+                // to check, and the window is closed (the review of §0.366).
+                if (r.current && 'fromOwnerId' in sentBody(updatedOpp)) {
+                    setLostReasonModal((m) => (m ? { ...m, pendingFormData: { ...m.pendingFormData, fromOwnerId: r.current.ownerId } } : m));
+                    return { ok: false, error: lostMovedWords(r.current) };
+                }
                 return { ok: false, error: `Not saved as Closed Lost — ${r.error}` };   // the dialog says why; no audit
             }
             // The list takes the deal as stored — the account and id the server kept (a new

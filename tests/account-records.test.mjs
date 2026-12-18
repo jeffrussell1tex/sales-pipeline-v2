@@ -261,8 +261,9 @@ test('statusMove: a task\'s Status, its completed flag and the day it was done m
     once(rail, "            ...statusMove(isNew ? null : task, formData.status || 'Open', todayLocal()),");
     assert.ok(rail.indexOf('            ...formData,') < rail.indexOf("            ...statusMove(isNew ? null : task") && rail.includes('            ...formData,'), 'after the form, so it decides');
     const hook = read('src/hooks/useTasks.js');
-    once(hook, '            next = { ...current, ...statusMove(current, newStatus, today) };   // the Status, the flag and the day together (taskStatus.js, state §0.339)');
-    once(hook, "            next = { ...current, ...statusMove(current, wasCompleted ? 'Open' : 'Completed', today) };");
+    // Moved in §0.366 (CRITIQUE G7): one move for the toggle and a named status, sent alone with the id.
+    once(hook, "        const move = statusMove(current, newStatus !== undefined ? newStatus : (wasCompleted ? 'Open' : 'Completed'), today);");
+    once(hook, '            body: JSON.stringify({ id: taskId, ...move }),');
 });
 
 test('accountBook: each lane is the set its See all opens, Dormant says what it lists, today sorts first, and the Export follows the view ("Fix them")', () => {

@@ -16,7 +16,12 @@ import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel } from '../..
 import { leaveOut } from '../../utils/leaveOut.js';
 import { statusMove } from '../../utils/taskStatus.js';
 import { todayLocal } from '../../utils/dateLocal.js';
-import { ownerPickNamesOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
+// Assigned To by id (state §0.366; Q17 A): every member who may own a task, the held one drawn as itself; a save sends the
+// member's id and the owner the rail opened on, never a name.
+import { taskOwnerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf } from '../../utils/ownerPicks.js';
+import { ownerIdOf, ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
+import { pressNoticeOf, notesEdited } from '../../utils/pressNotice.js';
+import OwnerSelect from '../ui/OwnerSelect.jsx';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -114,9 +119,10 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
 }
 
 const STATUS_COLORS = {
-    'Open':       { bg: 'rgba(58,90,122,0.1)',  color: '#2a2622' },
-    'In-Process': { bg: 'rgba(184,115,51,0.1)', color: '#6b4820' },
-    'Completed':  { bg: 'rgba(77,107,61,0.1)',  color: '#2e4a24' },
+    // `background`, the CSS property the pill spreads (`bg` drew none; §0.366's rider).
+    'Open':       { background: 'rgba(58,90,122,0.1)',  color: '#2a2622' },
+    'In-Process': { background: 'rgba(184,115,51,0.1)', color: '#6b4820' },
+    'Completed':  { background: 'rgba(77,107,61,0.1)',  color: '#2e4a24' },
 };
 
 const PRIORITY_COLORS = {
@@ -153,6 +159,7 @@ export default function TaskRail() {
         taskModalSaving,
         userRole,
         escapeBlocked,
+        myIdHere,
     } = useApp();
 
     const isNew     = taskRailId === 'new';
@@ -173,7 +180,10 @@ export default function TaskRail() {
     const [accountHeldId, setAccountHeldId] = useState('');
     const [oppHeldId,     setOppHeldId]     = useState('');
     const seedRef = useRef(NO_TASK_SEED);
-    const [assignSearch,  setAssignSearch]  = useState('');
+    // The member picked, by app id (state §0.366): '' none; the held value a name no member holds. `openedOwner`: the owner
+    // the rail opened on, sent as `fromOwnerId` with a pick — a stale refusal adopts who has it now (Q1).
+    const [ownerPick, setOwnerPick] = useState('');
+    const openedOwner = useRef(null);
     const [dirty,         setDirty]         = useState(false);
     const [saveError,     setSaveError]     = useState(null);
     // A refused Save says why in the banner at the top of the body, out of sight once the rail
@@ -194,6 +204,8 @@ export default function TaskRail() {
     const [completing,       setCompleting]       = useState(false);   // a press is out: the prompt's buttons wait
     const completingRef = useRef(false);   // the same, read at the press — before React has drawn the wait
     const pressGen = useRef(0);   // the rail's opens: a press touches only the one it began on (§0.199's third re-check)
+    // Notes this rail's prompt holds refused, with their words and links as last sent (§0.366's rider): its close hands them on.
+    const leftNotes = useRef(null);
 
     // Seed form when rail opens
     useEffect(() => {
@@ -214,7 +226,12 @@ export default function TaskRail() {
         setSelectedContacts(opened.chips);
         setAccountSearch(opened.account.text);
         setAccountHeldId(opened.account.id);
-        setAssignSearch(src.assignedTo || '');
+        // A new task opens on its seed's member when they may own it, else the viewer — what a create naming no one is
+        // (the server's); an edit on its owner (§0.366).
+        const opts = taskOwnerOptionsOf(settings?.users);
+        const startNew = [ownerIdOf(src), myIdHere].find((id) => id && opts.some((o) => o.value === id)) || '';
+        setOwnerPick(isNew ? startNew : openedOwnerOf(src, 'task'));
+        openedOwner.current = isNew ? null : openedOwnerOf(src, 'task');
         setDirty(false);
         setSaveError(null);
         setTaskModalError?.(null);
@@ -236,8 +253,16 @@ export default function TaskRail() {
         pressGen.current += 1;
         completingRef.current = false;
         setCompleting(false);
-        return () => { pressGen.current += 1; };
-    }, [taskRailId, taskRailMode]);
+        return () => {
+            pressGen.current += 1;
+            // Notes refused on this rail's prompt, left there as the rail closes or moves on (state §0.366's rider; OPEN_ITEMS
+            // 4.2): they go to a notice of the press's shape — the words, and the notes with a way to log them — never lost
+            // with the prompt. In the org they were refused in alone.
+            const left = leftNotes.current;
+            leftNotes.current = null;
+            if (left && stillOrg(left.org)) setPressNotices?.((list) => [...list, pressNoticeOf(left.title, left.words, left.refused)]);
+        };
+    }, [taskRailId, taskRailMode]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if (refusals || taskModalError) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -245,11 +270,13 @@ export default function TaskRail() {
 
     // ── Derived lists ─────────────────────────────────────────────────────────
     const taskTypes  = settings?.taskTypes || ['Call', 'Meeting', 'Email', 'Demo', 'Follow-up'];
-    // The members a task may be given (state §0.365's review; src/utils/ownerPicks.js): active and joined — the server refuses
-    // any other named anew. The assignee the task holds that they leave out is drawn as itself, disabled (§0.320): its chip,
-    // said beside it; an untouched save keeps it.
-    const allRepNames = ownerPickNamesOf(settings?.users);
-    const heldAssignee = !isNew && task ? heldOwnerPick(task.assignedTo, allRepNames) : null;
+    // The members a task may be given (state §0.366; Q17 A): every active joined member, namesakes told apart — the server
+    // refuses any other named anew. The owner the task holds that they leave out is drawn as itself, disabled (§0.320); an
+    // untouched save keeps it.
+    const ownerOpts = taskOwnerOptionsOf(settings?.users);
+    const heldOwner = !isNew && task ? heldOwnerOption(task, 'task', ownerOpts, settings?.users) : null;
+    // Who has it, drawn by id: the member's name now (ownerWords).
+    const ownerShown = task ? ownerShownOf(task, rosterById(settings?.users), 'task') : null;
     const dealOptions = (opportunities || []).filter(o => !!dealText(o));   // each deal its own row, told apart by "<account> · <stage>" (D9)
 
     // Activities related to this task
@@ -297,18 +324,20 @@ export default function TaskRail() {
         });
         if (links.error) { refuse(links.error); return; }
 
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'task' });
         const saveData = leaveOut({
             ...formData,
             // The Status select moves the completed flag and the day it was done with it (taskStatus.js, state §0.339):
             // it wrote the Status alone — no task.completed rule ran, and the account read the due day as the touch.
             ...statusMove(isNew ? null : task, formData.status || 'Open', todayLocal()),
             id:            isNew ? newTaskId : formData.id,
-            assignedTo:    assignSearch,
+            ...own.set,   // the owner by id (§0.366): a pick and the owner it opened on; a create's name blank (A3)
             opportunityId: links.opportunityId,
             contacts:      links.contacts,
             contactId:     links.contactId,
             accountId:     links.accountId,
         }, isNew ? [] : [
+            ...own.leave,
             ...(links.untouched.account ? ['accountId'] : []),
             ...(links.untouched.deal ? ['opportunityId'] : []),
             ...(links.untouched.contacts ? ['contacts', 'contactId'] : []),
@@ -316,7 +345,7 @@ export default function TaskRail() {
 
         const editingTaskForSave = isNew ? null : task;
 
-        await handleSaveTask(saveData, {
+        const answered = await handleSaveTask(saveData, {
             editingTask: editingTaskForSave,
             setShowTaskModal: (open) => {
                 if (!open) {
@@ -334,6 +363,9 @@ export default function TaskRail() {
             },
             opportunities,
         });
+        // Changed by someone else after the rail opened (Q1 "Keep edits, name owner"): the rail stays in edit with every edit
+        // and the pick, the words kept, and the owner it opened on is now theirs — a second Save gives it to the pick.
+        if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
     };
 
     // Nothing while the save is out (state §0.252; guide §18b80 rule 4): a Discard then closed a new record's rail, or
@@ -345,6 +377,8 @@ export default function TaskRail() {
         } else {
             const src = { ...EMPTY_TASK, ...(task || {}) };
             setFormData(src);
+            setOwnerPick(openedOwnerOf(src, 'task'));
+            openedOwner.current = openedOwnerOf(src, 'task');
             setTaskRailMode('view');
             setDirty(false);
             setSaveError(null);
@@ -389,8 +423,13 @@ export default function TaskRail() {
         // Said on the prompt the press began on — or, the rail moved on, in a notice of the press's own, kept until
         // its ✕ or an org switch, with the notes refused and a way to log them: the app's one toast slot is shared,
         // and a later toast replaced the words, a delete's Undo with them (state §0.199's fifth re-check).
-        const say = (words, refused) => (here() ? setCompletionError(words)
-            : setPressNotices?.((list) => [...list, { id: 'press_' + crypto.randomUUID(), title: task.title || 'A task', words, refused: refused || null }]));
+        const say = (words, refused) => {
+            if (!here()) { setPressNotices?.((list) => [...list, pressNoticeOf(task.title || 'A task', words, refused)]); return; }
+            setCompletionError(words);
+            // Kept for the notice the rail's close hands them to, while they stand in the prompt (§0.366's rider).
+            leftNotes.current = refused ? { title: task.title || 'A task', words, refused, org: askedOrg } : null;
+        };
+        if (here()) leftNotes.current = null;   // a press sends the prompt's notes again: none left until it says so
         // 1. Mark task complete — MUST await: this persists to the DB, and
         // closeRail() below unmounts the rail and triggers a task reload. Not
         // awaiting races the PUT against the reload, so the completion is lost.
@@ -562,7 +601,8 @@ export default function TaskRail() {
             </div>
 
             {/* ── Quick-action bar (view mode) ──────────────────────────────── */}
-            {!isEditing && task && !task.completed && (
+            {/* A role that may not edit (ReadOnly, Dispatcher) is offered neither (state §0.191; §0.366's rider). */}
+            {!isEditing && task && !task.completed && canEditCrm(userRole) && (
                 <div style={{ display: 'flex', gap: 8, padding: '10px 16px', background: T.surface2, borderBottom: `1px solid ${T.border}`, flexShrink: 0 }}>
                     <button onClick={handleComplete}
                         style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 6px', background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 12, fontWeight: 600, color: T.ok, cursor: 'pointer', fontFamily: T.sans }}>
@@ -597,7 +637,7 @@ export default function TaskRail() {
 
                         <div style={{ marginBottom: 14 }}>
                             <label style={{ display: 'block', fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 4 }}>Notes <span style={{ fontWeight: 400, textTransform: 'none', color: T.inkMuted }}>(optional)</span></label>
-                            <textarea value={completionNotes} onChange={e => setCompletionNotes(e.target.value)} readOnly={completing}
+                            <textarea value={completionNotes} onChange={e => { setCompletionNotes(e.target.value); leftNotes.current = notesEdited(leftNotes.current, e.target.value); }} readOnly={completing}
                                 rows={4} placeholder="What was discussed? Any next steps?"
                                 autoFocus
                                 style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', resize: 'vertical' }}
@@ -611,7 +651,7 @@ export default function TaskRail() {
                         )}
 
                         <div style={{ display: 'flex', gap: 8 }}>
-                            <button onClick={() => { setCompletionPrompt(false); setCompletionNotes(''); notesIdRef.current = null; setCompletionError(''); }} disabled={completing}
+                            <button onClick={() => { setCompletionPrompt(false); setCompletionNotes(''); notesIdRef.current = null; setCompletionError(''); leftNotes.current = null; }} disabled={completing}
                                 style={{ padding: '8px 14px', background: T.surface2, color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: completing ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: completing ? 0.7 : 1 }}>
                                 {completionError && completionNotes.trim() ? 'Discard notes' : 'Cancel'}
                             </button>
@@ -676,16 +716,12 @@ export default function TaskRail() {
                                 <TimeDropdown value={formData.dueTime || ''} onChange={v => hc('dueTime', v)} ariaLabel="Due time"/>
                             </FieldGroup>
                             <FieldGroup label="Assigned To" wide>
-                                {/* Committed chip — shown when a valid user is selected */}
-                                {assignSearch && (allRepNames.includes(assignSearch) || assignSearch === heldAssignee) ? (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px 4px 10px', background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, fontSize: 12, fontWeight: 500, color: T.ink, width: 'fit-content', fontFamily: T.sans }}>
-                                        <span style={assignSearch === heldAssignee ? { color: T.inkMuted } : undefined}>{assignSearch}{assignSearch === heldAssignee ? ` — ${HELD_OWNER_WORDS}` : ''}</span>
-                                        <button type="button" onClick={() => setAssignSearch('')}
-                                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.inkMuted, fontSize: 14, lineHeight: 1, padding: '0 0 0 2px' }}>×</button>
-                                    </div>
-                                ) : (
-                                    <Typeahead value={assignSearch} onChange={setAssignSearch} suggestions={allRepNames} onSelect={v => { setAssignSearch(v); setDirty(true); }} placeholder="Search users…" dropUp />
-                                )}
+                                {/* By id (§0.366): an edit may clear it (Unassigned); a create opens on the viewer — "Me" only
+                                    where the viewer is no member here. */}
+                                <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Assigned To"
+                                    blank={ownerBlankOf({ entity: 'task', create: isNew, options: ownerOpts, me: myIdHere })}
+                                    style={{ padding: '6px 8px', fontSize: 13 }}
+                                    onChange={(v) => { setOwnerPick(v); setDirty(true); }}/>
                             </FieldGroup>
                             <FieldGroup label="Description" wide>
                                 <textarea value={formData.description || ''} onChange={e => hc('description', e.target.value)} rows={3}
@@ -806,7 +842,7 @@ export default function TaskRail() {
                                 </div>
                             )}
                             <ReadRow label="Priority" value={task?.priority ? `${pc.icon} ${task.priority}` : undefined} />
-                            <ReadRow label="Assigned To" value={task?.assignedTo} />
+                            <ReadRow label="Assigned To" value={ownerShown && ownerShown.kind !== 'none' ? ownerWords(ownerShown) : undefined} />
                         </div>
 
                         {(relOpp || relContact || relAccount || dealHidden || accountHidden) && (

@@ -8,7 +8,6 @@ import { cleanEmailTemplates, mergeContext, renderForContact } from '../../utils
 import { mailtoHref, telHref } from '../../utils/linkHrefs.js';
 import { T } from '../../tokens.js';
 import { matchSearch } from '../../utils/searchMatch.js';
-import { NON_REP_ROLES } from '../../utils/roles.js';
 import { activeDealsOf } from '../../utils/contactDeals.js';
 import DealPrepPicker from './DealPrepPicker';
 import HiddenLink from './HiddenLink';
@@ -17,8 +16,13 @@ import { unreadWords } from '../../utils/listLoads.js';
 import { standsFor } from '../../utils/pickLink.js';
 import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext, outOfList } from '../../utils/railLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
-import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed rep's and persona's lengths (state §0.335)
-import { ownerPickNamesOf, heldOwnerPick, HELD_OWNER_WORDS } from '../../utils/ownerPicks.js';
+import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed persona's length (state §0.335)
+// Assign Rep by id (state §0.366; Q16 A): Pipeline's rule + you over the org's live contacts, a Sales Rep herself alone
+// (Q6 "Screen only"); a save sends the member's id and the owner the rail opened on, never a name.
+import { ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf } from '../../utils/ownerPicks.js';
+import { ownerIdOf, ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
+import { unarchived } from '../../utils/pickLink.js';
+import OwnerSelect from '../ui/OwnerSelect.jsx';
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -35,18 +39,14 @@ function avatarBg(name) {
     return colors[Math.abs(h) % colors.length];
 }
 
-// Item 28 (state §0.104): a contact created before §0.104 without naming a rep is
-// owned by its creator (ownerId) with a BLANK assignedRep — it read as nobody's.
-// New rows are stamped with both from one roster row; for the old ones the
-// rail names the owner: from the roster (Admins and Managers hold it), or, for
-// the owner reading their own row, from their own profile. Display only —
-// nothing authorises on this (ownership keys on ownerId, §18b22).
-function ownerNameOf(row, roster, currentUserId, myProfile) {
-    if (row?.assignedRep) return row.assignedRep;
-    if (!row?.ownerId) return '';
-    const u = (roster || []).find(x => x && x.id === row.ownerId);
-    if (u?.name) return u.name;
-    return row.ownerId === currentUserId ? (myProfile?.name || '') : '';
+// Who a contact is with, drawn by its owner id (state §0.366; it drew the stored Assign Rep first — item 28, §0.104 —
+// and found the roster row by hand): the member's name now, a former member's stored name, a name no member holds said
+// so; the team not read yet, said (state §0.295).
+function ownerLineOf(row, roster, loads) {
+    const shown = ownerShownOf(row, rosterById(roster), 'contact');
+    if (shown.kind === 'none') return '';
+    if (shown.kind === 'former') return unreadWords(loads, ['users']) || ownerWords(shown);
+    return ownerWords(shown);
 }
 
 function ReadRow({ label, value, wide }) {
@@ -196,7 +196,8 @@ export default function ContactRail() {
         railStack, setRailStack,
         showActivityModal, setShowActivityModal, setActivityInitialContext, setViewingActivity, setEditingActivity,
         handleSaveContact,
-        currentUserId, myProfile,
+        myProfile,   // the sender an email template names
+        myIdHere, activeOrgId, canSeeAll,
         contactModalError, setContactModalError,
         contactModalSaving,
         taskRailId: _taskRailId, setTaskRailId, taskRailMode: _taskRailMode, setTaskRailMode, setEditingTask,
@@ -214,7 +215,10 @@ export default function ContactRail() {
     // ── Form state ────────────────────────────────────────────────────────────
     const [formData,        setFormData]        = useState(EMPTY_CONTACT);
     const [companySearch,   setCompanySearch]   = useState('');
-    const [repSearch,       setRepSearch]       = useState('');
+    // The member picked, by app id (state §0.366); `openedOwner`: the owner the rail opened on, sent with a pick — a stale
+    // refusal adopts who has it now (Q1).
+    const [ownerPick,       setOwnerPick]       = useState('');
+    const openedOwner = useRef(null);
     const [personaSearch,   setPersonaSearch]   = useState('');
     const [activeTab,       setActiveTab]       = useState('primary');
     const [dupWarning,      setDupWarning]      = useState(null);
@@ -243,7 +247,8 @@ export default function ContactRail() {
             setFormData(snap.formData);
             setCompanySearch(snap.companySearch || '');
             companySeed.current = NO_LINK;
-            setRepSearch(snap.repSearch || '');
+            setOwnerPick(snap.ownerPick || '');
+            openedOwner.current = null;
             setPersonaSearch(snap.personaSearch || '');
             setActiveTab(snap.activeTab || 'primary');
             setDupWarning(null);
@@ -258,7 +263,9 @@ export default function ContactRail() {
         setFormData({ ...EMPTY_CONTACT, ...src, ...(contact ? {} : { id: 'id_' + crypto.randomUUID() }) });
         setCompanySearch(src.company || '');
         companySeed.current = contactSeed(contact);
-        setRepSearch(src.assignedRep || '');
+        // A new contact opens on the viewer — what a create naming no one is (the server's); an edit on its owner (§0.366).
+        setOwnerPick(contact ? openedOwnerOf(contact, 'contact') : (ownerIdOf({ ownerId: myIdHere }) || ''));
+        openedOwner.current = contact ? openedOwnerOf(contact, 'contact') : null;
         setPersonaSearch(src.buyerPersona || '');
         setActiveTab('primary');
         setDupWarning(null);
@@ -268,11 +275,12 @@ export default function ContactRail() {
     }, [contactRailId, contactRailMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Derived lists ─────────────────────────────────────────────────────────
-    // The reps offered (state §0.365's review; src/utils/ownerPicks.js): active members who have joined, no manager roles —
-    // the server refuses any other named anew; the owner the contact holds that they leave out stays in the box as itself,
-    // said beside it (§0.320).
-    const allRepNames = ownerPickNamesOf(settings?.users, { keep: u => !NON_REP_ROLES.includes(u.userType) });
-    const heldRep = contact ? heldOwnerPick(contact.assignedRep, allRepNames) : null;
+    // The members a contact may be given (state §0.366; Q16 A): an Admin or a Manager Pipeline's rule + you, counted over the
+    // org's live contacts (unarchived — a merged-away one is no one's record here, guide §18b101); a Sales Rep herself
+    // alone and no Unassigned (Q6 "Screen only" — the server still takes any active member: filed). Each may own records
+    // named anew; the owner the contact holds that they leave out is drawn as itself, disabled (§0.320).
+    const ownerOpts = ownerOptionsOf(settings?.users, unarchived(contacts), { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });
+    const heldOwner = contact ? heldOwnerOption(contact, 'contact', ownerOpts, settings?.users) : null;
 
 
     const buyerPersonas = (settings?.buyerPersonas || []).filter(p => p.active !== false);
@@ -355,13 +363,14 @@ export default function ContactRail() {
         // this rail's lists say of them (the pre-ship round; utils/leaveOut.js).
         const link = contactCompany({ text: companySearch, heldId: formData.accountId, seed: companySeed.current, accounts });
         if (link.error) { setSaveError(link.error); return; }
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'contact' });
         const saveData = leaveOut({
             ...formData,
             company:   link.company,
             accountId: link.accountId,
-            assignedRep: repSearch,
+            ...own.set,   // the owner by id (§0.366): a pick and the owner it opened on; a create's name blank (A3)
             buyerPersona: personaSearch,
-        }, !isNew && link.untouched ? ['company', 'accountId'] : []);
+        }, isNew ? [] : [...(link.untouched ? ['company', 'accountId'] : []), ...own.leave]);
 
         // The org this Save began in (state §0.284): handleSaveContact takes the org at its own start, so called after a
         // switch it wrote this rail's contact in the org switched to.
@@ -375,7 +384,7 @@ export default function ContactRail() {
             if (dups) { setDupWarning(dups); return; }
         }
 
-        await handleSaveContact(saveData, {
+        const answered = await handleSaveContact(saveData, {
             editingContact: isNew ? null : contact,
             setShowContactModal: (open) => {
                 if (!open) {
@@ -390,6 +399,9 @@ export default function ContactRail() {
                 }
             },
         });
+        // Changed by someone else after the rail opened (Q1): the rail keeps the pick and every edit, the words kept; the owner
+        // it opened on is now theirs — a second Save gives the contact to the pick.
+        if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
     };
 
     // Nothing while the save is out (state §0.252; guide §18b80 rule 4): a Discard then closed a new record's rail, or
@@ -402,7 +414,8 @@ export default function ContactRail() {
             const src = contact || EMPTY_CONTACT;
             setFormData({ ...EMPTY_CONTACT, ...src });
             setCompanySearch(src.company || '');
-            setRepSearch(src.assignedRep || '');
+            setOwnerPick(openedOwnerOf(src, 'contact'));
+            openedOwner.current = openedOwnerOf(src, 'contact');
             setPersonaSearch(src.buyerPersona || '');
             setContactRailMode('view');
             setDirty(false);
@@ -666,7 +679,7 @@ export default function ContactRail() {
                             </div>
                         ))}
                         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                            <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, companySearch, repSearch, personaSearch, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'contact', id: contactRailId, mode: contactRailMode }]); setContactRailId(d.id); setContactRailMode('view'); }}
+                            <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, companySearch, ownerPick, personaSearch, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'contact', id: contactRailId, mode: contactRailMode }]); setContactRailId(d.id); setContactRailMode('view'); }}
                                 style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Open existing
                             </button>
@@ -864,16 +877,12 @@ export default function ContactRail() {
                         {isEditing ? (
                             <div style={grid2}>
                                 <FieldGroup label="Assign Rep">
-                                    <Typeahead
-                                        value={repSearch}
-                                        onChange={setRepSearch}
-                                        suggestions={allRepNames}
-                                        onSelect={v => setRepSearch(v)}
-                                        placeholder="Type or select rep…"
-                                        dropUp
-                                        maxLength={COLUMN_MAX['contacts.assigned_rep']}
-                                    />
-                                    {heldRep && repSearch.trim() === heldRep && <div role="note" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3, fontFamily: T.sans }}>{heldRep} — {HELD_OWNER_WORDS}</div>}
+                                    {/* By id (§0.366): an Admin's or a Manager's edit may clear it (Unassigned); a Sales Rep
+                                        is offered herself alone (G6) — an unassigned contact she opens shows the placeholder. */}
+                                    <OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner} ariaLabel="Assign Rep"
+                                        blank={ownerBlankOf({ entity: 'contact', create: isNew, wholeOrg: canSeeAll, options: ownerOpts, me: myIdHere })}
+                                        style={{ padding: '6px 8px', fontSize: 13 }}
+                                        onChange={(v) => { setOwnerPick(v); setDirty(true); }}/>
                                 </FieldGroup>
                                 <FieldGroup label="Buyer Persona">
                                     <Typeahead
@@ -902,7 +911,7 @@ export default function ContactRail() {
                             </div>
                         ) : (
                             <div style={grid2}>
-                                <ReadRow label="Assigned Rep" value={ownerNameOf(formData, settings?.users, currentUserId, myProfile) || (formData.ownerId ? unreadWords(loads, ['users']) : '')} />
+                                <ReadRow label="Assigned Rep" value={ownerLineOf(formData, settings?.users, loads)} />
                                 <ReadRow label="Buyer Persona" value={formData.buyerPersona} />
                                 {formData.doNotContact && (
                                     <div style={{ gridColumn: '1 / -1', marginBottom: 10, background: `${T.danger}14`, border: `1px solid ${T.danger}`, borderRadius: T.r, padding: '6px 10px', fontSize: 12, fontWeight: 600, color: T.danger }}>

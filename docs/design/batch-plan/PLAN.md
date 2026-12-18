@@ -31,10 +31,10 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 14 | Scoped run and dev push 2 | Jeff | — | 1 |
 | 15 | B12a The owner named by id on writes (server) — **built 17 Dec (§0.365, with 16; harness deferred, not pushed)** | Claude | L | 5 |
 | 16 | B12b The deal rep gate — **built 17 Dec (§0.365, with 15; harness deferred, not pushed)** | Claude | M | 2 |
-| 17 | B12c The deal window's Sales Rep picker by id | Claude | M | 4 |
-| 18 | B12d The task assignee picker and the task rail | Claude | M | 7 |
-| 19 | B12e The contact owner picker | Claude | S | 2 |
-| 20 | B12f The lead pickers by id | Claude | M | 4 |
+| 17 | B12c The deal window's Sales Rep picker by id — **built 17 Dec (§0.366, with 18-20; harness deferred, not pushed)** | Claude | M | 4 |
+| 18 | B12d The task assignee picker and the task rail — **built 17 Dec (§0.366, with 17, 19, 20; harness deferred, not pushed)** | Claude | M | 7 |
+| 19 | B12e The contact owner picker — **built 17 Dec (§0.366, with 17, 18, 20; harness deferred, not pushed)** | Claude | S | 2 |
+| 20 | B12f The lead pickers by id — **built 17 Dec (§0.366, with 17-19; harness deferred, not pushed)** | Claude | M | 4 |
 | 21 | B13 SPIFF claims by rep id | Claude | L | 5 |
 | 22 | SPIFF claims endpoint hardening | Claude | M | 6 |
 | 23 | Sitting: B12a-B13 browser checks, then scoped run and dev push 3 | Jeff | — | 2 |

@@ -536,7 +536,8 @@ test('THE GUARD — every file that reads the team of the settings copy is held 
     for (const f of [...TEAM_HELD, ...Object.keys(TEAM_NAMED)]) assert.ok(reads.includes(f), `${f}: gone, or reads no team now — take its name out`);
     for (const t of ['leads', 'pipeline', 'reports', 'salesManager', 'home', 'dispatch', 'accounts']) assert.ok(TAB_LISTS[t].includes('users'), t);
     assert.ok(!TAB_LISTS.tasks.includes('users'), 'the Tasks tab waits for no team: only the Viewing banner names one, and says when it was not read (§0.354)');
-    assert.ok(code('src/components/rails/ContactRail.jsx').includes("|| (formData.ownerId ? unreadWords(loads, ['users']) : '')} />"), 'REGRESSION: an owned contact reads as nobody\'s over a team that was not read');
+    // Moved in §0.366: the owner drawn by id (ownerShownOf) — an owner id the team does not hold says the team was not read.
+    assert.ok(code('src/components/rails/ContactRail.jsx').includes("if (shown.kind === 'former') return unreadWords(loads, ['users']) || ownerWords(shown);"), 'REGRESSION: an owned contact reads as nobody\'s over a team that was not read');
     const av = code('src/Tabs/AdminView.jsx');
     assert.ok(av.includes("const cardSettings = areRead(loads, ['users']) ? settings : { ...settings, users: undefined };") && av.includes("failedOf(loads, ['users']).length ? { ...liveCounts, unread: [...(liveCounts.unread || []), 'teams'] } : liveCounts;") && av.includes('<V2Card key={it.id} item={it} settings={cardSettings}'));
     const healthy = (users) => healthChecksOf({ users, pipelines: [1] }, {}).find((c) => c.id === 'teams');
