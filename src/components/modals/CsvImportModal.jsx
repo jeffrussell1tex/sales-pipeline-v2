@@ -131,14 +131,14 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
     const { escapeBlocked, myIdHere, activeOrgId, canSeeAll, loads } = useApp();
     // "Rows with no Sales Rep go to:" (state §0.369; Jeff, 18 Dec: "Pick on the import") — and the same on the contacts and
     // accounts imports ("offer the same choice on contacts and accounts imports"): an Admin's or a Manager's import picks the
-    // member by id — Me by default — from who may own that record (its window's or rail's rule), or Unassigned (''); a
-    // Sales Rep has no choice, her blanks are hers.
+    // member by id from who may own that record (its window's or rail's rule), or Unassigned (''); a deal's and a contact's
+    // open on Me, an account's on Unassigned (Jeff, 18 Dec); a Sales Rep has no choice, her blanks are hers.
     const [blankPick, setBlankPick] = useState(null);
     const blankChoice = BLANK_CHOICE[importType] || null;
     const blankRecords = importType === 'contacts' ? unarchived(contacts) : importType === 'accounts' ? unarchived(accounts) : opportunities;
     const blankOpts = ownerOptionsOf(users, blankRecords, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });
     const teamUnread = unreadWords(loads, ['users']);
-    // Me until picked (blankChoiceOf); a member with no row here has no id to send — the server's blank, drawn as none. What
+    // As it opens until picked (blankChoiceOf); Me with no row here has no id to send — the server's blank, drawn as none. What
     // the choice holds that its options leave out — the team unread, a member picked who may no longer own records — is drawn
     // as itself (the review of §0.369: it was drawn as Unassigned while it sent the member), and while the team is unread the
     // import waits: the choice cannot yet show whom it sends.

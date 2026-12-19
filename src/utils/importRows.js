@@ -161,7 +161,7 @@ export function importOwnerWords(importType, wholeOrg) {
     if (importType === 'opportunities') return wholeOrg ? `Rows with no Sales Rep go to the member chosen below. A ${named('Sales Rep')}` : `Rows with no Sales Rep are yours. A ${mine('Sales Rep')}`;
     // The contacts file names no owner (the import maps no Assign Rep column): every new contact goes where its choice says.
     if (importType === 'contacts') return wholeOrg ? 'The contacts this file adds go to the member chosen below; a contact it overwrites keeps its owner.' : 'The contacts this file adds are yours; a contact it overwrites keeps its owner.';
-    if (importType === 'accounts') return wholeOrg ? `Rows with no Account Owner go to the member chosen below. An ${named('Account Owner')}` : `Rows with no Account Owner are yours. An ${named('Account Owner')}`;
+    if (importType === 'accounts') return wholeOrg ? `Rows with no Account Owner stay unassigned unless you choose a member below. An ${named('Account Owner')}` : `Rows with no Account Owner are yours. An ${named('Account Owner')}`;
     if (importType === 'leads') return wholeOrg ? `A lead with no Assigned To goes to the unassigned pool. An ${named('Assigned To')}` : `A lead with no Assigned To is yours. An ${mine('Assigned To')}`;
     return '';
 }
@@ -197,8 +197,8 @@ export function newContactRow(row, currentUserId = '', blankOwnerId) {
 
 /**
  * A new account the CSV import makes with no Account Owner goes where the import says (state §0.369; Jeff, 18 Dec: "offer
- * the same choice on contacts and accounts imports"): the importer by default, by id, a member an Admin or a Manager chose,
- * by id, or Unassigned (`ownerId: null`). A row naming its Account Owner keeps it; an overwrite never comes here.
+ * the same choice on contacts and accounts imports"): a Sales Rep's is hers, by id; an Admin's or a Manager's Unassigned
+ * (`ownerId: null`) until they choose a member, by id (Jeff, 18 Dec: "Unassigned"). A row naming its Account Owner keeps it; an overwrite never comes here.
  * @param {Object} row
  * @param {string} [currentUserId]   the importer's app id
  * @param {string|null} [blankOwnerId]  as buildOpportunityRow's

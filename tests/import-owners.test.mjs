@@ -309,7 +309,7 @@ test('SCREENS: each import says what a blank and a named owner do, by role', () 
     assert.match(importOwnerWords('leads', false), /is yours\. An Assigned To the file names must be you\./);
     assert.equal(importOwnerWords('contacts', false), 'The contacts this file adds are yours; a contact it overwrites keeps its owner.');
     assert.equal(importOwnerWords('contacts', true), 'The contacts this file adds go to the member chosen below; a contact it overwrites keeps its owner.');
-    assert.match(importOwnerWords('accounts', true), /^Rows with no Account Owner go to the member chosen below\. An Account Owner the file names must be an active member who has joined/);
+    assert.match(importOwnerWords('accounts', true), /^Rows with no Account Owner stay unassigned unless you choose a member below\. An Account Owner the file names must be an active member who has joined/);
     assert.match(importOwnerWords('accounts', false), /^Rows with no Account Owner are yours\. An Account Owner the file names must be an active member who has joined/);
     for (const t of ['opportunities', 'leads', 'accounts']) for (const w of [true, false]) assert.ok(importOwnerWords(t, w).includes('refused whole: nothing is imported, and each row is named.'), `${t} ${w}`);
     assert.equal(importOwnerWords('users', true), '');
@@ -335,7 +335,7 @@ test('SCREENS: precheckImport asks the check named, with the rows as built; a re
     assert.equal(calls.length, 0);
 });
 
-test('SCREENS (the review of §0.369): the blank choice opens on Me — an untouched choice sends the importer by id, today\'s result; Unassigned and a member as picked; what its options leave out held as itself — the load\'s words while the team is unread, a member who may no longer own records "(not in your choices)"', () => {
+test('SCREENS (the review of §0.369): the blank choice opens on Me for deals and contacts — an untouched choice sends the importer by id — and on Unassigned for accounts; Unassigned and a member as picked; what its options leave out held as itself — the load\'s words while the team is unread, a member who may no longer own records "(not in your choices)"', () => {
     const opts = ownerOptionsOf(ROSTER, [], { me: 'usr_me', orgId: 'org_a', wholeOrg: true });
     assert.deepEqual(opts.map((o) => o.value).sort(), ['usr_bob', 'usr_me', 'usr_t1', 'usr_t2'], 'who may own: the active, joined members');
     const at = (p) => blankChoiceOf({ entity: 'opportunity', options: opts, users: ROSTER, ...p });
@@ -346,6 +346,14 @@ test('SCREENS (the review of §0.369): the blank choice opens on Me — an untou
     assert.deepEqual(at({ pick: '', me: 'usr_me' }), { value: '', held: null }, 'Unassigned picked');
     assert.equal(blankOwnerIdOf(at({ pick: '', me: 'usr_me' }).value, true), null);
     assert.deepEqual(at({ pick: 'usr_bob', me: 'usr_me' }), { value: 'usr_bob', held: null });
+    // Each import as it opens (Jeff, 18 Dec: "Unassigned", of the accounts'): a deal's and a contact's blank the importer's, an
+    // account's nobody's — whether or not the viewer has a row here, and never a Sales Rep's, whose blanks are hers.
+    const opens = (entity, me, wholeOrg) => blankOwnerIdOf(blankChoiceOf({ me, entity, options: opts, users: ROSTER }).value, wholeOrg);
+    assert.deepEqual(['opportunity', 'contact', 'account'].map((e) => opens(e, 'usr_me', true)), ['usr_me', 'usr_me', null], 'REGRESSION: an account import\'s blank owner given to the importer unasked');
+    assert.equal(opens('account', null, true), null);
+    assert.equal(opens('account', 'usr_me', false), undefined, 'a Sales Rep\'s blank accounts are hers');
+    assert.deepEqual(blankChoiceOf({ pick: 'usr_me', me: 'usr_me', entity: 'account', options: opts, users: ROSTER }), { value: 'usr_me', held: null }, 'Me, picked');
+    assert.deepEqual(blankChoiceOf({ me: 'usr_me', entity: 'account', options: [], users: [], unread: 'Loading the team…' }), { value: '', held: null }, 'the team unread: Unassigned still, as it would send');
     // The team unread: no option holds even Me — the value held as the load's words, never drawn as Unassigned.
     assert.deepEqual(blankChoiceOf({ me: 'usr_me', entity: 'opportunity', options: [], users: [], unread: 'Loading the team…' }),
         { value: 'usr_me', held: { value: 'usr_me', label: 'Loading the team…' } }, 'REGRESSION (the review of §0.369): the unread team\'s Me drawn as Unassigned');
@@ -373,7 +381,8 @@ test('SCREENS (the review of §0.369): the blank choice drawn — the member it 
     // As CsvImportModal draws it: value={blankShown ?? ''} held={blankHeld} blank="Unassigned".
     const draw = (c) => renderToStaticMarkup(createElement(OwnerSelect, { options: c.options ?? opts, value: c.value ?? '', held: c.held, blank: 'Unassigned', onChange: () => {} }));
     const selected = (html) => (html.match(/<option[^>]*selected=""[^>]*>([^<]*)<\/option>/) || [])[1] ?? null;
-    assert.equal(selected(draw(blankChoiceOf({ me: 'usr_me', entity: 'opportunity', options: opts, users: ROSTER }))), 'Me Rep', 'Me, by default');
+    assert.equal(selected(draw(blankChoiceOf({ me: 'usr_me', entity: 'opportunity', options: opts, users: ROSTER }))), 'Me Rep', 'Me, as a deals import opens');
+    assert.equal(selected(draw(blankChoiceOf({ me: 'usr_me', entity: 'account', options: opts, users: ROSTER }))), 'Unassigned', 'as an accounts import opens');
     assert.equal(selected(draw(blankChoiceOf({ pick: '', me: 'usr_me', entity: 'opportunity', options: opts, users: ROSTER }))), 'Unassigned');
     const unread = blankChoiceOf({ me: 'usr_me', entity: 'contact', options: [], users: [], unread: 'Loading the team…' });
     const u = draw({ ...unread, options: [] });
