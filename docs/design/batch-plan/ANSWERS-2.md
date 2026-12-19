@@ -1465,3 +1465,15 @@ Chosen: **A. No, leave it** — The audit log keeps only real events. When a bro
 Not chosen: "B. Yes, dated at each seed".
 
 Decides: `2.4/call-qa-seed-history`.
+
+## Steps 33 to 35, asked together 19 Dec 2026
+
+Each option is quoted as Jeff picked it.
+
+- **33, a team coaching note reaches Read-only members, Dispatchers and Technicians, who cannot mark it read** ("Left by §0.359" (b)): "Yes, mark read only (Recommended)" — they mark their own copy read and nothing else.
+- **34, the deal window's "+ New Contact"** (`4.2/deal-new-contact-button`): "Make it work (Recommended)" — it opens a new contact with the typed name filled in, then adds that person to the deal.
+- **34, the reasons offered at Closed Lost** (`4.2/lost-reason-categories`, `4.2/reason-lost-select-dead`): "Company's own list (Recommended)" — the list from Settings; the built-in eight only while it is empty.
+- **34, "Reason Won"** (found 19 Dec: what a rep picks is never saved): **"Save it"**, not the recommended "Take it out for now" — one new nullable column on deals. It goes to the shared database before any code that names it ships, and only on Jeff's go at the time.
+- **35, converting a lead already converted** (`4.4/convert-converted-lead`): "Ask first (Recommended)" — "This lead is already converted. Open another deal from it?"
+- **35, the Leads tab's dead controls** (`4.3/dead-leads-see-all`, `4.8/cockpit-search-label`, `4.8/cockpit-dots-button`): "Two work, remove ··· (Recommended)" — "See all" shows that group in the table below, the Cockpit's search works, "···" is removed.
+- **35, and the same rule for Accounts, Contacts and Pipeline in step 38, ticked rows a change of view hides** ("Left by §0.366" (p)): "Only ticked rows you can see (Recommended)".

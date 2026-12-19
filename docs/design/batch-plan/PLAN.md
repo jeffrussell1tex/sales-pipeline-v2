@@ -638,6 +638,8 @@ After: Figures follow-ups: quota pace, digest copies, Commit.
 
 From Jeff: NOW: Manager two-territory board.
 
+**Decided 19 Dec (Jeff; ANSWERS-2.md, "Steps 33 to 35"):** a member who can only look may mark their own copy of a team coaching note read, and nothing else.
+
 - `4.7/overtaken-loads-coaching-dispatch` — Coaching notes' and Dispatch's loads keep an answer a later load overtook; add the generation counter *(§4.7 line 4896)*
 - `1.8/manager-quota-two-territories` — Decide a Manager's quota board for a rep on two territory lists (no headers for a Manager, so two identical rows) *(§1 item 8, line 736 ("Jeff's to decide"; state §0.351 Left))*
 - `4.6/coaching-readby-merge` — A coaching note's readBy is rebuilt whole from a read, so two readers can lose a mark *(§4.6 line 4113)*
@@ -662,7 +664,9 @@ OpportunityModal's save rebuilt once (critic 19): stale-deal-window and the stal
 
 After: B12c The deal window's Sales Rep picker by id.
 
-From Jeff: Stale-screen approach; + New Contact. (Stale-screen approach decided 15 Dec: ANSWERS-2.md Q9 A; + New Contact still open.)
+From Jeff: Stale-screen approach; + New Contact. (Stale-screen approach decided 15 Dec: ANSWERS-2.md Q9 A; + New Contact decided 19 Dec.)
+
+**Decided 19 Dec (Jeff; ANSWERS-2.md, "Steps 33 to 35"):** "+ New Contact" opens a new contact with the typed name and adds them to the deal; Closed Lost offers the company's own reasons, the built-in eight while that list is empty; Reason Won is saved, in a new nullable column on deals (applied on Jeff's go, before the code that names it).
 
 - `4.1/deal-modal-1024` — Deal modal is wider than a 1024-px window; History rows' x goes off-screen *(§4.1 line 1782)*
 - `4.2/deal-new-contact-button` — Deal window's Contacts "add new" / "+ New Contact" opens nothing (ModalLayer passes no onOpenNestedContact; falls to setNestedModal nothing draws) *(§4.2 line 1824 and line 2033)*
@@ -687,6 +691,8 @@ LeadsTab and lead-requests in one pass; the Distribute rail's deactivated reps (
 After: B12f The lead pickers by id.
 
 From Jeff: Convert's account offer.
+
+**Decided 19 Dec (Jeff; ANSWERS-2.md, "Steps 33 to 35"):** converting a converted lead asks first; "See all" and the Cockpit's search work and "···" is removed; a bulk action acts only on ticked rows in view (step 38 too).
 
 - `4.2/convert-after-org-switch` — A convert's deal answered after an org switch leaves its lead unconverted, nothing said; a thrown request marks nothing either *(§4.2 line 1821)*
 - `4.2/convert-account-typed` — A convert's Account is the lead's company as typed; a company with no saved account is refused at Save *(§4.2 line 1822)* Decided 15 Dec: ANSWERS-2.md Q11 A.
