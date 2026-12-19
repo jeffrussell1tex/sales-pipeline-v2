@@ -38432,10 +38432,11 @@ const mutations = [
         "src/components/rails/ContactRail.jsx",
         "maxLength={COLUMN_MAX['contacts.buyer_persona']}",
         ""],
-    ["§0.335 maxLength: the contact rep's length not held (the rail's maxLength reads undefined — none)",
+    // (retired 18 Dec) "§0.335 maxLength: the contact rep's length not held" — SURVIVED the scoped run of b0c6f5f: no file read that length since §0.366 (the rep is picked by id); the length is gone, and column-fit holds that every one has a reader.
+    ["§0.335 lengths: one no file reads is held (the contact rep's, dead since §0.366)",
         "src/utils/columnFit.js",
-        "    'contacts.assigned_rep':          255,",
-        ""],
+        "    'contacts.buyer_persona':         255,\n",
+        "    'contacts.buyer_persona':         255,\n    'contacts.assigned_rep':          255,\n"],
     // ── §0.336 the Slack test posts its template alone: the body's words refused, the org named by its own read (tests/slack-webhook.test.mjs) ──
     ["§0.336 Slack test: a body naming `type` is taken (a block type of the body's choosing posted)",
         "netlify/functions/send-slack.mjs",

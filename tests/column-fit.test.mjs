@@ -140,6 +140,9 @@ test('SCHEMA: every COLUMN_MAX a file of src/ names is one the module holds (an 
     // WEAKENED in §0.366 (named in its build): the contact rail's Assign Rep is a member picked by id (OwnerSelect) — no
     // typed name, so no `contacts.assigned_rep` length; the scan's proof of reading the rails moves to its Buyer Persona.
     assert.ok(named.some(([f, k]) => f.endsWith('ContactRail.jsx') && k === 'contacts.buyer_persona'), 'the scan reads the rails');
+    // And none is held that nothing reads: the typed contact rep's length outlived its input (§0.366), so a break of it broke nothing.
+    const readKeys = new Set(named.map(([, k]) => k));
+    assert.deepEqual(Object.keys(COLUMN_MAX).filter((k) => !readKeys.has(k)), [], 'REGRESSION: a length no file of src/ reads');
 });
 
 test('SCHEMA: each Settings list\'s name is held to the column it is copied into', () => {

@@ -378,6 +378,10 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     assert.deepEqual(await two([owned('usr_karen', 'Karen'), HEARD], [KAREN, BOB], [0, 1]), ['Karen', 'usr_karen'], 'REGRESSION: the owner put back without the name her answer stored — hers on the server, nobody\'s name here');
     assert.deepEqual(await two([owned('usr_karen', 'Karen'), HEARD], [KAREN, CLEAR], [0, 1]), ['Karen', 'usr_karen'], 'a Clear refused after hers landed: hers, by her stored name');
     assert.deepEqual(await two([HEARD], [CLEAR], [0]), ['', null]);
+    // An older answer, late, is no longer whose the lead is: Bob's landed, Karen's earlier one arrives after it, then a Clear
+    // is refused — Bob, by the name his answer stored.
+    assert.deepEqual(await two([owned('usr_karen', 'Karen'), owned('usr_bob', 'Bob'), HEARD], [KAREN, BOB, { ownerId: null, fromOwnerId: 'usr_bob' }], [1, 0, 2]), ['Bob', 'usr_bob'],
+        'REGRESSION: an older answer taken over a newer one — the owner put back under no name');
     // The list read again under an assign (a read begun before it): the newest press's answer draws over it.
     const read0 = run({ l1: owned('usr_karen', 'Karen') });
     const rd = read0.save('l1', KAREN);

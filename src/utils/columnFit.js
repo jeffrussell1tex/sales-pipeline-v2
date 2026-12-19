@@ -65,15 +65,12 @@ export const COLUMN_MAX = Object.freeze({
     'users.territory':                255,
     'spiff_claims.spiff_name':        500,
     'accounts.industry':              255,
-    'accounts.vertical_market':       255,
     'contacts.buyer_persona':         255,
-    'contacts.assigned_rep':          255,
     'dispatch_vehicles.name':         255,
     'dispatch_vehicles.type':          50,
     'dispatch_vehicles.license_plate': 30,
     'dispatch_equipment.name':        255,
     'dispatch_equipment.category':    100,
-    'dispatch_service_locations.name': 255,
 });
 
 // A Settings list's names that are copied into a column (Jeff, 7 Dec: "Refuse at Settings save"): each list, the key
