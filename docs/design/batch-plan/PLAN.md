@@ -50,7 +50,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 33 | Sales Manager saves, forecast and coaching notes | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save | Claude | L | 13 |
 | 35 | Leads tab and lead requests | Claude | L | 11 |
-| 36 | Scoped run and dev push 4 (after Leads tab) | Jeff | — | 1 |
+| 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
 | 38 | Pipeline tab follow-ups, board drags and the selection rule | Claude | L | 15 |
 | 39 | Settings Pipelines, stage saves and stage colours | Claude | L | 12 |
@@ -704,7 +704,7 @@ From Jeff: Convert's account offer.
 
 *When: After Leads tab, before the Pipeline batch.*
 
-Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of the follow-ups' screens (Accounts Owner picker, AppHeader search owner, Leads assign, Sales Manager; and §0.369's — the deals, contacts and accounts imports' "Rows with no … go to:" as Jeff, with the team list slow or failed too, and as Karen its absence and the whole-file refusals, a leads file naming another member, Log Activity, Quick log and the History log by id: state §0.369 "Not checked in a browser"), then the dev push.
+Scoped run since push 3 ('Baseline: green.', exit 0), a Karen browser check of the follow-ups' screens (Accounts Owner picker, AppHeader search owner, Leads assign, Sales Manager; and §0.369's — the deals, contacts and accounts imports' "Rows with no … go to:" as Jeff, with the team list slow or failed too, and as Karen its absence and the whole-file refusals, a leads file naming another member, Log Activity, Quick log and the History log by id: state §0.369) — **done 19 Dec, as Jeff and as Karen, nothing failed (state §0.368, §0.369)**, then the dev push.
 
 - `new/scoped-run-dev-push-4` — Scoped run + dev push after the rep-deals follow-ups group (with its Karen browser check) *(new (critic 12))*
 
