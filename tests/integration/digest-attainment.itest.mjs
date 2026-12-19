@@ -38,6 +38,7 @@ const { inArray } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
 const { currentQuarter } = await import('../../src/utils/quarters.js');
 const { parseLocalDate, isoLocal } = await import('../../src/utils/dateLocal.js');
+const { paceOf, paceWords } = await import('../../src/utils/quotaPace.js');
 
 const ORG_A = 'itest_dattain_A', ORG_B = 'itest_dattain_B';
 const ORGS = [ORG_A, ORG_B];
@@ -49,6 +50,9 @@ const DAY = NOW.toISOString().slice(0, 10);
 const QA = currentQuarter(10, parseLocalDate(DAY));
 const QB = currentQuarter(1, parseLocalDate(DAY));
 const dayBefore = (d) => { const x = parseLocalDate(d); x.setDate(x.getDate() - 1); return isoLocal(x); };
+// Rae's whole quarter falls in its last month: org A sets quotas by month, so nothing is due before it (state §0.370) — by the
+// quarter's days a part is due on any Monday but the quarter's own last day, so the two read apart.
+const rampFor = (q, amount) => { const months = Array(12).fill(0); months[3 * q.q - 1] = amount; return { [q.fiscalYear]: { ...planFor(q, amount)[q.fiscalYear], months } }; };
 const planFor = (q, amount) => { const quarters = [0, 0, 0, 0]; quarters[q.q - 1] = amount; return { [q.fiscalYear]: { annual: amount, quarters, months: null } }; };
 
 const due = { timezone: 'UTC', digestTime: '15:00' };
@@ -57,7 +61,7 @@ const member = (org, key, name, role, profile = {}) => ({
     email: `${key}@itest-dattain-${org === ORG_A ? 'a' : 'b'}.local`, active: true, profile: { ...due, ...profile },
 });
 const A_ADMIN = member(ORG_A, 'avery', 'Avery Admin', 'Admin');
-const A_RAE   = member(ORG_A, 'rae', 'Rae Rep', 'User', { quotaPlans: planFor(QA, 100000) });
+const A_RAE   = member(ORG_A, 'rae', 'Rae Rep', 'User', { quotaPlans: rampFor(QA, 100000) });
 const A_NOA   = member(ORG_A, 'noa', 'Noa Noplan', 'User');
 // The old keys at the top of the profile — what the job read, from the wrong place — and no plan: still no quota.
 const A_OLD   = member(ORG_A, 'old', 'Ola Oldkeys', 'User', { quotaType: 'quarterly', annualQuota: 400000, q1Quota: 100000, q2Quota: 100000, q3Quota: 100000, q4Quota: 100000 });
@@ -88,17 +92,19 @@ before(async () => {
     await cleanup();
     await db.insert(users).values(MEMBERS);
     await db.insert(opportunities).values(DEALS);
-    await db.insert(settings).values({ id: ORG_A, orgId: ORG_A, fiscalYearStart: '10', extra: {} });
+    await db.insert(settings).values({ id: ORG_A, orgId: ORG_A, fiscalYearStart: '10', extra: { quotaPeriods: 'months' } });
 });
 after(async () => { await cleanup(); });
 
 const teamDigestOf = (to) => mails.filter(m => m.to === to && String(m.subject).startsWith('Weekly team health'));
-// The rep's row of the digest's table: its seven cells, in order.
+// The rep's row of the digest's table: its eight cells, in order.
 const cellsOf = (html, name) => {
     const row = html.split('<tr>').find((r) => r.includes(`>${name}</td>`));
     return row ? [...row.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]) : null;
 };
-const ATTAIN = 5;   // Rep, Score, Status, Pipeline, Win rate, Attainment, Activity
+const PACE = 6, ATTAIN = 5;   // Rep, Score, Status, Pipeline, Win rate, Attainment, Pace, Activity
+// Every listed member's attainment — read by its column: the Pace beside it moves with the day the suite runs on.
+const attainsOf = (html) => html.split('<tbody>')[1].split('</tbody>')[0].split('<tr>').slice(1).map((r) => [...r.matchAll(/<td[^>]*>([^<]*)<\/td>/g)][ATTAIN][1]);
 
 test("DA1 the Monday digest's Attainment: the quarter's wins by close day, every pipeline, against that quarter of the rep's plan — the org's own fiscal start", async () => {
     mails.length = 0;
@@ -108,16 +114,19 @@ test("DA1 the Monday digest's Attainment: the quarter's wins by close day, every
     assert.ok(a, "org A's Admin receives the team digest");
     assert.equal(cellsOf(a.html, 'Rae Rep')?.[ATTAIN], '40%',
         `REGRESSION: "—" — the job read rep.annualQuota at the top of a users row (none has it); 30K + 10K of 100K in Q${QA.q} FY${QA.fiscalYear} (October start), the other pipeline counted, the day before the quarter not`);
+    assert.equal(cellsOf(a.html, 'Rae Rep')?.[PACE], paceWords(paceOf(A_RAE.profile, 40000, QA, DAY, { byMonth: true }).pacePct), "her pace by the months, the company's own setting read from its row");
+    if (DAY !== QA.to) assert.notEqual(paceWords(paceOf(A_RAE.profile, 40000, QA, DAY, { byMonth: true }).pacePct), paceWords(paceOf(A_RAE.profile, 40000, QA, DAY, { byMonth: false }).pacePct), 'the fixture tells the two apart on this day');
     assert.equal(cellsOf(a.html, 'Noa Noplan')?.[ATTAIN], '—', 'no plan: no attainment');
     assert.equal(cellsOf(a.html, 'Ola Oldkeys')?.[ATTAIN], '—', 'the old keys, with no plan: no attainment — never a made-up quarter');
-    assert.ok(a.html.includes('Team quota attainment averaging 40%'), "REGRESSION: the team's attainment insight was never sent");
+    // The team's is its wins over its quotas, a member's with no quota counted (state §0.370): 40K + 20K + 20K of 100K, as Sales Manager reads it.
+    assert.ok(a.html.includes(`Team is at 80% of its ${QA.label} quota`), "REGRESSION: the team's attainment insight was never sent");
     assert.ok(a.html.includes(`<th>Attainment · ${QA.label}</th>`), "the column names the quarter it measures — the org's own fiscal year");
     assert.equal(a.html.split('>Rae Rep</td>').length - 1, 1, "one Rae Rep row — org B's never joins it");
-    assert.ok(!a.html.includes('80%'), "nothing of org B's");
+    assert.deepEqual(attainsOf(a.html).sort(), ['40%', '—', '—'], "nothing of org B's");
     const [b] = teamDigestOf(B_ADMIN.email);
     assert.ok(b, "org B's Admin receives the team digest");
     assert.equal(cellsOf(b.html, 'Rae Rep')?.[ATTAIN], '80%', "org B's own rep, its own (January) fiscal year");
     assert.ok(b.html.includes(`<th>Attainment · ${QB.label}</th>`), 'January when the org stores none');
     assert.equal(b.html.split('>Rae Rep</td>').length - 1, 1, "one Rae Rep row — org A's never joins it");
-    assert.ok(!b.html.includes('>Noa Noplan</td>') && !b.html.includes('>Ola Oldkeys</td>') && !b.html.includes('40%'), "nothing of org A's");
+    assert.ok(!b.html.includes('>Noa Noplan</td>') && !b.html.includes('>Ola Oldkeys</td>') && attainsOf(b.html).join() === '80%', "nothing of org A's");
 });

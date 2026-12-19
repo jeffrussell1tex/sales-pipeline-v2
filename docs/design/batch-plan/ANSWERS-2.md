@@ -86,6 +86,8 @@ Offered: "A. Pace it (Recommended)"; "B. Say 'to date'".
 
 Build reading (Claude's, 15 Dec — Jeff to correct before plan step 32 is built): wherever a rep's quarter attainment shows (the Monday team digest and Sales Manager), both figures show side by side — Actual, the wins so far against the whole quarter's quota (today's figure, `quarterAttainment`), and Pace, the wins against the share of the quarter gone, by one pace rule shared by the digest and Sales Manager (option A's rule). The "needs attention" warning and Sales Manager's health score are judged by Pace, so the first Mondays of a quarter raise no false alarm — the point of A — while Actual stays in view.
 
+**Asked again before the build, 19 Dec** (the questions stated the reading above; Jeff picked each recommended answer): a rep with no wins is 0% of pace from day one — "First 14 days (Recommended)": Pace shows but counts against no one until day 15. Below half of pace — ""Behind pace" (Recommended)" as the best label, the points unchanged. A stuck deal, which the two places counted differently — "14+ days in one stage (Recommended)". Commit — "One figure on both (Recommended)": the typed figure, else closed plus open commit deals closing this quarter, marked "est."; a rep sees on Home the figure their Manager typed. Built in §0.370.
+
 Decides: `4.4/digest-attainment-pace`, `4.2/quota-health-pacing`.
 
 ## Q8 — One person shown twice on a deal

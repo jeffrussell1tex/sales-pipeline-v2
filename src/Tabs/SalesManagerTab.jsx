@@ -3,12 +3,15 @@ import { audienceLabel, sortNotes } from '../utils/coachingNotes';
 import { useApp } from '../AppContext';
 import { dbFetch, requestOrg, stillOrg, NETWORK_ERROR } from '../utils/storage';
 import { refusalWords, failureWords, maybeSaid } from '../utils/refusalWords.js';
-import { isoLocal, todayLocal, daysSince } from '../utils/dateLocal';
+import { todayLocal, daysSince } from '../utils/dateLocal';
 import { currentQuarter, fiscalStartOf, fiscalMonthOf } from '../utils/quarters';
 import { cleanQuotaPeriods, quotaPlanOf, quotaDraftRow, editQuotaDraft, checkQuotaSave, quotaRefusal, quotaYearsOffered } from '../utils/quotaPlan.js';
 import { fiscalRange } from '../utils/reportPeriod';
 import { closeDayInRange, quarterAttainment } from '../utils/pipelineReport';
-import { forecastCallOf, withForecastCall, bestCaseOf } from '../utils/forecastCall';
+import { withForecastCall, commitOf, openCommitArr, bestCaseOf } from '../utils/forecastCall';
+import { paceOf, pacePctOf, paceWords, earlyWords } from '../utils/quotaPace.js';   // Actual and Pace (state §0.370)
+import { repHealth, HEALTH_WORDS, STUCK_DAYS } from '../utils/repHealth.js';   // the health score, the Monday digest's too
+import { laneReader } from '../utils/stages.js';
 import { figureToSave } from '../utils/forecastCall.js';   // a blur that changed nothing saves nothing (state §0.315)
 import { T } from '../tokens.js';
 import { useRegisterSave } from './settings/shared/useRegisterSave.js';
@@ -47,6 +50,17 @@ const roleWord = (rep) => rep.userType === 'User' ? 'AE' : (ROLE_OPTIONS.find(o 
 // How many stuck deals the Today card lists — the longest-stuck first; the tile and the header count them all (§0.352).
 export const STUCK_SHOWN = 8;
 
+// The health bands as this tab draws them (repHealth.js decides them).
+const HEALTH = {
+    strong:  { label: 'STRONG +',      color: T.ok     },
+    ontrack: { label: 'ON TRACK →',    color: T.ok     },
+    behind:  { label: 'BEHIND PACE ↓', color: T.warn   },
+    wobbly:  { label: 'WOBBLY ~',      color: T.warn   },
+    risk:    { label: 'AT RISK ↓',     color: T.danger },
+};
+// A pace's colour: none while nothing is due, quiet in the early days, when it counts against no one.
+const paceColor = p => p.pacePct === null ? T.inkMuted : p.early ? T.inkMid : p.pacePct >= 100 ? T.ok : p.pacePct >= 75 ? T.ink : p.pacePct >= 50 ? T.warn : T.danger;
+
 // ── Per-rep stats computation ─────────────────────────────────
 // `period` is the current fiscal quarter from currentQuarter(): { q, fiscalYear, from, to }.
 // Closed and quota are QUARTER-TO-DATE — the deals won inside it by close day
@@ -59,10 +73,9 @@ export const STUCK_SHOWN = 8;
 // the input the Monday digest hands quarterAttainment (digest.mjs). A rep's deals, logs and tasks by the stored name
 // dropped a renamed rep's records and pooled two members of one name; an unassigned record is nobody's (Q1).
 // Exported for its test (tests/record-owner.test.mjs MR4).
-export function buildRepStats(rep, opportunities, activities, tasks, period, orgId) {
-    const today    = new Date();
-    const todayStr = isoLocal(today);
-
+// `laneOf` (stages.js laneReader) says which open deals are commit; `byMonth`, that the company sets quotas by month.
+export function buildRepStats(rep, opportunities, activities, tasks, period, orgId, { laneOf, byMonth }) {
+    const day         = todayLocal();
     const theirs      = (rows) => recordsOf(rep, rows, { orgId });
     const allRepOpps  = theirs(opportunities);
     const activeOpps  = allRepOpps.filter(o => !['Closed Won','Closed Lost'].includes(o.stage));
@@ -77,49 +90,25 @@ export function buildRepStats(rep, opportunities, activities, tasks, period, org
     // Commit and Best case — the rep's forecast call for THIS quarter, from
     // profile.forecastCalls keyed by quarter (state §0.84). `rep.commit` was a
     // key users.mjs never stored, so the ledger's Commit was 0 on every refresh,
-    // and one number per rep could never reset when the quarter turned. Best
-    // case falls back to 60% of open pipeline, flagged as an estimate for the cell.
-    const call     = forecastCallOf(rep, period.key);
-    const commit   = call.commit ?? 0;
-    const best     = bestCaseOf(rep, period.key, pipelineArr);
+    // and one number per rep could never reset when the quarter turned. With no
+    // call typed each is an estimate, flagged for its cell: Commit is Home's
+    // figure (commitOf, state §0.370), Best case 60% of open pipeline.
+    const call     = commitOf(rep, period.key, closedArr, openCommitArr(activeOpps, laneOf, period));
+    const commit   = call.value;
+    const commitEstimated = call.estimated;
+    const best     = bestCaseOf(rep, period.key, pipelineArr, Math.max(commit, closedArr));   // a typed Commit can stand below the wins
     const bestCase = best.value;
     const bestCaseEstimated = best.estimated;
 
-    // Activity recency
+    // Health and the warning — one rule with the Monday team digest (repHealth.js), the quota judged by Pace (state §0.370).
     const repActs     = theirs(activities);
-    const lastActDate = [...repActs].sort((a,b) => (b.date||'').localeCompare(a.date||''))[0]?.date || null;
-    // Calendar days (state §0.240): measured from the day's noon, every count here ran one
-    // low before noon and today's read -1.
-    const daysSinceAct = lastActDate ? daysSince(lastActDate, today) : null;
-
-    // Activity last 7d (an unreadable day is null, which `<= 7` would take; it read NaN)
-    const act7d = repActs.filter(a => { const n = a.date ? daysSince(a.date, today) : null; return n != null && n <= 7; }).length;
-
-    // Stuck deals (no stage change in 14+ days)
-    const stuck = activeOpps.filter(o => {
-        if (!o.stageChangedDate) return false;
-        return daysSince(o.stageChangedDate, today) >= 14;
-    }).length;
-
-    // Overdue tasks
     const repTasks   = theirs(tasks);
-    const overdueCnt = repTasks.filter(t => !t.completed && t.status !== 'Completed' && t.dueDate && new Date(t.dueDate+'T12:00:00') < today).length;
+    const pace        = paceOf(rep, closedArr, period, day, { byMonth });
+    const { score, band, trend, daysSinceAct, act7d, stuck, overdue: overdueCnt } =
+        repHealth({ activities: repActs, openDeals: activeOpps, tasks: repTasks, day, attainPct, pace });
+    const { label: healthLabel, color: healthColor } = HEALTH[band];
 
-    // Health score
-    let score = 100;
-    if (daysSinceAct === null) score -= 30; else if (daysSinceAct >= 21) score -= 30; else if (daysSinceAct >= 14) score -= 20; else if (daysSinceAct >= 7) score -= 10;
-    score -= Math.min(25, stuck * 8);
-    score -= Math.min(20, overdueCnt * 5);
-    if (attainPct === null) score -= 10; else if (attainPct < 25) score -= 25; else if (attainPct < 50) score -= 15; else if (attainPct < 75) score -= 5;
-    score = Math.max(0, Math.round(score));
-
-    const healthColor = score >= 65 ? T.ok : score >= 40 ? T.warn : T.danger;
-    const healthLabel = score >= 65 ? (attainPct >= 100 ? 'STRONG +' : 'ON TRACK →') : score >= 40 ? 'WOBBLY ~' : 'AT RISK ↓';
-
-    // Trend (positive = improving)
-    const trend = attainPct !== null && attainPct >= 80 ? 'up' : attainPct !== null && attainPct < 40 ? 'down' : 'flat';
-
-    return { rep, quota, closedArr, commit, bestCase, bestCaseEstimated, pipelineArr, attainPct, score, healthColor, healthLabel, trend, daysSinceAct, act7d, stuck, overdueCnt, wonOpps, wonInQ, lostOpps, activeOpps };
+    return { rep, quota, closedArr, commit, commitEstimated, bestCase, bestCaseEstimated, pipelineArr, attainPct, pace, score, band, healthColor, healthLabel, trend, daysSinceAct, act7d, stuck, overdueCnt, wonOpps, wonInQ, lostOpps, activeOpps };
 }
 
 // ── QuotaRow ─────────────────────────────────────────────────
@@ -200,7 +189,8 @@ function QuotaRow({ u, row, breakdown, fiscalStart, won, dotColor, subtitle, dis
 // and in italics with an "est." tag, so a figure the rep never called is not
 // read as one they did (state §0.84). Module scope: defined inside the tab it
 // would remount on every render and lose the input mid-edit.
-function CallCell({ value, estimated, editing, onEdit, onCancel, onSave, color }) {
+// `basis` says what an estimate is made of, for the tooltip.
+function CallCell({ value, estimated, basis, editing, onEdit, onCancel, onSave, color }) {
     const skip = React.useRef(false);
     if (editing) return (
         <input type="number" min="0" defaultValue={estimated ? '' : value} placeholder={estimated ? String(Math.round(value)) : '0'}
@@ -210,7 +200,7 @@ function CallCell({ value, estimated, editing, onEdit, onCancel, onSave, color }
             style={{ width:80, padding:'3px 6px', border:`1.5px dashed ${T.goldInk}`, borderRadius:T.r, fontSize:12, fontFamily:T.sans, background:T.surface2, color:T.ink, textAlign:'right', outline:'none' }} />
     );
     return (
-        <span onClick={onEdit} title={estimated ? 'Estimated at 60% of open pipeline — click to set a figure' : 'Click to change; blank clears it'}
+        <span onClick={onEdit} title={estimated ? `Estimated: ${basis} — click to set a figure` : 'Click to change; blank clears it'}
             style={{ fontSize:13, fontWeight:600, color: estimated ? T.inkMuted : color, fontStyle: estimated ? 'italic' : 'normal', cursor:'text', display:'inline-block', border:`1px dashed ${T.gold}`, padding:'2px 6px', borderRadius:2 }}>
             {fmtV(value)}{estimated ? ' est.' : ''}
         </span>
@@ -281,23 +271,27 @@ function DraftActions({ label, busy, onSave, onCancel }) {
     );
 }
 
+// What an unset figure is made of (forecastCall.js commitOf, bestCaseOf): the tooltip's, the help line's and the export's words.
+const COMMIT_BASIS    = 'closed plus open commit deals closing this quarter';
+const BEST_CASE_BASIS = '60% of open pipeline, or Commit or Closed when higher';
+
 // ════════════════════════════════════════════════════════
 // FORECAST TAB
 // ════════════════════════════════════════════════════════
 // `period` is the current fiscal quarter (currentQuarter): the calls are keyed
 // by its `key` and the export is named by it (state §0.84).
-function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, period, exportToCSV, exportingCSV, showCoachingNote, myIdHere }) {
+function ForecastTab({ commitHasEstimates, card, cardHdr, eyebrow, repStats, teamAttain, teamPace, earlyNote, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, period, exportToCSV, exportingCSV, showCoachingNote, myIdHere }) {
     const [editing, setEditing] = useState(null);   // { id, field: 'commit' | 'bestCase' }
 
     // The tab's one export: the ledger as CSV, one row per rep plus the team
     // total. The header's dead "Export" button was removed in §0.80 and nothing
     // in the tab called exportToCSV (handoff item 19).
     const exportLedger = () => exportToCSV(`forecast-${period.key}.csv`,
-        ['Rep', 'Team', 'Territory', 'Quarter', 'Quota', 'Closed', 'Commit', 'Best case', 'Best case basis', 'Open pipeline', 'Attainment %', 'Health', 'Days since activity', 'Stuck deals', 'Overdue tasks'],
+        ['Rep', 'Team', 'Territory', 'Quarter', 'Quota', 'Closed', 'Commit', 'Commit basis', 'Best case', 'Best case basis', 'Open pipeline', 'Attainment %', 'Pace %', 'Health', 'Days since activity', 'Stuck deals', 'Overdue tasks'],
         [
-            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.territoryLabel, period.label, rs.quota, rs.closedArr, rs.commit, Math.round(rs.bestCase),
-                rs.bestCaseEstimated ? 'estimate (60% of open pipeline)' : 'rep call', rs.pipelineArr, rs.attainPct ?? '', rs.healthLabel, rs.daysSinceAct ?? '', rs.stuck, rs.overdueCnt]),
-            ['Team total', '', '', period.label, teamQuota, teamClosed, teamCommit, Math.round(teamBest), '', teamPipe, teamAttain ?? '', '', '', '', ''],
+            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.territoryLabel, period.label, rs.quota, rs.closedArr, rs.commit, rs.commitEstimated ? `estimate (${COMMIT_BASIS})` : 'rep call', Math.round(rs.bestCase),
+                rs.bestCaseEstimated ? `estimate (${BEST_CASE_BASIS})` : 'rep call', rs.pipelineArr, rs.attainPct ?? '', rs.pace.pacePct ?? '', rs.healthLabel, rs.daysSinceAct ?? '', rs.stuck, rs.overdueCnt]),
+            ['Team total', '', '', period.label, teamQuota, teamClosed, teamCommit, '', Math.round(teamBest), '', teamPipe, teamAttain ?? '', teamPace.pacePct ?? '', '', '', '', ''],
         ],
         'forecast');
 
@@ -319,6 +313,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                     <span style={{ fontSize:28, fontWeight:700, color:T.ink, fontFamily:T.sans }}>{fmtV(teamClosed)}</span>
                     <span style={{ fontSize:13, color:T.inkMid, fontFamily:T.sans }}>{teamQuota > 0 ? `of ${fmtV(teamQuota)}` : `no quota set for ${period.label}`}</span>
                     <span style={{ fontSize:12, fontWeight:600, color:teamAttain>=100?T.ok:T.inkMid, fontFamily:T.sans }}>{teamAttain !== null ? teamAttain+'%' : '—'}</span>
+                    {teamPace.pacePct !== null && <span style={{ fontSize:12, fontWeight:600, color:paceColor(teamPace), fontFamily:T.sans }}>· {paceWords(teamPace.pacePct)} of pace</span>}
                 </div>
 
                 {/* Stacked bar — matches V1 design: flat, no borderRadius, segment order per spec */}
@@ -346,6 +341,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
             <div style={{ flexShrink:0 }}>
                 <div style={{ fontSize:10, letterSpacing:1, textTransform:'uppercase', color:T.inkMuted, fontWeight:700, fontFamily:T.sans }}>Commit call</div>
                 <div style={{ fontSize:22, fontWeight:700, color:T.ink, marginTop:4, fontFamily:T.sans }}>{fmtV(teamCommit)}</div>
+                {commitHasEstimates && <div style={{ fontSize:11, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>includes estimates</div>}
                 {teamQuota > 0 && (
                     <div style={{ fontSize:11, fontWeight:600, color:teamCommit >= teamQuota ? T.ok : T.warn, fontFamily:T.sans }}>
                         {teamCommit >= teamQuota ? 'Above quota' : 'Under quota by ' + fmtV(teamQuota - teamCommit)}
@@ -359,7 +355,8 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
             <div style={cardHdr}>
                 <div>
                     <div style={eyebrow}>Forecast ledger · {period.label}</div>
-                    <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>Click a Commit or Best case figure to set this quarter's call. Best case in italics is an estimate — 60% of open pipeline.</div>
+                    <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>Click a Commit or Best case figure to set this quarter's call. A figure in italics is an estimate. Commit: {COMMIT_BASIS}. Best case: {BEST_CASE_BASIS}.</div>
+                    <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>Attain is wins against the whole quarter's quota; Pace is wins against the part due by today — 100% is on pace. {earlyNote}</div>
                 </div>
                 <button onClick={exportLedger} disabled={!!exportingCSV}
                     style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor: exportingCSV ? 'not-allowed' : 'pointer', fontFamily:T.sans, opacity: exportingCSV ? 0.5 : 1 }}>
@@ -368,17 +365,17 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                 </button>
             </div>
             {/* Column headers */}
-            <div style={{ display:'grid', gridTemplateColumns:'200px 90px 100px 100px 100px 100px 90px 60px 80px', alignItems:'center', padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}`, fontSize:9, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.6, fontFamily:T.sans }}>
+            <div style={{ display:'grid', gridTemplateColumns:'180px 90px 90px 100px 100px 90px 70px 60px 60px 80px', alignItems:'center', padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}`, fontSize:9, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.6, fontFamily:T.sans }}>
                 <div>Rep</div><div style={{textAlign:'right'}}>Quota</div><div style={{textAlign:'right'}}>Closed</div>
                 <div style={{textAlign:'right'}}>Commit</div><div style={{textAlign:'right'}}>Best case</div>
-                <div style={{textAlign:'right'}}>Pipeline</div><div style={{textAlign:'right'}}>Attain</div>
+                <div style={{textAlign:'right'}}>Pipeline</div><div style={{textAlign:'right'}}>Attain</div><div style={{textAlign:'right'}}>Pace</div>
                 <div style={{textAlign:'center'}}>Health</div><div style={{textAlign:'center'}}>Action</div>
             </div>
 
             {/* Rep rows */}
             {repStats.map((rs, i) => {
                 return (
-                    <div key={rs.rep.id} style={{ display:'grid', gridTemplateColumns:'200px 90px 100px 100px 100px 100px 90px 60px 80px', alignItems:'center', padding:'12px 16px', borderBottom:`1px solid ${T.border}`, background: i%2===0 ? T.surface : T.bg, fontFamily:T.sans, transition:'background 80ms' }}
+                    <div key={rs.rep.id} style={{ display:'grid', gridTemplateColumns:'180px 90px 90px 100px 100px 90px 70px 60px 60px 80px', alignItems:'center', padding:'12px 16px', borderBottom:`1px solid ${T.border}`, background: i%2===0 ? T.surface : T.bg, fontFamily:T.sans, transition:'background 80ms' }}
                         onMouseEnter={e => e.currentTarget.style.background=T.surface2}
                         onMouseLeave={e => e.currentTarget.style.background=i%2===0 ? T.surface : T.bg}>
 
@@ -400,16 +397,16 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                         {/* Commit and Best case — this quarter's call, saved per quarter in
                             profile.forecastCalls (state §0.84), one figure at a time through
                             PUT /users?forecast=true (§0.315); click to set, blank to clear.
-                            Best case unset shows the 60% estimate. */}
+                            Either one unset shows its estimate (state §0.370). */}
                         <div style={{ textAlign:'right' }}>
-                            <CallCell value={rs.commit} estimated={false} color={T.goldInk}
+                            <CallCell value={rs.commit} estimated={rs.commitEstimated} basis={COMMIT_BASIS} color={T.goldInk}
                                 editing={editing?.id === rs.rep.id && editing.field === 'commit'}
                                 onEdit={() => setEditing({ id: rs.rep.id, field: 'commit' })}
                                 onCancel={() => setEditing(null)}
                                 onSave={v => { saveForecastCall(rs.rep.id, period.key, { commit: v }); setEditing(null); }} />
                         </div>
                         <div style={{ textAlign:'right' }}>
-                            <CallCell value={rs.bestCase} estimated={rs.bestCaseEstimated} color={T.inkMid}
+                            <CallCell value={rs.bestCase} estimated={rs.bestCaseEstimated} basis={BEST_CASE_BASIS} color={T.inkMid}
                                 editing={editing?.id === rs.rep.id && editing.field === 'bestCase'}
                                 onEdit={() => setEditing({ id: rs.rep.id, field: 'bestCase' })}
                                 onCancel={() => setEditing(null)}
@@ -419,18 +416,21 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                         {/* Pipeline */}
                         <div style={{ textAlign:'right', fontSize:12.5, color:T.inkMid, fontFamily:'ui-monospace,Menlo,monospace' }}>{fmtV(rs.pipelineArr)}</div>
 
-                        {/* Attain % + mini bar */}
+                        {/* Attain % + mini bar: the bar's length is the actual, its colour the pace */}
                         <div style={{ textAlign:'right' }}>
-                            <div style={{ fontSize:13, fontWeight:700, color:rs.attainPct === null ? T.inkMuted : rs.attainPct>=100 ? T.ok : rs.attainPct>=70 ? T.ink : rs.attainPct>=40 ? T.warn : T.danger }}>
+                            <div style={{ fontSize:13, fontWeight:700, color:rs.attainPct === null ? T.inkMuted : rs.attainPct>=100 ? T.ok : T.ink }}>
                                 {rs.attainPct !== null ? rs.attainPct+'%' : '—'}
                             </div>
                             <div style={{ height:3, background:T.border, marginTop:2, position:'relative' }}>
-                                <div style={{ position:'absolute', left:0, top:0, bottom:0, width:Math.min(rs.attainPct||0,100)+'%', background:rs.attainPct>=100?T.ok:rs.attainPct>=70?T.goldInk:T.danger }} />
+                                <div style={{ position:'absolute', left:0, top:0, bottom:0, width:Math.min(rs.attainPct||0,100)+'%', background:paceColor(rs.pace) }} />
                             </div>
                         </div>
 
+                        {/* Pace */}
+                        <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:paceColor(rs.pace) }}>{paceWords(rs.pace.pacePct)}</div>
+
                         {/* Health dot + trend arrow */}
-                        <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}>
+                        <div title={rs.healthLabel} style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:4 }}>
                             <div style={{ width:7, height:7, borderRadius:'50%', background:rs.healthColor, flexShrink:0 }} />
                             <span style={{ fontSize:11, color:rs.trend==='up' ? T.ok : rs.trend==='down' ? T.danger : T.inkMuted, fontWeight:700 }}>
                                 {rs.trend==='up' ? '↑' : rs.trend==='down' ? '↓' : '—'}
@@ -447,7 +447,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
             })}
 
             {/* Team total row */}
-            <div style={{ display:'grid', gridTemplateColumns:'200px 90px 100px 100px 100px 100px 90px 60px 80px', alignItems:'center', padding:'12px 16px', background:T.surface2, borderTop:`2px solid ${T.ink}`, fontFamily:T.sans }}>
+            <div style={{ display:'grid', gridTemplateColumns:'180px 90px 90px 100px 100px 90px 70px 60px 60px 80px', alignItems:'center', padding:'12px 16px', background:T.surface2, borderTop:`2px solid ${T.ink}`, fontFamily:T.sans }}>
                 <div style={{ fontSize:12, fontWeight:700, color:T.ink, textTransform:'uppercase', letterSpacing:0.5 }}>Team Total</div>
                 <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{teamQuota > 0 ? fmtV(teamQuota) : '—'}</div>
                 <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:T.ok, fontFamily:'ui-monospace,Menlo,monospace' }}>{fmtV(teamClosed)}</div>
@@ -455,6 +455,7 @@ function ForecastTab({ card, cardHdr, eyebrow, repStats, teamAttain, teamBest, t
                 <div style={{ textAlign:'right', fontSize:13, fontWeight:600, color:T.inkMid, fontFamily:'ui-monospace,Menlo,monospace' }}>{fmtV(teamBest)}</div>
                 <div style={{ textAlign:'right', fontSize:13, fontWeight:600, color:T.inkMid, fontFamily:'ui-monospace,Menlo,monospace' }}>{fmtV(teamPipe)}</div>
                 <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:teamAttain>=100?T.ok:T.inkMid }}>{teamAttain !== null ? teamAttain+'%' : '—'}</div>
+                <div style={{ textAlign:'right', fontSize:13, fontWeight:700, color:paceColor(teamPace) }}>{paceWords(teamPace.pacePct)}</div>
                 <div /><div />
             </div>
         </div>
@@ -978,13 +979,14 @@ export default function SalesManagerTab() {
     const fyRange   = fiscalRange(planYear, 'FY', fiscalStart);
     // How the company breaks its reps' yearly quotas down — quarters or months (Settings → Fiscal year).
     const quotaBreakdown = cleanQuotaPeriods(settings.quotaPeriods);
+    const laneOf         = laneReader(settings);
 
     // A rep's territory label is the board's rule (state §0.351; Jeff, 13 Dec: "One rule everywhere"): every territory whose
     // list holds them, else their profile's — the Forecast row, the Team card and the export read it, never `rep.territory`.
     const repStats = useMemo(() =>
-        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),
+        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId, { laneOf, byMonth: quotaBreakdown === 'months' }), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),
         // curQ is a fresh object every render; its key names the quarter. The org decides whose records count.
-        [visibleReps, opportunities, activities, tasks, curQ.key, activeOrgId, settings.territories]   // eslint-disable-line react-hooks/exhaustive-deps
+        [visibleReps, opportunities, activities, tasks, curQ.key, activeOrgId, settings]   // eslint-disable-line react-hooks/exhaustive-deps
     );
 
     // Lifted out of AdminTab: saveForecastCall and the saves below live here but the
@@ -1050,6 +1052,8 @@ export default function SalesManagerTab() {
         if (!await saveUser({ id: userId, quarter: quarterKey, ...patch }, 'forecast call', rep.name)) return false;
         if (!stillOrg(askedOrg)) return false;
         setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === userId ? { ...u, forecastCalls: withForecastCall(u, quarterKey, patch) } : u) }));
+        // The caller's own call is on Home's quota card too, which reads their own profile (state §0.370).
+        if (userId === myIdHere) setMyProfile(prev => (prev ? { ...prev, forecastCalls: withForecastCall(prev, quarterKey, patch) } : prev));
         return true;
     };
     // ── The Administration page's drafts (state §0.170) ──
@@ -1306,9 +1310,12 @@ export default function SalesManagerTab() {
     const teamQuota   = repStats.reduce((s,r) => s+r.quota, 0);
     const teamClosed  = repStats.reduce((s,r) => s+r.closedArr, 0);
     const teamCommit  = repStats.reduce((s,r) => s+r.commit, 0);
+    const commitHasEstimates = repStats.some(r => r.commitEstimated);   // said wherever the team's Commit is drawn
     const teamBest    = repStats.reduce((s,r) => s+r.bestCase, 0);
     const teamPipe    = repStats.reduce((s,r) => s+r.pipelineArr, 0);
     const teamAttain  = teamQuota > 0 ? Math.round((teamClosed/teamQuota)*100) : null;
+    const earlyNote   = earlyWords(curQ, todayLocal());   // '' once the quarter's early days are over
+    const teamPace    = { pacePct: pacePctOf(teamClosed, repStats.reduce((s,r) => s+r.pace.due, 0)), early: !!earlyNote };
 
     // Card style
     const card = { background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, overflow:'hidden', marginBottom:16 };
@@ -1348,9 +1355,11 @@ export default function SalesManagerTab() {
     // TEAM TAB
     // ════════════════════════════════════════════════════════
     const TeamTab = () => {
-        const onTrack = repStats.filter(r => r.score >= 65).length;
-        const wobbly  = repStats.filter(r => r.score >= 40 && r.score < 65).length;
-        const atRisk  = repStats.filter(r => r.score < 40).length;
+        const inBand  = (...bands) => repStats.filter(r => bands.includes(r.band)).length;
+        const onTrack = inBand('strong', 'ontrack');
+        const behind  = inBand('behind');
+        const wobbly  = inBand('wobbly');
+        const atRisk  = inBand('risk');
 
         // Coaching notes come from their own table (state §0.82), already filtered
         // by the server to what this caller may see. The one-time import of the old
@@ -1364,10 +1373,11 @@ export default function SalesManagerTab() {
             {/* Summary bar */}
             <div style={{ display:'flex', alignItems:'center', gap:20, padding:'10px 0', marginBottom:12, fontFamily:T.sans }}>
                 <div style={{ fontSize:13, color:T.inkMid }}>
-                    Commit to date <strong style={{ color:T.ink }}>{fmtV(teamCommit)}</strong>{teamQuota > 0 ? ` of ${fmtV(teamQuota)} · ${teamAttain}%` : ` · no quota set for ${qLabel}`}
+                    Closed <strong style={{ color:T.ink }}>{fmtV(teamClosed)}</strong>{teamQuota > 0 ? ` of ${fmtV(teamQuota)} · ${teamAttain}%${teamPace.pacePct !== null ? ` · ${paceWords(teamPace.pacePct)} of pace` : ''}` : ` · no quota set for ${qLabel}`} · commit {fmtV(teamCommit)}{commitHasEstimates ? ' est.' : ''}
                 </div>
                 <div style={{ display:'flex', gap:12, fontSize:12 }}>
                     {onTrack>0 && <span style={{ color:T.ok, fontWeight:600 }}>{onTrack} on track</span>}
+                    {behind>0  && <span style={{ color:T.warn, fontWeight:600 }}>{behind} behind pace</span>}
                     {wobbly>0  && <span style={{ color:T.warn, fontWeight:600 }}>{wobbly} wobbly</span>}
                     {atRisk>0  && <span style={{ color:T.danger, fontWeight:600 }}>{atRisk} at risk</span>}
                 </div>
@@ -1403,13 +1413,17 @@ export default function SalesManagerTab() {
                                 <div style={{ height:4, background:T.border, borderRadius:2 }}>
                                     <div style={{ height:'100%', width:Math.min(rs.attainPct||0,100)+'%', background:rs.healthColor, borderRadius:2, transition:'width 0.4s' }} />
                                 </div>
+                                <div style={{ display:'flex', justifyContent:'space-between', marginTop:4, fontSize:10, color:T.inkMuted }}>
+                                    <span>Pace</span>
+                                    <span style={{ fontWeight:700, color:paceColor(rs.pace) }}>{paceWords(rs.pace.pacePct)}</span>
+                                </div>
                             </div>
 
                             {/* Closed / Commit / Quota */}
                             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:4, marginTop:10 }}>
                                 {[
                                     { v:fmtV(rs.closedArr), l:'closed' },
-                                    { v:fmtV(rs.commit),    l:'commit' },
+                                    { v:fmtV(rs.commit),    l:rs.commitEstimated ? 'commit est.' : 'commit' },
                                     { v:rs.quota > 0 ? fmtV(rs.quota) : '—', l:'quota'  },
                                 ].map(({v,l}) => (
                                     <div key={l}>
@@ -1481,13 +1495,14 @@ export default function SalesManagerTab() {
                     else if (rs.daysSinceAct !== null && rs.daysSinceAct >= AB)
                         fl.push({ t:'warning', s:`${rs.daysSinceAct}d since last activity (ideal is ${AB}d)` });
                     else if (rs.daysSinceAct === null)
-                        fl.push({ t:'warning', s:'No activities logged in this period' });
+                        fl.push({ t:'warning', s:'No activities logged' });
 
                     if (rs.stuck > 0)
                         fl.push({ t:'danger',  s:`${rs.stuck} deal${rs.stuck>1?'s':''} stuck in stage 14+ days` });
 
                     if (rs.activeOpps.length === 0 && rWon.length === 0)
-                        fl.push({ t:'info',    s:'No open or closed deals in this period' });
+                        fl.push({ t:'info',    s:'No open or won deals' });
+                    if (rs.band === 'behind') fl.push({ t:'warning', s:`${paceWords(rs.pace.pacePct)} of pace this quarter` });
 
                     return fl.length > 0 ? { id:rs.rep.id, name:rs.rep.name, fl } : null;
                 }).filter(Boolean);
@@ -1608,8 +1623,11 @@ export default function SalesManagerTab() {
         const dayName   = today.toLocaleDateString('en-US',{weekday:'long'});
         const dateFmt   = today.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}).toUpperCase();
 
-        // Reps trending down (score < 40)
-        const needsCoaching = repStats.filter(r => r.score < 40);
+        // Reps at risk (score < 40)
+        const needsCoaching = repStats.filter(r => r.band === 'risk');
+
+        // A win to celebrate is one: a rep in good health who has closed something this quarter (state §0.370).
+        const wins = repStats.filter(r => (r.band === 'strong' || r.band === 'ontrack') && r.closedArr > 0);
 
         // Stuck deals (14+ days no stage change) — the deals of the reps on screen, by owner id in this org, as every
         // other figure here (state §0.351; Jeff, 13 Dec: "Fix in B3"): a team Manager saw the whole org's.
@@ -1622,13 +1640,16 @@ export default function SalesManagerTab() {
                 const days = daysSince(o.stageChangedDate, today);   // calendar days (§0.240)
                 return { ...o, daysSince:days };
             })
-            .filter(o => o.daysSince >= 14)
+            .filter(o => o.daysSince >= STUCK_DAYS)
             .sort((a,b) => b.daysSince - a.daysSince);
         const stuckDeals = stuckDealsAll.slice(0, STUCK_SHOWN);
         const stuckArr   = stuckDealsAll.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
 
-        const gapToQuota  = teamQuota - teamCommit;
-        const repsAtRisk  = repStats.filter(r => r.score < 40).length;
+        // What is still to find: the quota less each rep's Commit, or their wins where those have passed it. Never below
+        // nothing (a commit over the quota read as a negative gap).
+        const gapToQuota  = Math.max(0, teamQuota - repStats.reduce((s, r) => s + Math.max(r.commit, r.closedArr), 0));
+        const repsAtRisk  = needsCoaching.length;
+        const behindPace  = repStats.filter(r => r.band === 'behind').length;
 
         return (
             <>
@@ -1646,9 +1667,9 @@ export default function SalesManagerTab() {
             {/* 4 KPI tiles */}
             <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12, marginBottom:20 }}>
                 {[
-                    { label:'Team Commit',   value:fmtV(teamCommit),  sub:teamQuota > 0 ? `of ${fmtV(teamQuota)} quota` : `no quota set for ${qLabel}`,    color:T.ink  },
-                    { label:'Gap to Quota',  value:teamQuota > 0 ? fmtV(gapToQuota) : '—',  sub:teamQuota > 0 ? `${weeksLeft} weeks · ${fmtV(Math.max(gapToQuota/weeksLeft,0))}/wk needed` : `no quota set for ${qLabel}`, color:teamQuota > 0 ? (gapToQuota>0?T.danger:T.ok) : T.inkMuted },
-                    { label:'Reps at Risk',  value:repsAtRisk,         sub:repsAtRisk>0?repStats.filter(r=>r.score<40).map(r=>r.rep.name.split(' ')[0]).join(', '):'All reps on track', color:repsAtRisk>0?T.danger:T.ok },
+                    { label:'Team Commit',   value:fmtV(teamCommit),  sub:(teamQuota > 0 ? `of ${fmtV(teamQuota)} quota` : `no quota set for ${qLabel}`) + (commitHasEstimates ? ' · includes estimates' : ''), color:T.ink },
+                    { label:'Gap to Quota',  value:teamQuota > 0 ? fmtV(gapToQuota) : '—',  sub:teamQuota > 0 ? `after commit · ${weeksLeft} weeks · ${fmtV(gapToQuota/weeksLeft)}/wk needed` : `no quota set for ${qLabel}`, color:teamQuota > 0 ? (gapToQuota>0?T.danger:T.ok) : T.inkMuted },
+                    { label:'Reps at Risk',  value:repsAtRisk,         sub:repsAtRisk>0?needsCoaching.map(r=>r.rep.name.split(' ')[0]).join(', '):behindPace>0?`${behindPace} behind pace`:'None at risk', color:repsAtRisk>0?T.danger:T.ok },
                     { label:'Stuck Deals',   value:stuckDealsAll.length,    sub:stuckDealsAll.length>0?`${fmtV(stuckArr)} at stake`:'Pipeline flowing well', color:stuckDealsAll.length>0?T.warn:T.ok },
                 ].map(({label,value,sub,color}) => (
                     <div key={label} style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'12px 14px', fontFamily:T.sans }}>
@@ -1669,13 +1690,13 @@ export default function SalesManagerTab() {
                             <div>
                                 <div style={eyebrow}>Needs Coaching Today</div>
                                 {needsCoaching.length > 0
-                                    ? <div style={{ fontSize:15, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>{needsCoaching.length === 1 ? 'One rep trending down' : `${needsCoaching.length} reps trending down`}</div>
-                                    : <div style={{ fontSize:13, color:T.ok, fontWeight:600, marginTop:2 }}>All reps on track ✓</div>
+                                    ? <div style={{ fontSize:15, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>{needsCoaching.length === 1 ? 'One rep at risk' : `${needsCoaching.length} reps at risk`}</div>
+                                    : <div style={{ fontSize:13, color:T.ok, fontWeight:600, marginTop:2 }}>No reps at risk ✓</div>
                                 }
                             </div>
                         </div>
                         {needsCoaching.length === 0 ? (
-                            <div style={{ padding:'20px 16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>No reps need attention today.</div>
+                            <div style={{ padding:'20px 16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>{behindPace > 0 ? `${behindPace} behind pace, none at risk.` : 'No reps need attention today.'}</div>
                         ) : needsCoaching.map(rs => (
                             <div key={rs.rep.id} style={{ padding:'12px 16px', borderBottom:`1px solid ${T.border}` }}>
                                 <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
@@ -1683,7 +1704,7 @@ export default function SalesManagerTab() {
                                     <div>
                                         <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
                                         <div style={{ fontSize:10, color:T.danger }}>
-                                            {rs.attainPct !== null ? `${rs.attainPct}% to quota` : 'no quota set'} · {rs.stuck} stuck deals · {rs.act7d} activities this week
+                                            {rs.attainPct !== null ? `${rs.attainPct}% of quota${rs.pace.pacePct !== null ? ` · ${paceWords(rs.pace.pacePct)} of pace` : ''}` : rs.pace.state === 'zero' ? 'no quota this quarter' : 'no quota set'} · {rs.stuck} stuck deals · {rs.act7d} activities this week
                                         </div>
                                     </div>
                                 </div>
@@ -1745,6 +1766,7 @@ export default function SalesManagerTab() {
                                         <div style={{ height:'100%', width:Math.min(rs.attainPct||0,100)+'%', background:rs.healthColor, borderRadius:2 }} />
                                     </div>
                                     <div style={{ fontSize:11, fontWeight:600, color:rs.attainPct !== null ? rs.healthColor : T.inkMuted, minWidth:32, textAlign:'right' }}>{rs.attainPct !== null ? rs.attainPct+'%' : '—'}</div>
+                                    <div title="Pace: wins against the part of the quota due by today" style={{ fontSize:11, fontWeight:600, color:paceColor(rs.pace), minWidth:64, textAlign:'right' }}>{rs.pace.pacePct !== null ? `${paceWords(rs.pace.pacePct)} pace` : ''}</div>
                                 </div>
                             ))}
                         </div>
@@ -1759,18 +1781,18 @@ export default function SalesManagerTab() {
                             </div>
                         </div>
                         <div style={{ padding:'8px 0' }}>
-                            {repStats.filter(r => r.score >= 65).slice(0,3).map((rs,i) => (
-                                <div key={rs.rep.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 16px', borderBottom:i<Math.min(repStats.filter(r=>r.score>=65).length,3)-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
+                            {wins.slice(0,3).map((rs,i) => (
+                                <div key={rs.rep.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 16px', borderBottom:i<Math.min(wins.length,3)-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
                                     <Avatar name={rs.rep.name} size={28} />
                                     <div>
                                         <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
                                         <div style={{ fontSize:10, color:T.inkMuted }}>
-                                            {fmtV(rs.closedArr)} closed · {rs.act7d} activities · trending up
+                                            {fmtV(rs.closedArr)} closed · {rs.act7d} activities · {HEALTH_WORDS[rs.band].toLowerCase()}
                                         </div>
                                     </div>
                                 </div>
                             ))}
-                            {repStats.filter(r => r.score >= 65).length === 0 && (
+                            {wins.length === 0 && (
                                 <div style={{ padding:'16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>Keep pushing — wins coming soon.</div>
                             )}
                         </div>
@@ -1793,11 +1815,11 @@ export default function SalesManagerTab() {
 
             <SubTabs />
 
-            {subTab === 'forecast' && <ForecastTab
+            {subTab === 'forecast' && <ForecastTab commitHasEstimates={commitHasEstimates}
                 card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} saveForecastCall={saveForecastCall}
                 period={curQ} exportToCSV={exportToCSV} exportingCSV={exportingCSV} showCoachingNote={showCoachingNote} myIdHere={myIdHere}
                 teamQuota={teamQuota} teamClosed={teamClosed} teamCommit={teamCommit}
-                teamBest={teamBest} teamPipe={teamPipe} teamAttain={teamAttain} />}
+                teamBest={teamBest} teamPipe={teamPipe} teamAttain={teamAttain} teamPace={teamPace} earlyNote={earlyNote} />}
             {subTab === 'team'     && <TeamTab />}
             {subTab === 'audit'    && <AuditTab />}
             {subTab === 'admin'    && <AdminTab

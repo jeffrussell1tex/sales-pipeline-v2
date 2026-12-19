@@ -466,10 +466,11 @@ test('Rep scorecard: picked by member id — namesakes apart, a renamed rep whol
     assert.ok(none.includes('No reps to show 0 won · 0 lost · 0 open') && !none.includes(' Rep NR '), 'nobody in scope sells: said, with no box');
 });
 
-test('Rep scorecard: the team\'s activity ratio still divides by the picked rep\'s open deals, each rep\'s logs by id — RENDERED', () => {
+// Since §0.370 each rep's ratio is over their own open deals — it divided every rep's logs by the picked rep's (0.50× here).
+test('Rep scorecard: the team\'s activity ratio is each rep\'s logs over their own open deals, by id; a rep with none open has no ratio — RENDERED', () => {
     const open = (id, owner) => won(id, owner, 10, { stage: 'Proposal', wonDate: null });
-    const t = tpl('t3', ADA, 'Admin', { card: KAY.id }, { visibleAllPipelines: [...DEALS, open('o1', KAY), open('o2', KAY)] });
-    assert.ok(after(t, 'Activity ratio', 60).startsWith('Activity ratio 1.00× +100% · team 0.50×'), after(t, 'Activity ratio', 60));   // (2 + 1 + 1 + 0) / 2 open, over four
+    const t = tpl('t3', ADA, 'Admin', { card: KAY.id }, { visibleAllPipelines: [...DEALS, open('o1', KAY), open('o2', KAY), ...[1, 2, 3, 4].map((n) => open('s' + n, SAM))] });
+    assert.ok(after(t, 'Activity ratio', 60).startsWith('Activity ratio 1.00× +60% · team 0.63×'), after(t, 'Activity ratio', 60));   // Kay 2/2, Sam 1/4; the two with nothing open count in no average
 });
 
 test('Territory coverage: a deal\'s own territory, else every one its owner stands in by id; the members in scope — RENDERED', () => {

@@ -132,7 +132,7 @@ test('SalesManagerTab takes its quarter from quarters.js with the org fiscal sta
 test('Closed and Quota are quarter-to-date: won by close day inside the quarter, against that quarter\'s figure', () => {
     assert.match(smt, /import \{ closeDayInRange, quarterAttainment \} from '\.\.\/utils\/pipelineReport';/);
     // Moved in §0.351 (B3): the stats take the org too — whose records count is the owner id in this org (recordsOf).
-    assert.match(smt, /export function buildRepStats\(rep, opportunities, activities, tasks, period, orgId\)/, 'the stats take the quarter');
+    assert.match(smt, /export function buildRepStats\(rep, opportunities, activities, tasks, period, orgId, \{ laneOf, byMonth \}\)/, 'the stats take the quarter');
     assert.match(smt, /const wonInQ\s+= wonOpps\.filter\(o => closeDayInRange\(o, period\.from, period\.to\)\);/);
     // Since §0.328 closed, quota and attainment are one rule with the Monday digest's — quarterAttainment, RUN in
     // tests/every-pipeline.test.mjs EP1: the in-quarter wins by close day, against that quarter of THIS fiscal year's plan.
@@ -140,8 +140,8 @@ test('Closed and Quota are quarter-to-date: won by close day inside the quarter,
     const pr = readFileSync(new URL('../src/utils/pipelineReport.js', import.meta.url), 'utf8');
     assert.ok(pr.includes("const quota = userQuotaFor(member, `Q${period.q}`, period.fiscalYear);") && pr.includes("o?.stage === 'Closed Won' && closeDayInRange(o, period.from, period.to)"), 'the rule: this quarter\'s plan, the wins by close day inside it');
     assert.doesNotMatch(smt, /rep\.annualQuota \|\| 0/, 'the old annual-or-summed-quarterlies block');
-    assert.match(smt, /buildRepStats\(rep, opportunities, activities, tasks, curQ, activeOrgId\)/, 'the memo hands the current quarter in');
-    assert.match(smt, /\[visibleReps, opportunities, activities, tasks, curQ\.key, activeOrgId, settings\.territories\]/, 'and re-runs when the quarter turns');
+    assert.match(smt, /buildRepStats\(rep, opportunities, activities, tasks, curQ, activeOrgId, \{ laneOf, byMonth: quotaBreakdown === 'months' \}\)/, 'the memo hands the current quarter in');
+    assert.match(smt, /\[visibleReps, opportunities, activities, tasks, curQ\.key, activeOrgId, settings\]/, 'and re-runs when the quarter turns');
     // The quarter is computed before the memo that consumes it (a TDZ otherwise).
     assert.ok(smt.includes('const curQ      = currentQuarter(fiscalStart);') && smt.indexOf('const curQ      = currentQuarter(fiscalStart);') < smt.indexOf('const repStats = useMemo('), 'curQ is declared above repStats');
 });

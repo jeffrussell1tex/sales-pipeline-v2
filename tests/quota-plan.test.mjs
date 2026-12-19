@@ -241,7 +241,7 @@ const NOT_READS = [
     // The settings PUT's columns a revision token covers (state §0.224): the key's name, not a read of the start.
     ['src/utils/settingsRevs.js', "export const COLUMN_KEYS = Object.freeze(['companyName', 'companyLogo', 'fiscalYearStart', 'taskTypes', 'verticalMarkets']);"],
     // The team digest's column, selected; read through fiscalStartOf on the next line (state §0.328).
-    ['netlify/functions/digest.mjs', 'const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);'],
+    ['netlify/functions/digest.mjs', "const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart, quotaPeriods: sql`${settings.extra}->>'quotaPeriods'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);"],
 ];
 const STORE = ['netlify/functions/settings.mjs', 'src/utils/settingsDefaults.js'];
 // Quarter arithmetic on the start: quarters.js and reportPeriod.js own it; the Fiscal year page's ribbon draws the
@@ -469,7 +469,7 @@ test('Home and Reports read the member\'s own plan for the year they show', () =
         '    const quotaReady     = !!myProfileHere && !!activeOrgId && settingsOrgId === activeOrgId;',
         '    const { quota: quarterlyQuota, closedArr: myClosedWonARR, attainPct } = quarterAttainment(myUserObj, myOpps, period);',
         '                            ready={quotaReady}');
-    assert.ok(home.includes("{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : 'No quota set'}"), 'no quota is said — never "of $0"');
+    assert.ok(home.includes("{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : planSet ? 'No quota this quarter' : 'No quota set'}"), 'no quota is said — never "of $0"');
     const rep = code(read('src/Tabs/ReportsTab.jsx'));
     assert.ok(rep.includes('    const quotaUsers = withOwnPlans(settings.users, myProfileHere);'));
     // Forecast vs actual and the scorecard's history read the one attainment rule, each quarter its own year's plan — RUN in tests/report-scope.test.mjs.
@@ -544,10 +544,9 @@ test('no quota is said, never "0%" or "of $0": Reports Performance and the score
     order(between(home, 'function QuotaBar(', '\n}'),
         '    const has = ready && quota > 0;',
         '    const closedPct = has ? Math.min(100, (closedArr / quota) * 100) : 0;',
-        '    const commitPct = has ? Math.min(100 - closedPct, (commitArr / quota) * 100) : 0;',
-        '    const withCommitPct = has ? Math.round(((closedArr + commitArr) / quota) * 100) : 0;',
+        '    const commitPct = has ? Math.min(100 - closedPct, Math.max(0, (commit - closedArr) / quota) * 100) : 0;',
         "                    Closed {has ? attainPct + '%' : '—'}",
-        "                    + Commit {has ? withCommitPct + '%' : '—'}");   // the bars stop at full, the words say the real figure (state §0.350, Q6)
+        "                    Commit {!ready ? '—' : fmtArr(commit)}{has ? ` · ${Math.round((commit / quota) * 100)}%` : ''}{ready && commitEstimated ? ' est.' : ''}");   // the bars stop at full, the words say the real figure (state §0.350, Q6)
 });
 
 test('every whole-profile write of a member keeps the quota plans the row holds when it lands — the PUT, the create\'s conflict, the member\'s own save, the first sign-in\'s link, a re-invitation, a role change', () => {

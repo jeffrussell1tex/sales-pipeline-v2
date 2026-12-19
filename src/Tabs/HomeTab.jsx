@@ -8,6 +8,9 @@ import { quarterAttainment } from '../utils/pipelineReport';
 // Which records are the member's (state §0.350, guide §18b179): their owner id, checked against this org.
 import { recordsOf, isMineOrOpen, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 import { laneReader } from '../utils/stages.js';
+import { commitOf, openCommitArr } from '../utils/forecastCall.js';   // one Commit, Sales Manager's too (state §0.370)
+import { quotaPlanOf } from '../utils/quotaPlan.js';
+import { dealOwnerIds } from '../utils/sellers.js';
 import { isAddressedTo, isReadBy, sortNotes, audienceLabel } from '../utils/coachingNotes';
 import { T } from '../tokens.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
@@ -47,18 +50,19 @@ const fmtArr = v => v >= 1000000 ? '$'+(v/1000000).toFixed(1)+'M' : v >= 1000 ? 
 // rather than read the last org's figures or a default year. No quota is said, never "of $0".
 // The bars fill and stop at full; the words say the real figure — 'Closed 140%' — as Sales Manager does (state §0.350,
 // Jeff's Q6 A): `attainPct` is the rule's (quarterAttainment), never the capped bar's.
-function QuotaBar({ closedArr, commitArr, quota, attainPct, label, ready = true }) {
+// `commit` is the whole quarter's, wins included (commitOf): the gold part is what it adds to Closed. `planSet` tells a
+// quarter with no quota in a plan that has one later from no plan at all (state §0.370).
+function QuotaBar({ closedArr, commit, commitEstimated, quota, planSet, attainPct, label, ready = true }) {
     const has = ready && quota > 0;   // the bars wait for this org too
     const closedPct = has ? Math.min(100, (closedArr / quota) * 100) : 0;
-    const commitPct = has ? Math.min(100 - closedPct, (commitArr / quota) * 100) : 0;
-    const withCommitPct = has ? Math.round(((closedArr + commitArr) / quota) * 100) : 0;
+    const commitPct = has ? Math.min(100 - closedPct, Math.max(0, (commit - closedArr) / quota) * 100) : 0;
 
     return (
         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, padding: '1rem 1.25rem' }}>
             <div style={{ ...eyebrow(T.goldInk), marginBottom: '0.5rem' }}>{label || 'Q2 Quota'}</div>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.375rem', marginBottom: '0.25rem' }}>
                 <span style={{ fontSize: '1.5rem', fontWeight: '700', color: T.ink, fontFamily: T.sans, lineHeight: 1 }}>{fmtArr(closedArr)}</span>
-                <span style={{ fontSize: '0.8125rem', color: T.inkMid, fontFamily: T.sans }}>{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : 'No quota set'}</span>
+                <span style={{ fontSize: '0.8125rem', color: T.inkMid, fontFamily: T.sans }}>{!ready ? '…' : quota > 0 ? `of ${fmtArr(quota)}` : planSet ? 'No quota this quarter' : 'No quota set'}</span>
             </div>
             <div style={{ height: '8px', background: T.border, borderRadius: '2px', overflow: 'hidden', marginBottom: '0.5rem', display: 'flex' }}>
                 <div style={{ width: closedPct + '%', background: T.ink, height: '100%', transition: 'width 0.4s' }}/>
@@ -71,7 +75,7 @@ function QuotaBar({ closedArr, commitArr, quota, attainPct, label, ready = true 
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <span style={{ display: 'inline-block', width: '8px', height: '8px', background: T.gold, borderRadius: '1px' }}/>
-                    + Commit {has ? withCommitPct + '%' : '—'}
+                    Commit {!ready ? '—' : fmtArr(commit)}{has ? ` · ${Math.round((commit / quota) * 100)}%` : ''}{ready && commitEstimated ? ' est.' : ''}
                 </span>
             </div>
         </div>
@@ -429,8 +433,8 @@ export default function HomeTab() {
     // and summed every Closed Won deal the rep ever had against it. Now: the
     // quarter's own figure and the deals won by close day inside it — one rule,
     // quarterAttainment, Sales Manager's and the digest's (§0.84, §0.328, §0.350) — and
-    // commit = open deals forecast to close this quarter that are called commit
-    // or, with no forecast category, sit in the org's last two open stages (laneReader, §0.301) — not
+    // commit = the call typed for the quarter, else closed plus the open deals forecast to close in it that are called commit
+    // or, with no forecast category, sit in the org's last two open stages (commitOf, §0.370; laneReader, §0.301) — not
     // the typed list 'Negotiation','Closing',… which named stages no deal is in.
     //
     // Fiscal quarter window (currentQuarter), not the calendar one. With an October fiscal start the
@@ -451,11 +455,11 @@ export default function HomeTab() {
     // The quarter's quota and wins by close day: Sales Manager's and the digest's rule, Home its third reader (§0.350).
     const { quota: quarterlyQuota, closedArr: myClosedWonARR, attainPct } = quarterAttainment(myUserObj, myOpps, period);
     const laneOf         = laneReader(settings);
-    const myCommitARR    = myOpps.filter(o => {
-        if (['Closed Won','Closed Lost'].includes(o.stage)) return false;
-        const cd = o.forecastedCloseDate || o.closeDate || '';
-        return laneOf(o) === 'commit' && cd >= quarterStart && cd <= quarterEnd;
-    }).reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
+    const myCommit       = commitOf(myUserObj, period.key, myClosedWonARR, openCommitArr(myOpps, laneOf, period));
+    const myPlanSet      = quotaPlanOf(myUserObj, period.fiscalYear).set;
+    // Who a quota can be set for (users.mjs): a Sales Rep, or a member who owns a deal here. For anyone else, with no plan
+    // held, the card is left out — "No quota set" read as something missing (state §0.370). It waits while not known.
+    const showQuota      = !quotaReady || userRole === 'User' || myPlanSet || dealOwnerIds(opportunities, activeOrgId).has(myIdHere);
 
     // The quarter's name the way the Sales Manager header and every report say
     // it. The old label was the FIRST forecast bucket's — whichever quarter held
@@ -932,14 +936,16 @@ export default function HomeTab() {
                     }}>
 
                         {/* QUOTA */}
-                        <QuotaBar
+                        {showQuota && <QuotaBar
                             closedArr={myClosedWonARR}
-                            commitArr={myCommitARR}
+                            commit={myCommit.value}
+                            commitEstimated={myCommit.estimated}
                             quota={quarterlyQuota}
+                            planSet={myPlanSet}
                             attainPct={attainPct}
                             label={`${qLabel} Quota`}
                             ready={quotaReady}
-                        />
+                        />}
 
                         {/* SPIFFS — reps and managers only */}
                         {['User', 'Manager', 'Admin'].includes(userRole) && (

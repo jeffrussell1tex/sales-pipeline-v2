@@ -178,7 +178,7 @@ test('RECORD: every export built in the browser asks the record first, saves no 
         ['src/Tabs/AccountsTab.jsx', "exportToCSV(`accounts-${todayLocal()}.csv`, headers, rows, 'accounts');", 'accounts'],
         ['src/Tabs/ContactsTab.jsx', "exportToCSV(`contacts-${todayLocal()}.csv`, headers, csvRows, 'contacts');", 'contacts'],
         ['src/Tabs/PipelineTab.jsx', "exportToCSV('pipeline.csv', headers, rows, 'pipeline');", 'pipeline'],
-        ['src/Tabs/SalesManagerTab.jsx', "            ['Team total', '', '', period.label, teamQuota, teamClosed, teamCommit, Math.round(teamBest), '', teamPipe, teamAttain ?? '', '', '', '', ''],\n        ],\n        'forecast');", 'forecast'],
+        ['src/Tabs/SalesManagerTab.jsx', "            ['Team total', '', '', period.label, teamQuota, teamClosed, teamCommit, '', Math.round(teamBest), '', teamPipe, teamAttain ?? '', teamPace.pacePct ?? '', '', '', '', ''],\n        ],\n        'forecast');", 'forecast'],
     ]) {
         assert.equal(count(read(f), call), 1, `${f}: exports as '${kind}', on its call`);
         assert.ok(kinds.includes(kind), `${kind}: a kind the server records`);

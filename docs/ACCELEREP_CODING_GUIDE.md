@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 2, 2026 · rules current through **§18b153** (the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 19, 2026 · rules current through **§18b184** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4941,6 +4941,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b184. A Quota Is Read Two Ways, Actual And Pace; One Health Score And One Commit, Wherever They Show (hard rule)
+
+**Origin (§0.370, 19 Dec 2026 — OPEN_ITEMS §4.2, "Left by §0.328" (d), (g) and "Left by §0.349" (o)-(r); the batch plan's step 32; Jeff, 15 Dec: "Can we show both tracks? Actual and Pace?"; 19 Dec: "First 14 days (Recommended)", ""Behind pace" (Recommended)", "14+ days in one stage (Recommended)", "One figure on both (Recommended)").** A rep's wins were measured against the whole quarter's quota, so a rep exactly on track read 10% in week two and lost 25 health points for it. The health score was written out twice, Sales Manager's and the Monday digest's ("mirrors frontend logic"), and they had come apart: one rep, two scores on one morning. Commit was two figures: $0 on Sales Manager where no call was typed, the rep's commit deals on Home, and the call a Manager typed shown to the rep nowhere.
+
+1. **Actual is `quarterAttainment`** (src/utils/pipelineReport.js): the quarter's wins over the whole quarter's quota. **Pace is `paceOf`** (src/utils/quotaPace.js): the same wins over the part due by today. Where a rep's quarter attainment shows, both show.
+2. **What is due**: the quota times the share of the quarter's days gone, today counted, so the last day's Pace is the Actual. A company that sets quotas by month is paced by its plan's months. Every reader hands the day in — the browser's, or the manager's own in the digest (guide §18b169); the module never reads the clock.
+3. **Pace counts against no one for the first 14 days** (`EARLY_DAYS`), and the screen says why (`earlyWords`). A win of nothing is 0% of any amount, so Pace alone would flag every rep on the first Monday.
+4. **A plan with no quota this quarter is not no plan** (`state: 'zero'`, `'none'`): the first takes nothing off the score and reads "No quota this quarter".
+5. **One health score, `repHealth`** (src/utils/repHealth.js): it is handed rows already narrowed to the member by id (§18b179) and answers figures and a band, never a colour. Its words are `HEALTH_WORDS`. A screen maps bands to its own colours; none compares a score with a number of its own.
+6. **Commit is `commitOf`** (src/utils/forecastCall.js): the call typed, a 0 too, else closed plus the open commit deals closing in the quarter, drawn as an estimate. It is the whole quarter's figure, wins included: a bar or a gap subtracts Closed before it adds Commit.
+7. **A team's percent is its sums divided, never the mean of its reps' percents.** One deal won of one and ten of forty averaged 63%; the team won 11 of 41.
+
+THE GUARD: tests/quota-pace.test.mjs — HP7 runs `buildRepStats` and the digest over the same rows, at two hours of the day, and holds them to one answer; tests/integration/digest-attainment.itest.mjs.
 
 ## 18b183. Who Sells Is One Rule: Every Sales Rep, And Any Member Who Owns A Deal; Their Quota Is An Admin's To Set (hard rule)
 

@@ -24,6 +24,10 @@ import { escapeHtml as escHtml } from '../../src/utils/escapeMarkup.js';   // ev
 import { users, opportunities, tasks, activities, digestSends, settings } from '../../db/schema.js';
 // The team digest's attainment: Sales Manager's rule, for the org's own fiscal quarter (state §0.328).
 import { quarterAttainment } from '../../src/utils/pipelineReport.js';
+// Pace beside it, and the health score and its words: Sales Manager's too (state §0.370).
+import { paceOf, pacePctOf, paceWords, earlyWords } from '../../src/utils/quotaPace.js';
+import { repHealth, HEALTH_WORDS } from '../../src/utils/repHealth.js';
+import { cleanQuotaPeriods } from '../../src/utils/quotaPlan.js';
 import { currentQuarter, fiscalStartOf } from '../../src/utils/quarters.js';
 import { parseLocalDate } from '../../src/utils/dateLocal.js';
 import { gte, eq, and, sql } from 'drizzle-orm';
@@ -394,12 +398,11 @@ export const runDigest = async ({ now = new Date() } = {}) => {
 
                     // The org's fiscal quarter on the manager's own day (state §0.328): a read that fails throws — this
                     // manager counted and left, never a digest of every rep's attainment "—".
-                    const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);
+                    const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart, quotaPeriods: sql`${settings.extra}->>'quotaPeriods'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);
                     const period   = currentQuarter(fiscalStartOf(fiscalRow?.fiscalYearStart), parseLocalDate(day));
                     const allTasks = await db.select().from(tasks).where(eq(tasks.orgId, mgr.orgId));
                     const allActs  = await db.select().from(activities).where(eq(activities.orgId, mgr.orgId));
-                    const today    = now.toISOString().slice(0, 10);
-                    const since7d  = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+                    const byMonth  = cleanQuotaPeriods(fiscalRow?.quotaPeriods) === 'months';
 
                     const BENCHMARK_WIN_RATE = 45;
 
@@ -414,15 +417,7 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                         const winRate    = closedTotal > 0 ? Math.round((wonOpps.length / closedTotal) * 100) : null;
 
                         const repActs    = allActs.filter(a => a.ownerId === rep.id);
-                        const lastActDate = repActs.sort((a,b) => (b.date||'').localeCompare(a.date||''))[0]?.date || null;
-                        const daysSinceAct = lastActDate
-                            ? Math.floor((now - new Date(lastActDate + 'T12:00:00')) / 86400000) : null;
-
                         const repTasks   = allTasks.filter(t => t.ownerId === rep.id);
-                        const overdueCount = repTasks.filter(t => {
-                            const due = t.dueDate || t.due;
-                            return !t.completed && t.status !== 'Completed' && due && due < today;
-                        }).length;
 
                         const pipelineArr = repOpps.reduce((s,o) => s + (parseFloat(o.arr)||0), 0);
                         const dealCount   = repOpps.length;
@@ -431,56 +426,32 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                         // (profile.quotaPlans) — Sales Manager's rule (state §0.328). It read rep.annualQuota and
                         // rep.q1Quota… at the top of the row, which no users row has: every rep "—", 10 points off,
                         // and its numerator was every deal the rep ever won.
-                        const { attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);
+                        const { closedArr, quota, attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);
+                        const pace = paceOf(rep.profile || {}, closedArr, period, day, { byMonth });
 
-                        // Health score (mirrors frontend logic)
-                        let score = 100;
-                        if      (daysSinceAct === null) score -= 30;
-                        else if (daysSinceAct >= 21)    score -= 30;
-                        else if (daysSinceAct >= 14)    score -= 20;
-                        else if (daysSinceAct >= 7)     score -= 10;
-                        const staleDeals = repOpps.filter(o => {
-                            const lastOppAct = allActs.filter(a => a.opportunityId === o.id)
-                                .sort((a,b) => (b.date||'').localeCompare(a.date||''))[0];
-                            const ds = lastOppAct?.date
-                                ? Math.floor((now - new Date(lastOppAct.date + 'T12:00:00')) / 86400000)
-                                : null;
-                            return ds !== null && ds >= 14;
-                        }).length;
-                        score -= Math.min(25, staleDeals * 8);
-                        score -= Math.min(20, overdueCount * 5);
-                        if      (attainPct === null) score -= 10;
-                        else if (attainPct < 25)     score -= 25;
-                        else if (attainPct < 50)     score -= 15;
-                        else if (attainPct < 75)     score -= 5;
-                        score = Math.max(0, Math.round(score));
-
-                        const statusColor = score >= 65 ? '#639922' : score >= 40 ? '#BA7517' : '#E24B4A';
-                        const statusLabel = score >= 65
-                            ? (score >= 80 ? 'Top performer' : 'On track')
-                            : (score >= 40 ? (staleDeals > 0 ? `${staleDeals} stale deal${staleDeals>1?'s':''}` : 'Needs attention') : 'Needs coaching');
-
-                        const weekActs = allActs.filter(a =>
-                            a.ownerId === rep.id &&
-                            new Date(a.date) >= since7d
-                        ).length;
+                        // The health score, judged on the manager's own day: Sales Manager's rule (repHealth.js, state §0.370).
+                        const { score, band, stuck, act7d: weekActs } = repHealth({ activities: repActs, openDeals: repOpps, tasks: repTasks, day, attainPct, pace });
+                        const statusColor = band === 'risk' ? '#E24B4A' : band === 'strong' || band === 'ontrack' ? '#639922' : '#BA7517';
+                        const statusLabel = HEALTH_WORDS[band] + (stuck > 0 ? ` · ${stuck} stuck` : '');
 
                         const fmtArr = v => v >= 1000000 ? '$'+(v/1000000).toFixed(1)+'M' : v >= 1000 ? '$'+Math.round(v/1000)+'K' : '$'+(v||0);
 
-                        return { name: rep.name, score, statusColor, statusLabel, pipelineArr, dealCount, winRate, attainPct, overdueCount, daysSinceAct, weekActs, fmtPipeline: fmtArr(pipelineArr) };
+                        return { name: rep.name, score, band, statusColor, statusLabel, pipelineArr, dealCount, won: wonOpps.length, closedTotal, winRate, closedArr, quota, attainPct, pace, weekActs, fmtPipeline: fmtArr(pipelineArr) };
                     });
 
                     repRows.sort((a,b) => a.score - b.score);
 
-                    // Team summary stats
-                    const totalArr    = repRows.reduce((s,r) => s + r.pipelineArr, 0);
-                    const atRisk      = repRows.filter(r => r.score < 40).length;
-                    const repsWR      = repRows.filter(r => r.winRate !== null);
-                    const teamWinRate = repsWR.length > 0 ? Math.round(repsWR.reduce((s,r)=>s+r.winRate,0)/repsWR.length) : null;
-                    const totalWeekActs = repRows.reduce((s,r) => s + r.weekActs, 0);
+                    // Team summary stats: sums over the team, never a mean of the reps' percents (state §0.370) — one deal won
+                    // of one and ten of forty averaged 63%; the team won 11 of 41.
+                    const teamSum     = (of) => repRows.reduce((s, r) => s + of(r), 0);
+                    const totalArr    = teamSum(r => r.pipelineArr);
+                    const atRisk      = repRows.filter(r => r.band === 'risk').length;
+                    const teamClosed  = teamSum(r => r.closedTotal);
+                    const teamWinRate = teamClosed > 0 ? Math.round((teamSum(r => r.won) / teamClosed) * 100) : null;
+                    const totalWeekActs = teamSum(r => r.weekActs);
                     const fmtTotal    = totalArr >= 1000000 ? '$'+(totalArr/1000000).toFixed(1)+'M' : totalArr >= 1000 ? '$'+Math.round(totalArr/1000)+'K' : '$'+totalArr;
 
-                    // Team insights (mirrors frontend logic)
+                    // Team insights
                     const insights = [];
                     if (teamWinRate !== null) {
                         if (teamWinRate < BENCHMARK_WIN_RATE) {
@@ -490,15 +461,18 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                         }
                     }
                     if (atRisk > 0) {
-                        insights.push(`⚠️ ${atRisk} rep${atRisk>1?'s':''} flagged as needing coaching — review pipeline and activity levels.`);
+                        insights.push(`⚠️ ${atRisk} rep${atRisk>1?'s':''} at risk — review pipeline and activity levels.`);
                     }
-                    const repsAttain = repRows.filter(r => r.attainPct !== null);
-                    const teamAttain = repsAttain.length > 0 ? Math.round(repsAttain.reduce((s,r)=>s+r.attainPct,0)/repsAttain.length) : null;
-                    if (teamAttain !== null) {
-                        insights.push(teamAttain >= 75
-                            ? `✅ Team quota attainment averaging ${teamAttain}% — on pace for a strong quarter.`
-                            : `⚠️ Team quota attainment averaging ${teamAttain}% — reps below 25% may need pipeline coaching.`
-                        );
+                    // Every listed member's wins over the quotas there are, as Sales Manager's team figure; the pace against what is due.
+                    const teamQuota  = teamSum(r => r.quota);
+                    const teamWon    = teamSum(r => r.closedArr);
+                    const teamPace   = pacePctOf(teamWon, teamSum(r => r.pace.due));
+                    const earlyNote  = earlyWords(period, day);
+                    if (teamQuota > 0) {
+                        const actual = `Team is at ${Math.round((teamWon / teamQuota) * 100)}% of its ${period.label} quota`;
+                        insights.push(earlyNote || teamPace === null ? `${actual}. ${earlyNote || 'Nothing is due yet.'}`
+                            : teamPace >= 100 ? `✅ ${actual}, ${paceWords(teamPace)} of pace — on pace for the quarter.`
+                            : `⚠️ ${actual}, ${paceWords(teamPace)} of pace — behind where the quarter should be today.`);
                     }
 
                     // Build rep rows HTML
@@ -510,6 +484,7 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                             <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${escHtml(r.fmtPipeline)} · ${escHtml(r.dealCount)} deals</td>
                             <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.winRate !== null ? escHtml(r.winRate) + '%' : '—'}</td>
                             <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${r.attainPct !== null ? escHtml(r.attainPct) + '%' : '—'}</td>
+                            <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${escHtml(paceWords(r.pace.pacePct))}</td>
                             <td style="padding:8px 12px;font-size:13px;color:#4a4a6a;border-bottom:1px solid #f4f6f8">${escHtml(r.weekActs)} this week</td>
                         </tr>`).join('');
 
@@ -546,15 +521,16 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                             <div class="stat-row">
                                 <div class="stat"><div class="stat-val">${escHtml(repRows.length)}</div><div class="stat-lbl">Reps tracked</div></div>
                                 <div class="stat"><div class="stat-val">${escHtml(fmtTotal)}</div><div class="stat-lbl">Total pipeline</div></div>
-                                <div class="stat"><div class="stat-val" style="color:${atRisk>0?'#E24B4A':'#639922'}">${escHtml(atRisk)}</div><div class="stat-lbl">Need attention</div></div>
+                                <div class="stat"><div class="stat-val" style="color:${atRisk>0?'#E24B4A':'#639922'}">${escHtml(atRisk)}</div><div class="stat-lbl">At risk</div></div>
                                 <div class="stat"><div class="stat-val">${escHtml(totalWeekActs)}</div><div class="stat-lbl">Activities this week</div></div>
                             </div>
                             <table>
                                 <thead><tr>
-                                    <th>Rep</th><th>Score</th><th>Status</th><th>Pipeline</th><th>Win rate</th><th>Attainment · ${escHtml(period.label)}</th><th>Activity</th>
+                                    <th>Rep</th><th>Score</th><th>Status</th><th>Pipeline</th><th>Win rate</th><th>Attainment · ${escHtml(period.label)}</th><th>Pace</th><th>Activity</th>
                                 </tr></thead>
                                 <tbody>${repRowsHtml}</tbody>
                             </table>
+                            <p style="font-size:12px;color:#94a3b8">Attainment is wins against the whole quarter's quota. Pace is wins against the part due by today — 100% is on pace.</p>
                             ${insights.length > 0 ? `<div class="insight-box"><div class="insight-title">Team coaching insights</div>${insightsHtml}</div>` : ''}
                             <a class="btn" href="${escHtml(process.env.APP_URL || 'https://salespipelinetracker.com')}">Open Sales Manager →</a>
                         </div>
@@ -564,7 +540,7 @@ export const runDigest = async ({ now = new Date() } = {}) => {
                     sending = true;
                     await sendEmail({
                         to: mgr.email,
-                        subject: `Weekly team health — ${atRisk > 0 ? `${atRisk} rep${atRisk>1?'s':''} need attention · ` : ''}${fmtTotal} pipeline`,
+                        subject: `Weekly team health — ${atRisk > 0 ? `${atRisk} rep${atRisk>1?'s':''} at risk · ` : ''}${fmtTotal} pipeline`,
                         html,
                     });
                     await recordSent(mgr, 'managerTeamDigest', day, now);

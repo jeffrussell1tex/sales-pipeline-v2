@@ -222,7 +222,7 @@ test('digest: a member\'s digest reads what they own; the team digest\'s reps ar
         '                    const visibleReps = teamRepsOf(mgr, allUsers, teamsRow?.teams, allOpps);']) assert.ok(s.includes(line), line);
     assert.ok(s.indexOf('const [teamsRow]') > -1 && s.indexOf('const [teamsRow]') < s.indexOf('const visibleReps = teamRepsOf('), 'the list read before the reps');
     assert.equal((s.match(/o\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s open and closed deals');
-    assert.equal((s.match(/a\.ownerId === rep\.id/g) || []).length, 2, 'a rep\'s activities, and this week\'s');
+    assert.equal((s.match(/a\.ownerId === rep\.id/g) || []).length, 1, 'a rep\'s activities — this week\'s are counted from them (repHealth.js, state §0.370)');
     assert.equal((s.match(/t\.ownerId === rep\.id/g) || []).length, 1, 'a rep\'s tasks');
     for (const gone of ['eq(tasks.assignedTo', 'eq(opportunities.salesRep', '=== rep.name', "allUsers.filter(u => u.role === 'User')", '.teamId']) {
         assert.ok(!s.includes(gone), `REGRESSION (§0.159): ${gone} is back in digest.mjs`);

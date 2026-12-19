@@ -321,7 +321,7 @@ test('THE GUARD: no screen draws, counts or makes a deal by a list of stages wri
     assert.deepEqual([count(list, 'qSummary(g.opps, laneOf, '), count(list, 'qSummary(activeGroup.opps, laneOf, '), count(list, 'const laneOf = laneReader(settings);'), count(list, 'laneOf={laneOf}'), count(list, 'commitStages={commitStages}'), count(list, "{ label: 'Commit',    value: fmtMoney(sum.commit),   sub: `marked commit, else in ${commitStages.join(' or ')}`,")], [1, 1, 1, 1, 1, 1]);
     // Home and Reports read the same one (state §0.301).
     const home = code('src/Tabs/HomeTab.jsx'), rep = code('src/Tabs/ReportsTab.jsx');
-    assert.deepEqual([count(home, 'const laneOf         = laneReader(settings);'), count(home, "return laneOf(o) === 'commit' && cd >= quarterStart && cd <= quarterEnd;")], [1, 1]);
+    assert.deepEqual([count(home, 'const laneOf         = laneReader(settings);'), count(home, 'openCommitArr(myOpps, laneOf, period)')], [1, 1]);   // the rule in forecastCall.js since §0.370
     assert.deepEqual([count(rep, 'laneReader(settings);'), count(rep, "openOpps.filter(o=> laneOf(o) === 'commit')"), count(rep, "openOpps.filter(o=> laneOf(o) === 'best')"), count(rep, "rOpen.filter(o=> laneOf(o) === 'commit').reduce((s,o)=>s+(parseFloat(o.arr)||0),0);"), count(rep, "allOpen.filter(o => laneOf(o) === 'commit')")], [3, 1, 1, 1, 1]);
     const held = deals.filter((d) => d.stage !== 'Closed Won'), won = deals.filter((d) => d.stage === 'Closed Won');
     const slice = (from, to) => { const i = rep.indexOf(from); assert.ok(i >= 0 && rep.indexOf(to, i) > i, from); return rep.slice(i, rep.indexOf(to, i)); };

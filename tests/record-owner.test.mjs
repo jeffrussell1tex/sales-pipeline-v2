@@ -54,6 +54,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { quarterOf, currentQuarter, fiscalStartOf } from '../src/utils/quarters.js';
 import { isoLocal } from '../src/utils/dateLocal.js';
 import { quarterAttainment } from '../src/utils/pipelineReport.js';
+import { laneReader } from '../src/utils/stages.js';
 import {
     APP_USER_ID_PREFIX, isAppUserId, ownerIdOf, memberIdOf, isUnassigned, isOwnedBy, recordsOf, isMineOrOpen,
     memberIdSet, inMembers, OWNER_NAME_KEYS, rosterById, ownerShownOf, hasNoMemberOwner, ownerWords, ownerExportName,
@@ -354,7 +355,7 @@ test('MR3 Home for a renamed member: her win under her old name counts, her feed
     const html = drawHome(homeCtx(me, rows));
     assert.equal(closedOf(html), '$140K', 'by name her win under "Dana Oldname" was lost');
     assert.match(html, /Closed 140%/, 'the real figure, as Sales Manager says it');
-    assert.match(html, /\+ Commit 140%/);
+    assert.match(html, /Commit \$140K · 140% est\./);
     assert.ok(/width:100%/.test(html.replace(/\s/g, '')), 'the bar stops at full');
     assert.ok(!/width:140%/.test(html.replace(/\s/g, '')), 'never past it');
     assert.ok(html.includes('ACT-dana-own') && html.includes('>Dana Newname</span>'), 'her activity, named as she is now');
@@ -446,21 +447,22 @@ const drawManager = (subTab, ctx) => {
     try { return renderToStaticMarkup(createElement(AppProvider, { value: ctx }, createElement(SalesManagerTab))); }
     finally { if (was === undefined) delete globalThis.localStorage; else globalThis.localStorage = was; }
 };
+const SM_OPTS = { laneOf: laneReader({}), byMonth: false };   // as the tab hands them in (state §0.370)
 const textOfHtml = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 // the ledger's row for a rep, from their name to the next "Coach →"
 const ledgerRow = (text, name, nth = 0) => { let at = -1; for (let i = 0; i <= nth; i++) at = text.indexOf(` ${name} `, at + 1); return at < 0 ? null : text.slice(at, text.indexOf('Coach →', at)); };
 
 test('MR4 Sales Manager: a rep\'s Closed, Quota and attainment are Home\'s — quarterAttainment over their own deals by id in this org, the roster row carrying no org', () => {
     const { buildRepStats } = builtManager();
-    const stats = buildRepStats(SM_KAREN, KAREN_ROWS.deals, [], KAREN_ROWS.tasks, homeQ, A);
+    const stats = buildRepStats(SM_KAREN, KAREN_ROWS.deals, [], KAREN_ROWS.tasks, homeQ, A, SM_OPTS);
     const home = quarterAttainment(SM_KAREN, recordsOf(SM_KAREN.id, KAREN_ROWS.deals, inA), homeQ);
     assert.deepEqual({ quota: stats.quota, closedArr: stats.closedArr, attainPct: stats.attainPct }, home, 'the same figure Home draws for her');
     assert.deepEqual(home, { quota: 100000, closedArr: 1000, attainPct: 1 });
     assert.equal(stats.pipelineArr, 50000, 'her open deal alone — not her namesake\'s, an unassigned one or one typed for her');
     assert.deepEqual(stats.wonOpps.map((d) => d.id), ['K1 won', 'K1 old'], 'all-time wins: hers by id');
     assert.equal(stats.overdueCnt, 1, 'her overdue task alone — the open pool is nobody\'s here (Q1), the other org\'s row never');
-    assert.deepEqual(buildRepStats(SM_KAREN, KAREN_ROWS.deals, [], KAREN_ROWS.tasks, homeQ, null).closedArr, 0, 'no org known: nothing counts (fails closed)');
-    assert.equal(buildRepStats({ ...SM_KAREN, id: null }, KAREN_ROWS.deals, [], [], homeQ, A).closedArr, 0, 'a rep with no app id owns nothing — never the unassigned rows');
+    assert.deepEqual(buildRepStats(SM_KAREN, KAREN_ROWS.deals, [], KAREN_ROWS.tasks, homeQ, null, SM_OPTS).closedArr, 0, 'no org known: nothing counts (fails closed)');
+    assert.equal(buildRepStats({ ...SM_KAREN, id: null }, KAREN_ROWS.deals, [], [], homeQ, A, SM_OPTS).closedArr, 0, 'a rep with no app id owns nothing — never the unassigned rows');
 });
 
 test('MR4 Sales Manager for a renamed rep: her deals, logs and tasks under her old name count; a log or task typed with her name and owned by no one does not; a lost deal by id feeds the win rate', () => {
@@ -476,7 +478,7 @@ test('MR4 Sales Manager for a renamed rep: her deals, logs and tasks under her o
         tasks: [task('T-d', A_DANA.id, { ...overdue, assignedTo: 'Dana Oldname' }), task('T-named', null, { ...overdue, assignedTo: 'Dana Newname' }),
             task('T-named2', null, { ...overdue, assignedTo: 'Dana Newname' })],   // by her name now: two; by her old name: one; by id: hers alone
     };
-    const s = buildRepStats(SM_DANA, rows.deals, rows.activities, rows.tasks, homeQ, A);
+    const s = buildRepStats(SM_DANA, rows.deals, rows.activities, rows.tasks, homeQ, A, SM_OPTS);
     assert.equal(s.wonOpps.length, 1, 'by name her win under "Dana Oldname" was lost');
     assert.deepEqual(s.lostOpps.map((d) => d.id), ['D lost'], 'her lost deal by id; the one typed with her name and owned by no one is nobody\'s');
     assert.equal(s.act7d, 1, 'her log, not one typed for her or another org\'s');
@@ -634,12 +636,12 @@ test('MR4 Sales Manager reads the rule: every list by owner id in this org, the 
     const sm = read('src/Tabs/SalesManagerTab.jsx');
     assert.ok(sm.includes("import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';"));
     assert.ok(sm.includes("import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';"));
-    assert.ok(sm.includes('export function buildRepStats(rep, opportunities, activities, tasks, period, orgId) {'));
+    assert.ok(sm.includes('export function buildRepStats(rep, opportunities, activities, tasks, period, orgId, { laneOf, byMonth }) {'));
     for (const line of ['    const theirs      = (rows) => recordsOf(rep, rows, { orgId });', '    const allRepOpps  = theirs(opportunities);',
         '    const repActs     = theirs(activities);', '    const repTasks   = theirs(tasks);', "    const lostOpps    = allRepOpps.filter(o => o.stage === 'Closed Lost');",
         '    const currentUserObj = rosterById(allUsers).get(myIdHere) || null;',
         '    const myTeamIds     = teamMemberIds(teamIdOfMember(currentUserObj, settings.teams), allUsers, settings.teams);',
-        "        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),",
+        "        visibleReps.map(rep => ({ ...buildRepStats(rep, opportunities, activities, tasks, curQ, activeOrgId, { laneOf, byMonth: quotaBreakdown === 'months' }), territoryLabel: territoryNamesOf(rep, settings.territories).join(', ') })),",
         "            ...repStats.map(rs => [rs.rep.name, rs.rep.team || '', rs.territoryLabel, period.label,",
         '{rs.territoryLabel || rs.rep.team || roleWord(rs.rep)}',
         "{rs.territoryLabel ? roleWord(rs.rep)+' · '+rs.territoryLabel : rs.rep.team || roleWord(rs.rep)}",

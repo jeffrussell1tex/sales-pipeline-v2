@@ -13,6 +13,7 @@ import { memberChoices } from '../utils/repFilter.js';
 import { territoryNamesOf } from '../utils/teamMembership.js';
 import { periodRange, priorRange, inRange, dayOf, currentFiscalYear, fiscalRange } from '../utils/reportPeriod';
 import { withOwnPlans } from '../utils/quotaPlan.js';
+import { quotaDueOver, pacePctOf, paceWords } from '../utils/quotaPace.js';
 import { fiscalStartOf } from '../utils/quarters';
 import { escapeHtml as esc, taskDay, contactLogs, touchTier, monthsSpanned } from '../utils/historyFeed';
 import { accountLinks, belongsToAccount, touchDayOf, taskDone } from '../utils/accountRecords.js';
@@ -2940,6 +2941,9 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
     const totalQ  = quotaHidden ? 0 : teamQuotaFor(sellers, 'FY', paceFY);
     const closedWonRev = recordsIn(allWon, memberIdSet(sellers), inOrgS).filter(o=>closeDayInRange(o, paceRange.from, paceRange.to)).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
     const attainPctS   = totalQ>0 ? Math.round(closedWonRev/totalQ*100) : null;
+    // The pace: the same wins against what is due by today — the finished quarters whole, this one by its days (state §0.370).
+    const paceQuarters = [1,2,3,4].map(q => ({ q, fiscalYear: paceFY, ...fiscalRange(paceFY, `Q${q}`, fiscalStartP) }));
+    const pacePctS     = totalQ>0 ? pacePctOf(closedWonRev, quotaDueOver(sellers, paceQuarters, todayLocal(), { byMonth: settings?.quotaPeriods === 'months' })) : null;
     const sevenDaysAgo = new Date(); sevenDaysAgo.setDate(sevenDaysAgo.getDate()-7);
     const sevenISO = isoLocal(sevenDaysAgo);
     const addedRecent = allOpen.filter(o=>o.createdDate&&o.createdDate>=sevenISO).reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
@@ -2954,7 +2958,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
     const closingARR = closingMonth.reduce((s,o)=>s+(parseFloat(o.arr)||0),0);
 
     const keyFigures = [
-        { id:'p1', name:'Quota pacing', basedOn:'Performance', headline:attainPctS===null?'—':attainPctS+'%', subhead:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no quota set for FY${paceFY}`:`${fmtS(closedWonRev)} of ${fmtS(totalQ)} FY${paceFY} quota` },
+        { id:'p1', name:'Quota pacing', basedOn:'Performance', headline:attainPctS===null?'—':attainPctS+'%', subhead:quotaHidden?'quotas are shown to Admins and Managers':attainPctS===null?`no quota set for FY${paceFY}`:`${fmtS(closedWonRev)} of ${fmtS(totalQ)} FY${paceFY} quota${pacePctS === null ? '' : ` · ${paceWords(pacePctS)} of pace`}` },
         { id:'p2', name:'Pipeline added this week', basedOn:'Pipeline & Forecast', headline:fmtS(addedRecent), subhead:`${allOpen.filter(o=>o.createdDate&&o.createdDate>=sevenISO).length} new deals · 7d` },
         { id:'p3', name:'Stuck deals (14d+ no activity)', basedOn:'Pipeline & Forecast', headline:stuckDeals.length+' deals', subhead:fmtS(stuckARR)+' at risk' },
         { id:'p4', name:'Closing next 30 days', basedOn:'Pipeline & Forecast', headline:fmtS(closingARR), subhead:`${closingMonth.length} deals open` },
@@ -3767,7 +3771,9 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
             const cycles = rw.map(cycleDaysOf).filter(v=>v!=null);
             const cyc = cycles.length>0?cycles.sort((a,b)=>a-b)[Math.floor(cycles.length/2)]:null;
             const acts = recordsOf(u, activities, inOrgS);
-            const actRatio = repOpen.length>0?(acts.length/Math.max(repOpen.length,1)):null;
+            // Each rep's activities over their OWN open deals (state §0.370): it divided every rep's by the picked rep's.
+            const open = theirs.filter(o=>o.stage!=='Closed Won'&&o.stage!=='Closed Lost').length;
+            const actRatio = open>0 ? acts.length/open : null;
             return { wr, avgD, cyc, actRatio };
         });
         const teamAvg = f => { const vals=allRepsData.map(f).filter(v=>v!=null); return vals.length>0?vals.reduce((s,v)=>s+v,0)/vals.length:null; };

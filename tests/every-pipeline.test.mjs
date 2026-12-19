@@ -72,10 +72,10 @@ test('EP2 one rule: Sales Manager\'s rep stats, the Monday digest and Home\'s qu
     assert.ok(!/rep\.annualQuota|rep\.quotaType|rep\[q\s*\+\s*'Quota'\]/.test(dg), 'REGRESSION: the top-level quota keys no users row has');
     inOrder(dg, [
         'const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, mgr.orgId));',
-        'const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);',
+        "const [fiscalRow] = await db.select({ fiscalYearStart: settings.fiscalYearStart, quotaPeriods: sql`${settings.extra}->>'quotaPeriods'` }).from(settings).where(eq(settings.orgId, mgr.orgId)).limit(1);",
         'const period   = currentQuarter(fiscalStartOf(fiscalRow?.fiscalYearStart), parseLocalDate(day));',
         'const allRepOpps = allOpps.filter(o => o.ownerId === rep.id);',
-        'const { attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);',
+        'const { closedArr, quota, attainPct } = quarterAttainment(rep.profile || {}, allRepOpps, period);',
     ]);
     // Home, the third reader (state §0.350): the member's own deals by owner id, every loaded deal, this fiscal quarter.
     const home = code('src/Tabs/HomeTab.jsx');

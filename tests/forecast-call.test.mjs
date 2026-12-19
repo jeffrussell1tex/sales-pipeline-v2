@@ -102,11 +102,8 @@ test('users.mjs sanitize carries forecastCalls through the shared validator', ()
 
 const sm = read('src/Tabs/SalesManagerTab.jsx');
 
+// Since §0.370 an unset Commit is an estimate, never $0 — the figure is RUN in tests/quota-pace.test.mjs.
 test('buildRepStats reads this quarter\'s call, never the never-stored rep.commit', () => {
-    assert.ok(sm.includes("import { forecastCallOf, withForecastCall, bestCaseOf } from '../utils/forecastCall';"));
-    assert.ok(sm.includes('const call     = forecastCallOf(rep, period.key);'));
-    assert.ok(sm.includes('const commit   = call.commit ?? 0;'));
-    assert.ok(sm.includes('const best     = bestCaseOf(rep, period.key, pipelineArr);'));
     assert.doesNotMatch(sm, /parseFloat\(rep\.commit\)/, 'the read of a field users.mjs never carried');
     assert.doesNotMatch(sm, /parseFloat\(rep\.bestCase\)/);
     assert.ok(sm.includes('bestCaseEstimated'), 'the estimate is flagged for the cell and the export');
@@ -119,7 +116,7 @@ test('the Commit and Best case cells send the quarter\'s one figure through save
     assert.ok(sm.includes('onSave={v => { saveForecastCall(rs.rep.id, period.key, { bestCase: v }); setEditing(null); }} />'));
     assert.doesNotMatch(sm, /updateRepField/, "REGRESSION: the field's whole value sent — the rep's calls map from this tab's copy");
     assert.ok(sm.includes("await dbFetch('/.netlify/functions/users?forecast=true', {"), 'the one-figure route');
-    assert.ok(sm.includes('function CallCell({ value, estimated, editing, onEdit, onCancel, onSave, color })'), 'one cell component, module scope');
+    assert.ok(sm.includes('function CallCell({ value, estimated, basis, editing, onEdit, onCancel, onSave, color })'), 'one cell component, module scope');
     assert.ok(sm.includes('function CallCell(') && sm.indexOf('function CallCell(') < sm.indexOf('function ForecastTab('), 'declared at module scope above the tab');
     assert.ok(sm.includes('period={curQ}'), 'the ledger is handed the current fiscal quarter');
 });
@@ -180,8 +177,7 @@ test('Home: the quota is the quarter\'s own figure and closed is won by close da
     assert.doesNotMatch(home, /myAnnualQuota\s*\/\s*4/, 'annual ÷ 4 (a quarterly plan read $0)');
     assert.doesNotMatch(home, /\['Negotiation','Closing'/, 'a typed stage list naming stages no deal is in');
     assert.ok(home.includes('const laneOf         = laneReader(settings);'));
-    assert.ok(home.includes("return laneOf(o) === 'commit' && cd >= quarterStart && cd <= quarterEnd;"), 'its own category, else its stage (state §0.301)');
-    assert.ok(home.includes('const quarterStart = ') && home.indexOf('const quarterStart = ') < home.indexOf('const myCommitARR'), 'the window is computed before the figures that use it');
+    // Commit is Sales Manager's figure since §0.370 (commitOf, openCommitArr — RUN in tests/quota-pace.test.mjs).
     assert.equal((home.match(/const quarterStart = /g) || []).length, 1, 'one window, not two');
     assert.ok(home.includes('const qLabel = todayQk ? `Q${todayQk.q} FY${todayQk.fiscalYear}` : `Q${quarter}`;'), 'the card is labelled with the quarter it measures');
     assert.doesNotMatch(home, /getQuarterLabel\(q, opp\.forecastedCloseDate\)/, 'the first-forecast-bucket label');
@@ -267,14 +263,14 @@ test('§0.315 figureToSave: a cell left as it opened saves nothing — never the
 
 // The tab's save, sliced from the file and run on stand-ins: the body it hands saveUser, and the copy it keeps.
 const SAVE_CALL = '    const saveForecastCall = async (userId, quarterKey, patch) => {';
-const saveCallOf = ({ users, landed = true, switchOrg = false }) => {
-    const did = { sent: [], state: { users } };
+const saveCallOf = ({ users, landed = true, switchOrg = false, me = null }) => {
+    const did = { sent: [], state: { users }, me };
     const org = { now: 'org_a' };
-    const fn = new Function('requestOrg', 'stillOrg', 'settings', 'saveUser', 'setSettings', 'withForecastCall',
+    const fn = new Function('requestOrg', 'stillOrg', 'settings', 'saveUser', 'setSettings', 'withForecastCall', 'myIdHere', 'setMyProfile',
         `${sm.slice(sm.indexOf(SAVE_CALL), sm.indexOf('\n    };', sm.indexOf(SAVE_CALL)))}\n    };\nreturn saveForecastCall;`);
     did.run = fn(() => org.now, (o) => o === org.now, { users },
         async (...a) => { did.sent.push(a); if (switchOrg) org.now = 'org_b'; return landed; },
-        (f) => { did.state = f(did.state); }, withForecastCall);
+        (f) => { did.state = f(did.state); }, withForecastCall, me?.id ?? null, (f) => { did.me = f(did.me); });
     return did;
 };
 
@@ -296,6 +292,11 @@ test('§0.315 the tab\'s saveForecastCall: sends the quarter\'s one figure — n
         assert.equal(await x.run('usr_r', '2026-Q1', { commit: 1 }), false, why);
         assert.deepEqual(x.state.users[0], rae, `${why}: the copy as it was`);
     }
+    // The caller's own call is on Home's quota card, which reads their own profile (state §0.370): theirs alone, once it lands.
+    const own = saveCallOf({ users: [rae], me: rae }), other = saveCallOf({ users: [rae], me: { id: 'usr_m', name: 'Max' } }), missed = saveCallOf({ users: [rae], me: rae, landed: false });
+    for (const x of [own, other, missed]) await x.run('usr_r', '2026-Q2', { commit: '7000' });
+    assert.deepEqual(own.me.forecastCalls, { ...rae.forecastCalls, '2026-Q2': { commit: 7000 } }, "REGRESSION: Home's card kept the old Commit until a reload");
+    assert.deepEqual([other.me, missed.me], [{ id: 'usr_m', name: 'Max' }, rae], "never another member's call, never one that did not land");
     const none = saveCallOf({ users: [rae] });
     assert.equal(await none.run('usr_gone', '2026-Q1', { commit: 1 }), false, 'a rep no longer on the list');
     assert.deepEqual(none.sent, [], 'nothing sent for them');

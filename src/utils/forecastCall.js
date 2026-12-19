@@ -74,14 +74,33 @@ export function withForecastCall(rep, quarterKey, patch) {
 }
 
 /**
+ * Commit for the quarter — one figure on Home and Sales Manager (state §0.370; Jeff, 19 Dec: "One figure on both"): the
+ * call typed for the rep, else what their deals say — closed this quarter plus the open commit deals closing in it —
+ * flagged as an estimate. It is the whole quarter's total, wins included. An unset Commit read $0 on Sales Manager while
+ * Home showed the rep's commit deals. A typed 0 is a call.
+ */
+export function commitOf(rep, quarterKey, closedArr, openCommitArr) {
+    const { commit } = forecastCallOf(rep, quarterKey);
+    if (commit !== null) return { value: commit, estimated: false };
+    return { value: closedArr + openCommitArr, estimated: true };
+}
+
+/** The open deals handed in that count as commit (`laneOf`, stages.js laneReader) and close within the period. */
+export const openCommitArr = (deals, laneOf, period) => deals.reduce((s, o) => {
+    const day = o.forecastedCloseDate || o.closeDate || '';
+    return laneOf(o) === 'commit' && day >= period.from && day <= period.to ? s + (parseFloat(o.arr) || 0) : s;
+}, 0);
+
+/**
  * Best case for the quarter: the rep's own figure when they have set one, else
  * the ledger's long-standing estimate of 60% of open pipeline — flagged, so the
  * cell and the export can say which it is. A typed 0 is a call, not an estimate.
+ * The estimate is never below `floor` — the higher of Commit and the quarter's wins, which the pipeline no longer holds (§0.370).
  */
-export function bestCaseOf(rep, quarterKey, pipelineArr) {
+export function bestCaseOf(rep, quarterKey, pipelineArr, floor = 0) {
     const { bestCase } = forecastCallOf(rep, quarterKey);
     if (bestCase !== null) return { value: bestCase, estimated: false };
-    return { value: (parseFloat(pipelineArr) || 0) * 0.6, estimated: true };
+    return { value: Math.max((parseFloat(pipelineArr) || 0) * 0.6, floor), estimated: true };
 }
 
 // ── The one-figure save (state §0.315) ───────────────────────────────────────

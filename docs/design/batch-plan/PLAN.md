@@ -46,7 +46,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell — **built 18 Dec (§0.368, with 27, 28, 30; pushed to dev 19 Dec)** | Claude | M | 4 |
 | 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; pushed to dev 19 Dec)** | Claude | L | 2 |
 | 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; pushed to dev 19 Dec)** | Claude | M | 5 |
-| 32 | Figures follow-ups: quota pace, digest copies, Commit | Claude | L | 9 |
+| 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred)** | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save | Claude | L | 13 |
 | 35 | Leads tab and lead requests | Claude | L | 11 |
@@ -617,15 +617,15 @@ After: B13 SPIFF claims by rep id; B9 Saved-report templates and saved-report sa
 
 From Jeff: Digest pace.
 
-- `4.2/quota-health-pacing` — Sales Manager (and digest) health score measures quarter-to-date wins against the whole quarter's quota — every rep reads at risk early *(§4.2 line 1902)* Decided 15 Dec: ANSWERS-2.md Q7 both tracks.
-- `4.2/quota-home-card-nonrep` — Home's quota card shows "No quota set" for roles no plan can be set for (Admin, Manager, Dispatcher, Technician) *(§4.2 line 1908)*
-- `4.4/digest-attainment-pace` — The digest's attainment is quarter-to-date against the whole quarter, so early in a quarter every rep reads near 0% *(§4.4 line 3371 (Left by §0.328 (d)))* Decided 15 Dec: ANSWERS-2.md Q7 both tracks.
-- `4.4/sales-manager-words` — Sales Manager words: 'Commit to date' shows closed over quota; Coaching says 'in this period' over all-time deals; Stuck Deals not narrowed *(§4.4 line 3374 (Left by §0.328 (g)))*
-- `new/scorecard-team-ratio` — Reports scorecard's team activity ratio divides each rep's activities by the selected rep's open deals (ReportsTab.jsx:3800, :3821-3822); B9 converts it to ids without fixing it *(new (critic 30; DESIGN.md B9 :3822 note and §6 figures))*
-- `new/digest-health-score-copy` — The Monday digest keeps its own copy of the health score (digest.mjs:431-451, 'mirrors frontend logic') beside SalesManagerTab.jsx:90-95 - one rule *(new (critic 30; DESIGN.md §6 figures))*
-- `new/digest-averages-percents` — The digest averages percents across reps (digest.mjs:490-491) instead of summing the figures *(new (critic 30; DESIGN.md §6 figures))*
-- `new/two-commit-figures` — Home's and Sales Manager's two different 'Commit' figures - one rule (filed by Q7 A as its own item) *(new (critic 30; ANSWERS.md Q7 A))*
-- `new/quota-pacing-sum-rule` — Reports' 'Quota pacing' sums every member's quota, no slice and no role - built with the one pace rule (4.2/quota-health-pacing); the pacing half of 4.4/reports-periods-sums *(new (z_rev2_problems n=15 (split); OPEN_ITEMS :3373))*
+- `4.2/quota-health-pacing` — Sales Manager (and digest) health score measures quarter-to-date wins against the whole quarter's quota — every rep reads at risk early *(§4.2 line 1902)* Decided 15 Dec: ANSWERS-2.md Q7 both tracks. — **done in §0.370**
+- `4.2/quota-home-card-nonrep` — Home's quota card shows "No quota set" for roles no plan can be set for (Admin, Manager, Dispatcher, Technician) *(§4.2 line 1908)* — **done in §0.370**
+- `4.4/digest-attainment-pace` — The digest's attainment is quarter-to-date against the whole quarter, so early in a quarter every rep reads near 0% *(§4.4 line 3371 (Left by §0.328 (d)))* Decided 15 Dec: ANSWERS-2.md Q7 both tracks. — **done in §0.370**
+- `4.4/sales-manager-words` — Sales Manager words: 'Commit to date' shows closed over quota; Coaching says 'in this period' over all-time deals; Stuck Deals not narrowed *(§4.4 line 3374 (Left by §0.328 (g)))* — **done in §0.370** (its Stuck Deals part by §0.351 and §0.352)
+- `new/scorecard-team-ratio` — Reports scorecard's team activity ratio divides each rep's activities by the selected rep's open deals (ReportsTab.jsx:3800, :3821-3822); B9 converts it to ids without fixing it *(new (critic 30; DESIGN.md B9 :3822 note and §6 figures))* — **done in §0.370**
+- `new/digest-health-score-copy` — The Monday digest keeps its own copy of the health score (digest.mjs:431-451, 'mirrors frontend logic') beside SalesManagerTab.jsx:90-95 - one rule *(new (critic 30; DESIGN.md §6 figures))* — **done in §0.370**
+- `new/digest-averages-percents` — The digest averages percents across reps (digest.mjs:490-491) instead of summing the figures *(new (critic 30; DESIGN.md §6 figures))* — **done in §0.370**
+- `new/two-commit-figures` — Home's and Sales Manager's two different 'Commit' figures - one rule (filed by Q7 A as its own item) *(new (critic 30; ANSWERS.md Q7 A))* — **done in §0.370**
+- `new/quota-pacing-sum-rule` — Reports' 'Quota pacing' sums every member's quota, no slice and no role - built with the one pace rule (4.2/quota-health-pacing); the pacing half of 4.4/reports-periods-sums *(new (z_rev2_problems n=15 (split); OPEN_ITEMS :3373))* — **done in §0.370** (the sum by §0.362, its pace here)
 - `new/sales-manager-nonrep-owners` — Sales Manager and the Monday digest leave out the deals of a member who is not a Sales Rep (an Admin who sells), unsaid: 19 of UKG's 20 deals *(§4.2, found on prod 15 Dec)* Decided and done in code 15 Dec (Jeff: "build A"; §0.359): every Sales Rep and any other member who owns a deal. Not pushed.
 
 ### 33. Sales Manager saves, forecast and coaching notes

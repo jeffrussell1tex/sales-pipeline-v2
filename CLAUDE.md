@@ -327,6 +327,8 @@ One commit per verified batch; doc patch in the same commit.
   picked (`visibleOpportunities`); a quarter's attainment is one rule,
   `quarterAttainment` (pipelineReport.js) — Sales Manager's, the Monday
   digest's and Home's quota card, the digest in its org's fiscal year.
+  Since §0.370 it shows beside its Pace (`paceOf`, the wins over the part due by today; counted against no one for the first 14
+  days), one health score (`repHealth`) and one Commit (`commitOf`) wherever they show, a team's percent its sums divided (guide §18b184; THE GUARD, tests/quota-pace.test.mjs).
 - A link a write stores (an account, contact, deal, lead, customer or
   location id; Dispatch's technician, vehicle, equipment unit, service
   plan or job id, a time-off block's type (an entry of the org's

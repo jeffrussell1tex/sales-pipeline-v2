@@ -693,7 +693,6 @@ const SCREEN_DAY = "the bound a screen's day is held to (moveDayOf: within one d
 const SERVER_UTC_DAY = [
     { file: /[\\/]ai-score\.mjs$/,        line: /^\s*const today = new Date\(\)\.toISOString\(\)\.split\('T'\)\[0\];$/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]digest\.mjs$/,          line: /catch \{ return at\.toISOString\(\)\.slice\(0, 10\); \}/, count: 1, why: ZONE_FALLBACK },
-    { file: /[\\/]digest\.mjs$/,          line: /const today\s+= now\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: SERVER_4_2 + ' ("Left by §0.310" (d))' },
     { file: /[\\/]email-inbound\.mjs$/,   line: /^\s*const today = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]export-runs\.mjs$/,     line: /moveDayOf\(data\.today, new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\)/, count: 1, why: SCREEN_DAY },
     { file: /[\\/]export-dsr\.mjs$/,      line: /moveDayOf\(data\.today, new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\)/, count: 1, why: SCREEN_DAY },
@@ -779,7 +778,6 @@ const SERVER_COUNT = [
     { file: /[\\/]ai-score\.mjs$/,        line: /const daysSince = \(d\) => d \? Math\.floor\(\(Date\.now\(\) - new Date\(d \+ 'T12:00:00'\)/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]ai-score\.mjs$/,        line: /\? Math\.floor\(\(new Date\(closeDate \+ 'T12:00:00'\)\.getTime\(\) - Date\.now\(\)\) \/ 86400000\)/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]digest\.mjs$/,          line: /^\s*\(now - new Date\(t\.dueDate\)\) \/ \(1000 \* 60 \* 60 \* 24\)$/, count: 1, why: SERVER_4_2 + ' (daysOverdue)' },
-    { file: /[\\/]digest\.mjs$/,          line: /Math\.floor\(\(now - new Date\((?:lastActDate|lastOppAct\.date) \+ 'T12:00:00'\)\) \/ 86400000\)/, count: 2, why: SERVER_4_2 },
     { file: /[\\/]pipeline-alerts\.mjs$/, line: /return Math\.floor\(\((?:today - new Date\(dateStr|new Date\(b) \+ 'T12:00:00'\)/, count: 2, why: SERVER_4_2 },
     { file: /[\\/]recommendation-log\.mjs$/, line: /const daysToResolve = resolved \? Math\.floor\(\(now\.getTime\(\) - new Date\(log\.dismissedAt\)\.getTime\(\)\) \/ 86400000\) : null;/, count: 1, why: "an instant's age in 24-hour spans (dismissedAt is an instant)" },
 ];
@@ -792,7 +790,6 @@ const DAY_FIELD = String.raw`[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*\.(?:date
 const DAY_READ_UTC = String.raw`(?:new Date|Date\.parse)\(\s*${DAY_FIELD}\s*\)(?:\.(?:getTime|valueOf)\(\))?`;
 const DAY_COMPARED = new RegExp(String.raw`${DAY_READ_UTC}\s*[<>]=?|(?<![=>\-])[<>]=?\s*${DAY_READ_UTC}`);
 const SERVER_DAY_COMPARED = [
-    { file: /[\\/]digest\.mjs$/,          line: /new Date\(a\.date\) >= since7d/, count: 1, why: SERVER_4_2 + " (the digest's activities this week)" },
 ];
 // A helper of src/utils that reads the process's clock when handed no day: right in the browser, the function's
 // clock on the server (§0.338's review). Each call naming no day is named here.
