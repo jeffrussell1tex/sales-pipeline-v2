@@ -28,24 +28,24 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 11 | Reports' Contacts on this deal panel (Q7) — **built 16 Dec (§0.364, with 12)** | Claude | L | 5 |
 | 12 | B11 Report engine owner dimensions and deliveries — **built 16 Dec (§0.364, with 11)** | Claude | L | 6 |
 | 13 | Sitting: B7-B11 browser checks — **passed 17 Dec (state §0.361-§0.364)** | Jeff | — | 1 |
-| 14 | Scoped run and dev push 2 | Jeff | — | 1 |
-| 15 | B12a The owner named by id on writes (server) — **built 17 Dec (§0.365, with 16; harness deferred, not pushed)** | Claude | L | 5 |
-| 16 | B12b The deal rep gate — **built 17 Dec (§0.365, with 15; harness deferred, not pushed)** | Claude | M | 2 |
-| 17 | B12c The deal window's Sales Rep picker by id — **built 17 Dec (§0.366, with 18-20; harness deferred, not pushed)** | Claude | M | 4 |
-| 18 | B12d The task assignee picker and the task rail — **built 17 Dec (§0.366, with 17, 19, 20; harness deferred, not pushed)** | Claude | M | 7 |
-| 19 | B12e The contact owner picker — **built 17 Dec (§0.366, with 17, 18, 20; harness deferred, not pushed)** | Claude | S | 2 |
-| 20 | B12f The lead pickers by id — **built 17 Dec (§0.366, with 17-19; harness deferred, not pushed)** | Claude | M | 4 |
-| 21 | B13 SPIFF claims by rep id — **built 17 Dec (§0.367, with 22; the column on the TEST database and the shared database; harness deferred, not pushed)** | Claude | L | 5 |
-| 22 | SPIFF claims endpoint hardening — **built 17 Dec (§0.367, with 21; harness deferred, not pushed)** | Claude | M | 6 |
-| 23 | Sitting: B12a-B13 browser checks — **passed 18 Dec (state §0.365-§0.367; "+ New Rep" and a lead create not run: each may send email)** — then scoped run and dev push 3 | Jeff | — | 2 |
+| 14 | Scoped run and dev push 2 — **done 19 Dec, with push 3 as one (`c8a34ef..187c55a`, 10,801 of 10,801)** | Jeff | — | 1 |
+| 15 | B12a The owner named by id on writes (server) — **built 17 Dec (§0.365, with 16; pushed to dev 19 Dec)** | Claude | L | 5 |
+| 16 | B12b The deal rep gate — **built 17 Dec (§0.365, with 15; pushed to dev 19 Dec)** | Claude | M | 2 |
+| 17 | B12c The deal window's Sales Rep picker by id — **built 17 Dec (§0.366, with 18-20; pushed to dev 19 Dec)** | Claude | M | 4 |
+| 18 | B12d The task assignee picker and the task rail — **built 17 Dec (§0.366, with 17, 19, 20; pushed to dev 19 Dec)** | Claude | M | 7 |
+| 19 | B12e The contact owner picker — **built 17 Dec (§0.366, with 17, 18, 20; pushed to dev 19 Dec)** | Claude | S | 2 |
+| 20 | B12f The lead pickers by id — **built 17 Dec (§0.366, with 17-19; pushed to dev 19 Dec)** | Claude | M | 4 |
+| 21 | B13 SPIFF claims by rep id — **built 17 Dec (§0.367, with 22; the column on the TEST database and the shared database; pushed to dev 19 Dec)** | Claude | L | 5 |
+| 22 | SPIFF claims endpoint hardening — **built 17 Dec (§0.367, with 21; pushed to dev 19 Dec)** | Claude | M | 6 |
+| 23 | Sitting: B12a-B13 browser checks — **passed 18 Dec (state §0.365-§0.367; "+ New Rep" and a lead create not run: each may send email)** — then scoped run and dev push 3 — **pushed 19 Dec** | Jeff | — | 2 |
 | 24 | Prod ship 2: rep-deals B1-B13 (B7-B13 under (b)) | Jeff | — | 1 |
 | 25 | Sitting: dashboards (Netlify, Anthropic, Clerk, Neon, Cloudflare, Intuit, Twilio, Resend) | Jeff | — | 17 |
 | 26 | Sitting: read-only database counts | Jeff | — | 6 |
-| 27 | Rep-deals follow-ups A1: the Viewing slice prefill and its Stay-here edge — **built 18 Dec (§0.368, with 28-30; harness deferred, not pushed)** | Claude | M | 2 |
-| 28 | Rep-deals follow-ups A2: an account Owner picker — **built 18 Dec (§0.368, with 27, 29, 30; harness deferred, not pushed)** | Claude | M | 1 |
-| 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell — **built 18 Dec (§0.368, with 27, 28, 30; harness deferred, not pushed)** | Claude | M | 4 |
-| 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; harness deferred, not pushed)** | Claude | L | 2 |
-| 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; harness deferred, not pushed)** | Claude | M | 5 |
+| 27 | Rep-deals follow-ups A1: the Viewing slice prefill and its Stay-here edge — **built 18 Dec (§0.368, with 28-30; pushed to dev 19 Dec)** | Claude | M | 2 |
+| 28 | Rep-deals follow-ups A2: an account Owner picker — **built 18 Dec (§0.368, with 27, 29, 30; pushed to dev 19 Dec)** | Claude | M | 1 |
+| 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell — **built 18 Dec (§0.368, with 27, 28, 30; pushed to dev 19 Dec)** | Claude | M | 4 |
+| 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; pushed to dev 19 Dec)** | Claude | L | 2 |
+| 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; pushed to dev 19 Dec)** | Claude | M | 5 |
 | 32 | Figures follow-ups: quota pace, digest copies, Commit | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save | Claude | L | 13 |
@@ -599,7 +599,7 @@ DESIGN.md §6's writes 'only after B12a-f': the rename carry, the import gates, 
 
 After: Rep-deals follow-ups A4: the other owner pickers on one role rule.
 
-**Decided 18 Dec (Jeff):** imports: "All four imports (Recommended)" — leads, deals, contacts and accounts follow the single saves' owner rule (a named owner an active, joined member; a Sales Rep's leads or deals file names only herself), the file checked whole first; an owner a file names who cannot own records (no such member, deactivated, invited and not joined, a name two members share): "Refuse whole file (Recommended)" — nothing saved, the rows named; a deals file's blank owner the importer's; a leads import row with no owner: "As creating one (Recommended)" — a Sales Rep's hers, an Admin's or Manager's the unassigned pool. The rename carry is not built: a stored name is kept as history, never rewritten (rep-deals ANSWERS.md Q4 A, 13 Dec). **Then (Jeff, 18 Dec, revisiting a deals file's blank owner): "Pick on the import (Recommended)"** — an Admin's or a Manager's deals import picks where rows with no Sales Rep go: Me (the importer, by id) by default, a member by id, or Unassigned; a Sales Rep's blanks are hers; **then "offer the same choice on contacts and accounts imports"** — "New contacts go to:" and "Rows with no Account Owner go to:" alike, the accounts' opening on Unassigned (Jeff, later on 18 Dec: "Unassigned"). A contact import's new companies the importer's by id (ANSWERS-2.md Q100 A, folded). **Built 18 Dec, §0.369** (activities by app id with it; harness deferred, not pushed).
+**Decided 18 Dec (Jeff):** imports: "All four imports (Recommended)" — leads, deals, contacts and accounts follow the single saves' owner rule (a named owner an active, joined member; a Sales Rep's leads or deals file names only herself), the file checked whole first; an owner a file names who cannot own records (no such member, deactivated, invited and not joined, a name two members share): "Refuse whole file (Recommended)" — nothing saved, the rows named; a deals file's blank owner the importer's; a leads import row with no owner: "As creating one (Recommended)" — a Sales Rep's hers, an Admin's or Manager's the unassigned pool. The rename carry is not built: a stored name is kept as history, never rewritten (rep-deals ANSWERS.md Q4 A, 13 Dec). **Then (Jeff, 18 Dec, revisiting a deals file's blank owner): "Pick on the import (Recommended)"** — an Admin's or a Manager's deals import picks where rows with no Sales Rep go: Me (the importer, by id) by default, a member by id, or Unassigned; a Sales Rep's blanks are hers; **then "offer the same choice on contacts and accounts imports"** — "New contacts go to:" and "Rows with no Account Owner go to:" alike, the accounts' opening on Unassigned (Jeff, later on 18 Dec: "Unassigned"). A contact import's new companies the importer's by id (ANSWERS-2.md Q100 A, folded). **Built 18 Dec, §0.369** (activities by app id with it; pushed to dev 19 Dec).
 
 - `new/member-rename-carry` — A member rename carries the new name onto the rows they own in the rename's own batch (_memberRename.mjs), built only after B12a-f *(new (critic 29; DESIGN.md §6))* — **decided not to be built** (rep-deals ANSWERS.md Q4 A, 13 Dec: a stored name is history; recorded 18 Dec, 8f4c889; not built in §0.369)
 - `new/import-rep-assignment-gate` — The bulk POSTs' rep-assignment gate on imports (leads.mjs:130-158, :176-178; opportunities.mjs:391-397) by member id, as the single saves' owner rule *(new (critic 29; DESIGN.md §6))* — **done in §0.369** (the four bulk POSTs decide every row by `ownersDecided(…, create: true)` — leads.mjs :146 `gate: 'lead'`, opportunities.mjs :421 `gate: 'deal'`, contacts.mjs :127, accounts.mjs :253; a file naming anyone who cannot own records refused whole)
