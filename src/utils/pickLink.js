@@ -285,8 +285,8 @@ export function mergedSearchWords(line, noun = 'account') {
 // The account a deal stands on, for a screen that shows it (state §0.209): its accountId's —
 // one merged into another, the account it was merged into when the list holds it live
 // (survivorOf), else none — and, for a deal with no account id, the LATER live account of its
-// name (lower case, as Reports reads names; the tie the report engine and the industry chart
-// use) — and, for a name only accounts merged into another have, the one live account they
+// name (trimmed, in lower case, as the report engine reads names — state §0.376; the tie it and the
+// industry chart use) — and, for a name only accounts merged into another have, the one live account they
 // were merged into, none when they lead to more than one (state §0.210). An id the list does
 // not hold: none.
 export function accountOfDeal(deal, accounts) {
@@ -297,10 +297,11 @@ export function accountOfDeal(deal, accounts) {
         const held = list.find((a) => idOf(a.id) === id) || null;
         return held && isMergeArchived(held) ? survivorOf(held, list) : held;
     }
-    const name = String(deal.account ?? '').toLowerCase();
-    const named = unarchived(list).filter((a) => String(a.name ?? '').toLowerCase() === name);
+    const read = (v) => String(v ?? '').trim().toLowerCase();
+    const name = read(deal.account);
+    const named = unarchived(list).filter((a) => read(a.name) === name);
     if (named.length) return named[named.length - 1];
-    const survivors = new Map(list.filter((a) => isMergeArchived(a) && String(a.name ?? '').toLowerCase() === name)
+    const survivors = new Map(list.filter((a) => isMergeArchived(a) && read(a.name) === name)
         .map((a) => survivorOf(a, list)).filter(Boolean).map((s) => [idOf(s.id), s]));
     return survivors.size === 1 ? [...survivors.values()][0] : null;
 }

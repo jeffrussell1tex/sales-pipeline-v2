@@ -58,10 +58,10 @@ test("a stage's default, read within its range; a move's: the new stage's where 
     for (const p of [10, 55, null]) assert.deepEqual([after(p, 'Lead in', 'Closed Won'), after(p, 'Lead in', 'Closed Lost')], [100, 0]);
     assert.equal(after(100, 'Closed Won', 'Bid sent'), 70, 'reopened');
     assert.equal(after(100, 'Closed Won', 'Bid sent', [{ name: 'Bid sent', weight: 70 }]), 70, "a list without the close: won is 100");
-    assert.equal(after(80, 'Closed Won', 'Bid sent'), 80);
-    assert.deepEqual([after(100, 'Closed Won', 'Unset'), after(0, 'Closed Lost', 'Unset'), after(80, 'Closed Won', 'Unset')], [null, null, 80], "a close's own never stays on an open deal");
+    assert.equal(after(80, 'Closed Won', 'Bid sent'), 70, "whatever the close holds is the close's (§0.376): its default then, since changed");
+    assert.deepEqual([after(100, 'Closed Won', 'Unset'), after(0, 'Closed Lost', 'Unset'), after(80, 'Closed Won', 'Unset')], [null, null, null], "a close's own never stays on an open deal");
     const cheap = [{ name: 'Bid sent', weight: 70 }, { name: 'Closed Won', weight: 90 }, { name: 'Closed Lost', weight: 5 }];
-    assert.deepEqual([after(100, 'Closed Won', 'Bid sent', cheap), after(90, 'Closed Won', 'Bid sent', cheap), after(0, 'Closed Lost', 'Bid sent', cheap), after(0, 'Closed Won', 'Bid sent', cheap)], [70, 70, 70, 0], "a close's default changed since");
+    assert.deepEqual([after(100, 'Closed Won', 'Bid sent', cheap), after(90, 'Closed Won', 'Bid sent', cheap), after(0, 'Closed Lost', 'Bid sent', cheap), after(0, 'Closed Won', 'Bid sent', cheap)], [70, 70, 70, 70], "a close's default changed since");
     assert.equal(after(10, 'A', 'B', [{ name: 'A', weight: 10 }, { name: 'B', weight: 0 }]), 0, 'a stage of 0');
     const bare = [{ name: 'A', weight: 10 }];
     assert.deepEqual([after(10, 'A', 'Closed Won', bare), after(10, 'A', 'Closed Lost', bare), after(0, 'Closed Lost', 'A', bare)], [100, 0, 10], 'a list without the closes');
@@ -126,8 +126,8 @@ test('THE GUARD: every write of a deal asks the one rule, after its stage, and a
         'data.splice(0, data.length, ...inStages.rows);', 'decideProbabilities(data, { priors, mayAsk: mayNameSeen });', 'data.splice(0, data.length, ...likely.rows);', 'const staged = applyStageChanges(',
         "if ('stage' in inStage.rows[0]) data.stage", 'decideProbabilities([data], { priors: new Map(', 'if (likely.rows[0].probability !== undefined) data.probability = likely.rows[0].probability; else delete data.probability;', 'const move = stageMoveOf(existing, data, {',
         'const clean = sanitize({ ...existing, ...data });', "if (move && !('probability' in data)) clean.probability = probabilityAfterMove(existing, move.stage, inStage.funnelStages);", 'const { id, comments: _notes');
-    assert.equal(count(l, 'return { ...decideStages(rows, orgStages({ funnelStages }), how), funnelStages };'), 1);
-    assert.equal(count(l, '    return Array.isArray(list) && list.length ? list : DEFAULT_SETTINGS.funnelStages;'), 1);
+    assert.equal(count(l, 'return { ...decideStages(rows, orgStages({ funnelStages }), how), funnelStages, asRead };'), 1);
+    assert.equal(count(l, '    return { funnelStages: Array.isArray(list) && list.length ? list : DEFAULT_SETTINGS.funnelStages, asRead: row?.asRead ?? null };'), 1);
 });
 
 test('THE GUARD: the deal window, the app\'s copy and the screens read it by the one rule', () => {

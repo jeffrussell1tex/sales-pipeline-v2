@@ -131,6 +131,7 @@ export const dbWrite = async (url, options) => {
         // Who has the record now (state §0.366): a pick refused because the owner changed after the window opened names them.
         const current = currentOwnerOf(res.status, body);   // named only on a stale owner's refusal
         const refused = { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body), ...(body?.field ? { field: body.field } : {}) };
+        if (refused.landed && body.opportunity) refused.stored = body.opportunity;   // the deal an earlier press made (state §0.376)
         return current ? { ...refused, current } : refused;
     } catch (err) {
         return { ok: false, status: 0, error: NETWORK_ERROR, unknown: true, landed: false };

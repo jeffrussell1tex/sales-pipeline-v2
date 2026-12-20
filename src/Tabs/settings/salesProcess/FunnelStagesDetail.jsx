@@ -66,6 +66,8 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
                 setOpportunities(prev => prev.map(d => renamedDeal(d, renames)));
                 renameSavedViews(activeOrgId, renames);
             }
+            // A weight changed: the server scored the deals again (state §0.376).
+            if (answer?.dealsRescored) loadOpportunities();
             unproven.current = [];
             landed(answer);
             setRows(stageRowsOf(kept));

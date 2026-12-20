@@ -42,8 +42,8 @@ const chain = (op) => { const p = new Proxy(function () {}, { get: (_, k) => {
 const start = (kind, on = () => REAL) => (t) => { const op = read({ kind, table: kind === 'select' ? '' : nameOf(t), fields: kind === 'select' ? t : null }); also(op, () => (t === undefined ? on()[kind]() : on()[kind](t))); G.ops.push(op); return chain(op); };
 export const db = {
     select: start('select'), selectDistinct: start('select'), insert: start('insert'), update: start('update'), delete: start('delete'),
-    execute: (q) => { here(); const op = { kind: 'execute', table: '', sql: () => { const x = REAL.dialect.sqlToQuery(q); return { text: x.sql, params: x.params }; } }; G.ops.push(op); return Promise.resolve().then(() => ({ rows: typeof G.execute === 'function' ? G.execute(op) : [] })); },   // a raw statement's rows: what a test hands in as its execute, else none
-    batch: async (list) => { G.ops.push({ kind: 'batch', table: '' }); return Promise.all(list); },
+    execute: (q) => { here(); const op = { kind: 'execute', table: '', sql: () => { const x = REAL.dialect.sqlToQuery(q); return { text: x.sql, params: x.params }; } }; G.ops.push(op); const p = Promise.resolve().then(() => ({ rows: typeof G.execute === 'function' ? G.execute(op) : [] })); OPS.set(p, op); return p; },   // a raw statement's rows: what a test hands in as its execute, else none
+    batch: async (list) => { G.ops.push({ kind: 'batch', table: '', list: list.map((x) => OPS.get(x) || null) }); return Promise.all(list); },   // its statements in its order (§0.376)
     transaction: async (f) => { G.ops.push({ kind: 'batch', table: '' }); return f(db); },
     $with: (n) => ({ as: (x) => (G.sql ? REAL.$with(n).as(realOf(x)) : x) }),
     with: (...c) => (G.sql ? { ...db, ...Object.fromEntries(['select', 'insert', 'update', 'delete'].map((k) => [k, start(k, () => REAL.with(...c))])) } : db),

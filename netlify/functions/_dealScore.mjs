@@ -3,7 +3,9 @@
 // this file reads what it needs IN ONE ORG and writes `opportunities.deal_score` and `settings.extra.dealModel`.
 //
 //   rescoreDeals(orgId, dealIds)   after a deal's save, or a save of an activity on it: those deals, scored again
-//   scoreOrgDeals(orgId, { train }) the nightly pass and Train now: every deal of the org, the model trained first
+//   scoreOrgDeals(orgId, { train }) the nightly pass and Train now: every deal of the org, the model trained first; and,
+//                                  with no training, after a restore, a save of the stages' weights, an Admin's clear of
+//                                  every activity (state §0.376)
 //
 // Every read and write names the org; nothing here reaches another org's rows (the isolation rule). A deal's score is
 // the server's alone: no body names `dealScore` (opportunities.mjs sanitize leaves it out) and no body names
@@ -13,6 +15,7 @@ import { opportunities, activities, settings as settingsTable } from '../../db/s
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import { scoreDeal, trainDealModel, sameDealScore, withBandChange } from '../../src/utils/dealScore.js';
 import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
+import { CLOSED_STAGES } from '../../src/utils/stageOrder.js';
 import { extraPatched } from './_settingsRevs.mjs';
 
 // The org's funnel as the settings GET reads it (settings.mjs — `funnelStages:` in the GET's answer): a saved list
@@ -22,6 +25,14 @@ export function funnelStagesOf(row) {
     const saved = !!row?.extra && typeof row.extra === 'object' && 'funnelStages' in row.extra;
     const list = saved ? (row.extra.funnelStages || row.stages || []) : (row?.stages?.length ? row.stages : null);
     return Array.isArray(list) && list.length ? list : DEFAULT_SETTINGS.funnelStages;
+}
+
+// …as the score reads it (state §0.376): a list that names no open stage has the app's open ones, as every screen draws then
+// (stageOrder.js openStagesOf) — each read as a stage of no weight of its own.
+const isOpenStage = (s) => { const n = typeof s === 'string' ? s : s?.name; return typeof n === 'string' && n.trim() !== '' && !CLOSED_STAGES.includes(n); };
+export function scoredStagesOf(row) {
+    const list = funnelStagesOf(row);
+    return list.some(isOpenStage) ? list : [...DEFAULT_SETTINGS.funnelStages.filter(isOpenStage), ...list];
 }
 
 // Today as the server reads it: the UTC day (OPEN_ITEMS §4.2 — the server's day counts are UTC's, filed).
@@ -84,7 +95,7 @@ export async function rescoreDeals(orgId, dealIds, { now = new Date(), orThrow =
         const deals = await db.select().from(opportunities).where(and(eq(opportunities.orgId, orgId), inArray(opportunities.id, ids)));
         if (!deals.length) return {};
         const acts = await db.select().from(activities).where(and(eq(activities.orgId, orgId), inArray(activities.opportunityId, deals.map((d) => d.id))));
-        return await keepScores(orgId, deals, byDeal(acts), { funnelStages: funnelStagesOf(srow), model: srow?.extra?.dealModel || null, now });
+        return await keepScores(orgId, deals, byDeal(acts), { funnelStages: scoredStagesOf(srow), model: srow?.extra?.dealModel || null, now });
     } catch (e) {
         console.warn('deal score not kept for org', orgId, '—', e.message);
         if (orThrow) throw e;
@@ -103,7 +114,7 @@ export async function scoreOrgDeals(orgId, { train = true, now = new Date() } = 
     const deals = await db.select().from(opportunities).where(eq(opportunities.orgId, orgId));
     const acts = await db.select().from(activities).where(eq(activities.orgId, orgId));
     const actsByDeal = byDeal(acts);
-    const funnelStages = funnelStagesOf(srow);
+    const funnelStages = scoredStagesOf(srow);
     let model = srow?.extra?.dealModel || null;
     let modelWritten = false;
     if (train && srow) {

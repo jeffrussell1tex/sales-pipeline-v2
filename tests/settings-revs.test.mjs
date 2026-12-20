@@ -115,7 +115,7 @@ test('R3 — the settings PUT: what the save loaded read off the body, the read,
         'const upsert = db.insert(settings)',
         'const renaming = renames.map(',
         'if (putSeam.beforeWrite) await putSeam.beforeWrite();',
-        'try { [landed, ...renamedRows] = await db.batch([upsert, ...renaming, ...carrying, ...levelCarrying]); }',   // a licence level's rename too (§0.324)
+        'try { [landed, ...renamedRows] = (await db.batch([...locked, upsert, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }',   // a licence level's rename too (§0.324)
         'catch (err) { if (!lostFirstInsert(err)) throw err; }',
         'if (!landed.length) {',
         'const moved = compared.filter((k) => (revsOf(now?.extra)[k] ?? null) !== (readRevs[k] ?? null));',
@@ -166,7 +166,7 @@ test('R4 — the PUT writes the patch alone, merged in SQL, compared on the toke
     assert.ok(s.includes("const changedKeys = Object.keys(data).filter(k => k !== 'anthropicApiKey' && (written.includes(k) || COLUMN_KEYS.includes(k)));"));
     // The answers: the GET every token; the 200 those of the keys sent, never a derived key's.
     assert.ok(s.includes('                revs: revsOf(row.extra),'), 'the GET answers the tokens');
-    assert.ok(s.includes("body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, sentKeys),\n                ...(renamedStages.length ? { renamed: "), 'REGRESSION: a token answered for a value the screen does not hold');
+    assert.ok(s.includes("body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, sentKeys), ...(dealsRescored ? { dealsRescored } : {}),\n                ...(renamedStages.length ? { renamed: "), 'REGRESSION: a token answered for a value the screen does not hold');
 });
 
 // ── R5 — the SQL ──────────────────────────────────────────────────────────────

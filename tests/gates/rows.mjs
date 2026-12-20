@@ -900,7 +900,7 @@ export const UNREACHED = {
     'invoices.mjs': 2,
     'lead-intake.mjs': 1,
     'lead-requests.mjs': 7,
-    'merge.mjs': 61,   // §0.318: a merge refused over a second customer reached
+    'merge.mjs': 50,   // §0.318: a merge refused over a second customer reached; §0.376: a contact merge
     'opportunities.mjs': 2,
     // 'pipeline-alerts.mjs': every statement reached since §0.348 — its background run, reached by a signed tick at an hour its member is due (requests-rest.mjs)
     'products.mjs': 1,

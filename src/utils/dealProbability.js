@@ -52,15 +52,16 @@ export const defaultOf = (funnelStages, name) => (CLOSED_STAGES.includes(name) ?
 // neither. A deal with none weighed nothing, while its window read the stage's.
 export const countedProbability = (deal, funnelStages) => deal?.probability ?? defaultOf(funnelStages, deal?.stage);
 
-// What a deal's probability is after a move to a stage, where the move names none: a close is its own; from a stage whose
-// default it stood on, or from none, the new stage's default; a rep's own stands. The deal window's rule, and the board's.
+// What a deal's probability is after a move to a stage, where the move names none: a close is its own; from a close — whatever
+// it holds, its default then or one since changed (state §0.376) — from a stage whose default it stood on, or from none, the
+// new stage's default; a rep's own stands. The deal window's rule, the board's and an import's.
 export function probabilityAfterMove(deal, to, funnelStages) {
     if (CLOSED_STAGES.includes(to)) return closeDefaultOf(funnelStages, to);
+    // A close's own never stays on an open deal; a stage with no default leaves an open deal's where it is.
+    if (CLOSED_STAGES.includes(deal?.stage)) return stageDefaultOf(funnelStages, to);
     const now = deal?.probability ?? null;
-    const ofClose = (deal?.stage === 'Closed Won' && now === 100) || (deal?.stage === 'Closed Lost' && now === 0);   // whatever the close's default is now
-    if (now !== null && !ofClose && now !== defaultOf(funnelStages, deal?.stage)) return now;
-    // A stage with no default leaves an open deal's where it is; a close's own never stays on an open deal.
-    return stageDefaultOf(funnelStages, to) ?? (CLOSED_STAGES.includes(deal?.stage) ? null : now);
+    if (now !== null && now !== defaultOf(funnelStages, deal?.stage)) return now;
+    return stageDefaultOf(funnelStages, to) ?? now;
 }
 
 // What a window shows after a stage is pressed: the server's rule from the deal as stored — the save names no probability

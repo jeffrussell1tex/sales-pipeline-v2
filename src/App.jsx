@@ -345,6 +345,8 @@ function App() {
     const _onDealElsewhereRef = useRef(null);
     const _onStaleStagesRef = useRef(null);
     const _adoptDealScoresRef = useRef(null);
+    const _adoptDealRef = useRef(null);
+    const _reloadDealsRef = useRef(null);
     const _deps = {
         get addAudit()            { return _addAuditRef.current; },
         get showConfirm()         { return _showConfirmRef.current; },
@@ -359,6 +361,8 @@ function App() {
         get onDealElsewhere()     { return _onDealElsewhereRef.current; },
         get onStaleStages()       { return _onStaleStagesRef.current; },
         get adoptDealScores()     { return _adoptDealScoresRef.current; },
+        get adoptDeal()           { return _adoptDealRef.current; },
+        get reloadDeals()         { return _reloadDealsRef.current; },
         reportLoad,   // stable (useListLoads): whether each list was read (state §0.294)
     };
 
@@ -373,6 +377,9 @@ function App() {
     // screen take it. The caller has checked its answer is this org's (stillOrg).
     const adoptDealScores = (scores) => setOpportunities(prev => withDealScores(prev, scores));
     _adoptDealScoresRef.current = adoptDealScores;
+    // …and what an accepted quote wrote on its deal (state §0.376): its revenue, and the score made again.
+    _reloadDealsRef.current = loadOpportunities;   // an accept that landed with its answer lost: the deals as stored (state §0.376)
+    _adoptDealRef.current = (wrote) => setOpportunities(prev => prev.map(o => (o.id === wrote.id ? { ...o, ...wrote } : o)));
 
     const {
         accounts, setAccounts,

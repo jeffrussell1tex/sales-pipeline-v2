@@ -137,7 +137,7 @@ test('the app reads one rule: the org\'s pipelines, the one picked else the defa
     assert.equal(count(h, "if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.("), 2, 'REGRESSION: every edit of a deal of another pipeline said to have moved');
     const left = leaveOut({ id: 'd', pipelineId: 'exp' }, ['pipelineId']);
     assert.deepEqual(['pipelineId' in left, 'pipelineId' in sentBody(left)], [true, false], 'the key stays on the form; what is sent leaves it out');
-    for (const l of ['                    if (data) deps.onDealElsewhere?.(data.opportunity || keptNew);', '            if (!r.landed) deps.onDealElsewhere?.(r.data?.opportunity || newOpp);', "                    if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));", "            if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(r.data?.opportunity || shown);"]) assert.equal(count(h, l), 1, l);
+    for (const l of ['                    if (data || stored) deps.onDealElsewhere?.(stored || data.opportunity || keptNew);', '            if (!r.landed || r.stored) deps.onDealElsewhere?.(r.stored || r.data?.opportunity || newOpp);', "                    if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));", "            if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(r.data?.opportunity || shown);"]) assert.equal(count(h, l), 1, l);
 });
 
 test('a new deal is made in the pipeline picked in its window — and an edit sends one only when one is picked there — RUN, and the window', () => {

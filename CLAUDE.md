@@ -525,6 +525,8 @@ One commit per verified batch; doc patch in the same commit.
   org lacks is refused, a create naming none takes the first; the settings save drops none a deal is in, and a rename (an entry's `was`, the stored name) carries its deals,
   their history, the automations, the saved reports and the deal model in its own batch (§0.302, guide §18b145; `_stageRename.mjs`); a deal's single save that moves no stage
   writes none, nor what follows one it does not name (THE GUARD, tests/stages.test.mjs).
+- An import's Overwrite writes only the cells its rows name, in its own SQL (`stands`, _bulk.mjs), and a write that stores a stage named anew holds the org's stage list as it was judged by (`stagesStill`, _links.mjs;
+  once more, then a 409 in words) (§0.376, guide §18b190; THE GUARD, tests/deal-writes.test.mjs, tests/integration/deal-writes.itest.mjs).
 - The hourly alert job reads each org's stage list through the deals endpoint's reader (`funnelInOrg`), once per org; a failed read is never
   the app's list — that org's momentum is not said, the run a 500 (§0.303, guide §18b146). A member is never texted about their own act
   (`ownAct`, by app id), nor about another's move as the caller's where the move names its author (`movedByAnother`).

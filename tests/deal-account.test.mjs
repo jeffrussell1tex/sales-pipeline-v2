@@ -466,7 +466,7 @@ test("THE ENDPOINT: a deal keeps the account id; a new one must be this org's ac
     assert.ok(link.includes("if (acct.accountTier === 'site') return { status: 400, error: ACCOUNT_IS_SITE };"), "a site is never a deal's account (D5)");
     assert.ok(link.includes('return { id: acct.id, name: acct.name };'), 'the account linked, and its own name');
     assert.ok(s.includes('const MERGE_HOPS = 5;'));
-    const post = between(raw, '            // Single insert', '            const [inserted] = await db.insert(opportunities)');
+    const post = between(raw, '            // Single insert', '            const [inserted] = await underStages(orgId, inStage.asRead, db.insert(opportunities)');
     assert.ok(post.includes('const link = await accountLink(data, null, orgId);'));
     assert.ok(post.includes('if (link.error) return { statusCode: link.status, headers, body: JSON.stringify({ error: link.error }) };'));
     assert.ok(post.includes("const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };"), 'a new deal is linked to the account found, and named after it — its contacts checked too (§0.199); dated by the server\'s rule (§0.240); its owner by the owner rule (§0.365)');
@@ -495,7 +495,7 @@ test("THE ENDPOINT: a deal keeps the account id; a new one must be this org's ac
     const bulkPost = between(s, 'if (Array.isArray(data)) {', 'const owned = { rows: people.rows.map(');   // repointed §0.369: the rows written with the owners decided
     assert.ok(bulkPost.includes('const linked = await bulkDealLinks(data, orgId);') && bulkPost.indexOf('const linked = await bulkDealLinks(data, orgId);') < bulkPost.indexOf('const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);'), 'a bulk create: every row asked, before its contacts');
     assert.ok(bulkPost.includes("if (new Set(data.map(d => d.id)).size !== data.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.' }) };"), 'a row sent twice is refused (state §0.216)');
-    const bulkPut = between(s, 'const priors = new Map(priorRows.map(r => [r.id, r]));', 'const staged = applyStageChanges(bulkAccountLinks(data, priors), priors, importDate);');
+    const bulkPut = between(s, 'const priors = new Map(priorRows.map(r => [r.id, r]));', 'const staged = applyStageChanges(bulkAccountLinks(data, priors), priors, importDate, inStages.funnelStages);');
     assert.ok(bulkPut.includes('const mayAsk = (r) => !seen.has(r.id) || mayMutate({ ownerId: seen.get(r.id).ownerId, callerId, canSeeAll: canSeeAll(userRole) });'),   // moved in §0.365's review: a hidden deal asked as an id of no deal
         "a bulk overwrite asks every deal but one the caller may not save — never tells her of an account she can't open; a row not stored yet asked too (the review of 3b)");
     assert.ok(bulkPut.includes('const seen = new Map([...priors].filter(([id]) => !hidden.has(id)));') && bulkPut.includes('const linked = await bulkDealLinks(data, orgId, seen, mayAsk);') && bulkPut.includes('data.splice(0, data.length, ...linked.rows);'), 'against the ids the deals hold');

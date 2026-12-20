@@ -11,7 +11,7 @@ const named = (ownerId) => ({ [MINE]: 'Rae Crm2', [OTHERS]: 'Olive Crm2' }[owner
 const lead = (ownerId) => ({ users, leads: [{ id: 'x1', orgId: 'org_a', firstName: 'Pat', lastName: 'Lee', company: 'Acme', status: 'New', score: 50, ownerId, assignedTo: named(ownerId) }] });
 const deal = (ownerId) => ({ users, opportunities: [{ id: 'x1', orgId: 'org_a', opportunityName: 'Acme renewal', account: 'Acme', accountId: null, stage: 'Discovery', pipelineId: 'default', contactIds: [], stageHistory: [], comments: [], closeDateHistory: [], ownerId, salesRep: named(ownerId) }] });
 // An org whose stages are its own (state §0.299): a deal is made and moved in those alone.
-const ownStages = [{ id: 'org_a', orgId: 'org_a', extra: { funnelStages: [{ name: 'Site visit', weight: 20 }, { name: 'Bid sent', weight: 50 }] }, funnelStages: [{ name: 'Site visit', weight: 20 }, { name: 'Bid sent', weight: 50 }], stages: [] }];
+const ownStages = [{ id: 'org_a', orgId: 'org_a', asRead: 'the list as read', extra: { funnelStages: [{ name: 'Site visit', weight: 20 }, { name: 'Bid sent', weight: 50 }] }, funnelStages: [{ name: 'Site visit', weight: 20 }, { name: 'Bid sent', weight: 50 }], stages: [] }];
 const staged = (op) => ({ users, settings: ownStages, opportunities: op.kind === 'insert' ? [{ ...deal(MINE).opportunities[0], id: 'x2' }] : [] }[op.table] || []);
 const task = (ownerId) => ({ users, tasks: [{ id: 'x1', orgId: 'org_a', title: 'Call back', ownerId, assignedTo: named(ownerId) }] });
 const report = (ownerId) => ({ users, saved_reports: [{ id: 'x1', orgId: 'org_a', ownerId, name: 'Won deals', source: 'opportunities', config: null, isShared: true }] });   // a report's owner is a Clerk id
@@ -101,6 +101,7 @@ export const REQUESTS = {
         { what: "a contact taken off another rep's deal", method: 'PUT', userId: REP, body: { id: 'x1', people: { op: 'remove', contactId: 'c1' } }, rows: withPeople(deal(OTHERS)) },
         { what: "a contact taken off a deal reassigned since the check", method: 'PUT', userId: REP, body: { id: 'x1', people: { op: 'remove', contactId: 'c1' } }, rows: withPeople(handedOn), afterWrite: 'its write names the owner, so it touches no row; the deal is read again and refused' },
         { what: "a create in a stage of the org's own", method: 'POST', userId: REP, body: { id: 'x2', opportunityName: 'New', stage: 'bid SENT', pipelineId: 'default' }, rows: staged },
+        { what: "a create an earlier press made: the caller's own, as stored (state §0.376)", method: 'POST', userId: REP, body: { id: 'x1', opportunityName: 'Acme renewal', pipelineId: 'default' }, rows: (op) => (op.kind === 'insert' ? [] : deal(MINE)[op.table] || []) },
         { what: 'a create in a stage the org has not', method: 'POST', userId: REP, body: { id: 'x2', opportunityName: 'New', stage: 'Proposal', pipelineId: 'default' }, rows: staged },
         { what: 'a save onto a stage the org has not', method: 'PUT', userId: REP, body: { id: 'x1', stage: 'Proposal' }, rows: { ...deal(MINE), settings: ownStages } },
         { what: "a team note on a deal reassigned since the check", method: 'PUT', userId: REP, body: { id: 'x1', note: { op: 'add', text: 'Hello' } }, rows: handedOn, afterWrite: 'its write names the owner, so it touches no row; the deal is read again and refused' },

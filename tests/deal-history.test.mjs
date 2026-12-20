@@ -96,9 +96,9 @@ test('RULE: the History tab\'s moves — newest first, only entries; a move said
 test('WIRING: a close-date move is decided in the write, from the date as stored — any change, the list as stored kept', () => {
     const s = code(read('netlify/functions/opportunities.mjs'));
     assert.ok(s.includes("const listOf = (col) => sql`(CASE WHEN jsonb_typeof(${col}) = 'array' THEN ${col} ELSE '[]'::jsonb END)`;"));
-    assert.ok(s.includes("CASE WHEN ${opportunities.forecastedCloseDate} IS DISTINCT FROM excluded.forecasted_close_date THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', excluded.forecasted_close_date,"), 'from the date as stored, to the one written, appended to the list as stored');
+    assert.ok(s.includes("CASE WHEN ${noneOf(stands)}${opportunities.forecastedCloseDate} IS DISTINCT FROM excluded.forecasted_close_date THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', excluded.forecasted_close_date,"), 'from the date as stored, to the one written, appended to the list as stored');
     assert.ok(s.includes("'date', ${day}::text, 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', ${source}::text)) ELSE ${opportunities.closeDateHistory} END`;"), 'no move: the list stays');
-    assert.ok(s.includes("CASE WHEN ${opportunities.stage} IS NOT NULL AND excluded.stage IS DISTINCT FROM ${opportunities.stage} THEN ${listOf(opportunities.stageHistory)}"), 'an import\'s stage move appended the same way (Q4)');
+    assert.ok(s.includes("CASE WHEN ${noneOf(stands)}${opportunities.stage} IS NOT NULL AND excluded.stage IS DISTINCT FROM ${opportunities.stage} THEN ${listOf(opportunities.stageHistory)}"), 'an import\'s stage move appended the same way (Q4)');
     assert.ok(s.includes("'authorId', ${authorId}::text, 'source', 'import')) ELSE ${opportunities.stageHistory} END`;"));
 });
 
@@ -121,18 +121,18 @@ test('WIRING: the single save — a body naming the list refused; the move appen
 test('WIRING: the import — a row naming the list refused; the batch\'s moves appended only where it writes the stage or the date; one audit row for the batch', () => {
     const s = code(read('netlify/functions/opportunities.mjs'));
     assert.ok(s.includes("if (data.some(d => d && 'closeDateHistory' in d)) return { statusCode: 400, headers, body: JSON.stringify({ error: HISTORY_WORDS.wholeList }) };"));
-    assert.ok(s.includes("...(sentKeys.has('stage') ? { stageHistory: importStagesWith(movedAt) } : {}),"));
-    assert.ok(s.includes("...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import' }) } : {}),"));
+    assert.ok(s.includes("...(sentKeys.has('stage') ? { stageHistory: importStagesWith({ ...movedAt, stands: stands.stage }) } : {}),"));
+    assert.ok(s.includes("...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import', stands: stands.forecastedCloseDate }) } : {}),"));
     assert.ok(s.includes("const movedAt = { day: importDate, author: importer.name || '', authorId: importer.id ?? null, now: new Date().toISOString() };"));
     assert.ok(s.includes("action: 'opportunity.close_dates_moved_bulk', entityType: 'opportunity', entityId: 'BATCH',"));
     assert.ok(s.includes('const movedIn = (key) => keyed.rows.filter(r => key in r && priors.has(r.id) && !unwritten.has(r.id) && (priors.get(r.id)[key] ?? null) !== (r[key] ?? null)).length;'), 'a row refused or not found, or not moved, is not counted');
     assert.ok(s.includes("const closeMoved = movedIn('forecastedCloseDate');") && s.includes("const pipeMoved = movedIn('pipelineId');") && s.includes('if (pipeMoved > 0) {'), 'each kind of move its own row (§0.375: a move between pipelines had none)');
     const bulk = code(read('netlify/functions/_bulk.mjs'));
-    assert.ok(bulk.includes("export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null }) {"));
+    assert.ok(bulk.includes("export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null, stands = null, claim = null }) {"));
     assert.ok(bulk.includes('for (const [k, expr] of Object.entries(extraSet || {})) if (table[k]?.name) set[k] = expr;'), 'only a column of the table');
     assert.ok(bulk.includes('set[k] = expr;') && bulk.indexOf('set[k] = expr;') < bulk.indexOf('set.updatedAt = sql`now()`;'));
     const stage = code(read('netlify/functions/_stage.mjs'));
-    assert.ok(stage.includes("const DERIVED_KEYS = ['stageChangedDate'];"), 'REGRESSION (Q4): the import writes no history list — the list as read, written whole, lost a save landing between');
+    assert.ok(stage.includes("const DERIVED_KEYS = ['stageChangedDate', 'probability'];"), 'REGRESSION (Q4): the import writes no history list — the list as read, written whole, lost a save landing between');
     assert.ok(!stage.includes('patch.stageHistory'));
 });
 

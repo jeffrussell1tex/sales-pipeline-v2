@@ -21,7 +21,7 @@ import { settingsSeeds, DEFAULT_SETTINGS } from '../../src/utils/settingsDefault
 import { QUOTA_PERIODS, cleanQuotaPeriods } from '../../src/utils/quotaPlan.js';
 // The ids inside settings (state §0.221): each list's shape, and the links its entries name.
 import { SETTINGS_LISTS, listShapeRefused } from '../../src/utils/linkIds.js';
-import { checkSettingsLinks } from './_links.mjs';
+import { checkSettingsLinks, stagesLock } from './_links.mjs';
 // A job type's category is one of the org's job categories (state §0.327).
 import { jobTypeCategoriesRefused } from '../../src/utils/jobTypeCategories.js';
 // The org's time-off types (state §0.322): the list as one rule reads it, and a type id the block column can hold.
@@ -38,7 +38,7 @@ import { orgStages, stagesRefused, stagesToStore, stageRenames, removedStages, d
 import { stageRenameStatements } from './_stageRename.mjs';
 import { licenseLevelsOf, licensesRefused, licensesToStore, licenseRenames, removedLicenses, holdersByLevel, templateLevelsOf, licensesInUseWords, CLOSED_JOB_STATUSES, LICENSE_RENAME_ALONE, templateLevelsRefused } from '../../src/utils/licenseRank.js';
 import { licenseRenameStatements } from './_licenseRename.mjs';
-import { funnelStagesOf } from './_dealScore.mjs';
+import { funnelStagesOf, scoreOrgDeals } from './_dealScore.mjs';
 // The org's default tax rate a save names (state §0.242): a percent, checked by the quote money's one rule.
 import { percentRefused } from '../../src/utils/quoteTotals.js';
 import { sql } from 'drizzle-orm';
@@ -643,8 +643,11 @@ const handle = async (event, retry) => {
             const carrying = renamedStages.length ? stageRenameStatements({ orgId, renames: renamedStages, rest: restStages, rev: newRevs.funnelStages }) : [];
             // A renamed licence level carries its technicians, its jobs and the job templates (state §0.324), likewise.
             const levelCarrying = renamedLicenses.length ? licenseRenameStatements({ orgId, renames: renamedLicenses, rev: newRevs.dispatchLicenses, templatesRev: mintRev() }) : [];
+            // A save that renames a stage takes the org's stages lock first (state §0.376): a deal's write on an org that had no
+            // settings row, under way, finishes before this rename carries the deals — or reads this row and is decided again.
+            const locked = carrying.length ? [stagesLock(orgId)] : [];
             let landed = [], renamedRows = [];
-            try { [landed, ...renamedRows] = await db.batch([upsert, ...renaming, ...carrying, ...levelCarrying]); }
+            try { [landed, ...renamedRows] = (await db.batch([...locked, upsert, ...renaming, ...carrying, ...levelCarrying])).slice(locked.length); }
             catch (err) { if (!lostFirstInsert(err)) throw err; }
             // Nothing landed: another save changed a key this one writes since this read. Nothing of it was written — no
             // member renamed, no audit. A save that named none of its tokens (Q6 — accepted unchecked), or whose own keys
@@ -671,6 +674,9 @@ const handle = async (event, retry) => {
             // recorded — only the fact that the key changed.
             // The keys the save sent and wrote (state §0.224) — never its tokens, never integrationRequests (the server's).
             const changedKeys = Object.keys(data).filter(k => k !== 'anthropicApiKey' && (written.includes(k) || COLUMN_KEYS.includes(k)));
+            // A stage's weight is where a deal's score starts (state §0.376): a save that changed one scores the org's deals again. It
+            // has landed: a failure is logged, and the night's pass catches up.
+            const rescore = !!heldStages && weightsOf(heldStages) !== weightsOf(data.funnelStages);
             const callerName = await getCallerName(userId, orgId);
             await writeAudit(orgId, {
                 action: keyAction ? 'settings.apikey.' + keyAction : 'settings.updated',
@@ -689,9 +695,16 @@ const handle = async (event, retry) => {
                 userName: callerName,
             });
 
+            // After its audit row: the save has landed and is recorded whatever the scoring does.
+            let dealsRescored = 0;
+            if (rescore) {
+                try { dealsRescored = (await scoreOrgDeals(orgId, { train: false })).dealsUpdated; }
+                catch (e) { console.warn('deal scores not kept after a save of the stages:', e.message); }
+            }
+
             // The new tokens of the keys the save SENT — the screen holds their values. A key the server derived is not
             // answered: the screen does not hold its new value, so its next save of it is refused once and reads the latest.
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, sentKeys),
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, sentKeys), ...(dealsRescored ? { dealsRescored } : {}),
                 ...(renamedStages.length ? { renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried } } : {}),
                 ...(renamedLicenses.length ? { levelsRenamed: { technicians: techsCarried, jobs: jobsCarried, templates: templatesCarried > 0 } } : {}) }) };
         }
@@ -703,6 +716,9 @@ const handle = async (event, retry) => {
         return { statusCode: 500, headers, body: serverErrorBody(err, 'settings') };
     }
 };
+
+// What a deal's score reads of a stages list: each stage's weight, by name — an order alone moves no score.
+const weightsOf = (list) => JSON.stringify(list.map((s) => [String(s?.name ?? s), s?.weight ?? null]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
 
 // The function the runtime calls, with whatever it passes after the event (state §0.224 — the review: a retry count
 // in a third parameter met the runtime's callback, and no save was ever tried again).

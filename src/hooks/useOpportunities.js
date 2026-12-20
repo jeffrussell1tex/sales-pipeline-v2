@@ -227,10 +227,11 @@ export function useOpportunities(deps) {
             dbFetch('/.netlify/functions/opportunities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fromLeadId ? { ...newOpp, fromLeadId } : newOpp) })
                 .then(async res => {
                     // As the edit's (§0.245, §0.261); already stored, an earlier press landed: the list read again.
-                    let data = null;
+                    let data = null, stored = null;   // stored: the deal an earlier press made, as the server holds it
                     if (!res.ok) {
                         const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
                         if (!landedBefore(res.status, body)) { const refused = writeRefusal(res, body, `"${dealName}"`); setOppModalError(refused.words); stagesIfStale(refused, body); return; }
+                        stored = body?.opportunity || null;
                         loadOpportunities();
                     } else data = await res.json().catch(() => ({}));
                     if (!stillOrg(askedOrg)) return;
@@ -239,7 +240,9 @@ export function useOpportunities(deps) {
                     const keptNew = { ...newOpp, orgId: askedOrg };
                     afterLanded(() => {
                         if (data) setOpportunities(prev => [...prev, data.opportunity || keptNew]);
-                        if (data) deps.onDealElsewhere?.(data.opportunity || keptNew);   // made in a pipeline that is not on screen: said (state §0.297) — not one an earlier press made, its pill since moved
+                        // Made in a pipeline that is not on screen: said (state §0.297). One an earlier press made, by where it is
+                        // stored (state §0.376) — this press's pill may have moved since.
+                        if (data || stored) deps.onDealElsewhere?.(stored || data.opportunity || keptNew);
                         addAudit('create', 'opportunity', newId, enrichedData.opportunityName || enrichedData.account || newId, enrichedData.account || '');
                         // SMS: deal assigned to rep on creation — the owner it landed with, by id (§0.366)
                         if ((data?.opportunity || keptNew).ownerId) {
@@ -324,7 +327,7 @@ export function useOpportunities(deps) {
             }
             if (r.landed) { setOpportunities(prev => prev.filter(o => o.id !== newId)); loadOpportunities(); }
             if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === newId ? r.data.opportunity : o)));
-            if (!r.landed) deps.onDealElsewhere?.(r.data?.opportunity || newOpp);   // as the window's (state §0.297)
+            if (!r.landed || r.stored) deps.onDealElsewhere?.(r.stored || r.data?.opportunity || newOpp);   // as the window's (state §0.297, §0.376)
             addAudit('create', 'opportunity', newId, enriched.opportunityName || enriched.account || newId, `Closed Lost: ${lostCategory || lostReason || ''}`);
             if (fromLeadId) deps.onLeadConverted?.(fromLeadId, r.data?.lead);
         }

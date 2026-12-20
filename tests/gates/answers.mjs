@@ -681,6 +681,7 @@ export const ANSWERS = {
     'netlify/functions/merge.mjs': {
         plain: { GET: ". . mrg mrg mrg mrg mrg out", POST: ". . mrg mrg mrg mrg mrg out", PUT: "x x mrg mrg mrg mrg mrg out", PATCH: "x x mrg mrg mrg mrg mrg out", DELETE: "x x mrg mrg mrg mrg mrg out", HEAD: "x x mrg mrg mrg mrg mrg out" },
         aimed: [
+            ["a contact merge that moves an activity of a deal: the deal's score made again (state §0.376)", '200 200 mrg mrg mrg mrg mrg out'],
             ['an account merge that would leave the survivor two dispatch customers - refused in words', '409 409 mrg mrg mrg mrg mrg out'],   // §0.318
         ],
     },
@@ -694,6 +695,7 @@ export const ANSWERS = {
             ["a contact taken off another rep's deal", "200 200 own disp tech ro unk out"],
             ["a contact taken off a deal reassigned since the check", "409 409 own disp tech ro unk out"],
             ["a create in a stage of the org's own", "201 201 201 disp tech ro unk out"],
+            ["a create an earlier press made: the caller's own, as stored (state §0.376)", "409 409 409 disp tech ro unk out"],
             ["a create in a stage the org has not", "400 400 400 disp tech ro unk out"],
             ["a save onto a stage the org has not", "400 400 400 disp tech ro unk out"],
             ["a team note on a deal reassigned since the check", "409 409 own disp tech ro unk out"],

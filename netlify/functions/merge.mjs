@@ -12,6 +12,7 @@ import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
+import { rescoreDeals } from './_dealScore.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── Notes on atomicity ────────────────────────────────────────────────────────
@@ -740,6 +741,18 @@ export const undoBatch = async (ops, { log, table, orgId, headers }) => {
     }
 };
 
+// The deals whose activities a contact merge, or its Undo, gave another contact, scored again (state §0.376): how many people
+// a deal's activities are with is one of the model's inputs — the one thing of a deal's score a merge moves. It has landed
+// by then: a failure is logged, and the night's pass catches up.
+async function rescoreLogged(rewrites, orgId) {
+    const ids = (Array.isArray(rewrites) ? rewrites : []).filter((r) => r?.table === 'activities' && r.column === 'contactId').flatMap((r) => r.ids || []);
+    if (!ids.length) return;
+    try {
+        const on = await db.select({ dealId: activities.opportunityId }).from(activities).where(and(eq(activities.orgId, orgId), inArray(activities.id, ids)));
+        await rescoreDeals(orgId, on.map((a) => a.dealId));
+    } catch (e) { console.warn('deal scores not kept after a merge:', e.message); }
+}
+
 // An Undo of either kind: read, refuse, then the one batch; the audit line, and the answer — the record back, and what
 // it left as it is now (undoKept: the linked records, and the survivor's fields).
 const undoMergeLog = async ({ kind, body, orgId, userId, headers }) => {
@@ -766,6 +779,7 @@ const undoMergeLog = async ({ kind, body, orgId, userId, headers }) => {
     const built = undoOps(kind, log, { ...rows, tree, deals, named }, orgId, new Date());
     const done = await undoBatch(built.ops, { log, table, orgId, headers });
     if (done.refused) return done.refused;
+    if (kind === 'contact') await rescoreLogged(log.rewrites, orgId);
     const { keptLinks, keptFields } = undoKept(built, done.results);
     await auditAs(orgId, userId, { action: kind === 'contact' ? 'contact.merge_undone' : 'account.merge_undone', entityType: kind, entityId: log.survivorId, entityName: log.survivorName, detail: undoDetail(log, mergeLogId, keptLinks, keptFields) });
 
@@ -929,6 +943,7 @@ async function mergeContacts({ body, orgId, userId, headers }) {
     // The survivor as the batch's own update of it left it (state §0.270): it was read again after the batch, and a read that
     // failed answered 500 over a merge that landed (census-D §2C). The survivor's update is the batch's last write to its row.
     const [updatedSurvivor] = done.results[survivorAt];
+    await rescoreLogged(rewrites, orgId);
     const summary = recordsTouched(rewrites, (r) => r.table + '.' + r.column);
     await auditAs(orgId, userId, { action: 'contact.merged', entityType: 'contact', entityId: survivorId, entityName: survName, detail: `${archName} merged in · ${Object.values(summary).reduce((a, n) => a + n, 0)} references repointed · undo ${logId}` });
 

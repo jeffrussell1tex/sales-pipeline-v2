@@ -498,7 +498,10 @@ test('§0.261: each create answers an id THIS org holds 409 with code idInUse �
         const was = await one(table, body.id);
         const r = await call(fn, WHO.admin, 'POST', body);
         assert.equal(r.status, 409, `${fn}: ${JSON.stringify(r.body)}`);
-        assert.deepEqual(r.body, { error: `That ${noun} id is already in use.`, code: 'idInUse' }, `${fn}: REGRESSION — an earlier press that landed said refused`);
+        const { opportunity, ...words } = r.body;
+        assert.deepEqual(words, { error: `That ${noun} id is already in use.`, code: 'idInUse' }, `${fn}: REGRESSION — an earlier press that landed said refused`);
+        // Since §0.376 a deal's answers the deal as stored, to who may read it (tests/integration/deal-writes.itest.mjs).
+        assert.equal(opportunity?.id, fn === 'opportunities' ? body.id : undefined, fn);
         assert.deepEqual(await one(table, body.id), was, `${fn}: the stored row unchanged`);
     }
     const lb = await one(leads, L_B);

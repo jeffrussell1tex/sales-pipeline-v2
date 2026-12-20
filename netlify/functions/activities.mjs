@@ -18,7 +18,7 @@ import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 import { checkLinks } from './_links.mjs';
 // A deal's score moves with the activities on it (AI scoring batch 2A): the deal an activity names is scored again
 // after each write, and the answer hands the score back for the screens to keep.
-import { rescoreDeals } from './_dealScore.mjs';
+import { rescoreDeals, scoreOrgDeals } from './_dealScore.mjs';
 import { scoresSeen } from './_dealAccess.mjs';   // of the deals the caller may read (state §0.298)
 
 // The links an activity stores, each a live row of this org when a write names it anew (state §0.199):
@@ -218,6 +218,8 @@ export const handler = async (event) => {
                     action: 'activity.cleared', entityType: 'activity', entityId: 'ALL',
                     entityName: 'All activities', detail: `Cleared ${deleted.length} activities via clear=true`, userId,
                 });
+                // Every deal's score reads its activities (state §0.376). The clear has landed: a failure is the night's to catch up.
+                try { await scoreOrgDeals(orgId, { train: false }); } catch (e) { console.warn('deal scores not kept after a clear:', e.message); }
                 return { statusCode: 200, headers, body: JSON.stringify({ success: true, cleared: true, count: deleted.length }) };
             }
             const id = event.queryStringParameters?.id;

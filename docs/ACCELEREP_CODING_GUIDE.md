@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b189** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b190** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4819,7 +4819,7 @@ THE GUARD: tests/mutate-likely.test.mjs — the parts, the verdict, a run's opti
 **Origin (§0.256, 17 Nov 2026 — OPEN_ITEMS §3.1 batch 2; docs/design/deal-score, Jeff: "All recommended").** The health score was worked out in the browser from the activities each screen held, and a rep's list holds only their own and the unassigned, so one deal read differently for its rep and their manager (OPEN_ITEMS §4.2). The plan's model learns from closed deals; a closed deal looks closed, and a model shown the close learns nothing it can use on an open one.
 
 1. **A deal's score is written by the server alone** (netlify/functions/_dealScore.mjs): no sanitize names `dealScore`, no body, file or screen writes it; a restore lands a deal with none and scores the org.
-2. **Every write that can move a score scores its deal again in the same request**, and the answer hands the score back — a deal's create, save and import (the row), an activity's create, edit (the deal it names and the one it named) and delete (`dealScores`, which the screens take). A write that moves only a learned input (a merge, a quote's accept, an automation's field) is left to the nightly pass; say so where one is added.
+2. **Every write that can move a score scores its deal again in the same request**, and the answer hands the score back — a deal's create, save and import (the row), an activity's create, edit (the deal it names and the one it named) and delete (`dealScores`, which the screens take). Since §0.376 a quote's accept, a contact merge and its Undo, an Admin's clear of the activities and a save that changes a stage's weight too (§18b190 rule 4). A failure after the write landed is logged and left to the nightly pass.
 3. **The screens read the kept score through one reader** (`dealScoreOf`, App.jsx), behind the org's Deal scoring switch, coloured by its band — never a threshold of their own.
 4. **An org's model learns from that org's closed deals alone**, each measured on its last open day from what is dated strictly before it — never the stage name, won or lost date or loss reason; a deal with nothing known before its close does not teach. The model is `settings.extra.dealModel`, the server's key (`SERVER_KEYS`): the PUT keeps the stored one, a restore drops a file's.
 5. **A model's accuracy is measured on deals held out of its training**, never on the deals it fitted, and Settings says it in those words.
@@ -4940,6 +4940,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b190. A Batch Writes Only The Cells Its Rows Name; What A Write Was Judged By Is Asked Again In The Write (hard rule)
+
+**Origin (§0.376, 20 Dec 2026 — OPEN_ITEMS §4.2's "An import's stage entry made in a race", "A deal's account by name", "Four writes move a deal's learned inputs", "Left by §0.302" (d), "Left by §0.300" (a) (e), "Left by §0.299" (g) and "Left by §0.297" (h); Jeff, 20 Dec: "Keep fixing items that you can").** A batch's rows share one set of columns, so a row that leaves a cell out carried the value read for it. A deal changed between an import's read and its write was put back as it had been, with a history entry for a move nobody made. A deal written just after an Admin renamed a stage was stored under the old name.
+
+1. **The stored value of a cell its row does not name stands, in the write's own SQL** (`bulkUpsert`'s `stands`, `standing` in _stage.mjs). The stage of a row that moves none is such a cell. A column the write appends to, or derives from another, asks the same (`noneOf`). What must match a value read (the owner and its name) is a pair decided before, and the write holds the owner itself.
+2. **A list a value was judged by is asked again by the batch that stores the value** (`stagesStill`: the list's text as read, held until the batch ends; else 1 / 0 and nothing lands). The request is tried once more on the list as it stands, then refused in words. An error read by its code is the claim's alone (`claimRefused`, 22012).
+3. **A refused claim is never split row by row.** A batch isolates a bad row by halves; a refused claim is every row's, so it is thrown while nothing landed, and said on the rows left once something has.
+4. **A write that moves what a score reads scores those deals again**, after it landed and caught on its own. Its answer hands back what it wrote on a record of another screen (an accepted quote: the deal's revenue and score), and that screen takes it.
+
+THE GUARD: tests/deal-writes.test.mjs; tests/integration/deal-writes.itest.mjs (each race staged between the read and the write).
 
 ## 18b189. A Page That Saves On Each Press Shows The Change Once It Is Saved; It Offers Only What Something Reads (hard rule)
 
@@ -5589,7 +5600,7 @@ THE GUARD: tests/stages.test.mjs (CATEGORY_READS: a new read is a decision to lo
 **Origin (§0.300, 25 Nov 2026 — OPEN_ITEMS §4.2; Jeff: "Keep working", "yes to your deal with no probability questions").** Any whole number was stored, a fraction was a 500 (but on a bulk create), a file's "0" erased one, a deal with none was NaN on the screen and nothing in the weighted; the window sent its own copy of the stage and the probability back over newer ones on every edit.
 
 1. **One rule, src/utils/dealProbability.js**: `probabilityOf` (a value), `probabilityOfCell` (a file's cell, an automation's text), `decideProbabilities` (a write's rows), `probabilityAfterMove` (a move that names none), `countedProbability` (what a deal counts at and reads). What a deal counts at and reads is `countedProbability`'s, on the deal window, the Pipeline header, List and export, Quotes and Reports' deal report (a sum takes 0 where it answers none); Reports' stage strip and Settings' pages draw the stage's weight itself.
-2. **A move that names no probability takes the stage's** — on the server, from the deal as stored, for a single save; the window shows what that gives from the deal as opened (`pressedProbability`), the board's copy too. A rep's own stands; a close is its own, and what it set — its default now, or 100 and 0 — does not stay on a deal reopened. An import's Overwrite does not (OPEN_ITEMS §4.2).
+2. **A move that names no probability takes the stage's** — on the server, from the deal as stored, for a single save; the window shows what that gives from the deal as opened (`pressedProbability`), the board's copy too. A rep's own stands; a close is its own, and whatever it holds does not stay on a deal reopened. Since §0.376 an import's Overwrite follows the same rule, from the deal as read.
 3. **A deal with none counts, and reads, at its stage's default** on those screens; a stage with none reads a dash and weighs 0; a file's own column leaves it blank; the public API and the automations read it as stored. A 0 is a 0.
 4. **An edit leaves out the stage and the probability until each was pressed or typed in that window** (or a save naming the stage went out from it: its answer may have been lost), **and with the stage what follows one**: the won date, the loss's reason, category and day, the Lost dialog, the texts. What a landed save offers next reads the deal as answered.
 

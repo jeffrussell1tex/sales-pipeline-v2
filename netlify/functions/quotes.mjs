@@ -3,6 +3,7 @@ import { quotes, opportunities, auditLog, users, settings as settingsTable, acco
 import { eq, ne, asc, and, desc, sql, inArray, gte, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireWrite } from './auth.mjs';
 import { serverErrorBody, withNumberRetry, auditAs, getCallerName, getCallerId, resolveCaller, ownerWriteFilter, ownerClaim, claimRefused, rowAsRead } from './_lib.mjs';
+import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { fitColumn } from '../../src/utils/columnFit.js';   // a quote's name cut to its column (state §0.335)
 // A quote belongs to its DEAL (state §0.155, guide §18b48): who may read or change a
@@ -633,6 +634,8 @@ export const handler = async (event) => {
                 return await missedQuote(auth, existing.id, 'Forbidden: you can only change quotes on your own or unassigned deals', moved ? to : null, data);
             }
             const [updated] = wrote[wrote.length - 1];
+            // An accepted value is one the deal's score reads (state §0.376): scored again, and the deal's two handed back.
+            const deal = accepting ? withDealScore({ id: existing.opportunityId, arr: String(totals.totalValue) }, await rescoreDeals(orgId, [existing.opportunityId])) : null;
             // Pending Approval → Draft is a send-back or a withdrawal — the record the
             // approval numbers read tells them apart (§0.156). A send-back's note ends
             // its detail, after SENT_BACK_MARK.
@@ -656,7 +659,7 @@ export const handler = async (event) => {
                     console.error('quotes: approval notices failed —', e.message);
                 }
             }
-            return { statusCode: 200, headers, body: JSON.stringify({ quote: updated }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ quote: updated, ...(deal ? { deal } : {}) }) };
         }
 
         // ── DELETE — remove a quote version ──────────────────────────────────

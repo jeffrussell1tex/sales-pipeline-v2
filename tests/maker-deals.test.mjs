@@ -69,7 +69,7 @@ test('RULE: the merged single PUT writes no maker — the stored one stands, a b
 // The single PUT's write is an upsert: its insert half runs only when the deal was deleted between the PUT's read and
 // its write. That insert keeps the maker the PUT read (state §0.250); its update half (set) never names one.
 test('RULE: the single PUT\'s upsert — the insert values carry the stored maker, the set none; a body\'s never', () => {
-    const write = between(raw, '            const [upserted] = await db.insert(opportunities)\n', '                .returning();');
+    const write = between(raw, '            const [upserted] = await underStages(orgId, move ? inStage.asRead : undefined, db.insert(opportunities)\n', '                .returning());');
     const valuesExpr = between(write, '                .values(', ')\n                .onConflictDoUpdate({');
     once(write, '                .values({ ...clean, createdBy: existing.createdBy ?? null, orgId })\n');
     const valuesOf = new Function('clean', 'existing', 'orgId', `return (${valuesExpr});`);
@@ -112,7 +112,7 @@ const roster = (asked) => async (clerkUserId, orgId, ...opts) => {
 test('RULE: the single create stamps the caller\'s member name, read in the caller\'s org before the insert — never the body\'s; none for no member', async () => {
     const stamp = between(raw,
         "            const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };\n",   // moved in §0.365: the owner rule
-        '            const [inserted] = await db.insert(opportunities)');
+        '            const [inserted] = await underStages(');
     const run = new AsyncFunction('newRow', 'data', 'resolveCaller', 'userId', 'orgId', `${stamp}\nreturn { newRow, creatorName };`);
     for (const [userId, want] of [['clerk_bob', 'Bob Member'], ['clerk_ghost', null]]) {
         const asked = [];
@@ -133,7 +133,7 @@ test('WIRING: the single create — the stamp before the insert, the pinned line
         "const newRow = { ...sanitize(link.id ? { ...dated, account: link.name, accountId: link.id } : dated), ...owner.write };",   // moved in §0.365: the owner rule
         '            const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId, { fresh: true });',   // read past the cache: stored (§0.365)
         '            Object.assign(newRow, { createdBy: creatorName || null });\n',
-        'const [inserted] = await db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning();',
+        'const [inserted] = await underStages(orgId, inStage.asRead, db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning());',
         "            await maybeEmail(inserted, creatorId, 'opportunityCreated', {",   // to its owner, by app id, never their own (§0.292, §0.304)
         "createdBy:     creatorName || 'Someone',",
     ].map(at);
@@ -143,7 +143,7 @@ test('WIRING: the single create — the stamp before the insert, the pinned line
 
 test('RULE: the import\'s new deals each carry the importer\'s member name, never the row\'s own; none for no member', async () => {
     // Repointed §0.369: the rows open on the owners the rule decided (importer.stamp is gone).
-    const stamp = between(raw, '                const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };\n', '                const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId });');
+    const stamp = between(raw, '                const owned = { rows: people.rows.map(d => ({ ...sanitize({ ...d, createdDate: createdDayOf(d) }), ...owners.decided.get(d.id).write })) };\n', '                const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId, claim: () => stagesStill(orgId, inStages.asRead) });');
     const run = new AsyncFunction('owned', 'getCallerName', 'userId', 'orgId', `${stamp}\nreturn owned;`);
     for (const [userId, want] of [['clerk_bob', 'Bob Member'], ['clerk_ghost', null]]) {
         const asked = [];

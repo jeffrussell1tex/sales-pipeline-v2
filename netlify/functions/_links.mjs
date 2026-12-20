@@ -102,21 +102,36 @@ export async function blockTypesInOrg(orgId) {
 // The org's deal stages, as every screen draws them (state §0.299): the saved list, else the row's old column, else the app's
 // own — as funnelStagesOf (_dealScore.mjs) reads them; those two fields alone, never the rest of the row. A read that fails
 // throws.
-export async function funnelInOrg(orgId) {
-    const [row] = await db.select({ funnelStages: sql`${settings.extra}->'funnelStages'`, stages: settings.stages }).from(settings)
+export const funnelInOrg = async (orgId) => (await funnelAsRead(orgId)).funnelStages;
+// …and the stored list's text beside it — null in an org with no settings row — for the write decided by it (stagesStill).
+const STAGES_TEXT = sql`concat(${settings.extra}->'funnelStages', '|', ${settings.stages})`;
+async function funnelAsRead(orgId) {
+    const [row] = await db.select({ funnelStages: sql`${settings.extra}->'funnelStages'`, stages: settings.stages, asRead: STAGES_TEXT }).from(settings)
         .where(eq(settings.orgId, orgId));
     const list = row?.funnelStages ?? row?.stages;
-    return Array.isArray(list) && list.length ? list : DEFAULT_SETTINGS.funnelStages;
+    return { funnelStages: Array.isArray(list) && list.length ? list : DEFAULT_SETTINGS.funnelStages, asRead: row?.asRead ?? null };
 }
+// The first statement of a batch that stores a stage named anew (state §0.376): the org's stages are still the list it was
+// judged by, held for the batch — a save of the list waits for it, and this one for a save under way — else the whole batch
+// aborts (1 / 0: 22012, claimRefused) and nothing lands. A deal written just after a rename was stored under the old name.
+// An org with no settings row (asRead null): none still — a row made since, by a first save of the stages, aborts the batch.
+// With no row to hold, the org's stages lock is taken first (stagesLock; the review, 20 Dec): a first save that renames
+// a stage takes it too, so one waits for the other — and the check, its own later statement, reads what landed meanwhile.
+// A write that stores no stage named anew hands none (undefined) and asks nothing.
+export const stagesLock = (orgId) => db.execute(sql`select pg_advisory_xact_lock(hashtext(${`stages:${orgId}`}))`);
+export const stagesStill = (orgId, asRead) => (asRead === undefined ? [] : asRead === null
+    ? [stagesLock(orgId), db.execute(sql`select 1 / (case when exists (select 1 from ${settings} where ${settings.orgId} = ${orgId}) then 0 else 1 end)`)]
+    : [db.execute(sql`with s as (select ${settings.id} from ${settings} where ${settings.orgId} = ${orgId} and ${STAGES_TEXT} = ${asRead} for share) select 1 / count(*) from s`)]);
 
 // The stage each deal a write sends is in (state §0.299; guide §18b142): one of its org's, in the org's spelling. A create
 // that names none is made in the org's first; a save that names it blank does not name it, and the stage a deal has is
 // never asked again (src/utils/stages.js decideStages). { rows } — the rows to write — or { status, error, field, ids }:
-// every row refused, nothing written — and the list it was judged by. A save that names no stage reads none.
+// every row refused, nothing written — and the list it was judged by, its text as read too (stagesStill). A save that names no
+// stage reads none.
 export async function checkStages(rows, orgId, how = {}) {
     if (!how.create && !rows.some((r) => r && typeof r === 'object' && 'stage' in r)) return { rows };
-    const funnelStages = await funnelInOrg(orgId);
-    return { ...decideStages(rows, orgStages({ funnelStages }), how), funnelStages };
+    const { funnelStages, asRead } = await funnelAsRead(orgId);
+    return { ...decideStages(rows, orgStages({ funnelStages }), how), funnelStages, asRead };
 }
 
 // The live row each asked id names in this org (linkIds.js's liveIds): every row it reads — the merge walk's

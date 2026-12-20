@@ -195,7 +195,10 @@ const mergeAccounts = [
     { id: 'x1', orgId: 'org_a', name: 'Acme', accountTier: 'account', parentAccountId: null, mergeArchived: false },
     { id: 'x2', orgId: 'org_a', name: 'Acme Co', accountTier: 'account', parentAccountId: null, mergeArchived: false },
 ];
+const mergeContacts = ['x1', 'x2'].map((id) => ({ id, orgId: 'org_a', firstName: 'Ann', lastName: 'Lee', company: null, accountId: null, managers: [], directReports: [], mergeArchived: false }));
 const merge = [
+    { what: "a contact merge that moves an activity of a deal: the deal's score made again (state §0.376)", method: 'POST', body: { entityType: 'contact', survivorId: 'x1', archivedId: 'x2' },
+        rows: { contacts: mergeContacts, activities: [{ id: 'a1', orgId: 'org_a', type: 'Call', date: '2026-11-02', contactId: 'x2', opportunityId: 'opp_1', dealId: 'opp_1' }], opportunities: [{ id: 'opp_1', orgId: 'org_a', opportunityName: 'Acme', stage: 'Discovery', contactIds: [] }] } },
     { what: 'an account merge that would leave the survivor two dispatch customers - refused in words', method: 'POST',
         body: { entityType: 'account', survivorId: 'x1', archivedId: 'x2', performedBy: 'Me' },
         rows: { accounts: mergeAccounts, dispatch_customers: [{ id: 'dc1', name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'dc2', name: 'Acme Co', customerNumber: 'CUST-0002' }] } },

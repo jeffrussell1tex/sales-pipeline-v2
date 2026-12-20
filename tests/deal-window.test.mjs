@@ -397,7 +397,8 @@ test('DW9 the server keeps why a deal was won only while it is won, whichever sa
     const of = (data) => new Function('data', `return ({${line[0]}\n}).wonReason;`)(data);
     assert.deepEqual([{ stage: 'Closed Won', wonReason: 'Best fit' }, { stage: 'Proposal', wonReason: 'Best fit' }, { stage: 'Closed Lost', wonReason: 'x' }, { stage: 'Closed Won' }, { stage: 'Closed Won', wonReason: '' }].map(of), ['Best fit', null, null, null, null]);
     // An import writes no such line of sanitize's: its own SQL does (run in tests/integration/deal-stage.itest.mjs).
-    assert.ok(src.includes("...(sentKeys.has('stage') && !sentKeys.has('wonReason') ? { wonReason: sql`(case when excluded.stage = 'Closed Won' then ${opportunities.wonReason} end)` } : {}),"));
+    // Its stage as stored where that stands (repointed §0.376; run in tests/deal-writes.test.mjs DW14 and the integration suite).
+    assert.ok(src.includes("...(sentKeys.has('stage') ? { wonReason: sql`(case when (case when ${amongRows(stands.stage)} then ${opportunities.stage} else excluded.stage end) = 'Closed Won' then "));
     assert.ok(read('db/schema.ts').includes("    wonReason:            text('won_reason'),"));
 });
 

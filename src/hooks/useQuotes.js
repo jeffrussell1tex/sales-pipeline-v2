@@ -94,11 +94,13 @@ export function useQuotes(deps = {}) {
                     if (!stillOrg(askedOrg)) return null;
                     if (!stored) return fail(maybeSaid('The quote', 'saved', 'It could not be read again.'), true);
                     setQuotes(prev => (prev.some(q => q.id === stored.id) ? prev.map(q => (q.id === stored.id ? stored : q)) : [...prev, stored]));
+                    if (isEdit && stored.status === 'Accepted') deps.reloadDeals?.();   // its deal's revenue and score, as stored (state §0.376)
                     return stored;
                 }
                 const heard = heardRefusal(res.status, refused);
                 const stale = isEdit && res.status === 409 && refused?.code === 'stale' && refused.quote?.id === payload.id;
                 if (stale) setQuotes(prev => prev.map(q => (q.id === refused.quote.id ? refused.quote : q)));
+                if (stale && refused.quote.status === 'Accepted') deps.reloadDeals?.();
                 const words = heard ? refusalWords(res, refused) : maybeSaid('The quote', 'saved', refusalWords(res, refused));
                 setQuoteModalError(words);
                 if (onFailure) onFailure({ words, unknown: !heard, stale, quote: stale ? refused.quote : null });
@@ -116,6 +118,7 @@ export function useQuotes(deps = {}) {
                     ? prev.map(q => q.id === saved.id ? saved : q)
                     : [...prev, saved]
             );
+            if (data.deal) deps.adoptDeal?.(data.deal);   // an accept wrote the deal's revenue (state §0.376): its row takes it
             setQuoteModalError(null);
             return saved;
         } catch (err) {

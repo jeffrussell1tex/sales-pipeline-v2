@@ -128,6 +128,7 @@ const SERVER = /\b(dbFetch|dbWrite|putSettings|writeSettings|addToSettingsList|t
 // What sets a shared list without a request of its own, and why that is right.
 const ALLOWED = [
     ['src/App.jsx', 'setOpportunities(prev => withDealScores(prev, scores))', 'an activity save\'s answer (AI scoring batch 2A): the deal scores the server worked out and wrote in that request, handed back as `dealScores` — the caller checked the answer is this org\'s'],
+    ['src/App.jsx', 'setOpportunities(prev => prev.map(o => (o.id === wrote.id ? { ...o, ...wrote } : o)))', 'an accepted quote\'s answer (§0.376): what its save wrote on the deal — the revenue and the score — handed back as `deal`; useQuotes checked the answer is this org\'s'],
     ['src/hooks/useCoachingNotes.js', 'setCoachingNotes(prev => (prev.length ? [] : prev))', 'empties the list when there is no org'],
     ['src/Tabs/SalesManagerTab.jsx', 'setSettings(prev => ({...prev, __qbTerrFilter:v}))', 'a screen filter kept on the settings object, never saved'],
     ['src/Tabs/SalesManagerTab.jsx', 'setSettings(prev=>({...prev,_spiffClaimFilter:s}))', 'a screen filter kept on the settings object, never saved'],

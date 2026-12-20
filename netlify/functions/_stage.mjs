@@ -42,6 +42,7 @@
 // they drift, so they live in src/utils/stageClock.js and are re-exported.
 export { parseDaysInStage, backdate, MAX_DAYS_IN_STAGE } from '../../src/utils/stageClock.js';
 import { parseDaysInStage, backdate } from '../../src/utils/stageClock.js';
+import { probabilityAfterMove } from '../../src/utils/dealProbability.js';
 
 /**
  * Decide what an incoming import row does to one deal's stage clock and history.
@@ -120,7 +121,7 @@ export function stageMoveOf(stored, body, { day, author, authorId, now }) {
 // reason applyStageChanges cannot simply hand its output to partialRows (the
 // batch-uniformity note below). The stage history was the second until §0.239: the
 // write now appends to it as stored, and no row carries it.
-const DERIVED_KEYS = ['stageChangedDate'];
+const DERIVED_KEYS = ['stageChangedDate', 'probability'];
 
 // The stored value for a derived key, used to backfill a row this import does not
 // touch. NOT sanitize()'s default: sanitize is a full-row builder, so its default
@@ -167,17 +168,35 @@ function storedValue(key, prior) {
  *
  * `priors` must therefore carry stageChangedDate as well as stage.
  * opportunities.mjs selects the stored rows whole.
+ *
+ * A move whose row names no probability takes the new stage's default, as a single save's does (state §0.376;
+ * dealProbability.js probabilityAfterMove, by the org's `funnelStages`): it stayed the old stage's.
+ *
+ * `standing(keys)` answers, for the columns the batch writes, the rows whose STORED value stands — { column: ids } —
+ * the write keeps it, whatever was read (_bulk.mjs `stands`): a column the row does not name, and the stage of a row that
+ * moves none. A deal moved between the import's read and its write was moved back, under the old clock's date.
+ * `derived`: the rows whose probability the move worked out — the write keeps a rep's own typed since (opportunities.mjs).
  */
-export function applyStageChanges(rows, priors, importDate) {
+export function applyStageChanges(rows, priors, importDate, funnelStages = null) {
     let changedCount = 0;
 
     const staged = (rows || []).map((row) => {
         const prior = priors?.get?.(row.id);
         const { changed, patch } = resolveStageChange(row, prior, importDate);
         if (changed) changedCount++;
+        // Only where it changes: one that stays is the stored one, and stands as stored (a rep's typed since).
+        let derived = false;
+        if (changed && funnelStages && !Object.hasOwn(row, 'probability')) {
+            const p = probabilityAfterMove(prior, row.stage, funnelStages);
+            if (p !== (prior?.probability ?? null)) { patch.probability = p; derived = true; }
+        }
         const { daysInStage: _transport, ...rest } = row;
-        return { row: { ...rest, ...patch }, patch, prior };
+        const named = new Set(Object.keys({ ...rest, ...patch }));
+        if ((row.stage ?? null) === (prior?.stage ?? null)) named.delete('stage');
+        if (!named.has('account') && (rest.accountId ?? null) === (prior?.accountId ?? null)) named.delete('accountId');   // filled beside another row's (bulkAccountLinks): a pair with the name
+        return { row: { ...rest, ...patch }, patch, prior, named, derived };
     });
+    const standing = (keys) => Object.fromEntries(keys.map((k) => [k, staged.filter((s) => !s.named.has(k)).map((s) => s.row.id)]));
 
     // Which derived keys did ANY row in this batch acquire? Only those need
     // backfilling; the rest must stay absent so the stored value survives.
@@ -194,5 +213,5 @@ export function applyStageChanges(rows, priors, importDate) {
         return row;
     });
 
-    return { rows: out, changedCount };
+    return { rows: out, changedCount, standing, derived: staged.filter((s) => s.derived).map((s) => s.row.id) };
 }

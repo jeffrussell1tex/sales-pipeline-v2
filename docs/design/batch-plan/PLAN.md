@@ -54,7 +54,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
 | 38 | Pipeline tab follow-ups, board drags and the selection rule — **built 20 Dec (§0.374; harness deferred)** | Claude | L | 15 |
 | 39 | Settings Pipelines, stage saves and stage colours — **built 20 Dec but the colours, which wait for Jeff (§0.375; harness deferred)** | Claude | L | 12 |
-| 40 | Deals endpoint: imports, stage races and rescore | Claude | L | 8 |
+| 40 | Deals endpoint: imports, stage races and rescore — **built 20 Dec (§0.376; harness deferred)** | Claude | L | 8 |
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
 | 43 | Accounts and Contacts lists and readers | Claude | L | 11 |
@@ -787,14 +787,14 @@ opportunities.mjs stage races and the rescore of every write that moves a score.
 
 After: Settings Pipelines, stage saves and stage colours.
 
-- `4.2/import-stage-race-date` — An import's stage entry made in a race is dated the clock read before it (and not counted/audited) *(§4.2 line 2367)*
-- `4.2/accountofdeal-trim` — accountOfDeal does not trim the account name where the report engine does *(§4.2 line 2491)*
-- `4.2/s0302d-rename-race` — A deal write that read the stage list before a rename and lands after stores the old name (bulk/import too) *(§4.2 line 2515)*
-- `4.2/s0300a-import-probability` — An import's Overwrite that moves a stage and names no probability leaves the probability where it was *(§4.2 line 2517)*
-- `4.2/s0300e-reopened-default` — A close's earlier default probability reads as the rep's own on a reopened deal *(§4.2 line 2517)*
-- `4.2/s0299g-stages-save-rescore` — A stages save rescores no deal; a list naming no open stage is read by the score as stored *(§4.2 line 2524)*
-- `4.2/s0297h-create-other-pipeline` — A create an earlier press made is not said to be in another pipeline *(§4.2 line 2534)*
-- `4.2/rescore-four-writes` — Four writes move a deal's learned inputs without rescoring (merge, quote accept, automation field update, Admin's clear of activities) *(§4.2 line 2563)*
+- `4.2/import-stage-race-date` — An import's stage entry made in a race is dated the clock read before it (and not counted/audited) *(§4.2 line 2367)* — **done in §0.376**
+- `4.2/accountofdeal-trim` — accountOfDeal does not trim the account name where the report engine does *(§4.2 line 2491)* — **done in §0.376**
+- `4.2/s0302d-rename-race` — A deal write that read the stage list before a rename and lands after stores the old name (bulk/import too) *(§4.2 line 2515)* — **done in §0.376**
+- `4.2/s0300a-import-probability` — An import's Overwrite that moves a stage and names no probability leaves the probability where it was *(§4.2 line 2517)* — **done in §0.376**
+- `4.2/s0300e-reopened-default` — A close's earlier default probability reads as the rep's own on a reopened deal *(§4.2 line 2517)* — **done in §0.376**
+- `4.2/s0299g-stages-save-rescore` — A stages save rescores no deal; a list naming no open stage is read by the score as stored *(§4.2 line 2524)* — **done in §0.376**
+- `4.2/s0297h-create-other-pipeline` — A create an earlier press made is not said to be in another pipeline *(§4.2 line 2534)* — **done in §0.376**
+- `4.2/rescore-four-writes` — Four writes move a deal's learned inputs without rescoring (merge, quote accept, automation field update, Admin's clear of activities) *(§4.2 line 2563)* — **done in §0.376**
 
 ### 41. Data writes by Jeff's hand (real UKG and demo orgs) (Jeff)
 

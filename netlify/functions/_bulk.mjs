@@ -79,7 +79,14 @@ export function ownerOnlyWrite(column, callerId) {
 // the real db, so no caller passes it.
 export const BULK_INSERT_BUDGET_MS = 7500;   // Netlify hard-kills at 10s; leave headroom
 
-export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BUDGET_MS, client }) {
+// `claim` (state §0.376): the statements each write's batch opens with — what the rows were decided by, still so. Refused
+// (1 / 0: 22012), nothing of that batch lands: thrown while none has landed, for the caller to decide again; else said on
+// the rows left.
+const CLAIM_REFUSED = 'Your stages were changed while this was saving — import these rows again.';
+const claimLost = (claim, err) => !!claim && String(err?.cause?.code || err?.code || '') === '22012';
+const landing = async (client, claim, statement) => (claim ? (await client.batch([...claim(), statement])).at(-1) : statement);
+
+export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BUDGET_MS, client, claim = null }) {
     if (!Array.isArray(rows) || rows.length === 0) {
         return { inserted: 0, insertedIds: [], failed: [], timedOut: false };
     }
@@ -101,9 +108,14 @@ export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BU
             return;
         }
         try {
-            const done = await client.insert(table).values(slice).returning({ id: table.id });
+            const done = await landing(client, claim, client.insert(table).values(slice).returning({ id: table.id }));
             for (const d of done) insertedIds.push(d.id);
         } catch (err) {
+            if (claimLost(claim, err)) {
+                if (!insertedIds.length) throw err;
+                for (const r of slice) failed.push({ id: r.id ?? null, error: CLAIM_REFUSED });
+                return;
+            }
             if (slice.length === 1) {
                 // The message is the driver's own and can carry column values, so
                 // it is logged in full and only the first line is returned.
@@ -188,7 +200,9 @@ const requiredColumns = (table) =>
 // The default is false, so a caller that forgets to pass it refuses Admins on
 // the bulk path rather than authorizing everyone. That is visible and annoying;
 // the other direction is silent and unbounded.
-export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null }) {
+// Whether the row a batch writes is one of these, in its SET clause.
+export const amongRows = (ids) => sql`jsonb_exists(${JSON.stringify(ids)}::jsonb, excluded.id)`;
+export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null, stands = null, claim = null }) {
     const db = client;
     if (!Array.isArray(rows) || rows.length === 0) return { updated: 0, notFound: [], forbidden: [] };
 
@@ -256,6 +270,9 @@ export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, calle
     const cols = [...new Set(eligible.flatMap(Object.keys))]
         .filter(k => !BULK_IMMUTABLE.has(k) && table[k]?.name);
     const set = Object.fromEntries(cols.map(k => [k, sql`excluded.${sql.identifier(table[k].name)}`]));
+    // A cell its row does not name was filled from the row as READ (partialRows): the stored one stands in the write itself
+    // (state §0.376) — one changed since the read was written back. stands: { column: the ids of such rows }.
+    for (const [k, idsOf] of Object.entries(stands || {})) if (set[k] && idsOf.length) set[k] = sql`(case when ${amongRows(idsOf)} then ${table[k]} else ${set[k]} end)`;
     // A column the write itself works out from the row as stored — a deal's stage and close-date moves (state
     // §0.239): one expression for the batch, each row's own values read in it (the row as stored, `excluded`).
     for (const [k, expr] of Object.entries(extraSet || {})) if (table[k]?.name) set[k] = expr;
@@ -277,11 +294,18 @@ export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, calle
     const mine = (ownerColumn && !canSeeAll) ? ownerMayWrite(ownerColumn, callerId) : undefined;
     let updated = 0;
     const written = new Set();
-    for (let i = 0; i < eligible.length; i += BULK_CHUNK) {
-        const chunk = eligible.slice(i, i + BULK_CHUNK).map(backfill);
-        const done = await db.insert(table).values(chunk)
-            .onConflictDoUpdate({ target: table.id, setWhere: and(eq(table.orgId, orgId), mine), set })
-            .returning({ id: table.id });
+    const statementOf = (chunk) => db.insert(table).values(chunk)
+        .onConflictDoUpdate({ target: table.id, setWhere: and(eq(table.orgId, orgId), mine), set })
+        .returning({ id: table.id });
+    const chunks = [];
+    for (let i = 0; i < eligible.length; i += BULK_CHUNK) chunks.push(eligible.slice(i, i + BULK_CHUNK).map(backfill));
+    // Under a claim every chunk rides one batch (state §0.376): the rows land together or not at all — a claim refused after a
+    // chunk landed would leave rows written that the request then reports as never sent.
+    const claims = claim ? claim() : [];
+    const answers = [];
+    if (claims.length) answers.push(...(await db.batch([...claims, ...chunks.map(statementOf)])).slice(claims.length));
+    else for (const chunk of chunks) answers.push(await statementOf(chunk));
+    for (const done of answers) {
         updated += done.length;
         for (const d of done) written.add(d.id);
     }

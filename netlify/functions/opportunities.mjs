@@ -15,8 +15,9 @@ import {
     ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365)
     resolveCaller, memberNamesOf,
-    ownIdTaken, ownerWriteFilter,
+    ownIdTaken, ownerWriteFilter, claimRefused,
 } from './_lib.mjs';
+import { amongRows } from './_bulk.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { rowsWithOwners } from '../../src/utils/ownerDecide.js';
 import { deletionAudit } from './_audit.mjs';
@@ -40,7 +41,7 @@ import { createListRefused } from '../../src/utils/dealCreate.js';
 import { bulkStageSummary } from '../../src/utils/slackAlerts.js';
 import { bulkAccountLinks, dealLinkDecided, dealLinkAsks } from '../../src/utils/dealAccount.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
-import { checkLinks, checkBulkLinks, defaultPipelineIn, pipelinesInOrg, checkStages } from './_links.mjs';
+import { checkLinks, checkBulkLinks, defaultPipelineIn, pipelinesInOrg, checkStages, stagesStill } from './_links.mjs';
 import { openDealsIn } from '../../src/utils/pipelines.js';
 import { isOpenDeal } from '../../src/utils/contactDeals.js';
 import { decideProbabilities, probabilityAfterMove } from '../../src/utils/dealProbability.js';
@@ -101,11 +102,13 @@ const createdDayOf = (d) => (isDay(d?.createdDate) ? d.createdDate : new Date().
 // entry is appended to the history as stored; else the history stays. In ON CONFLICT DO UPDATE a column names the row
 // as stored and `excluded` the row written, so neither the move nor its "from" can come from an older read: two saves
 // at once each record the date they replaced. One expression serves a single save and a whole import batch.
-const closeDatesWith = ({ day, author, authorId, now, source }) => sql`CASE WHEN ${opportunities.forecastedCloseDate} IS DISTINCT FROM excluded.forecasted_close_date THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', excluded.forecasted_close_date, 'date', ${day}::text, 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', ${source}::text)) ELSE ${opportunities.closeDateHistory} END`;
+// stands (state §0.376): the rows of an import whose stored date, or stage, stands — no move of theirs.
+const noneOf = (ids) => (ids?.length ? sql`NOT ${amongRows(ids)} AND ` : sql``);
+const closeDatesWith = ({ day, author, authorId, now, source, stands }) => sql`CASE WHEN ${noneOf(stands)}${opportunities.forecastedCloseDate} IS DISTINCT FROM excluded.forecasted_close_date THEN ${listOf(opportunities.closeDateHistory)} || jsonb_build_array(jsonb_build_object('from', ${opportunities.forecastedCloseDate}, 'to', excluded.forecasted_close_date, 'date', ${day}::text, 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', ${source}::text)) ELSE ${opportunities.closeDateHistory} END`;
 // An import's stage move, appended in the write the same way (state §0.239, Jeff's Q4 — it was the list as read, written
 // whole): where the stage as stored is set and is not the one written, dated the stage clock the import derived
 // (applyStageChanges), else the import's day.
-const importStagesWith = ({ day, author, authorId, now }) => sql`CASE WHEN ${opportunities.stage} IS NOT NULL AND excluded.stage IS DISTINCT FROM ${opportunities.stage} THEN ${listOf(opportunities.stageHistory)} || jsonb_build_array(jsonb_build_object('prevStage', ${opportunities.stage}, 'stage', excluded.stage, 'date', COALESCE(excluded.stage_changed_date, ${day}::text), 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', 'import')) ELSE ${opportunities.stageHistory} END`;
+const importStagesWith = ({ day, author, authorId, now, stands }) => sql`CASE WHEN ${noneOf(stands)}${opportunities.stage} IS NOT NULL AND excluded.stage IS DISTINCT FROM ${opportunities.stage} THEN ${listOf(opportunities.stageHistory)} || jsonb_build_array(jsonb_build_object('prevStage', ${opportunities.stage}, 'stage', excluded.stage, 'date', COALESCE(excluded.stage_changed_date, ${day}::text), 'timestamp', ${now}::text, 'author', ${author}::text, 'authorId', ${authorId}::text, 'source', 'import')) ELSE ${opportunities.stageHistory} END`;
 
 // ── Email helpers ─────────────────────────────────────────────────────────────
 
@@ -350,6 +353,10 @@ async function bulkDealLinks(rows, orgId, priors = null, asked = () => true) {
 // Whether sales reps see UNASSIGNED deals (§0.151) is read in _dealAccess.mjs now,
 // beside the rest of "may this caller see this deal" — the quotes ask it too (§0.155).
 
+// Tried once more on a fresh read where the org's stages were saved between its read of them and its write (stagesStill):
+// nothing of it had landed — or, of an overwrite past one chunk, rows a second write leaves as they are. A stage the list no longer has is then refused in words, as any other.
+const underStages = async (orgId, asRead, write) => (await db.batch([...stagesStill(orgId, asRead), write])).at(-1);
+const STAGES_MOVED = 'Your stages were changed while this was saving. Nothing was saved — try again.';
 export const handler = async (event) => {
     const headers = {
         'Content-Type': 'application/json',
@@ -451,7 +458,7 @@ export const handler = async (event) => {
                 // never the row's own; none when the importer is no member of this org.
                 const maker = await getCallerName(userId, orgId, { fresh: true });   // stored: read past the cache (§0.365)
                 owned.rows = owned.rows.map(r => ({ ...r, createdBy: maker || null }));
-                const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId });
+                const result = await bulkInsert({ table: opportunities, rows: owned.rows, orgId, claim: () => stagesStill(orgId, inStages.asRead) });
                 // Each deal written scored (AI scoring batch 2A); the screens reload the deals after an import.
                 await rescoreDeals(orgId, result.insertedIds);
                 return { statusCode: 201, headers, body: JSON.stringify(result) };
@@ -488,10 +495,19 @@ export const handler = async (event) => {
             const { id: creatorId, name: creatorName } = await resolveCaller(userId, orgId, { fresh: true });   // decided on below: a failed read throws (state §0.292)
             Object.assign(newRow, { createdBy: creatorName || null });
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
-            const [inserted] = await db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning();
+            const [inserted] = await underStages(orgId, inStage.asRead, db.insert(opportunities).values({ ...newRow, orgId }).onConflictDoNothing({ target: opportunities.id }).returning());
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
-            if (!inserted && await ownIdTaken(opportunities, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.', code: 'idInUse' }) };
+            // With the deal as stored where the caller may read it (state §0.376): the screen says which pipeline it is in.
+            if (!inserted && await ownIdTaken(opportunities, newRow.id, orgId)) {
+                // Only for the words: a read that fails leaves it out, and the answer is still the earlier press's.
+                let seen = null;
+                try {
+                    const [held] = await db.select().from(opportunities).where(and(eq(opportunities.id, newRow.id), eq(opportunities.orgId, orgId)));
+                    if (held && await mayReadDeal(ownerAsWritten(held))) seen = held;
+                } catch (e) { console.warn('the deal an earlier press made was not read:', e.message); }
+                return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.', code: 'idInUse', ...(seen ? { opportunity: seen } : {}) }) };
+            }
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.' }) };
             // Its lead, where it was made from one (state §0.373) — beside the deal's own mail and rules, awaited with them: each
             // one's rules may take EVENT_RULES_MS, and the request has 60 s.
@@ -639,7 +655,7 @@ export const handler = async (event) => {
                 // A row that sends an Account name and no id unlinks its deal when the name is not
                 // the one stored, as a single save does (below) — and the batch's other rows keep
                 // the ids their deals hold (bulkAccountLinks, src/utils/dealAccount.js).
-                const staged = applyStageChanges(bulkAccountLinks(data, priors), priors, importDate);
+                const staged = applyStageChanges(bulkAccountLinks(data, priors), priors, importDate, inStages.funnelStages);
                     // partialRows, not sanitize() alone. sanitize() is a FULL-ROW
                     // builder -- it expands a payload rather than filtering one --
                     // and bulkUpsert derives its SET clause from the keys supplied,
@@ -656,6 +672,14 @@ export const handler = async (event) => {
                 // §0.239): only where the batch writes the stage or the close date — a row the file leaves alone carries
                 // its stored value, and makes no entry.
                 const sentKeys = new Set(keyed.rows.flatMap(r => Object.keys(r)));
+                // The stored value of a cell its row does not name stands, whatever was read (state §0.376); the owner's two stand
+                // together, on every row whose owner was not decided anew above (a held name, a blank cell beside another's).
+                const stands = staged.standing([...sentKeys].filter(k => !['id', 'ownerId', 'salesRep'].includes(k)));
+                // A decision that writes no owner id (a Sales Rep's blank, which keeps the stored name) decides no owner either.
+                const undecided = keyed.rows.filter(r => !Object.hasOwn(owners.decided.get(r.id)?.write || {}, 'ownerId')).map(r => r.id);
+                for (const k of ['ownerId', 'salesRep']) if (sentKeys.has(k)) stands[k] = undecided;
+                // A value as this request read it, for the write to compare with the row as stored.
+                const readAs = (key, ids) => sql`(${JSON.stringify(Object.fromEntries(ids.map((id) => [id, priors.get(id)?.[key] == null ? null : String(priors.get(id)[key])])))}::jsonb ->> excluded.id)`;
                 const importer = await resolveCaller(userId, orgId, { fresh: true });   // the author stored: read past the cache (§0.365)
                 const movedAt = { day: importDate, author: importer.name || '', authorId: importer.id ?? null, now: new Date().toISOString() };
                 const result = await bulkUpsert({
@@ -664,13 +688,21 @@ export const handler = async (event) => {
                     orgId,
                     // Through the registry, never named at the call site (18b19).
                     ownerColumn: ownerColumnOf(opportunities, 'opportunity'),
+                    stands,
+                    claim: sentKeys.has('stage') ? () => stagesStill(orgId, inStages.asRead) : null,
                     callerId,
                     canSeeAll: canSeeAll(userRole),
                     extraSet: {
-                        ...(sentKeys.has('stage') ? { stageHistory: importStagesWith(movedAt) } : {}),
-                        // Why a deal was won goes with the win here too (state §0.372): no file names it.
-                        ...(sentKeys.has('stage') && !sentKeys.has('wonReason') ? { wonReason: sql`(case when excluded.stage = 'Closed Won' then ${opportunities.wonReason} end)` } : {}),
-                        ...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import' }) } : {}),
+                        ...(sentKeys.has('stage') ? { stageHistory: importStagesWith({ ...movedAt, stands: stands.stage }) } : {}),
+                        // Why a deal was won goes with the win here too (state §0.372): kept only where the deal ends Closed Won — its
+                        // stage as stored where that stands (§0.376) — the reason a row names, else the stored one.
+                        ...(sentKeys.has('stage') ? { wonReason: sql`(case when (case when ${amongRows(stands.stage)} then ${opportunities.stage} else excluded.stage end) = 'Closed Won' then ${sentKeys.has('wonReason') ? sql`(case when ${amongRows(stands.wonReason)} then ${opportunities.wonReason} else excluded.won_reason end)` : opportunities.wonReason} end)` } : {}),
+                        // The stage clock goes with the stage (state §0.376): where the stored stage stands and is not the one the row
+                        // was judged by, its clock stands too.
+                        ...(sentKeys.has('stageChangedDate') ? { stageChangedDate: sql`(case when ${amongRows(stands.stageChangedDate)} or (${amongRows(stands.stage || [])} and ${opportunities.stage} is distinct from excluded.stage) then ${opportunities.stageChangedDate} else excluded.stage_changed_date end)` } : {}),
+                        // A probability a move worked out: a rep's own typed since stands — the stage as read, the probability not.
+                        ...(sentKeys.has('probability') ? { probability: sql`(case when ${amongRows(stands.probability)} or (${amongRows(staged.derived)} and ${opportunities.stage} is not distinct from ${readAs('stage', staged.derived)} and ${opportunities.probability}::text is distinct from ${readAs('probability', staged.derived)}) then ${opportunities.probability} else excluded.probability end)` } : {}),
+                        ...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import', stands: stands.forecastedCloseDate }) } : {}),
                     },
                 });
                 result.notFound = [...(result.notFound || []), ...keyed.rows.filter(r => hidden.has(r.id)).map(r => r.id)];   // F3: as a deal of no org's
@@ -930,7 +962,7 @@ export const handler = async (event) => {
             if (!closeNamed) { delete updateData.forecastedCloseDate; if (!('closeQuarter' in data)) delete updateData.closeQuarter; }
             // §0.250: a save that lands as an insert (the deal deleted between its read and its write) keeps the maker it read; the body never names it.
             const mine = await readHeldWrite(auth, await ownerWriteFilter({ table: opportunities, entity: 'opportunity', orgId, userId, userRole }));   // only while still the caller's or nobody's (state §0.275), and one she may read (§0.365)
-            const [upserted] = await db.insert(opportunities)
+            const [upserted] = await underStages(orgId, move ? inStage.asRead : undefined, db.insert(opportunities)
                 .values({ ...clean, createdBy: existing.createdBy ?? null, orgId })
                 .onConflictDoUpdate({
                     target: opportunities.id, setWhere: and(eq(opportunities.orgId, orgId), mine),
@@ -941,7 +973,7 @@ export const handler = async (event) => {
                         updatedAt: new Date(),
                     }
                 })
-                .returning();
+                .returning());
             // A rep's save on a deal reassigned since the check wrote nothing (state §0.275): the ownership refusal — or, its
             // owner taken off where she may not read it, not found (§0.365).
             if (!upserted) return await missedDealWrite({ auth, id: data.id, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Opportunity not found' }) } });
@@ -1084,6 +1116,7 @@ export const handler = async (event) => {
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
 
     } catch (err) {
+        if (claimRefused(err)) return event.stagesAgain ? { statusCode: 409, headers, body: JSON.stringify({ error: STAGES_MOVED, field: 'stage' }) } : handler({ ...event, stagesAgain: true });
         const amb = ambiguousOwnerResponse(err, headers);
         if (amb) return amb;
         console.error('Opportunities function error:', err.message);

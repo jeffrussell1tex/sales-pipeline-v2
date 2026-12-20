@@ -252,7 +252,7 @@ test('THE GUARD: each endpoint names its links — the fields batch 4 lists and 
     assert.ok(l.includes('for (const ask of asks) read.set(ask, await liveIdsInOrg(ask.kind, ask.fresh, orgId, { follow: ask.follow }));'), 'each field read as its spec says — a parent not followed');
     assert.equal(count(l, '    if (asked.error) return asked;\n'), 3, 'a value that names no record is refused before any read — one write, a batch, and since §0.221 a settings save');
     assert.ok(l.includes("const listed = await db.select({ pipelines: sql`${settings.extra}->'pipelines'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), 'the org\'s pipelines: the list alone, in this org (§0.297)');
-    assert.ok(l.includes("const [row] = await db.select({ funnelStages: sql`${settings.extra}->'funnelStages'`, stages: settings.stages }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's deal stages: the list and its old column alone, in this org (§0.299)");
+    assert.ok(l.includes("const [row] = await db.select({ funnelStages: sql`${settings.extra}->'funnelStages'`, stages: settings.stages, asRead: STAGES_TEXT }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's deal stages: the list and its old column alone, in this org (§0.299)");
     assert.equal(count(l, 'db.select('), 15, 'the read; the clean-up\'s count of a mirror, of a list\'s strays and of a required link, and a login\'s member (§0.201); a member and the org\'s SPIFF list, each read apart in idsReadApart (§0.204); the restore\'s quote lines and members\' profiles, each read in clearLineProducts and clearMemberLinks (§0.205); the restored settings row, read in clearSettingsLinks (§0.221); the org\'s team names (teamNamesInOrg) and the lists a removal cleans (removeWithLists), each read in this org (§0.222); the org\'s pipelines (pipelinesInOrg, §0.297); the org\'s time-off types (blockTypesInOrg, §0.322) — nothing reads around them');
     assert.ok(l.includes("const [row] = await db.select({ dispatchBlockTypes: sql`${settings.extra}->'dispatchBlockTypes'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), "the org's time-off types: the list alone, in this org (§0.322)");
     assert.ok(l.includes("const listed = await db.select({ teams: sql`${settings.extra}->'teams'` }).from(settings)\n        .where(eq(settings.orgId, orgId));"), 'the team names: the teams list alone, in this org (§0.222)');
@@ -383,8 +383,8 @@ test('THE GUARD: each single create answers 409 for an id another org holds — 
         const s = fn(name);
         // Moved pin (§0.277): a quote's create rides in its deal's claim batch — the same insert, the batch's last statement.
         // Moved in §0.280: a quote's create answers the quote with its stamp (`returning(STAMPED())`).
-        // Moved in §0.295: a claim's rides in its pair's batch.
-        assert.ok(s.includes(`.onConflictDoNothing({ target: ${table}.id }).returning(${name === 'quotes' ? 'STAMPED())]);' : name === 'spiff-claims' ? ')]);' : ');'}`), `${name}: the create writes nothing for a taken id`);
+        // Moved in §0.295: a claim's rides in its pair's batch; in §0.376 a deal's in its stages' (underStages).
+        assert.ok(s.includes(`.onConflictDoNothing({ target: ${table}.id }).returning(${name === 'quotes' ? 'STAMPED())]);' : name === 'spiff-claims' ? ')]);' : name === 'opportunities' ? '));' : ');'}`), `${name}: the create writes nothing for a taken id`);
         // Moved in §0.367: a claim's answers through said().
         assert.ok(s.includes(name === 'spiff-claims' ? "if (!inserted) return said(409, { error: 'That claim id is already in use.' });" : `if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That ${noun} id is already in use.' }) };`), name);
     }
