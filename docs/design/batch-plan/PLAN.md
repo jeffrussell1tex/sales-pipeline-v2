@@ -48,7 +48,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; pushed to dev 19 Dec)** | Claude | M | 5 |
 | 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred)** | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred)** | Claude | L | 15 |
-| 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; its column waits on Jeff's go)** | Claude | L | 13 |
+| 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; its column on the shared database 20 Dec)** | Claude | L | 13 |
 | 35 | Leads tab and lead requests | Claude | L | 11 |
 | 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
