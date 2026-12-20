@@ -317,8 +317,9 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     assert.ok(m.includes('setAccounts(prev => [...prev, ...acc.landed.map(r => ({ ...r, orgId: askedOrg }))]);'), 'a contact import\'s new companies');
     assert.ok(m.includes("heldAsStamped(res.landed, 'assignedRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))"), 'a contact import\'s contacts');
     assert.ok(m.includes('onLanded: (landed) => setAccounts(prev => [...prev, ...landed.map(r => ({ ...r, orgId: askedOrg }))])'), 'an account import\'s accounts');
-    // Repointed in §0.368 (A2): the copy kept is the copy sent without its left-out marker (leaveOut.js shownRow).
-    assert.ok(read('src/hooks/useAccounts.js').includes("const saved = data.account || (method === 'PUT' ? shownRow(payload) : { ...shownRow(payload), orgId: askedOrg });"), 'an account create\'s copy sent');
+    // Repointed in §0.368 (A2): the copy kept is the copy sent without its left-out marker (leaveOut.js shownRow); in §0.379 an
+    // edit's is the list's row with what was sent laid over it (tests/account-rail.test.mjs AR1e runs it).
+    assert.ok(read('src/hooks/useAccounts.js').includes("const saved = data.account || (method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg });"), 'an account create\'s copy sent');
     assert.ok(read('src/hooks/useContacts.js').includes('data.contact || { ...newContact, orgId: askedOrg }'), 'a contact create\'s copy sent');
     assert.ok(read('src/components/rails/AccountPicker.jsx').includes('const saved = data.account || { ...newAccount, orgId: askedOrg };'), 'a picker create\'s copy sent');
     // what is sent is unchanged: the org is the server's

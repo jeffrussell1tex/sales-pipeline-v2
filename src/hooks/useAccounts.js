@@ -292,12 +292,15 @@ export function useAccounts(deps) {
                 if (res.status === 409 && body?.code === NAME_TAKEN) loadAccounts();   // a twin the list lacked: read again, so the rail's own check knows it (§0.378)
                 setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${auditName}"`, 'saved', why)); setAccountModalSaving(false);
                 const current = currentOwnerOf(res.status, body);   // who has it now (§0.368, as a contact's, Q1): the rail adopts it
-                return current ? { current } : undefined;
+                // An answer that proved nothing (§0.379): the rail sends what it sent again, even typed back.
+                return current ? { current } : heardRefusal(res.status, body) ? undefined : { unproven: true };
             }
             data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
             if (!stillOrg(askedOrg)) return;
             // A create's copy sent carries the org it was sent to: Mine reads it (§0.356). An edit's holds the stored one.
-            const saved = data.account || (method === 'PUT' ? shownRow(payload) : { ...shownRow(payload), orgId: askedOrg });
+            // An edit's: the list's row with what was sent laid over it (§0.379) — never the rail's whole copy, whose fields left
+            // out may be older than the row.
+            const saved = data.account || (method === 'PUT' ? { ...(editingAccount || editingSubAccount), ...sentBody(payload) } : { ...shownRow(payload), orgId: askedOrg });
             if (method === 'PUT') {
                 setAccounts(prev => prev.map(acc => acc.id === saved.id ? saved : acc));
                 // The accounts under a moved one, with the tiers the server gave them (D17).
@@ -322,6 +325,7 @@ export function useAccounts(deps) {
             console.error('Failed to save account:', err);
             // A throw proves nothing (state §0.261): the save may have landed — the rail kept, its id kept for a second press.
             setAccountModalError(maybeSaid(`"${formData.name || 'The account'}"`, 'saved', failureWords(err)));
+            return { unproven: true };
         } finally {
             setAccountModalSaving(false);
         }

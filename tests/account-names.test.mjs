@@ -202,14 +202,17 @@ test('AN9 with Create off, a name a listed row matches shows the row and no refu
 test('AN10 the rail: a new account whose name a listed account has shows that account in the warning box, Open existing and no Create anyway, nothing sent; a rename to one is said in the bar; asked before the near-name warning and the send', async () => {
     const { readFileSync } = await import('node:fs');
     const rail = readFileSync(new URL('../src/components/rails/AccountRail.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    const from = rail.indexOf('        const nameTwin = renameTwinOf(');
+    const from = rail.indexOf('        const nameSent = isNew');   // asked only of a name the save sends since §0.379 (tests/account-rail.test.mjs AR1g)
+    const { untouchedAccountFields } = await import('../src/utils/accountForm.js');
     const to = rail.indexOf('\n', rail.indexOf('        if (nameTwin) {', from));
     assert.ok(from > 0 && to > from);
     assert.ok(to < rail.indexOf('        if (isNew && !dupWarning) {') && to < rail.indexOf('const answered = await handleSaveAccount('), 'before the near-name warning and the send');
     const run = (isNew, name, account = { id: 'x1', name: 'Acme' }) => {
         const did = { warn: null, error: null, passed: false };
-        new Function('renameTwinOf', 'nameTakenWords', 'unarchived', 'accounts', 'saveData', 'isNew', 'account', 'formData', 'setDupWarning', 'setSaveError', 'did', `${rail.slice(from, to)}\ndid.passed = true;`)(
-            renameTwinOf, nameTakenWords, unarchived, [{ id: 'x1', name: 'Acme' }, { id: 'a', name: 'INEOS' }, { id: 'g', name: 'Gone', mergeArchived: true }, { id: 'n9', name: 'Landed' }], { name }, isNew, isNew ? null : account, { id: 'n9' }, (w) => { did.warn = w; }, (e) => { did.error = e; }, did);
+        new Function('renameTwinOf', 'nameTakenWords', 'unarchived', 'accounts', 'saveData', 'isNew', 'account', 'formData', 'setDupWarning', 'setSaveError', 'did',
+            'wentOut', 'untouchedAccountFields', 'openedSave', 'body', `${rail.slice(from, to)}\ndid.passed = true;`)(
+            renameTwinOf, nameTakenWords, unarchived, [{ id: 'x1', name: 'Acme' }, { id: 'a', name: 'INEOS' }, { id: 'g', name: 'Gone', mergeArchived: true }, { id: 'n9', name: 'Landed' }], { name }, isNew, isNew ? null : account, { id: 'n9' }, (w) => { did.warn = w; }, (e) => { did.error = e; }, did,
+            { current: new Set() }, untouchedAccountFields, { current: isNew ? null : { name: account.name } }, { name });
         return did;
     };
     const made = run(true, ' ineos');

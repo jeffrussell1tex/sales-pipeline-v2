@@ -1816,7 +1816,9 @@ loadMyProfile(organization?.id || null);
     // handed the header its own setters of those names — an account or a contact picked in
     // the search opened nothing, and held the body's scroll lock.
     const openContactRail = (c) => { if (c) { setContactRailId(c.id); setContactRailMode('view'); } else { setContactRailId(null); } };
-    const openAccountRail = (a) => { if (a) { setRailStack(a.parentAccountId ? [{ type: 'account', id: a.parentAccountId, mode: 'view' }] : []); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };
+    // A sub-account's parent is stacked for Back only when the list holds it (§0.379): a rep's search reached a sub-account
+    // whose parent she cannot open, and Back drew an empty account.
+    const openAccountRail = (a) => { if (a) { setRailStack(a.parentAccountId && accounts.find(p => p.id === a.parentAccountId) ? [{ type: 'account', id: a.parentAccountId, mode: 'view' }] : []); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };
 
     // Meeting prep for a record (state §0.187): a contact's, an account's or a deal's Prep
     // opens the panel on that deal, over the record it was opened from — the meeting named

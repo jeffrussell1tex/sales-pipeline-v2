@@ -239,8 +239,8 @@ test('DRIVEN (§0.368, A2; CRITIQUE F-13): an account edit whose Owner nobody to
     assert.deepEqual(['ownerId' in nobody.bodies[0][1], nobody.bodies[0][1].accountOwner], [false, ''], 'the caller\'s, the server\'s rule');
     // The rail composes its save so (AccountRail handleSave), and adopts a stale refusal's owner.
     const rail = code('src/components/rails/AccountRail.jsx');
-    for (const p of ["const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'account' });", '            ...own.set,\n',
-        'const answered = await handleSaveAccount(leaveOut(saveData, isNew ? [] : own.leave), {', 'if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);']) assert.ok(rail.includes(p), p);
+    for (const p of ["const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'account', again: wentOut.current.has('ownerId') });", 'const saveData = { ...body, ...own.set };',
+        'const answered = await handleSaveAccount(leaveOut(saveData, left), {', 'if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);']) assert.ok(rail.includes(p), p);
 });
 
 test('DRIVEN G1 (§0.368, A2): an account\'s pick refused stale answers who has it now, the rail open and every edit kept; adopted, the next Save names it as its from', async () => {
@@ -271,26 +271,33 @@ const accountRailOf = async () => {
     const pressSrc = between(rail, '{ const d = dupWarning[0];', ' }}\n').slice(1);
     const saveSrc = between(rail, '        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current', '\n\n        if (!saveData.name?.trim())');
     const sentSrc = between(rail, 'const answered = await handleSaveAccount(', ', {\n').slice('const answered = await handleSaveAccount('.length);
+    const leftSrc = between(rail, '        const left = isNew', ';\n');   // what an edit leaves out (§0.379)
+    const { accountSeedOf, accountSaveOf, untouchedAccountFields } = await import('../src/utils/accountForm.js');
+    const openedSave = { current: null };
+    const wentOut = { current: new Set() };
     const st = { formData: null, ownerPick: undefined, verticalSearch: '', repSearch: '', territorySearch: '', parentSearch: '', customerTypeInput: '', activeTab: 'general', dupWarning: null, railId: null, mode: 'view', stack: [] };
     const set = (k) => (v) => { st[k] = typeof v === 'function' ? v(st[k]) : v; };
     const openedOwner = { current: undefined };
     const restoreNewRef = { current: null };
     const seededParentRef = { current: { id: '', text: '' } };
     const open = new Function('isOpen', 'accountRailId', 'account', 'accounts', 'restoreNewRef', 'openedOwner', 'seededParentRef', 'EMPTY_ACCOUNT', 'crypto', 'openedOwnerOf', 'ownerIdOf', 'myIdHere',
-        'setFormData', 'setOwnerPick', 'setVerticalSearch', 'setRepSearch', 'setTerritorySearch', 'setParentSearch', 'setCustomerTypeInput', 'setActiveTab', 'setDupWarning', 'setDirty', 'setSaveError', 'setAccountModalError', openSrc);
+        'setFormData', 'setOwnerPick', 'setVerticalSearch', 'setRepSearch', 'setTerritorySearch', 'setParentSearch', 'setCustomerTypeInput', 'setActiveTab', 'setDupWarning', 'setDirty', 'setSaveError', 'setAccountModalError',
+        'accountSeedOf', 'accountSaveOf', 'openedSave', 'wentOut', openSrc);
     const press = new Function('dupWarning', 'restoreNewRef', 'formData', 'ownerPick', 'verticalSearch', 'repSearch', 'territorySearch', 'parentSearch', 'customerTypeInput', 'activeTab',
         'setDupWarning', 'setRailStack', 'accountRailId', 'accountRailMode', 'setAccountRailId', 'setAccountRailMode', pressSrc);
-    const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'verticalSearch', 'repSearch', 'territorySearch', 'ownerSaveOf', 'leaveOut', `${saveSrc}\nreturn ${sentSrc};`);
+    const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'verticalSearch', 'repSearch', 'territorySearch', 'ownerSaveOf', 'leaveOut', 'accountSaveOf', 'untouchedAccountFields', 'openedSave', 'wentOut',
+        `${saveSrc}\n${leftSrc};\nreturn ${sentSrc};`);
     return {
         st, openedOwner,
         // The rail opens on a record (id, account) — the effect as written.
         openOn: (id, account, me = 'usr_me') => { st.railId = id; open(true, id, account, [], restoreNewRef, openedOwner, seededParentRef, EMPTY_ACCOUNT, crypto, openedOwnerOf, ownerIdOf, me,
-            set('formData'), set('ownerPick'), set('verticalSearch'), set('repSearch'), set('territorySearch'), set('parentSearch'), set('customerTypeInput'), set('activeTab'), set('dupWarning'), none, none, none); },
+            set('formData'), set('ownerPick'), set('verticalSearch'), set('repSearch'), set('territorySearch'), set('parentSearch'), set('customerTypeInput'), set('activeTab'), set('dupWarning'), none, none, none,
+            accountSeedOf, accountSaveOf, openedSave, wentOut); },
         // "Open existing" on the duplicate warning, as written: the rail moves to the account found.
         openExisting: (dup) => press([dup], restoreNewRef, st.formData, st.ownerPick, st.verticalSearch, st.repSearch, st.territorySearch, st.parentSearch, st.customerTypeInput, st.activeTab,
             set('dupWarning'), set('stack'), st.railId, st.mode, set('railId'), set('mode')),
         // The Save's body as handleSave builds it and hands it to the hook.
-        sent: () => sentBody(body(st.formData, st.ownerPick, openedOwner, st.railId === 'new', st.verticalSearch, st.repSearch, st.territorySearch, saveOf, leaveOut)),
+        sent: () => sentBody(body(st.formData, st.ownerPick, openedOwner, st.railId === 'new', st.verticalSearch, st.repSearch, st.territorySearch, saveOf, leaveOut, accountSaveOf, untouchedAccountFields, openedSave, wentOut)),
     };
 };
 

@@ -592,7 +592,7 @@ test("the account rail: its Parent field is the shared picker, fed the accounts 
     assert.ok(!src.includes('find(a => a.name === v)'), 'no pick by name');
     // the Save
     const save = between(src, 'const handleSave = async () => {', 'const handleDiscard = () => {');
-    assert.ok(save.includes("        if (parentLink.how === 'untouched') delete saveData.parentAccountId;\n        else saveData.parentAccountId = parentLink.id || null;\n"), "H7: a Parent field nobody touched sends no parent — the server keeps the one it stores (a stale rail neither moves it back nor is refused)");
+    assert.ok(save.includes("        if (parentLink.how === 'untouched' && !wentOut.current.has('parentAccountId')) delete saveData.parentAccountId;\n        else saveData.parentAccountId = parentLink.id || null;\n")   /* sent again after an unproven answer since §0.379 (tests/account-rail.test.mjs AR1f) */, "H7: a Parent field nobody touched sends no parent — the server keeps the one it stores (a stale rail neither moves it back nor is refused)");
     assert.ok(save.includes('const parentLink = resolveLink({\n            text: parentSearch,\n'));
     assert.ok(save.includes("            heldId: formData.parentAccountId || '',\n"));
     assert.ok(save.includes('            storedId: seededParentRef.current.id,\n') && save.includes('            seededText: seededParentRef.current.text,\n'), 'a field nobody touched keeps its stored link (D1)');

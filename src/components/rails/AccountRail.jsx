@@ -19,6 +19,7 @@ import { ownerPickNamesOf, heldOwnerPick, HELD_LABEL_WORDS, ownerOptionsOf, held
 // The Owner by id (state §0.368, A2; Q16): an account's owner is its owner id, picked here as the contact's is.
 import { ownerIdOf, ownerShownOf, ownerWords, rosterById } from '../../utils/recordOwner.js';
 import { leaveOut } from '../../utils/leaveOut.js';
+import { accountSeedOf, accountSaveOf, untouchedAccountFields, ACCOUNT_GONE_SAVE_WORDS, ACCOUNT_GONE_WORDS } from '../../utils/accountForm.js';   // what an edit sends (§0.379)
 import { unreadWords } from '../../utils/listLoads.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
 
@@ -188,6 +189,9 @@ export default function AccountRail() {
     const account  = isNew ? null : (accounts || []).find(a => a.id === accountRailId) || null;
     const isOpen   = !!accountRailId;
     const isEditing = accountRailMode === 'edit' || accountRailMode === 'new';
+    // An account the list does not hold (§0.379): deleted, given to another member, or a parent this member cannot open —
+    // said in words, never drawn as a blank account, and an edit of it never sent.
+    const gone = !isNew && !account;
 
     // ── Form state ────────────────────────────────────────────────────────────
     const [formData,          setFormData]          = useState(EMPTY_ACCOUNT);
@@ -204,6 +208,11 @@ export default function AccountRail() {
     // rail opened on, sent as `fromOwnerId` with a pick — a stale refusal adopts who has it now (Q1 "Keep edits, name owner").
     const [ownerPick, setOwnerPick] = useState('');
     const openedOwner = useRef(null);
+    // What an edit sends (§0.379; Jeff, Q9: "A"): the save as the rail opened — a field holding it is left out, so a save
+    // never puts back what another member saved since — and the fields sent once on an answer that proved nothing, sent
+    // again even when typed back.
+    const openedSave = useRef(null);
+    const wentOut = useRef(new Set());
     // Prep's list of open deals (state §0.187) — closed again when the rail shows another account.
     const [showPrepPick,      setShowPrepPick]      = useState(false);
     useEffect(() => { setShowPrepPick(false); }, [accountRailId]);
@@ -240,12 +249,16 @@ export default function AccountRail() {
             return;
         }
         const src = account || EMPTY_ACCOUNT;
+        const seed = accountSeedOf(src, EMPTY_ACCOUNT);
         // A new account's id is given here, once per open (state §0.261, the unknown-save rule's Part 6): a second Save after
-        // an answer that proved nothing sends the same account, so a first that landed is never made twice.
-        setFormData({ ...EMPTY_ACCOUNT, ...src, ...(account ? {} : { id: 'id_' + crypto.randomUUID() }) });
-        setVerticalSearch(src.verticalMarket || src.industry || '');
-        setRepSearch(src.assignedRep || '');
-        setTerritorySearch(src.assignedTerritory || '');
+        // an answer that proved nothing sends the same account, so a first that landed is never made twice. Only a new one:
+        // a rail on an id the list lacks is that account, never another (§0.379).
+        setFormData(accountRailId === 'new' ? { ...seed.form, id: 'id_' + crypto.randomUUID() } : seed.form);
+        setVerticalSearch(seed.verticalSearch);
+        setRepSearch(seed.repSearch);
+        setTerritorySearch(seed.territorySearch);
+        openedSave.current = account ? accountSaveOf(seed.form, seed) : null;
+        wentOut.current = new Set();
         // A new account opens on the viewer — what a create naming no one is (the server's); an edit on its owner (§0.368).
         setOwnerPick(account ? openedOwnerOf(account, 'account') : (ownerIdOf({ ownerId: myIdHere }) || ''));
         openedOwner.current = account ? openedOwnerOf(account, 'account') : null;
@@ -371,21 +384,13 @@ export default function AccountRail() {
     const handleSave = async () => {
         setSaveError(null);
         setAccountModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
+        if (gone) { setSaveError(ACCOUNT_GONE_SAVE_WORDS); return; }   // never sent: a create of its id read as saved (§0.379)
         // The owner by id (§0.368): a pick and the owner it opened on; a create's name blank; an edit whose Owner nobody touched
         // names neither owner key — the account's owner stands as stored (a rail opened before another's reassignment never
         // writes it back; F-13).
-        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'account' });
-        const saveData = {
-            ...formData,
-            ...own.set,
-            verticalMarket: verticalSearch,
-            industry:       verticalSearch,
-            assignedRep:    repSearch,
-            assignedTerritory: territorySearch,
-            doNotContact:   formData.doNotContact === true,
-            customerTypes:  formData.customerTypes || [],
-            accountSegment: formData.accountSegment || '',
-        };
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'account', again: wentOut.current.has('ownerId') });
+        const body = accountSaveOf(formData, { verticalSearch, repSearch, territorySearch });
+        const saveData = { ...body, ...own.set };
 
         if (!saveData.name?.trim()) { setSaveError('Account name is required.'); return; }
 
@@ -414,14 +419,19 @@ export default function AccountRail() {
         // stores: it compares a parent sent with the STORED row, and a rail opened before another
         // session's move would move the account back — or be refused over a parent merged away
         // since — on a save that only changed Notes (state §0.198; the server critic, 12 Oct).
-        if (parentLink.how === 'untouched') delete saveData.parentAccountId;
+        // Sent again after an answer that proved nothing, as every field is (§0.379): picked back to the parent the rail
+        // opened on, it would read untouched and leave the one that may have landed.
+        if (parentLink.how === 'untouched' && !wentOut.current.has('parentAccountId')) delete saveData.parentAccountId;
         else saveData.parentAccountId = parentLink.id || null;
 
         // One account of a name (state §0.378; Jeff, 15 Dec, Q22: "A"): a new name, or one changed from the stored, that a live account
         // of the list has is refused here, nothing sent — before the near-name warning, so "Create anyway" never passes it. One the
         // list lacks (another rep's) is the server's refusal, said in the same bar. A new account's twin is shown in the warning box,
         // with Open existing and no Create anyway; a rename's is said in the bar.
-        const nameTwin = renameTwinOf({ accounts: unarchived(accounts || []), name: saveData.name, selfId: isNew ? formData.id : account?.id, storedName: account?.name, isNew });
+        // Asked only of a name the save sends (§0.379): an edit leaves an untouched name out, so a rename by another member
+        // since never makes the name the rail opened on read as a rename back.
+        const nameSent = isNew || wentOut.current.has('name') || untouchedAccountFields(openedSave.current, { name: body.name }).length === 0;
+        const nameTwin = nameSent ? renameTwinOf({ accounts: unarchived(accounts || []), name: saveData.name, selfId: isNew ? formData.id : account?.id, storedName: account?.name, isNew }) : null;
         if (nameTwin && isNew) { setDupWarning([{ ...nameTwin, taken: true }]); return; }
         if (nameTwin) { setSaveError(nameTakenWords({ name: nameTwin.name, canOpen: true })); return; }
 
@@ -430,7 +440,10 @@ export default function AccountRail() {
             if (dups) { setDupWarning(dups); return; }
         }
 
-        const answered = await handleSaveAccount(leaveOut(saveData, isNew ? [] : own.leave), {
+        // An edit sends only what changed (§0.379): the fields holding what the rail opened with are left out, but one sent
+        // on an answer that proved nothing.
+        const left = isNew ? [] : [...own.leave, ...untouchedAccountFields(openedSave.current, body).filter((k) => !wentOut.current.has(k))];
+        const answered = await handleSaveAccount(leaveOut(saveData, left), {
             editingAccount:   isNew ? null : account,
             editingSubAccount: null,
             parentAccountForSub: saveData.parentAccountId
@@ -453,6 +466,7 @@ export default function AccountRail() {
         // Changed by someone else after the rail opened (Q1): the rail keeps the pick and every edit, the words kept; the owner
         // it opened on is now theirs — a second Save gives the account to the pick.
         if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
+        if (answered && answered.unproven) Object.keys(saveData).filter((k) => !left.includes(k)).forEach((k) => wentOut.current.add(k));
     };
 
     // Nothing while the save is out (state §0.252; guide §18b80 rule 4): a Discard then closed a new record's rail, or
@@ -463,10 +477,11 @@ export default function AccountRail() {
             closeRail();
         } else {
             const src = account || EMPTY_ACCOUNT;
-            setFormData({ ...EMPTY_ACCOUNT, ...src });
-            setVerticalSearch(src.verticalMarket || '');
-            setRepSearch(src.assignedRep || '');
-            setTerritorySearch(src.assignedTerritory || '');
+            const seed = accountSeedOf(src, EMPTY_ACCOUNT);   // the open's own seed (§0.379); the next Edit seeds afresh, and compares from there
+            setFormData(seed.form);
+            setVerticalSearch(seed.verticalSearch);
+            setRepSearch(seed.repSearch);
+            setTerritorySearch(seed.territorySearch);
             setOwnerPick(openedOwnerOf(src, 'account'));
             openedOwner.current = openedOwnerOf(src, 'account');
             const parentAcct = src.parentAccountId
@@ -547,7 +562,7 @@ export default function AccountRail() {
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, [isOpen, isEditing, escapeHeld, accountModalSaving, docsOut]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [isOpen, isEditing, escapeHeld, accountModalSaving, docsOut, railStack]); // eslint-disable-line react-hooks/exhaustive-deps   // a sub-account opened: Escape goes back to it (§0.379)
 
     // Open contact from the account rail
     const handleOpenContactRail = (contactId) => {
@@ -614,7 +629,7 @@ export default function AccountRail() {
                     </button>
                 )}
 
-                {!isNew && (
+                {!isNew && account && (
                     <div style={{ width: 36, height: 36, borderRadius: T.r + 1, background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: '#fff', flexShrink: 0 }}>
                         {monogram(account?.name)}
                     </div>
@@ -622,7 +637,7 @@ export default function AccountRail() {
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 700, color: '#f5f1eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {isNew ? 'New Account' : (account?.name || '—')}
+                        {isNew ? 'New Account' : (account?.name || HIDDEN_ACCOUNT)}
                     </div>
                     {!isNew && (account?.verticalMarket || account?.industry) && (
                         <div style={{ fontSize: 11, color: 'rgba(245,241,235,0.55)', marginTop: 1 }}>
@@ -682,13 +697,13 @@ export default function AccountRail() {
             )}
 
             {/* ── Sub-tabs ───────────────────────────────────────────────────── */}
-            <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
+            {!(gone && !isEditing) && <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
                 {tabBtn('general', 'General')}
                 {tabBtn('details', 'Details')}
                 {!isNew && tabBtn('people', 'People')}
                 {!isNew && tabBtn('activity', 'Activity')}
                 {!isNew && tabBtn('documents', 'Documents')}
-            </div>
+            </div>}
 
             {/* ── Scrollable body ────────────────────────────────────────────── */}
             <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '14px 18px' }}>
@@ -700,6 +715,14 @@ export default function AccountRail() {
                         <button onClick={() => { setAccountModalError?.(null); setSaveError(null); }} style={{ background: 'none', border: 'none', color: T.danger, cursor: 'pointer', fontSize: 14, padding: 0 }}>×</button>
                     </div>
                 )}
+
+                {/* An account the list does not hold (§0.379): its words in place of the tabs; editing, above the form, Save held. */}
+                {gone && (
+                    <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: T.inkMid, fontFamily: T.sans }}>
+                        {isEditing ? ACCOUNT_GONE_SAVE_WORDS : ACCOUNT_GONE_WORDS}
+                    </div>
+                )}
+                {!(gone && !isEditing) && (<>
 
                 {/* Duplicate warning */}
                 {dupWarning && (
@@ -1109,6 +1132,7 @@ export default function AccountRail() {
                         </div>
                     </>
                 )}
+                </>)}
             </div>
 
             {/* ── Footer: Save/Discard (edit mode) ─────────────────────────── */}
@@ -1119,7 +1143,7 @@ export default function AccountRail() {
                         style={{ padding: '8px 16px', background: T.surface2, color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans, marginLeft: 'auto' }}>
                         Discard
                     </button>
-                    <button onClick={handleSave} disabled={accountModalSaving}
+                    <button onClick={handleSave} disabled={accountModalSaving || gone}
                         style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: accountModalSaving ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: accountModalSaving ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {accountModalSaving && <span style={{ width: 12, height: 12, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
                         {accountModalSaving ? 'Saving…' : isNew ? 'Create Account' : 'Save Changes'}

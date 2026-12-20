@@ -204,7 +204,7 @@ test('the Company view\'s "Add contact" opens the contact rail, as the list\'s "
 test('the header\'s search results open the rails — App hands the header the context\'s openers', () => {
     const app = read('src/App.jsx');
     assert.ok(app.includes("    const openContactRail = (c) => { if (c) { setContactRailId(c.id); setContactRailMode('view'); } else { setContactRailId(null); } };"));
-    assert.ok(app.includes("    const openAccountRail = (a) => { if (a) { setRailStack(a.parentAccountId ? [{ type: 'account', id: a.parentAccountId, mode: 'view' }] : []); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };"));
+    assert.ok(app.includes("    const openAccountRail = (a) => { if (a) { setRailStack(a.parentAccountId && accounts.find(p => p.id === a.parentAccountId) ? [{ type: 'account', id: a.parentAccountId, mode: 'view' }] : []); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };"));
     assert.ok(app.includes('        setViewingContact: openContactRail,\n        setViewingAccount: openAccountRail,'), 'the context\'s');
     assert.ok(app.includes('                setViewingAccount={openAccountRail}\n                setViewingContact={openContactRail}'), 'and the header\'s');
     const header = read('src/components/layout/AppHeader.jsx');

@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b192** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b193** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b193. An Account Edit Sends Only What Changed; An Account The List Lacks Is Said, Never Saved (hard rule)
+
+**Origin (§0.379, 20 Dec 2026 — the batch plan's step 44, its rail items: OPEN_ITEMS §4.2 "A screen loaded before another change saves its old copy" (the account rail), §4.1 "The account rail's Escape reads the rail stack of an older render", §4.8 "Save on an account rail whose account has left the screen's list" and "Back from a sub-account's rail to a parent the user can't open"; Jeff, 15 Dec, ANSWERS-2 Q9: "A" — "Send only what changed"; 20 Dec: "Keep fixing items that you can").** The account rail sent every field from the copy it opened on: a Phone change put back a name, notes or an industry another member had saved since, and a name put back renamed every deal and contact of the account again. Every Save also wrote the Vertical box over a stored industry. Escape, once a sub-account was opened, closed the whole rail where the × went back. An edit whose account left the list while open was sent as a create of its id — answered "already stored" and read as saved, or the account made again after a delete — and a rep's search could open a sub-account whose parent she cannot open, its Back drawing an empty account.
+
+1. **An edit sends only what changed**, on the deal window's pattern (§18b186): the save as the rail opened (`accountSaveOf` over `accountSeedOf`, src/utils/accountForm.js) is compared field by field with the save pressed, and each field holding it is left out (`untouchedAccountFields`). Never judged there: the id, the parent (its link rule, §0.198), the tier (the server reads it only on a move, and the hook lays a move's own tier over it) and the owner keys (`ownerSaveOf`). The industry rides with the Vertical box as before, so an untouched box leaves a stored industry as it is. The name is asked against the org's other accounts (§18b192) only when the save sends it.
+2. **What went out on an answer that proved nothing goes again**: the hook answers `{ unproven: true }` for any refusal but a 4xx in the server's words, and for a throw; the rail then sends those fields, and the Owner pick (`again`), on the next Save even when typed back; so does the Parent, picked back to the one the rail opened on. A landed save, or Discard and Edit again, starts afresh. An unreadable landed edit shows the list's row with what was sent laid over it, never the rail's whole copy.
+3. **An account the list lacks is never sent**: an edit whose account left the list holds its Save, says so above the form, and keeps what was typed; only a new account is given an id of its own.
+4. **A rail on an account the list lacks says so** (`HIDDEN_ACCOUNT`, one line, no tabs, no Edit), and Back and the × still work. App's opener stacks a sub-account's parent for Back only when the list holds it. The rail's Escape listener is made again whenever the stack changes, so it goes back as the × does.
+
+Left: the merge windows' words for two records of one name, the account's own tasks list and the task rail's Back (they wait for Jeff), and the contact rail's stale save (step 45) (OPEN_ITEMS "Left by §0.379").
+
+THE GUARD: tests/account-rail.test.mjs (the rail mounted: what an edit sends, sent again, Discard, Escape, an account gone and one the list lacks; the hook run as written; App's opener run from its line).
 
 ## 18b192. An Account's Name Is One Live Account's In Its Org (hard rule)
 

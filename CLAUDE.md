@@ -382,6 +382,7 @@ One commit per verified batch; doc patch in the same commit.
   Manager picks a member or Unassigned — and an Overwrite's blank keeps the
   stored owner (guide §18b106, §18b107, §18b179 rule 20).
 - An account's name is one live account's in its org (§0.378, guide §18b192; Jeff, 15 Dec, Q22 A, Q23 A; THE GUARD, tests/account-names.test.mjs): a create or a rename to a name another live account has — case and outer spaces aside (`accountNameKey`) — is a 409 `nameTaken` in words, nothing written, the account named with its id only to a caller who may open it; the write's batch opens with the name's lock and check (`accountNameStill`, _links.mjs); a standing pair, an Admin's restore, a blank name and a name kept as stored ask nothing; the imports wait for step 106.
+- An account edit sends only what changed (§0.379, guide §18b193; Jeff, 15 Dec, Q9 A; THE GUARD, tests/account-rail.test.mjs): the rail leaves out each field holding what it opened with (`untouchedAccountFields`, src/utils/accountForm.js), sends again one that went out on an answer that proved nothing, seeds its open and Discard alike (`accountSeedOf`); an account the list lacks is said and never sent, its rail one line, and Back stacks only a parent the list holds.
 - A customer's document — a quote's preview, PDF, print copy and email,
   the dispatch customer emails and SMS, the status page, the web form —
   names the org that sent it by one rule (`src/utils/orgIdentity.js`:

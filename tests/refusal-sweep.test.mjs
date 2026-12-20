@@ -4411,7 +4411,7 @@ test('Part 10: handleSaveAccount — landed, the account as stored; a landed ans
     assert.deepEqual(landed.list, [{ ...ACME, industry: 'Glass', updatedAt: 'x' }], 'the account as stored');
     assert.deepEqual([landed.said, landed.closed, landed.audits.length], [null, [false], 1]);
     const unread = await saveAccount({ answer: answerOf(200, new SyntaxError('Unexpected end of JSON input')) });
-    assert.deepEqual(unread.list, [{ name: 'Acme', industry: 'Glass', id: 'a1' }], 'saved: the copy sent shown, never a parse error');
+    assert.deepEqual(unread.list, [{ ...ACME, industry: 'Glass' }], 'saved: the copy sent shown over the list\'s row (§0.379), never a parse error');
     assert.deepEqual([unread.said, unread.closed], [null, [false]]);
     const made = await saveAccount({ answer: answerOf(201, { account: { id: 'a9', name: 'Acme' } }), create: true });
     assert.deepEqual(made.list.map((a) => a.id), ['a1', 'a9']);
