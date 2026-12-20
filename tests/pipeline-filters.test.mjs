@@ -284,7 +284,7 @@ test('PF4 the wiring: Mine, the filters and the export by the rule; Apply and Re
     assert.ok(ml.includes("...heldAsStamped(res.landed, 'salesRep', currentUserId, currentUser).map(r => ({ ...r, orgId: askedOrg }))]);"), 'an import\'s landed deals carry the org they were sent to (Mine reads it)');
     assert.ok(p.includes("ownerExportName(ownerShownOf(o, roster, 'opportunity')),"), 'the export: the current name plain, else the stored text (Q4)');
     assert.ok(p.includes("{` · ${ownerWords(ownerShownOf(opp, roster, 'opportunity'))}`}</div>"), 'the phone card by id');
-    assert.ok(p.includes('{repNote && <div role="status"'), 'the board says why it can show none');
+    assert.ok(p.includes('const notes = [repNote, stageFilterNote(') && p.includes('{notes.map(note => <div key={note} role="status"'), 'the board says why it can show none');
     assert.ok(l.includes("repWords={canSeeAll ? ownerWords(ownerShownOf(opp, roster, 'opportunity')) : undefined}"), 'the list\'s Rep column by id');
     assert.ok(l.includes('<div title={repWords} style='), 'its whole words on hover — the column cuts them');
     for (const [file, s] of [['PipelineTab', p], ['ListView', l]]) {

@@ -13,7 +13,8 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { bundleOf, mount, page } from './helpers/mounted.mjs';
 import { settled } from './helpers/settled.mjs';
-import { LEAD_GROUPS, inLeadFilter, leadListTitle, leadFound, tickedIn, hiddenTicksWords, bulkConvertWords, bulkRefusedWords, CONVERT_AGAIN_WORDS } from '../src/utils/leadLists.js';
+import { tickedIn, hiddenTicksWords } from '../src/utils/tickedRows.js';
+import { LEAD_GROUPS, inLeadFilter, leadListTitle, leadFound, bulkConvertWords, bulkRefusedWords, CONVERT_AGAIN_WORDS } from '../src/utils/leadLists.js';
 
 let built;
 const app = () => (built ??= bundleOf(`export { default as LeadsTab } from './src/Tabs/LeadsTab.jsx';

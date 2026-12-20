@@ -78,6 +78,7 @@ const HELD = [
     'src/Tabs/AccountsTab.jsx <option value={owner} disabled>',   // an Owner off the choices: a member who owns none here now, an id no member holds (§0.356)
     'src/Tabs/AccountsTab.jsx <option value={assignRep} disabled>',   // an Assign Rep no account holds now (§0.356)
     'src/Tabs/PipelineTab.jsx <option value={draftRep} disabled>',   // a saved view's rep no member holds, or a member off the choices (§0.355)
+    'src/Tabs/PipelineTab.jsx <option value={draftStage} disabled>',   // a saved view's stage the org no longer has and no deal is in (§0.374)
     'src/Tabs/PipelineTab.jsx <option value={draftTerritory} disabled>',   // a saved view's territory off the box: the org's on a Sales Rep's box (it offers none), or one the org no longer has (§0.355)
     'src/Tabs/QuotesTab.jsx <option value={form.productType} disabled>',
     'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx <option value={selectedCrew.defaultVehicle} disabled>',

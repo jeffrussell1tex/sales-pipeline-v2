@@ -3,6 +3,7 @@ import { useApp } from '../AppContext';
 import { T } from '../tokens.js';
 import { todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
 import { stagesDrawn } from '../utils/stages.js';
+import { standsOpen, columnsOf, totalOf } from '../utils/pipelineViews.js';
 
 // ── Tokens — exact match to TOKENS in Funnel Redesign mockup ─
 
@@ -250,8 +251,9 @@ function StageRow({ sd, idx, total, prevCount, widthPct, color, expanded, onTogg
 // ── Main FunnelView — direct translation of FV1Home from mockup ─
 export default function FunnelView({
     pipelineFilteredOpps,
-    funnelExpandedStage,
-    setFunnelExpandedStage,
+    openStages,       // each opened stage by its name, the tab's: what Delete (N) acts on is what is drawn (state §0.374)
+    setOpenStages,
+    lostColumn = false,
     handleEdit,
     selectMode = false,
     selectedOpps = [],
@@ -259,20 +261,10 @@ export default function FunnelView({
 }) {
     const { stages, settings, activities } = useApp();
 
-    // Multi-expand state — matches mockup's expandedStages object
-    const [expandedStages, setExpandedStages] = React.useState({});
-
-    // Sync with funnelExpandedStage prop (single-stage expand from PipelineTab)
-    React.useEffect(() => {
-        if (funnelExpandedStage) {
-            setExpandedStages(prev => ({ ...prev, [funnelExpandedStage]: true }));
-        }
-    }, [funnelExpandedStage]);
-
     const today = new Date();
 
     // Build stage data — mirrors FV1Home stageData computation
-    const visibleStages = stagesDrawn(stages, pipelineFilteredOpps).filter(s => s !== 'Closed Lost');   // as the board's (state §0.299)
+    const visibleStages = columnsOf(stagesDrawn(stages, pipelineFilteredOpps), lostColumn);   // as the board's (state §0.299, §0.374)
     const stageData = visibleStages.map(s => {
         const deals = pipelineFilteredOpps.filter(o => o.stage === s);
         const avgDays = deals.length === 0 ? 0 : Math.round(
@@ -294,7 +286,7 @@ export default function FunnelView({
 
     const maxCount = Math.max(...stageData.map(s => s.count), 1);
     // What one stage is to the next is read over the org's own, in order: a row for any other stage is no step (§0.299).
-    const inOrder = stageData.filter(d => stages.includes(d.stage));
+    const inOrder = stageData.filter(d => stages.includes(d.stage) && d.stage !== 'Closed Lost');   // nor is a lost deal a step on
     const before = (sd) => { const k = inOrder.indexOf(sd); return k > 0 ? inOrder[k - 1].count : sd.count; };
 
     // Stalled deals — open deals with no stage change in 14+ days
@@ -305,32 +297,29 @@ export default function FunnelView({
         return days !== null && days > 14;
     }).sort((a, b) => new Date(a.stageChangedDate) - new Date(b.stageChangedDate));
 
-    const totalPipeline = stageData.reduce((s, d) => s + d.value, 0);
-    const totalCount    = stageData.reduce((s, d) => s + d.count, 0);
+    const openDeals     = pipelineFilteredOpps.filter(standsOpen);   // a closed stage's row is drawn, and is not in flight (state §0.374)
     const topStage      = inOrder[0];
     const bottomStage   = inOrder[inOrder.length - 1];
     const topToBottomConv = topStage && topStage.count > 0
         ? Math.round((bottomStage.count / topStage.count) * 100)
         : 0;
 
-    const anyExpanded = Object.values(expandedStages).some(Boolean);
+    const anyExpanded = visibleStages.some(s => openStages[s]);
 
     const toggleStage = (stage) => {
-        setExpandedStages(prev => ({ ...prev, [stage]: !prev[stage] }));
-        // keep PipelineTab's single-expand state in sync
-        setFunnelExpandedStage(expandedStages[stage] ? null : stage);
+        setOpenStages(prev => ({ ...prev, [stage]: !prev[stage] }));
     };
-    const expandAll   = () => setExpandedStages(Object.fromEntries(visibleStages.map(s => [s, true])));
-    const collapseAll = () => { setExpandedStages({}); setFunnelExpandedStage(null); };
+    const expandAll   = () => setOpenStages(Object.fromEntries(visibleStages.map(s => [s, true])));
+    const collapseAll = () => setOpenStages({});
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', fontFamily: T.sans, color: T.ink }}>
 
             {/* ── Page subtitle row (inside funnel view, below view tabs) ── */}
             <div style={{ padding: '0 32px 6px', fontSize: 12, color: T.inkMuted, lineHeight: 1.4 }}>
-                <span style={{ fontWeight: 600, color: T.ink }}>{totalCount}</span> open deals
+                <span style={{ fontWeight: 600, color: T.ink }}>{openDeals.length}</span> open deal{openDeals.length === 1 ? '' : 's'}
                 <span style={{ margin: '0 8px', color: T.border }}>·</span>
-                <span style={{ fontWeight: 600, color: T.ink }}>{fmtARR(totalPipeline)}</span> in flight
+                <span style={{ fontWeight: 600, color: T.ink }}>{fmtARR(totalOf(openDeals))}</span> in flight
                 <span style={{ margin: '0 8px', color: T.border }}>·</span>
                 <span style={{ fontWeight: 600, color: T.ink }}>{topToBottomConv}%</span> top-to-close conversion
             </div>
@@ -359,7 +348,7 @@ export default function FunnelView({
                                 prevCount={before(sd)}
                                 widthPct={maxCount > 0 ? sd.count / maxCount : 0}
                                 color={sc(sd.stage)}
-                                expanded={!!expandedStages[sd.stage]}
+                                expanded={!!openStages[sd.stage]}
                                 onToggle={() => toggleStage(sd.stage)}
                                 onEditDeal={handleEdit}
                                 selectMode={selectMode}

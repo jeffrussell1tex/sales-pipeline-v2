@@ -48,6 +48,7 @@ import { chipLabel } from '../src/utils/taskLinks.js';
 import { accountLinks, belongsToAccount } from '../src/utils/accountRecords.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
 import { isMineOrOpen } from '../src/utils/recordOwner.js';
+import { readTabScope } from '../src/hooks/useTabScope.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -81,8 +82,11 @@ const ids = (rows) => rows.map((r) => r.id);
 const useMemo = (f) => f();
 // A tab's scope line, run as written: useState hands back what its initialiser reads; localStorage holds `stored` under
 // `key` alone.
-const scopeOf = (line, key, stored) => run([line], ['useState', 'localStorage'],
-    [(init) => [init(), () => {}], { getItem: (k) => (k === key ? stored : null) }], 'scope');
+const scopeOf = (tab, stored) => {
+    const was = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k) => (k === `tab:${tab}:scope:${ORG}` ? stored : null) };
+    try { return readTabScope(tab, ORG); } finally { if (was === undefined) delete globalThis.localStorage; else globalThis.localStorage = was; }
+};
 
 // Made-up rows. "Resinall, Inc." merged into "Resinall" (top level); Evonik's two Lafayette sites, one merged into the
 // other; a row whose merge was undone (merge.mjs's reverse sets mergeArchived false); a row with no mark at all; a
@@ -137,7 +141,7 @@ const TAB_LIST = [
     ind(8, "return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;"),
     ind(4, '}, [scope, allVisibleAccounts, myIdHere, activeOrgId]);'),
 ];
-const TAB_SCOPE = ind(4, "const [scope, setScope] = useState(() => localStorage.getItem('tab:accounts:scope') === 'all' ? 'all' : 'mine');");
+const TAB_SCOPE = ind(4, "const [scope, setScopePersist] = useTabScope('accounts', activeOrgId);   // kept per org (state §0.374)");
 
 test('T1 — the Accounts tab: a merged-away account is not listed, in All or in Mine (the default scope); one whose merge was undone is; every view, count, filter, Select all and Export read this one list (run as written)', () => {
     const tab = code(read('src/Tabs/AccountsTab.jsx'));
@@ -162,14 +166,15 @@ test('T1 — the Accounts tab: a merged-away account is not listed, in All or in
         'the old lines list "Resinall, Inc." in All and in Mine');
     // Mine is what the tab opens in unless All was picked (an unrecognised stored value reads as Mine, §0.52).
     once(tab, TAB_SCOPE);
-    assert.deepEqual([null, 'all', 'All'].map((v) => scopeOf(TAB_SCOPE, 'tab:accounts:scope', v)), ['mine', 'all', 'mine'], 'Mine is the default scope');
-    assert.equal(count(tab, 'allVisibleAccounts'), 5, "the context's list is read here alone — its alias, this filter and its deps, and the Owner and Assign Rep boxes' choices and their deps (§0.356)");
+    assert.deepEqual([null, 'all', 'All'].map((v) => scopeOf('accounts', v)), ['mine', 'all', 'mine'], 'Mine is the default scope');
+    assert.equal(count(tab, 'allVisibleAccounts'), 6, "the context's list is read here alone — its alias, this filter and its deps, the hidden ticks' count (§0.374), and the Owner and Assign Rep boxes' choices and their deps (§0.356)");
     // The one list feeds the rest of the tab, as it stands; every other read of the app's lists here: THE GUARD (T8).
     for (const line of [
         '        let list = visibleAccounts;',
         '        const c = { all: visibleAccounts.length, hot: 0, warm: 0, cool: 0, cold: 0, recent: 0 };',
         '        const s = accountStandings(visibleAccounts.map(a => a.id), links, { deals: opportunities, activities, tasks });',
-        '    const toggleSelectAll = () => setSelectedIds(prev => prev.length === filtered.length ? [] : filtered.map(a => a.id));',
+        '    const shown = view === \'business\' ? inBook(filtered, a => warmthMap[a.id]) : filtered;',
+        '    const toggleSelectAll = () => setSelectedIds(prev => toggleAllShown(shown, prev));',
         '        const rows = exportOrder(view, filtered, sortedFiltered, sortField).map(a => {',   // in the view's order (state §0.339)
     ]) once(tab, line);
     // One place since §0.230 — the panel was drawn twice, the header's copy and the toolbar's.
@@ -184,7 +189,7 @@ const CT_LIST = [
     ind(8, "return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;"),
     ind(4, '}, [scope, allVisibleContacts, myIdHere, activeOrgId]);'),
 ];
-const CT_SCOPE = ind(4, "const [scope, setScope] = useState(() => localStorage.getItem('tab:contacts:scope') === 'all' ? 'all' : 'mine');");
+const CT_SCOPE = ind(4, "const [scope, setScopePersist] = useTabScope('contacts', activeOrgId);   // kept per org (state §0.374)");
 
 test("T2 — the Contacts tab: a merged-away contact is not listed, in All or in Mine (the default scope); its rows, counts, Company view, Select all and Export read this one list — and a Select all never sends the Admin's one-request clear over a merged-away contact (run as written)", () => {
     const tab = code(read('src/Tabs/ContactsTab.jsx'));
@@ -207,12 +212,12 @@ test("T2 — the Contacts tab: a merged-away contact is not listed, in All or in
     assert.ok(before('all').includes('con_lee_dup') && before('mine').includes('con_lee_dup'),
         'the old lines list the merged-away Lee Ng in All and in Mine');
     once(tab, CT_SCOPE);
-    assert.deepEqual([null, 'all', 'All'].map((v) => scopeOf(CT_SCOPE, 'tab:contacts:scope', v)), ['mine', 'all', 'mine'], 'Mine is the default scope');
-    assert.equal(count(tab, 'allVisibleContacts'), 3, "the context's list is read here alone — its alias, this filter and its deps");
+    assert.deepEqual([null, 'all', 'All'].map((v) => scopeOf('contacts', v)), ['mine', 'all', 'mine'], 'Mine is the default scope');
+    assert.equal(count(tab, 'allVisibleContacts'), 4, "the context's list is read here alone — its alias, this filter and its deps, and the hidden ticks' count (§0.374)");
     // The one list feeds the rest of the tab, as it stands; every other read of the app's lists here: THE GUARD (T8).
     for (const line of [
         '        let list = visibleContacts;',
-        '    const toggleSelectAll = ()  => setSelectedIds(prev => prev.length === sorted.length ? [] : sorted.map(c => c.id));',
+        '    const toggleSelectAll = ()  => setSelectedIds(prev => toggleAllShown(sorted, prev));',
         '    }, [visibleContacts, search, contactsSortBy]);',
     ]) once(tab, line);
     assert.ok(tab.includes('        const csvRows = sorted.map(c => ['), 'Export: the list shown');

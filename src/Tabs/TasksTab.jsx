@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
+import { useTabScope } from '../hooks/useTabScope.js';
 import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
@@ -514,8 +515,7 @@ export default function TasksTab() {
     // and §0A000.8 were cached DATA). An unrecognised stored value renders as
     // Mine rather than leaving the segmented control with no active state
     // (§16's unmatched-select rule).
-    const [scope,  setScope]  = useState(() => localStorage.getItem('tab:tasks:scope') === 'all' ? 'all' : 'mine');
-    const setScopePersist     = v => { setScope(v); localStorage.setItem('tab:tasks:scope', v); };
+    const [scope, setScopePersist] = useTabScope('tasks', activeOrgId);   // kept per org (state §0.374)
     // The date range is a preference too (Jeff, 14 Sep: All time reset to the default on
     // every return) — persisted like scope, validated on read (§16's unmatched-select rule).
     const TASK_RANGES = ['today', 'week', 'month', 'all'];

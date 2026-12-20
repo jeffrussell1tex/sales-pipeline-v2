@@ -138,7 +138,7 @@ test('contacts: the tab\'s row menus and bulk Delete call the hook', () => {
     // Moved pin (§0.274): no `admin` — a Delete goes by id, whoever presses it.
     assert.ok(src.includes('const handleDeleteOne = (contact) => handleDeleteContacts([contact.id]);'));
     assert.ok(!src.includes('admin: userRole'), 'the tab asks for no clear');
-    assert.ok(src.includes('handleDeleteContacts(selectedIds, {'));
+    assert.ok(src.includes('const ids = ticked.map(c => c.id);') && src.includes('        handleDeleteContacts(ids, {'), 'the ticked rows on screen (§0.374)');
     assert.ok(!/method:\s*'DELETE'/.test(src), 'the tab sends no DELETE of its own');
 });
 
@@ -159,9 +159,9 @@ test('accounts: an account with an open deal is kept; its sub-accounts move to t
 test('accounts: Select and Delete are an Admin\'s — the server deletes an account for an Admin only', () => {
     const src = read('src/Tabs/AccountsTab.jsx');
     assert.ok(src.includes("const isAdmin    = userRole === 'Admin';"));
-    assert.ok(src.includes('{isAdmin && selectMode && selectedIds.length > 0 && ('));
+    assert.ok(src.includes('{isAdmin && selectMode && ticked.length > 0 && ('));
     assert.ok(src.includes('{isAdmin && (   // Select serves Delete alone'));
-    assert.ok(src.includes('handleDeleteAccounts(selectedIds, { onConfirm: () => { setSelectedIds([]); setSelectMode(false); } });'));
+    assert.ok(src.includes('const ids = ticked.map(a => a.id);\n        handleDeleteAccounts(ids, {'), 'the ticked rows on screen (§0.374)');
     assert.ok(!/method:\s*'DELETE'/.test(src), 'the tab sends no DELETE of its own');
 });
 
@@ -176,8 +176,8 @@ test('deals: confirmed, one DELETE each by id, no Undo — and an Admin\'s', () 
     assert.ok(fn.includes("const r = await dbWrite(`/.netlify/functions/opportunities?id=${encodeURIComponent(o.id)}`, { method: 'DELETE' });"));
     assert.ok(!fn.includes('softDelete('), 'no Undo: a deal re-POSTed is a new deal to the server');
     const pipeline = read('src/Tabs/PipelineTab.jsx');
-    assert.ok(pipeline.includes('{isAdmin && selectableView && selectMode && selectedOpps.length > 0 && ('), 'and where rows can be ticked (§0.179)');
-    assert.ok(pipeline.includes('onClick={() => handleDeleteDeals(selectedOpps, { onConfirm: () => { setSelectedOpps([]); setSelectMode(false); } })}'), 'the ids, not the deals');
+    assert.ok(pipeline.includes('{isAdmin && selectableView && selectMode && ticked.length > 0 && ('), 'and where rows can be ticked (§0.179)');
+    assert.ok(pipeline.includes('const ids = ticked.map(o => o.id);\n        handleDeleteDeals(ids, {') && pipeline.includes('onClick={deleteTicked}'), 'the ids, not the deals');
     assert.ok(!pipeline.includes('handleDelete(opp)'), 'the deal handed over as an id');
     assert.ok(!read('src/components/FunnelView.jsx').includes('handleDelete'), 'the prop it never called');
 });

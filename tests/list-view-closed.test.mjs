@@ -19,7 +19,7 @@ test('ListView shows the deals the tab handed it — no closed-stage filter of i
     const s = code(read('src/components/ListView.jsx'));
     assert.ok(s.includes('    const listOpps = pipelineFilteredOpps;'), 'the list is the filtered set, closed deals included when the filter asked for them');
     assert.ok(!s.includes("!['Closed Won', 'Closed Lost'].includes(o.stage)"), 'the unconditional drop is gone');
-    assert.ok(s.includes('    const groups = groupByQuarter(listOpps, fiscalStart);'));
+    assert.ok(s.includes('quarterShown(listOpps, quarter, fiscalStart);'));
     assert.ok(s.includes('    if (listOpps.length === 0) {'), 'the empty state keys on the same set');
 });
 

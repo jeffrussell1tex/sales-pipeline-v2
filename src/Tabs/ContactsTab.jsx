@@ -2,6 +2,8 @@ import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import ReactDOM from 'react-dom';
 import { useApp } from '../AppContext';
+import { useTabScope } from '../hooks/useTabScope.js';
+import { tickedIds, hiddenTicksWords, allTicked, toggleAllShown } from '../utils/tickedRows.js';
 import { canEditCrm } from '../utils/roles.js';
 import { activeDealsOf } from '../utils/contactDeals.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
@@ -143,7 +145,7 @@ function TableHeader({ selectMode, selectedIds, sorted, toggleSelectAll }) {
         }}>
             {selectMode && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={toggleSelectAll}>
-                    <div style={{ width: 14, height: 14, borderRadius: T.r, border: `1.5px solid ${selectedIds.length === sorted.length && sorted.length > 0 ? T.ink : T.borderStrong}`, background: selectedIds.length === sorted.length && sorted.length > 0 ? T.ink : 'transparent', cursor: 'pointer' }} />
+                    <div style={{ width: 14, height: 14, borderRadius: T.r, border: `1.5px solid ${allTicked(sorted, selectedIds) ? T.ink : T.borderStrong}`, background: allTicked(sorted, selectedIds) ? T.ink : 'transparent', cursor: 'pointer' }} />
                 </div>
             )}
             <div style={{ paddingLeft: 2 }}>Name</div>
@@ -658,8 +660,7 @@ export default function ContactsTab() {
     // the unassigned, in the org — nothing for a viewer with no member record
     // here, said beside the list (Jeff, 14 Dec: "None, say why"). Unassigned
     // rows stay visible under Mine, matching the server's read policy.
-    const [scope, setScope] = useState(() => localStorage.getItem('tab:contacts:scope') === 'all' ? 'all' : 'mine');
-    const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:contacts:scope', v); };
+    const [scope, setScopePersist] = useTabScope('contacts', activeOrgId);   // kept per org (state §0.374)
     // A merged-away contact leaves the tab (state §0.206 — Jeff, 16 Oct: "Hide contacts too"): its rows, counts,
     // letters, Company view, Select all and Export read this one list. The app's list keeps it — a deal's committee
     // and a chip name its survivor through it, a name only it holds, typed as a task's contact, is refused naming its
@@ -784,15 +785,20 @@ export default function ContactsTab() {
     // deleted at once, with no confirm and no open-deal check, and the bulk Delete
     // skipped the check.
     const handleDeleteOne = (contact) => handleDeleteContacts([contact.id]);   // by id, an Admin's too (state §0.274)
+    // It acts on the ticked rows on screen alone (state §0.374, guide §18b187 rule 2); one the search or the scope hides
+    // keeps its tick, and the bar says how many.
+    const { rows: ticked, hidden: hiddenTicks } = tickedIds(sorted, selectedIds, unarchived(allVisibleContacts));
     const handleDeleteSelected = () => {
-        if (!selectedIds.length) return;
-        handleDeleteContacts(selectedIds, {
-            onConfirm: () => { setSelectedIds([]); setSelectMode(false); },
-        });
+        if (!ticked.length) return;
+        const ids = ticked.map(c => c.id);
+        handleDeleteContacts(ids, { onConfirm: () => {
+            setSelectedIds(prev => prev.filter(id => !ids.includes(id)));
+            if (!hiddenTicks) setSelectMode(false);
+        } });
     };
 
     const toggleSelect    = id  => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-    const toggleSelectAll = ()  => setSelectedIds(prev => prev.length === sorted.length ? [] : sorted.map(c => c.id));
+    const toggleSelectAll = ()  => setSelectedIds(prev => toggleAllShown(sorted, prev));
 
     const handleExport = () => {
         // Buyer Persona, not Role (state §0.337; Jeff, 7 Dec: "Buyer Persona"): a contact has no role — the column was
@@ -865,9 +871,10 @@ export default function ContactsTab() {
                     </div>
 
                     {/* Delete (select mode) */}
-                    {canEdit && selectableLayout && selectMode && selectedIds.length > 0 && (
+                    {canEdit && selectableLayout && selectMode && hiddenTicks > 0 && <span role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans, alignSelf: 'center' }}>{hiddenTicksWords(hiddenTicks)}</span>}
+                    {canEdit && selectableLayout && selectMode && ticked.length > 0 && (
                         <button onClick={handleDeleteSelected} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px', background: T.danger, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
-                            Delete ({selectedIds.length})
+                            Delete ({ticked.length})
                         </button>
                     )}
 

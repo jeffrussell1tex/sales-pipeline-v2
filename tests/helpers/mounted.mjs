@@ -52,7 +52,8 @@ export function page({ innerWidth = 1400, innerHeight = 900 } = {}) {
     return { listening: (t) => on[t]?.size || 0, size: (w, h) => Object.assign(window, { innerWidth: w, innerHeight: h }), fire: (t, e = {}) => [...(on[t] || [])].forEach((f) => f(e)) };
 }
 
-export function mount(elementOf) {
+/** `nodeOf(type, props)`: what stands behind a ref on a drawn element, for a screen that measures or listens on its own. */
+export function mount(elementOf, { nodeOf } = {}) {
     const own = { places: new Map(), effects: [], given: [], dirty: false, tree: null };
     const draw = (el, place, seen) => {
         if (el == null || typeof el === 'boolean') return [];
@@ -61,6 +62,7 @@ export function mount(elementOf) {
         let { type } = el; const { props } = el;
         if (type?.$$typeof === Symbol.for('react.memo')) type = type.type;
         if (type === React.Fragment) return draw(props.children, place, seen);
+        if (typeof type === 'string' && nodeOf && el.ref && typeof el.ref === 'object') el.ref.current ??= nodeOf(type, props);
         if (typeof type === 'string') return [{ type, props, children: draw(props.children, `${place}>${type}`, seen) }];
         const context = type?._context || (type?.$$typeof === Symbol.for('react.context') ? type : null);
         if (context) { own.given.push([context, props.value]); try { return draw(props.children, `${place}>ctx`, seen); } finally { own.given.pop(); } }

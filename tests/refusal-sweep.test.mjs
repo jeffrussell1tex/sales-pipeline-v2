@@ -354,9 +354,8 @@ test('Part 1a/1b/1d: WIRING — the drag writes through dbWrite and says a refus
     // 1b (Q2): the card is draggable, and a drag starts, only for canEdit — canEditCrm, PipelineTab's.
     assert.equal(count(k, 'draggable={canEdit}'), 1);
     assert.ok(!/\bdraggable\s*\n/.test(k) && !/\bdraggable\s*=\s*\{\s*true\s*\}/.test(k), 'REGRESSION: every card draggable');
-    assert.ok(k.includes('onDragStart={() => { if (canEdit) setKanbanDragging({ oppId: opp.id, fromStage: stage }); }}'));
-    assert.ok(k.includes('onTouchStart={() => { if (canEdit) setKanbanDragging({ oppId: opp.id, fromStage: stage }); }}'));
-    assert.equal(count(k, 'setKanbanDragging({'), 2, 'no other start');
+    assert.ok(/onDragStart=\{\(e\) => \{\n +if \(!canEdit\) return;\n/.test(k) && k.includes('if (!canEdit || !boardRef.current) return undefined;\n        return attachTouchDrag('), 'the mouse, and the finger (§0.374)');
+    assert.equal(count(k, 'setKanbanDragging({'), 1, 'no other start');
     assert.ok(k.includes('    canEdit = false,'), 'a board not told may not drag');
     const p = code(read('src/Tabs/PipelineTab.jsx'));
     assert.ok(p.includes('const canEdit    = canEditCrm(userRole);'));

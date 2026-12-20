@@ -46,9 +46,9 @@ test('THE GUARD — every Select toggle under src is one this suite checks', () 
 test('Pipeline: Select and Delete (N) are offered where rows tick — not in Forecast, not on a phone; entering Forecast leaves Select mode', () => {
     const src = read('src/Tabs/PipelineTab.jsx');
     assert.ok(src.includes("const selectableView = pipelineView !== 'forecast';"));
-    assert.ok(src.includes('{isAdmin && selectableView && selectMode && selectedOpps.length > 0 && (\n                        <button className="spt-pipeline-select"'), 'Delete (N)');
+    assert.ok(src.includes('{isAdmin && selectableView && selectMode && ticked.length > 0 && (\n                        <button className="spt-pipeline-select"'), 'Delete (N)');
     assert.ok(src.includes('{isAdmin && selectableView && (\n                        <button className="spt-pipeline-select"\n                            onClick={() => { setSelectMode(m => !m); setSelectedOpps([]); }}'), 'the Select toggle');
-    assert.ok(src.includes("onClick={() => { setPipelineView(v.id); setFunnelExpandedStage(null); if (v.id === 'forecast') { setSelectMode(false); setSelectedOpps([]); } }}"), 'into Forecast, out of Select mode');
+    assert.ok(src.includes("onClick={() => { setPipelineView(v.id); setFunnelOpen({}); if (v.id === 'forecast') { setSelectMode(false); setSelectedOpps([]); } }}"), 'into Forecast, out of Select mode');
     assert.ok(!src.includes('listGridCols'), 'the unused grid is gone');
     // Each view Select shows in takes the selection.
     for (const view of ['ListView', 'FunnelView', 'KanbanView']) {
@@ -73,7 +73,7 @@ test('Pipeline List view: Select mode leads with a checkbox column, and a click 
     assert.ok(src.includes('onClick={() => (selectMode ? onToggleSelect(opp.id) : onEdit(opp))}'));
     assert.ok(src.includes("            {selectMode && (\n                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}\n                    onClick={e => { e.stopPropagation(); onToggleSelect(opp.id); }}>"), 'the checkbox, in Select mode only');
     assert.ok(src.includes("background: isSelected ? 'rgba(42,38,34,0.05)' : hover ? T.surface2 : 'transparent',"), 'a ticked row reads as ticked');
-    assert.ok(src.includes('export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode = false, selectedOpps = [], setSelectedOpps }) {'));
+    assert.ok(src.includes('export default function ListView({ pipelineFilteredOpps, handleEdit, quarter = null, setQuarter, selectMode = false, selectedOpps = [], setSelectedOpps }) {'));
     assert.ok(src.includes('const toggleSelect = (id) => setSelectedOpps && setSelectedOpps(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));'));
     assert.ok(src.includes('                                    selectMode={selectMode}\n                                    isSelected={selectedOpps.includes(opp.id)}\n                                    onToggleSelect={toggleSelect}'), 'each row its own state');
     assert.ok(src.includes('<TableHeader canSeeAll={canSeeAll} selectMode={selectMode}/>'));
@@ -92,7 +92,7 @@ test('Kanban: a card\'s checkbox shows in Select mode only', () => {
 test('Contacts: Select and Delete (N) are the name-sorted list\'s; choosing Company leaves Select mode', () => {
     const src = read('src/Tabs/ContactsTab.jsx');
     assert.ok(src.includes("const selectableLayout = contactsSortBy !== 'company';"));
-    assert.ok(src.includes('{canEdit && selectableLayout && selectMode && selectedIds.length > 0 && ('), 'Delete (N)');
+    assert.ok(src.includes('{canEdit && selectableLayout && selectMode && ticked.length > 0 && ('), 'Delete (N)');
     assert.ok(src.includes('{canEdit && selectableLayout && (\n                        <button onClick={() => { setSelectMode(m => !m); setSelectedIds([]); }}'), 'the Select toggle');
     assert.ok(src.includes("        setContactsSortBy(key);\n        if (key === 'company') { setSelectMode(false); setSelectedIds([]); }"), 'into Company, out of Select mode');
     assert.ok(src.includes('setContactsSortBy={chooseSort}'), 'the sort tabs choose through it');

@@ -32,14 +32,6 @@ export const leadFound = (lead, search) => {
     return !q || [lead.first, lead.last, lead.company, lead.title].join(' ').toLowerCase().includes(q);
 };
 
-// The ticked rows a press acts on: those in the list on screen, in its order (Jeff, 19 Dec: "Only ticked rows you can see").
-// `hidden`: how many more of the org's leads are ticked and not in it — left as they are, and said; one deleted since is none.
-export function tickedIn(shown, selected, all) {
-    const rows = shown.filter((l) => selected[l.id]);
-    return { rows, hidden: all.filter((l) => selected[l.id]).length - rows.length };
-}
-export const hiddenTicksWords = (n) => (n > 0 ? `${n} more ticked, not shown here — left as ${n === 1 ? 'it is' : 'they are'}` : '');
-
 // What a bulk Convert says: one deal window opens at a time (state §0.253). `rest`: the rows that can still convert;
 // `converted`: the ticked rows that are Converted already — apart, never counted among those left to convert.
 export function bulkConvertWords(rest, converted) {

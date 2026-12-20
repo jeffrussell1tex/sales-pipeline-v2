@@ -11,6 +11,7 @@ import { SPTable, SPDrag } from './shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { todayLocal } from '../../../utils/dateLocal';
 import { useApp } from '../../../AppContext';
+import { carryDrag } from '../../../utils/dragData.js';
 import { isOpenDeal } from '../../../utils/contactDeals.js';
 import { pipelinesOf, entriesOf, defaultPipelineOf, pipelineCounts, withDefaultMarked, PIPELINE_COLORS } from '../../../utils/pipelines.js';
 
@@ -406,7 +407,7 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                         {pipelines.map((p,i) => (
                             <div key={p.id}
                                 draggable
-                                onDragStart={() => setDragPipelineIdx(i)}
+                                onDragStart={e => { carryDrag(e, 'pipeline', p.id); setDragPipelineIdx(i); }}
                                 onDragOver={e => { e.preventDefault(); setDragOverPipelineIdx(i); }}
                                 onDragEnd={() => { setDragPipelineIdx(null); setDragOverPipelineIdx(null); }}
                                 onDrop={e => { e.preventDefault(); handlePipelineDrop(dragPipelineIdx, i); setDragPipelineIdx(null); setDragOverPipelineIdx(null); }}
@@ -521,7 +522,7 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                             {(selected?.stages||[]).map((s,i) => (
                                 <div key={s}
                                     draggable
-                                    onDragStart={() => setDragStageIdx(i)}
+                                    onDragStart={e => { carryDrag(e, 'stage', s); setDragStageIdx(i); }}
                                     onDragOver={e => { e.preventDefault(); setDragOverStageIdx(i); }}
                                     onDragEnd={() => { setDragStageIdx(null); setDragOverStageIdx(null); }}
                                     onDrop={e => { e.preventDefault(); handleStageDrop(dragStageIdx, i); setDragStageIdx(null); setDragOverStageIdx(null); }}

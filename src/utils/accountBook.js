@@ -29,6 +29,12 @@ export function bookLanes(accounts, standingOf) {
     ];
 }
 
+// The accounts the Business Book draws: those in a lane — one may stand in three — in the list's order.
+export function inBook(accounts, standingOf) {
+    const held = new Set(bookLanes(accounts, standingOf).flatMap((lane) => lane.accts));
+    return (Array.isArray(accounts) ? accounts : []).filter((a) => held.has(a));
+}
+
 // The List view's order: A–Z while the sort is the default (Signal), else the sorted order.
 export function listOrder(filtered, sortedFiltered, sortField) {
     const list = Array.isArray(filtered) ? [...filtered] : [];

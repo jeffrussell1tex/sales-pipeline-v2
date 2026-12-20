@@ -52,7 +52,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 35 | Leads tab and lead requests — **built 20 Dec (§0.373; harness deferred)** | Claude | L | 11 |
 | 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
-| 38 | Pipeline tab follow-ups, board drags and the selection rule | Claude | L | 15 |
+| 38 | Pipeline tab follow-ups, board drags and the selection rule — **built 20 Dec (§0.374; harness deferred)** | Claude | L | 15 |
 | 39 | Settings Pipelines, stage saves and stage colours | Claude | L | 12 |
 | 40 | Deals endpoint: imports, stage races and rescore | Claude | L | 8 |
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
@@ -740,21 +740,21 @@ After: Rep-deals follow-ups A4: the other owner pickers on one role rule.
 
 From Jeff: Sticky header fix.
 
-- `1.8/smart-view-counts` — Pipeline smart views' chip counts and "My commit" read the board's list, not the filters (under All, "My commit" is everyone's) *(§1 item 8, line 736 (Filed by B5))*
-- `1.8/phone-card-smart-view` — Pipeline phone card list draws the filtered deals, not the smart view's *(§1 item 8, line 736 (Filed by B5))*
-- `1.8/pipeline-scope-key-per-org` — Pipeline Mine / All choice is one stored key for every org (tab:pipeline:scope) *(§1 item 8, line 736 (Filed by B5))*
-- `1.8/dead-pipelineFilterOptions` — Remove window.__pipelineFilterOptions (written and read by nothing) *(§1 item 8, line 736 (Filed by B5))*
-- `1.8/dead-sortheader` — Remove dead SortHeader / handleSort in the Pipeline *(§1 item 8, line 736 (Filed by B5))*
-- `1.8/saved-view-stage-held` — A saved Pipeline view's stage the list lacks is drawn as a live option, not disabled *(§1 item 8, line 736 (Filed by B5))*
-- `4.1/selection-outlives-view` — A row selection outlives the filter/scope/search/smart view that made it; Delete (N) counts hidden ticked rows *(§4.1 line 1784)*
-- `4.2/0.312-b-detached-dragend` — A card put back mid-drag fires dragend on a detached node; drag state stays, later non-file drag under the board moves that deal *(§4.2 line 1819 (b))*
-- `4.2/0.312-c-datatransfer` — Card onDragStart sets no dataTransfer data (Firefox may not start the drag); Settings → Pipelines' two drags likewise *(§4.2 line 1819 (c))*
-- `4.2/0.312-f-sort-caption` — Board caption "Sorted by urgency · last action" claims a sort the board does not do *(§4.2 line 1819 (f))*
-- `4.8/pipeline-list-sticky-header` — The Pipeline list view's sticky header never sticks; the Quarters rail's scroll never engages *(§4.8 line 5391)* Decided 15 Dec: ANSWERS-2.md Q16 A.
-- `4.2/s0301b-omitted-in-total` — An omitted deal still counts in total and weighted pipeline (Omit removes it from commit/best case only) *(§4.2 line 2516)*
-- `4.2/s0301d-smart-view-total` — With a smart view on, the Pipeline header's total counts closed deals *(§4.2 line 2516)*
-- `4.2/s0300d-list-weighted-closed` — The List's weighted (and export column) counts closed deals where a filter/preset shows them *(§4.2 line 2517)*
-- `4.2/s0299i-view-stage-gone` — A saved view naming a stage that is gone shows no deals *(§4.2 line 2525)*
+- `1.8/smart-view-counts` — Pipeline smart views' chip counts and "My commit" read the board's list, not the filters (under All, "My commit" is everyone's) *(§1 item 8, line 736 (Filed by B5))* — **done in §0.374**
+- `1.8/phone-card-smart-view` — Pipeline phone card list draws the filtered deals, not the smart view's *(§1 item 8, line 736 (Filed by B5))* — **done in §0.374**
+- `1.8/pipeline-scope-key-per-org` — Pipeline Mine / All choice is one stored key for every org (tab:pipeline:scope) *(§1 item 8, line 736 (Filed by B5))* — **done in §0.374**
+- `1.8/dead-pipelineFilterOptions` — Remove window.__pipelineFilterOptions (written and read by nothing) *(§1 item 8, line 736 (Filed by B5))* — **done in §0.374**
+- `1.8/dead-sortheader` — Remove dead SortHeader / handleSort in the Pipeline *(§1 item 8, line 736 (Filed by B5))* — **done in §0.374**
+- `1.8/saved-view-stage-held` — A saved Pipeline view's stage the list lacks is drawn as a live option, not disabled *(§1 item 8, line 736 (Filed by B5))* — **done in §0.374**
+- `4.1/selection-outlives-view` — A row selection outlives the filter/scope/search/smart view that made it; Delete (N) counts hidden ticked rows *(§4.1 line 1784)* — **done in §0.374**
+- `4.2/0.312-b-detached-dragend` — A card put back mid-drag fires dragend on a detached node; drag state stays, later non-file drag under the board moves that deal *(§4.2 line 1819 (b))* — **done in §0.374**
+- `4.2/0.312-c-datatransfer` — Card onDragStart sets no dataTransfer data (Firefox may not start the drag); Settings → Pipelines' two drags likewise *(§4.2 line 1819 (c))* — **done in §0.374**
+- `4.2/0.312-f-sort-caption` — Board caption "Sorted by urgency · last action" claims a sort the board does not do *(§4.2 line 1819 (f))* — **done in §0.374**
+- `4.8/pipeline-list-sticky-header` — The Pipeline list view's sticky header never sticks; the Quarters rail's scroll never engages *(§4.8 line 5391)* Decided 15 Dec: ANSWERS-2.md Q16 A. — **done in §0.374**
+- `4.2/s0301b-omitted-in-total` — An omitted deal still counts in total and weighted pipeline (Omit removes it from commit/best case only) *(§4.2 line 2516)* — **a question for Jeff ("Left by §0.374" (a))**
+- `4.2/s0301d-smart-view-total` — With a smart view on, the Pipeline header's total counts closed deals *(§4.2 line 2516)* — **done in §0.374**
+- `4.2/s0300d-list-weighted-closed` — The List's weighted (and export column) counts closed deals where a filter/preset shows them *(§4.2 line 2517)* — **done in §0.374**
+- `4.2/s0299i-view-stage-gone` — A saved view naming a stage that is gone shows no deals *(§4.2 line 2525)* — **done in §0.374**
 
 ### 39. Settings Pipelines, stage saves and stage colours
 

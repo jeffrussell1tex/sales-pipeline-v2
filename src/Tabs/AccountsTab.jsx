@@ -1,13 +1,15 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
+import { useTabScope } from '../hooks/useTabScope.js';
+import { tickedIds, hiddenTicksWords, allTicked, toggleAllShown } from '../utils/tickedRows.js';
 import { canEditCrm, crmReadScope } from '../utils/roles.js';
 import { T } from '../tokens.js';
 import { unarchived } from '../utils/pickLink.js';
 // Imported under another name: a standing's own `daysSince` (its key) reads beside it.
 import { daysSince as daysSinceDay, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings } from '../utils/accountRecords.js';
-import { bookLanes, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';
+import { bookLanes, inBook, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';
 import { contactsByAccount } from '../utils/mergeWindow.js';
 import { isMineOrOpen, rosterById, ownerShownOf, ownerExportName } from '../utils/recordOwner.js';
 import { UNASSIGNED, ownerChoicesOf, heldOwnerWords, ownerFilterHolds, assignRepChoicesOf, assignRepHolds, heldAssignRepWords, ownerCellOf, ownerSortKey, mineNoteOf, formerOwnedOf } from '../utils/accountOwner.js';
@@ -689,8 +691,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // the unassigned, in the org — nothing for a viewer with no member record
     // here, said beside the list (Jeff, 14 Dec: "None, say why"). Unassigned
     // rows stay visible under Mine, matching the server's read policy.
-    const [scope, setScope] = useState(() => localStorage.getItem('tab:accounts:scope') === 'all' ? 'all' : 'mine');
-    const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:accounts:scope', v); };
+    const [scope, setScopePersist] = useTabScope('accounts', activeOrgId);   // kept per org (state §0.374)
     // A merged-away account leaves the tab (state §0.206 — Jeff, 16 Oct: "Hide them"): every view, count, filter,
     // Select all and Export read this one list. The app's list keeps it — a link to it names its survivor, a name
     // only it holds, typed in the account picker, is refused naming its survivor (AccountPicker.jsx), and the
@@ -859,13 +860,21 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // The bulk Delete goes through the accounts hook's one delete path (state §0.178): a
     // confirm, an account with an open deal kept, its sub-accounts moved to the top level,
     // Undo. It skipped the open-deal check, and said "This cannot be undone." over an Undo.
+    // It acts on the ticked rows on screen alone (state §0.374, guide §18b187 rule 2): one a filter, the search, the scope
+    // or the Business Book's lanes leave out keeps its tick, and the bar says how many.
+    const shown = view === 'business' ? inBook(filtered, a => warmthMap[a.id]) : filtered;
+    const { rows: ticked, hidden: hiddenTicks } = tickedIds(shown, selectedIds, unarchived(allVisibleAccounts));
     const handleDeleteSelected = () => {
-        if (!selectedIds.length) return;
-        handleDeleteAccounts(selectedIds, { onConfirm: () => { setSelectedIds([]); setSelectMode(false); } });
+        if (!ticked.length) return;
+        const ids = ticked.map(a => a.id);
+        handleDeleteAccounts(ids, { onConfirm: () => {
+            setSelectedIds(prev => prev.filter(id => !ids.includes(id)));
+            if (!hiddenTicks) setSelectMode(false);
+        } });
     };
 
     const toggleSelect    = (id) => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-    const toggleSelectAll = () => setSelectedIds(prev => prev.length === filtered.length ? [] : filtered.map(a => a.id));
+    const toggleSelectAll = () => setSelectedIds(prev => toggleAllShown(shown, prev));
 
     // ── Export — enriched with warmth data ───────────────────
     // In the order the view draws (accountBook.js exportOrder, state §0.339): it wrote the filter's order whatever
@@ -906,7 +915,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users, formerOwned: boxChoices.formerOwned });
     const empty = { filtering, canEdit, onAdd: handleAddAccount };
     const header = {
-        selectMode, allSelected: selectedIds.length === filtered.length && filtered.length > 0, onSelectAll: toggleSelectAll,
+        selectMode, allSelected: allTicked(shown, selectedIds), onSelectAll: toggleSelectAll,
         sortField, sortDir, onSort: handleSort,
     };
     const sharedRowProps = {
@@ -992,9 +1001,10 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                     {exportingCSV === 'accounts' ? 'Exporting…' : 'Export'}
                 </button>
 
-                {isAdmin && selectMode && selectedIds.length > 0 && (
+                {isAdmin && selectMode && hiddenTicks > 0 && <span role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{hiddenTicksWords(hiddenTicks)}</span>}
+                {isAdmin && selectMode && ticked.length > 0 && (
                     <button onClick={handleDeleteSelected} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 12px', background: T.danger, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
-                        Delete ({selectedIds.length})
+                        Delete ({ticked.length})
                     </button>
                 )}
                 {isAdmin && (   // Select serves Delete alone, an Admin's (state §0.178)

@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
-import { quarterOf, quarterRange, groupByQuarter, fiscalStartOf } from '../utils/quarters';
+import { quarterRange, fiscalStartOf } from '../utils/quarters';
 import { todayLocal, calendarDays } from '../utils/dateLocal';
+import { weightedOf, totalOf, quarterShown, shownParts } from '../utils/pipelineViews.js';
 import { T } from '../tokens.js';
 import { commitStagesOf, laneReader } from '../utils/stages.js';
-import { countedProbability } from '../utils/dealProbability.js';
 import { rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 
 // ── Tokens — exact match to PipelineTab ──────────────────────
@@ -13,10 +13,8 @@ const stageColor = (s) => T.stages[s] || T.inkMuted;
 const eyebrow = { fontSize: 10, fontWeight: 700, color: T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans };
 
 function qSummary(opps, laneOf, funnelStages) {
-    const total    = opps.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0);
-    const weighted = opps.reduce((s, o) => s + (parseFloat(o.arr) || 0) * ((countedProbability(o, funnelStages) ?? 0) / 100), 0);
-    const commit   = opps.filter(o => laneOf(o) === 'commit').reduce((s, o) => s + (parseFloat(o.arr) || 0), 0);
-    return { total, weighted, commit, count: opps.length };
+    const weighted = opps.reduce((s, o) => s + weightedOf(o, funnelStages), 0);   // the open deals' alone (state §0.374)
+    return { total: totalOf(opps), weighted, commit: totalOf(opps.filter(o => laneOf(o) === 'commit')), count: opps.length, parts: shownParts(opps) };
 }
 
 function fmtMoney(n) {
@@ -257,7 +255,7 @@ function QuarterRail({ laneOf, funnelStages, groups, activeKey, onSelect, totalA
                             <div style={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: T.ink }}>
                                 {fmtMoney(s.total)}
                             </div>
-                            <div style={{ fontSize: 10, color: T.inkMuted }}>· {s.count} deals</div>
+                            <div style={{ fontSize: 10, color: T.inkMuted }}>· {s.count} deal{s.count === 1 ? '' : 's'}</div>
                         </div>
 
                         {/* Mini bar */}
@@ -272,9 +270,11 @@ function QuarterRail({ laneOf, funnelStages, groups, activeKey, onSelect, totalA
 }
 
 // ── Stat strip ────────────────────────────────────────────────
+// What its first figure totals: the quarter's deals as they are — only open ones are pipeline (state §0.374).
+const TOTAL_LABEL = { open: 'Pipeline', won: 'Won', lost: 'Lost' };
 function StatStrip({ sum, activeGroup, fiscalStart, commitStages }) {
     const cells = [
-        { label: 'Pipeline',  value: fmtMoney(sum.total),    sub: `${sum.count} deals`,         accent: T.borderStrong },
+        { label: sum.parts.length === 1 ? TOTAL_LABEL[sum.parts[0].key] : 'Shown', value: fmtMoney(sum.total),    sub: `${sum.count} deal${sum.count === 1 ? '' : 's'}`,      accent: T.borderStrong },
         { label: 'Weighted',  value: fmtMoney(sum.weighted), sub: 'probability-adjusted',        accent: T.borderStrong },
         { label: 'Commit',    value: fmtMoney(sum.commit),   sub: `marked commit, else in ${commitStages.join(' or ')}`,       accent: T.ok           },
         { label: 'Quarter',   value: activeGroup ? activeGroup.longLabel : '—',
@@ -314,9 +314,13 @@ function StatStrip({ sum, activeGroup, fiscalStart, commitStages }) {
     );
 }
 
+// The list and its rail fit the screen under the page's header, and never fall under a few rows.
+const LIST_MAX_HEIGHT = 'max(420px, 72vh)';
+
 // ── ListView — exported component ─────────────────────────────
 // Props passed from PipelineTab, same pattern as KanbanView/FunnelView.
-export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode = false, selectedOpps = [], setSelectedOpps }) {
+// `quarter` is the one picked, the tab's: what Delete (N) acts on is what this list draws (state §0.374).
+export default function ListView({ pipelineFilteredOpps, handleEdit, quarter = null, setQuarter, selectMode = false, selectedOpps = [], setSelectedOpps }) {
     const { canSeeAll, dealScoreOf, settings } = useApp();
     const toggleSelect = (id) => setSelectedOpps && setSelectedOpps(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
     const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
@@ -334,24 +338,11 @@ export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode 
     // the current filter." under a header counting six (Jeff, 11 Sep).
     const listOpps = pipelineFilteredOpps;
 
-    // Group by close quarter using forecastedCloseDate
-    const groups = groupByQuarter(listOpps, fiscalStart);
-
-    // Determine current calendar quarter key
-    const todayIso  = todayLocal();
-    const currentQk = quarterOf(todayIso, fiscalStart);
-    const currentKey = currentQk ? currentQk.key : null;
-
-    // Default active quarter: current quarter if it has deals, else first group
-    const defaultKey = groups.find(g => g.key === currentKey)?.key || groups[0]?.key || null;
-    const [activeKey, setActiveKey] = useState(defaultKey);
-
-    // If the active quarter disappears from the filtered set (e.g. smart view changes),
-    // fall back gracefully. We derive this on every render — no stale state.
-    const validKey    = groups.find(g => g.key === activeKey)?.key || groups[0]?.key || null;
-    const activeGroup = groups.find(g => g.key === validKey) || null;
-    const sum         = activeGroup ? qSummary(activeGroup.opps, laneOf, funnelStages) : { total: 0, weighted: 0, commit: 0, count: 0 };
-    const totalAll    = listOpps.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0);
+    // Grouped by close quarter; the one open is the one picked while it has deals, else this quarter, else the first —
+    // worked out on every render, so a quarter a filter empties falls back with no stale state.
+    const { groups, currentKey, group: activeGroup } = quarterShown(listOpps, quarter, fiscalStart);
+    const sum         = qSummary(activeGroup?.opps ?? [], laneOf, funnelStages);
+    const totalAll    = totalOf(listOpps);
 
     // ── Empty state ───────────────────────────────────────────
     if (listOpps.length === 0) {
@@ -363,15 +354,17 @@ export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode 
     }
 
     return (
-        <div style={{ display: 'flex', gap: 12, flex: 1, overflow: 'hidden', fontFamily: T.sans }}>
+        // Bounded by the screen (state §0.374; Jeff, 15 Dec, Q16: "List scrolls in its own box"): the table scrolls under its
+        // header, and the quarters in their rail. With no height of their own neither ever scrolled, and the header left with the page.
+        <div style={{ display: 'flex', gap: 12, maxHeight: LIST_MAX_HEIGHT, overflow: 'hidden', fontFamily: T.sans }}>
 
             {/* Quarter rail */}
             <QuarterRail
                 laneOf={laneOf}
                 funnelStages={settings?.funnelStages}
                 groups={groups}
-                activeKey={validKey}
-                onSelect={setActiveKey}
+                activeKey={activeGroup?.key ?? null}
+                onSelect={setQuarter}
                 totalAll={totalAll}
                 currentKey={currentKey}
                 fiscalStart={fiscalStart}
@@ -383,8 +376,8 @@ export default function ListView({ pipelineFilteredOpps, handleEdit, selectMode 
                 {/* Stat strip */}
                 <StatStrip sum={sum} activeGroup={activeGroup} fiscalStart={fiscalStart} commitStages={commitStages}/>
 
-                {/* Table */}
-                <div style={{
+                {/* Table: a quarter's own box (the key), so one picked opens at its top, not where the last was scrolled to */}
+                <div key={activeGroup?.key} style={{
                     background: T.surface,
                     border: `1px solid ${T.border}`,
                     borderRadius: T.rMd,

@@ -7,6 +7,9 @@ import { T } from '../tokens.js';
 import { todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
 import { stagesDrawn } from '../utils/stages.js';
 import { dropStageAtPoint } from '../utils/boardDrop.js';
+import { columnsOf, dropStagesOf } from '../utils/pipelineViews.js';
+import { carryDrag } from '../utils/dragData.js';
+import { attachTouchDrag } from '../utils/touchDrag.js';
 import { probabilityAfterMove } from '../utils/dealProbability.js';
 
 // ── Tokens — exact match to TOKENS in mockup ─────────────────
@@ -185,6 +188,7 @@ const inFixedLayer = (node) => {
 // ── Main KanbanView ──────────────────────────────────────────
 export default function KanbanView({
     pipelineFilteredOpps,
+    lostColumn = false,   // the Stage filter asks for Closed Lost (state §0.374, Q13)
     kanbanDragging,
     kanbanDragOver,
     setKanbanDragging,
@@ -265,8 +269,9 @@ export default function KanbanView({
     };
 
     // A column for each of the org's stages but Closed Lost, and for any other stage a deal here is in: a deal in a stage
-    // off the list written into the app had no column (state §0.299).
-    const visibleStages = stagesDrawn(stages, pipelineFilteredOpps).filter(s => s !== 'Closed Lost');
+    // off the list written into the app had no column (state §0.299). Closed Lost has one while the Stage filter asks for it
+    // (state §0.374), and takes no card: a deal is lost with its reason, in its window.
+    const visibleStages = columnsOf(stagesDrawn(stages, pipelineFilteredOpps), lostColumn);
 
     // A drop anywhere on the screen at or under the board's top lands in the column under the pointer by x (state §0.312;
     // Jeff, 30 Nov: "A user needs to be able to drag a deal anywhere on the screen and drop it in a new column and have it
@@ -279,29 +284,43 @@ export default function KanbanView({
     // (inFixedLayer): no deal moves behind a popup. The drag's end is heard on the document too (the review, §0.312).
     const boardRef = React.useRef(null);
     const dragRef = React.useRef(null);
-    dragRef.current = { drawn: visibleStages, listed: stages, over: setKanbanDragOver, drop: handleKanbanDrop, end: setKanbanDragging };
+    dragRef.current = { drawn: visibleStages, listed: dropStagesOf(stages), over: setKanbanDragOver, drop: handleKanbanDrop, end: setKanbanDragging };
+    const stageUnder = React.useCallback((x, y) => {
+        const el = boardRef.current;
+        const layer = el && document.elementFromPoint(x, y);
+        if (!el || (layer && !el.contains(layer) && inFixedLayer(layer))) return null;
+        const { drawn, listed } = dragRef.current;
+        return dropStageAtPoint({ x, y }, el.getBoundingClientRect(), [...el.children].map((c) => c.getBoundingClientRect()), drawn, listed);
+    }, []);
+    const endDrag = React.useCallback(() => { dragRef.current.over(null); dragRef.current.end(null); }, []);
     React.useEffect(() => {
         if (!kanbanDragging) return undefined;
-        const stageAt = (e) => {
-            const el = boardRef.current;
-            if (!el || [...(e.dataTransfer?.types || [])].includes('Files')) return null;
-            const layer = document.elementFromPoint(e.clientX, e.clientY);
-            if (layer && !el.contains(layer) && inFixedLayer(layer)) return null;
-            const { drawn, listed } = dragRef.current;
-            return dropStageAtPoint({ x: e.clientX, y: e.clientY }, el.getBoundingClientRect(), [...el.children].map((c) => c.getBoundingClientRect()), drawn, listed);
-        };
+        const stageAt = (e) => ([...(e.dataTransfer?.types || [])].includes('Files') ? null : stageUnder(e.clientX, e.clientY));
         const onOver = (e) => { const stage = stageAt(e); dragRef.current.over(stage); if (stage) e.preventDefault(); };
         const onDrop = (e) => { const stage = stageAt(e); if (!stage) return; e.preventDefault(); dragRef.current.drop(stage); };
-        const onEnd = () => { dragRef.current.over(null); dragRef.current.end(null); };
         document.addEventListener('dragover', onOver);
         document.addEventListener('drop', onDrop);
-        document.addEventListener('dragend', onEnd);
+        document.addEventListener('dragend', endDrag);
         return () => {
             document.removeEventListener('dragover', onOver);
             document.removeEventListener('drop', onDrop);
-            document.removeEventListener('dragend', onEnd);
+            document.removeEventListener('dragend', endDrag);
         };
     }, [kanbanDragging]);
+
+    // A finger drags a card by a long press (state §0.374; Jeff, 15 Dec, Q14), read by the mouse's own rule: the column under
+    // it by x. A drag began at the first touch, so a swipe on a card could not scroll the board, and it landed the card in the
+    // column the finger began in.
+    React.useEffect(() => {
+        if (!canEdit || !boardRef.current) return undefined;
+        return attachTouchDrag(boardRef.current, {
+            cardAt: (node) => { const at = node.closest?.('[data-deal]'); return at ? { oppId: at.dataset.deal, fromStage: at.dataset.stage } : null; },
+            start: (card) => dragRef.current.end(card),
+            over: ({ x, y }) => dragRef.current.over(stageUnder(x, y)),
+            drop: ({ x, y }) => { const stage = stageUnder(x, y); if (stage) dragRef.current.drop(stage); else endDrag(); },
+            cancel: endDrag,
+        });
+    }, [canEdit]);
 
     return (
         // Matches PV1Kanban layout exactly: flex row, gap 10, padding 0 24px 24px, overflowX auto
@@ -322,9 +341,7 @@ export default function KanbanView({
                 return (
                     <div
                         key={stage}
-                        // A mouse drop is the document's while a deal is dragged (above, §0.312): a column's own as well would send a second PUT for one drop.
-                        onTouchMove={e => { if (!stages.includes(stage)) return; e.preventDefault(); setKanbanDragOver(stage); }}
-                        onTouchEnd={() => { if (stages.includes(stage)) handleKanbanDrop(stage); }}
+                        // A drop is the document's, or the touch's, while a deal is dragged (above, §0.312, §0.374): a column's own as well would send a second PUT for one drop.
                         style={{ width: 200, flexShrink: 0 }}>
 
                         {/* Lane header — from PV1Kanban in mockup */}
@@ -358,11 +375,18 @@ export default function KanbanView({
                             {colOpps.map(opp => (
                                 <div
                                     key={opp.id}
+                                    data-deal={opp.id}
+                                    data-stage={stage}
                                     draggable={canEdit}
-                                    onDragStart={() => { if (canEdit) setKanbanDragging({ oppId: opp.id, fromStage: stage }); }}
-                                    onDragEnd={() => { setKanbanDragging(null); setKanbanDragOver(null); }}
-                                    onTouchStart={() => { if (canEdit) setKanbanDragging({ oppId: opp.id, fromStage: stage }); }}
-                                    onTouchEnd={() => { setKanbanDragging(null); setKanbanDragOver(null); }}>
+                                    // The end is heard on the card's own node (state §0.374): a card put back mid-drag is drawn anew, and the old
+                                    // node's end reaches neither React nor the document — the drag state stayed, and a later drag moved that deal.
+                                    onDragStart={(e) => {
+                                        if (!canEdit) return;
+                                        carryDrag(e, 'deal', opp.id);
+                                        e.currentTarget.addEventListener('dragend', endDrag, { once: true });
+                                        setKanbanDragging({ oppId: opp.id, fromStage: stage });
+                                    }}
+                                    style={{ WebkitTouchCallout: 'none' }}>
                                     <KanbanCard
                                         opp={opp}
                                         isSelected={selectedOpps.includes(opp.id)}

@@ -102,21 +102,19 @@ test('the board hears the drag on the document while a deal of its own is dragge
     const k = code(read('src/components/KanbanView.jsx'));
     assert.equal(count(k, "import { dropStageAtPoint } from '../utils/boardDrop.js';"), 1);
     assert.equal(count(k, '    const boardRef = React.useRef(null);\n    const dragRef = React.useRef(null);\n'), 1, 'refs that live as long as the board');
-    assert.equal(count(k, '    dragRef.current = { drawn: visibleStages, listed: stages, over: setKanbanDragOver, drop: handleKanbanDrop, end: setKanbanDragging };'), 1, 'the columns as drawn and the org\'s list (§0.299), read fresh each drag event');
+    assert.equal(count(k, '    dragRef.current = { drawn: visibleStages, listed: dropStagesOf(stages), over: setKanbanDragOver, drop: handleKanbanDrop, end: setKanbanDragging };'), 1, 'the columns as drawn and the org\'s list (§0.299), read fresh each drag event');
     const fx = k.slice(k.indexOf('    React.useEffect(() => {\n        if (!kanbanDragging) return undefined;'), k.indexOf('    }, [kanbanDragging]);'));
     assert.ok(k.includes('    React.useEffect(() => {\n        if (!kanbanDragging) return undefined;') && k.includes('    }, [kanbanDragging]);') && fx.length > 0, 'only while a deal of this board is dragged — a file from outside meets no listener');
     for (const x of [
-        '        const stageAt = (e) => {\n            const el = boardRef.current;\n',
-        "            if (!el || [...(e.dataTransfer?.types || [])].includes('Files')) return null;",
-        '            const layer = document.elementFromPoint(e.clientX, e.clientY);\n            if (layer && !el.contains(layer) && inFixedLayer(layer)) return null;\n            const { drawn, listed } = dragRef.current;\n',
-        '            return dropStageAtPoint({ x: e.clientX, y: e.clientY }, el.getBoundingClientRect(), [...el.children].map((c) => c.getBoundingClientRect()), drawn, listed);',
+        "        const stageAt = (e) => ([...(e.dataTransfer?.types || [])].includes('Files') ? null : stageUnder(e.clientX, e.clientY));",
         '        const onOver = (e) => { const stage = stageAt(e); dragRef.current.over(stage); if (stage) e.preventDefault(); };',
         '        const onDrop = (e) => { const stage = stageAt(e); if (!stage) return; e.preventDefault(); dragRef.current.drop(stage); };',
-        '        const onEnd = () => { dragRef.current.over(null); dragRef.current.end(null); };',
-        "        document.addEventListener('dragover', onOver);\n        document.addEventListener('drop', onDrop);\n        document.addEventListener('dragend', onEnd);\n",
+        "        document.addEventListener('dragover', onOver);\n        document.addEventListener('drop', onDrop);\n        document.addEventListener('dragend', endDrag);\n",
         // The removals are what the effect hands back: a drag's listeners leave with it (the review: two drops, two PUTs).
-        "        return () => {\n            document.removeEventListener('dragover', onOver);\n            document.removeEventListener('drop', onDrop);\n            document.removeEventListener('dragend', onEnd);\n        };\n",
+        "        return () => {\n            document.removeEventListener('dragover', onOver);\n            document.removeEventListener('drop', onDrop);\n            document.removeEventListener('dragend', endDrag);\n        };\n",
     ]) assert.equal(count(fx, x), 1, x);
+    // One reading of the board for the mouse and the finger (state §0.374; run in tests/touch-drag.test.mjs).
+    assert.equal(count(k, "    const stageUnder = React.useCallback((x, y) => {\n        const el = boardRef.current;\n        const layer = el && document.elementFromPoint(x, y);\n        if (!el || (layer && !el.contains(layer) && inFixedLayer(layer))) return null;\n        const { drawn, listed } = dragRef.current;\n        return dropStageAtPoint({ x, y }, el.getBoundingClientRect(), [...el.children].map((c) => c.getBoundingClientRect()), drawn, listed);\n    }, []);\n    const endDrag = React.useCallback(() => { dragRef.current.over(null); dragRef.current.end(null); }, []);\n"), 1);
     // A release over a layer drawn over the page — a popup, a window — moves no deal behind it (the review, §0.312).
     assert.equal(count(k, "const inFixedLayer = (node) => {\n    for (let n = node; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') return true;\n    return false;\n};"), 1, 'at module scope');
     // The highlight follows the pointer: a column off the list, or above the board, clears it (the review, §0.312).
@@ -128,11 +126,8 @@ test('the board hears the drag on the document while a deal of its own is dragge
     const boardOpen = k.slice(k.indexOf('        <div ref={boardRef} style={{'), k.indexOf('            {visibleStages.map(stage => {'));
     assert.ok(!/\n {12}[{<]/.test(boardOpen.slice(boardOpen.indexOf('}}>'))), 'nothing before the map inside the board');
     // One drop, one PUT: no element holds a mouse drop handler of its own.
-    for (const x of ['onDragOver={', 'onDrop={', 'onDragLeave={', 'onDragEnter={']) assert.equal(count(k, x), 0, `REGRESSION (§0.312): ${x} — a column's would take a drop the document's handler takes too`);
-    assert.equal(count(k, 'handleKanbanDrop('), 1, 'the touch path\'s alone; the mouse drop goes through dragRef');
-    // The touch path is as it was (OPEN_ITEMS §4.2).
-    assert.equal(count(k, 'onTouchMove={e => { if (!stages.includes(stage)) return; e.preventDefault(); setKanbanDragOver(stage); }}'), 1);
-    assert.equal(count(k, 'onTouchEnd={() => { if (stages.includes(stage)) handleKanbanDrop(stage); }}'), 1);
+    for (const x of ['onDragOver={', 'onDrop={', 'onDragLeave={', 'onDragEnter={', 'onTouchStart={', 'onTouchMove={', 'onTouchEnd={']) assert.equal(count(k, x), 0, `REGRESSION (§0.312): ${x} — a column's would take a drop the document's handler takes too`);
+    assert.equal(count(k, 'handleKanbanDrop('), 0, 'the mouse and the finger both go through dragRef (§0.374)');
 });
 
 test('the suites: this file is graded by the harness', () => {

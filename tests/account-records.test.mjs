@@ -305,7 +305,7 @@ test('accountBook: each lane is the set its See all opens, Dormant says what it 
 test('the Accounts tab: its rows, lanes, filters, sort and Export read accountStandings over accountLinks — no name field, no name match', () => {
     const tab = read('src/Tabs/AccountsTab.jsx');
     once(tab, "import { accountLinks, accountStandings } from '../utils/accountRecords.js';");
-    once(tab, "import { bookLanes, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';");
+    once(tab, "import { bookLanes, inBook, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';");
     once(tab, '    const links = useMemo(() => accountLinks({ accounts, deals: opportunities, contacts }), [accounts, opportunities, contacts]);');
     once(tab, '        const s = accountStandings(visibleAccounts.map(a => a.id), links, { deals: opportunities, activities, tasks });');
     once(tab, '        const rows = exportOrder(view, filtered, sortedFiltered, sortField).map(a => {');

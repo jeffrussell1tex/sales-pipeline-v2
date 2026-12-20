@@ -565,8 +565,10 @@ One commit per verified batch; doc patch in the same commit.
   stage went out from it (THE GUARD, tests/deal-probability.test.mjs).
 - The deal window sends only the fields changed in it (`untouchedFields`, src/utils/dealForm.js), one a save of unknown end sent again too; why a deal was won or lost is the org's own list (src/utils/closeReasons.js), `won_reason` kept only while Closed Won;
   a window never exceeds its screen (`fitsScreen`) (§0.372, guide §18b186; Jeff: "Send only what changed"; THE GUARD, tests/deal-window.test.mjs).
-- A convert's deal names its lead beside it (`fromLeadId`) and the server marks the lead Converted in the same request, handing it back; converting a Converted lead asks first; a press on ticked leads reaches only those in the list on screen (`tickedIn`, src/utils/leadLists.js);
+- A convert's deal names its lead beside it (`fromLeadId`) and the server marks the lead Converted in the same request, handing it back; converting a Converted lead asks first; a press on ticked leads reaches only those in the list on screen (`tickedIn`, src/utils/tickedRows.js);
   a lead a rep's list withholds is answered as one that is not there (§0.373, guide §18b187; Jeff: "Only ticked rows you can see"; THE GUARD, tests/leads-tab.test.mjs, tests/lead-claims-server.test.mjs).
+- What the Pipeline tab shows is src/utils/pipelineViews.js's — its header, chips and notes read the deals the view draws, its Closed Lost column stands only while the Stage filter asks for it; a press on ticked rows on Accounts, Contacts, Pipeline and Leads reaches only those
+  on screen; a tab's Mine / All is its org's (`useTabScope`) (§0.374, guide §18b188; THE GUARD, tests/pipeline-views.test.mjs, tests/touch-drag.test.mjs).
 - A deal counts in the forecast by its own category, else its stage — one rule on every screen (§0.301, guide §18b144; `laneReader`, src/utils/stages.js); an
   edit leaves the category out until one was pressed in its window; an automation stores one of the four (none when its value is blank) or is refused (THE GUARD, tests/stages.test.mjs).
 - A dispatch customer is found by one rule, on the screen and the server
@@ -837,8 +839,8 @@ One commit per verified batch; doc patch in the same commit.
   stage (§0.240).
 - A mouse drop on the Pipeline board lands anywhere at or under its top: the column under
   the pointer by x, across the whole window (`dropStageAtPoint`, src/utils/boardDrop.js);
-  above it a cancel; never a file, never over a popup; the touch drag is unchanged
-  (OPEN_ITEMS §4.2) (§0.312; Jeff, 30 Nov: "drag a deal anywhere on the screen"; THE
+  above it a cancel; never a file, never over a popup; a finger drags by a long press
+  (§0.374) (§0.312; Jeff, 30 Nov: "drag a deal anywhere on the screen"; THE
   GUARD, tests/board-drop.test.mjs; guide §18b142 rule 2). Board drags are checked in
   Jeff's Chrome — the app's browser pane delivers no native drop.
 - A danger confirm that is not a delete names its own button

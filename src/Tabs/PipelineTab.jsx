@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { useApp } from '../AppContext';
+import { useTabScope } from '../hooks/useTabScope.js';
 import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 // "Score all deals": who may ask Claude, and what a deal keeps of an answer (state §0.238).
 import { isoLocal, todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
 import { defaultPipelineOf } from '../utils/pipelines.js';
 import { stagesDrawn, laneReader } from '../utils/stages.js';
-import { countedProbability } from '../utils/dealProbability.js';
+import { fiscalStartOf } from '../utils/quarters';
+// What the tab shows of the deals its filters leave (state §0.374): the smart views, the header, each view's rows, a stage that is gone.
+import { standsOpen, weightedOf, totalOf, inPreset, shownParts, partWords, partTotalWords, lostColumnIn, drawnIn, rowsOnScreen, stageFilterNote, heldStageOfView, heldStageWords, NO_MEMBER_COMMIT } from '../utils/pipelineViews.js';
+import { tickedIds, hiddenTicksWords } from '../utils/tickedRows.js';
 import { openStagesOf, bestCaseFallbackStages } from '../utils/stageOrder.js';
 import KanbanView from '../components/KanbanView';
 import FunnelView from '../components/FunnelView';
@@ -16,33 +20,11 @@ import { T } from '../tokens.js';
 import { slicedTo, viewingNameOf, sliceSeedOf } from '../utils/viewingSlice.js';
 import ViewingBanner from '../components/ui/ViewingBanner.jsx';
 // The Rep and Territory filters and Mine by owner id (state §0.355, B5): the rule, the Rep box's side of it, a territory's members.
-import { isMineOrOpen, inMembers, rosterById, ownerShownOf, ownerWords, ownerExportName } from '../utils/recordOwner.js';
+import { isMineOrOpen, inMembers, memberIdOf, rosterById, ownerShownOf, ownerWords, ownerExportName } from '../utils/recordOwner.js';
 import { ME, ALL, repChoices, repEntriesOf, savedRepOf, viewFiltersOf, repIdsOf, repDraftOf, heldRepWords, heldRepOfView, territoriesKnownOf, territoryIdsOf, heldTerritoryWords, repFilterNote } from '../utils/repFilter.js';
 
 // ── Design tokens ─────────────────────────────────────────────
 const stageColor = (s) => T.stages[s] || T.inkMuted;
-
-// ── Sortable column header ────────────────────────────────────
-function SortHeader({ label, field, currentField, currentDir, onSort, style = {} }) {
-    const active = currentField === field;
-    return (
-        <div
-            onClick={() => onSort(field)}
-            style={{
-                display: 'flex', alignItems: 'center', gap: 3,
-                cursor: 'pointer', userSelect: 'none',
-                color: active ? T.ink : T.inkMuted,
-                fontWeight: active ? 700 : 700,
-                ...style,
-            }}
-        >
-            {label}
-            <span style={{ fontSize: 8, opacity: active ? 1 : 0.3, lineHeight: 1 }}>
-                {active ? (currentDir === 'asc' ? '▲' : '▼') : '▲'}
-            </span>
-        </div>
-    );
-}
 
 // ── Filter Panel Modal ────────────────────────────────────────
 function FilterPanel({
@@ -81,6 +63,7 @@ function FilterPanel({
     // What the boxes hold that their options leave out — drawn as itself, disabled (§0.320).
     const heldRep  = heldRepWords(draftRep, repOptions, users);
     const heldTerr = heldTerritoryWords(draftTerritory, allTerritories, knownTerritories);
+    const heldStage = draftStage !== '__allOpen__' && !stages.includes(draftStage);   // a saved view's, gone since (state §0.374)
 
     const today    = new Date();
     const currentQ = getQuarter(isoLocal(today));
@@ -168,6 +151,7 @@ function FilterPanel({
                         ))}
                         <option value="Closed Won">Closed Won</option>
                         <option value="Closed Lost">Closed Lost</option>
+                        {heldStage && <option value={draftStage} disabled>{heldStageWords(draftStage)}</option>}
                     </select>
                 </div>
                 <div style={{ marginBottom: 14 }}>
@@ -385,8 +369,7 @@ export default function PipelineTab() {
     // owner id, never the display name — the rule (isMineOrOpen, state §0.355): the member's own deals and
     // the open pool, in this org; nothing while the member is not known here (the board says so).
     // Unassigned rows stay visible under Mine, matching the server's read policy.
-    const [scope, setScope] = useState(() => localStorage.getItem('tab:pipeline:scope') === 'all' ? 'all' : 'mine');
-    const setScopePersist   = v => { setScope(v); localStorage.setItem('tab:pipeline:scope', v); };
+    const [scope, setScopePersist] = useTabScope('pipeline', activeOrgId);   // kept per org (state §0.374)
     // The Viewing slice (state §0.354, Q5 A): with a rep's id set, the board is that rep's own deals by owner id in this
     // org, whatever Mine or All says (Mine on top of it read an Admin's own deals of the rep's — none), said in its banner.
     const visibleOpportunities = React.useMemo(() => viewingRep
@@ -412,24 +395,12 @@ export default function PipelineTab() {
     );
     useEffect(() => { localStorage.setItem('pipelineView', pipelineView); }, [pipelineView]);
 
-    const [funnelExpandedStage, setFunnelExpandedStage] = useState(null);
+    const [funnelOpen,          setFunnelOpen]          = useState({});     // the Funnel's opened stages, each by its name
+    const [listQuarter,         setListQuarter]         = useState(null);   // the List's quarter, once one is picked
     const [kanbanDragging,      setKanbanDragging]      = useState(null);
     const [kanbanDragOver,      setKanbanDragOver]      = useState(null);
     const [selectedOpps,        setSelectedOpps]        = useState([]);
     const [selectMode,          setSelectMode]          = useState(false);
-    const [pipelineSortField,   setPipelineSortField]   = useState('forecastedCloseDate');
-    const [pipelineSortDir,     setPipelineSortDir]     = useState('asc');
-
-    // ── Column sort handler ───────────────────────────────────
-    const handleSort = (field) => {
-        if (pipelineSortField === field) {
-            setPipelineSortDir(d => d === 'asc' ? 'desc' : 'asc');
-        } else {
-            setPipelineSortField(field);
-            setPipelineSortDir('asc');
-        }
-    };
-
     // ── Filter state ──────────────────────────────────────────
     const [filterOpen,              setFilterOpen]              = useState(false);
     const [pipelineQuarterFilter,   setPipelineQuarterFilter]   = useState([]);
@@ -483,23 +454,7 @@ export default function PipelineTab() {
     // ── Smart presets ─────────────────────────────────────────
     const [smartPreset, setSmartPreset] = useState(null);
 
-    const stalledOpps = visibleOpportunities.filter(o =>
-        !['Closed Won','Closed Lost'].includes(o.stage) && o.stageChangedDate &&
-        daysSince(o.stageChangedDate) > 14   // more than 14 calendar days, as the board's stale flag (§0.240)
-    );
-    const closingThisWeek = visibleOpportunities.filter(o => {
-        if (['Closed Won','Closed Lost'].includes(o.stage) || !o.forecastedCloseDate) return false;
-        // Signed calendar days (§0.240). Unreadable is null, which `>= -14` would take: it read NaN, matching neither.
-        const d = calendarDays(todayLocal(), o.forecastedCloseDate);
-        return d !== null && d >= -14 && d <= 7;
-    });
     const laneOf = laneReader(settings);   // a deal's own forecast category, else its stage (state §0.301)
-    const commitOpps = visibleOpportunities.filter(o => laneOf(o) === 'commit');
-    const recentlyTouched = visibleOpportunities.filter(o => {
-        if (!o.stageChangedDate) return false;
-        const n = daysSince(o.stageChangedDate);   // calendar days (§0.240); null would pass `<= 7`, as NaN never did
-        return n !== null && n <= 7;
-    });
 
     // ── Filter options ────────────────────────────────────────
     const todayDate  = new Date();
@@ -517,7 +472,6 @@ export default function PipelineTab() {
         { key: 'annual',      label: 'This year',    match: o => { if (!o.forecastedCloseDate) return false; const fy = currentQL2.split(' ')[0]; const cq = getQuarterLabel(getQuarter(o.forecastedCloseDate), o.forecastedCloseDate); return cq && cq.startsWith(fy); }},
         { key: 'allTime',     label: 'All time',     match: () => true },
     ];
-    window.__pipelineFilterOptions = timeFilterOpts;
 
     // The Rep box: members by id — every active rep and every member who owns a deal here, whatever their role (state
     // §0.355; Jeff, 14 Dec: "Owners of deals" — of every pipeline's deals the role sees, not the one picked); never a
@@ -556,21 +510,39 @@ export default function PipelineTab() {
     // What the board says while the Rep filter, or Mine, can show none of what it asks for.
     const repNote = repFilterNote(pipelineRepFilter, { me: myIdHere, users: settings?.users, mine: scope === 'mine', slice: viewingRep });
 
-    const smartFilteredOpps = React.useMemo(() => {
-        if (smartPreset === 'stalled')  return pipelineFilteredOpps.filter(o => stalledOpps.some(s => s.id === o.id));
-        if (smartPreset === 'closing')  return pipelineFilteredOpps.filter(o => closingThisWeek.some(s => s.id === o.id));
-        if (smartPreset === 'commit')   return pipelineFilteredOpps.filter(o => commitOpps.some(s => s.id === o.id));
-        if (smartPreset === 'recent')   return pipelineFilteredOpps.filter(o => recentlyTouched.some(s => s.id === o.id));
-        return pipelineFilteredOpps;
-    }, [pipelineFilteredOpps, smartPreset]);
+    // The smart views, over what the filters leave (state §0.374): a chip counts what pressing it shows. They read the board's
+    // whole list, whatever the filters were. "My commit" is the viewer's own deals by owner id — the viewed rep's under a
+    // slice, where the chip says Commit; under All it was every member's.
+    const presetCtx = { laneOf, memberId: viewingRep || myIdHere, orgId: activeOrgId };
+    const presetCount = (key) => pipelineFilteredOpps.filter(o => inPreset(key, o, presetCtx)).length;
+    const smartFilteredOpps = smartPreset ? pipelineFilteredOpps.filter(o => inPreset(smartPreset, o, presetCtx)) : pipelineFilteredOpps;
 
-    const pipelineTotalARR   = pipelineFilteredOpps.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0);
-    const commitARR          = pipelineFilteredOpps.filter(o => laneOf(o) === 'commit').reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
-    // Weighted Revenue = sum of (arr * probability / 100) across open deals — one with none at its stage's default (state §0.300)
-    const weightedARR        = pipelineFilteredOpps
-        .filter(o => !['Closed Won','Closed Lost'].includes(o.stage))
-        .reduce((s, o) => s + ((parseFloat(o.arr)||0) * (countedProbability(o, settings?.funnelStages) ?? 0) / 100), 0);
+    // What the board says beside itself when it can show nothing of what is asked for.
+    const notes = [repNote, stageFilterNote(pipelineStageFilter, stages, visibleOpportunities),
+        smartPreset === 'commit' && !viewingRep && !memberIdOf(myIdHere) ? NO_MEMBER_COMMIT : null].filter(Boolean);
 
+    // Each view's own share of it: the Closed Lost column only when the Stage filter asks for it (Q13); a phone draws cards alone.
+    const lostColumn  = lostColumnIn(pipelineStageFilter);
+    const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
+    const drawn       = drawnIn(isMobile ? 'table' : pipelineView, smartFilteredOpps, { lostColumn });
+
+    // The header describes what is shown (Jeff, 15 Dec, Q12): the deals this view draws — open deals, won, lost, each by itself — it totalled closed deals as
+    // pipeline, and left a smart view out. Weighted and commit are the open deals' alone.
+    const parts       = shownParts(drawn, pipelineStageFilter);
+    const commitARR   = totalOf(drawn.filter(o => laneOf(o) === 'commit'));
+    const weightedARR = drawn.reduce((s, o) => s + weightedOf(o, settings?.funnelStages), 0);
+
+    // Delete (N) acts on the ticked rows on screen alone (state §0.374, guide §18b187 rule 2; Jeff, 19 Dec: "Only ticked rows you
+    // can see"): one in another quarter, a closed stage, another view or pipeline, or hidden by a filter keeps its tick, and is said.
+    const { rows: ticked, hidden: hiddenTicks } = tickedIds(
+        rowsOnScreen(pipelineView, smartFilteredOpps, { lostColumn, quarter: listQuarter, openStages: funnelOpen, fiscalStart }), selectedOpps, visibleAllPipelines);
+    const deleteTicked = () => {
+        const ids = ticked.map(o => o.id);
+        handleDeleteDeals(ids, { onConfirm: () => {
+            setSelectedOpps(prev => prev.filter(id => !ids.includes(id)));
+            if (!hiddenTicks) setSelectMode(false);
+        } });
+    };
 
     // "Score all deals" is gone (AI scoring batch 2B — Jeff, 17 Nov, Q4: "Take it out"): the server scores every deal for
     // free (src/utils/dealScore.js), and Claude explains one deal at a time, from its window. Its listener went with it
@@ -582,7 +554,7 @@ export default function PipelineTab() {
         const rows = smartFilteredOpps.map(o => {
             const win        = dealScoreOf(o);   // none while Deal scoring is off (AI scoring batch 2A)
             const daysInStage = o.stageChangedDate ? (daysSince(o.stageChangedDate) ?? '') : '';
-            const weightedVal = ((parseFloat(o.arr)||0) * (countedProbability(o, settings?.funnelStages) ?? 0) / 100).toFixed(0);
+            const weightedVal = weightedOf(o, settings?.funnelStages).toFixed(0);   // a closed deal's is 0, as the header's (state §0.374)
             return [
                 o.opportunityName || o.account,
                 o.account,
@@ -629,21 +601,24 @@ export default function PipelineTab() {
                     </div>
                     <div style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.4 }}>
                         {allPipelines.length > 1 && <><span style={{ fontWeight: 600, color: T.ink }}>{activePipeline.name}</span><span style={{ margin: '0 7px', color: T.border }}>·</span></>}
-                        <span style={{ fontWeight: 600, color: T.ink }}>
-                            {pipelineFilteredOpps.filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost').length}
-                        </span> open deals
-                        <span style={{ margin: '0 7px', color: T.border }}>·</span>
-                        <span style={{ fontWeight: 600, color: T.ink }}>{fmtA(pipelineTotalARR)}</span> total pipeline
-                        {weightedARR > 0 && <>
-                            <span style={{ margin: '0 7px', color: T.border }}>·</span>
-                            <span style={{ fontWeight: 600, color: T.ink }}>{fmtA(weightedARR)}</span>
-                            <span style={{ color: T.inkMuted }}> weighted</span>
-                        </>}
-                        {commitARR > 0 && <>
-                            <span style={{ margin: '0 7px', color: T.border }}>·</span>
-                            <span style={{ fontWeight: 600, color: T.ink }}>{fmtA(commitARR)}</span>
-                            <span style={{ color: T.inkMuted }}> commit</span>
-                        </>}
+                        {parts.map((p, i) => (
+                            <React.Fragment key={p.key}>
+                                {i > 0 && <span style={{ margin: '0 7px', color: T.border }}>·</span>}
+                                <span style={{ fontWeight: 600, color: T.ink }}>{p.count}</span> {partWords(p)}
+                                <span style={{ margin: '0 7px', color: T.border }}>·</span>
+                                <span style={{ fontWeight: 600, color: T.ink }}>{fmtA(p.total)}</span> {partTotalWords(p)}
+                                {p.key === 'open' && weightedARR > 0 && <>
+                                    <span style={{ margin: '0 7px', color: T.border }}>·</span>
+                                    <span style={{ fontWeight: 600, color: T.ink }}>{fmtA(weightedARR)}</span>
+                                    <span style={{ color: T.inkMuted }}> weighted</span>
+                                </>}
+                                {p.key === 'open' && commitARR > 0 && <>
+                                    <span style={{ margin: '0 7px', color: T.border }}>·</span>
+                                    <span style={{ fontWeight: 600, color: T.ink }}>{fmtA(commitARR)}</span>
+                                    <span style={{ color: T.inkMuted }}> commit</span>
+                                </>}
+                            </React.Fragment>
+                        ))}
                     </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
@@ -670,11 +645,14 @@ export default function PipelineTab() {
                         an Admin only. It goes through the deals hook's one delete path (state §0.178);
                         it handed the old handler the deal instead of its id and threw. Offered only
                         where rows can be ticked (selectableView, state §0.179). */}
-                    {isAdmin && selectableView && selectMode && selectedOpps.length > 0 && (
+                    {isAdmin && selectableView && selectMode && hiddenTicks > 0 && (
+                        <span className="spt-pipeline-select" role="status" style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{hiddenTicksWords(hiddenTicks)}</span>
+                    )}
+                    {isAdmin && selectableView && selectMode && ticked.length > 0 && (
                         <button className="spt-pipeline-select"
-                            onClick={() => handleDeleteDeals(selectedOpps, { onConfirm: () => { setSelectedOpps([]); setSelectMode(false); } })}
+                            onClick={deleteTicked}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: T.danger, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, borderRadius: T.rSm, cursor: 'pointer', fontFamily: T.sans }}>
-                            Delete ({selectedOpps.length})
+                            Delete ({ticked.length})
                         </button>
                     )}
                     {isAdmin && selectableView && (
@@ -743,7 +721,7 @@ export default function PipelineTab() {
                         users={settings?.users}
                         allTerritories={allTerritories2}
                         knownTerritories={knownTerritories}
-                        stages={stagesDrawn(stages, [...visibleOpportunities, ...pipelineStageFilter.filter(s => s !== '__allOpen__').map(stage => ({ stage }))])}
+                        stages={stagesDrawn(stages, visibleOpportunities)}
                         getQuarter={getQuarter}
                         getQuarterLabel={getQuarterLabel}
                         myIdHere={myIdHere}
@@ -755,15 +733,15 @@ export default function PipelineTab() {
             <div style={{ padding: '0 0 8px', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans, marginRight: 3 }}>Smart views</span>
                 <Chip label="All open"          active={smartPreset === null}      onClick={() => setSmartPreset(null)} />
-                <Chip label="Closing this week" active={smartPreset === 'closing'} count={closingThisWeek.length} onClick={() => setSmartPreset(smartPreset === 'closing' ? null : 'closing')} />
-                <Chip label="Stalled"           active={smartPreset === 'stalled'} count={stalledOpps.length}    onClick={() => setSmartPreset(smartPreset === 'stalled' ? null : 'stalled')} />
-                <Chip label="My commit"         active={smartPreset === 'commit'}  onClick={() => setSmartPreset(smartPreset === 'commit' ? null : 'commit')} />
+                <Chip label="Closing this week" active={smartPreset === 'closing'} count={presetCount('closing')} onClick={() => setSmartPreset(smartPreset === 'closing' ? null : 'closing')} />
+                <Chip label="Stalled"           active={smartPreset === 'stalled'} count={presetCount('stalled')} onClick={() => setSmartPreset(smartPreset === 'stalled' ? null : 'stalled')} />
+                <Chip label={viewingRep ? 'Commit' : 'My commit'} active={smartPreset === 'commit'}  onClick={() => setSmartPreset(smartPreset === 'commit' ? null : 'commit')} />
                 <Chip label="Recently touched"  active={smartPreset === 'recent'}  onClick={() => setSmartPreset(smartPreset === 'recent' ? null : 'recent')} />
                 <div style={{ width: 1, height: 20, background: T.border, margin: '0 5px' }} />
                 <span style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans, marginRight: 3 }}>Saved</span>
                 {savedViews.map(v => (
                     <Chip key={v.id} label={v.name} active={false}
-                        held={(w => w && `${w}: this view's Rep matches no deal`)(heldRepOfView(v.rep, settings?.users))}
+                        held={(w => w && `${w}: this view's Rep matches no deal`)(heldRepOfView(v.rep, settings?.users)) || heldStageOfView(v.stage, stages, visibleOpportunities)}
                         onClick={() => applySavedView(v)}
                         onDelete={(e) => { e?.stopPropagation(); deleteSavedView(v.id); }}
                     />
@@ -777,7 +755,7 @@ export default function PipelineTab() {
                 </button>
             </div>
 
-            {repNote && <div role="status" style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, padding: '0 0 8px' }}>{repNote}</div>}
+            {notes.map(note => <div key={note} role="status" style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, padding: '0 0 8px' }}>{note}</div>)}
 
             {/* ── View switcher row ─────────────────────────────── */}
             <div style={{ display: 'flex', alignItems: 'center', borderBottom: `1px solid ${T.border}`, marginBottom: 2 }}>
@@ -785,7 +763,7 @@ export default function PipelineTab() {
                     const active = pipelineView === v.id;
                     return (
                         <button key={v.id}
-                            onClick={() => { setPipelineView(v.id); setFunnelExpandedStage(null); if (v.id === 'forecast') { setSelectMode(false); setSelectedOpps([]); } }}
+                            onClick={() => { setPipelineView(v.id); setFunnelOpen({}); if (v.id === 'forecast') { setSelectMode(false); setSelectedOpps([]); } }}
                             style={{
                                 display: 'inline-flex', alignItems: 'center', gap: 6,
                                 padding: '8px 16px', border: 'none',
@@ -818,24 +796,22 @@ export default function PipelineTab() {
                 </div>
                 <div style={{ flex: 1 }} />
                 <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans, paddingBottom: 4 }}>
-                    {pipelineView === 'kanban'
-                        ? 'Sorted by urgency · last action'
-                        : `Showing ${smartFilteredOpps.length} of ${pipelineFilteredOpps.length}`}
+                    {`Showing ${drawn.length} of ${pipelineFilteredOpps.length}`}
                 </div>
             </div>
 
             {/* ── Mobile card list ──────────────────────────────── */}
             <div className="spt-pipeline-mobile" style={{ padding: '0.75rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                    <span style={{ fontSize: '0.6875rem', fontWeight: '700', color: T.inkMid, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{pipelineFilteredOpps.length} deal{pipelineFilteredOpps.length !== 1 ? 's' : ''}</span>
+                    <span style={{ fontSize: '0.6875rem', fontWeight: '700', color: T.inkMid, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{smartFilteredOpps.length} deal{smartFilteredOpps.length !== 1 ? 's' : ''}</span>
                     {/* The mobile twin of the desktop button — the same canEdit gate (§0.151). */}
                     {canEdit && <button onClick={handleAddNew} style={{ padding: '0.45rem 0.875rem', background: T.ink, color: T.surface, border: 'none', borderRadius: T.rSm, fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', fontFamily: T.sans }}>+ New Deal</button>}
                 </div>
-                {pipelineFilteredOpps.length === 0 ? (
+                {smartFilteredOpps.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '2rem 1rem', color: T.inkMuted, fontSize: '0.875rem' }}>No deals match the current filter.</div>
                 ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
-                        {pipelineFilteredOpps.map(opp => {
+                        {smartFilteredOpps.map(opp => {
                             const win = dealScoreOf(opp);   // the server's win chance; none while Deal scoring is off
                             const healthColor = win ? T[win.tone] : T.border;
                             const sc = getStageColor(opp.stage);
@@ -869,6 +845,8 @@ export default function PipelineTab() {
                     <ListView
                         pipelineFilteredOpps={smartFilteredOpps}
                         handleEdit={handleEdit}
+                        quarter={listQuarter}
+                        setQuarter={setListQuarter}
                         selectMode={selectMode}
                         selectedOpps={selectedOpps}
                         setSelectedOpps={setSelectedOpps}
@@ -879,8 +857,9 @@ export default function PipelineTab() {
                 {pipelineView === 'funnel' && (
                     <FunnelView
                         pipelineFilteredOpps={smartFilteredOpps}
-                        funnelExpandedStage={funnelExpandedStage}
-                        setFunnelExpandedStage={setFunnelExpandedStage}
+                        openStages={funnelOpen}
+                        setOpenStages={setFunnelOpen}
+                        lostColumn={lostColumn}
                         handleEdit={handleEdit}
                         selectMode={selectMode}
                         selectedOpps={selectedOpps}
@@ -892,6 +871,7 @@ export default function PipelineTab() {
                 {pipelineView === 'kanban' && (
                     <KanbanView
                         pipelineFilteredOpps={smartFilteredOpps}
+                        lostColumn={lostColumn}
                         kanbanDragging={kanbanDragging}
                         kanbanDragOver={kanbanDragOver}
                         setKanbanDragging={setKanbanDragging}
@@ -906,14 +886,14 @@ export default function PipelineTab() {
 
                 {/* ── FORECAST VIEW ─────────────────────────────────── */}
                 {pipelineView === 'forecast' && (() => {
-                    const open        = smartFilteredOpps.filter(o => !['Closed Won','Closed Lost'].includes(o.stage));
+                    const open        = smartFilteredOpps.filter(standsOpen);
                     const commitDeals = open.filter(o => laneOf(o) === 'commit').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));
                     const bestDeals   = open.filter(o => laneOf(o) === 'best').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));
                     const pipeDeals   = open.filter(o => laneOf(o) === 'pipeline').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));   // every other open deal but the omitted: one in no stage of the org's list too
                     const omitDeals   = open.filter(o => laneOf(o) === 'omit').sort((a,b) => new Date(a.forecastedCloseDate||'9999') - new Date(b.forecastedCloseDate||'9999'));   // in the total too: drawn, never left off
                     const bestStage   = bestCaseFallbackStages(openStagesOf(settings))[0];
                     const sumARR      = arr => arr.reduce((s,o) => s + (parseFloat(o.arr)||0), 0);
-                    const forecastTotalARR = smartFilteredOpps.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0);
+                    const forecastTotalARR = totalOf(open);   // the lanes' own deals: a smart view's closed ones are no pipeline (state §0.374)
 
                     const weekStart    = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay()); weekStart.setHours(0,0,0,0);
                     const weekStartStr = isoLocal(weekStart);

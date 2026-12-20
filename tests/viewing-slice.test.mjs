@@ -72,7 +72,7 @@ const noop = () => {};
 // The context App hands the two tabs, signed in as Ada (Admin) — the lists already narrowed by role, never by the slice.
 const TEAM_READ = { users: { read: true, out: false, error: null, auth: false } };
 const ctxOf = ({ viewingRep = null, deals = DEALS, tasks = [], activities = [], loads = TEAM_READ, calendarEvents = [], calendarConnected = false } = {}) => new Proxy({
-    settings: { users: USERS, fiscalYearStart: '' }, opportunities: deals, visibleOpportunities: deals, tasks, visibleTasks: tasks, activities,
+    settings: { users: USERS, fiscalYearStart: '' }, opportunities: deals, visibleOpportunities: deals, visibleAllPipelines: deals, tasks, visibleTasks: tasks, activities,
     accounts: [], contacts: [], stages: ['Lead', 'Proposal', 'Closed Won', 'Closed Lost'], allPipelines: [{ id: 'p1', name: 'P' }], activePipeline: { id: 'p1', name: 'P' },
     loads, activeOrgId: ORG, userRole: 'Admin', canSeeAll: true, isMobile: false, currentUser: ADA.name, currentUserId: ADA.id, myIdHere: ADA.id,
     viewingRep, calendarEvents, calendarConnected, calendarError: null, calendarLoading: false, calendarRead: true, taskRailId: null, taskRailMode: null,

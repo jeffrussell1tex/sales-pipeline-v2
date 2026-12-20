@@ -17,7 +17,9 @@ import { pressNoticeOf } from '../utils/pressNotice.js';
 // A converted lead's deal name fits its column (state §0.335): first, last and company together reached 769.
 import { fitText, COLUMN_MAX } from '../utils/columnFit.js';
 // What the lists show and what a press on the ticked rows says (state §0.373; guide §18b187).
-import { LEAD_GROUPS, inLeadFilter, leadListTitle, leadFound, tickedIn, hiddenTicksWords, bulkConvertWords, bulkRefusedWords, CONVERT_AGAIN_WORDS } from '../utils/leadLists.js';
+import { tickedIn, hiddenTicksWords } from '../utils/tickedRows.js';
+import { useTabScope } from '../hooks/useTabScope.js';
+import { LEAD_GROUPS, inLeadFilter, leadListTitle, leadFound, bulkConvertWords, bulkRefusedWords, CONVERT_AGAIN_WORDS } from '../utils/leadLists.js';
 
 // ── Design tokens ────────────────────────────────────────────
 
@@ -1145,13 +1147,7 @@ export default function LeadsTab() {
     // an unassigned lead, nor any while the member is not known (18b22), which
     // the tab says. Unassigned leads live under All, the Unassigned chip, and
     // the triage lane.
-    const [scope, setScope] = useState(() => {
-        try { return localStorage.getItem('tab:leads:scope') === 'all' ? 'all' : 'mine'; } catch { return 'mine'; }
-    });
-    const setScopePersist = useCallback((v) => {
-        setScope(v);
-        try { localStorage.setItem('tab:leads:scope', v); } catch {}
-    }, []);
+    const [scope, setScopePersist] = useTabScope('leads', activeOrgId);   // kept per org (state §0.374)
 
     // Normalise real DB leads to design field names, then scope. One edit at
     // the source: both views, the source panel and the subtitle counts all
