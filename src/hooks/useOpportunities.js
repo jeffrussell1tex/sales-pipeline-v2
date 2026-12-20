@@ -162,6 +162,8 @@ export function useOpportunities(deps) {
         // What follows a save that landed (state §0.372): a throw in it is logged and the window closes — it read as a save that
         // may have failed, over a deal that was stored.
         const afterLanded = (run) => { try { run(); } catch (err) { console.error('The deal was saved; what follows it failed:', err); } };
+        // The stages changed since this window read them: they are read again (state §0.375).
+        const stagesIfStale = (refused, body) => { if (!refused.unknown && body?.field === 'stage') deps.onStaleStages?.(); };
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         const dealName = enrichedData.opportunityName || enrichedData.account || 'The deal';   // what a maybe names (§0.261)
         if (editingOpp && editingOpp.id) {
@@ -177,6 +179,7 @@ export function useOpportunities(deps) {
                         const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
                         const refused = writeRefusal(res, body, `"${dealName}"`);
                         setOppModalError(refused.words);
+                        stagesIfStale(refused, body);
                         const current = currentOwnerOf(res.status, body);   // who has the deal now (Q1 "Keep edits, name owner")
                         return current ? { current } : refused.unknown ? { unproven: true } : undefined;   // unproven: the window sends those fields again (§0.372)
                     }
@@ -227,7 +230,7 @@ export function useOpportunities(deps) {
                     let data = null;
                     if (!res.ok) {
                         const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
-                        if (!landedBefore(res.status, body)) { setOppModalError(writeRefusal(res, body, `"${dealName}"`).words); return; }
+                        if (!landedBefore(res.status, body)) { const refused = writeRefusal(res, body, `"${dealName}"`); setOppModalError(refused.words); stagesIfStale(refused, body); return; }
                         loadOpportunities();
                     } else data = await res.json().catch(() => ({}));
                     if (!stillOrg(askedOrg)) return;

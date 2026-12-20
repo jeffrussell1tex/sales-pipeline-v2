@@ -343,6 +343,7 @@ function App() {
     const _onDealWonRef = useRef(null);
     const _onLeadConvertedRef = useRef(null);
     const _onDealElsewhereRef = useRef(null);
+    const _onStaleStagesRef = useRef(null);
     const _adoptDealScoresRef = useRef(null);
     const _deps = {
         get addAudit()            { return _addAuditRef.current; },
@@ -356,6 +357,7 @@ function App() {
         get onDealWon()           { return _onDealWonRef.current; },
         get onLeadConverted()     { return _onLeadConvertedRef.current; },
         get onDealElsewhere()     { return _onDealElsewhereRef.current; },
+        get onStaleStages()       { return _onStaleStagesRef.current; },
         get adoptDealScores()     { return _adoptDealScoresRef.current; },
         reportLoad,   // stable (useListLoads): whether each list was read (state §0.294)
     };
@@ -1024,6 +1026,9 @@ loadMyProfile(organization?.id || null);
         loadSettings(clerkUser, false, orgId);
         reloadCoachingNotes();
     };
+    // A stage the server refused: the org's stages were changed since this tab read them — they and the deals are read again
+    // (state §0.375). The board keeps each column and each deal's old stage name until then.
+    _onStaleStagesRef.current = () => retryLoads(['settings', 'opportunities']);
     const loadBanner = loadsBanner(loads);
     // A tab, once the lists it draws from were read.
     const gate = { loads, onRetry: retryLoads };
@@ -1221,25 +1226,6 @@ loadMyProfile(organization?.id || null);
         } finally {
             setTimeout(() => setExportingCSV(null), 1000);
         }
-    };
-
-    const getStageClass = (stage) => {
-        // Keep for backward compat but prefer getStageColor for inline styles
-        const stageMap = {
-            'Qualification': 'stage-qualification',
-            'Discovery': 'stage-discovery',
-            'Evaluation (Demo)': 'stage-evaluation',
-            'Proposal': 'stage-proposal',
-            'Negotiation/Review': 'stage-negotiation',
-            'Contracts': 'stage-contracts',
-            'Closed Won': 'stage-won',
-            'Closed Lost': 'stage-lost'
-        };
-        if (stageMap[stage]) return stageMap[stage];
-        const idx = stages.indexOf(stage);
-        const classes = ['stage-qualification', 'stage-discovery', 'stage-evaluation', 'stage-proposal', 'stage-negotiation', 'stage-contracts', 'stage-won', 'stage-lost'];
-        if (idx >= 0 && idx < classes.length) return classes[idx];
-        return 'stage-qualification';
     };
 
     // An account's standing — its deals, logs and sub-accounts — is accountRecords.js's (state §0.339): the rollup

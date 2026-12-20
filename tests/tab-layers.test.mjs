@@ -402,10 +402,10 @@ test('the secrets shown once close only by "I\'ve stored it" (Q2, §0.232): Esca
 test('Pipelines\' and KPI thresholds\' ⋯ menus close on a click outside them (Q7, §0.232) — they closed only by their own button or an item', () => {
     const S = 'src/Tabs/settings/salesProcess/';
     const p = decl(read(S + 'PipelinesDetail.jsx'), 'PipelinesDetail');
-    assert.ok(p.includes("        const key = openPipelineKebab !== null ? 'pl-' + openPipelineKebab : openKebab !== null ? 'st-' + openKebab : null;"));
-    assert.ok(p.includes("const root = e.target && e.target.closest ? e.target.closest('[data-menu-root]') : null; if (root && root.getAttribute('data-menu-root') === key) return; setOpenPipelineKebab(null); setOpenKebab(null); setConfirmDelete(null);"), 'a mousedown outside the open menu closes both');
-    assert.ok(p.includes("data-menu-root={'pl-' + p.id}") && p.includes("data-menu-root={'st-' + s}"), 'each menu\'s own root');
-    for (const line of ['    useLocalLayer(openPipelineKebab !== null, { onClose: () => setOpenPipelineKebab(null) });', '    useLocalLayer(!!blockedDeletePipeline, { onClose: () => setBlockedDeletePipeline(null) });', '    useLocalLayer(!!confirmDeletePipeline, { onClose: () => setConfirmDeletePipeline(null) });']) assert.ok(p.includes(line), line.trim());
+    assert.ok(p.includes("        const key = openPipelineKebab !== null ? 'pl-' + openPipelineKebab : null;"));   // its stages' menu went with them (§0.375)
+    assert.ok(p.includes("const root = e.target && e.target.closest ? e.target.closest('[data-menu-root]') : null; if (root && root.getAttribute('data-menu-root') === key) return; setOpenPipelineKebab(null); };"), 'a mousedown outside the open menu closes it');
+    assert.ok(p.includes("data-menu-root={'pl-' + p.id}"), 'the menu\'s own root');
+    for (const line of ['    useLocalLayer(openPipelineKebab !== null, { onClose: () => setOpenPipelineKebab(null) });', '    useLocalLayer(!!blockedDeletePipeline, { onClose: () => setBlockedDeletePipeline(null) });', '    useLocalLayer(!!confirmDeletePipeline, { onClose: () => setConfirmDeletePipeline(null) });', '    useLocalLayer(!!moving, { onClose: closeMove, busy: !!moving?.busy });']) assert.ok(p.includes(line), line.trim());
     const k = decl(read(S + 'KPIThresholdsDetail.jsx'), 'KPIThresholdsDetail');
     assert.ok(k.includes("if (root && root.getAttribute('data-menu-root') === 'kpi-' + openKPI) return; setOpenKPI(null);") && k.includes("data-menu-root={'kpi-' + i}"));
     assert.ok(k.includes('    useLocalLayer(openKPI !== null, { onClose: () => setOpenKPI(null) });'));
@@ -424,7 +424,7 @@ test('every inline Escape in Settings leaves a marked one alone and marks the on
         assert.ok(!/if\s*\(\s*e\.key\s*===\s*'Escape'\s*\)/.test(src), `${f}: an inline Escape that does not check the mark`);
         n += count(src, "if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) ");
     }
-    assert.ok(n >= 19, `the inline Escapes (${n}; 19 when §0.232 was written)`);
+    assert.ok(n >= 18, `the inline Escapes (${n}; 18 since §0.375 took the pipelines' stage forms out)`);
     // Run: the transform's condition — a marked Escape skipped, an unmarked one marked and taken.
     const run = (e) => { let took = false; if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) took = true; return took; };
     const fresh = esc();
@@ -460,7 +460,7 @@ test('every inline Escape in src leaves a marked one alone (§0.233) — the sea
     assert.ok(read('src/components/modals/OpportunityModal.jsx').includes("if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setMentionQuery(null); return; }"), 'the deal window\'s mention list');
     const { n, unmarked } = inlineEscapes(walkDir('src').filter((p) => /\.jsx?$/.test(p)));
     assert.deepEqual(unmarked, [], 'an inline Escape that does not check the mark — a layer above took it, and this acts on the same keypress');
-    assert.ok(n >= 24, `the inline Escapes in src (${n}; 24 when §0.233 was written)`);
+    assert.ok(n >= 23, `the inline Escapes in src (${n}; 23 since §0.375 took the pipelines' stage forms out)`);
     // The scan finds the shape as it was: the Contacts search box before §0.233, beside one marked.
     const was = "function C() { return <><input onKeyDown={e => { if (e.key === 'Escape') setSearch(''); }} /><input onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) close(); }} /></>; }";
     assert.deepEqual(inlineEscapes(['x.jsx'], () => was), { n: 2, unmarked: ['x.jsx:1'] });

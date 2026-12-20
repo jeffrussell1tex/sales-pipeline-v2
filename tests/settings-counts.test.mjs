@@ -21,8 +21,8 @@ const detail = (id, settings = {}, live = {}) => cardStateOf(row(id), settings, 
 test('REGRESSION: with an empty settings object no card claims a number it cannot read', () => {
     for (const it of SETTINGS_ITEMS) {
         const d = cardStateOf(it, {}, {}).statusDetail;
-        // '6 roles' is the code's (src/utils/roles.js, §0.171) — nothing to read.
-        assert.ok(d === null || !/\d/.test(d) || d === '0 personas' || d === '0 competitors' || d === '0 reasons' || (it.id === 'roles' && d === '6 roles'), `${it.id}: "${d}"`);
+        // '6 roles' is the code's (src/utils/roles.js, §0.171) — nothing to read. An org that stored no pipeline has one (§0.375).
+        assert.ok(d === null || !/\d/.test(d) || d === '0 personas' || d === '0 competitors' || d === '0 reasons' || (it.id === 'roles' && d === '6 roles') || (it.id === 'pipelines' && d === '1 pipeline'), `${it.id}: "${d}"`);
     }
 });
 
@@ -48,8 +48,8 @@ test('company: the profile shows the name it has, the fiscal year the month it s
 });
 
 test('sales process: pipelines, stages, KPIs, tiers, industries, sources, pain points, personas', () => {
-    assert.equal(detail('pipelines', { pipelines: [{ stages: [1, 2] }, { stages: [1] }] }), '2 pipelines · 3 stages');
-    assert.equal(detail('pipelines', {}), null);
+    assert.equal(detail('pipelines', { pipelines: [{ id: 'a', stages: [1, 2] }, { id: 'b' }, null] }), '2 pipelines', 'as its page lists them, no stages (§0.375)');
+    assert.equal(detail('pipelines', {}), '1 pipeline', 'an org that stored none has the one every screen draws');
     assert.equal(detail('funnel-stages', { funnelStages: [1, 2, 3, 4, 5, 6] }), '6 stages');
     assert.equal(detail('kpi-settings', {}), 'App defaults', 'the panel falls back to DEFAULT_KPI_THRESHOLDS — a number the org never chose is not counted');
     assert.equal(detail('kpi-settings', { kpiThresholds: [1, 2, 3] }), '3 KPIs');

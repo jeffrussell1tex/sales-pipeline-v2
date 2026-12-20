@@ -199,7 +199,7 @@ export default function KanbanView({
     selectMode = false,
     canEdit = false,   // canEditCrm(userRole), PipelineTab's: only a member who may change deals is offered the drag (§0.245, Q2)
 }) {
-    const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices } = useApp();
+    const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices, retryLoads } = useApp();
 
     const handleKanbanDrop = (toStage) => {
         if (!kanbanDragging || kanbanDragging.fromStage === toStage) {
@@ -251,6 +251,7 @@ export default function KanbanView({
                 const base = dragBase.get(newOpp);   // the copy this chain of drags began from
                 setOpportunities(prev => prev.map(o => (o === newOpp ? base : o)));   // this drag's copy only
                 setPressNotices(list => [...list, pressNoticeOf(updatedOpp.opportunityName || updatedOpp.account || 'A deal', `Not moved to ${toStage}: ${r.error}`)]);
+                if (r.field === 'stage') retryLoads?.(['settings', 'opportunities']);   // the stages changed since this tab read them (state §0.375)
                 return;
             }
             const stored = r.data?.opportunity;

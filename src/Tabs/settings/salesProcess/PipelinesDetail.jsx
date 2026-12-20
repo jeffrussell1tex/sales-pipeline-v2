@@ -13,18 +13,20 @@ import { todayLocal } from '../../../utils/dateLocal';
 import { useApp } from '../../../AppContext';
 import { carryDrag } from '../../../utils/dragData.js';
 import { isOpenDeal } from '../../../utils/contactDeals.js';
-import { pipelinesOf, entriesOf, defaultPipelineOf, pipelineCounts, withDefaultMarked, PIPELINE_COLORS } from '../../../utils/pipelines.js';
+import { pipelinesOf, entriesOf, defaultPipelineOf, pipelineCounts, withDefaultMarked, openDealsIn, moveDeals, movedWords, PIPELINE_COLORS, PIPELINE_NEEDS_NAME, pipelineNameTaken } from '../../../utils/pipelines.js';
+import { orgStages } from '../../../utils/stages.js';
+import { openStagesOf, stagePalette } from '../../../utils/stageOrder.js';
+import { nameKey } from '../../../utils/memberName.js';
+import { makeBulkClient } from '../../../utils/bulkClient.js';
+import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage.js';
 
-const STAGE_COLORS = {
-    'Prospecting':'#e07b4a','Qualification':'#d4a847','Discovery':'#8aab5a',
-    'Proposal':'#4a8abd','Negotiation':'#7a5abd','Closing':'#4aad8a',
-    'Closed Won':'#4d6b3d','Closed Lost':'#9c3a2e',
-};
-
-const STAGE_TYPES = { 'Closed Won':'Won','Closed Lost':'Lost' };
+const bulk = makeBulkClient(dbFetch);
+const fieldStyle = { padding:'6px 10px', background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', boxSizing:'border-box' };
+const darkButton = (off) => ({ padding:'6px 14px', background: off ? T.borderStrong : T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor: off ? 'default' : 'pointer', fontFamily:T.sans });
+const plainButton = { padding:'6px 10px', background:'transparent', color:T.inkMid, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans };
 
 export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
-    const { opportunities } = useApp();   // the deals, read before this page is drawn (PanelGate, state §0.297)
+    const { opportunities, setOpportunities, loadOpportunities } = useApp();   // the deals, read before this page is drawn (PanelGate, state §0.297)
     const [selectedId, setSelectedId]   = useState(null);   // none picked: the default one's
     const [showNewForm, setShowNewForm] = useState(false);
     const [newName, setNewName]         = useState('');
@@ -53,76 +55,62 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
     const inFlight = React.useRef(false);
     React.useEffect(() => { inFlight.current = false; }, [opened]);
 
-    // Optimistic update, then revert on failure so what is on screen always
-    // matches what is stored. putSettings throws a readable Error on non-2xx.
-    // The revert puts back only the keys this save sent, as this render held
-    // them (state §0.228) — never the tokens, and never the whole copy as it
-    // was before the send.
+    // The app's copy follows a save that landed (guide §18b63 rule 3; state §0.375): set before it, a refused change was on
+    // screen until the refusal came back, and every other screen read this page's lists meanwhile. "Saving…" says one is out.
+    const [sending, setSending] = useState(false);
     const persist = async (patch, label) => {
         if (inFlight.current) { setSaveError(`${label} not saved — ${STILL_SAVING}`); return false; }
         inFlight.current = true;
-        const held = Object.fromEntries(Object.keys(patch).map(k => [k, settings?.[k]]));
-        setSettings(prev => ({ ...prev, ...patch }));
-        setSaveError('');
+        setSaveError(''); setSending(true);
         try {
             const answer = await putSettings(patch, opened);
+            setSettings(prev => ({ ...prev, ...patch }));
             landed(answer);
             return true;
         } catch (e) {
-            // Another save landed first: AdminView takes the latest and draws this
-            // panel again on it, its words above — the optimistic change went with
-            // the old copy, nothing to put back. Unread, the revert and the
-            // server's words below.
+            // Another save landed first: AdminView takes the latest and draws this panel again on it, its words above.
             if (e.stale && await panelStale(e)) return false;
-            // Only the server's own refusal puts the held keys back and says "not saved"; an answer that proves nothing
-            // keeps the change on screen and says putSettings' may-have sentence (state §0.264, the unknown-save rule,
-            // Part 5). Its tokens are not moved: a next change after one that landed is refused as stale, and the panel
-            // is drawn again on the latest.
+            // Only the server's own refusal says "not saved"; an answer that proves nothing shows the change and says
+            // putSettings' may-have sentence (state §0.264, the unknown-save rule, Part 5). Its tokens are not moved: a next
+            // change after one that landed is refused as stale, and the panel is drawn again on the latest.
             const maybe = e.unknown === true;
-            if (!maybe) setSettings(prev => ({ ...prev, ...held }));
+            if (maybe) setSettings(prev => ({ ...prev, ...patch }));
             setSaveError(settingsSaid(e, (x) => `${label} not saved — ${x.message}`));
             // The gate opens only now (state §0.228): opened before panelStale answered, a change made while
             // AdminView read the latest went out with the old tokens. A panel drawn again on the latest has a
             // gate of its own; one that has closed needs none.
             inFlight.current = false;
-            // null, not false, for a change kept on an answer that proved nothing (state §0.264): a caller that puts
-            // back more than the keys (the deletion's selection) does so only for false.
+            // null, not false, for a change shown on an answer that proved nothing (state §0.264): a form stays open only
+            // for false.
             return maybe ? null : false;
-        }
+        } finally { setSending(false); }
     };
-    const [editingTeam, setEditingTeam] = useState(null);
-    const [showAddStage, setShowAddStage] = useState(false);
-    const [newStageName, setNewStageName] = useState('');
-    const [newStageType, setNewStageType] = useState('Open');
-    const [stageErr, setStageErr]         = useState('');
     // Pipeline drag state
     const [dragPipelineIdx, setDragPipelineIdx] = useState(null);
     const [dragOverPipelineIdx, setDragOverPipelineIdx] = useState(null);
-    // Stage drag state
-    const [dragStageIdx, setDragStageIdx] = useState(null);
-    const [dragOverStageIdx, setDragOverStageIdx] = useState(null);
-    // Stage kebab state
-    const [openKebab, setOpenKebab]       = useState(null); // stage name
-    const [renamingStage, setRenamingStage] = useState(null); // stage name
-    const [renameVal, setRenameVal]         = useState('');
-    const [confirmDelete, setConfirmDelete] = useState(null); // stage name
+    // A rename: the pipeline it began on, by its id, and what is typed — kept on a refusal (state §0.375).
+    const [renaming, setRenaming] = useState(null);   // { id, name, error, busy: its own save is out }
+    // A move of one pipeline's open deals: { from, to, busy, error }.
+    const [moving, setMoving] = useState(null);
+    const [movedSaid, setMovedSaid] = useState('');
     // Pipeline kebab + delete state
     const [openPipelineKebab, setOpenPipelineKebab]     = useState(null); // pipeline id
     const [confirmDeletePipeline, setConfirmDeletePipeline] = useState(null); // pipeline id
-    const [blockedDeletePipeline, setBlockedDeletePipeline] = useState(null); // { name, reason }
-    // The two ⋯ menus close on a mousedown outside them — they closed only by their own button or an item, so two stayed
-    // open (state §0.232; Jeff, 4 Nov: "Fix in its batch") — and on Escape, the one on top only; so do the two windows.
+    const [blockedDeletePipeline, setBlockedDeletePipeline] = useState(null); // { id, name, reason, open }
+    // The ⋯ menu closes on a mousedown outside it (state §0.232; Jeff, 4 Nov: "Fix in its batch") — and on Escape, the one
+    // on top only; so do the windows. A move out holds its window open until its answer.
     React.useEffect(() => {
-        const key = openPipelineKebab !== null ? 'pl-' + openPipelineKebab : openKebab !== null ? 'st-' + openKebab : null;
+        const key = openPipelineKebab !== null ? 'pl-' + openPipelineKebab : null;
         if (!key) return undefined;
-        const onDown = (e) => { const root = e.target && e.target.closest ? e.target.closest('[data-menu-root]') : null; if (root && root.getAttribute('data-menu-root') === key) return; setOpenPipelineKebab(null); setOpenKebab(null); setConfirmDelete(null); };
+        const onDown = (e) => { const root = e.target && e.target.closest ? e.target.closest('[data-menu-root]') : null; if (root && root.getAttribute('data-menu-root') === key) return; setOpenPipelineKebab(null); };
         document.addEventListener('mousedown', onDown);
         return () => document.removeEventListener('mousedown', onDown);
-    }, [openPipelineKebab, openKebab]);
+    }, [openPipelineKebab]);
+    const closeMove = () => setMoving(m => (m && m.busy ? m : null));
     useLocalLayer(openPipelineKebab !== null, { onClose: () => setOpenPipelineKebab(null) });
-    useLocalLayer(openKebab !== null, { onClose: () => { setOpenKebab(null); setConfirmDelete(null); } });
     useLocalLayer(!!blockedDeletePipeline, { onClose: () => setBlockedDeletePipeline(null) });
     useLocalLayer(!!confirmDeletePipeline, { onClose: () => setConfirmDeletePipeline(null) });
+    useLocalLayer(!!moving, { onClose: closeMove, busy: !!moving?.busy });
 
     // The org's pipelines as every screen draws them, and what each holds, counted from the deals (state §0.297;
     // src/utils/pipelines.js). Until then this page drew three made-up pipelines for an org with none — the next click
@@ -140,23 +128,25 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
     const weightOf = (name) => (settings?.funnelStages || []).find(s => s && s.name === name)?.weight;
     const money = (n) => `$${Math.round(n).toLocaleString()}`;
 
-    // Which team goes with which pipeline, where the org saved any: read by nothing yet. Five made-up teams were drawn where it
-    // had none, and one Edit saved them — into the key the territory rules share (accounts.mjs); an org's territory rules were drawn as teams.
-    const assignmentRules = (settings?.assignmentRules || []).filter(r => r && r.team && r.defaultPipeline);
+    // Every pipeline uses the organization's stages (Jeff, 15 Dec, Q17: "A"; state §0.375): the stage list each pipeline kept,
+    // and the team-to-pipeline rules, were read by nothing. What an org stored of them stays as stored, drawn nowhere. The
+    // selected one's open deals by stage — one in a stage off the list too, or the rows would not add up to its count.
+    const listed = orgStages(settings);
+    const palette = stagePalette(openStagesOf(settings));
+    const byStage = held(selected.id).byStage;
+    const stageRows = [...listed, ...Object.keys(byStage).filter(s => !listed.includes(s))];
+    const closeOf = { 'Closed Won': 'Won', 'Closed Lost': 'Lost' };
 
     // ── New pipeline ──────────────────────────────────────────
     const handleAddPipeline = async () => {
         if (!newName.trim()) { setNewErr('Pipeline name is required.'); return; }
-        if (pipelines.some(p => p.name.toLowerCase() === newName.trim().toLowerCase())) {
-            setNewErr('A pipeline with that name already exists.'); return;
-        }
+        if (pipelines.some(p => nameKey(p.name) === nameKey(newName))) { setNewErr(pipelineNameTaken(newName.trim())); return; }
         const newPipeline = {
             // Its own id, never one made from its name: two names made one id, and a name of no a-z none.
             id:        'pl_' + crypto.randomUUID(),
             name:      newName.trim(),
             color:     PIPELINE_COLORS[pipelines.length % PIPELINE_COLORS.length],
             isDefault: newDefault,
-            stages:    (settings?.funnelStages || []).map(s => s && s.name).filter(Boolean),
         };
         const updated = [...stored, newPipeline];
         setSaving(true);
@@ -164,47 +154,48 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
         setSaving(false);
         // Refused — still saving, or by the server — the form keeps what was typed and the selection stays, as
         // the calendar's Add does; the words above say why (state §0.228).
-        if (!ok) return;
+        if (ok === false) return;
         setSelectedId(newPipeline.id);
         setNewName(''); setNewDefault(false); setNewErr(''); setShowNewForm(false);
     };
 
-    // ── Assignment rule edit ──────────────────────────────────
-    const handleAssignmentChange = async (teamName, newPipelineName) => {
-        const updated = (settings?.assignmentRules || []).map(r =>
-            r && r.team === teamName ? { ...r, defaultPipeline: newPipelineName } : r
-        );
-        setEditingTeam(null);
-        await persist({ assignmentRules: updated }, 'Assignment rule');
+    // ── Rename pipeline ───────────────────────────────────────
+    const handleRename = async () => {
+        if (inFlight.current) return;   // Enter pressed twice, or while another change is saving: Save is held, so is this
+        const name = renaming.name.trim(), one = pipelines.find(p => p.id === renaming.id);
+        if (!one || name === one.name) { setRenaming(null); return; }
+        // The server's own rule (pipelinesRefused), said before anything is sent.
+        const refused = !name ? PIPELINE_NEEDS_NAME : pipelines.some(p => p.id !== one.id && nameKey(p.name) === nameKey(name)) ? pipelineNameTaken(name) : '';
+        if (refused) { setRenaming({ ...renaming, error: refused }); return; }
+        // The entry the page draws, alone: an old list may hold two of one id, and both given one name is refused.
+        const at = stored.findIndex(p => p && p.id === one.id);
+        setRenaming(r => ({ ...r, busy: true }));
+        const ok = await saveList(stored.map((p, i) => (i === at ? { ...p, name } : p)), 'Pipeline rename');
+        // Refused, the field keeps what was typed. A rename begun since, on this card or another, stays open either way.
+        setRenaming(r => (r && r.busy ? (ok === false ? { ...r, busy: false } : null) : r));
     };
 
-    // ── Add stage to selected pipeline ───────────────────────
-    const handleAddStage = async () => {
-        if (!newStageName.trim()) { setStageErr('Stage name is required.'); return; }
-        const currentStages = selected?.stages || [];
-        if (currentStages.some(s => s.toLowerCase() === newStageName.trim().toLowerCase())) {
-            setStageErr('A stage with that name already exists in this pipeline.'); return;
-        }
-        // Insert before terminal stages (Closed Won / Closed Lost)
-        const terminals = currentStages.filter(s => STAGE_TYPES[s]);
-        const opens     = currentStages.filter(s => !STAGE_TYPES[s]);
-        const newStage  = newStageName.trim();
-        const updatedStages = newStageType === 'Open'
-            ? [...opens, newStage, ...terminals]
-            : [...opens, ...terminals.filter(s => STAGE_TYPES[s] !== newStageType), newStage, ...terminals.filter(s => STAGE_TYPES[s] === newStageType)];
-
-        const updatedPipelines = stored.map(p =>
-            p && p.id === selected.id ? { ...p, stages: updatedStages } : p
-        );
-        // Refused — still saving, or by the server — the form keeps what was typed (state §0.228).
-        const ok = await saveList(updatedPipelines, 'Stage');
-        if (!ok) return;
-        setNewStageName(''); setNewStageType('Open'); setStageErr(''); setShowAddStage(false);
+    // ── Move a pipeline's open deals to another ───────────────
+    const askMove = (id) => { setOpenPipelineKebab(null); setBlockedDeletePipeline(null); setMovedSaid(''); setMoving({ from: id, to: pipelines.find(p => p.id !== id)?.id, busy: false, error: '' }); };
+    const handleMove = async () => {
+        if (moving.busy) return;
+        const { from, to } = moving, askedOrg = requestOrg();
+        const deals = openDealsIn(opportunities, pipelines, from, isOpenDeal);
+        setMoving(m => ({ ...m, busy: true, error: '' }));
+        const out = await moveDeals(bulk, deals, { from, to }, () => stillOrg(askedOrg));
+        if (!stillOrg(askedOrg)) return;   // after an org switch its answer changes nothing (state §0.175)
+        const moved = new Set(out.movedIds);
+        setOpportunities(prev => prev.map(d => (moved.has(d.id) ? { ...d, pipelineId: to } : d)));
+        // Any deal not known to have moved: the deals are read again, so the counts are the stored ones.
+        if (moved.size < deals.length) loadOpportunities();
+        const words = movedWords(out, deals.length, pipelines.find(p => p.id === to)?.name);
+        if (out.error || out.left) { setMoving(m => (m ? { ...m, busy: false, error: words } : m)); return; }
+        setMoving(null); setMovedSaid(words);
     };
 
     // ── Pipeline drag-to-reorder ─────────────────────────────
     const handlePipelineDrop = async (fromIdx, toIdx) => {
-        if (fromIdx === null || fromIdx === toIdx) return;   // a drag that began on the other list, or outside the page, moves nothing
+        if (fromIdx === null || fromIdx === toIdx) return;   // a drag that began outside the list moves nothing
         // The places are the ones drawn; the entries, the stored ones.
         const order = pipelines.map(p => p.id);
         const [moved] = order.splice(fromIdx, 1);
@@ -230,7 +221,7 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
         }
         const open = held(pipelineId).open;
         if (open > 0) {
-            setBlockedDeletePipeline({ name: pipeline.name, reason: `This pipeline has ${open} open deal${open !== 1 ? 's' : ''}. Move them to another pipeline, or close them, before deleting.` });
+            setBlockedDeletePipeline({ name: pipeline.name, reason: `This pipeline has ${open} open deal${open !== 1 ? 's' : ''}. Move them to another pipeline, or close them, before deleting.`, id: pipelineId, open });
             setOpenPipelineKebab(null);
             return;
         }
@@ -239,27 +230,21 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
     };
 
     const handleConfirmDeletePipeline = async () => {
-        const updated = stored.filter(p => !p || p.id !== confirmDeletePipeline);
-        const wasSelected = selectedId === confirmDeletePipeline;
+        const gone = confirmDeletePipeline;
         setConfirmDeletePipeline(null);
-        if (wasSelected) setSelectedId(updated[0]?.id || null);
-        // Restore the selection too if the delete did not land, or the panel shows
-        // a different pipeline than the one still in the database. A deletion that may have landed (null — state
-        // §0.264) keeps the pipeline off the list, and so the selection as moved.
-        if (await saveList(updated, 'Pipeline deletion') === false && wasSelected) {
-            setSelectedId(confirmDeletePipeline);
-        }
+        // Deleted, or perhaps (null — state §0.264): the selection moves off it; refused, it stays.
+        if (await saveList(stored.filter(p => !p || p.id !== gone), 'Pipeline deletion') !== false && selectedId === gone) setSelectedId(null);
     };
 
     // ── Export JSON ───────────────────────────────────────────
     const handleExportJSON = () => {
         const exportData = {
             exportedAt: new Date().toISOString(),
+            stages: listed,
             pipelines: pipelines.map(p => ({
-                id: p.id, name: p.name, isDefault: p.id === defaultOne.id, stages: p.stages,
+                id: p.id, name: p.name, isDefault: p.id === defaultOne.id,
                 openDeals: held(p.id).open, openRevenue: held(p.id).value, wonDeals: held(p.id).won, lostDeals: held(p.id).lost,
             })),
-            assignmentRules,
         };
         const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
         const url  = URL.createObjectURL(blob);
@@ -270,47 +255,12 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
         URL.revokeObjectURL(url);
     };
 
-    // ── Stage drag-to-reorder ─────────────────────────────────
-    const handleStageDrop = async (fromIdx, toIdx) => {
-        if (fromIdx === null || fromIdx === toIdx) return;   // a drag that began on the other list, or outside the page, moves nothing
-        const stages = [...(selected?.stages || [])];
-        const [moved] = stages.splice(fromIdx, 1);
-        stages.splice(toIdx, 0, moved);
-        const updatedPipelines = stored.map(p =>
-            p && p.id === selected.id ? { ...p, stages } : p
-        );
-        await saveList(updatedPipelines, 'Stage order');
-    };
-
-    // ── Stage rename ──────────────────────────────────────────
-    const handleRenameStage = async () => {
-        if (!renameVal.trim() || renameVal.trim() === renamingStage) { setRenamingStage(null); return; }
-        const stages = (selected?.stages || []).map(s => s === renamingStage ? renameVal.trim() : s);
-        const updatedPipelines = stored.map(p =>
-            p && p.id === selected.id ? { ...p, stages } : p
-        );
-        setRenamingStage(null); setRenameVal(''); setOpenKebab(null);
-        await saveList(updatedPipelines, 'Stage rename');
-    };
-
-    // ── Stage delete ──────────────────────────────────────────
-    const handleDeleteStage = async (stageName) => {
-        const stages = (selected?.stages || []).filter(s => s !== stageName);
-        const updatedPipelines = stored.map(p =>
-            p && p.id === selected.id ? { ...p, stages } : p
-        );
-        setConfirmDelete(null); setOpenKebab(null);
-        await saveList(updatedPipelines, 'Stage deletion');
-    };
-
-    const selStyle = { padding:'4px 8px', fontSize:12, border:`1px solid ${T.border}`, borderRadius:T.r, background:T.surface, color:T.ink, fontFamily:T.sans, cursor:'pointer', outline:'none' };
-
     return (
         <CategoryDetailChrome
             error={saveError}
             crumb="Pipelines" title="Pipelines"
-            subtitle="Manage multiple pipelines and their stages"
-            statusDetail={`${pipelines.length} pipelines · ${pipelines.reduce((a,p) => a + (p.stages?.length||0), 0)} stages`}
+            subtitle="The organization's pipelines, and what each holds"
+            statusDetail={sending ? 'Saving…' : `${pipelines.length} pipeline${pipelines.length === 1 ? '' : 's'}`}
             onBack={onBack} dirty={false}
             rightActions={
                 <div style={{ display:'flex', gap:8 }}>
@@ -354,7 +304,7 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                     </div>
                     {newErr && <div style={{ fontSize:11.5, color:T.danger, marginTop:8, fontFamily:T.sans }}>{newErr}</div>}
                     <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:newErr ? 4 : 8, fontFamily:T.sans }}>
-                        A new pipeline starts with the organization's funnel stages.
+                        A new pipeline uses the organization's stages, set in Funnel stages.
                     </div>
                 </div>
             )}
@@ -366,10 +316,10 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                     <div onClick={e => e.stopPropagation()} style={{ background:T.surface, borderRadius:T.r+4, padding:28, maxWidth:400, width:'90%', boxShadow:'0 8px 32px rgba(42,38,34,0.2)', fontFamily:T.sans }}>
                         <div style={{ fontSize:16, fontWeight:700, color:T.ink, marginBottom:8 }}>Cannot delete "{blockedDeletePipeline.name}"</div>
                         <div style={{ fontSize:13, color:T.inkMid, lineHeight:1.6, marginBottom:20 }}>{blockedDeletePipeline.reason}</div>
-                        <button onClick={() => setBlockedDeletePipeline(null)}
-                            style={{ padding:'8px 20px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>
-                            Got it
-                        </button>
+                        <div style={{ display:'flex', gap:10 }}>
+                            {blockedDeletePipeline.open > 0 && <button onClick={() => askMove(blockedDeletePipeline.id)} style={darkButton(false)}>Move its open deals…</button>}
+                            <button onClick={() => setBlockedDeletePipeline(null)} style={blockedDeletePipeline.open > 0 ? plainButton : darkButton(false)}>Got it</button>
+                        </div>
                     </div>
                 </div>
             )}
@@ -400,25 +350,66 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                 );
             })()}
 
+            {/* Move a pipeline's open deals */}
+            {moving && (
+                <div style={{ position:'fixed', inset:0, background:'rgba(42,38,34,0.5)', zIndex:500, display:'flex', alignItems:'center', justifyContent:'center' }}
+                    onClick={closeMove}>
+                    <div onClick={e => e.stopPropagation()} style={{ background:T.surface, borderRadius:T.r+4, padding:28, maxWidth:440, width:'90%', boxShadow:'0 8px 32px rgba(42,38,34,0.2)', fontFamily:T.sans }}>
+                        <div style={{ fontSize:16, fontWeight:700, color:T.ink, marginBottom:8 }}>{`Move ${held(moving.from).open} open deal${held(moving.from).open === 1 ? '' : 's'} out of "${pipelines.find(p => p.id === moving.from)?.name}"`}</div>
+                        <div style={{ fontSize:13, color:T.inkMid, lineHeight:1.6, marginBottom:14 }}>Each keeps its stage, its owner and its history. Deals already won or lost stay where they are.</div>
+                        <label style={{ fontSize:12, fontWeight:600, color:T.inkMid, display:'block', marginBottom:4 }} htmlFor="move-to">Move them to</label>
+                        <select id="move-to" value={moving.to} disabled={moving.busy} onChange={e => { const to = e.target.value; setMoving(m => ({ ...m, to })); }} style={{ ...fieldStyle, width:'100%', marginBottom:16, cursor:'pointer' }}>
+                            {pipelines.filter(p => p.id !== moving.from).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                        {moving.error && <div role="alert" style={{ fontSize:12.5, color:T.danger, lineHeight:1.5, marginBottom:14 }}>{moving.error}</div>}
+                        <div style={{ display:'flex', gap:10 }}>
+                            <button onClick={handleMove} disabled={moving.busy || held(moving.from).open === 0} style={darkButton(moving.busy || held(moving.from).open === 0)}>{moving.busy ? 'Moving…' : 'Move deals'}</button>
+                            <button onClick={closeMove} disabled={moving.busy} style={plainButton}>{moving.error ? 'Close' : 'Cancel'}</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {movedSaid && (
+                <div style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 14px', marginBottom:14, background:'rgba(77,107,61,0.08)', border:`1px solid ${T.ok}`, borderRadius:T.r, color:T.ok, fontSize:12.5, fontFamily:T.sans }}>
+                    <span style={{ flex:1 }}>{movedSaid}</span>
+                    <button aria-label="Close" onClick={() => setMovedSaid('')} style={{ background:'none', border:'none', color:'inherit', cursor:'pointer', fontSize:14, lineHeight:1, padding:0 }}>✕</button>
+                </div>
+            )}
+
             <div style={{ display:'grid', gridTemplateColumns:'420px 1fr', gap:20 }}>
                 {/* Left: pipeline list */}
                 <div>
                     <CSectionCard title="Pipelines" description="Drag to reorder. An import's new deals, and a deal that names no pipeline here, go to the default one.">
                         {pipelines.map((p,i) => (
-                            <div key={p.id}
-                                draggable
+                            // The row reaches the next card: the 10 px between two refused a drop (state §0.375).
+                            <div key={p.id} style={{ paddingBottom:10 }}
+                                onDragOver={e => { if (dragPipelineIdx === null) return; e.preventDefault(); setDragOverPipelineIdx(i); }}
+                                onDrop={e => { if (dragPipelineIdx === null) return; e.preventDefault(); handlePipelineDrop(dragPipelineIdx, i); setDragPipelineIdx(null); setDragOverPipelineIdx(null); }}>
+                            <div
+                                draggable={renaming?.id !== p.id}
                                 onDragStart={e => { carryDrag(e, 'pipeline', p.id); setDragPipelineIdx(i); }}
-                                onDragOver={e => { e.preventDefault(); setDragOverPipelineIdx(i); }}
                                 onDragEnd={() => { setDragPipelineIdx(null); setDragOverPipelineIdx(null); }}
-                                onDrop={e => { e.preventDefault(); handlePipelineDrop(dragPipelineIdx, i); setDragPipelineIdx(null); setDragOverPipelineIdx(null); }}
                                 onClick={() => setSelectedId(p.id)}
-                                style={{ padding:'14px 16px', border:`1.5px solid ${selected.id===p.id ? T.goldInk : dragOverPipelineIdx===i ? T.goldInk : T.border}`, background: selected.id===p.id ? 'rgba(200,185,154,0.1)' : dragOverPipelineIdx===i ? 'rgba(200,185,154,0.06)' : T.surface, borderRadius:T.r+2, marginBottom:10, cursor:'grab', transition:'all 120ms', opacity: dragPipelineIdx===i ? 0.5 : 1 }}>
-                                <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
+                                style={{ padding:'14px 16px', border:`1.5px solid ${selected.id===p.id ? T.goldInk : dragOverPipelineIdx===i ? T.goldInk : T.border}`, background: selected.id===p.id ? 'rgba(200,185,154,0.1)' : dragOverPipelineIdx===i ? 'rgba(200,185,154,0.06)' : T.surface, borderRadius:T.r+2, cursor:'grab', transition:'all 120ms', opacity: dragPipelineIdx===i ? 0.5 : 1 }}>
+                                <div style={{ display:'flex', alignItems:'center', gap:10 }}>
                                     <SPDrag/>
-                                    <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans }}>{p.name}</div>
-                                    {p.id === defaultOne.id && <span style={{ fontSize:9.5, fontWeight:700, color:T.goldInk, background:'rgba(200,185,154,0.3)', padding:'2px 6px', borderRadius:2, letterSpacing:0.3, fontFamily:T.sans }}>DEFAULT</span>}
+                                    {renaming?.id === p.id ? (
+                                        <span style={{ display:'flex', flexWrap:'wrap', gap:6, flex:1, minWidth:0 }} onClick={e => e.stopPropagation()}>
+                                            <input autoFocus aria-label={`New name of ${p.name}`} value={renaming.name} readOnly={renaming.busy === true} onChange={e => setRenaming({ ...renaming, name: e.target.value, error: '' })}
+                                                onKeyDown={e => { if (e.key === 'Enter') handleRename(); if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) setRenaming(null); }}
+                                                style={{ ...fieldStyle, flex:'1 1 140px', minWidth:0, fontWeight:600, borderColor: renaming.error ? T.danger : T.border }}/>
+                                            <button onClick={handleRename} disabled={sending} style={darkButton(sending)}>Save</button>
+                                            <button onClick={() => setRenaming(null)} style={plainButton}>Cancel</button>
+                                            {renaming.error && <span role="alert" style={{ flexBasis:'100%', fontSize:11.5, color:T.danger, fontFamily:T.sans }}>{renaming.error}</span>}
+                                        </span>
+                                    ) : <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans }}>{p.name}</div>}
+                                    {renaming?.id !== p.id && p.id === defaultOne.id && <span style={{ fontSize:9.5, fontWeight:700, color:T.goldInk, background:'rgba(200,185,154,0.3)', padding:'2px 6px', borderRadius:2, letterSpacing:0.3, fontFamily:T.sans }}>DEFAULT</span>}
+                                    {/* A rename takes the row: beside these its field had room for a few letters. */}
+                                    {renaming?.id !== p.id && <>
                                     <div style={{ flex:1 }}/>
                                     <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{held(p.id).open} open · {money(held(p.id).value)}</span>
+                                    </>}
                                     {/* Pipeline kebab */}
                                     <div style={{ position:'relative' }} data-menu-root={'pl-' + p.id} onClick={e => e.stopPropagation()}>
                                         <button onClick={() => setOpenPipelineKebab(openPipelineKebab===p.id ? null : p.id)}
@@ -429,8 +420,22 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                                                     style={{ display:'block', width:'100%', padding:'10px 14px', background:'none', border:'none', textAlign:'left', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans }}
                                                     onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                                     onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                                                    View stages
+                                                    View deals by stage
                                                 </button>
+                                                <button onClick={() => { setOpenPipelineKebab(null); setRenaming({ id: p.id, name: p.name, error: '' }); }}
+                                                    style={{ display:'block', width:'100%', padding:'10px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans }}
+                                                    onMouseEnter={e => e.currentTarget.style.background = T.surface2}
+                                                    onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                                                    Rename
+                                                </button>
+                                                {pipelines.length > 1 && held(p.id).open > 0 && (
+                                                <button onClick={() => askMove(p.id)}
+                                                    style={{ display:'block', width:'100%', padding:'10px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans }}
+                                                    onMouseEnter={e => e.currentTarget.style.background = T.surface2}
+                                                    onMouseLeave={e => e.currentTarget.style.background = 'none'}>
+                                                    Move its open deals…
+                                                </button>
+                                                )}
                                                 {p.id !== defaultOne.id && (
                                                     <button onClick={async () => {
                                                         setOpenPipelineKebab(null);
@@ -452,167 +457,43 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
                                         )}
                                     </div>
                                 </div>
-                                <div style={{ display:'flex', gap:2 }}>
-                                    {(p.stages||[]).map((s,si) => (
-                                        <div key={si} style={{ flex:1, padding:'5px 4px', fontSize:9.5, fontWeight:600, background: STAGE_COLORS[s] ? `${STAGE_COLORS[s]}22` : T.surface2, color:STAGE_COLORS[s]||T.inkMid, borderTop:`2px solid ${STAGE_COLORS[s]||T.border}`, textAlign:'center', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', fontFamily:T.sans }}>
-                                            {s}
-                                        </div>
-                                    ))}
-                                </div>
                                 {held(p.id).strays > 0 && (
                                     <div style={{ marginTop:8, fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>
                                         Including {held(p.id).strays} open deal{held(p.id).strays === 1 ? '' : 's'} that name{held(p.id).strays === 1 ? 's' : ''} a pipeline this organization does not have.
                                     </div>
                                 )}
                             </div>
+                            </div>
                         ))}
                     </CSectionCard>
                 </div>
 
-                {/* Right: selected pipeline stages + assignment */}
+                {/* Right: the selected pipeline's open deals, by the organization's stages */}
                 <div>
                     <CSectionCard
-                        title={`${selected?.name} — stages`}
-                        description="Kept with the pipeline for reference. Deals move through the organization's own stages, in Funnel stages."
-                        headAction={
-                            <button onClick={() => { setShowAddStage(v => !v); setStageErr(''); setNewStageName(''); }}
-                                style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background: showAddStage ? T.surface2 : 'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
-                                + Add stage
-                            </button>
-                        }
+                        title={`${selected.name} — open deals by stage`}
+                        description="Every pipeline uses the organization's stages. Add, rename or reorder them in Funnel stages."
                     >
-                        {/* Add stage inline form */}
-                        {showAddStage && (
-                            <div style={{ display:'grid', gridTemplateColumns:'1fr 120px auto auto', gap:8, alignItems:'flex-end', padding:'10px 12px', background:T.surface2, border:`1px solid ${T.borderStrong}`, borderRadius:T.r+1, marginBottom:12 }}>
-                                <div>
-                                    <label style={{ fontSize:10.5, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>Stage name</label>
-                                    <input value={newStageName} onChange={e => { setNewStageName(e.target.value); setStageErr(''); }}
-                                        placeholder="e.g. Due diligence"
-                                        autoFocus
-                                        onKeyDown={e => { if (e.key==='Enter') handleAddStage(); if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) { setShowAddStage(false); setStageErr(''); } }}
-                                        style={{ padding:'6px 10px', background:T.surface, border:`1px solid ${stageErr ? T.danger : T.border}`, borderRadius:T.r, fontSize:12.5, color:T.ink, fontFamily:T.sans, outline:'none', width:'100%', boxSizing:'border-box' }}/>
-                                    {stageErr && <div style={{ fontSize:10.5, color:T.danger, marginTop:3, fontFamily:T.sans }}>{stageErr}</div>}
-                                </div>
-                                <div>
-                                    <label style={{ fontSize:10.5, fontWeight:600, color:T.inkMid, display:'block', marginBottom:3, fontFamily:T.sans }}>Type</label>
-                                    <select value={newStageType} onChange={e => setNewStageType(e.target.value)} style={{ ...selStyle, width:'100%' }}>
-                                        <option>Open</option>
-                                        <option>Won</option>
-                                        <option>Lost</option>
-                                    </select>
-                                </div>
-                                <button onClick={handleAddStage}
-                                    style={{ padding:'6px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>
-                                    Add
-                                </button>
-                                <button onClick={() => { setShowAddStage(false); setStageErr(''); setNewStageName(''); }}
-                                    style={{ padding:'6px 10px', background:'transparent', color:T.inkMid, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12.5, cursor:'pointer', fontFamily:T.sans }}>
-                                    Cancel
-                                </button>
-                            </div>
-                        )}
-                        {/* Stage table with drag + kebab */}
-                        <div style={{ border:`1px solid ${T.border}`, borderRadius:T.r+2, overflow:'hidden' }}>
-                            {/* Header */}
-                            <div style={{ display:'grid', gridTemplateColumns:'28px 1.6fr 120px 90px 90px 28px', padding:'9px 14px', borderBottom:`1px solid ${T.border}`, background:T.surface2, gap:10 }}>
-                                {['','Stage','Default prob.','Type','Open deals',''].map((h,i) => (
-                                    <div key={i} style={{ fontSize:10.5, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', textAlign: i>=2&&i<=4 ? 'right' : 'left', fontFamily:T.sans }}>{h}</div>
-                                ))}
-                            </div>
-                            {(selected?.stages||[]).map((s,i) => (
-                                <div key={s}
-                                    draggable
-                                    onDragStart={e => { carryDrag(e, 'stage', s); setDragStageIdx(i); }}
-                                    onDragOver={e => { e.preventDefault(); setDragOverStageIdx(i); }}
-                                    onDragEnd={() => { setDragStageIdx(null); setDragOverStageIdx(null); }}
-                                    onDrop={e => { e.preventDefault(); handleStageDrop(dragStageIdx, i); setDragStageIdx(null); setDragOverStageIdx(null); }}
-                                    style={{ display:'grid', gridTemplateColumns:'28px 1.6fr 120px 90px 90px 28px', padding:'11px 14px', gap:10, borderBottom: i<(selected?.stages||[]).length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', background: dragOverStageIdx===i ? 'rgba(200,185,154,0.06)' : T.surface, opacity: dragStageIdx===i ? 0.4 : 1, cursor:'grab', position:'relative', transition:'background 80ms', fontSize:13, fontFamily:T.sans }}>
-                                    <div style={{ cursor:'grab', color:T.inkMuted, fontSize:14, letterSpacing:-2 }}>⋮⋮</div>
-                                    <div>
-                                        {renamingStage === s ? (
-                                            <input autoFocus value={renameVal} onChange={e => setRenameVal(e.target.value)}
-                                                onKeyDown={e => { if (e.key==='Enter') handleRenameStage(); if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) { setRenamingStage(null); setRenameVal(''); } }}
-                                                onBlur={handleRenameStage}
-                                                style={{ padding:'3px 8px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, outline:'none', width:'90%' }}/>
-                                        ) : (
-                                            <span style={{ display:'inline-flex', alignItems:'center', gap:8 }}>
-                                                <span style={{ width:8, height:8, borderRadius:'50%', background:STAGE_COLORS[s]||T.border, display:'inline-block', flexShrink:0 }}/>
-                                                <b style={{ fontFamily:T.sans }}>{s}</b>
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div style={{ textAlign:'right' }}><span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:12 }}>{weightOf(s) !== undefined ? `${weightOf(s)}%` : '—'}</span></div>
-                                    <div style={{ textAlign:'right' }}><span style={{ fontSize:12, color: STAGE_TYPES[s]==='Won' ? T.ok : STAGE_TYPES[s]==='Lost' ? T.danger : T.inkMid, fontFamily:T.sans }}>{STAGE_TYPES[s]||'Open'}</span></div>
-                                    <div style={{ textAlign:'right' }}><span style={{ color:T.inkMuted, fontFamily:T.sans }}>{STAGE_TYPES[s] ? '—' : (held(selected.id).byStage[s] || 0)}</span></div>
-                                    {/* Kebab */}
-                                    <div style={{ position:'relative' }} data-menu-root={'st-' + s}>
-                                        <button onClick={e => { e.stopPropagation(); setOpenKebab(openKebab===s ? null : s); setConfirmDelete(null); setRenamingStage(null); }}
-                                            style={{ background:'none', border:'none', cursor:'pointer', color:T.inkMuted, fontSize:16, padding:0, lineHeight:1, fontFamily:T.sans }}>⋯</button>
-                                        {openKebab === s && (
-                                            <div onClick={e => e.stopPropagation()}
-                                                style={{ position:'absolute', right:0, top:'100%', zIndex:200, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+2, boxShadow:'0 4px 16px rgba(42,38,34,0.12)', minWidth:140, overflow:'hidden' }}>
-                                                {confirmDelete === s ? (
-                                                    <div style={{ padding:'12px 14px' }}>
-                                                        <div style={{ fontSize:12, color:T.ink, marginBottom:8, fontFamily:T.sans }}>Delete <b>{s}</b>?</div>
-                                                        <div style={{ display:'flex', gap:6 }}>
-                                                            <button onClick={() => handleDeleteStage(s)}
-                                                                style={{ flex:1, padding:'5px 0', background:T.danger, color:'#fff', border:'none', borderRadius:T.r, fontSize:12, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>Delete</button>
-                                                            <button onClick={() => setConfirmDelete(null)}
-                                                                style={{ flex:1, padding:'5px 0', background:'transparent', color:T.inkMid, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12, cursor:'pointer', fontFamily:T.sans }}>Cancel</button>
-                                                        </div>
-                                                    </div>
-                                                ) : (
-                                                    <>
-                                                        <button onClick={() => { setRenamingStage(s); setRenameVal(s); setOpenKebab(null); }}
-                                                            style={{ display:'block', width:'100%', padding:'10px 14px', background:'none', border:'none', textAlign:'left', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans }}
-                                                            onMouseEnter={e => e.currentTarget.style.background = T.surface2}
-                                                            onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                                                            Rename
-                                                        </button>
-                                                        <button onClick={() => setConfirmDelete(s)}
-                                                            style={{ display:'block', width:'100%', padding:'10px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', fontSize:13, color:T.danger, cursor:'pointer', fontFamily:T.sans }}
-                                                            onMouseEnter={e => e.currentTarget.style.background = 'rgba(156,58,46,0.06)'}
-                                                            onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                                                            Delete stage
-                                                        </button>
-                                                    </>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </CSectionCard>
-
-                    {assignmentRules.length > 0 && <CSectionCard title="Assignment rules" description="Which teams and pipelines are paired. Nothing reads it yet.">
                         <SPTable
                             columns={[
-                                { key:'team',    label:'Team',    w:'2fr' },
-                                { key:'members', label:'Members', w:'100px', align:'right' },
-                                { key:'default', label:'Default', w:'200px' },
-                                { key:'edit',    label:'',        w:'50px', align:'right' },
+                                { key:'stage', label:'Stage',         w:'1.6fr' },
+                                { key:'prob',  label:'Default prob.', w:'120px', align:'right' },
+                                { key:'type',  label:'Type',          w:'70px' },
+                                { key:'open',  label:'Open deals',    w:'90px', align:'right' },
                             ]}
-                            rows={assignmentRules.map(r => ({
-                                team:    <span style={{ fontFamily:T.sans, fontWeight:500, color:T.ink }}>{r.team}</span>,
-                                members: <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:12 }}>{r.members}</span>,
-                                default: editingTeam === r.team ? (
-                                    <select autoFocus value={r.defaultPipeline}
-                                        onChange={e => handleAssignmentChange(r.team, e.target.value)}
-                                        onBlur={() => setEditingTeam(null)}
-                                        style={selStyle}>
-                                        {pipelines.map(p => <option key={p.id} value={p.name}>{p.name}</option>)}
-                                    </select>
-                                ) : (
-                                    <span style={{ fontSize:12, color:T.inkMid, fontFamily:T.sans }}>{r.defaultPipeline}</span>
-                                ),
-                                edit: <button onClick={e => { e.stopPropagation(); setEditingTeam(r.team); }}
-                                    style={{ background:'none', border:'none', color:T.goldInk, fontWeight:600, cursor:'pointer', fontSize:12, fontFamily:T.sans, padding:0 }}>
-                                    {editingTeam === r.team ? 'Done' : 'Edit'}
-                                </button>,
+                            rows={stageRows.map(s => ({
+                                key: s,
+                                stage: <span style={{ display:'inline-flex', alignItems:'center', gap:8 }}>
+                                    <span style={{ width:8, height:8, borderRadius:'50%', background: palette[s] || T.border, flexShrink:0 }}/>
+                                    <b style={{ fontFamily:T.sans }}>{s}</b>
+                                    {!listed.includes(s) && <span style={{ fontSize:11, color:T.inkMuted }}>not in your stages</span>}
+                                </span>,
+                                prob: <span style={{ fontFamily:'ui-monospace,Menlo,monospace', fontSize:12 }}>{weightOf(s) !== undefined ? `${weightOf(s)}%` : '—'}</span>,
+                                type: <span style={{ fontSize:12, color:T.inkMid }}>{closeOf[s] || 'Open'}</span>,
+                                open: <span style={{ color:T.inkMuted }}>{closeOf[s] ? '—' : (byStage[s] || 0)}</span>,
                             }))}
                         />
-                    </CSectionCard>}
+                    </CSectionCard>
                 </div>
             </div>
         </CategoryDetailChrome>

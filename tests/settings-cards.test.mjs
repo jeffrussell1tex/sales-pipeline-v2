@@ -51,7 +51,7 @@ const SETTINGS = { users: [{ name: 'A', team: 'West' }], pipelines: [{ id: 'p' }
 
 test('before any live fetch answers, only the settings-readable checks are counted', () => {
     const checks = healthChecksOf(SETTINGS, {});
-    assert.deepEqual(checks.map(c => c.id), ['pipelines', 'teams', 'quote-brand']);
+    assert.deepEqual(checks.map(c => c.id), ['teams', 'quote-brand'], 'no check of a default pipeline: an org always has one (§0.375)');
     assert.ok(checks.every(c => c.ok));
     assert.ok(!checks.some(c => /SSO|Session|MFA enforced/.test(c.label)), 'no check the app cannot read');
 });
@@ -61,7 +61,7 @@ test('live checks join the denominator once known, and read what they claim', ()
     // a flat age in hours.
     const live = { mfa: { enrolled: 2, total: 4 }, webhooksTotal: 3, webhooksFailing: 0, backupChecked: true, backupLastHours: 5, backupHealthy: true };
     const checks = healthChecksOf(SETTINGS, live);
-    assert.deepEqual(checks.map(c => [c.id, c.ok]), [['mfa', false], ['webhooks', true], ['backup', true], ['pipelines', true], ['teams', true], ['quote-brand', true]]);
+    assert.deepEqual(checks.map(c => [c.id, c.ok]), [['mfa', false], ['webhooks', true], ['backup', true], ['teams', true], ['quote-brand', true]]);
     assert.equal(checks.find(c => c.id === 'mfa').label, 'MFA fully enrolled', 'enrolment, not a policy the app cannot read');
     assert.equal(healthChecksOf(SETTINGS, { ...live, mfa: { enrolled: 4, total: 4 } }).find(c => c.id === 'mfa').ok, true);
     assert.equal(healthChecksOf(SETTINGS, { ...live, webhooksFailing: 1 }).find(c => c.id === 'webhooks').ok, false);
@@ -104,7 +104,7 @@ test('a snoozed or dismissed attention item leaves the denominator, as before', 
 
 test('settings-readable checks fail honestly', () => {
     const checks = healthChecksOf({ users: [{ name: 'A' }, { name: 'B', team: 'X' }], pipelines: [] }, {});
-    assert.deepEqual(checks.map(c => [c.id, c.ok]), [['pipelines', false], ['teams', false], ['quote-brand', false]]);
+    assert.deepEqual(checks.map(c => [c.id, c.ok]), [['teams', false], ['quote-brand', false]]);
 });
 
 test('the summary names what failed and never pitches', () => {

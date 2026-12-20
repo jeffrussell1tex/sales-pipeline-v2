@@ -350,7 +350,7 @@ test('THE GUARD — every tab that draws from the app\'s lists is drawn through 
         assert.ok(names.length > 1);
         for (const n of names) assert.ok(!new RegExp(`(?:const|let|var|function)\\s+${n}\\b|[{,]\\s*${n}\\s*[,}][^;]*?=\\s*(?:\\n\\s*)?use[A-Z]`).test(code(file).replace(/^import .*$/gm, '')), `REGRESSION: ${file} — ${n} is declared again`);
     }
-    const retry = app.slice(app.indexOf('const retryLoads = (names) => {'), app.indexOf('const loadBanner ='));
+    const retry = app.slice(app.indexOf('const retryLoads = (names) => {'), app.indexOf('_onStaleStagesRef.current = '));
     const files = { opportunities: 'src/hooks/useOpportunities.js', accounts: 'src/hooks/useAccounts.js', contacts: 'src/hooks/useContacts.js', tasks: 'src/hooks/useTasks.js', activities: 'src/hooks/useActivities.js', leads: 'src/App.jsx', documents: 'src/hooks/useDocuments.js', quotes: 'src/hooks/useQuotes.js', products: 'src/hooks/useQuotes.js', users: 'src/hooks/useSettings.js', spiffClaims: 'src/App.jsx' };
     const main = app.slice(app.indexOf('const loadData = async () => {'), app.indexOf('loadSettings(clerkUser, orgSwitched'));
     assert.ok(/\nloadSettings\(clerkUser, orgSwitched, organization\?\.id \|\| null\);\s+loadMyProfile\(organization\?\.id \|\| null\);\s+\};\s+loadData\(\);/.test(app), 'the settings and the profile with the org (state §0.296)');
@@ -364,7 +364,9 @@ test('THE GUARD — every tab that draws from the app\'s lists is drawn through 
         if (l !== 'users' && l !== 'spiffClaims') assert.equal(count(main, `${loader}();`), 1, `${l} loaded with the org`);
     }
     assert.ok(retry.includes('for (const n of names) loaders[n]?.();'));
-    const again = app.slice(app.indexOf('    const readAllAgain = (orgId) => {'), app.indexOf('    const loadBanner ='));
+    // A stage the server refused reads the stages and the deals again — the deal window's through the hook's deps, the board's by name (§0.375; run in refusal-sweep and touch-drag).
+    assert.ok(app.includes("_onStaleStagesRef.current = () => retryLoads(['settings', 'opportunities']);") && app.includes('get onStaleStages()       { return _onStaleStagesRef.current; },'));
+    const again = app.slice(app.indexOf('    const readAllAgain = (orgId) => {'), app.indexOf('    _onStaleStagesRef.current = '));
     const did = [];
     await quietly(async () => { new Function('retryLoads', 'LIST_NAMES', 'loadSettings', 'clerkUser', 'reloadCoachingNotes', `${again}\nreadAllAgain('org_a');`)((n) => did.push(n), LIST_NAMES, (...a) => did.push(a), 'me', () => { did.push('notes'); }); });
     assert.deepEqual(did, [Object.keys(LIST_NAMES).filter((n) => n !== 'users'), ['me', false, 'org_a'], 'notes'], 'RUN: every list, the settings with the team, and the notes — nothing switched');

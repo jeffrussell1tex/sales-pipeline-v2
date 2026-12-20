@@ -60,6 +60,41 @@ export function pipelineCounts(deals, list, isOpen) {
     return counts;
 }
 
+// The open deals that count in a pipeline — a deal naming one the org does not have counts in the default (state §0.375).
+export function openDealsIn(deals, list, id, isOpen) {
+    const of = pipelineReader(list);
+    return (deals || []).filter((d) => isOpen(d) && of(d) === id);
+}
+
+// Moves deals to another pipeline, a part at a time, through the bulk save (src/utils/bulkClient.js makeBulkClient): of each
+// is sent the pipeline it goes to and the one it was counted in here, and the server leaves one that is no longer open there.
+// → { movedIds, left: how many the server did not write, error: its words, unsure: how many a part whose answer proved
+// nothing held }. It stops at the first part refused, at an answer that could not be read, and at an org switch.
+const MOVE_PART = 400;   // bulkClient.js BULK_CHUNK
+export async function moveDeals(bulk, deals, { from, to }, stillOrg = () => true) {
+    const out = { movedIds: [], left: 0, error: null, unsure: 0 };
+    for (let i = 0; i < deals.length && !out.error && stillOrg(); i += MOVE_PART) {
+        const part = deals.slice(i, i + MOVE_PART).map((d) => ({ id: d.id, pipelineId: to, fromPipeline: from }));
+        const r = await bulk.putBulk('/.netlify/functions/opportunities', part, { stillOrg });
+        out.movedIds.push(...r.appliedIds);
+        const unread = !r.error && r.discrepancy > 0;   // it was answered as saved, and its count of the deals does not add up
+        out.error = r.error || (unread ? 'The server\'s answer could not be read.' : null);
+        out.unsure = unread ? part.length : r.unsure || 0;
+        if (!out.error) out.left += part.length - r.appliedIds.length;
+    }
+    return out;
+}
+
+// What a move says: all moved; some the server did not write; or why it stopped — as maybe where the answer proved nothing.
+export function movedWords({ movedIds, left, error, unsure }, asked, name) {
+    const n = movedIds.length, deals = (k) => `${k} deal${k === 1 ? '' : 's'}`;
+    if (!error && !left) return `${deals(n)} moved to "${name}".`;
+    const done = n ? `${deals(n)} moved to "${name}". ` : '';
+    if (!error) return `${done}${deals(left)} not moved — changed or deleted since this page read them. The deals are being read again; press Move deals for what is left.`;
+    if (unsure) return `${done}${deals(unsure)} may have moved — the deals are being read again, so see what is left: ${error}`;
+    return `${done}${deals(asked - n)} not moved: ${error}`;
+}
+
 // The list a save sends with its default marked on one entry, and one alone: the one named, while the list has it. Read by
 // place otherwise, a drag moved the default.
 export function withDefaultMarked(list, defaultId) {

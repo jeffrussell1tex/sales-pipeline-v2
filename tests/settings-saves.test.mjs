@@ -1837,7 +1837,8 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
 // ── S10 — B-3b's saves, run as written (state §0.228) ──────────────────────
 
 const deferred = () => { let resolve, reject; const p = new Promise((a, b) => { resolve = a; reject = b; }); return { p, resolve, reject }; };
-// An optimistic panel's save as written (Pipelines' persist, the calendar's persistHolidays and Sync): one gate across
+// A panel's save as written (Pipelines' persist, the calendar's persistHolidays and Sync — optimistic until §0.375, hence
+// the rig's name; the copy now follows a save that landed): one gate across
 // calls; the app's copy as React holds it (a value set replaces it); the render's settings fixed; each send held until
 // the test answers it; panelStale answers `took` — or, with `hold`, when the test answers it (st.answerStale), so the
 // gate is read while AdminView reads the latest. The gate's release on a landed render is the [opened] effect's —
@@ -1850,13 +1851,13 @@ const optimisticRig = async (file, component, handler, sayer, extra = () => ({})
         revs: { pipelines: 'R0', customHolidays: 'C0', other: 'O0' },
     };
     const st = { settings, copy: settings, opened: { ...settings.revs }, gate: { current: false }, sends: [], landed: [], handed: [], said: [], took: false,
-        syncing: [], gets: [], org: 'org_A', shown: '', timers: [] };
+        syncing: [], gets: [], org: 'org_A', shown: '', timers: [], busy: [] };
     const fnSrc = handlerIn(read(file), component, handler);
     const scope = {
         STILL_SAVING, settings, opened: st.opened, inFlight: st.gate, settingsSaid,
         setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
         putSettings: (...args) => { const d = deferred(); st.sends.push({ args, ...d }); return d.p; },
-        landed: (a) => st.landed.push(a),
+        landed: (a) => st.landed.push(a), setSending: (v) => st.busy.push(v),   // Pipelines' "Saving…" (§0.375)
         panelStale: async (e, words) => { st.handed.push([e, words]); if (!st.hold) return st.took; const d = deferred(); st.answerStale = d.resolve; return d.p; },
         // The words as React holds them (`shown`): an updater — a success's timer clearing only its own words (state
         // §0.246, Q10) — is applied to them and never counted as said; a value is shown, and said when not empty.
@@ -1867,7 +1868,7 @@ const optimisticRig = async (file, component, handler, sayer, extra = () => ({})
     return st;
 };
 
-test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it opened with; one save in flight — a second change sends nothing and says so; the gate stays shut once it lands; a refusal puts back the keys it sent alone, never the tokens; a stale one goes to AdminView and puts nothing back', async () => {
+test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it opened with; one save in flight — a second change sends nothing and says so; the gate stays shut once it lands; the app\'s copy follows a save that landed (§0.375), so a refusal, or a stale one handed to AdminView, changes nothing', async () => {
     const { STILL_SAVING } = await import('../src/utils/settingsRevs.js');
     const run = () => optimisticRig(PIPELINES, 'PipelinesDetail', 'persist', 'setSaveError');
     const P1 = [{ id: 'p1', name: 'Sales 2' }];
@@ -1877,7 +1878,7 @@ test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it 
     assert.equal(st.sends.length, 1);
     assert.deepEqual(st.sends[0].args[0], { pipelines: P1 });
     assert.equal(st.sends[0].args[1], st.opened, 'REGRESSION: the change sent with no tokens, or not the ones the panel opened with');
-    assert.deepEqual(st.copy.pipelines, P1, 'optimistic: on screen at once');
+    assert.deepEqual([st.copy.pipelines, st.busy], [st.settings.pipelines, [true]], 'REGRESSION (guide §18b63 rule 3): a change on every screen before it was saved; "Saving…" meanwhile');
     assert.deepEqual(await outcome(st.call({ assignmentRules: [] }, 'Assignment rule')), { v: false }, 'answered at once, nothing awaited');
     assert.equal(st.sends.length, 1,'REGRESSION (JB3-8): a second change sent while the first is out — it names the token the first is about to move, and is refused by it');
     assert.deepEqual(st.said, [`Assignment rule not saved — ${STILL_SAVING}`]);
@@ -1885,6 +1886,7 @@ test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it 
     const answer = { success: true, revs: { pipelines: 'R1' } };
     st.sends[0].resolve(answer);
     assert.equal(await first, true);
+    assert.deepEqual([st.copy.pipelines, st.busy], [P1, [true, false]], 'landed: now on screen');
     assert.deepEqual(st.landed, [answer], 'REGRESSION: the landed save\'s tokens never merged');
     assert.equal(st.gate.current, true, 'REGRESSION (critic A8): the gate opened before the merged tokens are in a render — the next change built on the render before the landing');
     assert.deepEqual(await outcome(st.call({ assignmentRules: [] }, 'Assignment rule')), { v: false }, 'shut until the [opened] effect opens it');
@@ -1898,7 +1900,7 @@ test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it 
     // its words, `unknown: false` (it was a made-up "Server error 500"; a 500 is now the may-have sentence, run below).
     st.sends[0].reject(RW.refusalError('Pipeline names must be unique.', true));
     assert.equal(await refused, false);
-    assert.deepEqual(st.copy.pipelines, st.settings.pipelines, 'the change put back');
+    assert.deepEqual([st.copy.pipelines, st.busy], [st.settings.pipelines, [true, false]], 'the change never reached the screen');
     assert.equal(st.copy.assignmentRules, A1, 'REGRESSION (J-B10): a key it never sent put back — another change undone');
     assert.deepEqual(st.copy.revs, { pipelines: 'R0', customHolidays: 'C0', other: 'O1' }, 'REGRESSION (J-B10): the tokens put back — another save\'s token lost, the next save of that key refused');
     assert.deepEqual(st.said, ['Pipeline rename not saved — Pipeline names must be unique.']);
@@ -1911,7 +1913,7 @@ test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it 
     st.sends[0].reject(refusal);
     assert.equal(await taken, false);
     assert.deepEqual(st.handed, [[refusal, undefined]], 'REGRESSION (J-B5): a stale refusal not handed to AdminView');
-    assert.deepEqual(st.copy.pipelines, P1, 'REGRESSION (J-B5): the old mount\'s values put back over the latest AdminView took');
+    assert.equal(st.copy, st.settings, 'REGRESSION (J-B5): the old mount\'s change written over the latest AdminView took');
     assert.deepEqual([st.said, st.gate.current], [[], true], "no words from the old mount — AdminView says them; this mount's gate stays shut, the panel drawn again on the latest has its own (state §0.228)");
 
     st = await run();
@@ -1919,11 +1921,11 @@ test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it 
     st.sends[0].reject(refusal);
     assert.equal(await unread, false);
     assert.equal(st.handed.length, 1);
-    assert.deepEqual([st.copy.pipelines, st.said], [st.settings.pipelines, [`Pipeline rename not saved — ${refusal.message}`]], 'the latest unread: put back, the server\'s words');
+    assert.deepEqual([st.copy.pipelines, st.said], [st.settings.pipelines, [`Pipeline rename not saved — ${refusal.message}`]], 'the latest unread: unchanged, the server\'s words');
     assert.equal(st.gate.current, false, 'REGRESSION (JB3-8): the latest unread leaves the gate shut — every change after said to be still saving');
 
     // While AdminView reads the latest the gate stays shut (state §0.228): opened sooner, a change made then went out
-    // with the old tokens. Unread, it opens once the keys are put back.
+    // with the old tokens. Unread, it opens.
     st = await run(); st.hold = true;
     const held = st.call({ pipelines: P1 }, 'Pipeline rename');
     st.sends[0].reject(refusal);
@@ -1933,23 +1935,24 @@ test('S10 — Pipelines\' persist, run as written (JB3-8, J-B10): the tokens it 
     assert.deepEqual([st.sends.length, st.said], [1, [`Assignment rule not saved — ${STILL_SAVING}`]], 'REGRESSION (state §0.228): a change sent while AdminView reads the latest — it names the old tokens');
     st.answerStale(false);
     assert.equal(await held, false);
-    assert.deepEqual([st.copy.pipelines, st.copy.assignmentRules, st.gate.current], [st.settings.pipelines, st.settings.assignmentRules, false], 'unread: put back, the gate opened');
+    assert.deepEqual([st.copy.pipelines, st.copy.assignmentRules, st.gate.current], [st.settings.pipelines, st.settings.assignmentRules, false], 'unread: unchanged, the gate opened');
 });
 
-// Pipelines' Add pipeline and Add stage as written, saveList answering `ok`: what each sets after the send, in order.
-test("S10 — Pipelines' Add pipeline and Add stage, run as written (state §0.228): refused — still saving, or by the server — the form keeps what was typed and the selection stays; landed, the form cleared and closed", async () => {
-    const PIPES = [{ id: 'new-biz', name: 'New Business', isDefault: true, stages: ['Prospecting', 'Closed Won', 'Closed Lost'] }];
+// Pipelines' Add pipeline as written, saveList answering `ok`: what it sets after the send, in order. (Its stages and Add
+// stage went in §0.375: every pipeline uses the org's.)
+test("S10 — Pipelines' Add pipeline, run as written (state §0.228): refused — still saving, or by the server — the form keeps what was typed and the selection stays; landed, the form cleared and closed", async () => {
+    const PIPES = [{ id: 'new-biz', name: 'New Business', isDefault: true }];
+    const { nameKey } = await import('../src/utils/memberName.js');
+    const { pipelineNameTaken } = await import('../src/utils/pipelines.js');
     const run = async (handler, ok, scope) => {
         const st = { sent: [], calls: [] };
         const rec = (name) => (v) => st.calls.push([name, v]);
         await runAs(handlerIn(read(PIPELINES), 'PipelinesDetail', handler), {
-            pipelines: PIPES, selected: PIPES[0], selectedId: 'new-biz', STAGE_TYPES: { 'Closed Won': 'Won', 'Closed Lost': 'Lost' },
-            persist: async (patch, label) => { st.sent.push([patch, label]); return ok; },
+            pipelines: PIPES, nameKey, pipelineNameTaken,
             // Moved in §0.297: the list is sent by saveList, its default marked; a new pipeline's id is its own, never its name's.
             stored: PIPES, defaultOne: PIPES[0], settings: { funnelStages: [{ name: 'Discovery' }, null] }, PIPELINE_COLORS, saveList: async (list, label, def = 'new-biz') => { st.sent.push([list, label, def]); return ok; },
             setSaving: rec('saving'), setSelectedId: rec('selected'), setNewName: rec('name'), setNewDefault: rec('default'), setNewErr: rec('err'),
-            setShowNewForm: rec('form'), setNewStageName: rec('stageName'), setNewStageType: rec('stageType'), setStageErr: rec('stageErr'),
-            setShowAddStage: rec('stageForm'),
+            setShowNewForm: rec('form'),
             ...scope,
         });
         return st;
@@ -1959,20 +1962,20 @@ test("S10 — Pipelines' Add pipeline and Add stage, run as written (state §0.2
     for (const [handler, scope, label, kept, cleared] of [
         ['handleAddPipeline', { newName: 'Renewals', newDefault: false }, 'Pipeline', [['saving', true], ['saving', false]],
             [['saving', true], ['saving', false], ['selected', 'renewals'], ['name', ''], ['default', false], ['err', ''], ['form', false]]],
-        ['handleAddStage', { newStageName: 'Demo', newStageType: 'Open' }, 'Stage', [],
-            [['stageName', ''], ['stageType', 'Open'], ['stageErr', ''], ['stageForm', false]]],
     ]) {
         const refused = await run(handler, false, scope);
         assert.deepEqual(refused.sent.map(([, l]) => l), [label], `${handler}: one send`);
         assert.deepEqual(refused.calls, kept, `${handler}: REGRESSION (state §0.228) — refused, the form cleared and closed: what was typed lost to a change said to be still saving`);
         const landed = await run(handler, true, scope);
         const made = landed.sent[0][0][PIPES.length];
-        if (handler === 'handleAddPipeline') { assert.match(made.id, /^pl_[0-9a-f-]{36}$/); assert.deepEqual([made.name, made.color, made.isDefault, made.stages, landed.sent[0][2]], ['Renewals', PIPELINE_COLORS[1], false, ['Discovery'], 'new-biz']); }
+        if (handler === 'handleAddPipeline') { assert.match(made.id, /^pl_[0-9a-f-]{36}$/); assert.deepEqual([Object.keys(made), made.name, made.color, made.isDefault, landed.sent[0][2]], [['id', 'name', 'color', 'isDefault'], 'Renewals', PIPELINE_COLORS[1], false, 'new-biz'], 'no stage list of its own (§0.375)'); }
+        // Perhaps landed (null, §0.264): closed too — a second Create would make it twice.
+        assert.deepEqual((await run(handler, null, scope)).calls.map(([k]) => k), cleared.map(([k]) => k), `${handler}: REGRESSION (§0.264) — the form left open on a pipeline that may have been made`);
         assert.deepEqual(landed.calls, cleared.map(([k, v]) => [k, v === 'renewals' ? made.id : v]), `${handler}: landed, the form cleared and closed`);
     }
 });
 
-test('S10 — the calendar\'s persistHolidays, run as written: the tokens it opened with; refused while a Sync is out; the gate shut once it lands; a refusal puts back the holidays alone, never the tokens; a stale one, nothing', async () => {
+test('S10 — the calendar\'s persistHolidays, run as written: the tokens it opened with; refused while a Sync is out; the gate shut once it lands; the app\'s copy follows a save that landed (§0.375) — a refusal, or a stale one, changes nothing', async () => {
     const { STILL_SAVING } = await import('../src/utils/settingsRevs.js');
     // The words through failureWords, as the panel imports it (§0.247, docs/design/refusal-sweep Part 8): it said e.message.
     const { failureWords } = await import('../src/utils/refusalWords.js');
@@ -1987,9 +1990,10 @@ test('S10 — the calendar\'s persistHolidays, run as written: the tokens it ope
     st = await run();
     const added = st.call({ customHolidays: C1 }, 'Holiday');
     assert.equal(st.sends[0].args[1], st.opened, 'REGRESSION: the holidays sent with no tokens, or not the ones the panel opened with');
+    assert.equal(st.copy, st.settings, 'REGRESSION (guide §18b63 rule 3): a holiday on every screen before it was saved');
     st.sends[0].resolve({ success: true, revs: { customHolidays: 'C1' } });
     assert.equal(await added, true);
-    assert.deepEqual([st.landed.length, st.gate.current], [1, true], 'landed; the gate shut until the merged tokens are in a render');
+    assert.deepEqual([st.copy.customHolidays, st.landed.length, st.gate.current], [C1, 1, true], 'landed: on screen; the gate shut until the merged tokens are in a render');
 
     st = await run();
     const refused = st.call({ customHolidays: C1 }, 'Holiday');
@@ -2011,10 +2015,10 @@ test('S10 — the calendar\'s persistHolidays, run as written: the tokens it ope
     const taken = st.call({ customHolidays: C1 }, 'Holiday');
     st.sends[0].reject(refusal);
     assert.equal(await taken, false);
-    assert.deepEqual([st.handed, st.copy.customHolidays, st.said], [[[refusal, undefined]], C1, []], 'REGRESSION (J-B5): put back over the latest, or not handed on');
+    assert.deepEqual([st.handed, st.copy, st.said], [[[refusal, undefined]], st.settings, []], 'REGRESSION (J-B5): written over the latest, or not handed on');
     assert.equal(st.gate.current, true, "this mount's gate stays shut — the panel drawn again on the latest has its own (state §0.228)");
 
-    // The latest unread (critic m1b): the holidays put back, the server's words — and the gate shut until then: opened
+    // The latest unread (critic m1b): the holidays unchanged, the server's words — and the gate shut until then: opened
     // while AdminView reads the latest, a holiday added meanwhile went out with the old tokens (state §0.228).
     st = await run(); st.hold = true;
     const unread = st.call({ customHolidays: C1 }, 'Holiday');
@@ -2049,7 +2053,7 @@ const syncRig = async () => {
 };
 const flushTimers = (st) => { while (st.timers.length) st.timers.shift()[0](); };
 
-test('S10 — the calendar\'s Sync, run as written (critic B7): both keys with the tokens it opened with; a refusal puts back those two keys alone, never the tokens; stale, nothing; the gate taken before the GET, opened by a refusal, a failed GET or a switch', async () => {
+test('S10 — the calendar\'s Sync, run as written (critic B7): both keys with the tokens it opened with; the app\'s copy follows a save that landed (§0.375) — a refusal, or stale, changes nothing; the gate taken before the GET, opened by a refusal, a failed GET or a switch', async () => {
     const { STILL_SAVING } = await import('../src/utils/settingsRevs.js');
     const FRESH = SYNC_FRESH;
     const run = syncRig;
@@ -2059,8 +2063,10 @@ test('S10 — the calendar\'s Sync, run as written (critic B7): both keys with t
     await until(() => st.sends.length);
     assert.deepEqual(st.sends[0].args[0], { customHolidays: st.settings.customHolidays, federalHolidays: FRESH });
     assert.equal(st.sends[0].args[1], st.opened, 'REGRESSION: Sync sends no tokens, or not the ones the panel opened with');
+    assert.equal(st.copy, st.settings, 'REGRESSION (guide §18b63 rule 3): the synced holidays on every screen before they were saved');
     st.sends[0].resolve({ success: true, revs: { customHolidays: 'C1', federalHolidays: 'F1' } });
     await synced;
+    assert.deepEqual([st.copy.federalHolidays, st.copy.customHolidays], [FRESH, st.settings.customHolidays], 'landed: on screen');
     assert.equal(st.landed.length, 1, 'REGRESSION: Sync\'s tokens never merged — the next holiday save refused against its own');
     assert.ok(st.said.length === 1 && st.said[0].includes('Synced 1 federal holidays for 2026'), st.said.join(' | '));
     assert.deepEqual([st.syncing, st.gate.current], [[true, false], true]);
@@ -2073,12 +2079,11 @@ test('S10 — the calendar\'s Sync, run as written (critic B7): both keys with t
     st = await run();
     const refused = st.call();
     await until(() => st.sends.length);
-    assert.deepEqual(st.copy.federalHolidays, FRESH, 'optimistic');
     st.copy = { ...st.copy, pipelines: [], revs: { ...st.copy.revs, other: 'O1' } };   // meanwhile: another key set, another token merged
     st.sends[0].reject(new Error('gone'));
     await refused;
     assert.deepEqual(st.copy.customHolidays, st.settings.customHolidays);
-    assert.equal(st.copy.federalHolidays, undefined, 'both keys back as the render held them');
+    assert.equal('federalHolidays' in st.copy, false, 'never reached the screen');
     assert.deepEqual([st.copy.pipelines, st.copy.revs], [[], { pipelines: 'R0', customHolidays: 'C0', other: 'O1' }],
         'REGRESSION (critic B7, J-B10): a key it never sent, or the tokens, put back — the whole render\'s copy over the latest');
     assert.deepEqual([st.said, st.syncing, st.gate.current], [['Failed to sync — gone'], [true, false], false]);
@@ -2090,7 +2095,7 @@ test('S10 — the calendar\'s Sync, run as written (critic B7): both keys with t
     st.sends[0].reject(refusal);
     await taken;
     assert.deepEqual(st.handed, [[refusal, undefined]], 'REGRESSION (J-B5): a stale Sync not handed to AdminView');
-    assert.deepEqual([st.copy.federalHolidays, st.said, st.gate.current], [FRESH, [], true], "REGRESSION: put back over the latest, or the old mount's words; this mount's gate stays shut, the panel drawn again on the latest has its own (state §0.228)");
+    assert.deepEqual([st.copy.federalHolidays, st.said, st.gate.current], [undefined, [], true], "REGRESSION: written over the latest, or the old mount's words; this mount's gate stays shut, the panel drawn again on the latest has its own (state §0.228)");
 
     st = await run();
     const unread = st.call();
@@ -2219,18 +2224,19 @@ test('S10 (§0.264) — an answer that proves nothing keeps the change: Pipeline
     assert.equal(await pending, null, 'null — kept on an answer that proved nothing, never false');
     assert.deepEqual(st.copy.pipelines, P1, 'REGRESSION (state §0.264): a change that may have landed put back');
     assert.deepEqual([st.said, st.handed, st.gate.current], [[MAYBE('The server returned 502.')], [], false], 'the may-have sentence as it is; the gate opened');
-    // …and its deletion: the selection stays as moved (only false puts it back).
-    const del = async (answer) => {
+    // …and its deletion: the selection moves off it once deleted, or perhaps; refused, it never moved (§0.375).
+    const del = async (answer, selectedId = 'p1') => {
         const calls = [];
         await runAs(handlerIn(read(PIPELINES), 'PipelinesDetail', 'handleConfirmDeletePipeline'), {
-            stored: [{ id: 'p1' }, { id: 'p2' }], confirmDeletePipeline: 'p1', selectedId: 'p1',
+            stored: [{ id: 'p1' }, { id: 'p2' }], confirmDeletePipeline: 'p1', selectedId,
             setConfirmDeletePipeline: () => {}, setSelectedId: (v) => calls.push(v), saveList: async () => answer,
         });
         return calls;
     };
-    assert.deepEqual(await del(null), ['p2'], 'REGRESSION (state §0.264): a deletion that may have landed put the selection back on it');
-    assert.deepEqual(await del(false), ['p2', 'p1'], 'the server\'s own refusal: the selection back');
-    assert.deepEqual(await del(true), ['p2']);
+    assert.deepEqual(await del(null), [null], 'REGRESSION (state §0.264): a deletion that may have landed left the selection on it');
+    assert.deepEqual(await del(false), [], 'the server\'s own refusal: the selection never moved');
+    assert.deepEqual(await del(true), [null]);
+    assert.deepEqual(await del(true, 'p2'), [], 'another one deleted: the one in view stays');
 
     // The calendar's persistHolidays.
     const C1 = [{ date: 'Jan 2', name: 'Ours' }, { date: 'Mar 3', name: 'New' }];
@@ -2239,6 +2245,10 @@ test('S10 (§0.264) — an answer that proves nothing keeps the change: Pipeline
     st.sends[0].reject(maybeSettingsError('The server could not be reached.'));
     assert.equal(await pending, 'unknown');
     assert.deepEqual([st.copy.customHolidays, st.said, st.gate.current], [C1, [MAYBE('The server could not be reached.')], false], 'REGRESSION (state §0.264): kept, said, the gate opened');
+    // "Saving…" while one is out, the × held by it: the row stands until the answer, and a second press read "not saved" (§0.375).
+    assert.deepEqual(st.busy, [true, false]);
+    const page = read(CALENDAR);
+    assert.ok(page.includes("statusDetail={sending ? 'Saving…' : ") && page.includes('title="Remove" disabled={sending || syncing}'));
     // …the server's own refusal still puts back, in its words.
     st = await optimisticRig(CALENDAR, 'CompanyCalendarDetail', 'persistHolidays', 'setCalError', () => ({ failureWords }));
     pending = st.call({ customHolidays: C1 }, 'Holiday');

@@ -40,7 +40,9 @@ import { createListRefused } from '../../src/utils/dealCreate.js';
 import { bulkStageSummary } from '../../src/utils/slackAlerts.js';
 import { bulkAccountLinks, dealLinkDecided, dealLinkAsks } from '../../src/utils/dealAccount.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
-import { checkLinks, checkBulkLinks, defaultPipelineIn, checkStages } from './_links.mjs';
+import { checkLinks, checkBulkLinks, defaultPipelineIn, pipelinesInOrg, checkStages } from './_links.mjs';
+import { openDealsIn } from '../../src/utils/pipelines.js';
+import { isOpenDeal } from '../../src/utils/contactDeals.js';
 import { decideProbabilities, probabilityAfterMove } from '../../src/utils/dealProbability.js';
 // A deal's score, kept on the deal by the server after each write that can move it (AI scoring batch 2A).
 import { rescoreDeals, withDealScore } from './_dealScore.mjs';
@@ -628,6 +630,12 @@ export const handler = async (event) => {
                 if (people.error) return { statusCode: people.status, headers, body: JSON.stringify({ error: people.error, field: people.field, ids: people.ids }) };
                 data.splice(0, data.length, ...people.rows);   // the rows as checked: a merged-away contact, its survivor
                 if (checking) return checkPassed(data, headers);   // every refusal asked, nothing written (state §0.366)
+                // A move of a pipeline's open deals (state §0.375) names the pipeline each was counted in: one moved or closed
+                // since that screen read it is left as it is, answered as not found. The word is no column.
+                const leaving = data.filter(r => r.fromPipeline && mayNameSeen(r));
+                const list = leaving.length ? await pipelinesInOrg(orgId) : [];
+                for (const r of leaving) if (!openDealsIn([priors.get(r.id)], list, r.fromPipeline, isOpenDeal).length) hidden.add(r.id);
+                for (const r of data) delete r.fromPipeline;
                 // A row that sends an Account name and no id unlinks its deal when the name is not
                 // the one stored, as a single save does (below) — and the batch's other rows keep
                 // the ids their deals hold (bulkAccountLinks, src/utils/dealAccount.js).
@@ -669,13 +677,22 @@ export const handler = async (event) => {
                 // One audit record for the batch's close-date moves (Jeff's Q4): the rows written whose date is not the
                 // one read — a row refused or not found is not counted.
                 const unwritten = new Set([...(result.notFound || []), ...(result.forbidden || [])].map(x => (x && typeof x === 'object' ? x.id : x)));
-                const closeMoved = keyed.rows.filter(r => 'forecastedCloseDate' in r && priors.has(r.id) && !unwritten.has(r.id)
-                    && (priors.get(r.id).forecastedCloseDate ?? null) !== (r.forecastedCloseDate ?? null)).length;
+                const movedIn = (key) => keyed.rows.filter(r => key in r && priors.has(r.id) && !unwritten.has(r.id) && (priors.get(r.id)[key] ?? null) !== (r[key] ?? null)).length;
+                const closeMoved = movedIn('forecastedCloseDate');
                 if (closeMoved > 0) {
                     await auditAs(orgId, userId, {
                         action: 'opportunity.close_dates_moved_bulk', entityType: 'opportunity', entityId: 'BATCH',
                         entityName: `${closeMoved} deals`,
                         detail: `CSV import moved the close date of ${closeMoved} of ${data.length} deals`,
+                    });
+                }
+                // One for the batch's moves to another pipeline too (Settings → Pipelines' "Move its open deals", state §0.375).
+                const pipeMoved = movedIn('pipelineId');
+                if (pipeMoved > 0) {
+                    await auditAs(orgId, userId, {
+                        action: 'opportunity.pipeline_moved_bulk', entityType: 'opportunity', entityId: 'BATCH',
+                        entityName: `${pipeMoved} deal${pipeMoved === 1 ? '' : 's'}`,
+                        detail: `Moved ${pipeMoved} of ${data.length} deal${data.length === 1 ? '' : 's'} to another pipeline`,
                     });
                 }
                 // One audit record for the batch, not one per deal. A 500-row

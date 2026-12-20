@@ -39,18 +39,6 @@ import OwnerSelect from '../ui/OwnerSelect.jsx';
 //  Design tokens (inline — no build-time import needed)
 // ─────────────────────────────────────────────────────────────
 
-// Stage colour map — for StageRibbon
-const STAGE_COLORS = {
-    'Prospecting':   '#b0a088',
-    'Qualification': '#c8a978',
-    'Discovery':     '#b07a55',
-    'Proposal':      '#b87333',
-    'Negotiation':   '#7a5a3c',
-    'Closing':       '#4d6b3d',
-    'Closed Won':    '#3a5530',
-    'Closed Lost':   '#9c3a2e',
-};
-
 // Eyebrow / label style helper
 const ey = (color) => ({
     fontSize: 10.5, fontWeight: 600, color: color || T.inkMuted,

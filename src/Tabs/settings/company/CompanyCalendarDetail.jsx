@@ -77,34 +77,31 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
     // on the latest has a gate of its own); a save that lands opens it only on the render that holds its tokens
     // (`opened` moved), so the next save names them (state §0.228).
     const inFlight = useRef(false);
+    const [sending, setSending] = useState(false);   // an Add or a Delete is out: "Saving…", and the × held (state §0.375)
     useEffect(() => { inFlight.current = false; }, [opened]);
 
-    // Optimistic write, reverted on the server's own refusal so the list never shows a holiday the
-    // database does not have. Only the keys it sent are put back, as the render
-    // that built them held them — never the tokens (state §0.228). A stale
-    // refusal puts nothing back: the panel is drawn again on the latest.
-    // An answer that proves nothing keeps the change and says it may have been saved, answering 'unknown' (state §0.264,
-    // the unknown-save rule, Part 5).
+    // The app's copy follows a save that landed (guide §18b63 rule 3; state §0.375), so the list never shows a holiday the
+    // database refused. A stale refusal: the panel is drawn again on the latest. An answer that proves nothing shows the
+    // change and says it may have been saved, answering 'unknown' (state §0.264, the unknown-save rule, Part 5).
     const persistHolidays = async (patch, label) => {
         if (inFlight.current) { setCalError(`${label} not saved — ${STILL_SAVING}`); return false; }
         inFlight.current = true;
-        const held = Object.fromEntries(Object.keys(patch).map(k => [k, settings?.[k]]));
-        setSettings(prev => ({ ...prev, ...patch }));
-        setCalError('');
+        setCalError(''); setSending(true);
         try {
             const answer = await putSettings(patch, opened);
+            setSettings(prev => ({ ...prev, ...patch }));
             landed(answer);
             return true;
         } catch (e) {
             if (e.stale && await panelStale(e)) return false;
-            const unknown = e.unknown === true;   // kept, never put back (state §0.264, the unknown-save rule, Part 5)
-            if (!unknown) setSettings(prev => ({ ...prev, ...held }));
+            const unknown = e.unknown === true;
+            if (unknown) setSettings(prev => ({ ...prev, ...patch }));
             setCalError(settingsSaid(e, (e) => `${label} not saved — ${failureWords(e)}`));   // putSettings' words pass through (§0.247)
             // The gate opens only now (state §0.228): opened before panelStale answered, a change made while
             // AdminView read the latest went out with the old tokens.
             inFlight.current = false;
             return unknown ? 'unknown' : false;
-        }
+        } finally { setSending(false); }
     };
 
     // A read that failed is no "No corporate calendar connected." (state §0.247, Part 9): it read the body with no ok
@@ -187,19 +184,17 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
             // putSettings throws on non-2xx, so this reaches the catch below. The
             // old bare dbFetch did not, and a rejected save still reported
             // "✓ Synced N federal holidays".
-            // On a refusal only the two keys it sent are put back, as this render held them — never the tokens; a
-            // stale one puts nothing back, and the panel is drawn again on the latest (state §0.228).
-            const held = { customHolidays: settings?.customHolidays, federalHolidays: settings?.federalHolidays };
-            setSettings(prev => ({ ...prev, customHolidays: preserved, federalHolidays: fresh }));
+            const patch = { customHolidays: preserved, federalHolidays: fresh };
             try {
-                const answer = await putSettings({ customHolidays: preserved, federalHolidays: fresh }, opened);
+                const answer = await putSettings(patch, opened);
+                setSettings(prev => ({ ...prev, ...patch }));   // the copy follows the save (state §0.375)
                 landed(answer);
             } catch (e) {
                 // The gate stays shut while AdminView reads the latest (state §0.228); not taken, the refusal goes
                 // on to the catch below, which opens it.
                 if (e.stale && await panelStale(e)) return;
-                // An answer that proves nothing keeps the synced lists (state §0.264, the unknown-save rule, Part 5).
-                if (e.unknown !== true) setSettings(prev => ({ ...prev, ...held }));
+                // An answer that proves nothing shows the synced lists (state §0.264, the unknown-save rule, Part 5).
+                if (e.unknown === true) setSettings(prev => ({ ...prev, ...patch }));
                 throw e;
             }
             // The success's timer clears only its own words, never a later failure (Q10).
@@ -259,7 +254,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
         <DetailPageChrome
             crumb="Company calendar" title="Company calendar"
             subtitle="Shared org-wide holidays and events"
-            statusDetail={`${allHolidays.length} holidays · ${year}`}
+            statusDetail={sending ? 'Saving…' : `${allHolidays.length} holidays · ${year}`}
             onBack={onBack} dirty={false} onCancel={onBack} disablePrimary={true}
             primaryAction={() => {}} primaryLabel=""
             rightActions={
@@ -270,8 +265,8 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
             }
         >
             {/* A failed write must be visible here, not only in the console.
-                DetailPageChrome has no error prop, and the optimistic state is
-                reverted alongside a refusal; an answer that proves nothing keeps it and says so (state §0.264). */}
+                DetailPageChrome has no error prop. A refused change never reached the list;
+                one whose answer proved nothing is shown, and said so (state §0.264). */}
             {calError && (
                 <div style={{ padding:'10px 14px', marginBottom:14, background:'rgba(156,58,46,0.08)',
                     border:`1px solid ${T.danger}`, borderRadius:T.r, color:T.danger,
@@ -417,8 +412,8 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
                                     {h.type === 'custom' ? (
                                         <div style={{ display:'flex', alignItems:'center', gap:6 }}>
                                             <span style={{ fontSize:9.5, fontWeight:700, color:T.goldInk, background:'rgba(200,185,154,0.35)', padding:'2px 6px', borderRadius:2, letterSpacing:0.3, fontFamily:T.sans }}>CUSTOM</span>
-                                            <button onClick={() => handleDeleteHoliday(h)} title="Remove"
-                                                style={{ background:'none', border:'none', cursor:'pointer', color:T.inkMuted, fontSize:15, lineHeight:1, padding:'0 2px', fontFamily:T.sans }}
+                                            <button onClick={() => handleDeleteHoliday(h)} title="Remove" disabled={sending || syncing}
+                                                style={{ background:'none', border:'none', cursor: sending || syncing ? 'default' : 'pointer', opacity: sending || syncing ? 0.4 : 1, color:T.inkMuted, fontSize:15, lineHeight:1, padding:'0 2px', fontFamily:T.sans }}
                                                 onMouseEnter={e => e.currentTarget.style.color = T.danger}
                                                 onMouseLeave={e => e.currentTarget.style.color = T.inkMuted}>×</button>
                                         </div>

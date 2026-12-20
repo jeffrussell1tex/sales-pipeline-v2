@@ -25,6 +25,7 @@ import { APP_ROLES } from './roles.js';
 import { painPointCount } from './painPoints.js';
 import { backupsHealthy } from './backupSchedule.js';
 import { subscriptionFailing } from './webhookSubs.js';
+import { pipelinesOf } from './pipelines.js';
 
 // ── counting helpers (state §0.88) ───────────────────────────────────────────
 // Every count below reads the key the card's OWN panel saves. The catalogue
@@ -109,9 +110,7 @@ export function cardStateOf(item, settings, liveCounts = {}) {
 
     // ── Sales process ─────────────────────────────────────────────────────────
     if (item.id === 'pipelines') {
-        const count  = len(settings?.pipelines);
-        const stages = (settings?.pipelines || []).reduce((a,p) => a + len(p?.stages), 0);
-        statusDetail = count > 0 ? `${plural(count, 'pipeline')}${stages > 0 ? ` · ${plural(stages, 'stage')}` : ''}` : null;
+        statusDetail = plural(pipelinesOf(settings?.pipelines).length, 'pipeline');   // as its page lists them: an org that stored none has one (state §0.375)
     }
     if (item.id === 'funnel-stages')  statusDetail = countOrNull(len(settings?.funnelStages), 'stage');
     if (item.id === 'custom-fields')  statusDetail = countOrNull(customFieldCount(settings?.customFieldsByObject), 'custom field');
@@ -331,7 +330,6 @@ export async function liveCountsOf([keysRes, webhooksRes, autosRes, auditRes, ba
  */
 export function healthChecksOf(settings, liveCounts = {}, isHidden = () => false) {
     const users     = settings?.users || [];
-    const pipelines = settings?.pipelines || [];
     const checks = [];
     const mfa = liveCounts.mfa;
     if (mfa && typeof mfa.total === 'number' && typeof mfa.enrolled === 'number' && !isHidden('mfa')) {
@@ -351,7 +349,7 @@ export function healthChecksOf(settings, liveCounts = {}, isHidden = () => false
         const c = jobsCheck(liveCounts.jobs);
         if (c) checks.push(c);
     }
-    checks.push({ id: 'pipelines', label: 'Default pipeline set', ok: pipelines.length > 0 });
+    // No check of the default pipeline (state §0.375): an org always has one (pipelines.js defaultPipelineOf), so it told nothing.
     // A team that was not read passes nothing (state §0.295): none of none assigned read as every member assigned.
     if (Array.isArray(settings?.users)) checks.push({ id: 'teams', label: 'Team members assigned', ok: users.filter(u => u.team).length === users.filter(u => u.name).length });
     checks.push({ id: 'quote-brand', label: 'Quote branding configured', ok: !!settings?.quoteBrand });

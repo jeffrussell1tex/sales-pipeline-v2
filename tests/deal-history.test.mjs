@@ -125,7 +125,8 @@ test('WIRING: the import — a row naming the list refused; the batch\'s moves a
     assert.ok(s.includes("...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import' }) } : {}),"));
     assert.ok(s.includes("const movedAt = { day: importDate, author: importer.name || '', authorId: importer.id ?? null, now: new Date().toISOString() };"));
     assert.ok(s.includes("action: 'opportunity.close_dates_moved_bulk', entityType: 'opportunity', entityId: 'BATCH',"));
-    assert.ok(s.includes('const closeMoved = keyed.rows.filter(r => \'forecastedCloseDate\' in r && priors.has(r.id) && !unwritten.has(r.id)'), 'a row refused or not found is not counted');
+    assert.ok(s.includes('const movedIn = (key) => keyed.rows.filter(r => key in r && priors.has(r.id) && !unwritten.has(r.id) && (priors.get(r.id)[key] ?? null) !== (r[key] ?? null)).length;'), 'a row refused or not found, or not moved, is not counted');
+    assert.ok(s.includes("const closeMoved = movedIn('forecastedCloseDate');") && s.includes("const pipeMoved = movedIn('pipelineId');") && s.includes('if (pipeMoved > 0) {'), 'each kind of move its own row (§0.375: a move between pipelines had none)');
     const bulk = code(read('netlify/functions/_bulk.mjs'));
     assert.ok(bulk.includes("export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null }) {"));
     assert.ok(bulk.includes('for (const [k, expr] of Object.entries(extraSet || {})) if (table[k]?.name) set[k] = expr;'), 'only a column of the table');

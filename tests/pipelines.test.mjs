@@ -15,6 +15,8 @@ import { DEFAULT_SETTINGS } from '../src/utils/settingsDefaults.js';
 import { isOpenDeal } from '../src/utils/contactDeals.js';
 import { buildOpportunityRow } from '../src/utils/importRows.js';
 import { leaveOut, sentBody } from '../src/utils/leaveOut.js';
+import { orgStages } from '../src/utils/stages.js';
+import { openStagesOf, stagePalette } from '../src/utils/stageOrder.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').split('\r\n').join('\n');
 const code = (p) => read(p).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
@@ -168,14 +170,14 @@ const STATE = (over = {}) => ({ settings: { pipelines: THREE, funnelStages: [{ n
 const derived = ({ settings, opportunities }, picked = null) => {
     const body = slice(code(PAGE), '    const pipelines = pipelinesOf(settings?.pipelines);', '    const handleAddPipeline = async');
     const sent = [];
-    const out = new Function('settings', 'opportunities', 'selectedId', 'persist', 'entriesOf', 'pipelinesOf', 'defaultPipelineOf', 'pipelineCounts', 'withDefaultMarked', 'isOpenDeal',
-        `${body}\nreturn { pipelines, defaultOne, selected, held, closedOf, stored, saveList, weightOf, money, assignmentRules };`)(settings, opportunities, picked, (p, l) => { sent.push([p, l]); return true; }, entriesOf, pipelinesOf, defaultPipelineOf, pipelineCounts, withDefaultMarked, isOpenDeal);
+    const out = new Function('settings', 'opportunities', 'selectedId', 'persist', 'entriesOf', 'pipelinesOf', 'defaultPipelineOf', 'pipelineCounts', 'withDefaultMarked', 'isOpenDeal', 'orgStages', 'openStagesOf', 'stagePalette',
+        `${body}\nreturn { pipelines, defaultOne, selected, held, closedOf, stored, saveList, weightOf, money, stageRows };`)(settings, opportunities, picked, (p, l) => { sent.push([p, l]); return true; }, entriesOf, pipelinesOf, defaultPipelineOf, pipelineCounts, withDefaultMarked, isOpenDeal, orgStages, openStagesOf, stagePalette);
     return { ...out, sent };
 };
 
 test('Settings → Pipelines draws the org\'s own, and counts: no made-up pipeline, figure, team or rule — RUN', () => {
     const s = read(PAGE);
-    for (const lie of ['DEFAULT_PIPELINES', 'DEFAULT_ASSIGNMENT_RULES', 'STAGE_PROBS', "'new-biz'", 'SMB West', '$4.8M', '42-i*5', '5+i*2', '.active', 'p.value', 'can be safely deleted', "Avg days'"]) assert.ok(!s.includes(lie), `REGRESSION: ${lie}`);
+    for (const lie of ['DEFAULT_PIPELINES', 'DEFAULT_ASSIGNMENT_RULES', 'STAGE_PROBS', "'new-biz'", 'SMB West', '$4.8M', '42-i*5', '5+i*2', '.active', 'p.value', 'can be safely deleted', "Avg days'", 'assignmentRules', 'STAGE_TYPES', 'STAGE_COLORS', 'p.stages']) assert.ok(!s.includes(lie), `REGRESSION: ${lie}`);
     const d = derived(STATE({ opportunities: [{ pipelineId: 'exp', stage: 'Discovery', arr: 1500 }, { pipelineId: 'exp', stage: 'Closed Won' }, { pipelineId: 'gone', stage: 'Discovery', arr: 1 }] }));
     assert.deepEqual([d.selected.id, d.defaultOne.id, d.held('exp').open, d.money(d.held('exp').value), d.closedOf('exp'), d.held('renewal').strays, d.held('nope').open], ['renewal', 'renewal', 1, '$1,500', 1, 1, 0]);
     assert.deepEqual([d.weightOf('Discovery'), d.weightOf('Nope')], [20, undefined]);
@@ -190,8 +192,10 @@ test('Settings → Pipelines draws the org\'s own, and counts: no made-up pipeli
     assert.deepEqual([d.money(15.5), d.money(0), derived(STATE({ settings: { funnelStages: [null, { name: 'Closed Lost', weight: 0 }] } })).weightOf('Closed Lost')], ['$16', '$0', 0]);
     assert.equal(derived(STATE({ opportunities: [{ pipelineId: 'exp', stage: 'Closed Won' }, { pipelineId: 'exp', stage: 'Closed Lost' }] })).closedOf('exp'), 2);
     assert.deepEqual(d.sent.map(([p, l]) => [l, p.pipelines.filter((x) => x.isDefault).map((x) => x.id)]), [['X', ['renewal']], ['Y', ['exp']]]);
-    // The rules card: what the org saved alone — never the territory rules that share the key.
-    assert.deepEqual([derived(STATE()).assignmentRules, derived(STATE({ settings: { assignmentRules: [{ field: 'name', contains: 'x', territory: 'West' }, null, { team: 'T' }, { defaultPipeline: 'P' }, { team: 'T', defaultPipeline: 'P' }] } })).assignmentRules], [[], [{ team: 'T', defaultPipeline: 'P' }]]);
+    // The stages drawn are the org's own, in order — never a pipeline's stored list (Jeff, 15 Dec, Q17; state §0.375) — and one
+    // its deals hold that the org lacks, or the rows would not add up to its count.
+    const own = { pipelines: [{ id: 'a', name: 'A', stages: ['Old list'] }], funnelStages: [{ name: 'Discovery' }, { name: 'Closed Won' }, { name: 'Closed Lost' }] };
+    assert.deepEqual(derived(STATE({ settings: own, opportunities: [{ pipelineId: 'a', stage: 'Dropped' }, { pipelineId: 'a', stage: 'Discovery' }] })).stageRows, ['Discovery', 'Closed Won', 'Closed Lost', 'Dropped']);
 });
 
 const handler = (name, next) => slice(code(PAGE), `    const ${name} = `, next).trimEnd();
@@ -212,41 +216,23 @@ test('Delete asks the counts: never the only one, the default, or one with open 
     assert.ok(read(PAGE).includes('This pipeline has no open deals.{closedOf(p?.id) > 0 ? ` Its ${closedOf(p.id)} closed deal${closedOf(p.id) === 1 ? \'\' : \'s\'} will count in "${defaultOne.name}".` : \'\'}'));
 });
 
-test('a drag reorders the stored list and moves no default; each stage change, a new default and a delete send what they say — RUN', async () => {
+test('a drag reorders the stored list and moves no default; a new default and a delete send what they say — RUN', async () => {
     const drop = handler('handlePipelineDrop', '    const handleDeletePipeline = ');
     const run = async (pipelines, from, to) => { const d = derived(STATE({ settings: { pipelines } })); await new Function('pipelines', 'stored', 'saveList', 'a', 'b', `${drop}\nreturn handlePipelineDrop(a, b);`)(d.pipelines, d.stored, d.saveList, from, to); return d.sent.map(([p]) => p.pipelines.map((x) => (x && x.id ? `${x.id}${x.isDefault ? '*' : ''}` : x))); };
     assert.deepEqual(await run(THREE, 2, 0), [['exp', 'new-biz', 'renewal*']]);
     assert.deepEqual(await run([{ id: 'a' }, { id: 'b' }], 1, 0), [['b', 'a*']], 'REGRESSION: unmarked, a drag moved the default');
     assert.deepEqual(await run([{ id: 'a' }, null, { id: 'b' }], 0, 1), [['b', 'a*', null]], 'what is not drawn stays, last');
-    assert.deepEqual([await run(THREE, 1, 1), await run(THREE, null, 2)], [[], []], 'nothing moved: a place to itself; a drag that began on the stages, or outside the page');
-    // Each stage change: the pipeline picked's, the others as stored (with none picked, the one drawn: the text pin below).
-    const LIST = [{ id: 'a', stages: ['x'], isDefault: true }, { id: 'b', stages: ['One', 'Two', 'Closed Won'] }];
-    const stage = async (name, next, scope, ...args) => {
-        const d = derived(STATE({ settings: { pipelines: LIST } }), 'b'); const no = () => {};
-        const S = { pipelines: d.pipelines, stored: d.stored, selected: d.selected, selectedId: 'b', saveList: d.saveList, STAGE_TYPES: { 'Closed Won': 'Won', 'Closed Lost': 'Lost' }, setStageErr: no, setNewStageName: no, setNewStageType: no, setShowAddStage: no, setRenamingStage: no, setRenameVal: no, setOpenKebab: no, setConfirmDelete: no, ...scope };
-        await new Function(...Object.keys(S), 'args', `${handler(name, next)}\nreturn ${name}(...args);`)(...Object.values(S), args);
-        return d.sent.map(([p]) => p.pipelines.map((x) => `${x.stages.join()}${x.isDefault ? '*' : ''}`));   // * the default: never moved by a stage
-    };
-    assert.deepEqual(await stage('handleAddStage', '    const handlePipelineDrop', { newStageName: 'Three', newStageType: 'Open' }), [['x*', 'One,Two,Three,Closed Won']], 'REGRESSION: an Add stage that saves nothing and closes as if it had');
-    assert.deepEqual(await stage('handleStageDrop', '    const handleRenameStage', {}, 1, 0), [['x*', 'Two,One,Closed Won']]);
-    assert.deepEqual(await stage('handleStageDrop', '    const handleRenameStage', {}, null, 1), []);
-    assert.deepEqual(await stage('handleRenameStage', '    const handleDeleteStage', { renameVal: 'Uno', renamingStage: 'One' }), [['x*', 'Uno,Two,Closed Won']]);
-    assert.deepEqual(await stage('handleDeleteStage', '    const selStyle', {}, 'One'), [['x*', 'Two,Closed Won']]);
+    assert.deepEqual([await run(THREE, 1, 1), await run(THREE, null, 2)], [[], []], 'nothing moved: a place to itself; a drag that began outside the list');
     // A delete sends the list without it, the rest as stored.
     { const d = derived(STATE({ settings: { pipelines: [...THREE, null] } })); await new Function('stored', 'confirmDeletePipeline', 'selectedId', 'setConfirmDeletePipeline', 'setSelectedId', 'saveList', `${handler('handleConfirmDeletePipeline', '    const handleExportJSON')}\nreturn handleConfirmDeletePipeline();`)(d.stored, 'exp', null, () => {}, () => {}, d.saveList);
         assert.deepEqual(d.sent.map(([p, l]) => [l, p.pipelines.map((x) => x && x.id + (x.isDefault ? '*' : ''))]), [['Pipeline deletion', ['new-biz', 'renewal*', null]]]); }
-    // A rule edited: the whole key sent, the territory rules that share it untouched.
-    { const rules = [{ field: 'name', contains: 'x', territory: 'West' }, { team: 'T', defaultPipeline: 'P' }, null]; const sent = [];
-        await new Function('settings', 'assignmentRules', 'setEditingTeam', 'persist', `${handler('handleAssignmentChange', '    const handleAddStage')}\nreturn handleAssignmentChange('T', 'Q');`)({ assignmentRules: rules }, rules.slice(1, 2), () => {}, (p) => sent.push(p.assignmentRules));
-        assert.deepEqual(sent, [[rules[0], { team: 'T', defaultPipeline: 'Q' }, null]], 'REGRESSION: the territory rules lost with an Edit'); }
     const s = code(PAGE);
     // Set as default, and what is drawn and exported, as counted.
-    for (const l of ["await saveList(stored, 'Default pipeline', p.id);", "const ok = await saveList(updated, 'Pipeline', newDefault ? newPipeline.id : defaultOne.id);", "{held(p.id).open} open · {money(held(p.id).value)}</span>", "(held(selected.id).byStage[s] || 0)", 'openDeals: held(p.id).open, openRevenue: held(p.id).value, wonDeals: held(p.id).won, lostDeals: held(p.id).lost,', '{held(p.id).strays > 0 && (', 'Including {held(p.id).strays} open deal', '{p.id === defaultOne.id && <span', '{p.id !== defaultOne.id && (', '${selected.id===p.id ? T.goldInk', "background: selected.id===p.id ? 'rgba(200,185,154,0.1)'", '{weightOf(s) !== undefined ? `${weightOf(s)}%` : ',  'isDefault: p.id === defaultOne.id, stages: p.stages,']) assert.equal(count(s, l), 1, l);
-    assert.equal(count(s, 'p && p.id === selected.id ? { ...p, stages'), 4, 'REGRESSION: an Add stage that saves nothing and closes as if it had');
+    for (const l of ["await saveList(stored, 'Default pipeline', p.id);", "const ok = await saveList(updated, 'Pipeline', newDefault ? newPipeline.id : defaultOne.id);", "{held(p.id).open} open · {money(held(p.id).value)}</span>", "(byStage[s] || 0)", 'const byStage = held(selected.id).byStage;', 'openDeals: held(p.id).open, openRevenue: held(p.id).value, wonDeals: held(p.id).won, lostDeals: held(p.id).lost,', '{held(p.id).strays > 0 && (', 'Including {held(p.id).strays} open deal', 'p.id === defaultOne.id && <span', '{p.id !== defaultOne.id && (', '${selected.id===p.id ? T.goldInk', "background: selected.id===p.id ? 'rgba(200,185,154,0.1)'", '{weightOf(s) !== undefined ? `${weightOf(s)}%` : ', 'isDefault: p.id === defaultOne.id,', 'stages: listed,']) assert.equal(count(s, l), 1, l);
     assert.equal(count(s, 'p.id === selectedId'), 1, 'the one drawn, found by the one picked');
     assert.ok(!s.includes('selectedId===') && !/\{!?p\.isDefault/.test(s), 'nothing drawn asks the pick, or the mark');
     assert.ok(s.includes("id:        'pl_' + crypto.randomUUID(),"), 'never an id made from the name');
-    assert.equal(count(s, 'saveList('), 8, 'each change of the list, with its default');
+    assert.equal(count(s, 'saveList('), 5, 'each change of the list, with its default');
     assert.equal(count(s, "persist({ pipelines:"), 1, 'through saveList alone');
 });
 
@@ -254,12 +240,13 @@ test('THE GUARD — no screen reads a pipeline around the rule: the list, the de
     const walk = (d) => readdirSync(new URL('../' + d, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}${e.name}/`) : /\.jsx?$/.test(e.name) ? [d + e.name] : []));
     const files = walk('src/').filter((f) => f !== 'src/utils/pipelines.js');
     assert.ok(files.length > 200 && files.includes('src/components/modals/OpportunityModal.jsx'));
-    // Who reads the stored list: App, and the page that edits it; the cards count it.
-    const LIST = { 'src/App.jsx': 1, [PAGE]: 3, 'src/utils/settingsCards.js': 3 };
+    // Who reads the stored list: App, and the page that edits it; the card hands it to the rule (§0.375).
+    const LIST = { 'src/App.jsx': 1, [PAGE]: 3, 'src/utils/settingsCards.js': 1 };
     const reads = {};
     for (const f of files) {
         const s = code(f);
         // The deal window's own props are the app's list, never empty: its last resort is the one name left.
+        if (f === 'src/utils/settingsCards.js') assert.ok(s.includes('pipelinesOf(settings?.pipelines).length'), 'counted as every screen draws them');
         assert.ok(!/[pP]ipelines(\?\.)?\[0\]|'new-biz'/.test(s), `REGRESSION: ${f} — the first of the list for the default`);
         assert.ok(!/pipelineId \|\| 'default'/.test(s), `REGRESSION: ${f} — a deal's pipeline read around the rule`);
         const n = [...s.matchAll(/settings\??\.pipelines\b/g)].length; if (n) reads[f] = n;

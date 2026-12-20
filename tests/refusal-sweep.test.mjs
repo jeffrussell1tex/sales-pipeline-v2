@@ -343,7 +343,7 @@ test('Part 1a/1b/1d: WIRING — the drag writes through dbWrite and says a refus
     assert.ok(drop.includes("dbWrite('/.netlify/functions/opportunities', {") && !drop.includes('dbFetch('), 'dbWrite: never throws, so the catch never puts back a move that landed');
     assert.ok(k.includes("import { dbWrite, requestOrg, stillOrg } from '../utils/storage';"));
     assert.ok(k.includes("import { pressNoticeOf } from '../utils/pressNotice.js';"));
-    assert.ok(k.includes('const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices } = useApp();'));
+    assert.ok(k.includes('const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices, retryLoads } = useApp();'));
     assert.ok(!k.includes('setTimeout'), 'REGRESSION: a refusal on the board closed on a timer');
     assert.ok(!drop.includes('setUndoToast'), 'never the one-slot toast a later toast replaces (Q1)');
     assert.ok(drop.includes('const today = todayLocal();') && !drop.includes('getFullYear'), '1d: the member\'s day through todayLocal');
@@ -378,11 +378,11 @@ const STORED = Object.freeze({ id: 'd1', opportunityName: 'Acme renewal', accoun
 const save = async ({ answer, create = false, switchOrg = false }) => {
     const list = [STORED];
     const opps = stateOf(list);
-    const did = { errors: [], saving: [], audits: [], closed: [], sent: [] };
+    const did = { errors: [], saving: [], audits: [], closed: [], sent: [], again: 0 };
     let org = 'org_a';
     const handleSave = dealSave()([STORED], opps.set, (v) => did.errors.push(v), (v) => did.saving.push(v), () => 'org_a', (o) => o === org,
         async (url, opts) => { did.sent.push(opts.method); if (switchOrg) org = 'org_b'; if (answer instanceof Error) throw answer; return answer; },
-        dealBody, sentBody, shownRow, readRefusal, failureWords, (...a) => did.audits.push(a), () => {}, {}, quiet,
+        dealBody, sentBody, shownRow, readRefusal, failureWords, (...a) => did.audits.push(a), () => {}, { onStaleStages: () => { did.again++; } }, quiet,
         maybeSaid, landedBefore, writeRefusal, () => {}, currentOwnerOf);
     const formData = { opportunityName: 'Acme renewal', account: 'Acme', stage: 'Proposal', salesRep: '' };
     handleSave(formData, create ? null : { id: 'd1' }, { id: 'pl_1' }, 'Karen Rep', (v) => did.closed.push(v), () => {});
@@ -410,6 +410,9 @@ test('Part 1c: the deal window says a refused save in the house words, the list 
         assert.deepEqual([r.audits, r.closed], [[], []], 'no audit; the window stays open');
         assert.equal(r.saving[r.saving.length - 1], false, 'the Save button back');
     }
+    // A stage the org has since dropped or renamed: the stages and the deals read again (§0.375); for no other refusal.
+    for (const [answer, again] of [[answerOf(400, { error: 'No such stage.', field: 'stage' }), 1], [answerOf(400, { error: 'No.', field: 'arr' }), 0], [answerOf(400, { error: 'No.' }), 0], [answerOf(500, { error: 'x', field: 'stage' }), 0], [PAGE_502(), 0]]) assert.equal((await save({ answer })).again, again, 'REGRESSION: the window kept offering the stages it read first');
+    for (const [answer, again] of [[answerOf(400, { error: 'No such stage.', field: 'stage' }), 1], [answerOf(400, { error: 'No.', field: 'arr' }), 0], [answerOf(500, { error: 'x', field: 'stage' }), 0]]) assert.equal((await save({ answer, create: true })).again, again, 'a new deal refused over its stage too');
     const landed = await save({ answer: answerOf(200, { opportunity: { ...STORED, arr: 5 } }) });
     assert.deepEqual(landed.list, [{ ...STORED, arr: 5 }], 'the deal as stored');
     assert.equal(landed.said, null);
@@ -453,8 +456,8 @@ test('Part 1c: WIRING — the deal window reads the ok check first; no old sente
     // Moved in §0.261 (the unknown-save rule): the refusal's body read once, said by writeRefusal — the server's own 4xx, else maybe.
     assert.ok(hook.includes("import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';"));
     // Moved in §0.366: the edit's refusal answers who has the deal now (`current`), on lines of its own.
-    assert.equal(count(hook, 'setOppModalError(writeRefusal(res, body, `"${dealName}"`).words); return; }'), 1, 'the create');
-    assert.equal(count(hook, '                        const refused = writeRefusal(res, body, `"${dealName}"`);\n                        setOppModalError(refused.words);\n                        const current = currentOwnerOf(res.status, body);'), 1, 'the edit');
+    assert.equal(count(hook, 'const refused = writeRefusal(res, body, `"${dealName}"`); setOppModalError(refused.words); stagesIfStale(refused, body); return; }'), 1, 'the create');
+    assert.equal(count(hook, '                        const refused = writeRefusal(res, body, `"${dealName}"`);\n                        setOppModalError(refused.words);\n                        stagesIfStale(refused, body);'), 1, 'the edit');
     assert.equal(count(hook, 'const data = await res.json().catch(() => ({}));'), 1);
     assert.equal(count(hook, '} else data = await res.json().catch(() => ({}));'), 1, 'the create, after an answer saying it is already stored');
     assert.ok(!hook.includes('Please check your connection'), 'REGRESSION: "check your connection" when the server answered');
@@ -1398,8 +1401,8 @@ test('Part 5b: WIRING — the Sync reads the ok check first; its failure is kept
     order(sync, "const why  = res.ok ? '' : await readRefusal(res);", 'const data = res.ok ? await res.json() : null;',
         'if (!stillOrg(askedOrg)) { inFlight.current = false; return; }', 'if (why) throw new Error(why);');
     // Moved in §0.264 (the unknown-save rule, Part 5): a save whose answer proved nothing says putSettings' may-have sentence
-    // as it is (settingsSaid) and keeps the synced lists — only the server's own refusal puts them back.
-    order(sync, 'if (e.stale && await panelStale(e)) return;', 'if (e.unknown !== true) setSettings(prev => ({ ...prev, ...held }));', 'throw e;');
+    // as it is (settingsSaid) and shows the synced lists. Moved in §0.375: the copy follows the save, so a refusal has nothing to put back.
+    order(sync, 'const answer = await putSettings(patch, opened);', 'setSettings(prev => ({ ...prev, ...patch }));', 'if (e.stale && await panelStale(e)) return;', 'if (e.unknown === true) setSettings(prev => ({ ...prev, ...patch }));', 'throw e;');
     order(sync, '} catch (err) {', 'inFlight.current = false;', 'if (!stillOrg(askedOrg)) return;', 'setSyncMsg(settingsSaid(err, (e) => `Failed to sync — ${failureWords(e)}`));');
     assert.ok(cal.includes("import { putSettings, settingsSaid } from '../shared/saveSettings.js';"), 'the real settingsSaid');
     assert.ok(!sync.includes('err.message') && !sync.includes('Server error'), 'REGRESSION: raw words — "Unexpected token \'<\'", "Failed to fetch"');
@@ -4032,7 +4035,7 @@ test('Part 9f: every read landed — the tile word for word as before: nothing u
     const { unread: _u, ...before } = t.counts;
     const old = healthSummaryOf(healthChecksOf(HEALTH_SETTINGS, before));
     assert.deepEqual([t.headline, t.pct, t.sentence], [`${old.ok} of ${old.total} checks passing`, old.pct, old.sentence], 'the score and sentence as before');
-    assert.equal(t.checks.length, 7, 'all seven checks read');
+    assert.equal(t.checks.length, 6, 'all six checks read');   // §0.375: no "Default pipeline set", always so
     assert.deepEqual([t.unread, t.unreadSentence], [[], ''], 'no unread line');
     assert.deepEqual(t.clear, { ok: true, words: 'All checks passing ✓' });
     assert.deepEqual(allClearOf(2, 0), { ok: false, words: 'All visible checks passing — 2 hidden.' }, 'today\'s hidden words');
@@ -4047,7 +4050,7 @@ test('Part 9f: some reads failed (403, 500, a 502 page) — the score counts wha
     answers[HEALTH_READS.backup] = answerOf(500, { error: 'Database error', requestId: 'r1' });
     answers[HEALTH_READS.jobs] = PAGE_502();
     const t = await tileOf(answers);
-    assert.deepEqual(t.checks.map((c) => c.id), ['webhooks', 'pipelines', 'teams', 'quote-brand'], 'the score counts only the checks read');
+    assert.deepEqual(t.checks.map((c) => c.id), ['webhooks', 'teams', 'quote-brand'], 'the score counts only the checks read');
     assert.deepEqual(t.unread.map((c) => c.id), ['mfa', 'backup', 'jobs']);
     assert.equal(t.unreadSentence, '3 checks could not be read: MFA fully enrolled, Backups running, Scheduled jobs.');
     assert.deepEqual(t.clear, { ok: false, words: 'No check that was read needs attention — 3 checks could not be read.' }, 'REGRESSION: "All checks passing ✓" over unread checks');
@@ -4060,13 +4063,13 @@ test('Part 9f: some reads failed (403, 500, a 502 page) — the score counts wha
     assert.equal(o.clear.words, 'No check that was read needs attention — 1 check could not be read.');
 });
 
-test('Part 9f: every read failed — each of the five answers names all four; the score is the settings\' three — RUN', async () => {
+test('Part 9f: every read failed — each of the five answers names all four; the score is the settings\' two — RUN', async () => {
     for (const failed of [answerOf(500, { error: 'Database error', requestId: 'r1' }), answerOf(403, { error: 'Admin only' }), PAGE_502(), UNSENT(),
         answerOf(200, new SyntaxError("Unexpected token '<'"))]) {
         const t = await tileOf(Array.from({ length: 7 }, () => failed));
         const kind = failed instanceof Error ? 'unsent' : failed.status;
-        assert.deepEqual(t.checks.map((c) => c.id), ['pipelines', 'teams', 'quote-brand'], `${kind}: only the settings' checks scored`);
-        assert.equal(t.headline, '1 of 3 checks passing');
+        assert.deepEqual(t.checks.map((c) => c.id), ['teams', 'quote-brand'], `${kind}: only the settings' checks scored`);
+        assert.equal(t.headline, '0 of 2 checks passing');
         assert.equal(t.unreadSentence, '4 checks could not be read: MFA fully enrolled, Webhooks all healthy, Backups running, Scheduled jobs.', `${kind}`);
         assert.deepEqual(t.clear, { ok: false, words: 'No check that was read needs attention — 4 checks could not be read.' }, `${kind}`);
     }

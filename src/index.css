@@ -326,27 +326,6 @@
             vertical-align: middle;
         }
 
-        /* ══════════════════════════════════════════
-           STAGE BADGES
-        ══════════════════════════════════════════ */
-        .stage-badge {
-            display: inline-block;
-            padding: 0.125rem 0.5rem;
-            border-radius: 999px;
-            font-size: 0.6875rem;
-            font-weight: 600;
-            white-space: nowrap;
-        }
-
-        .stage-qualification { background: #dbeafe; color: #1d4ed8; font-weight: 700; }
-        .stage-discovery     { background: #ede9fe; color: #6d28d9; font-weight: 700; }
-        .stage-evaluation    { background: #d1fae5; color: #047857; font-weight: 700; }
-        .stage-proposal      { background: #fef3c7; color: #92400e; font-weight: 700; }
-        .stage-negotiation   { background: rgba(20,184,166,0.12); color: #0f766e; font-weight: 700; }
-        .stage-contracts     { background: #fce7f3; color: #9d174d; font-weight: 700; }
-        .stage-won           { background: #dcfce7; color: #15803d; font-weight: 700; }
-        .stage-lost          { background: #fee2e2; color: #b91c1c; font-weight: 700; }
-
         .unionized-badge {
             display: inline-block;
             padding: 0.25rem 0.625rem;

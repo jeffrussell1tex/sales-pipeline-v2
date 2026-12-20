@@ -112,8 +112,8 @@ test('TD5 a drag carries data of the app\'s own type, never text', () => {
     carryDrag({ dataTransfer: { setData() { throw new Error('no such type'); } } }, 'deal', 7);
     carryDrag({}, 'deal', 7);
     const p = readFileSync(new URL('../src/Tabs/settings/salesProcess/PipelinesDetail.jsx', import.meta.url), 'utf8');
-    assert.equal((p.match(/onDragStart=\{/g) || []).length, 2);
-    assert.equal((p.match(/onDragStart=\{e => \{ carryDrag\(e, '(pipeline|stage)', /g) || []).length, 2, 'both lists in Settings → Pipelines');
+    assert.equal((p.match(/onDragStart=\{/g) || []).length, 1);
+    assert.equal((p.match(/onDragStart=\{e => \{ carryDrag\(e, 'pipeline', /g) || []).length, 1, 'the list in Settings → Pipelines');
 });
 
 // ── The board, mounted ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -126,12 +126,12 @@ const board = ({ canEdit = true, lostColumn = false } = {}) => {
     const st = { deals: [{ id: 'd1', opportunityName: 'One', stage: 'Lead in', arr: 5 }, { id: 'd2', opportunityName: 'Two', stage: 'Bid', arr: 5 }, { id: 'd3', opportunityName: 'Three', stage: 'Closed Lost', arr: 5 }], dragging: null, over: null, sent: [], layer: null, node: null, canEdit };
     const { KanbanView, AppProvider, setRequestOrg } = app();
     setRequestOrg('org_td');
-    globalThis.fetch = async (url, { body } = {}) => { st.sent.push(JSON.parse(body)); return { ok: true, status: 200, json: async () => ({ opportunity: { ...st.deals.find((d) => d.id === JSON.parse(body).id), ...JSON.parse(body) } }) }; };
+    globalThis.fetch = async (url, { body } = {}) => { st.sent.push(JSON.parse(body)); if (st.refuse) return st.refuse; return { ok: true, status: 200, json: async () => ({ opportunity: { ...st.deals.find((d) => d.id === JSON.parse(body).id), ...JSON.parse(body) } }) }; };
     document.elementFromPoint = () => st.layer;
     globalThis.getComputedStyle = (n) => ({ position: n.fixed ? 'fixed' : 'static' });
     const el = nodeOf({ contains: (n) => n === el || !!n?.card, getBoundingClientRect: () => ({ top: 50, left: 0, right: 900, bottom: 800 }), get children() { return Array.from({ length: lostColumn ? 4 : 3 }, (_, i) => ({ getBoundingClientRect: () => ({ left: i * COLUMN, right: i * COLUMN + 190 }) })); } });
     const take = (key) => (v) => { st[key] = typeof v === 'function' ? v(st[key]) : v; };
-    st.screen = mount(() => createElement(AppProvider, { value: { stages: STAGES, settings: { funnelStages: STAGES.map((name) => ({ name, weight: 10 })) }, opportunities: st.deals, setOpportunities: take('deals'), currentUser: 'Ada', activities: [], promptSpiffClaim() {}, setPressNotices() {}, dealScoreOf: () => null } },
+    st.screen = mount(() => createElement(AppProvider, { value: { stages: STAGES, settings: { funnelStages: STAGES.map((name) => ({ name, weight: 10 })) }, opportunities: st.deals, setOpportunities: take('deals'), currentUser: 'Ada', activities: [], promptSpiffClaim() {}, setPressNotices() {}, retryLoads: (names) => { (st.again ??= []).push(names); }, dealScoreOf: () => null } },
         createElement(KanbanView, { pipelineFilteredOpps: st.deals, lostColumn, kanbanDragging: st.dragging, kanbanDragOver: st.over, setKanbanDragging: take('dragging'), setKanbanDragOver: take('over'), handleEdit() {}, canEdit: st.canEdit })), { nodeOf: () => el });
     st.el = el; st.page = p;
     st.card = (id) => st.screen.one((n) => n.props['data-deal'] === id, id);
@@ -177,6 +177,16 @@ test('TD6 the board: a finger\'s drag lands in the column it is let go over — 
     assert.equal(reader.card('d1').props['data-stage'], 'Lead in');
     st.screen.unmount();
     assert.deepEqual(st.el.listening(), [], 'the board going takes its listeners with it');
+});
+
+test('TD6 a drop on a stage the org has since dropped or renamed puts the card back and reads the stages and the deals again (§0.375); any other refusal reads nothing', async (t) => {
+    for (const [body, again] of [[{ error: 'Your organization has no stage "Bid".', field: 'stage' }, [['settings', 'opportunities']]], [{ error: 'Not yours.' }, undefined], [{ error: 'No.', field: 'pipelineId' }, undefined]]) {
+        const st = board();
+        st.refuse = { ok: false, status: 400, json: async () => body };
+        await settled(fingerDrag(t, st, 'd1', inColumn(1)));
+        await settled(st.screen.turns(8));
+        assert.deepEqual([st.sent.length, st.stageOf('d1'), st.again], [1, 'Lead in', again], `REGRESSION: ${body.error} — the old columns stood until the page was reloaded`);
+    }
 });
 
 test('TD7 a mouse drag ends on the card\'s own node: one drawn anew mid-drag leaves no drag behind to move that deal later', () => {

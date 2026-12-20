@@ -122,6 +122,30 @@ test('a save: moved only to a pipeline of the org; the one held is never asked a
     assert.deepEqual([(await call(deals, 'PUT', [{ id: ID('p2'), pipelineId: 'new-biz' }])).status, await pipe('p2')], [200, 'new-biz']);
 });
 
+test('many moved at once (Settings → Pipelines, "Move its open deals", §0.375): only the pipeline changes; one audit row counts the moves written; none moved, none filed; another org\'s deal is not touched', async () => {
+    await reset();
+    const own = { orgId: A, ownerId: 'usr_itest_deal_pipe_rep' };
+    await db.insert(opportunities).values([{ ...deal('m1'), ...own, pipelineId: 'exp', notes: 'kept', stageHistory: [{ stage: 'Discovery' }] }, { ...deal('m2'), ...own, pipelineId: 'renewal' }, { ...deal('m3'), ...own, pipelineId: 'gone' }, { ...deal('m4'), orgId: B, pipelineId: 'b-only' }]);
+    const move = (ids, to) => call(deals, 'PUT', ids.map((x) => ({ id: ID(x), pipelineId: to })), { role: 'Admin', user: ADMIN });
+    const audits = async () => (await db.select().from(auditLog).where(inArray(auditLog.orgId, ORGS))).filter((r) => r.action === 'opportunity.pipeline_moved_bulk').map((r) => [r.orgId, r.entityName, r.detail]);
+    const r = await move(['m1', 'm2', 'm3', 'm4'], 'renewal');
+    assert.deepEqual([r.status, r.body.updated, r.body.notFound, await pipe('m1'), await pipe('m2'), await pipe('m3'), await pipe('m4')], [200, 3, [ID('m4')], 'renewal', 'renewal', 'renewal', 'b-only']);
+    const [m1] = await db.select().from(opportunities).where(eq(opportunities.id, ID('m1')));
+    assert.deepEqual([m1.stage, m1.notes, m1.ownerId, m1.stageHistory, Number(m1.arr)], ['Discovery', 'kept', own.ownerId, [{ stage: 'Discovery' }], 10], 'REGRESSION: a move wrote more than the pipeline');
+    assert.deepEqual(await audits(), [[A, '2 deals', 'Moved 2 of 4 deals to another pipeline']], 'REGRESSION: many deals moved with no record of who');
+    assert.equal((await move(['m1'], 'renewal')).status, 200);
+    assert.equal((await audits()).length, 1, 'nothing moved: nothing filed');
+    // Each names the pipeline it was counted in (the page's move): one since moved or closed is left as it is.
+    await db.update(opportunities).set({ pipelineId: 'exp' }).where(eq(opportunities.id, ID('m2')));
+    await db.update(opportunities).set({ stage: 'Closed Won' }).where(eq(opportunities.id, ID('m3')));
+    const since = await call(deals, 'PUT', ['m1', 'm2', 'm3'].map((x) => ({ id: ID(x), pipelineId: 'new-biz', fromPipeline: 'renewal' })), { role: 'Admin', user: ADMIN });
+    assert.deepEqual([since.status, since.body.updated, [...since.body.notFound].sort(), await pipe('m1'), await pipe('m2'), await pipe('m3')], [200, 1, [ID('m2'), ID('m3')], 'new-biz', 'exp', 'renewal'], 'REGRESSION: a deal moved or won since the page read it was moved with the rest');
+    // A deal naming a pipeline the org lacks counts in the default one, and is moved out of it.
+    await db.update(opportunities).set({ pipelineId: 'gone' }).where(eq(opportunities.id, ID('m1')));
+    const stray = await call(deals, 'PUT', [{ id: ID('m1'), pipelineId: 'exp', fromPipeline: 'renewal' }], { role: 'Admin', user: ADMIN });
+    assert.deepEqual([stray.body.updated, await pipe('m1')], [1, 'exp']);
+});
+
 const save = (pipelines, org = A) => call(settingsHandler, 'PUT', { pipelines }, { org, role: 'Admin', user: ADMIN });
 const without = (id) => PIPES_A.filter((p) => p.id !== id);
 

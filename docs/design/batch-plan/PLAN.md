@@ -53,7 +53,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
 | 38 | Pipeline tab follow-ups, board drags and the selection rule — **built 20 Dec (§0.374; harness deferred)** | Claude | L | 15 |
-| 39 | Settings Pipelines, stage saves and stage colours | Claude | L | 12 |
+| 39 | Settings Pipelines, stage saves and stage colours — **built 20 Dec but the colours, which wait for Jeff (§0.375; harness deferred)** | Claude | L | 12 |
 | 40 | Deals endpoint: imports, stage races and rescore | Claude | L | 8 |
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
@@ -766,18 +766,18 @@ After: Pipeline tab follow-ups, board drags and the selection rule.
 
 From Jeff: Per-pipeline stages/assignment rules; palettes. Decided 15 Dec: ANSWERS-2.md Q17 A (per-pipeline stages/assignment rules), Q18 B (palettes).
 
-- `2.4/call-stage-avatar-palettes` — Small call: the stage pill and avatar palettes *(§2.4 line 1323)* Decided 15 Dec: ANSWERS-2.md Q18 B.
-- `4.3/assignment-rules-team-name-rename` — assignmentRules[].team keyed by team NAME is not renamed with the team *(§4.3 line 2616)* Decided 15 Dec: ANSWERS-2.md Q17 A.
-- `4.3/rename-stage-loses-text` — A refused Rename stage loses the name typed *(§4.3 line 2782)*
-- `4.3/pipelines-calendar-optimistic` — Pipelines and Company calendar set the app's copy before the save lands (guide §18b63 rule 3 otherwise forbids) *(§4.3 line 3008)*
-- `4.2/s0302a-stale-stage-copies` — After a stage rename, other tabs'/members' deal copies and saved views keep the old name *(§4.2 line 2515)*
-- `4.2/s0302b-pipeline-stages-rename` — Settings → Pipelines' per-pipeline stages keep a renamed stage's old name *(§4.2 line 2515)* Decided 15 Dec: ANSWERS-2.md Q17 A.
-- `4.2/s0299e-stage-colour-by-name` — A stage's colour goes by its name (org-named stages grey; Funnel/Reports by place) *(§4.2 line 2523)* Decided 15 Dec: ANSWERS-2.md Q18 B.
-- `4.2/s0299e-dead-stage-colours` — OpportunityModal's STAGE_COLORS and App's getStageClass are read by nothing *(§4.2 line 2523)*
-- `4.2/s0297b-pipeline-stages-rules` — A pipeline's own stages and the Assignment rules are read by nothing *(§4.2 line 2528)* Decided 15 Dec: ANSWERS-2.md Q17 A.
-- `4.2/s0297c-pipeline-rename-move` — No screen renames a pipeline or moves its deals to another at once *(§4.2 line 2529)*
-- `4.2/s0297g-settings-pipeline-card` — Settings' pipeline card counts stored stages; its "Default pipeline set" check asks only that a pipeline exists *(§4.2 line 2533)*
-- `4.2/0.312-e-pipelines-settings-drop` — Settings → Pipelines: 10 px gap between pipeline cards refuses; a card takes any drag (stage drag lights it, moves nothing) *(§4.2 line 1819 (e))*
+- `2.4/call-stage-avatar-palettes` — Small call: the stage pill and avatar palettes *(§2.4 line 1323)* Decided 15 Dec: ANSWERS-2.md Q18 B. — **held: Jeff reads the colour plan first**
+- `4.3/assignment-rules-team-name-rename` — assignmentRules[].team keyed by team NAME is not renamed with the team *(§4.3 line 2616)* Decided 15 Dec: ANSWERS-2.md Q17 A. — **done in §0.375**
+- `4.3/rename-stage-loses-text` — A refused Rename stage loses the name typed *(§4.3 line 2782)* — **done in §0.375**
+- `4.3/pipelines-calendar-optimistic` — Pipelines and Company calendar set the app's copy before the save lands (guide §18b63 rule 3 otherwise forbids) *(§4.3 line 3008)* — **done in §0.375**
+- `4.2/s0302a-stale-stage-copies` — After a stage rename, other tabs'/members' deal copies and saved views keep the old name *(§4.2 line 2515)* — **done in §0.375**
+- `4.2/s0302b-pipeline-stages-rename` — Settings → Pipelines' per-pipeline stages keep a renamed stage's old name *(§4.2 line 2515)* Decided 15 Dec: ANSWERS-2.md Q17 A. — **done in §0.375**
+- `4.2/s0299e-stage-colour-by-name` — A stage's colour goes by its name (org-named stages grey; Funnel/Reports by place) *(§4.2 line 2523)* Decided 15 Dec: ANSWERS-2.md Q18 B. — **held: Jeff reads the colour plan first**
+- `4.2/s0299e-dead-stage-colours` — OpportunityModal's STAGE_COLORS and App's getStageClass are read by nothing *(§4.2 line 2523)* — **done in §0.375**
+- `4.2/s0297b-pipeline-stages-rules` — A pipeline's own stages and the Assignment rules are read by nothing *(§4.2 line 2528)* Decided 15 Dec: ANSWERS-2.md Q17 A. — **done in §0.375**
+- `4.2/s0297c-pipeline-rename-move` — No screen renames a pipeline or moves its deals to another at once *(§4.2 line 2529)* — **done in §0.375**
+- `4.2/s0297g-settings-pipeline-card` — Settings' pipeline card counts stored stages; its "Default pipeline set" check asks only that a pipeline exists *(§4.2 line 2533)* — **done in §0.375**
+- `4.2/0.312-e-pipelines-settings-drop` — Settings → Pipelines: 10 px gap between pipeline cards refuses; a card takes any drag (stage drag lights it, moves nothing) *(§4.2 line 1819 (e))* — **done in §0.375**
 
 ### 40. Deals endpoint: imports, stage races and rescore
 

@@ -517,9 +517,9 @@ One commit per verified batch; doc patch in the same commit.
   its days counted by the screen (`slaWordsOf`); a Pipeline export record is an Admin's or a Manager's (Jeff,
   7 Dec: "Narrow the gate").
 - A deal's pipeline is one of its org's (§0.297, guide §18b140): the list, its default and the one a deal counts in are
-  read through src/utils/pipelines.js, the server's too (Settings' cards alone count the stored list); a pipeline named anew that the org lacks is refused, a
+  read through src/utils/pipelines.js, the server's too; a pipeline named anew that the org lacks is refused, a
   create naming none takes the org's default, a settings save drops none with open deals (THE GUARD,
-  tests/pipelines.test.mjs).
+  tests/pipelines.test.mjs). No pipeline has stages or rules of its own; its page renames one and moves its open deals, a change drawn once its save lands (§0.375, guide §18b189; THE GUARD, tests/pipelines-page.test.mjs).
 - A deal's stage is one of its org's (§0.299, guide §18b142): the list and what is read off it are read through src/utils/stages.js, over stageOrder.js, the
   server's too; no open stage's name decides on a deal in code (two files named — the app's own list; colours go by name still); on the deals endpoint a stage named anew that the
   org lacks is refused, a create naming none takes the first; the settings save drops none a deal is in, and a rename (an entry's `was`, the stored name) carries its deals,

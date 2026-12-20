@@ -130,7 +130,7 @@ export const dbWrite = async (url, options) => {
         // The refusal's code too (state §0.282): a Delete refused as 'merged' reads its list again, never puts its stale row back.
         // Who has the record now (state §0.366): a pick refused because the owner changed after the window opened names them.
         const current = currentOwnerOf(res.status, body);   // named only on a stale owner's refusal
-        const refused = { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body) };
+        const refused = { ok: false, status: res.status, code: body?.code ?? null, error: refusalFrom(res, body), unknown: !heardRefusal(res.status, body), landed: landedBefore(res.status, body), ...(body?.field ? { field: body.field } : {}) };
         return current ? { ...refused, current } : refused;
     } catch (err) {
         return { ok: false, status: 0, error: NETWORK_ERROR, unknown: true, landed: false };
