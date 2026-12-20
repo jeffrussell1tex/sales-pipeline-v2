@@ -16,13 +16,11 @@
 // legacy contacts text: comma-separated names, each "First Last" or
 // "First Last (role)", in any case.
 
-// The closed set the contact rail, the account rail and both delete checks
-// used: any case, and bare 'won' / 'lost' as well. The server stores a deal's
-// stage as sent, so the set is kept as it was, not narrowed.
-const CLOSED = new Set(['closed won', 'closed lost', 'won', 'lost']);
-
-/** A deal is open unless its stage is in the closed set. */
-export const isOpenDeal = (o) => !CLOSED.has(String(o?.stage || '').trim().toLowerCase());
+// A deal is open by the one rule (stageOrder.js isOpenDeal, state §0.377): in neither close, by its exact name. Before,
+// this set read any case and bare 'won' / 'lost' as closed too, while the Accounts rows read the exact names — a deal
+// stored "closed won" counted as open pipeline on its account's row and as closed to the delete check.
+import { isOpenDeal } from './stageOrder.js';
+export { isOpenDeal };
 
 const fullName = (c) => `${c?.firstName || ''} ${c?.lastName || ''}`.trim().toLowerCase();
 

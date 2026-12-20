@@ -57,7 +57,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 40 | Deals endpoint: imports, stage races and rescore — **built 20 Dec (§0.376; harness deferred)** | Claude | L | 8 |
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
-| 43 | Accounts and Contacts lists and readers | Claude | L | 11 |
+| 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
 | 44 | Account rail, its stale save and twin account names | Claude | L | 15 |
 | 45 | Merged-away rails and lookups | Claude | L | 8 |
 | 46 | Account deletes and Undo | Claude | L | 9 |
@@ -848,15 +848,15 @@ Accounts and Contacts lists. Narrowed per critic 1: the two by-name readers are 
 After: Sitting: read-only database counts.
 
 - `4.6/accounts-mine-dispatcher` — The Accounts tab defaults to Mine for a Dispatcher who owns nothing *(§4.6 line 4211)*
-- `4.2/activity-phantom-fields` — Activity fields no column holds (a.company, activity.companyName, a.salesRep read; QuickLogFab writes salesRep, companyName, opportunityName) *(§4.2 line 2029)*
-- `4.3/dead-subaccounts-show-all` — Sub-accounts drawer's "Show all" does nothing *(§4.3 line 2721)*
+- `4.2/activity-phantom-fields` — Activity fields no column holds (a.company, activity.companyName, a.salesRep read; QuickLogFab writes salesRep, companyName, opportunityName) *(§4.2 line 2029)* — **done in §0.377**
+- `4.3/dead-subaccounts-show-all` — Sub-accounts drawer's "Show all" does nothing *(§4.3 line 2721)* — **done in §0.377**
 - `4.8/accounts-search-subaccounts` — The Accounts tab's search finds top-level accounts only *(§4.8 line 5165)*
 - `4.8/accounts-layout-polish` — AccountsTab layout polish *(§4.8 line 5302)*
 - `4.4/subaccount-count-rollup-nits` — Accounts rollup nits: 'N sub-accounts included' counts every level; a rolled-up sub-account's pipeline repeats on parent and self *(§4.4 line 3310 (Left by §0.339 (a), (b)))*
-- `4.4/phantom-fields-and-counts` — Reads of fields no row has (isVip, isDnc, employeeCount, lead lastActivity) and per-member activity counts by display name: one batch *(§4.4 line 3310 (Left by §0.339 (e)))*
-- `4.4/open-deal-two-rules` — The open-deal rule exists twice (dealOpen vs contactDeals isOpenDeal) *(§4.4 line 3310 (Left by §0.339 (h)))*
+- `4.4/phantom-fields-and-counts` — Reads of fields no row has (isVip, isDnc, employeeCount, lead lastActivity) and per-member activity counts by display name: one batch *(§4.4 line 3310 (Left by §0.339 (e)))* — **done in §0.377** but the lead's last touch, which waits for Jeff
+- `4.4/open-deal-two-rules` — The open-deal rule exists twice (dealOpen vs contactDeals isOpenDeal) *(§4.4 line 3310 (Left by §0.339 (h)))* — **done in §0.377**
 - `4.4/orphan-subaccount-row` — A sub-account under an account the member cannot read appears on no Accounts row *(§4.4 line 3310 (Left by §0.339 (i)))*
-- `4.4/contact-role-reads` — Contacts still draws contact.role (a key no contact has): take both reads off *(§4.4 line 3312 (Left by §0.337 (b)))*
+- `4.4/contact-role-reads` — Contacts still draws contact.role (a key no contact has): take both reads off *(§4.4 line 3312 (Left by §0.337 (b)))* — **done in §0.377**
 - `new/accounts-tab-unused-imports` — AccountsTab.jsx unused imports and bindings: dbFetch, dbWrite, requestOrg, stillOrg, setAccounts *(new (critics 9 and 25; 'Filed by B6' (g)))* — **done in §0.368** (folded into steps 27-30 — CRITIQUE F-15)
 
 ### 44. Account rail, its stale save and twin account names

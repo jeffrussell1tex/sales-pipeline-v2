@@ -401,6 +401,19 @@ test('the account rail, Reports\' timeline, the Contacts company card, Home, the
     never(prep, "c.company?.toLowerCase() === (matchedOpp.account || '').toLowerCase()", 'contacts by company text');
 });
 
+test('an account says of itself what its columns hold (§0.377): its size as stored, a whole number grouped; a contact or an account flagged Do Not Contact by its column, true alone', async () => {
+    const { employeesShown, flaggedDoNotContact } = await import('../src/utils/accountFacts.js');
+    assert.deepEqual(['', '  ', null, undefined].map((totalEmployees) => employeesShown({ totalEmployees })), [null, null, null, null]);
+    assert.deepEqual([employeesShown({ totalEmployees: '250' }), employeesShown({ totalEmployees: ' 1200 ' }), employeesShown({ totalEmployees: 1200 })], ['250', (1200).toLocaleString(), (1200).toLocaleString()]);
+    assert.deepEqual([employeesShown({ totalEmployees: '50-100' }), employeesShown({ totalEmployees: '1e3' })], ['50-100', '1e3'], 'free text as stored — never NaN');
+    assert.deepEqual([employeesShown(null), employeesShown({ employeeCount: 50 })], [null, null], 'a name no account has is not read');
+    assert.deepEqual([{ doNotContact: true }, { doNotContact: 'true' }, { doNotContact: false }, { isDnc: true }, null].map(flaggedDoNotContact), [true, false, false, false, false]);
+    // The calendar's Log meeting (App.jsx, wired in PLAN step 118) reaches its account through its deal: no companyName.
+    const app = read('src/App.jsx'), a = app.indexOf('const handleLogFromCalendar'), b = app.indexOf('\n    };', a);
+    assert.ok(a >= 0 && b > a, 'the function');
+    assert.ok(!app.slice(a, b).includes('companyName:'), 'REGRESSION: companyName is no column of an activity');
+});
+
 test("Quick Log stores the account its deal stands on, else its contact's — one the list holds, live — and only columns; a rule's follow-up task carries its task's account", () => {
     const fab = read('src/components/layout/QuickLogFab.jsx');
     for (const k of ['companyName:', 'salesRep:', 'opportunityName:']) never(fab, `                                    ${k}`, `${k} is no column — the server drops it`);

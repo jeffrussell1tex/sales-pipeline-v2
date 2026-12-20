@@ -33,6 +33,7 @@ import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, ma
 import { T } from '../tokens.js';
 import { matchSearch } from '../utils/searchMatch.js';
 import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';
+import { employeesShown } from '../utils/accountFacts.js';   // its own column (§0.377)
 import { contactName, UNLISTED_CONTACT } from '../utils/taskLinks.js';
 // A deal's people: who they are, and one change to them at a time (state §0.364).
 import { dealCommittee, onDealOf } from '../utils/dealEngagement.js';
@@ -5451,7 +5452,7 @@ const AccountGlance = ({ account, owner, kpis, mix }) => (
         <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'14px 16px' }}>
             <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10, fontFamily:T.sans }}>Account at a glance</div>
             <div style={{ fontSize:14, fontWeight:700, color:T.ink, fontFamily:T.sans, marginBottom:2 }}>{account.name}</div>
-            {account.industry && <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:10 }}>{account.industry}{account.totalEmployees ? ` · ${Number(account.totalEmployees).toLocaleString()} employees` : ''}</div>}
+            {account.industry && <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:10 }}>{account.industry}{employeesShown(account) != null ? ` · ${employeesShown(account)} employees` : ''}</div>}
             {[
                 { label:'Segment', value: account.accountSegment || account.accountTier || '—' },
                 { label:'Owner', value: owner },
@@ -5943,7 +5944,6 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                             {/* Owner/CSM line */}
                             <div style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans, marginBottom:12 }}>
                                 Owner <strong style={{ color:T.ink }}>{accountOwnerWords(selectedAccount, byId)}</strong>
-                                {selectedAccount.csm && <> &nbsp;·&nbsp; CSM <strong style={{ color:T.ink }}>{selectedAccount.csm}</strong></>}
                                 {selectedAccount.createdAt && <> &nbsp;·&nbsp; Customer since {dayOf(selectedAccount.createdAt)}</>}
                             </div>
 
@@ -6291,7 +6291,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                             <div style={{ fontSize:9.5, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.7, marginBottom:10 }}>At a glance</div>
                                             {[
                                                 { l:'Industry',  v: selectedAccount?.verticalMarket || selectedAccount?.vertical || selectedAccount?.industry || '—' },
-                                                { l:'Employees', v: (() => { const n = selectedAccount?.totalEmployees ?? selectedAccount?.employeeCount ?? selectedAccount?.employees; return (n != null && n !== '') ? Number(n).toLocaleString() : '—'; })() },
+                                                { l:'Employees', v: employeesShown(selectedAccount) ?? '—' },
                                                 { l:'Segment',   v: selectedAccount?.accountSegment || selectedAccount?.accountTier || '—' },
                                                 { l:'Deal owner', v: ownerWords(ownerShownOf(selectedOpp, byId, 'opportunity')) },   // the deal's, under its account's facts
                                             ].map((r,i) => (

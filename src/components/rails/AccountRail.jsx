@@ -12,6 +12,7 @@ import AccountPicker from './AccountPicker';
 import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
+import { employeesShown } from '../../utils/accountFacts.js';   // its own column (§0.377)
 import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
 import { ownerPickNamesOf, heldOwnerPick, HELD_LABEL_WORDS, ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf, ownerBlankOf } from '../../utils/ownerPicks.js';
@@ -835,7 +836,7 @@ export default function AccountRail() {
                                 )}
                                 <ReadRow label="Industry" value={account?.verticalMarket || account?.industry} />
                                 <ReadRow label="Segment" value={account?.accountSegment} />
-                                <ReadRow label="Customer type" value={((account?.customerTypes && account.customerTypes.length) ? account.customerTypes : (account?.customerType ? [account.customerType] : [])).join(', ')} />
+                                <ReadRow label="Customer type" value={(account?.customerTypes || []).join(', ')} />
                                 <ReadRow label="Owner" value={accountOwnerRowOf(account, settings?.users, loads)} />
                                 <ReadRow label="Assigned Rep" value={account?.assignedRep} />
                                 <ReadRow label="Territory" value={account?.assignedTerritory} />
@@ -967,7 +968,7 @@ export default function AccountRail() {
                             </div>
                         ) : (
                             <div style={grid2}>
-                                <ReadRow label="Total Employees" value={account?.totalEmployees ? Number(account.totalEmployees).toLocaleString() : undefined} />
+                                <ReadRow label="Total Employees" value={employeesShown(account) ?? undefined} />
                                 <ReadRow label="Annual Revenue" value={account?.annualRevenue ? '$' + Number(String(account.annualRevenue).replace(/[^0-9.]/g,'')).toLocaleString() : undefined} />
                                 <ReadRow label="Founded" value={account?.foundedYear} />
                                 <ReadRow label="Fiscal Year End" value={account?.fiscalYearEnd ? (['January','February','March','April','May','June','July','August','September','October','November','December'][parseInt(account.fiscalYearEnd, 10) - 1] || account.fiscalYearEnd) : undefined} />

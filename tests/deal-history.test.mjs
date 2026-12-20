@@ -72,6 +72,9 @@ test('RULE: a restored deal keeps each history entry by entry (Q4) — a hand-ma
     assert.deepEqual(restoredHistories({ id: 'd2', stageHistory: 'oops', closeDateHistory: 7 }), { id: 'd2' }, 'no list: the column\'s default');
     assert.deepEqual(restoredHistories({ id: 'd3', closeDateHistory: null }), { id: 'd3' }, 'none stored: none restored');
     assert.deepEqual(restoredHistories({ id: 'd4', arr: 5 }), { id: 'd4', arr: 5 }, 'a file from before the column: the row as it is');
+    // A close spelt another way lands as the close; any other stage as filed (§0.377 — the one open rule reads exact names).
+    assert.deepEqual(['closed won', ' CLOSED  LOST ', 'Closed Won', 'won', 'Proposal', 'proposal ', null].map((stage) => restoredHistories({ id: 'd5', stage }).stage),
+        ['Closed Won', 'Closed Lost', 'Closed Won', 'won', 'Proposal', 'proposal ', null]);
     assert.deepEqual(restoredHistories({ id: 'd5', closeDateHistory: JSON.stringify([MOVE]) }), { id: 'd5', closeDateHistory: [MOVE] });
     assert.equal(restoredHistories(null), null);
     const before = JSON.stringify(row);

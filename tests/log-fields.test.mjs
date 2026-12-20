@@ -42,6 +42,18 @@ const KINDS = {
         list: /^(?:tasks|[a-z]\w*Tasks(?:All|[A-Z])?)$/,
         one: /^(?:task|[a-z]\w*Task)$/,
     },
+    // Since §0.377 an account and a contact too (OPEN_ITEMS "Left by §0.339" (e), "Left by §0.337" (b)): isVip, isDnc,
+    // employeeCount and a contact's role were read where no row has them.
+    account: {
+        columns: columnsOf('accounts'),
+        list: /^(?:accounts|[a-z]\w*Accounts(?:All|[A-Z])?)$/,
+        one: /^(?:account|acct|[a-z]\w*Account)$/,
+    },
+    contact: {
+        columns: columnsOf('contacts'),
+        list: /^(?:contacts|[a-z]\w*Contacts(?:All|[A-Z])?)$/,
+        one: /^(?:contact|[a-z]\w*Contact)$/,
+    },
     activity: {
         columns: columnsOf('activities'),
         list: /^(?:activities|acts|[a-z]\w*Activities(?:All|[A-Z])?)$/,
@@ -174,6 +186,18 @@ function logReads(src, kind) {
 // The reads left, each recorded with its reason. A key is the file, the kind and the read.
 const KNOWN = new Map([
     ['src/Tabs/TasksTab.jsx task task.accountName', "the Tasks tab's row is handed a feed item, built with the account it names (logAccountName, state §0.339), not a task as loaded"],
+    // Named for an account or a contact, built as something else (§0.377):
+    ['src/components/layout/ModalLayer.jsx contact c._row', "a contact import's row, carrying the file's row number it was read from (importLinks.js)"],
+    ['src/components/modals/OpportunityModal.jsx account resolvedAccount.error', "resolveDealAccount's answer, not an account"],
+    ['src/components/modals/OpportunityModal.jsx account resolvedAccount.how', "resolveDealAccount's answer, not an account"],
+    ['src/components/modals/OpportunityModal.jsx account resolvedAccount.site', "resolveDealAccount's answer, not an account"],
+    ['src/components/modals/OpportunityModal.jsx contact primaryContact.name', "a buying-committee entry (dealCommittee), built with the name it shows"],
+    ['src/components/modals/OpportunityModal.jsx contact madeContact.contact', "the contact rail's hand-off: { contact, forDeal }"],
+    ['src/components/modals/OpportunityModal.jsx contact madeContact.forDeal', "the contact rail's hand-off: { contact, forDeal }"],
+    ['src/components/rails/TaskRail.jsx contact c.primary', "a task's contact chip (taskLinks.js contactChip), built with primary"],
+    ['src/Tabs/AccountsTab.jsx account drawerAccount.account', "the drawer's state: { account, subs }"],
+    ['src/Tabs/AccountsTab.jsx account drawerAccount.subs', "the drawer's state: { account, subs }"],
+    ['src/utils/taskLinks.js account account.text', "the task rail's account field: { text, id }"],
 ]);
 
 const files = (() => {
@@ -187,6 +211,15 @@ const files = (() => {
     dir('src/'); dir('netlify/functions/');
     return out;
 })();
+
+test('the names an account and a contact have: their tables, read from the schema (§0.377)', () => {
+    for (const c of ['id', 'name', 'doNotContact', 'totalEmployees', 'customerTypes', 'parentAccountId', 'ownerId']) assert.ok(KINDS.account.columns.has(c), `an account's ${c}`);
+    for (const c of ['isVip', 'isDnc', 'employeeCount', 'customerType', 'parentId', 'csm']) assert.ok(!KINDS.account.columns.has(c), `an account has no ${c}`);
+    for (const c of ['id', 'firstName', 'title', 'doNotContact', 'buyerPersona', 'accountId']) assert.ok(KINDS.contact.columns.has(c), `a contact's ${c}`);
+    for (const c of ['isVip', 'isDnc', 'role']) assert.ok(!KINDS.contact.columns.has(c), `a contact has no ${c}`);
+    // A fallback to a column passes the guard; a contact's role is held here as well: the company pane read c.title || c.role.
+    assert.ok(!read('src/Tabs/ContactsTab.jsx').includes('c.role'), 'REGRESSION: a contact has no role');
+});
 
 test('the names a log has: the tasks and activities tables, read from the schema', () => {
     for (const c of ['id', 'title', 'status', 'completed', 'completedDate', 'dueDate', 'opportunityId', 'contactId', 'contacts', 'accountId', 'ownerId', 'createdAt'])
@@ -204,7 +237,7 @@ test("Reports' deal timeline names an activity's author by the name an activity 
     assert.ok(!src.includes('a.createdBy || a.rep'), 'REGRESSION: a.createdBy || a.rep — no activity has either; every row read "Rep"');
 });
 
-test('THE GUARD: every field read off a task or an activity is a field it has — or a fallback, or recorded', () => {
+test('THE GUARD: every field read off a task, an activity, an account or a contact is a field it has — or a fallback, or recorded', () => {
     assert.ok(files.length > 347, `the tree was read (${files.length} files)`);
     const found = [];
     for (const f of files) {
@@ -212,7 +245,7 @@ test('THE GUARD: every field read off a task or an activity is a field it has �
         for (const kind of Object.keys(KINDS)) for (const m of logReads(src, kind)) found.push({ ...m, kind, file: f });
     }
     const unknown = found.filter((m) => !KNOWN.has(`${m.file} ${m.kind} ${m.text}`)).map((m) => `${m.file}:${m.line} ${m.kind} ${m.text}`);
-    assert.deepEqual(unknown, [], "a read that finds nothing: read the name a log has (db/schema.ts, tasks and activities)");
+    assert.deepEqual(unknown, [], "a read that finds nothing: read the name the record has (db/schema.ts: tasks, activities, accounts, contacts)");
     for (const k of KNOWN.keys()) assert.ok(found.some((m) => `${m.file} ${m.kind} ${m.text}` === k), `${k}: no longer read — take it off KNOWN`);
 });
 

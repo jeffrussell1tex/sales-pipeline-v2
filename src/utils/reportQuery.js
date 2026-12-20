@@ -32,7 +32,7 @@ import { categoryLabel } from './stages.js';
 import { closeDayOf, periodDayOf, cycleDaysOf, medianOf } from './pipelineReport.js';
 import { inMembers, ownerIdOf, rosterById, ownerShownOf, hasNoMemberOwner, memberLabels } from './recordOwner.js';
 import { lossBucketOf } from './lossAnalysis.js';
-import { openStagesOf, CLOSED_STAGES } from './stageOrder.js';
+import { openStagesOf, CLOSED_STAGES, isOpenDeal } from './stageOrder.js';   // open: the one rule (§0.377)
 import { parseLocalDate, isoLocal } from './dateLocal.js';
 import { fiscalStartOf } from './quarters.js';
 import { unarchived, isMergeArchived, survivorOf, mergeChain } from './pickLink.js';
@@ -72,7 +72,6 @@ const daysBetween = (a, b) => { const x = parseLocalDate(a), y = parseLocalDate(
 const ageDays = (from, ctx) => { const n = daysBetween(dayIn(from, ctx), ctx.today); return n == null ? null : Math.max(0, n); };
 const avg = (nums) => { const s = nums.filter(n => typeof n === 'number' && Number.isFinite(n)); return s.length ? s.reduce((a, b) => a + b, 0) / s.length : null; };
 const sum = (nums) => nums.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
-const isOpenDeal = (o) => !CLOSED_STAGES.includes(o?.stage);
 
 // ── Field definitions ───────────────────────────────────────────────────────
 // dim:    { id, label, kind: 'text' | 'month' | 'stage', valueOf(row, ctx) }

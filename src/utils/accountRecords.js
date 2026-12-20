@@ -35,7 +35,7 @@ import { linkedAccount } from './railLinks.js';
 import { taskDay } from './historyFeed.js';
 import { dayOf } from './reportPeriod.js';
 import { daysSince as daysSinceDay, todayLocal } from './dateLocal.js';
-import { CLOSED_STAGES } from './stageOrder.js';
+import { isOpenDeal } from './stageOrder.js';
 
 const idOf = (id) => (id == null ? '' : String(id));
 const parentOf = (a) => idOf(a?.parentAccountId || a?.parentId);
@@ -154,8 +154,8 @@ export function belongsToAccount(row, accountId, links, rollUp = false) {
 // A task is done by its Status — the Tasks tab's reading: the status first, the completed flag only where none is set.
 export const taskDone = (t) => (t?.status || (t?.completed ? 'Completed' : 'Open')) === 'Completed';
 
-// A deal is open unless it is Closed Won or Closed Lost (stageOrder.js, the two closes by their names).
-export const dealOpen = (o) => !CLOSED_STAGES.includes(o?.stage);
+// A deal is open unless it is Closed Won or Closed Lost: the one rule (stageOrder.js isOpenDeal, §0.377), by its name here.
+export const dealOpen = isOpenDeal;
 
 // The day a log touched its account, or '' — an activity by its date (the day it was made when it has none); a task
 // only once done, on its day; never a day after today.

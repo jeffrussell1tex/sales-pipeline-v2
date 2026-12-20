@@ -9,6 +9,7 @@ import { unarchived } from '../utils/pickLink.js';
 // Imported under another name: a standing's own `daysSince` (its key) reads beside it.
 import { daysSince as daysSinceDay, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings } from '../utils/accountRecords.js';
+import { flaggedDoNotContact, employeesShown } from '../utils/accountFacts.js';   // its own columns (§0.377)
 import { bookLanes, inBook, touchFilterHolds, listOrder, exportOrder } from '../utils/accountBook.js';
 import { contactsByAccount } from '../utils/mergeWindow.js';
 import { isMineOrOpen, rosterById, ownerShownOf, ownerExportName } from '../utils/recordOwner.js';
@@ -119,7 +120,7 @@ function AccountCard({ account, warmthData, onClick, selectMode, isSelected, onT
                 <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 12, fontWeight: 600, color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{account.name}</div>
                     {account.verticalMarket && <div style={{ fontSize: 10, color: T.inkMuted }}>{account.verticalMarket}</div>}
-                    {account.employeeCount && <div style={{ fontSize: 10, color: T.inkMuted }}>{account.employeeCount} emp</div>}
+                    {employeesShown(account) != null && <div style={{ fontSize: 10, color: T.inkMuted }}>{employeesShown(account)} emp</div>}
                 </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 4 }}>
@@ -248,13 +249,6 @@ function SubAccountDrawer({ parentAccount, subAccounts, contactCounts, onClose, 
                         );
                     })}
 
-                    {/* "and N more" footer when search is empty and list is long */}
-                    {!q && subAccounts.length > 8 && (
-                        <div style={{ padding: '10px 18px', fontSize: 11.5, color: T.inkMuted, textAlign: 'center', borderTop: `1px solid ${T.border}` }}>
-                            and {subAccounts.length - 8} more…{' '}
-                            <span style={{ color: T.goldInk, fontWeight: 600, cursor: 'pointer' }}>Show all</span>
-                        </div>
-                    )}
                 </div>
             </div>
 
@@ -344,15 +338,14 @@ function AccountRow({
                                 {subAccounts.length} subs
                             </button>
                         )}
-                        {account.isVip && <span style={{ fontSize: 8, fontWeight: 700, color: T.goldInk, background: 'rgba(200,185,154,0.2)', padding: '1px 5px', borderRadius: T.r, border: `1px solid ${T.gold}`, letterSpacing: 0.5, flexShrink: 0 }}>VIP</span>}
-                        {account.isDnc && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: T.r, border: `1px solid rgba(156,58,46,0.3)`, letterSpacing: 0.5, flexShrink: 0 }}>DNC</span>}
+                        {flaggedDoNotContact(account) && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: T.r, border: `1px solid rgba(156,58,46,0.3)`, letterSpacing: 0.5, flexShrink: 0 }}>DNC</span>}
                     </div>
                     <div style={{ fontSize: 10, color: T.inkMuted, marginTop: 1 }} title={countedIn > 0 ? includesWords(countedIn) : undefined}>
                         {contactCount > 0 && `${contactCount} contact${contactCount!==1?'s':''}`}
                         {contactCount > 0 && countedIn > 0 && ' · '}
                         {countedIn > 0 && `${countedIn} sub-account${countedIn!==1?'s':''} included`}
-                        {(contactCount > 0 || countedIn > 0) && account.employeeCount && ' · '}
-                        {account.employeeCount && `${account.employeeCount} employees`}
+                        {(contactCount > 0 || countedIn > 0) && employeesShown(account) != null && ' · '}
+                        {employeesShown(account) != null && `${employeesShown(account)} employees`}
                     </div>
                 </div>
             </div>
@@ -804,8 +797,8 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         }
         if (panelFilters.accountType !== '__all__') {
             list = list.filter(a => {
-                // Support both array (customerTypes) and string (customerType) storage formats
-                const types = a.customerTypes || (a.customerType ? [a.customerType] : []);
+                // An account's types are its customerTypes list (no account has a customerType: §0.377)
+                const types = a.customerTypes || [];
                 return types.includes(panelFilters.accountType);
             });
         }

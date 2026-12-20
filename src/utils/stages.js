@@ -141,7 +141,8 @@ export const stageReadsClosed = (name) => `"${name}" would read as a closed deal
 
 const exactName = (s) => (typeof s === 'string' ? s : s && typeof s === 'object' && typeof s.name === 'string' ? s.name : '');
 const nameOf = (s) => exactName(s).trim();
-// A name some screen tells a closed deal by (contactDeals.js; the deal window's "Closed…").
+// A name that would read as a close: the deal window hides any "Closed…" stage (OpportunityModal displayStages), and a
+// bare Won / Lost is kept refused too, so no open stage is taken for a close by its name (the one open rule, §0.377).
 const readsClosed = (name) => /^closed/i.test(name) || ['won', 'lost'].includes(nameKey(name));
 const wholePercent = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
 // How many times the stored list holds each exact name — the two closes once at least: they are always the org's.

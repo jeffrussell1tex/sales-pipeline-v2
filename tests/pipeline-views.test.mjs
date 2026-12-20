@@ -275,6 +275,24 @@ test('PV12 Delete (N) deletes the ticked deals on screen alone: one in another q
     assert.deepEqual([said(jl), desktop(jl).includes('Near deal')], [[[], true], true], 'a tick in another pipeline is said');
 });
 
+test('PV16 Accounts and Contacts draw what a record has (§0.377): the DNC badge from doNotContact, the size from totalEmployees, no VIP and no role; the sub-accounts drawer lists every one, with no dead "Show all"', () => {
+    const acct = (id, more = {}) => ({ id, name: `${id} Co`, orgId: ORG, ownerId: 'usr_a', ...more });
+    const subs = Array.from({ length: 10 }, (_, i) => acct(`Sub${i}`, { parentAccountId: 'Ace' }));
+    const A = [acct('Ace', { doNotContact: true, totalEmployees: '1200', isVip: true }), acct('Bee', { isDnc: true, employeeCount: 50 })];
+    const st = open('AccountsTab', { accounts: [...A, ...subs], visibleAccounts: A, getSubAccounts: (id) => (id === 'Ace' ? subs : []) }, { 'accounts:view': 'list' });
+    const count = (w) => st.screen.text().split(w).length - 1;
+    assert.equal(count('DNC'), 1, `REGRESSION: the flag on the rail drew no badge, or a name no account has drew one — ${st.screen.text().slice(0, 400)}`);
+    assert.ok(st.has(`${(1200).toLocaleString()} employees`) && !st.has('50 employees') && !st.has('VIP'), st.screen.text().slice(0, 400));
+    st.press(/^10 subs$/);
+    for (const sub of subs) assert.ok(st.has(sub.name), sub.name);
+    assert.ok(!st.has('Show all') && !st.has('more…'), 'REGRESSION: a "Show all" that does nothing, under a list that draws every one');
+    const con = (id, more = {}) => ({ id, firstName: id, lastName: 'Person', company: '', orgId: ORG, ownerId: 'usr_a', ...more });
+    const C = [con('Cy', { doNotContact: true, role: 'Boss', isVip: true }), con('Di', { isDnc: true })];
+    const cs = open('ContactsTab', { contacts: C, visibleContacts: C });
+    assert.equal(cs.screen.text().split('DNC').length - 1, 1, cs.screen.text().slice(0, 400));
+    assert.ok(!cs.has('Boss') && !cs.has('VIP'), 'a contact has no role and no VIP flag');
+});
+
 test('PV13 Accounts and Contacts: a ticked row the search hides is not deleted, and is said', () => {
     const acct = (id) => ({ id, name: `${id} Co`, orgId: ORG, ownerId: 'usr_a' }), con = (id) => ({ id, firstName: id, lastName: 'Person', company: '', orgId: ORG, ownerId: 'usr_a' });
     const A = [acct('Ace'), acct('Bee')], C = [con('Cy'), con('Di')];

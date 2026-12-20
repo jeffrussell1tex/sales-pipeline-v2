@@ -11,6 +11,7 @@ import { useApp } from '../../AppContext';
 import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
+import { employeesShown } from '../../utils/accountFacts.js';   // its own column (§0.377)
 import { isExplanation } from '../../utils/aiScore.js';
 import { accountLinks } from '../../utils/accountRecords.js';
 import { rosterById } from '../../utils/recordOwner.js';
@@ -164,7 +165,7 @@ export default function MeetingPrepPanel() {
                                     ['Industry', matchedAccount.industry],
                                     // The owner by id, in the one line form (accountOwner.js accountOwnerLineOf, §0.368, F-7); none, no row.
                                     ['Owner', (({ words, none }) => (none ? null : words))(accountOwnerLineOf(matchedAccount, rosterById(settings?.users), { unread: unreadWords(loads, ['users']) }))],
-                                    ['Size', matchedAccount.employeeCount ? matchedAccount.employeeCount + ' employees' : null],
+                                    ['Size', employeesShown(matchedAccount) != null ? `${employeesShown(matchedAccount)} employees` : null],
                                     ['Website', matchedAccount.website],
                                 ].filter(([, v]) => v).map(([label, value]) => (
                                     <div key={label}>

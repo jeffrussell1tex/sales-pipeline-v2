@@ -787,6 +787,7 @@ One commit per verified batch; doc patch in the same commit.
   an Undo (`taskCompleted`, tasks.mjs; Jeff: "Add it to 4c"). Every field read
   off a task or an activity is a column it has, or a fallback, or recorded
   (THE GUARD, tests/log-fields.test.mjs).
+- A field read off an account or a contact is a column it has (size `employeesShown`, Do Not Contact `flaggedDoNotContact`, src/utils/accountFacts.js), and a deal is open by one rule, `isOpenDeal` (stageOrder.js, exact names; a restore lands a close in its own spelling, `closeSpelt`) (§0.377, guide §18b191; THE GUARD, tests/log-fields.test.mjs, tests/contact-deals.test.mjs).
 - A figure is read off the whole list, never the rows a panel cuts it to (§0.352, §0.353, guide §18b180; Jeff, 14 Dec:
   "Fix the other figures in one batch"; THE GUARD, tests/cut-figures.test.mjs): `xAll` holds every row, `x =
   xAll.slice(0, X_SHOWN)` only draws, and a count, total, tile, header, flag or bar scale reads `xAll`; a panel holding

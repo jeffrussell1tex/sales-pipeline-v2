@@ -12,6 +12,7 @@ import { isMineOrOpen } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
 import { daysSince, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings, contactsLastTouch } from '../utils/accountRecords.js';
+import { flaggedDoNotContact, employeesShown } from '../utils/accountFacts.js';   // its own columns (§0.377)
 import { T } from '../tokens.js';
 import { mailtoHref } from '../utils/linkHrefs.js';
 
@@ -246,13 +247,9 @@ function ContactRow({ contact, isEven, anchorId, selectMode, selectedIds, oppCou
                         <span style={{ fontSize: 13, fontWeight: 600, color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {contact.firstName} {contact.lastName}
                         </span>
-                        {contact.isVip && <span style={{ fontSize: 8, fontWeight: 700, color: T.goldInk, background: 'rgba(200,185,154,0.2)', padding: '1px 5px', borderRadius: 2, border: `1px solid ${T.gold}`, letterSpacing: 0.5, flexShrink: 0 }}>VIP</span>}
-                        {contact.isDnc && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: 2, border: `1px solid rgba(156,58,46,0.3)`, letterSpacing: 0.5, flexShrink: 0 }}>DNC</span>}
+                        {flaggedDoNotContact(contact) && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: 2, border: `1px solid rgba(156,58,46,0.3)`, letterSpacing: 0.5, flexShrink: 0 }}>DNC</span>}
                         {opps > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: T.info, background: `${T.info}18`, padding: '1px 5px', borderRadius: 999, flexShrink: 0, border: `1px solid ${T.info}30` }}>{opps} opp{opps > 1 ? 's' : ''}</span>}
                     </div>
-                    {contact.role && (
-                        <div style={{ fontSize: 10, color: T.inkMuted, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{contact.role}</div>
-                    )}
                 </div>
             </div>
 
@@ -494,7 +491,7 @@ function CompanyTwoPane({
                         {matchedAccount && (
                             <div style={{ fontSize: 12, color: T.inkMuted }}>
                                 {matchedAccount.verticalMarket || matchedAccount.industry || ''}
-                                {matchedAccount.employeeCount ? ` · ${matchedAccount.employeeCount} employees` : ''}
+                                {employeesShown(matchedAccount) != null ? ` · ${employeesShown(matchedAccount)} employees` : ''}
                             </div>
                         )}
                     </div>
@@ -575,11 +572,10 @@ function CompanyTwoPane({
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                                 <span style={{ fontSize: 13, fontWeight: 600, color: T.ink }}>{c.firstName} {c.lastName}</span>
-                                                {c.isVip && <span style={{ fontSize: 8, fontWeight: 700, color: T.goldInk, background: 'rgba(200,185,154,0.2)', padding: '1px 5px', borderRadius: 2, border: `1px solid ${T.gold}`, letterSpacing: 0.5 }}>VIP</span>}
-                                                {c.isDnc && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: 2, letterSpacing: 0.5 }}>DNC</span>}
+                                                {flaggedDoNotContact(c) && <span style={{ fontSize: 8, fontWeight: 700, color: T.danger, background: 'rgba(156,58,46,0.1)', padding: '1px 5px', borderRadius: 2, letterSpacing: 0.5 }}>DNC</span>}
                                                 {opps > 0 && <span style={{ fontSize: 9, fontWeight: 700, color: T.info, background: `${T.info}18`, padding: '1px 5px', borderRadius: 999, border: `1px solid ${T.info}30` }}>{opps} opp{opps > 1 ? 's' : ''}</span>}
                                             </div>
-                                            <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 2 }}>{c.title || c.role || '—'}</div>
+                                            <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 2 }}>{c.title || '—'}</div>
                                         </div>
                                         {/* Email + phone */}
                                         <div style={{ textAlign: 'right', flexShrink: 0 }}>

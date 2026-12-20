@@ -11,6 +11,8 @@
 //
 // Pure: the server, the restore, the deal window's History tab and tests/deal-history.test.mjs run the same rules.
 
+import { closeSpelt } from './stageOrder.js';
+
 // A calendar day as every close date is stored: yyyy-mm-dd, a real day.
 export function isDay(v) {
     if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
@@ -65,11 +67,13 @@ export function keptEntries(list, isEntry) {
 
 // A deal a restore lands: each history kept entry by entry (Q4). A list that is no list is left out, and the
 // column takes its default (the stage history's []; the close-date history's none). A file's deal score is left out
-// too — the server's alone (AI scoring batch 2A; backup.mjs scores the org after the restore).
+// too — the server's alone (AI scoring batch 2A; backup.mjs scores the org after the restore). A close the file spells
+// another way lands as the close (closeSpelt, §0.377), so the one open rule reads it closed.
 export function restoredHistories(row) {
     if (!row || typeof row !== 'object') return row;
     const out = { ...row };
     delete out.dealScore;
+    if ('stage' in out) out.stage = closeSpelt(out.stage);
     for (const [key, isEntry] of [['stageHistory', isStageEntry], ['closeDateHistory', isCloseDateEntry]]) {
         if (!(key in out)) continue;
         if (out[key] == null) { delete out[key]; continue; }

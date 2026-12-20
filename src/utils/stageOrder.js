@@ -14,6 +14,20 @@
 import { stages as defaultStages } from './constants.js';
 
 export const CLOSED_STAGES = Object.freeze(['Closed Won', 'Closed Lost']);
+
+// A deal is open unless it is in a close, by its exact name — the one rule (state §0.377): every reader of open deals,
+// on the screens and the server, asks this. A deal's stage is stored only in its org's spelling since §0.299, and a
+// read-only count on 20 Dec found no deal of any org in a close spelt otherwise.
+export const isOpenDeal = (o) => !CLOSED_STAGES.includes(o?.stage);
+
+// A close in its own spelling: a name that is one of the two in any case or spacing becomes that close, any other name
+// stands. A restore lands a deal through it (dealHistory.js restoredHistories): a file's "closed won" is stored as
+// "Closed Won", so the one open rule above reads it closed (the review of §0.377).
+export const closeSpelt = (stage) => {
+    if (typeof stage !== 'string') return stage;
+    const key = stage.replace(/\s+/g, ' ').trim().toLowerCase();
+    return CLOSED_STAGES.find((c) => c.toLowerCase() === key) ?? stage;
+};
 const isOpen = (name) => typeof name === 'string' && name.trim() !== '' && !CLOSED_STAGES.includes(name);
 
 /** The org's OPEN stages in order: settings.funnelStages names, else the app defaults. */

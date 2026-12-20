@@ -895,7 +895,7 @@ loadMyProfile(organization?.id || null);
     const visibleOpportunities = visibleAllPipelines.filter(opp => inPipeline(opp) === activePipeline.id);
     const visibleAccounts = (accounts || [])
         .filter(acc => isRepVisible(acc.accountOwner))
-        .filter(acc => !acc.parentAccountId && !acc.parentId);
+        .filter(acc => !acc.parentAccountId);
     const visibleContacts = (contacts || []).filter(c => isRepVisible(c.assignedRep));
     // The tasks the caller may see — never through the Viewing slice, which the Tasks tab applies itself (state §0.354).
     const visibleTasks = (tasks || []).filter(t => isRepVisible(t.assignedTo));
@@ -1331,13 +1331,11 @@ loadMyProfile(organization?.id || null);
     const handleLogFromCalendar = async (ev, opportunityId) => {
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         const eventDate = ev.start?.date || (ev.start?.dateTime ? ev.start.dateTime.split('T')[0] : [new Date().getFullYear(), String(new Date().getMonth()+1).padStart(2,'0'), String(new Date().getDate()).padStart(2,'0')].join('-'));
-        const relatedOpp = opportunityId ? (opportunities || []).find(o => o.id === opportunityId) : null;
         const activityData = {
             type: 'Meeting',
             date: eventDate,
             notes: [ev.summary || '', ev.description || ''].filter(Boolean).join('\n'),
             opportunityId: opportunityId || '',
-            companyName: relatedOpp?.account || '',
         };
         await handleSaveActivity(activityData, { editingActivity, currentUser, opportunities, setShowActivityModal, setFollowUpPrompt, setQuickLogOpen, setQuickLogForm, setQuickLogContactResults });
         if (!stillOrg(askedOrg)) return;

@@ -59,8 +59,8 @@ test('P3 — a deal counts in its own pipeline while the org has it, else in the
 test('P4 — what each pipeline holds is counted: open, its revenue, won, lost, by stage, and the deals that name a pipeline the org does not have', () => {
     const deals = [
         { pipelineId: 'exp', stage: 'Proposal', arr: '10.5' }, { pipelineId: 'exp', stage: 'Proposal', arr: 5 }, { pipelineId: 'exp', stage: 'Closed Won', arr: 99 }, { pipelineId: 'exp', stage: 'Closed Lost', arr: 99 },
-        { pipelineId: 'gone', stage: 'Discovery', arr: 'x' }, { pipelineId: 'renewal', stage: 'Discovery', arr: 7 }, { pipelineId: 'gone', stage: 'won' },
-    ];
+        { pipelineId: 'gone', stage: 'Discovery', arr: 'x' }, { pipelineId: 'renewal', stage: 'Discovery', arr: 7 }, { pipelineId: 'gone', stage: 'Closed Won' },
+    ];   // a close by its name (repointed §0.377: one open rule, exact; no deal of any org holds a bare 'won' — read-only count, 20 Dec)
     const c = pipelineCounts(deals, THREE, isOpenDeal);
     assert.deepEqual(c.get('exp'), { open: 2, value: 15.5, won: 1, lost: 1, strays: 0, byStage: { Proposal: 2 } });
     assert.deepEqual(c.get('renewal'), { open: 2, value: 7, won: 1, lost: 0, strays: 1, byStage: { Discovery: 2 } }, 'the open ones alone stand in what is drawn open');

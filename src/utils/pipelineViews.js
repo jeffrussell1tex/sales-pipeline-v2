@@ -1,6 +1,6 @@
 // pipelineViews.js — what the Pipeline tab shows of the deals its filters leave (state §0.374; guide §18b188). Pure: the tab
 // and its List, Funnel and Kanban draw it, tests/pipeline-views.test.mjs runs it.
-import { CLOSED_STAGES } from './stageOrder.js';
+import { CLOSED_STAGES, isOpenDeal } from './stageOrder.js';
 import { todayLocal, daysSince, calendarDays } from './dateLocal.js';
 import { isOwnedBy } from './recordOwner.js';
 import { countedProbability } from './dealProbability.js';
@@ -9,7 +9,7 @@ import { groupByQuarter, quarterOf } from './quarters.js';
 const LOST = 'Closed Lost';
 const ALL_OPEN = '__allOpen__';   // the Stage filter's "All open stages", as an old saved view may hold it
 // Open by the board's rule: in neither closed stage, by its exact name.
-export const standsOpen = (deal) => !CLOSED_STAGES.includes(deal?.stage);
+export const standsOpen = isOpenDeal;   // the one rule (stageOrder.js, §0.377)
 const revenueOf = (deal) => parseFloat(deal?.arr) || 0;
 export const totalOf = (deals) => deals.reduce((sum, d) => sum + revenueOf(d), 0);
 

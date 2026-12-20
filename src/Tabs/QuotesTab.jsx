@@ -30,6 +30,7 @@ import { quoteTotals, lineTaxable, pricedQuantity } from '../utils/quoteTotals.j
 import { lineDiscountRefusal, lineQuantityRefusal } from '../utils/quoteTotals.js';
 import { productForm, productChanges } from '../utils/productChanges.js';
 import { dayOf } from '../utils/reportPeriod';
+import { isOpenDeal } from '../utils/stageOrder.js';   // open: the one rule (§0.377)
 import { quoteMoneyRows, quoteTaxNote, taxRateFromInput, taxRateInputOf, productTaxable } from '../utils/quoteMoneyRows.js';
 // A name the app builds fits its column (state §0.335): a deal's 500-character name and " v1" was refused whole.
 import { fitWithTail, COLUMN_MAX } from '../utils/columnFit.js';
@@ -2047,7 +2048,7 @@ export default function QuotesTab() {
                     {/* KPI strip */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10, marginBottom: 18 }}>
                         {[
-                            { label: 'Deals with quotes', value: oppQuoteSummaries.length, sub: `of ${(opportunities || []).filter(o => !o.stage.startsWith('Closed')).length} active opps` },
+                            { label: 'Deals with quotes', value: oppQuoteSummaries.length, sub: `of ${(opportunities || []).filter(isOpenDeal).length} active opps` },
                             { label: 'Need a quote',      value: needsQuote.length,         sub: `${fmt(needsQuote.reduce((s, o) => s + (parseFloat(o.arr) || 0), 0))} in open revenue` },
                             { label: 'Total quoted',      value: fmt(oppQuoteSummaries.reduce((s, x) => s + (parseFloat(x.latest?.totalValue) || 0), 0)), sub: 'across active quotes' },
                             { label: 'Pending approval',  value: pendingCount,              sub: pendingCount > 0 ? 'waiting for approval' : 'all clear' },

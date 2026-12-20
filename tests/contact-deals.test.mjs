@@ -47,10 +47,17 @@ test('REGRESSION: the six contacts count and list their open deals only — 1, 1
 
 // ── open or closed ──────────────────────────────────────────────────────────
 
-test('Closed Won and Closed Lost are not open — in any case, padded, or bare won / lost', () => {
-    for (const stage of ['Closed Won', 'Closed Lost', 'closed won', 'CLOSED LOST', ' Closed Lost ', 'Won', 'lost']) {
-        assert.equal(isOpenDeal({ stage }), false, stage);
-    }
+test('Closed Won and Closed Lost are not open, by their names — the one rule every reader asks (§0.377)', async () => {
+    const { dealOpen } = await import('../src/utils/accountRecords.js');
+    const { standsOpen } = await import('../src/utils/pipelineViews.js');
+    const one = await import('../src/utils/stageOrder.js');
+    for (const stage of ['Closed Won', 'Closed Lost']) assert.equal(isOpenDeal({ stage }), false, stage);
+    // Before §0.377 this reader alone took any case, padding and bare won / lost as closed, while the Accounts rows took
+    // them as open: a deal stored "closed won" was open pipeline on its row and closed to the delete check. No deal of
+    // any org holds such a stage (a read-only count, 20 Dec), and none can be stored since §0.299.
+    for (const stage of ['closed won', 'CLOSED LOST', ' Closed Lost ', 'Won', 'lost', 'Proposal', '', null, undefined])
+        assert.deepEqual([isOpenDeal({ stage }), dealOpen({ stage }), standsOpen({ stage })], [true, true, true], String(stage));
+    assert.ok(isOpenDeal === one.isOpenDeal && dealOpen === one.isOpenDeal && standsOpen === one.isOpenDeal, 'REGRESSION: a reader with a rule of its own');
 });
 
 test('every other stage is open, and so is a deal with no stage (as the rail had it)', () => {
