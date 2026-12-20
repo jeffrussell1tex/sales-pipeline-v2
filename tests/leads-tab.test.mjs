@@ -124,6 +124,15 @@ test('LT3 a bulk Convert opens one deal and counts the rest that can convert; Co
     assert.equal(st.seeds.length, 1);
 });
 
+test('LT3 a box ticked takes the bulk note down, even ticked back to the same rows', () => {
+    const st = open();
+    for (const n of ['Bea', 'Cal', 'Dee']) st.tick(n);
+    st.bar('Convert to opportunity');
+    assert.ok(st.screen.text().includes('Opened a deal for 1 of 2'), st.screen.text());
+    st.tick('Dee'); st.tick('Dee');
+    assert.ok(st.screen.text().includes('2 selected') && !st.screen.text().includes('Opened a deal'), `REGRESSION (long run, 20 Dec): the note stood over a selection changed since — ${st.screen.text()}`);
+});
+
 test('LT4 a Converted lead asks before a second deal, from the row and from the Cockpit; any other opens at once', () => {
     const st = open();
     st.inRow('Bea', 'Convert to opportunity');
