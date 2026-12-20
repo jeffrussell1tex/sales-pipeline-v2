@@ -48,6 +48,7 @@ import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 import { mailsOwner, ownerToMail, ownerLabel } from './_dealMail.mjs';
 import { asItStands } from './_afterRules.mjs';   // the deal as its rules left it (state §0.358)
 import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
+import { fitColumn } from '../../src/utils/columnFit.js';
 
 // The contacts a deal names, each a live contact of this org when a write names it anew (state §0.199;
 // its account is accountLink's, below). Its pipeline, one of the org's (state §0.297): a create that names none is the org's
@@ -199,9 +200,10 @@ const sanitize = (data) => ({
     territory:          data.territory           || null,
     team:               data.team                || null,
     lostReason:         data.lostReason          || null,
-    lostCategory:       data.lostCategory        || null,
+    lostCategory:       fitColumn(opportunities.lostCategory, data.lostCategory) || null,   // from the org's list: cut to its column (§18b166)
     lostDate:           data.lostDate            || null,
     wonDate:            data.wonDate             || null,
+    wonReason:          (data.stage === 'Closed Won' && data.wonReason) || null,   // why it was won goes with the win, whichever save moves it (state §0.372)
     stageChangedDate:   data.stageChangedDate    || null,
     createdDate:        data.createdDate         || null,
     // No createdBy (state §0.250; guide §18b125 rule 2): who made a deal is the server's — the two POSTs stamp the
@@ -638,6 +640,8 @@ export const handler = async (event) => {
                     canSeeAll: canSeeAll(userRole),
                     extraSet: {
                         ...(sentKeys.has('stage') ? { stageHistory: importStagesWith(movedAt) } : {}),
+                        // Why a deal was won goes with the win here too (state §0.372): no file names it.
+                        ...(sentKeys.has('stage') && !sentKeys.has('wonReason') ? { wonReason: sql`(case when excluded.stage = 'Closed Won' then ${opportunities.wonReason} end)` } : {}),
                         ...(sentKeys.has('forecastedCloseDate') ? { closeDateHistory: closeDatesWith({ ...movedAt, source: 'import' }) } : {}),
                     },
                 });
@@ -883,7 +887,7 @@ export const handler = async (event) => {
             const { id, comments: _notes, stageHistory: _history, ...updateData } = clean;
             // A save that moves no stage writes none, nor what follows one (state §0.302): a stage renamed, or a move landed, since the
             // read stands whole — never the new stage beside the old one's dates.
-            if (!move) for (const k of ['stage', 'stageChangedDate', 'wonDate', 'lostReason', 'lostCategory', 'lostDate', 'probability']) if (k === 'stage' || k === 'stageChangedDate' || !(k in data)) delete updateData[k];
+            if (!move) for (const k of ['stage', 'stageChangedDate', 'wonDate', 'wonReason', 'lostReason', 'lostCategory', 'lostDate', 'probability']) if (k === 'stage' || k === 'stageChangedDate' || !(k in data)) delete updateData[k];
             // Nor its contacts, where the body names none (state §0.364): one added or taken off since the read stands.
             for (const k of ['contactIds', 'contacts']) if (!(k in data)) delete updateData[k];
             if (!closeNamed) { delete updateData.forecastedCloseDate; if (!('closeQuarter' in data)) delete updateData.closeQuarter; }

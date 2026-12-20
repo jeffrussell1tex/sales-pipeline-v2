@@ -84,7 +84,7 @@ test('useCloseRequest: one close — nothing while busy, Discard asked for typed
 test('THE GUARD: the deal window — its ×, its Cancels, its quotes move and Escape are one close, held mid-save, asking before typed work goes', () => {
     const m = read('src/components/modals/OpportunityModal.jsx');
     const main = m.slice(m.indexOf('export default function OpportunityModal('));
-    assert.ok(main.includes('        dirty: () => typedNow() !== openedWith.current || historyDraft.current.typed,'), 'typed work: the form, or an activity typed in the History tab');
+    assert.ok(main.includes('        dirty: () => typedNow() !== openedWith.current || activityDraft.typed,'), 'typed work: the form, or an activity typed in the History tab');
     assert.ok(main.includes('        busy: () => saving || noteState.saving || activitiesOut > 0 || docsOut > 0,'), 'every save the window shows the answer to (the reviews, 16 Nov)');
     assert.ok(main.includes('<RecordDocuments onBusy={onDocsBusy} recordType="opportunity"'), 'its documents counted');
     assert.ok(main.includes('    const pickTab = (t) => { if (activitiesOut > 0 || docsOut > 0) return; setDetailTab(t); };') && count(main, 'onClick={() => pickTab(') === 2, 'the header\'s tabs stay while a log or a batch is out');
@@ -103,10 +103,9 @@ test('THE GUARD: the deal window — its ×, its Cancels, its quotes move and Es
     assert.ok(main.includes("        return editingCommentText === editBaseRef.current ? '' : editingCommentText;"));
     assert.ok(main.includes('setEditingCommentId(c.id); setEditingCommentText(c.text); editBaseRef.current = c.text;'), 'taken when the Edit opens');
     assert.ok(main.includes('if (openedWith.current === null) openedWith.current = typedNow();'), 'what it opened with, taken once');
-    assert.ok(main.includes('const onHistoryDraft = React.useCallback((d) => { historyDraft.current = d; }, []);') && main.includes('saving={saving} onDraft={onHistoryDraft}'), 'the History tab reports to it');
-    const tab = between(m, 'function DealHistoryTab(', 'const activityTypes =');
-    assert.ok(tab.includes("onDraft({ typed: showLogActivity && (newActivity.notes.trim() !== '' || logWith.length > 0) });"), 'an activity typed');
-    assert.ok(tab.includes('return () => onDraft({ typed: false });'), 'gone with the tab');
+    // Moved in §0.372: the window holds the draft itself, so another tab picked keeps it (tests/deal-window.test.mjs).
+    assert.ok(main.includes('    const activityDraft = useActivityDraft();') && main.includes('saving={saving} draft={activityDraft}'), 'the History tab types into it');
+    assert.ok(between(m, 'function useActivityDraft() {', '\n}\n').includes("const typed = showLogActivity && (newActivity.notes.trim() !== '' || logWith.length > 0);"), 'an activity typed');
     // A note's Delete holds the window once it is out (confirmed), never for a cancelled one.
     const del = between(main, 'const deleteNote = async (commentId) => {', '\n    };');
     assert.ok(del.includes('const r = await onDeleteComment(opportunity.id, commentId, () => { sent = true; setNoteState({ saving: true, error: null }); });'));

@@ -108,7 +108,7 @@ import { mailTosRefused } from '../src/utils/automationEvents.js';   // a To wit
 import { webhookUrlsRefused } from '../src/utils/automationEvents.js';   // one webhook per rule, its address the one rule's, refused before a save (state §0.346)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
 import { statusMove } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
-import { sentBody, shownRow } from '../src/utils/leaveOut.js';
+import { sentBody, shownRow, leaveOut, LEFT_OUT } from '../src/utils/leaveOut.js';
 import { withTiers } from '../src/utils/accountParent.js';
 import { dealBody } from '../src/utils/dealNotes.js';
 import { notFreedWords, maybeFreedWords } from '../src/utils/dispatchUnassign.js';
@@ -455,7 +455,7 @@ test('Part 1c: WIRING — the deal window reads the ok check first; no old sente
     assert.ok(hook.includes("import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';"));
     // Moved in §0.366: the edit's refusal answers who has the deal now (`current`), on lines of its own.
     assert.equal(count(hook, 'setOppModalError(writeRefusal(res, body, `"${dealName}"`).words); return; }'), 1, 'the create');
-    assert.equal(count(hook, '                        setOppModalError(writeRefusal(res, body, `"${dealName}"`).words);\n                        const current = currentOwnerOf(res.status, body);'), 1, 'the edit');
+    assert.equal(count(hook, '                        const refused = writeRefusal(res, body, `"${dealName}"`);\n                        setOppModalError(refused.words);\n                        const current = currentOwnerOf(res.status, body);'), 1, 'the edit');
     assert.equal(count(hook, 'const data = await res.json().catch(() => ({}));'), 1);
     assert.equal(count(hook, '} else data = await res.json().catch(() => ({}));'), 1, 'the create, after an answer saying it is already stored');
     assert.ok(!hook.includes('Please check your connection'), 'REGRESSION: "check your connection" when the server answered');
@@ -472,8 +472,8 @@ test('Part 1e: the Closed Lost dialog\'s refusal puts back only its own copy —
         const opps = stateOf([before]);
         let answerWith;
         const answered = new Promise((r) => { answerWith = r; });
-        const lostSave = new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit',
-            `${fn}\nreturn completeLostSave;`)([before], opps.set, () => 'org_a', () => true, () => answered, dealBody, sentBody, shownRow, () => {});
+        const lostSave = new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit', 'leaveOut', 'LEFT_OUT',
+            `${fn}\nreturn completeLostSave;`)([before], opps.set, () => 'org_a', () => true, () => answered, dealBody, sentBody, shownRow, () => {}, leaveOut, LEFT_OUT);
         const out = lostSave({ ...before, stage: 'Closed Lost' }, { id: 'd1' }, 'Price', 'Budget', { id: 'pl_1' }, 'Karen Rep', () => {});
         const shown = opps.value[0];
         if (meanwhile) meanwhile(opps);

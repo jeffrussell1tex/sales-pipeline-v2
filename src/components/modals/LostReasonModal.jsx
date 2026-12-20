@@ -4,11 +4,12 @@ import { useDraggable, useResizable } from '../../hooks/useDraggable';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import ResizeHandles from '../../hooks/ResizeHandles';
 import { T } from '../../tokens.js';
+import { DEFAULT_LOST_REASONS } from '../../utils/closeReasons.js';
 
 // Warm stone / ink design tokens
 
-export default function LostReasonModal({ oppName, onSave, onSkip, onCancel }) {
-    const lostCategories = ['Pricing / Budget', 'Competitor', 'No Decision / Stalled', 'Product Fit', 'Timing', 'Relationship / Trust', 'Internal Priority Change', 'Other'];
+// `reasons`: the org's lost reasons, the app's own eight while it has none (state §0.372; utils/closeReasons.js).
+export default function LostReasonModal({ oppName, onSave, onSkip, onCancel, reasons = DEFAULT_LOST_REASONS }) {
     const [category, setCategory] = useState('');
     const [notes, setNotes] = useState('');
     const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
@@ -73,11 +74,11 @@ export default function LostReasonModal({ oppName, onSave, onSkip, onCancel }) {
                 <div style={{ marginBottom: 16 }}>
                     <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>Loss Category*</div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                        {lostCategories.map(cat => {
+                        {reasons.map(cat => {
                             const on = category === cat;
                             return (
                                 <button key={cat} type="button" onClick={() => setCategory(cat)} style={{
-                                    padding: '8px 11px', borderRadius: T.r, fontFamily: T.sans, cursor: 'pointer', textAlign: 'left', transition: 'all 0.12s',
+                                    padding: '8px 11px', borderRadius: T.r, fontFamily: T.sans, cursor: 'pointer', textAlign: 'left', overflowWrap: 'anywhere', transition: 'all 0.12s',
                                     border: `1px solid ${on ? T.danger : T.border}`,
                                     background: on ? 'rgba(156,58,46,0.08)' : T.surface2,
                                     color: on ? T.danger : T.inkMid,

@@ -251,12 +251,12 @@ test('nothing throws on what a row can hold', () => {
 
 test('the deal window reads the one rule: the History tile, the log form\'s "With", the Contacts tab, the Quotes panel, the rail, the chips', () => {
     const m = read('src/components/modals/OpportunityModal.jsx');
-    assert.ok(m.includes("import { dealCommittee, engagedContacts, listedContacts, onDealOf, personLabel, withoutPerson } from '../../utils/dealEngagement.js';"));
+    assert.ok(m.includes("import { NO_NAME, dealCommittee, engagedContacts, listedContacts, onDealOf, personLabel, withoutPerson } from '../../utils/dealEngagement.js';"));
     assert.ok(m.includes("import { contactsToAdd } from '../../utils/buyingCommittee.js';"));
     const hist = between(m, 'function DealHistoryTab(', 'function ContactEngagementTab(');
     assert.ok(hist.includes('const contactsEngaged = engagedContacts(oppActivities, contacts).length;'));
     assert.ok(hist.includes("{ val: contactsEngaged, lbl: 'Contacts engaged', color: T.inkMid },"));
-    assert.ok(hist.includes('const [logWith, setLogWith] = React.useState([]);'), 'nobody picked to start');
+    assert.ok(between(m, 'function useActivityDraft() {', '\n}\n').includes('const [logWith, setLogWith] = React.useState([]);'), 'nobody picked to start');   // the window's since §0.372
     assert.ok(hist.includes('const r = await onSaveActivity({ ...newActivity, opportunityId: opportunity.id, contactIds: logWith });'));
     assert.ok(hist.includes('setLogWith([]);'));
     assert.ok(hist.includes('const logPeople = dealCommittee(opportunity, contacts, []).filter((p) => p.id && p.name);'));

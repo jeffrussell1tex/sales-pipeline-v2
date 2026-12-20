@@ -28,7 +28,7 @@ const ORG = { funnelStages: LIST };
 // API's answer; the column.
 const CATEGORY_READS = {
     'netlify/functions/opportunities.mjs': 2, 'netlify/functions/pipeline-alerts.mjs': 2, 'netlify/functions/public-api.mjs': 1, 'src/Tabs/PipelineTab.jsx': 2, 'src/components/ListView.jsx': 2,
-    'src/components/modals/OpportunityModal.jsx': 4, 'src/utils/automationEvents.js': 5, 'src/utils/reportQuery.js': 1, 'src/utils/stageOrder.js': 2, 'src/utils/stages.js': 9,
+    'src/components/modals/OpportunityModal.jsx': 4, 'src/utils/automationEvents.js': 5, 'src/utils/dealForm.js': 1 /* left to the window (§0.372) */, 'src/utils/reportQuery.js': 1, 'src/utils/stageOrder.js': 2, 'src/utils/stages.js': 9,
 };
 const APP = ['Qualification', 'Discovery', 'Evaluation (Demo)', 'Proposal', 'Negotiation/Review', 'Contracts', 'Closed Won', 'Closed Lost'];
 
@@ -171,7 +171,7 @@ test("a renamed stage in the app's copy: the deal's stage and its history, the r
     for (const x of ['stageRenameStatements({ orgId, renames: renamedStages, rest: restStages, rev: newRevs.funnelStages }) : [];', 'const restStages = heldStages ? orgStages({ funnelStages: heldStages }).filter((s) => !goneStages.includes(s) && !renamedStages.some((r) => r.from === s)) : [];', "const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;", 'const [dealsCarried, historiesCarried, rulesCarried, reportsCarried] = renamedRows.splice(renaming.length).map((rows) => rows.length);', "`${many(dealsCarried, 'deal')}, ${many(rulesCarried, 'automation')}, ${many(reportsCarried, 'saved report')}`", 'renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried }']) assert.equal(count(s, x), 1, x);
     const page = code('src/Tabs/settings/salesProcess/FunnelStagesDetail.jsx');
     assert.ok(page.includes("const renameSavedViews = (orgId, renames) => {\n    const key = 'pipelineSavedViews:' + (orgId || 'none');\n    try { const held = localStorage.getItem(key); if (held) localStorage.setItem(key, JSON.stringify(renamedViews(JSON.parse(held), renames))); }") && code('src/Tabs/PipelineTab.jsx').includes("const savedViewsKey = 'pipelineSavedViews:' + (activeOrgId || 'none');"), 'the key PipelineTab reads');
-    assert.ok(code('netlify/functions/opportunities.mjs').includes("if (!move) for (const k of ['stage', 'stageChangedDate', 'wonDate', 'lostReason', 'lostCategory', 'lostDate', 'probability']) if (k === 'stage' || k === 'stageChangedDate' || !(k in data)) delete updateData[k];") && code('netlify/functions/opportunities.mjs').includes('const stageChanged = !!move && upserted.stage !== previousStage;'), 'a save that moves no stage writes none, nor what follows one, and says no move');
+    assert.ok(code('netlify/functions/opportunities.mjs').includes("if (!move) for (const k of ['stage', 'stageChangedDate', 'wonDate', 'wonReason', 'lostReason', 'lostCategory', 'lostDate', 'probability']) if (k === 'stage' || k === 'stageChangedDate' || !(k in data)) delete updateData[k];") && code('netlify/functions/opportunities.mjs').includes('const stageChanged = !!move && upserted.stage !== previousStage;'), 'a save that moves no stage writes none, nor what follows one, and says no move');
 });
 
 test('a deal reopened goes to a stage the org has: the one it was closed from in this window, the one its latest close left, else the last open one', () => {

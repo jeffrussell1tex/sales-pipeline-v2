@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { orgStages, firstStageOf, reopenStage, FORECAST_CATEGORIES, categoryOf, categoryWords } from '../../utils/stages.js';
-import { defaultOf, countedProbability, pressedProbability, probabilityText } from '../../utils/dealProbability.js';
+import { defaultOf, countedProbability, pressedProbability, probabilityOf, probabilityText } from '../../utils/dealProbability.js';
 import { parseLocalDate, daysSince } from '../../utils/dateLocal';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords } from '../../utils/refusalWords.js';
@@ -16,11 +16,13 @@ import { contactsToAdd } from '../../utils/buyingCommittee.js';
 import { storedScore, signalKind, isExplanation, earlierScoresOf, movedWords } from '../../utils/aiScore.js';
 // Who may ask Claude, and the model a score names (state §0.238).
 import { mayUseAi, aiAccessWords, modelLabel } from '../../utils/aiModels.js';
-import { dealCommittee, engagedContacts, listedContacts, onDealOf, personLabel, withoutPerson } from '../../utils/dealEngagement.js';
+import { NO_NAME, dealCommittee, engagedContacts, listedContacts, onDealOf, personLabel, withoutPerson } from '../../utils/dealEngagement.js';
 import { resolveDealAccount, dealAccountSeed, heldAccountId, siteAsAccountTyped, sitesOf, isHiddenAccount, HIDDEN_ACCOUNT_WORDS } from '../../utils/dealAccount.js';
 import { unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
 import { unreadWords } from '../../utils/listLoads.js';
 import { leaveOut, sameList } from '../../utils/leaveOut.js';
+import { untouchedFields } from '../../utils/dealForm.js';
+import { lostReasonsOf, wonReasonsOf, heldReason } from '../../utils/closeReasons.js';
 import { pipelineIdOf } from '../../utils/pipelines.js';
 import { mayChangeNote } from '../../utils/dealNotes.js';
 import { closeDateMovesOf } from '../../utils/dealHistory.js';
@@ -209,6 +211,9 @@ const RailLabel = ({ children, color, action, onAction }) => (
 const fmtBandDate = (d) => parseLocalDate(d)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) || '';
 
 // Chevron stage ribbon
+// A contact's name, one of one word too: a contact with no last name was put on the deal as "Madonna null" (state §0.372).
+const personName = (c) => [c.firstName, c.lastName].filter(Boolean).join(' ');
+
 const StageRibbon = ({ allStages, current, onStage }) => {
     const displayStages = allStages.filter(s => !s.startsWith('Closed'));
     const curIdx = displayStages.indexOf(current);
@@ -223,7 +228,7 @@ const StageRibbon = ({ allStages, current, onStage }) => {
                     : 'polygon(0 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 0 100%, 9px 50%)';
                 return (
                     <div key={s} onClick={() => onStage && onStage(s)} title={s}
-                        style={{ flex: 1, padding: '7px 14px 7px 18px', marginLeft: i === 0 ? 0 : -7,
+                        style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', padding: '7px 14px 7px 18px', marginLeft: i === 0 ? 0 : -7,
                             background: bg, color: fg, clipPath: clip,
                             fontSize: 11, fontWeight: cur ? 700 : 500,
                             textAlign: 'center', cursor: onStage ? 'pointer' : 'default',
@@ -266,8 +271,9 @@ function CloseDateMoves({ deal }) {
     );
 }
 
-function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, settings, contacts, activityTypeIcon, onSaveActivity, onDeleteActivity, currentUser, onClose, saving, onUpdate, onDraft }) {
-    const { setViewingActivity } = useApp();   // a history row opens the read-only viewer (§0.93)
+// The History tab's activity being typed, held by the window (state §0.372): the tab held it, and another tab picked dropped
+// it with nothing said. It goes with the window, whose close asks first.
+function useActivityDraft() {
     const [showLogActivity, setShowLogActivity] = React.useState(false);
     // Its id is given with the form, kept until it saves (state §0.261, the unknown-save rule's Part 6): a second press after
     // an answer that proved nothing is the same activity, never a second.
@@ -284,6 +290,14 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
     // Jeff, 9 Oct: "Add it, nobody pre-picked"). It saved no contact, so nothing logged
     // here ever counted for anyone on the deal.
     const [logWith, setLogWith] = React.useState([]);
+    // What the window's close, and the deal's own save, read of it (state §0.252): its notes, or the people it was with.
+    const typed = showLogActivity && (newActivity.notes.trim() !== '' || logWith.length > 0);
+    return { showLogActivity, setShowLogActivity, newActivity, setNewActivity, logState, setLogState, logWith, setLogWith, typed };
+}
+
+function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, settings, contacts, activityTypeIcon, onSaveActivity, onDeleteActivity, currentUser, onClose, saving, onUpdate, draft }) {
+    const { setViewingActivity } = useApp();   // a history row opens the read-only viewer (§0.93)
+    const { showLogActivity, setShowLogActivity, newActivity, setNewActivity, logState, setLogState, logWith, setLogWith } = draft;
     const logActivity = async () => {
         if (!onSaveActivity || logState.saving) return;
         setLogState({ saving: true, error: null });
@@ -294,14 +308,6 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
         setLogWith([]);
         setShowLogActivity(false);
     };
-    // What the window's close reads of this tab (state §0.252): an activity typed here — its notes, or the people it
-    // was with. Gone when the tab closes, as its draft is. One being logged the window holds itself (its
-    // onSaveActivity), so leaving the tab mid-log never lets go of it (the review, 16 Nov).
-    React.useEffect(() => {
-        if (!onDraft) return undefined;
-        onDraft({ typed: showLogActivity && (newActivity.notes.trim() !== '' || logWith.length > 0) });
-        return () => onDraft({ typed: false });
-    }, [onDraft, showLogActivity, newActivity.notes, logWith.length]);
     const activityTypes = ['Call', 'Email', 'Meeting', 'Demo', 'Proposal Sent', 'Follow-up', 'Other'];
 
     const stageHistory = opportunity.stageHistory || [];
@@ -422,7 +428,7 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
                                 const cx = padX + i * spacing;
                                 const isDone = s.status === 'done', isActive = s.status === 'active';
                                 const dotFill = isDone ? T.ok : isActive ? T.info : 'rgba(255,255,255,0.2)';
-                                const labelColor = isDone ? `${T.ok}40` : isActive ? `${T.info}40` : 'rgba(255,255,255,0.3)';
+                                const labelColor = isActive ? 'rgba(255,255,255,1)' : isDone ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.5)';   // the stage's own colour at a quarter was unreadable on this panel (state §0.372)
                                 const r = isActive ? 9 : 7;
                                 return (
                                     <g key={`d-${i}`}>
@@ -431,7 +437,7 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
                                         <text x={cx} y={52} textAnchor="middle" fill={labelColor} fontSize={9} fontWeight={isActive ? '700' : '500'} fontFamily="inherit">
                                             {s.name.length > 12 ? s.name.replace('/', '/\u200B') : s.name}
                                         </text>
-                                        {s.date && <text x={cx} y={65} textAnchor="middle" fill="rgba(255,255,255,0.25)" fontSize={8} fontFamily="inherit">{fmtDate(s.date)}</text>}
+                                        {s.date && <text x={cx} y={65} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize={8} fontFamily="inherit">{fmtDate(s.date)}</text>}
                                     </g>
                                 );
                             })}
@@ -628,7 +634,7 @@ function ContactEngagementTab({ opportunity, oppActivities, contacts, onClose, o
                                 {filtered.map((contact, i) => (
                                     <div key={contact.id}
                                         onClick={() => {
-                                            const display = `${contact.firstName} ${contact.lastName}${contact.title ? ` (${contact.title})` : ''}`;
+                                            const display = `${personName(contact)}${contact.title ? ` (${contact.title})` : ''}`;
                                             const contactId = contact.id;
                                             // Use functional updates to always read latest state, not stale closure
                                             setSelectedContacts(prev => {
@@ -642,7 +648,7 @@ function ContactEngagementTab({ opportunity, oppActivities, contacts, onClose, o
                                         style={{ padding: '9px 12px', cursor: 'pointer', borderTop: i === 0 ? 'none' : `1px solid ${T.border}`, display: 'flex', alignItems: 'center', gap: 10, background: 'transparent' }}
                                         onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                        <Avatar name={`${contact.firstName} ${contact.lastName}`} size={28}/>
+                                        <Avatar name={personName(contact)} size={28}/>
                                         <div style={{ flex: 1 }}>
                                             <div style={{ fontWeight: 600, fontSize: 13, color: T.ink, fontFamily: T.sans }}>{contact.firstName} {contact.lastName}</div>
                                             {(contact.title || contact.company) && (
@@ -1084,7 +1090,7 @@ export default function OpportunityModal({
     onSaveComment, onEditComment, onDeleteComment,
     onClose, onSave,
     onAddRep, lastCreatedRepId, onLastCreatedRepUsed,
-    errorMessage, onDismissError, saving, onOpenNestedContact, seed, onSeedTaken }) {
+    errorMessage, onDismissError, saving, onNewContact, madeContact, onMadeContactTaken, seed, onSeedTaken }) {
     const { openMeetingPrep } = useApp();   // the header's Prep (state §0.187)
     const { escapeBlocked } = useApp();     // the Escape order (state §0.252)
     // Who may be given the deal (state §0.366; Q16 A "Pipeline's rule + you"): counted over the deals the role sees, every
@@ -1139,8 +1145,9 @@ export default function OpportunityModal({
             // the move recorded. A new deal (a lead's convert has no id) still opens on today.
             forecastedCloseDate: base.forecastedCloseDate ?? (opportunity?.id ? '' : [new Date().getFullYear(), String(new Date().getMonth()+1).padStart(2,'0'), String(new Date().getDate()).padStart(2,'0')].join('-')),
             pipelineId:      base.pipelineId ?? activePipelineId ?? 'default',
-            reasonWon:       base.reasonWon ?? '',
-            reasonLost:      base.reasonLost ?? '',
+            wonReason:       base.wonReason ?? '',
+            lostCategory:    base.lostCategory ?? '',
+            lostReason:      base.lostReason ?? '',
             arr:             parseFloat(base.arr) || 0,
             implementationCost: parseFloat(base.implementationCost) || 0,
             productRevenues: (base.productRevenues && typeof base.productRevenues === 'object') ? base.productRevenues : {},
@@ -1148,6 +1155,11 @@ export default function OpportunityModal({
     });
 
 
+    // The form as it opened, taken once (state §0.372; Jeff, Q9: "Send only what changed"): an edit's Save leaves out every field
+    // that holds it still. A field a save sent goes again when that save's answer proved nothing — it may have landed, and the
+    // field since put back to what it opened with.
+    const openedForm = useRef(formData).current;
+    const wentOut = useRef(new Set());
     const [contactSearch, setContactSearch]             = useState('');
     const [showContactSuggestions, setShowContactSuggestions] = useState(false);
     const [accountSearch, setAccountSearch]             = useState(opportunity?.account || (!opportunity && seed?.account) || '');
@@ -1196,7 +1208,6 @@ export default function OpportunityModal({
         : seed?.ownerNote || (teamUnread ? null : sliceSeedNoteOf('deal', seed, ownerOpts, { users: settings?.users }))));
     const [selectedContacts, setSelectedContacts]       = useState(() => listedContacts(opportunity?.contacts).map((t) => t.raw));
     const [selectedContactIds, setSelectedContactIds]   = useState(opportunity?.contactIds || []);
-    const [nestedModal, setNestedModal]                 = useState(null);
     const [validationErrors, setValidationErrors]       = useState({});
     // The form's people (state §0.192): its ids and its names read together, so a chip is a
     // person and its × removes that person whole — it removed the name and the id at one
@@ -1218,6 +1229,8 @@ export default function OpportunityModal({
     // Refresh; the score the deal keeps, and its full analysis, still show.
     const { userRole: aiRole } = useApp();
     const aiAsk = aiOn && mayUseAi(aiRole, settings?.aiSettings);
+
+    const activityDraft = useActivityDraft();   // the History tab's, kept while another tab is open (state §0.372)
 
     // Comment thread state (fully preserved)
     const [commentDraft, setCommentDraft]               = useState('');
@@ -1300,6 +1313,22 @@ export default function OpportunityModal({
         }
     };
 
+    // A person put on the deal: one the search found, or the contact '+ New Contact' made (state §0.372).
+    const addPerson = (contact) => {
+        const display = `${personName(contact) || NO_NAME}${personName(contact) && contact.title ? ` (${contact.title})` : ''}`;   // one entry for each id
+        const newContacts = [...selectedContacts, display];
+        const newIds = [...selectedContactIds, contact.id];
+        setSelectedContacts(newContacts);
+        setSelectedContactIds(newIds);
+        handleChange('contacts', newContacts.join(', '));
+    };
+    // '+ New Contact' opens the contact rail over this window; the contact as stored comes back here once, for this deal alone.
+    useEffect(() => {
+        if (!madeContact) return;
+        if (madeContact.forDeal === formData.id && !selectedContactIds.includes(madeContact.contact.id)) addPerson(madeContact.contact);
+        if (onMadeContactTaken) onMadeContactTaken();
+    }, [madeContact]);   // eslint-disable-line react-hooks/exhaustive-deps
+
     // ── Deal outcome (Closed Won / Closed Lost) ──────────────
     // Closing is an outcome, not a journey step: the ribbon shows only open
     // stages, and these handlers drive the Won/Lost buttons + Reopen band.
@@ -1335,6 +1364,12 @@ export default function OpportunityModal({
         // Nor while a note, an activity or a documents batch is out (state §0.252): the deal's landed save closes the
         // window, and their answers — said in it — went nowhere.
         if (noteState.saving || activitiesOut > 0 || docsOut > 0) return;
+        // Nor over an activity typed in the History tab (state §0.372): the landed save closes the window, and it went with it.
+        if (activityDraft.typed) {
+            setDetailTab('history');
+            activityDraft.setLogState({ saving: false, error: 'This activity is not saved yet — save it or cancel it, then save the deal.' });
+            return;
+        }
         const errors = {};
         if (!formData.opportunityName || !formData.opportunityName.trim()) errors.opportunityName = 'Opportunity name is required';
         // The account is the record picked, never the first of its name (state §0.198;
@@ -1345,10 +1380,13 @@ export default function OpportunityModal({
         // site, its row picked (D5) — the list holds by that name; two, none, or a site of an
         // account the user can't open (D11) are refused, and the field says why.
         const typedAccount = (accountSearch || '').trim();
-        const resolvedAccount = typedAccount
+        // A deal linked by id whose stored account text is empty is saved with the link as it stands (state §0.372): an untouched
+        // Save was refused as having no account.
+        const linkedAsOpened = !!accountSeed.id && formData.accountId === accountSeed.id;
+        const resolvedAccount = typedAccount || linkedAsOpened
             ? resolveDealAccount({ text: accountSearch, heldId: formData.accountId, seed: accountSeed, accounts })
             : null;
-        if (!typedAccount) errors.account = 'Account name is required';
+        if (!resolvedAccount) errors.account = 'Account name is required';
         else if (resolvedAccount.error) errors.account = resolvedAccount.error;
         else if (resolvedAccount.how === 'typed') {
             // A name typed in full is its row picked: the fields show what is saved.
@@ -1360,6 +1398,10 @@ export default function OpportunityModal({
         if (!formData.forecastedCloseDate) errors.forecastedCloseDate = 'Close date is required';
         if (formData.arr === '' || formData.arr === null || formData.arr === undefined || parseFloat(formData.arr) < 0)
             errors.arr = 'Revenue is required';
+        // A probability typed here is a whole number from 0 to 100, or none — said, never cut to one (state §0.372); one the deal
+        // holds is never asked.
+        const asked = probabilityOf(formData.probability);
+        if (probTouched.current && asked.refused) errors.probability = asked.refused;
         if (Object.keys(errors).length > 0) {
             setValidationErrors(errors);
             setDetailTab(null);
@@ -1369,24 +1411,31 @@ export default function OpportunityModal({
         setValidationErrors({});
         const accountKept = !!opportunity?.id && resolvedAccount.how === 'untouched';
         const left = !opportunity?.id ? [] : [
+            ...untouchedFields(openedForm, formData),
             ...(accountKept ? ['account', 'accountId'] : []),
             ...(accountKept && (formData.site ?? '') === linksSeed.site ? ['site'] : []),
             ...(sameList(selectedContactIds, linksSeed.contactIds) && (formData.contacts ?? '') === linksSeed.contacts ? ['contactIds', 'contacts'] : []),
             ...((formData.forecastedCloseDate ?? '') === closeSeed ? ['forecastedCloseDate', 'closeQuarter'] : []),
+        ].filter((k) => !wentOut.current.has(k));
+        if (opportunity?.id) left.push(
             ...(pipelinePicked.current ? [] : ['pipelineId']),
             ...(stageTouched.current ? [] : ['stage']),
             ...(probTouched.current || stageWentOut.current ? [] : ['probability']),
             ...(categoryTouched.current ? [] : ['forecastCategory']),
-        ];
+        );
         if (stageTouched.current) stageWentOut.current = true;
         // The owner by id (state §0.366): left out untouched; a pick sends the member's id and the owner it opened on; a create
         // its pick, the name blank (CRITIQUE A3).
-        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: !opportunity?.id, entity: 'opportunity' });
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: !opportunity?.id, entity: 'opportunity', again: wentOut.current.has('ownerId') });
         left.push(...own.leave);
         const answered = onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id, ...(resolvedAccount.site != null ? { site: resolvedAccount.site } : {}), arr: parseFloat(formData.arr) || 0, ...own.set, probability: opportunity?.id && !stageTouched.current ? formData.probability ?? null : countedProbability(formData, settings?.funnelStages), closeQuarter, contactIds: selectedContactIds }, left));
         // A stale refusal names who has the deal now (Q1): the window stays open with every edit and the pick, its words
         // kept until closed, and the owner it opened on is now theirs — a second Save gives the deal to the pick.
-        Promise.resolve(answered).then((x) => { if (x && x.current) openedOwner.current = adoptedOwnerOf(x.current); });
+        const sent = [...Object.keys(formData), 'ownerId'].filter((k) => !left.includes(k));
+        Promise.resolve(answered).then((x) => {
+            if (x && x.current) openedOwner.current = adoptedOwnerOf(x.current);
+            if (x && x.unproven) sent.forEach((k) => wentOut.current.add(k));
+        });
     };
     const handleSubmit = (e) => { e.preventDefault(); saveDeal(); };
 
@@ -1434,15 +1483,14 @@ export default function OpportunityModal({
 
     // ── Drag + resize (unchanged) ─────────────────────────────
     const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
-    const { size, getResizeHandleProps } = useResizable(1100, 780, 760, 540);
+    const { size, getResizeHandleProps } = useResizable(1100, 780, 760, 540);   // never wider or taller than the screen (§0.372)
+    const narrow = size.w < 900;
 
     // ── Closing (state §0.252; OPEN_ITEMS §4.1; Jeff, 16 Nov: "Deal + lead") ──
     // One close for the ×, the Cancels (the form's and each detail tab's), a move to the deal's quotes and Escape:
     // nothing while the save is out (guide §18b80 rule 4); with typed work, "Discard changes?"; else the window's
     // own close. A new deal with its name, account and rep filled closed at once on Cancel, and Escape closed the
     // window — App's handler, which never read the save — while its save was out.
-    // The History tab's activity — typed, or being logged — as the tab reports it (DealHistoryTab's onDraft).
-    const historyDraft = useRef({ typed: false });
     // The History tab's activities being logged, counted by the window — the tab may close before an answer lands.
     const [activitiesOut, setActivitiesOut] = useState(0);
     // A documents batch sending from the Documents tab (RecordDocuments' onBusy), counted the same way.
@@ -1454,10 +1502,9 @@ export default function OpportunityModal({
         setActivitiesOut((n) => n + 1);
         try { return await onSaveActivity(data); } finally { setActivitiesOut((n) => n - 1); }
     }, [onSaveActivity]);
-    const onHistoryDraft = React.useCallback((d) => { historyDraft.current = d; }, []);
     const closeDeal = useCloseRequest({
         onClose,
-        dirty: () => typedNow() !== openedWith.current || historyDraft.current.typed,
+        dirty: () => typedNow() !== openedWith.current || activityDraft.typed,
         // The deal's save, a team note being posted or edited, the History tab's activity being logged: each is a save
         // the window shows the answer to.
         busy: () => saving || noteState.saving || activitiesOut > 0 || docsOut > 0,
@@ -1592,14 +1639,14 @@ export default function OpportunityModal({
                 <div {...dragHandleProps} style={{
                     ...dragHandleProps.style,
                     background: T.surfaceInk,
-                    padding: '0 20px',
-                    height: 50,
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: narrow ? '6px 20px 6px 12px' : '0 20px',   // 20 at the right: the × clears the corner that resizes
+                    minHeight: 50, boxSizing: 'border-box',
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: narrow ? 'wrap' : 'nowrap', gap: narrow ? 8 : 0,
                     flexShrink: 0,
                     borderRadius: '6px 6px 0 0',
                 }}>
                     {/* Left: deal name + pipeline */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: narrow ? 90 : 0, flex: narrow ? '1 1 90px' : undefined }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'inherit', userSelect: 'none' }}>
                             <Icon name="grip" size={14} color="rgba(230,221,208,0.35)" sw={1.5}/>
                         </div>
@@ -1616,18 +1663,19 @@ export default function OpportunityModal({
                         </div>
                     </div>
                     {/* Right: ID + detail tabs + close */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                        {opportunity && (
+                    <div style={{ display: narrow ? 'contents' : 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        {opportunity && !narrow && (
                             <span style={{ fontSize: 10, fontWeight: 600, color: 'rgba(245,241,235,0.35)', background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: T.r, padding: '2px 8px', fontFamily: 'monospace', letterSpacing: '0.03em' }}>
                                 {opportunity.id}
                             </span>
                         )}
                         {/* Detail tab pills (only for existing opps) */}
                         {opportunity && (
-                            <div style={{ display: 'flex', gap: 2 }}>
+                            // On a narrow screen a row of their own, wrapped, never a strip that scrolls: the window's touch rule stops a sideways swipe.
+                            <div style={{ display: 'flex', gap: 2, ...(narrow ? { order: 1, flex: '1 0 100%', flexWrap: 'wrap' } : {}) }}>
                                 {/* Opp — always visible, navigates back to main deal view */}
                                 <button type="button" onClick={() => pickTab(null)}
-                                    style={{ padding: '3px 10px', fontSize: 11, fontWeight: !detailTab ? 700 : 500, fontFamily: T.sans,
+                                    style={{ padding: '3px 10px', fontSize: 11, fontWeight: !detailTab ? 700 : 500, fontFamily: T.sans, flexShrink: 0, whiteSpace: 'nowrap',
                                         cursor: 'pointer', border: 'none',
                                         borderBottom: !detailTab ? `2px solid ${T.gold}` : '2px solid transparent',
                                         background: 'transparent',
@@ -1643,7 +1691,7 @@ export default function OpportunityModal({
                                     { id: 'documents', label: 'Documents' },
                                 ].map(tab => (
                                     <button key={tab.id} type="button" onClick={() => pickTab(detailTab === tab.id ? null : tab.id)}
-                                        style={{ padding: '3px 10px', fontSize: 11, fontWeight: detailTab === tab.id ? 700 : 500, fontFamily: T.sans,
+                                        style={{ padding: '3px 10px', fontSize: 11, fontWeight: detailTab === tab.id ? 700 : 500, fontFamily: T.sans, flexShrink: 0, whiteSpace: 'nowrap',
                                             cursor: 'pointer', border: 'none',
                                             borderBottom: detailTab === tab.id ? `2px solid ${T.gold}` : '2px solid transparent',
                                             background: 'transparent',
@@ -1678,7 +1726,7 @@ export default function OpportunityModal({
                             {detailTab === 'history' && (
                                 <DealHistoryTab opportunity={opportunity} oppActivities={oppActivities} oppTasks={oppTasks} stages={stages} settings={settings} contacts={contacts}
                                     activityTypeIcon={activityTypeIcon} onSaveActivity={saveActivityHeld} onDeleteActivity={onDeleteActivity}
-                                    currentUser={currentUser} onClose={closeDeal} saving={saving} onDraft={onHistoryDraft}
+                                    currentUser={currentUser} onClose={closeDeal} saving={saving} draft={activityDraft}
                                     onUpdate={saveDeal}/>
                             )}
                             {detailTab === 'contacts' && (
@@ -1710,18 +1758,28 @@ export default function OpportunityModal({
                         <>
                             {/* LEFT — scrollable form */}
                             <div style={{ flex: 1, overflow: 'auto', padding: '20px 24px', borderRight: showSplit ? `1px solid ${T.border}` : 'none', minWidth: 0 }}>
-                                <form id="opp-form" onSubmit={handleSubmit}>
+                                <form id="opp-form" noValidate onSubmit={handleSubmit}>
 
-                                    {/* ── Lost reason banner ── */}
-                                    {opportunity && opportunity.stage === 'Closed Lost' && (opportunity.lostCategory || opportunity.lostReason) && (
-                                        <div style={{ padding: '0.75rem 0.875rem', background: 'rgba(156,58,46,0.07)', border: `1px solid rgba(156,58,46,0.25)`, borderRadius: T.r, marginBottom: '1rem' }}>
-                                            <div style={{ ...ey(T.danger), marginBottom: 4 }}>Loss Reason</div>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                                {opportunity.lostCategory && <span style={{ fontWeight: 700, fontSize: 13, color: T.danger, fontFamily: T.sans }}>{opportunity.lostCategory}</span>}
-                                                {opportunity.lostReason && <span style={{ fontSize: 13, color: T.inkMid, fontFamily: T.sans }}>{opportunity.lostReason}</span>}
+                                    {/* ── Why it was lost: the dialog's two answers, edited here once the deal is stored lost (state §0.372) —
+                                        a deal pressed Lost here is asked by the dialog on Save. ── */}
+                                    {opportunity && opportunity.stage === 'Closed Lost' && formData.stage === 'Closed Lost' && (() => {
+                                        const reasons = lostReasonsOf(settings);
+                                        const held = heldReason(formData.lostCategory, reasons);
+                                        return (
+                                            <div style={{ padding: '0.75rem 0.875rem', background: 'rgba(156,58,46,0.07)', border: `1px solid rgba(156,58,46,0.25)`, borderRadius: T.r, marginBottom: '1rem' }}>
+                                                <div style={{ ...ey(T.danger), marginBottom: 6 }}>Loss Reason</div>
+                                                <select aria-label="Loss reason" value={formData.lostCategory || ''} onChange={e => handleChange('lostCategory', e.target.value)}
+                                                    style={{ ...inputStyle(false), cursor: 'pointer', marginBottom: 8 }}>
+                                                    <option value="">Not recorded</option>
+                                                    {held && <option value={held} disabled>{held} (not in your lost reasons)</option>}
+                                                    {reasons.map(r => <option key={r} value={r}>{r}</option>)}
+                                                </select>
+                                                <textarea aria-label="What happened" value={formData.lostReason || ''} onChange={e => handleChange('lostReason', e.target.value)}
+                                                    placeholder="What specifically happened? (optional)" rows={2}
+                                                    style={{ ...inputStyle(false), resize: 'vertical', lineHeight: 1.5, display: 'block' }}/>
                                             </div>
-                                        </div>
-                                    )}
+                                        );
+                                    })()}
 
                                     {/* ── Deal age strip ── */}
                                     {opportunity && dealAgeInfo && (dealAgeInfo.dealAge !== null || dealAgeInfo.timeInStage !== null) && (
@@ -1759,8 +1817,8 @@ export default function OpportunityModal({
                                     <div style={{ marginBottom: 20 }}>
                                         <div style={{ ...ey(T.goldInk), marginBottom: 6 }}>Stage</div>
                                         {!isClosed ? (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: narrow ? 'wrap' : 'nowrap' }}>
+                                                <div style={{ flex: narrow ? '1 1 320px' : 1, minWidth: 0 }}>
                                                     <StageRibbon allStages={stages} current={formData.stage} onStage={(s) => handleChange('stage', s)}/>
                                                 </div>
                                                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -1961,8 +2019,8 @@ export default function OpportunityModal({
                                                     <input type="number" min="0" max="100"
                                                         value={(effectiveProb !== null && effectiveProb !== undefined && !isNaN(effectiveProb)) ? effectiveProb : ''}
                                                         placeholder={defaultProb !== null ? String(defaultProb) : '0'}
-                                                        onChange={e => { const val = e.target.value === '' ? null : Math.min(100, Math.max(0, parseInt(e.target.value) || 0)); handleChange('probability', val); }}
-                                                        style={{ ...inputStyle(false), flex: 1 }}/>
+                                                        onChange={e => { const typed = probabilityOf(e.target.value); handleChange('probability', typed.refused ? e.target.value : typed.value); }}
+                                                        style={{ ...inputStyle(validationErrors.probability), flex: 1 }}/>
                                                     {isOverridden && (
                                                         <GhostBtn type="button" onClick={() => handleChange('probability', null)}>↺ Reset</GhostBtn>
                                                     )}
@@ -1972,6 +2030,7 @@ export default function OpportunityModal({
                                                         Stage default: {defaultProb}% · your override: {formData.probability}%
                                                     </div>
                                                 )}
+                                                {validationErrors.probability && <div className="opp-field-error" style={{ color: T.danger, fontSize: 11, fontWeight: 600, marginTop: 3, fontFamily: T.sans }}>⚠ {validationErrors.probability}</div>}
                                             </div>
                                         );
                                     })()}
@@ -2056,7 +2115,7 @@ export default function OpportunityModal({
                                         {showContactSuggestions && (
                                             <div style={{ ...suggestionDropStyle, top: 'auto', bottom: '100%', marginTop: 0, marginBottom: 3 }}>
                                                 {unarchived(contacts).filter(c => {
-                                                    const fullName = `${c.firstName} ${c.lastName}`;
+                                                    const fullName = personName(c);
                                                     // Not one already on the deal — by id (state §0.192); it hid any
                                                     // name another linked name began with ("Dana Whit" / "Dana Whitaker").
                                                     return fullName.toLowerCase().includes(contactSearch.toLowerCase()) && !formOnDeal(c);
@@ -2064,12 +2123,7 @@ export default function OpportunityModal({
                                                     <div key={contact.id}
                                                         onMouseDown={e => e.preventDefault()}
                                                         onClick={() => {
-                                                            const display = `${contact.firstName} ${contact.lastName}${contact.title ? ` (${contact.title})` : ''}`;
-                                                            const newContacts = [...selectedContacts, display];
-                                                            const newIds = [...selectedContactIds, contact.id];
-                                                            setSelectedContacts(newContacts);
-                                                            setSelectedContactIds(newIds);
-                                                            handleChange('contacts', newContacts.join(', '));
+                                                            addPerson(contact);
                                                             setContactSearch('');
                                                             setShowContactSuggestions(false);
                                                         }}
@@ -2081,7 +2135,7 @@ export default function OpportunityModal({
                                                     </div>
                                                 ))}
                                                 <div onMouseDown={e => e.preventDefault()}
-                                                    onClick={(e) => { e.stopPropagation(); setShowContactSuggestions(false); onOpenNestedContact ? onOpenNestedContact({ firstName: contactSearch.split(/\s+/)[0] || '', lastName: contactSearch.split(/\s+/).slice(1).join(' ') || '' }) : setNestedModal({ type: 'contact', firstName: contactSearch.split(/\s+/)[0] || '', lastName: contactSearch.split(/\s+/).slice(1).join(' ') || '' }); setContactSearch(''); }}
+                                                    onClick={(e) => { e.stopPropagation(); setShowContactSuggestions(false); const [firstName, ...rest] = contactSearch.trim().split(/\s+/); onNewContact?.({ firstName, lastName: rest.join(' '), forDeal: formData.id }); setContactSearch(''); }}
                                                     style={{ padding: '8px 10px', cursor: 'pointer', color: T.info, fontWeight: 600, fontSize: 13, fontFamily: T.sans }}
                                                     onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
@@ -2140,31 +2194,16 @@ export default function OpportunityModal({
 
                                     {/* ── Reason Won (only when Closed Won) ── */}
                                     {formData.stage === 'Closed Won' && (() => {
-                                        const reasonsWon = settings?.reasonsWon || [];
-                                        if (reasonsWon.length === 0) return null;
+                                        const reasons = wonReasonsOf(settings), held = heldReason(formData.wonReason, reasons);
+                                        if (reasons.length === 0 && !held) return null;
                                         return (
                                             <div style={{ marginBottom: 16 }}>
                                                 <label style={fieldLabelStyle}>Reason Won</label>
-                                                <select value={formData.reasonWon || ''} onChange={e => handleChange('reasonWon', e.target.value)}
+                                                <select aria-label="Reason won" value={formData.wonReason || ''} onChange={e => handleChange('wonReason', e.target.value)}
                                                     style={{ ...inputStyle(false), cursor: 'pointer' }}>
                                                     <option value="">Select a reason…</option>
-                                                    {reasonsWon.map(r => <option key={r} value={r}>{r}</option>)}
-                                                </select>
-                                            </div>
-                                        );
-                                    })()}
-
-                                    {/* ── Reason Lost (only when Closed Lost) ── */}
-                                    {formData.stage === 'Closed Lost' && (() => {
-                                        const reasonsLost = settings?.reasonsLost || [];
-                                        if (reasonsLost.length === 0) return null;
-                                        return (
-                                            <div style={{ marginBottom: 16 }}>
-                                                <label style={fieldLabelStyle}>Reason Lost</label>
-                                                <select value={formData.reasonLost || ''} onChange={e => handleChange('reasonLost', e.target.value)}
-                                                    style={{ ...inputStyle(false), cursor: 'pointer' }}>
-                                                    <option value="">Select a reason…</option>
-                                                    {reasonsLost.map(r => <option key={r} value={r}>{r}</option>)}
+                                                    {held && <option value={held} disabled>{held} (not in your won reasons)</option>}
+                                                    {reasons.map(r => <option key={r} value={r}>{r}</option>)}
                                                 </select>
                                             </div>
                                         );
@@ -2350,7 +2389,7 @@ export default function OpportunityModal({
                                     {/* ── Validation summary ── */}
                                     {Object.keys(validationErrors).length > 0 && (
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px', background: 'rgba(156,58,46,0.07)', border: `1px solid rgba(156,58,46,0.25)`, borderRadius: T.r, marginTop: 12, color: T.danger, fontSize: 12.5, fontWeight: 600, fontFamily: T.sans }}>
-                                            ⚠ Please fill in all required fields before saving.
+                                            ⚠ Please check the fields marked above before saving.
                                         </div>
                                     )}
 
@@ -2402,7 +2441,6 @@ export default function OpportunityModal({
                 <ResizeHandles getResizeHandleProps={getResizeHandleProps}/>
             </div>
 
-            {/* Nested new contact modal (preserved) */}
         </>
     );
 }

@@ -40,7 +40,7 @@ const sanitizeSrc = () => {
     const end = src.indexOf('\n});\n', start);
     return src.slice(start, end + 4);
 };
-const sanitize = new Function(`${sanitizeSrc()}\nreturn sanitize;`)();
+const sanitize = new Function('fitColumn', 'opportunities', `${sanitizeSrc()}\nreturn sanitize;`)((col, v) => v, {});   // a reason cut to its column since §0.372 (tests/column-fit.test.mjs)
 
 const STORED = { id: 'opp_1', stage: 'Proposal', nextSteps: 'old', createdBy: 'Seeded maker', createdDate: '2026-09-01' };
 

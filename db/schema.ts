@@ -198,6 +198,7 @@ export const opportunities = pgTable('opportunities', {
     lostCategory:         varchar('lost_category', { length: 255 }),
     lostDate:             varchar('lost_date', { length: 20 }),
     wonDate:              varchar('won_date', { length: 20 }),
+    wonReason:            text('won_reason'),   // why it was won, from the org's list (state §0.372; db/apply-won-reason.mjs)
     stageChangedDate:     varchar('stage_changed_date', { length: 20 }),
     createdDate:          varchar('created_date', { length: 20 }),
     createdBy:            varchar('created_by', { length: 255 }),

@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dealBody } from '../src/utils/dealNotes.js';
-import { sentBody, shownRow } from '../src/utils/leaveOut.js';
+import { sentBody, shownRow, leaveOut, LEFT_OUT } from '../src/utils/leaveOut.js';
 import { readRefusal, failureWords, maybeSaid, landedBefore, writeRefusal } from '../src/utils/refusalWords.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -80,7 +80,7 @@ test('RUN: a refused create, or one answered after an org switch, marks nothing;
 
 // ── RUN: the Closed Lost dialog's create ────────────────────────────────────
 
-const lostSaveOf = () => new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit', 'deps', 'maybeSaid', 'loadOpportunities',
+const lostSaveOf = () => new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit', 'deps', 'maybeSaid', 'loadOpportunities', 'leaveOut', 'LEFT_OUT',
     `${between(HOOK, '    const completeLostSave = async (', '\n    };\n')}\n    };\nreturn completeLostSave;`);
 
 const lost = async (answer) => {
@@ -88,7 +88,7 @@ const lost = async (answer) => {
     const did = { bodies: [], converted: [] };
     const fn = lostSaveOf()([], opps.set, () => 'org_a', () => true,
         async (url, opts) => { did.bodies.push(JSON.parse(opts.body)); return answer; },
-        dealBody, sentBody, shownRow, () => {}, { onLeadConverted: (id) => did.converted.push(id) }, maybeSaid, () => did.converted.push('reread'));
+        dealBody, sentBody, shownRow, () => {}, { onLeadConverted: (id) => did.converted.push(id) }, maybeSaid, () => did.converted.push('reread'), leaveOut, LEFT_OUT);
     const out = await fn({ ...SEEDED, stage: 'Closed Lost', id: 'id_new' }, null, 'Price', 'Budget', { id: 'pl_1' }, 'Karen Rep', () => {});
     return { ...did, out };
 };
@@ -169,7 +169,7 @@ test('WIRING: the bulk Convert converts one lead at a time — the first, the re
 
 test('WIRING: the window opens on the seed — the form, the Account and Sales Rep text — and clears it as it opens', () => {
     const m = code(read('src/components/modals/OpportunityModal.jsx'));
-    assert.ok(m.includes('    errorMessage, onDismissError, saving, onOpenNestedContact, seed, onSeedTaken }) {'));
+    assert.ok(m.includes('    errorMessage, onDismissError, saving, onNewContact, madeContact, onMadeContactTaken, seed, onSeedTaken }) {'));
     assert.ok(m.includes('        const seeded = !opportunity && seed ? {'), 'only a new deal');
     assert.ok(m.includes("            arr: seed.arr || 0, fromLeadId: seed.fromLeadId || null,"));
     // Moved in §0.261: a new deal's one id is given with the blank form (Part 6), the seed over both.
@@ -193,7 +193,7 @@ test('WIRING: both creates keep the lead id out of the body and mark the lead af
     const save = between(HOOK, '    const handleSave = (formData,', '    const completeLostSave');
     const at = save.indexOf('            const { fromLeadId, ...enrichedNew } = enrichedData;');
     assert.ok(at > 0 && save.indexOf('const newOpp = { ...enrichedNew, id: newId, pipelineId: enrichedNew.pipelineId || activePipeline.id };', at) > at);
-    const after = save.indexOf('                    if (fromLeadId) deps.onLeadConverted?.(fromLeadId);');
+    const after = save.indexOf('                    if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId));');
     assert.ok(save.indexOf('                    setShowModal(false); setOppModalError(null);', at) >= 0 && after > save.indexOf('                    setShowModal(false); setOppModalError(null);', at), 'after the landed deal closes the window');
     const lostFn = between(HOOK, '    const completeLostSave = async (', '\n    };\n');
     const la = lostFn.indexOf('            if (fromLeadId) deps.onLeadConverted?.(fromLeadId);');

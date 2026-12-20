@@ -172,6 +172,35 @@ test('a bulk save (an import\'s overwrite): the same rule, row by row; a refusal
     assert.deepEqual([mixed.status, mixed.body.updated, mixed.body.forbidden.length, mixed.body.notFound.length, await stage('q1'), await stage('q3')], [200, 1, 1, 1, 'Site visit', 'Long gone']);
 });
 
+test('why a deal was won or lost (§0.372): stored as picked; a save that names neither keeps them; the win\'s goes with the win, the loss\'s is edited with no move; another org\'s deal is not reached', async () => {
+    await reset();
+    const why = async (x) => { const r = await row(x); return [r.stage, r.wonReason, r.lostCategory, r.lostReason]; };
+    await call(deals, 'POST', deal('w1', { stage: 'Lead in', wonReason: 'Best fit' }));
+    assert.deepEqual(await why('w1'), ['Lead in', null, null, null], 'an open deal has none');
+    const won = await call(deals, 'PUT', { id: ID('w1'), stage: 'Closed Won', wonReason: 'Best fit' });
+    assert.deepEqual([won.status, won.body.opportunity?.wonReason, await why('w1')], [200, 'Best fit', ['Closed Won', 'Best fit', null, null]]);
+    assert.equal((await call(deals, 'PUT', { id: ID('w1'), notes: 'later' })).status, 200);
+    assert.equal((await row('w1')).wonReason, 'Best fit', 'REGRESSION: a save of the notes emptied it');
+    assert.equal((await call(deals, 'PUT', { id: ID('w1'), wonReason: '' })).status, 200);
+    assert.equal((await row('w1')).wonReason, null, 'taken off');
+    await call(deals, 'PUT', { id: ID('w1'), wonReason: 'Price' });
+    assert.equal((await call(deals, 'PUT', { id: ID('w1'), stage: 'Bid sent' })).status, 200);
+    assert.deepEqual(await why('w1'), ['Bid sent', null, null, null], 'reopened on the board: gone with the win');
+    // Reopened by a bulk save, too.
+    await call(deals, 'PUT', { id: ID('w1'), stage: 'Closed Won', wonReason: 'Price' });
+    assert.equal((await call(deals, 'PUT', [{ id: ID('w1'), stage: 'Closed Won', notes: 'still won' }])).status, 200);
+    assert.equal((await row('w1')).wonReason, 'Price', 'still won: kept');
+    assert.equal((await call(deals, 'PUT', [{ id: ID('w1'), stage: 'Bid sent' }])).status, 200);
+    assert.deepEqual((await why('w1')).slice(0, 2), ['Bid sent', null], 'REGRESSION: an import reopened the deal and left why it was won');
+    // The loss's: cut to its column, then edited and cleared without a move.
+    const lost = await call(deals, 'PUT', { id: ID('w1'), stage: 'Closed Lost', lostCategory: 'x'.repeat(300), lostReason: 'Too slow', lostDate: '2026-03-03' });
+    assert.deepEqual([lost.status, (await row('w1')).lostCategory.length], [200, 255], 'REGRESSION: the whole save failed over its length');
+    assert.equal((await call(deals, 'PUT', { id: ID('w1'), lostCategory: 'Too dear', lostReason: '' })).status, 200);
+    assert.deepEqual([await why('w1'), (await row('w1')).lostDate, (await row('w1')).stageHistory.length], [['Closed Lost', null, 'Too dear', null], '2026-03-03', 5], 'the reason alone: no move, its day kept');
+    assert.equal((await call(deals, 'PUT', { id: ID('w1'), wonReason: 'Price', lostCategory: 'theirs' }, { org: B })).status, 404);
+    assert.deepEqual(await why('w1'), ['Closed Lost', null, 'Too dear', null]);
+});
+
 const save = (funnelStages, org = A) => call(settingsHandler, 'PUT', { funnelStages }, { org, role: 'Admin', user: ADMIN });
 
 test('Settings drops no stage a deal of the org is in, nor takes a changed name that does not say which stage it was — an open or a closed one; another org\'s deals hold nothing; nothing written when refused', async () => {

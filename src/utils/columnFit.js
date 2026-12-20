@@ -58,6 +58,7 @@ export const COLUMN_MAX = Object.freeze({
     'opportunities.vertical':         255,
     'opportunities.territory':        255,
     'opportunities.team':             255,
+    'opportunities.lost_category':    255,
     'accounts.account_segment':       100,
     'accounts.assigned_territory':    255,
     'accounts.assigned_rep':          255,
@@ -84,6 +85,7 @@ export const LIST_NAME_LIMITS = Object.freeze([
     Object.freeze({ list: 'industries',          key: 'k',         bare: true, max: COLUMN_MAX['accounts.industry'],        what: 'An industry name' }),
     Object.freeze({ list: 'buyerPersonas',       key: 'name',      bare: true, max: COLUMN_MAX['contacts.buyer_persona'],   what: 'A buyer persona name' }),
     Object.freeze({ list: 'assignmentRules',     key: 'territory', max: COLUMN_MAX['accounts.assigned_territory'], what: 'An assignment rule\'s territory' }),
+    Object.freeze({ list: 'reasonsLost',         key: 'name',      bare: true, max: COLUMN_MAX['opportunities.lost_category'], what: 'A lost reason' }),
     Object.freeze({ list: 'teams',               key: 'territory', max: COLUMN_MAX['users.territory'],          what: 'A team\'s territory' }),
     Object.freeze({ list: 'assignmentRules',     key: 'rep',       max: COLUMN_MAX['accounts.assigned_rep'],    what: 'An assignment rule\'s rep' }),
 ]);

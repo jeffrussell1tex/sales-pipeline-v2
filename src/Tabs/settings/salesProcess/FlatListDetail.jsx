@@ -6,9 +6,10 @@ import { putSettings } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
+import { DEFAULT_LOST_REASONS } from '../../../utils/closeReasons.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 
-function FlatListDetail({ title, description, placeholder, where = 'Items appear as options in the opportunity form.', settingsKey, settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) {
+function FlatListDetail({ title, emptyNote = '', description, placeholder, where = 'Items appear as options in the opportunity form.', settingsKey, settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) {
     const saved   = settings?.[settingsKey] || [];
     const [items, setItems]   = useState(() => [...saved]);
     const [dirty, setDirty]   = useState(false);
@@ -102,7 +103,7 @@ function FlatListDetail({ title, description, placeholder, where = 'Items appear
                     </div>
                     {items.length === 0 && (
                         <div style={{ padding:'24px 0', textAlign:'center', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>
-                            No {title.toLowerCase()} yet. Add one above.
+                            No {title.toLowerCase()} yet. Add one above.{emptyNote}
                         </div>
                     )}
                     <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
@@ -141,4 +142,4 @@ export const CompetitorsDetail  = (p) => <FlatListDetail {...p} title="Competito
 
 export const ReasonsWonDetail   = (p) => <FlatListDetail {...p} title="Reasons won"  settingsKey="reasonsWon"  placeholder="e.g. Best price, Strong support…" description="Win reason options shown when a deal is marked Closed Won." />;
 
-export const ReasonsLostDetail  = (p) => <FlatListDetail {...p} title="Reasons lost" settingsKey="reasonsLost" placeholder="e.g. Lost to competitor, Budget…"  description="Loss reason options shown when a deal is marked Closed Lost." />;
+export const ReasonsLostDetail  = (p) => <FlatListDetail {...p} title="Reasons lost" emptyNote={` Until you do, the app offers its own: ${DEFAULT_LOST_REASONS.join(', ')}.`} settingsKey="reasonsLost" placeholder="e.g. Lost to competitor, Budget…"  description="Loss reason options shown when a deal is marked Closed Lost." />;

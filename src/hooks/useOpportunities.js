@@ -131,8 +131,8 @@ export function useOpportunities(deps) {
                 ? [...(prevOpp?.stageHistory || []), stageHistoryEntry]
                 : (prevOpp?.stageHistory || []),
             comments: prevOpp?.comments || [],   // shown until the server answers; never sent on an edit (dealBody, state §0.236)
-            lostReason:   formData.lostReason   || prevOpp?.lostReason   || '',
-            lostCategory: formData.lostCategory || prevOpp?.lostCategory || '',
+            lostReason:   formData.lostReason   ?? prevOpp?.lostReason   ?? '',   // one cleared in the window is sent cleared (state §0.372)
+            lostCategory: formData.lostCategory ?? prevOpp?.lostCategory ?? '',
             lostDate:     formData.lostDate     || prevOpp?.lostDate     || '',
             // The day a deal was won. The column existed and the endpoint passed it
             // through, but nothing ever wrote it, so every "days to close" read the
@@ -146,8 +146,9 @@ export function useOpportunities(deps) {
                 : '',
         };
         // Nor are the won date and the loss's facts sent without it: worked out from this window's copy of the stage, they
-        // emptied those of a deal closed elsewhere since.
-        const enrichedData = stageSent ? enriched : leaveOut(enriched, [...(formData[LEFT_OUT] || []), 'wonDate', 'lostReason', 'lostCategory', 'lostDate']);
+        // emptied those of a deal closed elsewhere since. A loss's reason changed in the window goes (state §0.372).
+        const named = sentBody(formData);
+        const enrichedData = stageSent ? enriched : leaveOut(enriched, [...(formData[LEFT_OUT] || []), 'wonDate', 'lostDate', ...['lostReason', 'lostCategory'].filter(k => !(k in named))]);
 
         if (stageSent && formData.stage === 'Closed Lost' && (!prevOpp || prevOpp.stage !== 'Closed Lost')) {
             setOppModalError(null); setOppModalSaving(false);   // the deal window closes clean, as its onClose does
@@ -158,6 +159,9 @@ export function useOpportunities(deps) {
             return;
         }
 
+        // What follows a save that landed (state §0.372): a throw in it is logged and the window closes — it read as a save that
+        // may have failed, over a deal that was stored.
+        const afterLanded = (run) => { try { run(); } catch (err) { console.error('The deal was saved; what follows it failed:', err); } };
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         const dealName = enrichedData.opportunityName || enrichedData.account || 'The deal';   // what a maybe names (§0.261)
         if (editingOpp && editingOpp.id) {
@@ -171,38 +175,41 @@ export function useOpportunities(deps) {
                     // Only a 4xx in the server's words wrote nothing; any other refused answer may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
                     if (!res.ok) {
                         const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
-                        setOppModalError(writeRefusal(res, body, `"${dealName}"`).words);
+                        const refused = writeRefusal(res, body, `"${dealName}"`);
+                        setOppModalError(refused.words);
                         const current = currentOwnerOf(res.status, body);   // who has the deal now (Q1 "Keep edits, name owner")
-                        return current ? { current } : undefined;
+                        return current ? { current } : refused.unknown ? { unproven: true } : undefined;   // unproven: the window sends those fields again (§0.372)
                     }
                     const data = await res.json().catch(() => ({}));
                     if (!stillOrg(askedOrg)) return;
-                    setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));
-                    if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));   // a pipeline picked in this save (state §0.297)
-                    addAudit('update', 'opportunity', editingOpp.id, enrichedData.opportunityName || enrichedData.account || editingOpp.id, enrichedData.account || '');
-                    const landed = data.opportunity || shownRow(updatedOpp);   // the deal as stored: its stage, not this window's copy (state §0.300)
-                    // SMS: rep reassigned — by id (state §0.366, CRITIQUE G8): a save that sent the owner, landing on another
-                    // member than the copy held.
-                    if ('ownerId' in sentBody(updatedOpp) && landed.ownerId && landed.ownerId !== (prevOpp?.ownerId ?? null)) {
-                        fireMentionSms({ type: 'dealAssigned', recordId: editingOpp.id });
-                    }
-                    // SPIFF: offer a claim on any Closed Won save that still has
-                    // an unclaimed active SPIFF. deps.onDealWon no-ops when there
-                    // is nothing to claim.
-                    if (landed.stage === 'Closed Won') {
-                        deps.onDealWon?.({ ...landed, id: editingOpp.id });
-                    }
-                    // SMS: stage changed
-                    if (stageChanged && landed.ownerId) {   // a deal with an owner, by id (§0.366)
-                        if (enrichedData.stage === 'Closed Won') {
-                            fireMentionSms({ type: 'dealClosedWon', recordId: editingOpp.id });
-                        } else {
-                            fireMentionSms({ type: 'stageChanged', recordId: editingOpp.id });
+                    afterLanded(() => {
+                        setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));
+                        if ('pipelineId' in sentBody(updatedOpp)) deps.onDealElsewhere?.(data.opportunity || shownRow(updatedOpp));   // a pipeline picked in this save (state §0.297)
+                        addAudit('update', 'opportunity', editingOpp.id, enrichedData.opportunityName || enrichedData.account || editingOpp.id, enrichedData.account || '');
+                        const landed = data.opportunity || shownRow(updatedOpp);   // the deal as stored: its stage, not this window's copy (state §0.300)
+                        // SMS: rep reassigned — by id (state §0.366, CRITIQUE G8): a save that sent the owner, landing on another
+                        // member than the copy held.
+                        if ('ownerId' in sentBody(updatedOpp) && landed.ownerId && landed.ownerId !== (prevOpp?.ownerId ?? null)) {
+                            fireMentionSms({ type: 'dealAssigned', recordId: editingOpp.id });
                         }
-                    }
+                        // SPIFF: offer a claim on any Closed Won save that still has
+                        // an unclaimed active SPIFF. deps.onDealWon no-ops when there
+                        // is nothing to claim.
+                        if (landed.stage === 'Closed Won') {
+                            deps.onDealWon?.({ ...landed, id: editingOpp.id });
+                        }
+                        // SMS: stage changed
+                        if (stageChanged && landed.ownerId) {   // a deal with an owner, by id (§0.366)
+                            if (enrichedData.stage === 'Closed Won') {
+                                fireMentionSms({ type: 'dealClosedWon', recordId: editingOpp.id });
+                            } else {
+                                fireMentionSms({ type: 'stageChanged', recordId: editingOpp.id });
+                            }
+                        }
+                    });
                     setShowModal(false); setOppModalError(null);
                 })
-                .catch(err => { if (!stillOrg(askedOrg)) return; console.error('Failed to update opportunity:', err); setOppModalError(maybeSaid(`"${dealName}"`, 'saved', failureWords(err))); })   // a throw proves nothing (§0.261)
+                .catch(err => { if (!stillOrg(askedOrg)) return; console.error('Failed to update opportunity:', err); setOppModalError(maybeSaid(`"${dealName}"`, 'saved', failureWords(err))); return { unproven: true }; })   // a throw proves nothing (§0.261)
                 .finally(() => setOppModalSaving(false));
         } else {
             // The window's id, given when it opened (state §0.261, Part 6): a second press after an answer that proved nothing is
@@ -227,15 +234,17 @@ export function useOpportunities(deps) {
                     // The copy kept when the answer holds no deal carries the org it was sent to (state §0.355, as the
                     // task's, §0.354): Mine reads a deal of this org by the rule.
                     const keptNew = { ...newOpp, orgId: askedOrg };
-                    if (data) setOpportunities(prev => [...prev, data.opportunity || keptNew]);
-                    if (data) deps.onDealElsewhere?.(data.opportunity || keptNew);   // made in a pipeline that is not on screen: said (state §0.297) — not one an earlier press made, its pill since moved
-                    addAudit('create', 'opportunity', newId, enrichedData.opportunityName || enrichedData.account || newId, enrichedData.account || '');
-                    // SMS: deal assigned to rep on creation — the owner it landed with, by id (§0.366)
-                    if ((data?.opportunity || keptNew).ownerId) {
-                        fireMentionSms({ type: 'dealAssigned', recordId: newId });
-                    }
+                    afterLanded(() => {
+                        if (data) setOpportunities(prev => [...prev, data.opportunity || keptNew]);
+                        if (data) deps.onDealElsewhere?.(data.opportunity || keptNew);   // made in a pipeline that is not on screen: said (state §0.297) — not one an earlier press made, its pill since moved
+                        addAudit('create', 'opportunity', newId, enrichedData.opportunityName || enrichedData.account || newId, enrichedData.account || '');
+                        // SMS: deal assigned to rep on creation — the owner it landed with, by id (§0.366)
+                        if ((data?.opportunity || keptNew).ownerId) {
+                            fireMentionSms({ type: 'dealAssigned', recordId: newId });
+                        }
+                    });
                     setShowModal(false); setOppModalError(null);
-                    if (fromLeadId) deps.onLeadConverted?.(fromLeadId);
+                    if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId));
                 })
                 .catch(err => { if (!stillOrg(askedOrg)) return; console.error('Failed to save opportunity:', err); setOppModalError(maybeSaid(`"${dealName}"`, 'saved', failureWords(err))); })   // a throw proves nothing (§0.261)
                 .finally(() => setOppModalSaving(false));
@@ -253,13 +262,15 @@ export function useOpportunities(deps) {
         const stopped = () => ({ ok: false, error: '' });   // the org changed: the dialog is gone, nothing to say
         const today = [new Date().getFullYear(), String(new Date().getMonth()+1).padStart(2,'0'), String(new Date().getDate()).padStart(2,'0')].join('-');
         const prevOppRef = editingOppRef ? opportunities.find(o => o.id === editingOppRef.id) : null;
-        const enriched = {
-            ...formData,
+        // The window leaves out the loss's facts nobody touched there (state §0.372); the dialog's answer is what is sent, never
+        // left out with them.
+        const enriched = leaveOut({
+            ...shownRow(formData),
             closeDateMovedOn: today,   // as the deal window's save (state §0.239)
             lostReason, lostCategory, lostDate: today,
             comments: prevOppRef?.comments || formData.comments || [],   // shown until the server answers; never sent (dealBody, §0.236)
             stageHistory: formData.stageHistory || prevOppRef?.stageHistory || [],
-        };
+        }, (formData[LEFT_OUT] || []).filter(k => !['lostReason', 'lostCategory', 'lostDate'].includes(k)));
         // The write is awaited and checked before anything else happens. Previously
         // both branches fired .catch(console.error) — which only sees a network
         // failure, never a 403/500 — and then called addAudit() unconditionally.

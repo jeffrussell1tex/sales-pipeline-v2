@@ -133,14 +133,17 @@ export const openedIdOf = (v) => (typeof v === 'string' && v && v !== HELD_NAME 
 //   an edit, blank picked (a clear)                  set { ownerId: null, fromOwnerId }          leave [name]
 //   an edit opened on a held name, blank picked      set { ownerId: null, [name]: '', from null } leave []
 //   a create                                         set { [name]: '', ownerId when picked }     leave []
+// `again`: an owner went out in a save whose answer proved nothing (state §0.372) — put back to the one it opened on, it is
+// sent, for the first may have landed. Where it did, the server answers 409 stale naming who has it now, and the next press
+// stores the pick (§18b179 rule 17); where it did not, nothing is named anew.
 // A create's name is sent blank (CRITIQUE A3): a seed's name is never named anew beside the id; the server writes the
 // member's own. A create naming no one is the caller's.
-export function ownerSaveOf({ picked, opened, create, entity }) {
+export function ownerSaveOf({ picked, opened, create, entity, again = false }) {
     const nameKey = OWNER_NAME_KEYS[entity];
     if (!nameKey) throw new Error(`ownerSaveOf: no owner on '${entity}'`);
     const id = openedIdOf(picked);
     if (create) return { set: { [nameKey]: '', ...(id ? { ownerId: id } : {}) }, leave: [] };
-    if (picked === opened || picked === HELD_NAME) return { set: {}, leave: ['ownerId', nameKey] };
+    if ((picked === opened && !again) || picked === HELD_NAME) return { set: {}, leave: ['ownerId', nameKey] };
     // A clear of a record held by a name no member holds (the review of §0.366): its owner id is already none, so the id
     // alone names nothing anew and the name stood, the save answered 200 — the name is sent blank too, a clear.
     if (opened === HELD_NAME && !id) return { set: { ownerId: null, [nameKey]: '', fromOwnerId: null }, leave: [] };

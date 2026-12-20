@@ -181,7 +181,7 @@ test('DIALOG: the Closed Lost save answers the dialog — refused, it says why a
 
 test('DIALOG: the reason dialog shows the refusal, keeps the choice, sends one save, and closes without saving', () => {
     const m = read('src/components/modals/LostReasonModal.jsx');
-    assert.ok(m.includes('export default function LostReasonModal({ oppName, onSave, onSkip, onCancel }) {'));
+    assert.ok(m.includes('export default function LostReasonModal({ oppName, onSave, onSkip, onCancel, reasons = DEFAULT_LOST_REASONS }) {'));
     assert.ok(m.includes('const inFlight = useRef(false);'));
     assert.ok(m.includes('if (inFlight.current) return;\n        inFlight.current = true; setBusy(true); setRefusal(\'\');'), 'one save at a time');
     assert.ok(m.includes("try { r = await save(); } catch { r = { ok: false, error: 'The change was not saved. Try again.' }; }"), 'a thrown save never locks the dialog');

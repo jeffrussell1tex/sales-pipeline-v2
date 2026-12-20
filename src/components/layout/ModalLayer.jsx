@@ -41,6 +41,7 @@ import ContactMergeReviewModal from '../modals/ContactMergeReviewModal';
 import { CoachingNoteDialogHost } from '../modals/CoachingNoteDialog';
 import { ActivityDetailDialogHost } from '../modals/ActivityDetailDialog';
 import { T } from '../../tokens.js';
+import { lostReasonsOf } from '../../utils/closeReasons.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 // ViewingContactPanel and ViewingAccountPanel replaced by ContactRail and AccountRail
 
@@ -101,7 +102,7 @@ export default function ModalLayer() {
         showModal, setShowModal, editingOpp, setEditingOpp, newDealSeed, setNewDealSeed,
         oppModalError, setOppModalError, oppModalSaving, setOppModalSaving,
         accountModalError, setAccountModalError, accountModalSaving, setAccountModalSaving,
-        lastCreatedRepId, setLastCreatedRepId,
+        lastCreatedRepId, setLastCreatedRepId, setNewContactSeed, madeContact, setMadeContact,
         editingContact, setEditingContact,
         contactModalError, setContactModalError, contactModalSaving, setContactModalSaving,
         accountRailId, setAccountRailId, accountRailMode, setAccountRailMode,
@@ -153,7 +154,7 @@ export default function ModalLayer() {
         escapeBlocked,
         // The lists the record windows read (state §0.294)
         loads, recordWait, retryLoads,
-        setContactRailId, setDocumentRailId, setShowUploadRail, setUploadRailContext, setShowDocLinkPicker, setDocLinkPickerContext, setMergeModal, setContactMergeModal, setViewingActivity, setMeetingPrepOpen, setMeetingPrepOppId,
+        setContactRailId, setContactRailMode, setDocumentRailId, setShowUploadRail, setUploadRailContext, setShowDocLinkPicker, setDocLinkPickerContext, setMergeModal, setContactMergeModal, setViewingActivity, setMeetingPrepOpen, setMeetingPrepOppId,
     } = useApp();
 
     // A record's window is drawn once the lists it reads were read (state §0.294; listLoads.js RECORD_LISTS, LEAD_LISTS, TEAM_LISTS): one
@@ -269,6 +270,9 @@ export default function ModalLayer() {
                     saving={oppModalSaving}
                     lastCreatedRepId={lastCreatedRepId}
                     onLastCreatedRepUsed={() => setLastCreatedRepId(null)}
+                    onNewContact={(seed) => { setNewContactSeed(seed); setContactRailId('new'); setContactRailMode('new'); }}
+                    madeContact={madeContact}
+                    onMadeContactTaken={() => setMadeContact(null)}
                     onAddRep={() => {
                         setShowUserModal(true);
                         setEditingUser(null);
@@ -999,6 +1003,7 @@ export default function ModalLayer() {
                     onSave={(category, reason) => completeLostSave(lostReasonModal.pendingFormData, lostReasonModal.editingOpp, reason, category, activePipeline, currentUser, setLostReasonModal)}
                     onSkip={() => completeLostSave(lostReasonModal.pendingFormData, lostReasonModal.editingOpp, '', '', activePipeline, currentUser, setLostReasonModal)}
                     onCancel={() => setLostReasonModal(null)}
+                    reasons={lostReasonsOf(settings)}
                 />
             )}
 

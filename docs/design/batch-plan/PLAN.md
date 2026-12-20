@@ -48,7 +48,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; pushed to dev 19 Dec)** | Claude | M | 5 |
 | 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred)** | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred)** | Claude | L | 15 |
-| 34 | Deal window fixes and its stale save | Claude | L | 13 |
+| 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; its column waits on Jeff's go)** | Claude | L | 13 |
 | 35 | Leads tab and lead requests | Claude | L | 11 |
 | 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
@@ -668,19 +668,19 @@ From Jeff: Stale-screen approach; + New Contact. (Stale-screen approach decided 
 
 **Decided 19 Dec (Jeff; ANSWERS-2.md, "Steps 33 to 35"):** "+ New Contact" opens a new contact with the typed name and adds them to the deal; Closed Lost offers the company's own reasons, the built-in eight while that list is empty; Reason Won is saved, in a new nullable column on deals (applied on Jeff's go, before the code that names it).
 
-- `4.1/deal-modal-1024` — Deal modal is wider than a 1024-px window; History rows' x goes off-screen *(§4.1 line 1782)*
-- `4.2/deal-new-contact-button` — Deal window's Contacts "add new" / "+ New Contact" opens nothing (ModalLayer passes no onOpenNestedContact; falls to setNestedModal nothing draws) *(§4.2 line 1824 and line 2033)*
-- `4.2/history-tab-drops-draft` — Deal window's History tab drops a typed activity when another tab is picked *(§4.2 line 1827)*
-- `4.2/stale-screen-approach` — Decide how a screen loaded before another change saves non-link fields: send only what changed, or a server stale-row check (updatedAt) *(§4.2 line 1921)* Decided 15 Dec: ANSWERS-2.md Q9 A.
-- `4.2/stale-deal-window` — Deal window sends every other field from its stale copy (all but untouched links, close date, pipeline, stage, probability, forecast category) *(§4.2 line 1927)* Decided 15 Dec: ANSWERS-2.md Q9 A.
-- `4.2/deal-empty-account-text` — A deal with empty Account text but an account id cannot be saved untouched ("Account name is required") *(§4.2 line 1977)*
-- `4.2/retried-deal-create` — Closed Lost dialog's retry of a new deal whose first POST landed fails on the primary key *(§4.2 line 2236)*
-- `4.2/lost-reason-editable` — A lost reason cannot be edited after the save (deal window shows lostReason read-only) *(§4.2 line 2314)*
-- `4.2/reason-lost-select-dead` — The deal form's "Reason Lost" select writes a field nothing reads *(§4.2 line 2335)*
-- `4.2/lost-reason-categories` — The reason dialog's eight categories are hard-coded, not the org's "Reasons lost" list *(§4.2 line 2336)*
-- `4.2/deal-window-narrow-clip` — The deal window clips its right side on a narrow screen (Explain/Refresh unreachable at 842 px) *(§4.2 line 2363)*
-- `4.2/deal-save-landed-throw` — The deal window's catch also catches a throw from its landed branch (says failure though saved) *(§4.2 line 2504)*
-- `4.2/s0300g-window-probability-input` — The deal window's probability box cuts a typed fraction and clamps past 100 without a word *(§4.2 line 2517)*
+- `4.1/deal-modal-1024` — Deal modal is wider than a 1024-px window; History rows' x goes off-screen *(§4.1 line 1782)* — **done in §0.372**
+- `4.2/deal-new-contact-button` — Deal window's Contacts "add new" / "+ New Contact" opens nothing (ModalLayer passes no onOpenNestedContact; falls to setNestedModal nothing draws) *(§4.2 line 1824 and line 2033)* — **done in §0.372**
+- `4.2/history-tab-drops-draft` — Deal window's History tab drops a typed activity when another tab is picked *(§4.2 line 1827)* — **done in §0.372**
+- `4.2/stale-screen-approach` — Decide how a screen loaded before another change saves non-link fields: send only what changed, or a server stale-row check (updatedAt) *(§4.2 line 1921)* Decided 15 Dec: ANSWERS-2.md Q9 A. — **built in §0.372 for the deal window**; the two rails are steps 44 and 45
+- `4.2/stale-deal-window` — Deal window sends every other field from its stale copy (all but untouched links, close date, pipeline, stage, probability, forecast category) *(§4.2 line 1927)* Decided 15 Dec: ANSWERS-2.md Q9 A. — **done in §0.372**
+- `4.2/deal-empty-account-text` — A deal with empty Account text but an account id cannot be saved untouched ("Account name is required") *(§4.2 line 1977)* — **done in §0.372**
+- `4.2/retried-deal-create` — Closed Lost dialog's retry of a new deal whose first POST landed fails on the primary key *(§4.2 line 2236)* — **done already, §0.261**
+- `4.2/lost-reason-editable` — A lost reason cannot be edited after the save (deal window shows lostReason read-only) *(§4.2 line 2314)* — **done in §0.372**
+- `4.2/reason-lost-select-dead` — The deal form's "Reason Lost" select writes a field nothing reads *(§4.2 line 2335)* — **done in §0.372**
+- `4.2/lost-reason-categories` — The reason dialog's eight categories are hard-coded, not the org's "Reasons lost" list *(§4.2 line 2336)* — **done in §0.372**
+- `4.2/deal-window-narrow-clip` — The deal window clips its right side on a narrow screen (Explain/Refresh unreachable at 842 px) *(§4.2 line 2363)* — **done in §0.372**
+- `4.2/deal-save-landed-throw` — The deal window's catch also catches a throw from its landed branch (says failure though saved) *(§4.2 line 2504)* — **done in §0.372**
+- `4.2/s0300g-window-probability-input` — The deal window's probability box cuts a typed fraction and clamps past 100 without a word *(§4.2 line 2517)* — **done in §0.372**
 
 ### 35. Leads tab and lead requests
 

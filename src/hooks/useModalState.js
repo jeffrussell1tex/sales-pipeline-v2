@@ -76,6 +76,11 @@ export function useModalState() {
     const [activityInitialContext, setActivityInitialContext] = useOrgBoundState(resets, null);
 
     const [lastCreatedRepId, setLastCreatedRepId] = useOrgBoundState(resets, null);
+    // '+ New Contact' in the deal window (state §0.372): the name typed there and the deal it is for, { firstName, lastName,
+    // forDeal } — the contact rail opens on it and lets it go as it closes; then the contact made, { contact, forDeal }, the
+    // deal window's to take, once.
+    const [newContactSeed, setNewContactSeed] = useOrgBoundState(resets, null);
+    const [madeContact, setMadeContact] = useOrgBoundState(resets, null);
 
     const [confirmModal, setConfirmModal] = useOrgBoundState(resets, null);
     // { title, label, help, placeholder, initial, submitLabel, value, onSubmit } — the
@@ -143,6 +148,7 @@ export function useModalState() {
         viewingActivity, setViewingActivity,
         activityInitialContext, setActivityInitialContext,
         lastCreatedRepId, setLastCreatedRepId,
+        newContactSeed, setNewContactSeed, madeContact, setMadeContact,
         confirmModal, setConfirmModal,
         promptModal, setPromptModal,
         coachingNoteModal, setCoachingNoteModal,

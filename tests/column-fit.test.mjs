@@ -154,11 +154,12 @@ test('SCHEMA: each Settings list\'s name is held to the column it is copied into
         industries: ['accounts.industry', 'accounts.vertical_market'],
         buyerPersonas: ['contacts.buyer_persona'],
         teams: ['users.territory'],
+        reasonsLost: ['opportunities.lost_category'],   // §0.372: the Closed Lost dialog and the deal window pick from it
     };
     const keyed = {
         'territories.name': 'users.territory', 'accountSegmentTiers.tier': 'accounts.account_segment', 'spiffs.name': 'spiff_claims.spiff_name',
         'assignmentRules.territory': 'accounts.assigned_territory', 'assignmentRules.rep': 'accounts.assigned_rep',
-        'industries.k': 'accounts.industry', 'buyerPersonas.name': 'contacts.buyer_persona', 'teams.territory': 'users.territory',
+        'industries.k': 'accounts.industry', 'buyerPersonas.name': 'contacts.buyer_persona', 'teams.territory': 'users.territory', 'reasonsLost.name': 'opportunities.lost_category',
     };
     assert.deepEqual(LIST_NAME_LIMITS.map((l) => `${l.list}.${l.key}`).sort(), Object.keys(keyed).sort());
     for (const l of LIST_NAME_LIMITS) {
@@ -166,7 +167,7 @@ test('SCHEMA: each Settings list\'s name is held to the column it is copied into
         assert.ok(into[l.list].every((c) => bySqlName.get(c) >= l.max), `${l.list}: no column it lands in is shorter`);
     }
     // A list whose screens read a plain-string entry as its name (`typeof t === 'string' ? t : t.name`) measures one too.
-    assert.deepEqual(LIST_NAME_LIMITS.filter((l) => l.bare).map((l) => l.list).sort(), ['accountSegmentTiers', 'buyerPersonas', 'industries', 'territories']);
+    assert.deepEqual(LIST_NAME_LIMITS.filter((l) => l.bare).map((l) => l.list).sort(), ['accountSegmentTiers', 'buyerPersonas', 'industries', 'reasonsLost', 'territories']);
     assert.ok(Object.isFrozen(LIST_NAME_LIMITS) && LIST_NAME_LIMITS.every(Object.isFrozen));
 });
 
@@ -301,6 +302,7 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     const auto = code(read('netlify/functions/dispatch-automations.mjs'));
     assert.ok(auto.includes("await db.insert(tasks).values({ ...row, title: fitColumn(tasks.title, row.title), assignedTo: fitColumn(tasks.assignedTo, row.assignedTo), ownerId,"));
     const merge = code(read('netlify/functions/merge.mjs'));
+    assert.ok(read('netlify/functions/opportunities.mjs').includes('lostCategory:       fitColumn(opportunities.lostCategory, data.lostCategory) || null,'), 'a lost reason of the org\'s list (§0.372)');
     assert.ok(merge.includes('survivorName: fitColumn(mergeLog.survivorName, survName), archivedId, archivedName: fitColumn(mergeLog.archivedName, archName),'));
     const docs = code(read('netlify/functions/documents.mjs'));
     const linkRows = between(docs, 'function linkRowsOf(', '\n}');

@@ -22,6 +22,18 @@ import { topWindow } from '../utils/draggableOrder';
  * MARGIN px of the panel header visible on screen.
  */
 
+// A window's size on this screen: never wider or taller than it, a margin left round it (state §0.372) — the deal window
+// opened 1100 wide on any screen, its × and its right side past the edge of a narrower one.
+const SCREEN_MARGIN = 16;
+const theScreen = () => ({ innerWidth: window.innerWidth, innerHeight: window.innerHeight });
+const roomOf = (n) => (Number.isFinite(n) ? n - SCREEN_MARGIN : Infinity);
+export const fitsScreen = ({ w, h }, screen) => ({ w: Math.min(w, roomOf(screen.innerWidth)), h: Math.min(h, roomOf(screen.innerHeight)) });
+// Where a window stands after the screen changed: moved in as far as it fits, its header never above the top.
+export const keptOnScreen = (pos, { w, h }, screen) => {
+    const fit = fitsScreen({ w, h }, screen), edge = SCREEN_MARGIN / 2;
+    return { x: Math.max(edge, Math.min(pos.x, screen.innerWidth - fit.w - edge)), y: Math.max(edge, Math.min(pos.y, screen.innerHeight - fit.h - edge)) };
+};
+
 let _globalZ = 10000;
 function nextZ() { return ++_globalZ; }
 
@@ -68,7 +80,11 @@ export function useDraggable({ transparent = false } = {}) {
 
     // Track viewport resize (e.g. device rotation)
     useEffect(() => {
-        const onResize = () => setMobile(isMobileViewport());
+        const onResize = () => {
+            setMobile(isMobileViewport());
+            const el = containerRef.current;
+            if (el && !dragging.current) setPos((p) => p && keptOnScreen(p, { w: el.offsetWidth, h: el.offsetHeight }, theScreen()));
+        };
         window.addEventListener('resize', onResize);
         return () => window.removeEventListener('resize', onResize);
     }, []);
@@ -296,14 +312,22 @@ export function useDraggable({ transparent = false } = {}) {
 /**
  * useResizable — 4-corner resize via mouse and touch.
  * Document capture-phase listeners work across screen boundaries.
+ * The size answered is the one asked for, as far as the screen holds it: a screen made wider again gives it back (§0.372).
  */
 export function useResizable(initialW, initialH, minW = 400, minH = 320) {
-    const [size, setSize] = useState({ w: initialW, h: initialH });
+    const [asked, setSize] = useState({ w: initialW, h: initialH });
+    const [, setScreen] = useState('');   // draws the window again when the screen's size changes
+    const size        = fitsScreen(asked, theScreen());
     const resizing    = useRef(false);
     const resizeState = useRef({});
-    const sizeRef     = useRef({ w: initialW, h: initialH });
+    const sizeRef     = useRef(size);
 
-    useEffect(() => { sizeRef.current = size; }, [size]);
+    useEffect(() => { sizeRef.current = size; }, [size.w, size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        const onScreen = () => setScreen(`${window.innerWidth}x${window.innerHeight}`);
+        window.addEventListener('resize', onScreen);
+        return () => window.removeEventListener('resize', onScreen);
+    }, []);
 
     // ── Shared resize logic ──────────────────────────────────────────────────
     const startResize = (direction, clientX, clientY) => {
@@ -330,10 +354,7 @@ export function useResizable(initialW, initialH, minW = 400, minH = 320) {
         if (dir.includes('w')) newW = Math.max(minW, startW - dx);
         if (dir.includes('s')) newH = Math.max(minH, startH + dy);
         if (dir.includes('n')) newH = Math.max(minH, startH - dy);
-        // Clamp to viewport
-        newW = Math.min(newW, window.innerWidth  - 8);
-        newH = Math.min(newH, window.innerHeight - 8);
-        const next = { w: newW, h: newH };
+        const next = fitsScreen({ w: newW, h: newH }, theScreen());
         setSize(next);
         sizeRef.current = next;
     };

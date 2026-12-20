@@ -31,7 +31,7 @@ const HOOK = code('src/hooks/useOpportunities.js');
 const saveOf = new Function('opportunities', 'setOpportunities', 'setOppModalError', 'setOppModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'dealBody', 'sentBody', 'shownRow', 'leaveOut', 'LEFT_OUT',
     'readRefusal', 'failureWords', 'addAudit', 'fireMentionSms', 'deps', 'console', 'maybeSaid', 'landedBefore', 'writeRefusal', 'loadOpportunities', 'currentOwnerOf',
     between(HOOK, '    const handleSave = (formData, editingOpp, activePipeline, currentUser,', '\n    };\n\n    const completeLostSave') + '\n    };\nreturn handleSave;');
-const lostSaveOf = new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit', 'maybeSaid', 'deps', 'lostMovedWords',
+const lostSaveOf = new Function('opportunities', 'setOpportunities', 'requestOrg', 'stillOrg', 'dbWrite', 'dealBody', 'sentBody', 'shownRow', 'addAudit', 'maybeSaid', 'deps', 'lostMovedWords', 'leaveOut', 'LEFT_OUT',
     between(HOOK, '    const completeLostSave = async (', '\n    };\n') + '\n    };\nreturn completeLostSave;');
 
 const HELD = Object.freeze({ id: 'd1', opportunityName: 'Acme renewal', account: 'Acme', stage: 'Proposal', salesRep: 'Ann Rep', ownerId: 'usr_ann', createdDate: '2026-01-01', stageChangedDate: '2026-01-01' });
@@ -90,7 +90,7 @@ test('DRIVEN G1: the Closed Lost dialog refused stale takes who has the deal now
     const setLostReasonModal = (f) => { modal = typeof f === 'function' ? f(modal) : f; };
     const press = async (answer) => {
         const sent = [];
-        const lostSave = lostSaveOf([HELD], none, () => 'org_a', () => true, async (u, o) => { sent.push(JSON.parse(o.body)); return answer; }, dealBody, sentBody, shownRow, none, maybeSaid, {}, lostMovedWords);
+        const lostSave = lostSaveOf([HELD], none, () => 'org_a', () => true, async (u, o) => { sent.push(JSON.parse(o.body)); return answer; }, dealBody, sentBody, shownRow, none, maybeSaid, {}, lostMovedWords, leaveOut, LEFT_OUT);
         const said = await lostSave(modal.pendingFormData, { id: 'd1' }, 'Price', 'Budget', { id: 'pl' }, 'Ada Admin', setLostReasonModal);
         return { sent, said };
     };

@@ -594,7 +594,7 @@ export const ROWS = {
             'User ReadOnly Nonsense: opportunities=mine ; from opportunities where org_id = \'org_a\' order by created_at asc',
             'Technician: opportunities= ; from opportunities where org_id = \'org_a\' order by created_at asc',
         ], {
-            'opportunities': 'account accountId aiScore arr closeDateHistory closeQuarter comments contactIds contacts createdAt createdBy createdDate dealScore forecastCategory forecastedCloseDate id implementationCost lostCategory lostDate lostReason nextSteps notes opportunityName orgId ownerId painPoints pipelineId probability products salesRep site stage stageChangedDate stageHistory team territory unionized updatedAt vertical wonDate',
+            'opportunities': 'account accountId aiScore arr closeDateHistory closeQuarter comments contactIds contacts createdAt createdBy createdDate dealScore forecastCategory forecastedCloseDate id implementationCost lostCategory lostDate lostReason nextSteps notes opportunityName orgId ownerId painPoints pipelineId probability products salesRep site stage stageChangedDate stageHistory team territory unionized updatedAt vertical wonDate wonReason',
         }],
         ['a Manager who manages Other Rep', [
             'Admin Dispatcher: opportunities=mine,theirs,none ; from opportunities where org_id = \'org_a\' order by created_at asc',

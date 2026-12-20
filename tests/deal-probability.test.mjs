@@ -141,7 +141,7 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
         'probability: opportunity?.id && !stageTouched.current ? formData.probability ?? null : countedProbability(formData, settings?.funnelStages), closeQuarter,', 'const prob = countedProbability(formData, settings?.funnelStages);', '· {probabilityText(prob)} probability',
         'const defaultProb = defaultOf(settings?.funnelStages, formData.stage);', 'const effectiveProb = countedProbability(formData, settings?.funnelStages);', 'const stageDefault = defaultOf(settings?.funnelStages, formData.stage);',
         'probability: null, forecastCategory: null, arr: 0, implementationCost: 0,', 'const prevProbRef = useRef(null);', "value={(effectiveProb !== null && effectiveProb !== undefined && !isNaN(effectiveProb)) ? effectiveProb : ''}",
-        "onChange={e => { const val = e.target.value === '' ? null : Math.min(100, Math.max(0, parseInt(e.target.value) || 0)); handleChange('probability', val); }}", "onClick={() => handleChange('probability', null)}",
+        "onChange={e => { const typed = probabilityOf(e.target.value); handleChange('probability', typed.refused ? e.target.value : typed.value); }}" /* moved (§0.372): never cut to one */, "onClick={() => handleChange('probability', null)}",
         '{!isOverridden && defaultProb !== null && <span', '{isOverridden && defaultProb !== null && (',
         'const isOverridden = (formData.probability ?? null) !== null && formData.probability !== defaultProb;',
         'if (stageDefault === null && timeInStage === null) return null;', '{stageDefault !== null && ` · ${stageDefault}% default probability`}',
@@ -171,7 +171,7 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
     assert.equal(count(p, "                o.probability == null ? '' : o.probability + '%',"), 1, 'REGRESSION: none was exported as 0%');
     assert.equal(count(code('src/Tabs/QuotesTab.jsx'), 'Revenue · {probabilityText(countedProbability(opp, settings?.funnelStages))} probability'), 1);
     for (const x of ["const stageSent = !(editingOpp && editingOpp.id) || 'stage' in sentBody(formData);", 'const stageChanged = stageSent && prevOpp && prevOpp.stage !== formData.stage;',
-        "const enrichedData = stageSent ? enriched : leaveOut(enriched, [...(formData[LEFT_OUT] || []), 'wonDate', 'lostReason', 'lostCategory', 'lostDate']);", "if (stageSent && formData.stage === 'Closed Lost' && (",
+        "const enrichedData = stageSent ? enriched : leaveOut(enriched, [...(formData[LEFT_OUT] || []), 'wonDate', 'lostDate', ...['lostReason', 'lostCategory'].filter(k => !(k in named))]);" /* moved (§0.372) */, "if (stageSent && formData.stage === 'Closed Lost' && (",
         "const landed = data.opportunity || shownRow(updatedOpp);", "if (landed.stage === 'Closed Won') {", 'deps.onDealWon?.({ ...landed, id: editingOpp.id });']) assert.equal(count(h, x), 1, x);
     const r = code('src/Tabs/ReportsTab.jsx');
     assert.equal(count(r, "'width=1100,height=800') ? null : `opportunity\\n${opp.id}`);\n    }, [settings?.funnelStages, oppPeriod]);"), 1);   // the period named since §0.363
@@ -199,6 +199,12 @@ test("an edit that leaves the stage out sends nothing that follows one, and acts
     const untouched = (more = {}) => leaveOut({ ...HELD, notes: 'x', ...more }, ['stage', 'probability', 'account']);
     const won = await save(HELD, untouched(), { ...HELD, stage: 'Closed Won' });
     for (const k of ['stage', 'probability', 'account', 'wonDate', 'lostReason', 'lostCategory', 'lostDate']) assert.equal(k in won.bodies[0], false, `REGRESSION: ${k} emptied on a deal closed elsewhere since`);
+    // A loss's reason the window changed goes, with no stage beside it; one cleared goes cleared; the day never (state §0.372).
+    const was = { ...HELD, stage: 'Closed Lost', lostCategory: 'Timing', lostReason: 'Too slow', lostDate: '2026-03-03' };
+    const why = await save(was, leaveOut({ ...was, lostCategory: 'Competitor', lostReason: '' }, ['stage', 'probability']), was);
+    assert.deepEqual([why.bodies[0].lostCategory, why.bodies[0].lostReason, 'lostDate' in why.bodies[0], 'stage' in why.bodies[0], why.lost], ['Competitor', '', false, false, []]);
+    const half = await save(was, leaveOut({ ...was, lostReason: 'Price' }, ['stage', 'probability', 'lostCategory']), was);
+    assert.deepEqual([half.bodies[0].lostReason, 'lostCategory' in half.bodies[0]], ['Price', false], 'the one untouched stays out');
     assert.equal(won.bodies[0].notes, 'x');
     assert.deepEqual([won.sms, won.won], [[], ['Closed Won']], 'the SPIFF offered is the stored deal\'s');
     const held = { ...HELD, stage: 'Closed Won', wonDate: '2026-02-02' };

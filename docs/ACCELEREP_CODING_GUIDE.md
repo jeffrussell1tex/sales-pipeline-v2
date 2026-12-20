@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 19, 2026 · rules current through **§18b185** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b186** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,22 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b186. An Edit Sends What Was Changed; A Window Fits Its Screen; A Reason Comes From The Org's List (hard rule)
+
+**Origin (§0.372, 20 Dec 2026 — OPEN_ITEMS §4.1 and §4.2's deal-window items, "Left by §0.300" (g), "Left by §0.369" (k); the batch plan's step 34; Jeff, 15 Dec: "A" (send only what changed); 19 Dec: "Make it work (Recommended)", "Company's own list (Recommended)", "Save it").** The deal window sent every field but its links, dates and stage from the copy it opened on, so one member's save put back the next steps another had written since. It opened 1,100 px wide on any screen, dropped an activity typed in its History tab, and asked why a deal was lost from a list written in the dialog's own file.
+
+1. **An edit leaves out every field that holds what the form opened with** (`untouchedFields`, src/utils/dealForm.js, over `leaveOut`). A field the window judges for itself (a link, a date, the stage, the owner) is named in that file's THE_WINDOWS, one the save works out in THE_SAVES: a new field of the deal form needs neither unless it is one of those. Two members on one field: the later save wins (Jeff, Q9). No stamp, no server check.
+2. **A field sent in a save whose answer proved nothing goes again** (`wentOut`, from `{ unproven: true }`), though it was put back to what the form opened with: the first may have landed. The Sales Rep too (`ownerSaveOf`'s `again`). After a refusal in the server's words, nothing is remembered.
+3. **What follows a landed save cannot unsay it** (`afterLanded`, useOpportunities.js): a throw there is logged, and the window closes.
+4. **A draft typed in a tab is held by the window, not the tab** (`useActivityDraft`), and the window's own Save stops at it, saying so, for a landed save closes the window.
+5. **A value typed is kept as typed and refused in words**, never cut to one that passes. The deal form is `noValidate`: the browser's own bubble stops a press before our words can.
+6. **A record made from another window comes back by id, once, for the record that asked** (`newContactSeed` → `madeContact`, each naming `forDeal`, both org-bound). The rail clears the seed and any kept draft when it closes.
+7. **Why a deal was won or lost comes from the org's lists by one rule** (src/utils/closeReasons.js): the app's own eight lost reasons only while the org has none, no reason of ours for a win. `won_reason` stands only while the stage is Closed Won, in the single save's `sanitize` and in the bulk write's own SQL.
+8. **A window is never larger than its screen** (`fitsScreen`, `keptOnScreen`, useDraggable.js), for every window that sizes itself by `useResizable`; it keeps the size asked for and takes it back. Nothing in a window's header scrolls sideways: the window's touch rule stops the swipe, so a narrow header wraps.
+9. **A press in a window is run, not read off the source** where it can be: tests/helpers/mounted.mjs mounts a component with no DOM, its effects run. Reach for it before pinning a line.
+
+THE GUARD: tests/deal-window.test.mjs; tests/integration/deal-stage.itest.mjs for the two reasons as stored.
 
 ## 18b185. A Refusal Has A Line Of Its Own, Beside What Was Pressed; A Save's Sender Says Whether It May Have Landed (hard rule)
 

@@ -211,6 +211,7 @@ export function useContacts(deps) {
                 if (data) setContacts(prev => [...prev, data.contact || { ...newContact, orgId: askedOrg }]);   // the org it was sent to: Mine reads it (§0.356)
                 addAudit('create', 'contact', newId, fullName || newId, contactData.company || '');
                 setShowContactModal(false); setContactModalError(null);
+                return { made: data?.contact || newContact };   // for the deal '+ New Contact' was pressed on (state §0.372)
             } catch (err) {
                 if (!stillOrg(askedOrg)) return;
                 console.error('Failed to save contact:', err);

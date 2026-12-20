@@ -191,6 +191,7 @@ export default function ContactRail() {
         contacts, accounts, settings, opportunities, activities,
         contactRailId, setContactRailId,
         contactRailMode, setContactRailMode,
+        newContactSeed, setNewContactSeed, setMadeContact,   // the deal window's '+ New Contact' (state §0.372)
         accountRailId, setAccountRailId,
         accountRailMode, setAccountRailMode,
         railStack, setRailStack,
@@ -239,7 +240,9 @@ export default function ContactRail() {
 
     // Seed form when rail opens or contact changes
     useEffect(() => {
-        if (!isOpen) return;
+        // Closed: the name typed in a deal goes, and the draft "Open existing" kept for its ← Back — the next new contact opened
+        // on it, over the name typed for another deal (state §0.372).
+        if (!isOpen) { restoreNewRef.current = null; if (newContactSeed) setNewContactSeed(null); return; }
         // Returning to an in-progress new contact via "← Back" after "Open existing".
         if (contactRailId === 'new' && restoreNewRef.current) {
             const snap = restoreNewRef.current;
@@ -257,7 +260,7 @@ export default function ContactRail() {
             setContactModalError?.(null);
             return;
         }
-        const src = contact || EMPTY_CONTACT;
+        const src = contact || { ...EMPTY_CONTACT, ...(isNew && newContactSeed ? { firstName: newContactSeed.firstName || '', lastName: newContactSeed.lastName || '' } : {}) };
         // A new contact's id is given here, once per open (state §0.261, the unknown-save rule's Part 6): a second Save after
         // an answer that proved nothing sends the same contact, so a first that landed is never made twice.
         setFormData({ ...EMPTY_CONTACT, ...src, ...(contact ? {} : { id: 'id_' + crypto.randomUUID() }) });
@@ -404,6 +407,7 @@ export default function ContactRail() {
         // Changed by someone else after the rail opened (Q1): the rail keeps the pick and every edit, the words kept; the owner
         // it opened on is now theirs — a second Save gives the contact to the pick.
         if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
+        if (answered && answered.made && newContactSeed?.forDeal && stillOrg(askedOrg)) setMadeContact({ contact: answered.made, forDeal: newContactSeed.forDeal });
     };
 
     // Nothing while the save is out (state §0.252; guide §18b80 rule 4): a Discard then closed a new record's rail, or
