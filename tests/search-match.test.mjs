@@ -396,7 +396,7 @@ const STICK = (n, bg = "'inherit'", pad = '6px 10px') => `{${n} > 0 && <div ${HO
 test("the account picker draws pickerRows: the deal window's filter and its site rows, each row's parent, the count, a name it cannot offer and Create in view, a site row picking its parent", () => {
     const p = read(PICKER);
     assert.ok(p.includes("import { pickerRows, searchKey } from '../../utils/searchMatch.js';"));
-    assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false }) {'));
+    assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null }) {'));
     assert.ok(p.includes('    const typedKey = searchKey(value);'));
     assert.ok(p.includes('const byId = useMemo(() => new Map(listed.map(a => [a.id, a])), [listed]);'), 'one map per change of the accounts listed (every one but an account merged away, D12)');
     assert.ok(p.includes('    const { shown, more, exact, unlisted } = open && typedKey\n'
@@ -417,7 +417,7 @@ test("the account picker draws pickerRows: the deal window's filter and its site
     // Moved pin (§0.248, docs/design/refusal-sweep Part 10): the ok check first in readRefusal's words, never "HTTP N";
     // the org check before the landed answer is written.
     // Moved in §0.261 (the unknown-save rule): the refusal's body read once — the server's own 4xx, else maybe; already stored, landed.
-    assert.ok(p.includes("                if (landedBefore(res.status, body)) { loadAccounts && loadAccounts(); pick(newAccount); return; }\n") && p.includes("            const data = await res.json().catch(() => ({}));\n            if (!stillOrg(askedOrg)) return;\n            const saved = data.account || { ...newAccount, orgId: askedOrg };"));   // the org it was sent to (§0.356)
+    assert.ok(p.includes("                if (landedBefore(res.status, body)) { loadAccounts && loadAccounts(); made(newAccount, name); return; }\n") && p.includes("            const data = await res.json().catch(() => ({}));\n            if (!stillOrg(askedOrg)) return;\n            const saved = data.account || { ...newAccount, orgId: askedOrg };"));   // the org it was sent to (§0.356)
 });
 
 test('the deal window: a site row fills Account with its parent and Site Name with itself; a site is still never the account', () => {

@@ -35,6 +35,8 @@ import { serverErrorBody, writeAudit, getCallerId, ownerClaim, claimRefused, isO
 // An Approve gives the lead to an ACTIVE member (state §0.365; Jeff, 17 Dec, F7(a): "Fix it now") — the owner rule's words.
 import { OWNER_WORDS } from '../../src/utils/ownerDecide.js';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { crmReadScope } from '../../src/utils/roles.js';   // who reads the whole CRM (state §0.373)
+import { getUnassignedLeadsVisible } from './_leadAccess.mjs';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -67,7 +69,7 @@ async function missedRequest(orgId, id, action) {
         // lead as they stand (the review).
         if (action === 'cancel') return { statusCode: 409, headers, body: JSON.stringify({ error: `This request was ${now.status} since — resolved requests are history. Nothing was cancelled.`, leadRequest: now }) };
         const again = (action === 'approve' && now.status === 'approved') || (action === 'deny' && now.status === 'denied');
-        return { statusCode: 409, headers, body: JSON.stringify({ error: `This request was already ${now.status}.`, ...(again ? { code: 'already' } : {}) }) };
+        return { statusCode: 409, headers, body: JSON.stringify({ error: `This request was already ${now.status}.`, ...(again ? { code: 'already' } : {}), leadRequest: now }) };   // as stored: the panel drew it pending (state §0.373)
     }
     if (action === 'approve') {
         const [lead] = await db.select().from(leads).where(and(eq(leads.id, now.leadId), eq(leads.orgId, orgId)));
@@ -92,12 +94,12 @@ export const handler = async (event) => {
     if (forbidden) return forbidden;
 
     try {
-        // ── GET: reps see their OWN requests; Admin/Manager see the org's ────
+        // ── GET: reps see their OWN requests; a role that reads the whole CRM the org's — a Dispatcher too (state §0.373) ──
         if (event.httpMethod === 'GET') {
             let rows = await db.select().from(leadClaimRequests)
                 .where(eq(leadClaimRequests.orgId, orgId))
                 .orderBy(desc(leadClaimRequests.createdAt));
-            if (!canSeeAll(userRole)) {
+            if (crmReadScope(userRole) !== 'all') {
                 const callerId = await getCallerId(userId, orgId);
                 // requesterId is NOT NULL, so a null caller matches nothing —
                 // an unresolvable caller sees no requests, fail closed.
@@ -118,6 +120,11 @@ export const handler = async (event) => {
             }
             const [lead] = await db.select().from(leads)
                 .where(and(eq(leads.id, data.leadId), eq(leads.orgId, orgId)));
+            // A lead the caller's own list withholds — a colleague's, or an unassigned one where the org hides those from reps —
+            // and one that does not exist are one answer (state §0.373): a 409 beside a 404 said which ids were leads.
+            if (crmReadScope(userRole) !== 'all' && lead?.ownerId !== callerId && (!lead || lead.ownerId || !(await getUnassignedLeadsVisible(orgId)))) {
+                return { statusCode: 409, headers, body: JSON.stringify({ error: 'This lead cannot be requested — it was assigned or removed since your list was read.' }) };
+            }
             if (!lead) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Lead not found' }) };
             if (lead.ownerId) {
                 return { statusCode: 409, headers, body: JSON.stringify({ error: 'This lead is already assigned.' }) };
@@ -165,7 +172,7 @@ export const handler = async (event) => {
             if (request.status !== 'pending') {
                 // The same answer sent again — an earlier press landed (state §0.261, Part 6): code 'already'.
                 const again = (data.action === 'approve' && request.status === 'approved') || (data.action === 'deny' && request.status === 'denied');
-                return { statusCode: 409, headers, body: JSON.stringify({ error: `This request was already ${request.status}.`, ...(again ? { code: 'already' } : {}) }) };
+                return { statusCode: 409, headers, body: JSON.stringify({ error: `This request was already ${request.status}.`, ...(again ? { code: 'already' } : {}), leadRequest: request }) };
             }
             const resolverId = await getCallerId(userId, orgId);
             const resolution = { resolvedBy: resolverId, resolvedAt: new Date(), updatedAt: new Date() };

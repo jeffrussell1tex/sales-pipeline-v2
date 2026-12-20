@@ -47,8 +47,24 @@ import { rescoreDeals, withDealScore } from './_dealScore.mjs';
 // Who a deal's email goes to: its owner, by app id (state §0.304).
 import { mailsOwner, ownerToMail, ownerLabel } from './_dealMail.mjs';
 import { asItStands } from './_afterRules.mjs';   // the deal as its rules left it (state §0.358)
+import { handler as leadsHandler } from './leads.mjs';   // a convert's lead, by the leads endpoint's own rules (state §0.373)
 import { MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
 import { fitColumn } from '../../src/utils/columnFit.js';
+
+// The lead a new deal was made from, marked Converted in the deal's own request (state §0.373; guide §18b187): a convert whose
+// answer was lost, or came after an org switch, left its lead as it was. Through the leads endpoint as this caller, so who may
+// change the lead, the converted date and lead.converted are its own. Never rejects, and the deal is stored whatever it says:
+// null where it was not marked, and the screen asks the leads endpoint itself.
+async function leadMarkedConverted(event, leadId) {
+    if (typeof leadId !== 'string' || !leadId) return null;
+    try {
+        const res = await leadsHandler({ ...event, httpMethod: 'PUT', queryStringParameters: { id: leadId }, body: JSON.stringify({ id: leadId, status: 'Converted' }) });
+        return res.statusCode === 200 ? JSON.parse(res.body).lead || null : null;
+    } catch (err) {
+        console.error('the deal was stored; its lead was not marked Converted:', err.message);
+        return null;
+    }
+}
 
 // The contacts a deal names, each a live contact of this org when a write names it anew (state §0.199;
 // its account is accountLink's, below). Its pipeline, one of the org's (state §0.297): a create that names none is the org's
@@ -475,6 +491,9 @@ export const handler = async (event) => {
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(opportunities, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.', code: 'idInUse' }) };
             if (!inserted) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That deal id is already in use.' }) };
+            // Its lead, where it was made from one (state §0.373) — beside the deal's own mail and rules, awaited with them: each
+            // one's rules may take EVENT_RULES_MS, and the request has 60 s.
+            const marking = leadMarkedConverted(event, data.fromLeadId);
 
             // Email: new opportunity created — notify the assigned rep only if
             // SOMEONE ELSE created it.
@@ -509,10 +528,11 @@ export const handler = async (event) => {
             });
             // Waited for (state §0.358; guide §18b182): a run left behind is frozen with the function. Never throws; bounded.
             await dispatchAutomations(orgId, 'opportunity.created', dealEventData(inserted));
+            const lead = await marking;
 
             // The new deal scored, and handed back with its score (AI scoring batch 2A).
             const scores = await rescoreDeals(orgId, [inserted.id]);
-            return { statusCode: 201, headers, body: JSON.stringify({ opportunity: withDealScore(await asItStands(opportunities, inserted, orgId, mayReadDeal), scores) }) };
+            return { statusCode: 201, headers, body: JSON.stringify({ opportunity: withDealScore(await asItStands(opportunities, inserted, orgId, mayReadDeal), scores), ...(lead ? { lead } : {}) }) };
         }
 
         // ── PUT (update) ──────────────────────────────────────────────────────

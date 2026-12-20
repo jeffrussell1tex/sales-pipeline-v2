@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b186** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b187** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,21 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b187. What Follows A Save Is The Server's; A Press Reaches The Rows In View (hard rule)
+
+**Origin (§0.373, 20 Dec 2026 — OPEN_ITEMS §4's Leads items, "Left by §0.298" (f), "Left by §0.343" (p), "Left by §0.366" (p), the Cockpit's search and "···"; the batch plan's step 35; Jeff, 15 Dec, Q11: "A" (offer Create); 19 Dec: "Ask first (Recommended)", "Two work, remove ··· (Recommended)", "Only ticked rows you can see (Recommended)").** A lead was marked Converted by a second request the browser sent once its deal's answer came, so an answer lost, or dropped at an org switch, left the lead as it was, nothing said. A press on ticked leads reached the ones a filter hid. Four controls were drawn and did nothing.
+
+1. **What must follow a save is done by the request that saves** (opportunities.mjs `leadMarkedConverted`): the deal's create names its lead beside the deal (`fromLeadId`, never stored on it), and once the deal is stored the server marks the lead through leads.mjs's own handler, as that caller — its scope, its one conversion, its rules — and hands the lead back (`lead`). Its rules and the deal's run at the same time: each event has its 29 s, the request 60. A lead it could not mark is not in the answer; the screen then asks the leads endpoint as before, and says a refusal (`markLeadConverted`).
+2. **A press on ticked rows acts on those in the list on screen** (`tickedIn`, src/utils/leadLists.js), in its order. One a filter, the search or Mine hides stays ticked, left as it is, and the bar says how many; with none in view it offers no press. Accounts, Contacts and Pipeline follow in the plan's step 38.
+3. **A press on several says one notice**: each reason with the leads it was given for (`bulkRefusedWords`), since a reason can name one lead's new owner. A press on one says its own.
+4. **A group's "See all" is that group** (`LEAD_GROUPS`, `inLeadFilter`): one reading of each filter for the chips, the groups, the table and the Cockpit. Never the nearest chip.
+5. **A resource withheld from a caller is answered as one that is not there** — one status, one sentence, whatever withholds it (lead-requests.mjs's POST: a colleague's lead, none, an unassigned one the org hides from reps). Who reads a whole list is `crmReadScope`; `canSeeAll` is who may write.
+6. **A refusal that has the row as stored hands it back, and the screen shows it** (an Approve, Deny or Cancel of a request already resolved: `leadRequest`; `takeResolved`); a heard 404 takes it off.
+7. **A list read again is not drawn over a press answered while it was out** (`requestsChanged`): it is read once more.
+8. **A record made from a typed name belongs to that name** (AccountPicker `onCreateAccount`, `typedNow`): what was typed for it stays, and an answer that comes after the field was given another name or pick leaves the field alone.
+
+THE GUARD: tests/leads-tab.test.mjs; tests/lead-claims-server.test.mjs; tests/integration/opportunities.itest.mjs and lead-requests.itest.mjs for the lead and the one answer as stored.
 
 ## 18b186. An Edit Sends What Was Changed; A Window Fits Its Screen; A Reason Comes From The Org's List (hard rule)
 

@@ -132,6 +132,7 @@ const ALLOWED = [
     ['src/Tabs/SalesManagerTab.jsx', 'setSettings(prev => ({...prev, __qbTerrFilter:v}))', 'a screen filter kept on the settings object, never saved'],
     ['src/Tabs/SalesManagerTab.jsx', 'setSettings(prev=>({...prev,_spiffClaimFilter:s}))', 'a screen filter kept on the settings object, never saved'],
     ['src/Tabs/settings/shared/usePanelRevs.js', 'setSettings((prev) => ({ ...prev, revs: revsAfter(prev?.revs, answer?.revs) }))', 'merges the tokens a send answered; called only straight after one'],
+    ['src/Tabs/LeadsTab.jsx', 'setLeads(prev => prev.map(l => l.id === resolved.leadId ? { ...l, ownerId: resolved.requesterId, assignedTo: requester?.name || l.assignedTo } : l))', 'a claim request the server answered as approved already (§0.373): takeResolved is called only with a refusal\'s request as stored'],
     ['src/App.jsx', 'setTasks(prev => (prev.some(t => t.id === task.id) ? prev : [...prev, task]))', 'a message link\'s task (§0.237): the row the server\'s own list answered (linkedRecord fetched it), added for the rail before the list\'s load lands'],
 ];
 

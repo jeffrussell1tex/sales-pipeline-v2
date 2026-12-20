@@ -36,7 +36,7 @@ test('every write that can move a score scores its deal again, and hands it back
     const opp = code(read('netlify/functions/opportunities.mjs'));
     assert.equal(count(opp, 'await rescoreDeals(orgId, '), 4, 'the bulk create, the single create, the import Overwrite, the single save');
     // Moved pins (§0.358): scored first, then the deal as its rules left it, under that score.
-    assert.ok(opp.includes('const scores = await rescoreDeals(orgId, [inserted.id]);') && opp.includes('JSON.stringify({ opportunity: withDealScore(await asItStands(opportunities, inserted, orgId, mayReadDeal), scores) })'));
+    assert.ok(opp.includes('const scores = await rescoreDeals(orgId, [inserted.id]);') && opp.includes('JSON.stringify({ opportunity: withDealScore(await asItStands(opportunities, inserted, orgId, mayReadDeal), scores), ...(lead ? { lead } : {}) })'));   // its lead beside it (§0.373)
     assert.ok(opp.includes('const scores = await rescoreDeals(orgId, [upserted.id]);') && opp.includes('JSON.stringify({ opportunity: withDealScore(stageChanged ? await asItStands(opportunities, upserted, orgId, mayReadDeal) : upserted, scores) })'));
     assert.ok(opp.includes('await rescoreDeals(orgId, keyed.rows.map(r => r.id).filter(id => !unwritten.has(id)));'), 'an import\'s rows written, never one refused');
     const acts = code(read('netlify/functions/activities.mjs'));

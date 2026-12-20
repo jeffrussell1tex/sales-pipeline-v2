@@ -16,6 +16,8 @@ import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, ma
 import { pressNoticeOf } from '../utils/pressNotice.js';
 // A converted lead's deal name fits its column (state §0.335): first, last and company together reached 769.
 import { fitText, COLUMN_MAX } from '../utils/columnFit.js';
+// What the lists show and what a press on the ticked rows says (state §0.373; guide §18b187).
+import { LEAD_GROUPS, inLeadFilter, leadListTitle, leadFound, tickedIn, hiddenTicksWords, bulkConvertWords, bulkRefusedWords, CONVERT_AGAIN_WORDS } from '../utils/leadLists.js';
 
 // ── Design tokens ────────────────────────────────────────────
 
@@ -416,11 +418,10 @@ export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShow
                     const rep = reps[i % reps.length];
                     // By id (state §0.366): the member, and the owner the list showed — none — so a lead someone assigned
                     // after this list loaded is left as it is (409 stale), never handed on.
-                    return onSaveLead ? onSaveLead(l.raw?.id || l.id, { ownerId: rep.id, fromOwnerId: null }, { quiet: 'stale' }) : null;
-                }));   // saveLead says its own refusals and never throws — a stale one counted here, said once
+                    return onSaveLead ? onSaveLead(l.raw?.id || l.id, { ownerId: rep.id, fromOwnerId: null }, { quiet: true }) : null;
+                }));   // saveLead never throws — what did not land is said once for the press, never a notice a lead (state §0.373)
                 setBusy(false);
-                const moved = answers.filter(a => a && a.stale).length;
-                if (moved && onTally && stillOrg(askedOrg)) onTally(answers.filter(a => a && a.ok).length, moved);
+                if (onTally && stillOrg(askedOrg)) onTally(answers);
             }} style={{ marginTop:10, width:'100%', background: empty ? T.surface2 : T.ink, color: empty ? T.inkMuted : T.surface, opacity: busy ? 0.6 : 1, border: empty ? `1px solid ${T.border}` : 'none', borderRadius:T.r, padding:'7px 12px', fontSize:12, fontWeight:600, cursor: empty ? 'default' : 'pointer', fontFamily:T.sans, display:'inline-flex', alignItems:'center', justifyContent:'center', gap:6 }}>
                 {busy ? 'Assigning…' : 'Auto-assign all'}
             </button>
@@ -566,7 +567,7 @@ const TriageCard = ({ lead, accent, onClick }) => {
     );
 };
 
-const TriageLane = ({ title, subtitle, leads, accent, icon, onOpenLead }) => {
+const TriageLane = ({ title, subtitle, leads, accent, onSeeAll, onOpenLead }) => {
     if (leads.length === 0) return null;
     return (
         <div style={{ marginBottom:18 }}>
@@ -579,9 +580,9 @@ const TriageLane = ({ title, subtitle, leads, accent, icon, onOpenLead }) => {
                     </div>
                     <div style={{ fontSize:11, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>{subtitle}</div>
                 </div>
-                <span style={{ fontSize:11, color:T.inkMid, fontWeight:500, cursor:'pointer', display:'flex', alignItems:'center', gap:4, fontFamily:T.sans }}>
+                <button type="button" onClick={onSeeAll} aria-label={`See all: ${title}`} style={{ background:'none', border:'none', padding:0, fontSize:11, color:T.inkMid, fontWeight:500, cursor:'pointer', fontFamily:T.sans }}>
                     See all
-                </span>
+                </button>
             </div>
             <div style={{ display:'flex', gap:10, overflow:'auto', paddingBottom:4 }}>
                 {leads.map(l => (
@@ -592,7 +593,7 @@ const TriageLane = ({ title, subtitle, leads, accent, icon, onOpenLead }) => {
     );
 };
 
-const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTally, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
+export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTally, onBulkAnswers, onOpenLead, setLeads, showConfirm, saveLead, convertLead, logActivity, canEdit, canDistribute, canDelete, deleteLead, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, resolveRequest, showAllScope, distributing, setDistributing }) => {
     const [statusFilter, setStatusFilter] = useState('all');
     const [selected,     setSelected    ] = useState({});
     const [search,       setSearch      ] = useState('');
@@ -602,11 +603,9 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
     // Status picker anchor (DOMRect) for the bulk bar; null = closed.
     const [statusPick, setStatusPick] = useState(null);
     // What the bulk Convert said (state §0.253): one lead converts at a time — each opens its deal window — the rest kept
-    // selected. Said in the bar, beside the control, for the selection it was said of: any change to the selection (a
-    // box, Assign, Change status, Clear) retires it — never a count left standing over another selection.
+    // selected. Said in the bar, beside the control, for the rows it was said of: any change to them (a box, Assign, Change
+    // status, Clear, a filter) retires it — never a count left standing over another selection.
     const [bulkNote, setBulkNote] = useState(null);   // { text, forKeys } | null
-    const selectedKeys = Object.keys(selected).filter(id => selected[id]).sort().join('|');
-    const bulkNoteNow = bulkNote && bulkNote.forKeys === selectedKeys ? bulkNote.text : '';
 
     // By id (state §0.366): the member picked, and the owner the row showed when it was picked (`fromOwnerId`) — a lead
     // someone else assigned since is refused, never taken from them unseen. Each read off the org's whole list (the review
@@ -616,11 +615,7 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
     const handleRepPick = (rep) => {
         if (!repPick) return;
         if (repPick.mode === 'bulk') {
-            Object.keys(selected).filter(id => selected[id]).forEach(id => {
-                const lead = shownLead(id);
-                if (lead) saveLead(id, { ownerId: rep.id, fromOwnerId: lead.ownerId ?? null });
-            });
-            setSelected({}); setBulkNote(null);
+            saveTicked((lead) => ({ ownerId: rep.id, fromOwnerId: lead.ownerId ?? null }));
         } else if (repPick.leadId) {
             const lead = shownLead(repPick.leadId);
             saveLead(repPick.leadId, { ownerId: rep.id, fromOwnerId: lead?.ownerId ?? null });
@@ -633,46 +628,41 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
     // the picker never mounts for a rep.
     const handleRepClear = () => {
         if (!repPick) return;
-        const clearOf = (id) => ({ ownerId: null, fromOwnerId: shownLead(id)?.ownerId ?? null });   // as a pick (§0.366)
+        const clearOf = (lead) => ({ ownerId: null, fromOwnerId: lead?.ownerId ?? null });   // as a pick (§0.366)
         if (repPick.mode === 'bulk') {
-            Object.keys(selected).filter(id => selected[id] && shownLead(id)).forEach(id => saveLead(id, clearOf(id)));
-            setSelected({}); setBulkNote(null);
+            saveTicked(clearOf);
         } else if (repPick.leadId) {
-            saveLead(repPick.leadId, clearOf(repPick.leadId));
+            saveLead(repPick.leadId, clearOf(shownLead(repPick.leadId)));
         }
         setRepPick(null);
     };
 
-    const hot          = leads.filter(l => l.score >= 70 && l.status !== 'Converted' && l.status !== 'Dead');
-    const newUnassigned = leads.filter(l => l.status === 'New' && !l.ownerId);
-    const working      = leads.filter(l => l.status === 'Working');
-
+    const held = (k) => leads.filter(l => inLeadFilter(k, l));
     const filters = [
         { k:'all',       l:'All',        c:leads.length },
-        { k:'hot',       l:'Hot',        c:leads.filter(l=>l.score>=70).length, dot:SCORE_COLORS.hot },
-        { k:'new',       l:'New',        c:leads.filter(l=>l.status==='New').length, dot:STATUS_STYLES.New.dot },
-        { k:'working',   l:'Working',    c:leads.filter(l=>l.status==='Working').length, dot:STATUS_STYLES.Working.dot },
-        { k:'unassigned',l:'Unassigned', c:leads.filter(l=>!l.ownerId).length, dot:T.goldInk },
+        { k:'hot',       l:'Hot',        c:held('hot').length, dot:SCORE_COLORS.hot },
+        { k:'new',       l:'New',        c:held('new').length, dot:STATUS_STYLES.New.dot },
+        { k:'working',   l:'Working',    c:held('working').length, dot:STATUS_STYLES.Working.dot },
+        { k:'unassigned',l:'Unassigned', c:held('unassigned').length, dot:T.goldInk },
     ];
 
-    const matchesFilter = (l) => {
-        if (statusFilter === 'hot')       return l.score >= 70;
-        if (statusFilter === 'new')       return l.status === 'New';
-        if (statusFilter === 'working')   return l.status === 'Working';
-        if (statusFilter === 'unassigned')return !l.ownerId;
-        return true;
+    const allForTable = useMemo(() => leads.filter(l => inLeadFilter(statusFilter, l) && leadFound(l, search))
+        .sort((a,b) => b.score - a.score), [leads, statusFilter, search]);
+
+    // A press acts on the ticked rows in the list on screen alone (state §0.373; Jeff, 19 Dec: "Only ticked rows you can see");
+    // one a filter, the search or the scope hides stays ticked, left as it is, and the bar says how many.
+    const { rows: ticked, hidden: hiddenTicks } = tickedIn(allForTable, selected, allLeads);
+    const selectedKeys = ticked.map(l => l.id).sort().join('|');
+    const bulkNoteNow = bulkNote && bulkNote.forKeys === selectedKeys ? bulkNote.text : '';
+    const untick = (rows) => setSelected(s => { const left = { ...s }; rows.forEach(l => { delete left[l.id]; }); return left; });
+    // One notice for the press, whatever number of its rows did not land — never one a row (state §0.373).
+    const saveTicked = async (patchOf) => {
+        const askedOrg = requestOrg();
+        untick(ticked); setBulkNote(null);
+        const several = ticked.length > 1;   // one row says its own, as its row's press does
+        const answers = await Promise.all(ticked.map(l => saveLead(l.id, patchOf(l), { quiet: several })));
+        if (several && stillOrg(askedOrg)) onBulkAnswers(answers);
     };
-
-    const allForTable = useMemo(() => {
-        let list = leads.filter(matchesFilter);
-        if (search.trim()) {
-            const q = search.toLowerCase();
-            list = list.filter(l => (l.first+' '+l.last+' '+l.company+' '+l.title).toLowerCase().includes(q));
-        }
-        return list.sort((a,b) => b.score - a.score);
-    }, [leads, statusFilter, search]);
-
-    const selCount = Object.values(selected).filter(Boolean).length;
     const totalRev = leads.reduce((s,l)=>s+l.rev,0);
 
     return (
@@ -705,9 +695,10 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
                     {/* Triage lanes — only when filter is 'all' and no search */}
                     {statusFilter === 'all' && !search.trim() && (
                         <>
-                            <TriageLane title="Call today" subtitle="Score 70+ — highest-intent leads in play" leads={hot} accent={SCORE_COLORS.hot} icon="flame" onOpenLead={onOpenLead}/>
-                            <TriageLane title="Needs first touch" subtitle="New leads not yet assigned" leads={newUnassigned} accent={T.goldInk} icon="sparkle" onOpenLead={onOpenLead}/>
-                            <TriageLane title="Working" subtitle="Active conversations — keep the ball moving" leads={working} accent={STATUS_STYLES.Working.dot} icon="trending" onOpenLead={onOpenLead}/>
+                            {LEAD_GROUPS.map(g => (
+                                <TriageLane key={g.k} title={g.title} subtitle={g.subtitle} leads={held(g.k)} accent={{ call: SCORE_COLORS.hot, touch: T.goldInk, working: STATUS_STYLES.Working.dot }[g.k]}
+                                    onSeeAll={() => setStatusFilter(g.k)} onOpenLead={onOpenLead}/>
+                            ))}
                         </>
                     )}
 
@@ -717,15 +708,17 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
                             <div style={{ width:3, height:22, background:T.inkMuted, borderRadius:1.5 }}/>
                             <div style={{ flex:1 }}>
                                 <div style={{ fontSize:15, fontFamily:T.serif, fontStyle:'italic', color:T.ink, lineHeight:1 }}>
-                                    All leads <span style={{ fontSize:11, color:T.inkMuted, fontWeight:500, fontFamily:T.sans, fontStyle:'normal', marginLeft:6 }}>{allForTable.length}</span>
+                                    {leadListTitle(statusFilter)} <span style={{ fontSize:11, color:T.inkMuted, fontWeight:500, fontFamily:T.sans, fontStyle:'normal', marginLeft:6 }}>{allForTable.length}</span>
                                 </div>
                                 <div style={{ fontSize:11, color:T.inkMuted, marginTop:3, fontFamily:T.sans }}>Sorted by score · highest first</div>
                             </div>
                         </div>
 
-                        {canEdit && selCount > 0 && (
+                        {canEdit && ticked.length + hiddenTicks > 0 && (
                             <div style={{ marginBottom:8, padding:'8px 14px', background:T.ink, color:T.surface, borderRadius:T.r, display:'flex', alignItems:'center', gap:12, fontSize:12, fontFamily:T.sans }}>
-                                <span style={{ fontWeight:600 }}>{selCount} selected</span>
+                                <span style={{ fontWeight:600 }}>{ticked.length} selected</span>
+                                {hiddenTicks > 0 && <span style={{ fontSize:11, opacity:0.85 }}>{hiddenTicksWords(hiddenTicks)}</span>}
+                                {ticked.length > 0 && <>
                                 {/* Bulk assign is a managed action (§0.58) — reps get no entry point. */}
                                 {canDistribute && <>
                                 <span style={{ opacity:0.5 }}>·</span>
@@ -741,22 +734,16 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
                                 <span style={{ cursor:'pointer' }} onClick={() => {
                                     // One at a time (state §0.253; Jeff, 16 Nov: "One at a time"): each convert opens its deal window, and one
                                     // window opens at once — a loop seeded every lead into one window and kept the last. The first in the
-                                    // table's order (shown rows first) converts, a lead already Converted never again; the rest stay
+                                    // table's order converts, a lead already Converted never again; the rest stay
                                     // selected, and the bar says so.
-                                    const isSel = (l) => !!selected[l.id];
-                                    const shownSel = allForTable.filter(isSel);
-                                    const picked = [...shownSel, ...leads.filter(l => isSel(l) && !shownSel.includes(l))].filter(l => l.status !== 'Converted');
-                                    // None to convert: said as it is — every one in this list Converted, or none in this list (a scope
-                                    // switched, a lead deleted, since it was ticked).
-                                    if (!picked.length) { setBulkNote({ text: leads.some(isSel) ? 'Every lead selected here is Converted already.' : 'No lead selected is in this list.', forKeys: selectedKeys }); return; }
+                                    const picked = ticked.filter(l => l.status !== 'Converted');
+                                    if (!picked.length) { setBulkNote({ text: 'Every lead selected here is Converted already.', forKeys: selectedKeys }); return; }
                                     convertLead(picked[0]);
-                                    // Every other selected id stays selected, one not in this list too — only the lead converted leaves.
-                                    const restSel = Object.fromEntries(Object.keys(selected).filter(id => selected[id] && id !== picked[0].id).map(id => [id, true]));
-                                    setSelected(restSel);
-                                    const kept = Object.keys(restSel).length;
-                                    const others = kept === 1 ? 'the other stays selected; convert it' : `the other ${kept} stay selected; convert each`;
-                                    setBulkNote(kept ? { text: `Opened a deal for 1 of ${picked.length} — ${others} after this one.`, forKeys: Object.keys(restSel).sort().join('|') } : null);
+                                    untick([picked[0]]);   // the rest stay selected, the ones not shown too
+                                    const text = bulkConvertWords(picked.length - 1, ticked.length - picked.length);
+                                    setBulkNote(text ? { text, forKeys: ticked.filter(l => l !== picked[0]).map(l => l.id).sort().join('|') } : null);
                                 }}>Convert to opportunity</span>
+                                </>}
                                 {bulkNoteNow && <span style={{ fontSize:11, opacity:0.85 }}>{bulkNoteNow}</span>}
                                 <div style={{ flex:1 }}/>
                                 <span style={{ opacity:0.6, cursor:'pointer', fontSize:11 }} onClick={() => { setSelected({}); setBulkNote(null); }}>Clear</span>
@@ -849,8 +836,7 @@ const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId, onTall
             </div>
             {repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.rect} onPick={handleRepPick} onClear={handleRepClear} onClose={() => setRepPick(null)}/>}
             {statusPick && <StatusPickerPopover anchor={statusPick} onPick={(status) => {
-                Object.keys(selected).filter(id => selected[id]).forEach(id => saveLead(id, { status }));
-                setSelected({}); setBulkNote(null);
+                saveTicked(() => ({ status }));
                 setStatusPick(null);
             }} onClose={() => setStatusPick(null)}/>}
         </div>
@@ -947,8 +933,6 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                     {['Email','Call','Schedule'].map(a => (
                         <button key={a} onClick={() => logActivity && logActivity(lead, a)} style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'5px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>{a}</button>
                     ))}
-                    <div style={{ flex:1 }}/>
-                    <button style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'5px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>···</button>
                 </div>}
             </div>
 
@@ -1052,7 +1036,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
     );
 };
 
-const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity, showConfirm, canEdit, canAssign, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest }) => {
+export const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity, showConfirm, canEdit, canAssign, requestsLanded, leadRequests, requestsError, requestLead, cancelRequest, search, setSearch }) => {
     const sorted = useMemo(() => [...leads].sort((a,b) => b.score - a.score), [leads]);
     const [filter,     setFilter    ] = useState('all');
     // A deep-link id (row click, request Review, save-and-open) wins over the
@@ -1067,17 +1051,12 @@ const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity
 
     const filterDefs = [
         { k:'all',       l:'All',        c:leads.length },
-        { k:'hot',       l:'Hot',        c:leads.filter(l=>l.score>=70).length, dot:SCORE_COLORS.hot },
-        { k:'new',       l:'New',        c:leads.filter(l=>l.status==='New').length, dot:STATUS_STYLES.New.dot },
-        { k:'unassigned',l:'Unassigned', c:leads.filter(l=>!l.ownerId).length, dot:T.goldInk },
+        { k:'hot',       l:'Hot',        c:leads.filter(l=>inLeadFilter('hot',l)).length, dot:SCORE_COLORS.hot },
+        { k:'new',       l:'New',        c:leads.filter(l=>inLeadFilter('new',l)).length, dot:STATUS_STYLES.New.dot },
+        { k:'unassigned',l:'Unassigned', c:leads.filter(l=>inLeadFilter('unassigned',l)).length, dot:T.goldInk },
     ];
 
-    const filtered = sorted.filter(l => {
-        if (filter === 'hot')       return l.score >= 70;
-        if (filter === 'new')       return l.status === 'New';
-        if (filter === 'unassigned')return !l.ownerId;
-        return true;
-    });
+    const filtered = sorted.filter(l => inLeadFilter(filter, l) && leadFound(l, search));
 
     // The lead picked stays in the pane when it leaves the list — handed to a rep while the scope is Mine (state §0.361): the
     // pane moved to another lead under the next press.
@@ -1090,7 +1069,8 @@ const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity
                 <div style={{ padding:'10px 12px', borderBottom:`1px solid ${T.border}`, background:T.surface2 }}>
                     <div style={{ display:'flex', alignItems:'center', gap:6, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r, padding:'4px 10px', marginBottom:8 }}>
                         <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke={T.inkMuted} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-                        <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>Search leads…</span>
+                        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search leads…" aria-label="Search leads" style={{ border:'none', outline:'none', background:'transparent', fontSize:12, color:T.ink, fontFamily:T.sans, flex:1, minWidth:0 }}/>
+                        {search && <button onClick={() => setSearch('')} aria-label="Clear search" style={{ background:'none', border:'none', color:T.inkMuted, cursor:'pointer', fontSize:14, padding:0 }}>×</button>}
                     </div>
                     <div style={{ display:'flex', gap:4, flexWrap:'wrap' }}>
                         {filterDefs.map(f => {
@@ -1107,7 +1087,7 @@ const CockpitView = ({ leads, allLeads, reps, saveLead, convertLead, logActivity
                 </div>
                 <div style={{ flex:1, overflow:'auto' }}>
                     {filtered.length === 0 ? (
-                        <div style={{ padding:'2rem', textAlign:'center', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>No leads match.</div>
+                        <div style={{ padding:'2rem', textAlign:'center', color:T.inkMuted, fontSize:13, fontStyle:'italic', fontFamily:T.sans }}>{search.trim() ? `No leads match "${search.trim()}".` : 'No leads match.'}</div>
                     ) : filtered.map(l => (
                         <CockpitListRow key={l.id} lead={l} active={l.id === selectedId} onClick={() => setSelectedId(l.id)}/>
                     ))}
@@ -1136,7 +1116,7 @@ export default function LeadsTab() {
         setActiveTab,
         setShowLeadImportModal,
         showLeadModal, setShowLeadModal,
-        setUndoToast, setPressNotices,
+        setPressNotices,
     } = useApp();
 
     // The CRM write roles (state §0.191): a ReadOnly user or a Dispatcher reads
@@ -1204,10 +1184,25 @@ export default function LeadsTab() {
     // request's requester, deactivated since, is still named).
     const ownerReps = useMemo(() => ownerRefsOf(ownerOptionsOf(settings?.users, rawLeads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll })), [settings, rawLeads, myIdHere, activeOrgId, canSeeAll]);
     const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })), [settings, rawLeads, activeOrgId]);
-    // Auto-assign's leads someone assigned after the list loaded, said once (Q1): never one toast per lead.
-    const sayTally = useCallback((done, moved) => {
-        setPressNotices(list => [...list, pressNoticeOf('Auto-assign', autoAssignTallyWords(done, moved))]);
-    }, [setPressNotices]);
+    // What a press on several leads did not land, said once — never a notice a lead (state §0.373).
+    const sayBulk = useCallback((answers, title = 'Leads') => {
+        const words = bulkRefusedWords(answers.map(a => a && { ...a, name: claimTitleOf(allLeads, a.id) }));
+        if (words) setPressNotices(list => [...list, pressNoticeOf(title, words)]);
+    }, [allLeads, setPressNotices]);
+    // Auto-assign's leads someone assigned after the list loaded are a count of their own (Q1).
+    const sayTally = useCallback((answers) => {
+        const moved = answers.filter(a => a && a.stale).length;
+        if (moved) setPressNotices(list => [...list, pressNoticeOf('Auto-assign', autoAssignTallyWords(answers.filter(a => a && a.ok).length, moved))]);
+        sayBulk(answers.filter(a => a && !a.stale), 'Auto-assign');
+    }, [setPressNotices, sayBulk]);
+
+    // What a press on a lead, or on its claim request, did not do is said in a press notice titled by the lead (§0.249,
+    // docs/design/refusal-sweep Part 12; Jeff's Q1): kept until its ✕, never the one-slot undo toast a later toast replaces —
+    // the server's words with their ref, else "The server returned N.", or "The server could not be reached.". A lead's own
+    // Save and Delete said theirs on that toast until §0.373.
+    const sayClaim = useCallback((leadId, words) => {
+        setPressNotices(list => [...list, pressNoticeOf(claimTitleOf(allLeads, leadId), words)]);
+    }, [allLeads, setPressNotices]);
 
     // ── Persist a lead field change to DB + local state ────────
     // After an org switch an answer changes nothing on screen (state §0.175).
@@ -1219,7 +1214,7 @@ export default function LeadsTab() {
     // The presses in order; by lead, the last assign pressed and the last one the server answered.
     // `stored`: the owner and name the last answer taken stored — a refusal putting the owner back puts its name with it.
     const assigns = useRef({ asked: 0, last: {}, taken: {}, stored: {} });
-    // Answers { ok, stale, unknown } (§0.366): Auto-assign counts its stale ones; `quiet: 'stale'` leaves their words to it.
+    // Answers { ok, id, stale, unknown, error }; `quiet` (a press on several leads) leaves the words to its caller (state §0.373).
     const saveLead = useCallback(async (id, patch, { quiet } = {}) => {
         const askedOrg = requestOrg();
         const asked = ++assigns.current.asked;
@@ -1249,13 +1244,13 @@ export default function LeadsTab() {
             }
             return { ok: true };
         }
-        if (r.unknown) { setUndoToast({ error: maybeSaid('The lead', 'saved', r.error) }); return { ok: false, unknown: true }; }
+        if (r.unknown) { if (!quiet) sayClaim(id, maybeSaid('The lead', 'saved', r.error)); return { ok: false, id, unknown: true, error: r.error }; }
         // Assigned by someone else after the list loaded (state §0.366, Q1 "Keep edits, name owner"): the row takes who has it
         // now, and the words say so — a second press gives it to the pick.
         if (r.current) {
             if (newest()) setLeads(prev => prev.map(l => (l.id === id ? { ...l, ownerId: r.current.ownerId, assignedTo: r.current.name ?? null } : l)));
-            if (quiet !== 'stale') setUndoToast({ error: `Lead not saved — ${r.error}` });
-            return { ok: false, stale: true };
+            if (!quiet) sayClaim(id, `Not saved: ${r.error}`);
+            return { ok: false, id, stale: true, error: r.error };
         }
         const keys = Object.keys(shown).filter(k => k !== 'ownerId');
         // The owner id a press sent is put back unless an assign answered since gave the row another — with the name an
@@ -1266,16 +1261,18 @@ export default function LeadsTab() {
         const ownerBack = (l) => ('ownerId' in shown && l.ownerId === shown.ownerId ? { ownerId: before.ownerId, ...nameBack() } : {});
         if (before) setLeads(prev => prev.map(l => (l.id === id && keys.every(k => l[k] === shown[k])
             ? { ...l, ...Object.fromEntries(keys.map(k => [k, before[k]])), ...ownerBack(l) } : l)));
-        setUndoToast({ error: `Lead not saved — ${r.error}` });
-        return { ok: false };
-    }, [setLeads]);
+        if (!quiet) sayClaim(id, `Not saved: ${r.error}`);
+        return { ok: false, id, error: r.error };
+    }, [setLeads, sayClaim]);
 
     // ── Lead claim requests (§0.58) ────────────────────────────
     // Assignment is Manager/Admin-only on the server; a rep REQUESTS an
     // unassigned lead here and an approver assigns it. Server-first, then
     // local state — the server is the resolver, and every read follows the
     // canonical res.ok → res.json() → adopt shape (§0.57's scanner class).
-    const [leadRequests, setLeadRequests] = useState([]);
+    const [leadRequests, setRequestsRead] = useState([]);
+    // The Cockpit's search, held here: the Cockpit starts again at Mine / All, and the text typed stays (state §0.373).
+    const [cockpitSearch, setCockpitSearch] = useState('');
     // Non-empty when the list did not load (§0.249, docs/design/refusal-sweep Part 12): the Assignment Requests panel
     // says it could not be read — a failed read is never drawn as nothing pending.
     const [requestsError, setRequestsError] = useState('');
@@ -1285,15 +1282,21 @@ export default function LeadsTab() {
     const [requestsLanded, setRequestsLanded] = useState(false);
     // The list read, by the mount and again after a press an earlier press had landed (state §0.261, Part 6): `mine` says
     // whether its answer is still this screen's.
+    // A read that a press's answer overtook is the list as it stood before it — a request denied meanwhile would be drawn
+    // pending again — so it is read again (state §0.373): `requestsChanged` counts the presses answered.
+    const requestsChanged = useRef(0);
+    const setLeadRequests = useCallback((f) => { requestsChanged.current += 1; setRequestsRead(f); }, []);   // a press's
     const loadRequests = useCallback(async (mine) => {
-        try {
+        for (let at = null; at !== requestsChanged.current;) try {
+            at = requestsChanged.current;
             const res = await dbFetch('/.netlify/functions/lead-requests');
             if (!mine()) return;
             if (!res.ok) { const words = await readRefusal(res); if (mine()) setRequestsError(words); return; }
             const data = await res.json();
             if (!mine()) return;
             if (!Array.isArray(data?.leadRequests)) throw new Error('Its answer could not be read.');
-            setLeadRequests(data.leadRequests);
+            if (at !== requestsChanged.current) continue;
+            setRequestsRead(data.leadRequests);
             setRequestsError('');
             setRequestsLanded(true);
         } catch (e) {
@@ -1319,17 +1322,8 @@ export default function LeadsTab() {
         // Gone already (state §0.271): an earlier press landed — done, the row taken off.
         if (r.ok || r.landed) setLeads(prev => prev.filter(l => l.id !== id));
         // An answer that proves nothing may have deleted it (state §0.261, the unknown-save rule): said so, the row kept.
-        else setUndoToast({ error: r.unknown ? maybeSaid('The lead', 'deleted', r.error) : `Lead not deleted — ${r.error}` });
-    }, [setLeads, setUndoToast]);
-
-    // A claim request's refusal, a failure, or a landed answer that cannot be read is said in a press notice (§0.249,
-    // docs/design/refusal-sweep Part 12; Jeff's Q1): kept until its ✕, never the one-slot toast a later toast replaces —
-    // the server's words with their ref, else "The server returned N.", or "The server could not be reached.". They said
-    // the server's words without the ref, "Request not sent." over a refusal with none, and nothing for a request that
-    // never left or an answer that could not be read.
-    const sayClaim = useCallback((leadId, words) => {
-        setPressNotices(list => [...list, pressNoticeOf(claimTitleOf(allLeads, leadId), words)]);
-    }, [allLeads, setPressNotices]);
+        else sayClaim(id, r.unknown ? maybeSaid('The lead', 'deleted', r.error) : `Not deleted: ${r.error}`);
+    }, [setLeads, sayClaim]);
 
     // A request keeps its id once an answer proved nothing (state §0.261, the unknown-save rule, Part 6): the same request
     // pressed again sends that id, and the server's answer that it is already filed (`code: 'already'`) is read as the
@@ -1371,6 +1365,17 @@ export default function LeadsTab() {
         else sayClaim(leadId, 'Requested — Its answer could not be read. Reload the page to see the request.');
     }, [sayClaim, loadRequests]);
 
+    // A request answered as already resolved (a 409 with it as stored, state §0.279; an Approve or Deny too since §0.373) shows as
+    // it stands — never still pending with its buttons — and one approved shows its lead as the rep's, as a landed Approve does.
+    const takeResolved = useCallback((resolved) => {
+        setLeadRequests(prev => prev.map(r => r.id === resolved.id ? resolved : r));
+        if (resolved.status !== 'approved') return;
+        const requester = reps.find(r => r.id === resolved.requesterId);
+        setLeads(prev => prev.map(l => l.id === resolved.leadId
+            ? { ...l, ownerId: resolved.requesterId, assignedTo: requester?.name || l.assignedTo }
+            : l));
+    }, [reps, setLeads]);
+
     const cancelRequest = useCallback(async (id) => {
         const askedOrg = requestOrg();
         const leadId = leadRequests.find(r => r.id === id)?.leadId;
@@ -1392,17 +1397,9 @@ export default function LeadsTab() {
             // a lead another rep was given is the reload's to show, and the words say so.
             const resolved = res.status === 409 && heardRefusal(res.status, refused) ? refused.leadRequest : null;
             if (stillOrg(askedOrg)) sayClaim(leadId, heardRefusal(res.status, refused) ? `Request not cancelled: ${words}${resolved ? ' Reload the page to see the lead as stored.' : ''}` : maybeSaid('The request', 'cancelled', words));
-            if (resolved?.id === id && stillOrg(askedOrg)) {
-                setLeadRequests(prev => prev.map(r => r.id === id ? resolved : r));
-                if (resolved.status === 'approved') {
-                    const requester = reps.find(r => r.id === resolved.requesterId);
-                    setLeads(prev => prev.map(l => l.id === resolved.leadId
-                        ? { ...l, ownerId: resolved.requesterId, assignedTo: requester?.name || l.assignedTo }
-                        : l));
-                }
-            }
+            if (resolved?.id === id && stillOrg(askedOrg)) takeResolved(resolved);
         }
-    }, [leadRequests, sayClaim, reps, setLeads]);
+    }, [leadRequests, sayClaim, takeResolved]);
 
     const resolveRequest = useCallback(async (id, action) => {
         const askedOrg = requestOrg();
@@ -1422,8 +1419,17 @@ export default function LeadsTab() {
             const words = refusalWords(res, refused);
             // Already approved (or denied) as asked — an earlier press, or another approver (state §0.261, Part 6): it is
             // done, never "not approved"; the requests are read again and the server's words said.
-            if (landedBefore(res.status, refused)) { loadRequests(() => stillOrg(askedOrg)); sayClaim(leadId, `${words} Reload the page to see the lead as stored.`); return; }
-            sayClaim(leadId, heardRefusal(res.status, refused) ? `Request not ${verb}: ${words}` : maybeSaid('The request', verb, words));
+            const heard = heardRefusal(res.status, refused);
+            // Resolved by another press since the list was read (state §0.373): it stood there pending, its buttons refused
+            // again, until a reload. As stored now; one no longer there (a 404: cancelled since) goes. The list is read again
+            // either way: the approve that resolved it denied its siblings.
+            const resolved = heard && refused.leadRequest?.id === id ? refused.leadRequest : null;
+            const gone = heard && res.status === 404, landed = landedBefore(res.status, refused);
+            if (resolved) takeResolved(resolved);
+            if (gone) setLeadRequests(prev => prev.filter(r => r.id !== id));
+            if (resolved || gone || landed) loadRequests(() => stillOrg(askedOrg));
+            if (landed) { sayClaim(leadId, `${words} Reload the page to see the lead as stored.`); return; }
+            sayClaim(leadId, heard ? `Request not ${verb}: ${words}${resolved ? ' Reload the page to see the lead as stored.' : ''}` : maybeSaid('The request', verb, words));
             return;
         }
         // Landed: the server assigned (or denied) it — an answer that cannot be read is said as landed, never as refused.
@@ -1445,10 +1451,10 @@ export default function LeadsTab() {
         } else {
             setLeadRequests(prev => prev.map(r => r.id === resolved.id ? resolved : r));
         }
-    }, [reps, setLeads, leadRequests, sayClaim, loadRequests]);
+    }, [reps, setLeads, leadRequests, sayClaim, loadRequests, takeResolved]);
 
     // ── Convert a lead to an opportunity ─────────────────────
-    const convertLead = useCallback((lead) => {
+    const openConvert = useCallback((lead) => {
         const normalized = typeof lead.raw === 'object' ? lead : lead;
         const oppSeed = {
             opportunityName: fitText([normalized.first, normalized.last].filter(Boolean).join(' ') + (normalized.company ? ' — ' + normalized.company : ''), COLUMN_MAX['opportunities.opportunity_name']),
@@ -1470,6 +1476,11 @@ export default function LeadsTab() {
         setNewDealSeed({ ...oppSeed, fromLeadId: normalized.id });
         setShowModal(true);
     }, [setEditingOpp, setNewDealSeed, setShowModal, settings, visibleAllPipelines, myIdHere, activeOrgId, canSeeAll]);
+    // A lead Converted already asks first (state §0.373; Jeff, 19 Dec: "Ask first") — the row's ↗ and the Cockpit's Convert alike.
+    const convertLead = useCallback((lead) => {
+        if (lead.status === 'Converted') showConfirm(CONVERT_AGAIN_WORDS, () => openConvert(lead), false, { confirm: 'Open another deal' });
+        else openConvert(lead);
+    }, [openConvert, showConfirm]);
 
     // ── Open activity modal pre-filled for a lead ─────────────
     const logActivity = useCallback((lead, type) => {
@@ -1555,6 +1566,7 @@ export default function LeadsTab() {
                         routeReps={routeReps}
                         orgId={activeOrgId}
                         onTally={sayTally}
+                        onBulkAnswers={sayBulk}
                         onOpenLead={openInCockpit}
                         setLeads={setLeads}
                         showConfirm={showConfirm}
@@ -1593,6 +1605,8 @@ export default function LeadsTab() {
                         requestsError={requestsError}
                         requestLead={requestLead}
                         cancelRequest={cancelRequest}
+                        search={cockpitSearch}
+                        setSearch={setCockpitSearch}
                     />
                 )}
             </div>

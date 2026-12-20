@@ -547,14 +547,14 @@ export const ROWS = {
     ],
     'lead-requests': [
         ['GET no query', [
-            'Admin Manager: leadRequests=mine,theirs,none ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
-            'User Dispatcher Technician ReadOnly Nonsense: leadRequests=mine ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
+            'Admin Manager Dispatcher: leadRequests=mine,theirs,none ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
+            'User Technician ReadOnly Nonsense: leadRequests=mine ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
         ], {
             'leadRequests': 'createdAt id leadId note orgId requesterId resolvedAt resolvedBy status updatedAt',
         }],
         ['a caller with no row here', [
-            'Admin Manager: leadRequests=mine,theirs,none ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
-            'User Dispatcher Technician ReadOnly Nonsense: leadRequests= ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
+            'Admin Manager Dispatcher: leadRequests=mine,theirs,none ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
+            'User Technician ReadOnly Nonsense: leadRequests= ; from lead_claim_requests where org_id = \'org_a\' order by created_at desc',
         ]],
     ],
     'leads': [

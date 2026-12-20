@@ -3,8 +3,8 @@
 // renderToStaticMarkup draws once and runs no effect, and the repo has no DOM test library, so what a press did was read off
 // the source. Here a component is drawn by hooks kept per place in the tree; its effects run; a press or a change calls the
 // handler the drawn control holds, and the screen is drawn again until nothing is set. Enough of React for a window of this
-// app: function components, context, refs, portals — no class component, no Suspense, no real element behind a ref. Two things
-// it does not do as React does: a parent's effects run before its child's, and a `key` on a lone child is not read.
+// app: function components, context, refs, portals, keys — no class component, no Suspense, no real element behind a ref. One
+// thing it does not do as React does: a parent's effects run before its child's.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -65,7 +65,7 @@ export function mount(elementOf) {
         const context = type?._context || (type?.$$typeof === Symbol.for('react.context') ? type : null);
         if (context) { own.given.push([context, props.value]); try { return draw(props.children, `${place}>ctx`, seen); } finally { own.given.pop(); } }
         const run = typeof type === 'function' ? type : (p) => type.render(p, el.ref ?? null);
-        const key = `${place}>${type.name || 'c'}`;
+        const key = `${place}>${type.name || 'c'}${el.key == null ? '' : `#${el.key}`}`;
         let here = own.places.get(key);
         if (!here || here.type !== type) { here = { type, kept: [] }; own.places.set(key, here); }
         seen.add(key); here.turn = 0;
@@ -87,7 +87,7 @@ export function mount(elementOf) {
     const assertTurns = (n) => { if (n > 60) throw new Error('the screen never settles: it sets its own state at every drawing'); };
     const textOf = (n) => (typeof n === 'string' ? n : n.children.map(textOf).join(n.type === 'option' || n.type === 'div' ? ' ' : ''));
     const all = (test, from = own.tree) => from.flatMap((n) => (typeof n === 'string' ? [] : [...(test(n) ? [n] : []), ...all(test, n.children)]));
-    const event = (more) => ({ preventDefault() {}, stopPropagation() {}, currentTarget: { style: {} }, target: { style: {}, value: '' }, ...more });
+    const event = (more) => ({ preventDefault() {}, stopPropagation() {}, currentTarget: { style: {}, getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) }, target: { style: {}, value: '' }, ...more });
     const screen = {
         all, textOf: (n) => textOf(n).replace(/\s+/g, ' ').trim(),
         text: () => own.tree.map(textOf).join(' ').replace(/\s+/g, ' ').trim(),

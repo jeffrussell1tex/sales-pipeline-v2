@@ -344,9 +344,11 @@ test('THE GUARD — unassignedLeadsVisibleToReps exists in BOTH settings.mjs hal
     // And the consumer: leads.mjs must actually read the flag, with the
     // absent-key default pinned to TRUE — an absent key is "never configured"
     // and must reproduce the standing policy, so a deploy changes nothing.
-    const leadsSrc = codeOnly(endpointSrc('leads'));
+    // The read is _leadAccess.mjs's since §0.373: the leads list and the claim requests ask it.
+    const leadsSrc = codeOnly(endpointSrc('_leadAccess'));
+    for (const f of ['leads', 'lead-requests']) assert.ok(codeOnly(endpointSrc(f)).includes('await getUnassignedLeadsVisible(orgId)'), f);
     assert.ok(/unassignedLeadsVisibleToReps\s*\?\?\s*true/.test(leadsSrc),
-        'leads.mjs must read extra.unassignedLeadsVisibleToReps with `?? true` — the absent-key default is the standing policy');
+        '_leadAccess.mjs must read extra.unassignedLeadsVisibleToReps with `?? true` — the absent-key default is the standing policy');
 });
 
 test('THE GUARD — unassignedDealsVisibleToReps exists in BOTH settings.mjs halves and the deal read (_dealAccess.mjs) reads it, OFF when absent', () => {

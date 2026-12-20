@@ -65,7 +65,7 @@ mock.module(new URL('../../netlify/functions/dispatch-automations.mjs', import.m
 
 const { handler } = await import('../../netlify/functions/opportunities.mjs');
 const { db } = await import('../../db/index.js');
-const { opportunities, users, contacts, settings: settingsTable } = await import('../../db/schema.js');
+const { opportunities, users, contacts, leads, settings: settingsTable } = await import('../../db/schema.js');
 const { eq } = await import('drizzle-orm');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 
@@ -92,6 +92,7 @@ const cleanup = async () => {
         await db.delete(users).where(eq(users.orgId, o));
         await db.delete(settingsTable).where(eq(settingsTable.orgId, o));
         await db.delete(contacts).where(eq(contacts.orgId, o));
+        await db.delete(leads).where(eq(leads.orgId, o));
     }
 };
 
@@ -121,6 +122,24 @@ test('cross-tenant write — A cannot overwrite B\'s opportunity via PUT with B\
     const row = await rowOf('opp_B1');
     assert.equal(row.opportunityName, 'B Deal', 'B\'s opportunity must be unchanged by A');
     assert.equal(row.orgId, B);
+});
+
+// ── A convert's lead (state §0.373) ──────────────────────────────────────────
+
+test('§0.373: a deal made from a lead marks it Converted, dated, with the deal; a colleague\'s lead and another org\'s are left, the deal kept', async () => {
+    await db.insert(leads).values([
+        { id: 'itest_opps_l1', orgId: A, firstName: 'Mine', status: 'Qualified', ownerId: REP_A },
+        { id: 'itest_opps_l2', orgId: A, firstName: 'Theirs', status: 'Qualified', ownerId: 'usr_itest-opps-else' },
+        { id: 'itest_opps_l3', orgId: B, firstName: 'Elsewhere', status: 'Qualified', ownerId: null },
+    ]);
+    const leadOf = async (id) => (await db.select().from(leads).where(eq(leads.id, id)))[0];
+    const asRep = (e) => ({ ...e, headers: { ...e.headers, 'x-test-role': 'User' } });
+    for (const [n, marked] of [[1, true], [2, false], [3, false]]) {
+        const res = await handler(asRep(ev(A, 'POST', { id: 'opp_conv' + n, opportunityName: 'Conv ' + n, account: 'Acme', stage: 'Discovery', fromLeadId: 'itest_opps_l' + n })));
+        assert.equal(res.statusCode, 201, res.body);
+        const lead = await leadOf('itest_opps_l' + n);
+        assert.deepEqual([JSON.parse(res.body).lead?.id ?? null, lead.status, !!lead.convertedAt], marked ? [lead.id, 'Converted', true] : [null, 'Qualified', false], 'lead ' + n);
+    }
 });
 
 // ── The single-record PUT merge (the audit's third face, closed) ─────────────

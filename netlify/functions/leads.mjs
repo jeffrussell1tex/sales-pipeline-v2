@@ -18,6 +18,7 @@ import {
 import { deletionAudit } from './_audit.mjs';
 import { settings as settingsTable, activities as activitiesTable } from '../../db/schema.js';
 import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
+import { getUnassignedLeadsVisible } from './_leadAccess.mjs';   // the org's switch, shared with the claim requests (state §0.373)
 
 // The default rules are an org that stored none. A read that failed throws, to the
 // request's 500 (state §0.292): by the defaults it stored a score the org's own rules
@@ -25,19 +26,6 @@ import { scoreLead, DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 async function getLeadScoring(orgId) {
     const [row] = await db.select().from(settingsTable).where(eq(settingsTable.orgId, orgId));
     return row?.extra?.leadScoring || DEFAULT_LEAD_SCORING;
-}
-
-// Read-side policy: may reps see unassigned leads? Admin-set, org-wide,
-// default TRUE — an absent key means "never configured" and must reproduce the
-// standing policy (unassigned visible to everyone), so flipping this on deploy
-// changes nothing for any existing org.
-//
-// This flag decides what a rep is SHOWN, so a failed read must not silently pick
-// a fail direction in either sense; it throws to the handler's outer catch and the
-// request 500s instead of guessing.
-async function getUnassignedLeadsVisible(orgId) {
-    const [row] = await db.select().from(settingsTable).where(eq(settingsTable.orgId, orgId));
-    return row?.extra?.unassignedLeadsVisibleToReps ?? true;
 }
 
 async function scoreColumns(orgId, lead, cfg) {

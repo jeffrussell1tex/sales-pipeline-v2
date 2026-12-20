@@ -45,8 +45,8 @@ const open = (deal = DEAL, { settings = SETTINGS, answer, size, ...more } = {}) 
     const { DealWindow, AppProvider } = app();
     const st = { saves: [], asked: [], taken: 0, closed: 0, props: {}, pg };
     const ctx = { settings, userRole: 'Admin', canSeeAll: true, myIdHere: 'usr_r', activeOrgId: 'org_a', escapeBlocked: () => false, opportunities: [], visibleAllPipelines: deal ? [deal] : [], accounts: [ACME], contacts: [DANA], tasks: [], activities: [],
-        isMobile: false, currentUser: 'Rae Rep', loads: READ, openMeetingPrep() {}, setOpportunities() {}, showConfirm() {} };   // a record's window opens once its lists were read
-    st.screen = mount(() => createElement(AppProvider, { value: ctx }, createElement(DealWindow, { opportunity: deal, settings, accounts: [ACME], contacts: [DANA], pipelines: [{ id: 'default', name: 'Sales' }], activePipelineId: 'default',
+        isMobile: false, currentUser: 'Rae Rep', loads: READ, openMeetingPrep() {}, setOpportunities() {}, showConfirm() {}, setAccounts: (f) => { ctx.accounts = f(ctx.accounts); } };   // a record's window opens once its lists were read
+    st.screen = mount(() => createElement(AppProvider, { value: ctx }, createElement(DealWindow, { opportunity: deal, settings, accounts: ctx.accounts, contacts: [DANA], pipelines: [{ id: 'default', name: 'Sales' }], activePipelineId: 'default',
         activities: [], tasks: [], currentUser: 'Rae Rep', onClose: () => { st.closed++; }, onSave: (f) => { st.saves.push(f); return answer?.(st.saves.length); },
         onNewContact: (s) => st.asked.push(s), onMadeContactTaken: () => { st.taken++; st.props = { ...st.props, madeContact: null }; }, onSaveActivity: async () => ({ ok: true }), ...more, ...st.props })));
     return st;
@@ -92,6 +92,34 @@ test('DW1 the Sales Rep too: picked, lost to an answer that proved nothing and p
     await settled(st.screen.turns());
     st.screen.type(pick(), 'usr_r'); st.screen.submit();
     assert.deepEqual(bodyOf(st.saves[1]), { ownerId: 'usr_r', fromOwnerId: 'usr_r' }, 'REGRESSION: the deal stayed with the member un-picked');
+});
+
+test('§0.373 a convert\'s company no saved account has offers Create as the window opens; a new deal\'s typed one only once the field is open', () => {
+    const offered = (seed) => /Create “Lane Co” as a new account/.test(open(null, { seed }).screen.text());
+    assert.deepEqual([offered({ account: 'Lane Co', fromLeadId: 'lead_1' }), offered({ account: 'Lane Co' }), offered({ account: 'Acme', fromLeadId: 'lead_1' })], [true, false, false]);
+});
+
+test('§0.373 an account made of the name typed keeps the Site Name typed for it, before the press or while it is out; a new deal\'s too', async () => {
+    app().setRequestOrg('org_a');
+    for (const when of ['before', 'while']) {
+        let free; const held = new Promise((r) => { free = r; });
+        const st = open(null, { seed: { account: 'Lane Co', fromLeadId: 'lead_1' } });
+        globalThis.fetch = async (u, o) => { await held; return { ok: true, status: 201, json: async () => ({ account: { ...JSON.parse(o.body), orgId: 'org_a' } }) }; };
+        if (when === 'before') st.screen.type(st.screen.field('Site Name'), 'Baton Rouge');
+        st.screen.press(st.screen.one((n) => n.type === 'button' && /as a new account/.test(st.screen.textOf(n))));
+        if (when === 'while') st.screen.type(st.screen.field('Site Name'), 'Baton Rouge');
+        free(); await settled(st.screen.turns(12));
+        assert.ok(!/as a new account/.test(st.screen.text()) && !/Creating…/.test(st.screen.text()), 'made, and the deal\'s');
+        assert.equal(st.screen.field('Site Name').props.value, 'Baton Rouge', `REGRESSION: typed ${when} the press, wiped unsaid`);
+    }
+    // Another account picked while the Create is out: the pick stands, its own site with it.
+    let free; const held = new Promise((r) => { free = r; });
+    const st = open(null, { seed: { account: 'Lane Co', fromLeadId: 'lead_1' } });
+    globalThis.fetch = async (u, o) => { await held; return { ok: true, status: 201, json: async () => ({ account: { ...JSON.parse(o.body), orgId: 'org_a' } }) }; };
+    st.screen.press(st.screen.one((n) => n.type === 'button' && /as a new account/.test(st.screen.textOf(n))));
+    st.screen.type(st.screen.field('Account *'), 'Acme'); st.screen.type(st.screen.field('Site Name'), 'Acme Yard');
+    free(); await settled(st.screen.turns(12));
+    assert.deepEqual([st.screen.field('Account *').props.value, st.screen.field('Site Name').props.value], ['Acme', 'Acme Yard'], 'REGRESSION: a late Create took the field from the account picked since, its site left on the new one');
 });
 
 test('DW1 a new deal sends its whole form', () => {

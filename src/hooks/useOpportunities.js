@@ -216,12 +216,12 @@ export function useOpportunities(deps) {
             // the same deal — answered already stored if the first landed.
             const newId = enrichedData.id || ('id_' + crypto.randomUUID());
             // No maker sent (state §0.250): who made the deal is the server's, the caller's member name.
-            // A lead's convert names its lead (state §0.253): kept out of the body, and the lead marked Converted once the
-            // deal lands — never before.
+            // A lead's convert names its lead (state §0.253): sent beside the deal, and the server marks it Converted once the deal
+            // is stored (state §0.373) — never before, and whether or not its answer is heard. Never in the deal shown here.
             const { fromLeadId, ...enrichedNew } = enrichedData;
             const newOpp = { ...enrichedNew, id: newId, pipelineId: enrichedNew.pipelineId || activePipeline.id };   // the pipeline picked in the window (state §0.297)
             setOppModalSaving(true); setOppModalError(null);
-            dbFetch('/.netlify/functions/opportunities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newOpp) })
+            dbFetch('/.netlify/functions/opportunities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fromLeadId ? { ...newOpp, fromLeadId } : newOpp) })
                 .then(async res => {
                     // As the edit's (§0.245, §0.261); already stored, an earlier press landed: the list read again.
                     let data = null;
@@ -244,7 +244,7 @@ export function useOpportunities(deps) {
                         }
                     });
                     setShowModal(false); setOppModalError(null);
-                    if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId));
+                    if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId, data?.lead));
                 })
                 .catch(err => { if (!stillOrg(askedOrg)) return; console.error('Failed to save opportunity:', err); setOppModalError(maybeSaid(`"${dealName}"`, 'saved', failureWords(err))); })   // a throw proves nothing (§0.261)
                 .finally(() => setOppModalSaving(false));
@@ -310,7 +310,7 @@ export function useOpportunities(deps) {
             const { fromLeadId, ...enrichedNew } = enriched;   // as the window's create (state §0.253)
             const newOpp = { ...enrichedNew, id: newId, pipelineId: enrichedNew.pipelineId || activePipeline.id };   // the pipeline picked in the window (state §0.297)
             setOpportunities(prev => [...prev, { ...newOpp, orgId: askedOrg }]);   // shown in this org's Mine before its answer (§0.355)
-            const r = await dbWrite('/.netlify/functions/opportunities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newOpp) });
+            const r = await dbWrite('/.netlify/functions/opportunities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fromLeadId ? { ...newOpp, fromLeadId } : newOpp) });
             if (!stillOrg(askedOrg)) return stopped();
             // Already stored: the dialog's earlier press landed — the list read again. One whose answer proves nothing keeps the
             // deal shown (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe), said in the dialog, its id kept for another press.
@@ -323,7 +323,7 @@ export function useOpportunities(deps) {
             if (r.data && r.data.opportunity) setOpportunities(prev => prev.map(o => (o.id === newId ? r.data.opportunity : o)));
             if (!r.landed) deps.onDealElsewhere?.(r.data?.opportunity || newOpp);   // as the window's (state §0.297)
             addAudit('create', 'opportunity', newId, enriched.opportunityName || enriched.account || newId, `Closed Lost: ${lostCategory || lostReason || ''}`);
-            if (fromLeadId) deps.onLeadConverted?.(fromLeadId);
+            if (fromLeadId) deps.onLeadConverted?.(fromLeadId, r.data?.lead);
         }
         setLostReasonModal(null);
         return { ok: true };

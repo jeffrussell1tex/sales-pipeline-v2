@@ -4662,7 +4662,7 @@ const createPicked = async ({ answer, switchOrg = false }) => {
     const did = { said: [], sent: [], picked: [], creating: [] };
     const org = { now: 'org_a' };
     const createAccount = p10Fn('src/components/rails/AccountPicker.jsx', '    const createAccount = async () => {', '\n    };', ['value', 'creating', 'setCreating',
-        'onError', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setAccounts', 'pick', 'landedBefore', 'writeRefusal', 'loadAccounts', 'madeIds'], 'createAccount')(
+        'onError', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setAccounts', 'made', 'landedBefore', 'writeRefusal', 'loadAccounts', 'madeIds'], 'createAccount')(
         'Beta Corp', false, (v) => did.creating.push(v), (v) => did.said.push(v), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg),
         readRefusal, failureWords, accounts.set, (a) => did.picked.push(a), landedBefore, writeRefusal, () => { did.reloads = (did.reloads || 0) + 1; }, { current: {} });
     await createAccount();
@@ -10074,8 +10074,8 @@ const p12fxLLoad = async ({ answer, switchAt = false, cancel = false }) => {
     // reads the list again through it); the effect calls it with its own `mine`.
     const load = `${between(p12fxLLeads(), '    const loadRequests = useCallback(', '\n    }, []);')}\n    }, []);`;
     const body = between(p12fxLLeads(), '        let cancelled = false;\n        const askedOrg = requestOrg();', '\n    }, [loadRequests]);');
-    cleanup = new Function('dbFetch', 'requestOrg', 'stillOrg', 'readRefusal', 'failureWords', 'setLeadRequests', 'setRequestsError', 'setRequestsLanded', 'useCallback', `${load}\n${body}`)(
-        fetch, () => org.now, (o) => o === org.now, readRefusal, failureWords, (v) => did.lists.push(v), (v) => did.errors.push(v), (v) => did.landed.push(v), (f) => f);
+    cleanup = new Function('dbFetch', 'requestOrg', 'stillOrg', 'readRefusal', 'failureWords', 'setRequestsRead', 'setRequestsError', 'setRequestsLanded', 'useCallback', 'requestsChanged', `${load}\n${body}`)(
+        fetch, () => org.now, (o) => o === org.now, readRefusal, failureWords, (v) => did.lists.push(v), (v) => did.errors.push(v), (v) => did.landed.push(v), (f) => f, { current: 0 });
     await settle();
     return { ...did, org };
 };
@@ -10114,7 +10114,7 @@ const p12fxLPress = async (name, deps, args, { answer, switchAt = false, leadReq
     };
     const fn = new Function('requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'sayClaim', 'setLeadRequests', 'leadRequests', 'reps', 'setLeads',
         'refusalWords', 'heardRefusal', 'landedBefore', 'maybeSaid', 'loadRequests', 'heldRequestIds',
-        `return ${fnSrc};`)(() => org.now, (o) => o === org.now, fetch, readRefusal, failureWords, (id, w) => did.said.push([id, w]),
+        `const useCallback = (f) => f;\n${between(s, '    const takeResolved = useCallback(', '\n    }, [reps, setLeads]);')}\n    }, [reps, setLeads]);\nreturn ${fnSrc};`)(() => org.now, (o) => o === org.now, fetch, readRefusal, failureWords, (id, w) => did.said.push([id, w]),
         did.lists.set, leadRequests, [{ id: 'usr_2', name: 'Karen' }], did.leads.set,
         refusalWords, heardRefusal, landedBefore, maybeSaid, () => { did.reloads += 1; }, held);
     await fn(...args);
@@ -10171,7 +10171,7 @@ test('§0.262 Part 6: a lead Request pressed again after an answer that proved n
     assert.ok(other.ids[0] !== next.ids[0], 'another lead: another id');
     // Approve / Deny answered already done (code \'already\'): done — the requests read again, the server\'s words said, never "not approved".
     for (const [action, verb] of [['approve', 'approved'], ['deny', 'denied']]) {
-        const r = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests', ['lcr_1', action],
+        const r = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests, takeResolved', ['lcr_1', action],
             { answer: onceOf(409, { error: `This request was already ${verb}.`, code: 'already' }), leadRequests: P12FXL_REQ });
         assert.deepEqual([r.said, r.reloads], [[['l1', `This request was already ${verb}. Reload the page to see the lead as stored.`]], 1], `REGRESSION: ${verb} said as not done`);
     }
@@ -10182,36 +10182,36 @@ test('Part 12 fixes (L): Leads\' Cancel request and Approve / Deny — refusals 
     for (let i = 0; i < p12bRefused().length; i++) {
         const words = p12bRefused()[i][1];
         // Moved in §0.262 (the unknown-save rule, Part 3): only the server's own refusal (the first) is "not"; any other may have.
-        const c = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer: p12bRefused()[i][0], leadRequests: P12FXL_REQ });
+        const c = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer: p12bRefused()[i][0], leadRequests: P12FXL_REQ });
         const cancelSaid = i === 0 ? `Request not cancelled: ${words}` : `The request may have been cancelled — reload the page to see whether it was: ${words}`;
         assert.deepEqual([c.said, c.lists.value], [[['l1', cancelSaid]], P12FXL_REQ], `REGRESSION: ${words}`);
         for (const [action, verb] of [['approve', 'approved'], ['deny', 'denied']]) {
-            const r = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests', ['lcr_1', action], { answer: p12bRefused()[i][0], leadRequests: P12FXL_REQ });
+            const r = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests, takeResolved', ['lcr_1', action], { answer: p12bRefused()[i][0], leadRequests: P12FXL_REQ });
             const said = i === 0 ? `Request not ${verb}: ${words}` : `The request may have been ${verb} — reload the page to see whether it was: ${words}`;
             assert.deepEqual([r.said, r.lists.value, r.leads.value[0].ownerId], [[['l1', said]], P12FXL_REQ, null], `REGRESSION: ${verb} — ${words}`);
         }
     }
-    const cancelled = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer: onceOf(200, {}), leadRequests: P12FXL_REQ });
+    const cancelled = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer: onceOf(200, {}), leadRequests: P12FXL_REQ });
     assert.deepEqual([cancelled.said, cancelled.lists.value], [[], []]);
     // §0.279: a Cancel refused because a manager resolved the request since (a 409 in the server's words, the request as
     // stored) shows the request as it stands — never still pending with its Cancel; an approve that landed shows the lead
     // as the rep's, as a landed Approve does (the review); the words send the rep to a reload for the lead as stored.
-    const resolved = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer: onceOf(409, { error: 'This request was approved since — resolved requests are history. Nothing was cancelled.', leadRequest: { id: 'lcr_1', leadId: 'l1', requesterId: 'usr_2', status: 'approved' } }), leadRequests: P12FXL_REQ });
+    const resolved = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer: onceOf(409, { error: 'This request was approved since — resolved requests are history. Nothing was cancelled.', leadRequest: { id: 'lcr_1', leadId: 'l1', requesterId: 'usr_2', status: 'approved' } }), leadRequests: P12FXL_REQ });
     assert.deepEqual([resolved.said, resolved.lists.value, resolved.leads.value[0].ownerId, resolved.leads.value[0].assignedTo], [[['l1', 'Request not cancelled: This request was approved since — resolved requests are history. Nothing was cancelled. Reload the page to see the lead as stored.']], [{ id: 'lcr_1', leadId: 'l1', requesterId: 'usr_2', status: 'approved' }], 'usr_2', 'Karen']);
-    const denied = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer: onceOf(409, { error: 'This request was denied since.', leadRequest: { ...P12FXL_REQ[0], status: 'denied' } }), leadRequests: P12FXL_REQ });
+    const denied = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer: onceOf(409, { error: 'This request was denied since.', leadRequest: { ...P12FXL_REQ[0], status: 'denied' } }), leadRequests: P12FXL_REQ });
     assert.deepEqual([denied.lists.value[0].status, denied.leads.value[0].ownerId], ['denied', null], 'a denied request: shown denied, the lead not given to the rep');
-    for (const [answer] of p12bRefused()) assert.deepEqual((await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer, leadRequests: P12FXL_REQ })).lists.value, P12FXL_REQ, 'only a 409 in words carrying the request changes the list');
-    const switched = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer: onceOf(409, { error: 'x', leadRequest: { id: 'lcr_1', leadId: 'l1', requesterId: 'usr_2', status: 'approved' } }), switchAt: true, leadRequests: P12FXL_REQ });
+    for (const [answer] of p12bRefused()) assert.deepEqual((await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer, leadRequests: P12FXL_REQ })).lists.value, P12FXL_REQ, 'only a 409 in words carrying the request changes the list');
+    const switched = await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer: onceOf(409, { error: 'x', leadRequest: { id: 'lcr_1', leadId: 'l1', requesterId: 'usr_2', status: 'approved' } }), switchAt: true, leadRequests: P12FXL_REQ });
     assert.deepEqual([switched.said, switched.lists.value, switched.leads.value[0].ownerId], [[], P12FXL_REQ, null], 'after an org switch, nothing changed or said');
-    const unread = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests', ['lcr_1', 'approve'], { answer: P11_UNREADABLE(), leadRequests: P12FXL_REQ });
+    const unread = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests, takeResolved', ['lcr_1', 'approve'], { answer: P11_UNREADABLE(), leadRequests: P12FXL_REQ });
     assert.deepEqual(unread.said, [['l1', 'Request approved — Its answer could not be read. Reload the page to see the lead and its requests.']],
         'REGRESSION: a landed Approve, its answer unread, said as nothing (or thrown)');
-    const approved = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests', ['lcr_1', 'approve'],
+    const approved = await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests, takeResolved', ['lcr_1', 'approve'],
         { answer: onceOf(200, { leadRequest: { ...P12FXL_REQ[0], status: 'approved' } }), leadRequests: P12FXL_REQ });
     assert.deepEqual([approved.said, approved.leads.value[0].ownerId, approved.leads.value[0].assignedTo, approved.lists.value[0].status], [[], 'usr_2', 'Karen', 'approved']);
     for (const answer of [onceOf(500, { error: 'x' }), UNSENT()]) {
-        assert.deepEqual((await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, reps, setLeads', ['lcr_1'], { answer, switchAt: true, leadRequests: P12FXL_REQ })).said, []);
-        assert.deepEqual((await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests', ['lcr_1', 'deny'], { answer, switchAt: true, leadRequests: P12FXL_REQ })).said, []);
+        assert.deepEqual((await p12fxLPress('cancelRequest', 'leadRequests, sayClaim, takeResolved', ['lcr_1'], { answer, switchAt: true, leadRequests: P12FXL_REQ })).said, []);
+        assert.deepEqual((await p12fxLPress('resolveRequest', 'reps, setLeads, leadRequests, sayClaim, loadRequests, takeResolved', ['lcr_1', 'deny'], { answer, switchAt: true, leadRequests: P12FXL_REQ })).said, []);
     }
     // The press notice's title: the lead as the panel names it.
     const titleOf = new Function(`${between(p12fxLLeads(), 'const claimTitleOf = ', '\n};')}\n}; return claimTitleOf;`)();
@@ -10234,8 +10234,8 @@ test('Part 12 fixes (L): WIRING — Leads\' claim requests: the panel says a fai
     assert.ok(between(s, 'const TriageView = (', '=> {').includes('leadRequests, requestsError, requestLead'));
     assert.ok(s.includes("    const [requestsError, setRequestsError] = useState('');"));
     assert.ok(s.includes('        setPressNotices(list => [...list, pressNoticeOf(claimTitleOf(allLeads, leadId), words)]);'), 'a press notice, titled by the lead');
-    const presses = between(s, '    const sayClaim = useCallback(', '    const convertLead = useCallback(');
-    assert.ok(!presses.includes('setUndoToast'), 'REGRESSION: a claim refusal on the one-slot toast a later toast replaces');
+    const presses = between(s, '    const heldRequestIds = useRef(', '    const openConvert = useCallback(');   // moved in §0.373: sayClaim stands above the lead's own saves, which say theirs through it
+    assert.ok(!s.includes('setUndoToast'), 'REGRESSION: a refusal on the one-slot toast a later toast replaces');
     assert.ok(!/Request not (sent|cancelled|resolved)\.'|b\?\.error|\.message\b/.test(presses), 'REGRESSION: the old words, or a raw message');
     // Moved in §0.262 (the unknown-save rule): each refusal's body read once and said in refusalWords' words — the server's
     // own refusal or the may-have sentence; each failure in failureWords' words inside the may-have sentence.
@@ -12208,7 +12208,7 @@ test('Part 12 fixes, round 3 (L3): WIRING — LeadsTab holds the landed flag and
     const s = code(read(P12FXL3_LEADS));
     const main = between(s, 'export default function LeadsTab() {', '\n}\n');
     order(main, "    const [requestsError, setRequestsError] = useState('');", '    const [requestsLanded, setRequestsLanded] = useState(false);',
-        '            setLeadRequests(data.leadRequests);\n            setRequestsError(\'\');\n            setRequestsLanded(true);\n        } catch (e) {');   // moved in §0.262: the read is loadRequests
+        '            setRequestsRead(data.leadRequests);\n            setRequestsError(\'\');\n            setRequestsLanded(true);\n        } catch (e) {');   // moved in §0.262: the read is loadRequests
     assert.equal(count(main, 'setRequestsLanded('), 1, 'set once, where the list lands — never on a failure');
     assert.equal(count(main, 'requestsLanded={requestsLanded}'), 2, 'REGRESSION: a view never told whether the list landed');
     assert.ok(between(main, '<TriageView', '/>').includes('requestsLanded={requestsLanded}'));

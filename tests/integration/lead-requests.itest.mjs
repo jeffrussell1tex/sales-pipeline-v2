@@ -49,7 +49,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 
 const { handler } = await import('../../netlify/functions/lead-requests.mjs');
 const { db } = await import('../../db/index.js');
-const { leadClaimRequests, leads, users } = await import('../../db/schema.js');
+const { leadClaimRequests, leads, users, settings: settingsTable } = await import('../../db/schema.js');
 const { eq } = await import('drizzle-orm');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 
@@ -80,6 +80,7 @@ const cleanup = async () => {
         await db.delete(leadClaimRequests).where(eq(leadClaimRequests.orgId, o));
         await db.delete(leads).where(eq(leads.orgId, o));
         await db.delete(users).where(eq(users.orgId, o));
+        await db.delete(settingsTable).where(eq(settingsTable.orgId, o));
     }
 };
 
@@ -113,6 +114,19 @@ test('requesting an already-assigned lead is refused', async () => {
     const res = await handler(asRep(ev(A, 'POST', { id: 'lreq_owned', leadId: 'lreq_lead_owned' })));
     assert.equal(res.statusCode, 409);
     assert.equal(await requestRow('lreq_owned'), undefined, 'no request row may be written');
+});
+
+test('§0.373: a colleague\'s lead, no lead, another org\'s and one the org hides from reps are one answer to a rep', async () => {
+    await db.insert(leads).values({ id: 'lreq_lead_b', firstName: 'B', status: 'New', ownerId: null, orgId: B });
+    const ask = async (leadId) => { const r = await handler(asRep(ev(A, 'POST', { id: 'lreq_same', leadId }))); return [r.statusCode, r.body]; };
+    const first = await ask('lreq_lead_owned');
+    assert.equal(first[0], 409);
+    for (const id of ['lreq_lead_none', 'lreq_lead_b']) assert.deepEqual(await ask(id), first, id);
+    await db.insert(settingsTable).values({ id: A, orgId: A, extra: { unassignedLeadsVisibleToReps: false } });
+    assert.deepEqual(await ask('lreq_lead_pool2'), first, 'hidden from reps by the org\'s switch');
+    await db.delete(settingsTable).where(eq(settingsTable.orgId, A));
+    assert.equal(await requestRow('lreq_same'), undefined, 'nothing written');
+    assert.equal((await handler(ev(A, 'POST', { id: 'lreq_same', leadId: 'lreq_lead_none' }))).statusCode, 404, 'an Admin is told');
 });
 
 test('a duplicate pending request by the same rep is refused; a second REP may still request', async () => {

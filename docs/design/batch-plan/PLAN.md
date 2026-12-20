@@ -49,7 +49,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred)** | Claude | L | 9 |
 | 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred)** | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; its column on the shared database 20 Dec)** | Claude | L | 13 |
-| 35 | Leads tab and lead requests | Claude | L | 11 |
+| 35 | Leads tab and lead requests — **built 20 Dec (§0.373; harness deferred)** | Claude | L | 11 |
 | 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
 | 38 | Pipeline tab follow-ups, board drags and the selection rule | Claude | L | 15 |
@@ -694,17 +694,17 @@ From Jeff: Convert's account offer.
 
 **Decided 19 Dec (Jeff; ANSWERS-2.md, "Steps 33 to 35"):** converting a converted lead asks first; "See all" and the Cockpit's search work and "···" is removed; a bulk action acts only on ticked rows in view (step 38 too).
 
-- `4.2/convert-after-org-switch` — A convert's deal answered after an org switch leaves its lead unconverted, nothing said; a thrown request marks nothing either *(§4.2 line 1821)*
-- `4.2/convert-account-typed` — A convert's Account is the lead's company as typed; a company with no saved account is refused at Save *(§4.2 line 1822)* Decided 15 Dec: ANSWERS-2.md Q11 A.
-- `4.2/bulk-convert-miscount` — Bulk Convert's note miscounts when a Converted (or unlisted) lead is ticked *(§4.2 line 1823)*
-- `4.3/dead-leads-see-all` — Leads' "See all" has a pointer and no handler *(§4.3 line 2721)*
-- `4.3/lead-row-refusal-on-undo-toast` — Lead row's Save and Delete say a refusal on the one-slot undo toast instead of a press notice *(§4.3 line 3159)*
-- `4.8/lead-request-drawn-pending` — A manager's Approve or Deny, refused because another press resolved the request, leaves it drawn pending with buttons until a reload *(§4.8 line 5085)*
-- `4.8/cockpit-search-label` — The Leads Cockpit's 'Search leads…' is a <span>, not a field *(§4.8 line 5271)*
-- `4.8/cockpit-dots-button` — The Leads Cockpit's '···' button does nothing *(§4.8 line 5298)*
-- `4.6/lead-requests-answers` — lead-requests.mjs POST tells a withheld lead apart from none (409 vs 404); its GET answers a Dispatcher only their own *(§4.6 line 3757 (Left by §0.298 (f)))*
-- `4.4/convert-converted-lead` — A lead row's ↗ and the Cockpit's Convert open a second deal from a lead that is already Converted *(§4.4 line 3306 (Left by §0.343 (p)))*
-- `new/distribute-rail-deactivated-reps` — Leads' Distribute Leads rail counts deactivated members as reps and its Auto-assign can hand them leads (the LeadsTab half of 4.8/deactivated-rep-counts) *(new (critic 3; 4.8/deactivated-rep-counts))*
+- `4.2/convert-after-org-switch` — A convert's deal answered after an org switch leaves its lead unconverted, nothing said; a thrown request marks nothing either *(§4.2 line 1821)* — **done in §0.373**
+- `4.2/convert-account-typed` — A convert's Account is the lead's company as typed; a company with no saved account is refused at Save *(§4.2 line 1822)* Decided 15 Dec: ANSWERS-2.md Q11 A. — **done in §0.373**
+- `4.2/bulk-convert-miscount` — Bulk Convert's note miscounts when a Converted (or unlisted) lead is ticked *(§4.2 line 1823)* — **done in §0.373**
+- `4.3/dead-leads-see-all` — Leads' "See all" has a pointer and no handler *(§4.3 line 2721)* — **done in §0.373**
+- `4.3/lead-row-refusal-on-undo-toast` — Lead row's Save and Delete say a refusal on the one-slot undo toast instead of a press notice *(§4.3 line 3159)* — **done in §0.373**
+- `4.8/lead-request-drawn-pending` — A manager's Approve or Deny, refused because another press resolved the request, leaves it drawn pending with buttons until a reload *(§4.8 line 5085)* — **done in §0.373**
+- `4.8/cockpit-search-label` — The Leads Cockpit's 'Search leads…' is a <span>, not a field *(§4.8 line 5271)* — **done in §0.373**
+- `4.8/cockpit-dots-button` — The Leads Cockpit's '···' button does nothing *(§4.8 line 5298)* — **done in §0.373**
+- `4.6/lead-requests-answers` — lead-requests.mjs POST tells a withheld lead apart from none (409 vs 404); its GET answers a Dispatcher only their own *(§4.6 line 3757 (Left by §0.298 (f)))* — **done in §0.373**
+- `4.4/convert-converted-lead` — A lead row's ↗ and the Cockpit's Convert open a second deal from a lead that is already Converted *(§4.4 line 3306 (Left by §0.343 (p)))* — **done in §0.373**
+- `new/distribute-rail-deactivated-reps` — Leads' Distribute Leads rail counts deactivated members as reps and its Auto-assign can hand them leads (the LeadsTab half of 4.8/deactivated-rep-counts) *(new (critic 3; 4.8/deactivated-rep-counts))* — **done already, §0.366**
 
 ### 36. Scoped run and dev push 4 (after Leads tab) (Jeff)
 

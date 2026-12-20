@@ -311,8 +311,8 @@ test('WIRING: a create keeps its id across presses — the rails, the deal windo
 // Manager cases run in tests/refusal-sweep.test.mjs (moved there with their Part); these are the ones no test ran.
 const stateOf = (v) => { const st = { value: v }; st.set = (x) => { st.value = typeof x === 'function' ? x(st.value) : x; }; return st; };
 const LEADS = 'src/Tabs/LeadsTab.jsx';
-const leadSave = () => new Function('useRef', 'useCallback', 'requestOrg', 'stillOrg', 'setLeads', 'dbWrite', 'setUndoToast', 'maybeSaid',
-    `${between(read(LEADS), '    const assigns = useRef(', '\n    }, [setLeads]);')}\n    }, [setLeads]);\nreturn saveLead;`);
+const leadSave = () => new Function('useRef', 'useCallback', 'requestOrg', 'stillOrg', 'setLeads', 'dbWrite', 'say', 'maybeSaid',
+    `const sayClaim = (id, words) => say({ error: words });\n${between(read(LEADS), '    const assigns = useRef(', '\n    }, [setLeads, sayClaim]);')}\n    }, [setLeads, sayClaim]);\nreturn saveLead;`);   // a press notice since §0.373
 
 test('RUN (Part 3): a lead change refused in the server\'s own words puts back only its own row\'s fields — a bulk press\'s other rows that landed stay; one whose answer proves nothing is kept and said as maybe', async () => {
     const run = (answers, org = { now: 'org_a' }) => {
@@ -334,7 +334,7 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     bulk.gates.l1(); await a;
     assert.deepEqual(bulk.leads.value, [{ id: 'l1', status: 'New', assignee: '', ownerId: null }, { id: 'l2', status: 'Working', assignee: '', ownerId: 'usr_karen' }],
         'REGRESSION: the whole list put back as it stood before the press — the other row that landed undone (census-B L1)');
-    assert.deepEqual(bulk.toasts, [{ error: 'Lead not saved — Only a manager can assign leads.' }]);
+    assert.deepEqual(bulk.toasts, [{ error: 'Not saved: Only a manager can assign leads.' }]);
     // No answer: kept, said as maybe.
     const lost = run({ l1: LOST });
     const c = lost.save('l1', { status: 'Working' });
@@ -414,9 +414,9 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
     const st = run({ l1: STALE });
     const sp = st.save('l1', KAREN);
     st.gates.l1();
-    assert.deepEqual(await sp, { ok: false, stale: true });
+    assert.deepEqual(await sp, { ok: false, id: 'l1', stale: true, error: STALE.error });
     assert.deepEqual([st.leads.value[0].ownerId, st.leads.value[0].assignedTo], ['usr_bob', 'Bob Rep'], 'REGRESSION: a stale refusal put back the owner the list loaded with');
-    assert.deepEqual(st.toasts, [{ error: `Lead not saved — ${STALE.error}` }]);
+    assert.deepEqual(st.toasts, [{ error: `Not saved: ${STALE.error}` }]);
     const quietStale = run({ l1: STALE });
     const qp = quietStale.save('l1', KAREN, { quiet: 'stale' });
     quietStale.gates.l1(); await qp;
@@ -446,7 +446,7 @@ test('RUN (Part 3): a lead change refused in the server\'s own words puts back o
 
 test('RUN (§0.361): Auto-assign all deals the pool round robin once — held until every save answers; the Cockpit keeps the lead picked, its picker its own', async () => {
     const s = read(LEADS).replace(/\r\n/g, '\n');
-    const head = '<button disabled={empty || busy} onClick={';
+    const head = '<button disabled={empty || busy} onClick={';   // onTally takes the answers since §0.373 (tests/leads-tab.test.mjs LT5)
     const press = new Function('busy', 'pool', 'reps', 'setBusy', 'onSaveLead', 'requestOrg', 'stillOrg', 'onTally', `return ${between(s, head, '} style={{ marginTop:10').slice(head.length)};`);
     const sent = []; const held = []; const gates = []; const tallies = [];
     const pool = ['l1', 'l2', 'l3'].map((id) => ({ id }));
@@ -454,7 +454,7 @@ test('RUN (§0.361): Auto-assign all deals the pool round robin once — held un
     // By id since §0.366: the member, and the owner the pool showed — none — each a quiet press.
     const save = (id, patch, opts) => { sent.push([id, patch.ownerId, patch.fromOwnerId, opts?.quiet]); return new Promise((r) => gates.push(r)); };
     const done = press(false, pool, REPS, (v) => held.push(v), save, () => 'org_a', () => true, (...t) => tallies.push(t))();
-    assert.deepEqual([sent, held], [[['l1', 'usr_a', null, 'stale'], ['l2', 'usr_b', null, 'stale'], ['l3', 'usr_a', null, 'stale']], [true]]);
+    assert.deepEqual([sent, held], [[['l1', 'usr_a', null, true], ['l2', 'usr_b', null, true], ['l3', 'usr_a', null, true]], [true]]);
     gates[0]({ ok: true }); gates[1]({ ok: false, stale: true });
     for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
     assert.deepEqual(held, [true], 'REGRESSION: let go while a save was out — a second press deals the rest to other reps');
@@ -462,12 +462,11 @@ test('RUN (§0.361): Auto-assign all deals the pool round robin once — held un
     for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r));
     assert.deepEqual(held, [true, false], 'then offered again');
     await settled(done);
-    assert.deepEqual(tallies, [[2, 1]], 'one notice: the leads assigned, and the one someone else had assigned meanwhile — left as it is (Q1)');
+    assert.deepEqual(tallies, [[[{ ok: true }, { ok: false, stale: true }, { ok: true }]]], 'the answers handed on once, whole');
     await settled(press(true, pool, REPS, (v) => held.push(v), save, () => 'org_a', () => true, (...t) => tallies.push(t))());
     assert.deepEqual([sent.length, held.length], [3, 2], 'a press while one is out sends nothing');
-    // None stale: nothing said beyond the saves' own; after an org switch: nothing.
+    // After an org switch: nothing.
     const quietRun = async (answers, still) => { const out = []; const g = []; const p = press(false, pool, REPS, () => {}, () => new Promise((r) => g.push(r)), () => 'org_a', still, (...t) => out.push(t))(); g.forEach((r, i) => r(answers[i])); await settled(p); return out; };
-    assert.deepEqual(await quietRun([{ ok: true }, { ok: true }, { ok: true }], () => true), []);
     assert.deepEqual(await quietRun([{ ok: false, stale: true }, { ok: true }, { ok: true }], () => false), [], 'REGRESSION: the tally said in the org switched to');
     assert.ok(s.includes("{busy ? 'Assigning…' : 'Auto-assign all'}"));
     for (const line of ['    const [distributing, setDistributing] = useState(false);', 'busy={distributing} setBusy={setDistributing}', '                        distributing={distributing}\n                        setDistributing={setDistributing}\n'])
@@ -481,10 +480,10 @@ test('RUN (§0.361): Auto-assign all deals the pool round robin once — held un
 });
 
 test('RUN (Part 3): a lead Delete — the server\'s own refusal "Lead not deleted"; any other answer may have deleted it, the row kept', async () => {
-    const del = new Function('useCallback', 'requestOrg', 'stillOrg', 'dbWrite', 'setLeads', 'setUndoToast', 'maybeSaid',
-        `${between(read(LEADS), '    const deleteLead = useCallback(', '\n    }, [setLeads, setUndoToast]);')}\n    }, [setLeads, setUndoToast]);\nreturn deleteLead;`);
+    const del = new Function('useCallback', 'requestOrg', 'stillOrg', 'dbWrite', 'setLeads', 'say', 'maybeSaid',
+        `const sayClaim = (id, words) => say({ error: words });\n${between(read(LEADS), '    const deleteLead = useCallback(', '\n    }, [setLeads, sayClaim]);')}\n    }, [setLeads, sayClaim]);\nreturn deleteLead;`);
     for (const [answer, toast, rows] of [
-        [{ ok: false, status: 403, error: 'Only an Admin can delete leads.', unknown: false }, 'Lead not deleted — Only an Admin can delete leads.', 1],
+        [{ ok: false, status: 403, error: 'Only an Admin can delete leads.', unknown: false }, 'Not deleted: Only an Admin can delete leads.', 1],
         [{ ok: false, status: 502, error: 'The server returned 502.', unknown: true }, 'The lead may have been deleted — reload the page to see whether it was: The server returned 502.', 1],
         [{ ok: true, status: 200 }, null, 0],
     ]) {

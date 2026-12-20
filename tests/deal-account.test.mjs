@@ -412,7 +412,7 @@ test("THE WINDOW: every Save asks dealAccount.js — the Contacts tab's too (D2)
     assert.ok(at('onSelectSite={(site, parent) => { setAccountSearch(parent.name); setFormData(prev => ({ ...prev, account: parent.name, accountId: parent.id, site: site.name })); setSiteSearch(site.name); keptSiteRef.current = null;') > 0, 'a site row too');
     assert.ok(at("onChange={e => { setSiteSearch(e.target.value); handleChange('site', e.target.value); setShowSiteSuggestions(true); keptSiteRef.current = null; }}") > 0, 'a Site Name typed');
     assert.ok(at("onClick={() => { setSiteSearch(s.name); handleChange('site', s.name); setShowSiteSuggestions(false); keptSiteRef.current = null; }}") > 0, 'a Site Name picked');
-    assert.equal(count(m, 'keptSiteRef.current = null;'), 4);
+    assert.equal(count(m, 'keptSiteRef.current = null;'), 5, 'and an account made of the name typed (state §0.373)');
     assert.equal(count(m, '.toLowerCase() === typedAccount.toLowerCase()'), 0, 'REGRESSION: the first account of the name');
     assert.equal(count(m, "(a.name||'').toLowerCase()===t.toLowerCase()"), 0, "REGRESSION: the Contacts tab's own lookup");
     const tab = between(m, "{detailTab === 'contacts' && (", "{detailTab === 'ai-score' && (");

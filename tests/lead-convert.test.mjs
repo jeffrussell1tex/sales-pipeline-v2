@@ -5,8 +5,8 @@
 // 50 ms after the window opened — and the form, taken as it mounts, never had them: the window opened blank. And it
 // marked the lead Converted on the press, before any deal existed: a Cancel left a Converted lead with no deal.
 //   RUN     the deal window's create and the Closed Lost dialog's create: the lead marked once the deal lands, never on a
-//           refusal or after an org switch, its id never in the body; App's markLeadConverted: the lead as the server
-//           stored it, a refusal said
+//           refusal; its id beside the deal, never in the one shown — the server marks it with the deal and hands it back
+//           (§0.373); App's markLeadConverted: that lead taken, else asked for, as the server stored it, a refusal said
 //   WIRING  the convert seeds the window (newDealSeed), the window opens on it and clears it as it opens, and the
 //           convert marks nothing itself
 import { test } from 'node:test';
@@ -42,18 +42,20 @@ const create = async ({ answer, switchOrg = false, formData = SEEDED }) => {
     const handleSave = handleSaveOf()([], opps.set, () => {}, () => {}, () => 'org_a', (o) => o === org,
         async (url, opts) => { did.bodies.push(JSON.parse(opts.body)); if (switchOrg) org = 'org_b'; return answer; },
         dealBody, sentBody, shownRow, readRefusal, failureWords, () => {}, () => {},
-        { onLeadConverted: (id) => { did.order.push('converted'); did.converted.push(id); } }, quiet, maybeSaid, landedBefore, writeRefusal, () => did.order.push('reread'));
+        { onLeadConverted: (id, marked) => { did.order.push('converted'); did.converted.push(id); did.marked = marked; } }, quiet, maybeSaid, landedBefore, writeRefusal, () => did.order.push('reread'));
     handleSave({ ...formData }, null, { id: 'pl_1' }, 'Karen Rep', (v) => { if (v === false) did.order.push('closed'); }, () => {});
     await settle();
-    return did;
+    return { ...did, opps: opps.value };
 };
 
-test('RUN: the deal window\'s create marks the lead once the deal lands — after the window closes, its id never sent', async () => {
-    const r = await create({ answer: answerOf(201, { opportunity: { id: 'x' } }) });
+test('RUN: the deal window\'s create sends its lead\'s id beside the deal, and hands on the lead the server marked — after the window closes', async () => {
+    const r = await create({ answer: answerOf(201, { opportunity: { id: 'x' }, lead: { id: 'lead_1', status: 'Converted' } }) });
+    assert.deepEqual(r.marked, { id: 'lead_1', status: 'Converted' }, 'the lead as the server marked it (§0.373)');
     assert.deepEqual(r.converted, ['lead_1'], 'REGRESSION (§0.253): the lead marked before, or without, its deal');
     assert.deepEqual(r.order, ['closed', 'converted'], 'the deal landed and the window closed first');
     assert.equal(r.bodies.length, 1);
-    assert.ok(!('fromLeadId' in r.bodies[0]), 'the lead id is the screen\'s, never the deal\'s body');
+    assert.equal(r.bodies[0].fromLeadId, 'lead_1', 'REGRESSION (§0.373): a convert whose answer was lost left its lead unmarked');
+    assert.ok(r.opps.length === 1 && r.opps.every((o) => !('fromLeadId' in o)), 'never in the deal shown');
     assert.equal(r.bodies[0].opportunityName, 'Ada Lane — Lane Co');
 });
 
@@ -88,15 +90,15 @@ const lost = async (answer) => {
     const did = { bodies: [], converted: [] };
     const fn = lostSaveOf()([], opps.set, () => 'org_a', () => true,
         async (url, opts) => { did.bodies.push(JSON.parse(opts.body)); return answer; },
-        dealBody, sentBody, shownRow, () => {}, { onLeadConverted: (id) => did.converted.push(id) }, maybeSaid, () => did.converted.push('reread'), leaveOut, LEFT_OUT);
+        dealBody, sentBody, shownRow, () => {}, { onLeadConverted: (id, marked) => { did.converted.push(id); did.marked = marked; } }, maybeSaid, () => did.converted.push('reread'), leaveOut, LEFT_OUT);
     const out = await fn({ ...SEEDED, stage: 'Closed Lost', id: 'id_new' }, null, 'Price', 'Budget', { id: 'pl_1' }, 'Karen Rep', () => {});
-    return { ...did, out };
+    return { ...did, out, opps: opps.value };
 };
 
 test('RUN: a converted lead\'s deal saved Closed Lost marks the lead once it lands; a refusal marks nothing', async () => {
-    const ok = await lost({ ok: true, status: 201, error: null, data: { opportunity: { id: 'id_new' } } });
-    assert.deepEqual(ok.converted, ['lead_1']);
-    assert.ok(!('fromLeadId' in ok.bodies[0]));
+    const ok = await lost({ ok: true, status: 201, error: null, data: { opportunity: { id: 'id_new' }, lead: { id: 'lead_1', status: 'Converted' } } });
+    assert.deepEqual([ok.converted, ok.marked], [['lead_1'], { id: 'lead_1', status: 'Converted' }]);
+    assert.ok(ok.bodies[0].fromLeadId === 'lead_1' && ok.opps.every((o) => !('fromLeadId' in o)), 'beside the deal sent, never in the one shown (§0.373)');
     assert.deepEqual(ok.out, { ok: true });
     const no = await lost({ ok: false, status: 409, error: 'Refused' });
     assert.deepEqual(no.converted, []);
@@ -105,8 +107,19 @@ test('RUN: a converted lead\'s deal saved Closed Lost marks the lead once it lan
 
 // ── RUN: App's markLeadConverted ────────────────────────────────────────────
 
-const markOf = () => new Function('requestOrg', 'stillOrg', 'dbWrite', 'setUndoToast', 'setLeads',
-    `${between(code(read('src/App.jsx')), '    const markLeadConverted = async (leadId) => {', '\n    };')}\n    };\nreturn markLeadConverted;`);
+const markOf = () => new Function('requestOrg', 'stillOrg', 'dbWrite', 'say', 'setLeads', 'pressNoticeOf', 'maybeSaid',
+    `const setPressNotices = (f) => f([]).forEach((n) => say(n));\n${between(code(read('src/App.jsx')), '    const markLeadConverted = async (leadId, marked = null) => {', '\n    };')}\n    };\nreturn (id, marked) => markLeadConverted(id, marked);`)
+
+const noticeOf = (title, words) => ({ title, words });
+test('RUN (§0.373): markLeadConverted takes the lead the deal\'s create marked and asks nothing; another\'s is not taken', async () => {
+    const leads = stateOf([{ id: 'lead_1', status: 'Qualified' }, { id: 'lead_2', status: 'New' }]);
+    const sent = [];
+    const mark = markOf()(() => 'org_a', () => true, async (url) => { sent.push(url); return { ok: true, data: {} }; }, () => {}, leads.set, noticeOf, maybeSaid);
+    await mark('lead_1', { id: 'lead_1', status: 'Converted', convertedAt: 'x' });
+    assert.deepEqual([sent, leads.value], [[], [{ id: 'lead_1', status: 'Converted', convertedAt: 'x' }, { id: 'lead_2', status: 'New' }]]);
+    await mark('lead_2', { id: 'lead_9', status: 'Converted' });
+    assert.equal(sent.length, 1, 'asked for itself');
+});
 
 test('RUN: markLeadConverted — the lead through the leads endpoint, as the server stored it; a refusal said, the deal kept', async () => {
     const leads = stateOf([{ id: 'lead_1', status: 'Qualified' }, { id: 'lead_2', status: 'New' }]);
@@ -114,7 +127,7 @@ test('RUN: markLeadConverted — the lead through the leads endpoint, as the ser
     const toasts = [];
     const stored = { id: 'lead_1', status: 'Converted', convertedAt: '2026-11-16' };
     await markOf()(() => 'org_a', () => true, async (url, opts) => { sent.push([url, opts.method, JSON.parse(opts.body)]); return { ok: true, data: { lead: stored } }; },
-        (t) => toasts.push(t), leads.set)('lead_1');
+        (t) => toasts.push(t), leads.set, noticeOf, maybeSaid)('lead_1');
     assert.deepEqual(sent, [['/.netlify/functions/leads?id=lead_1', 'PUT', { id: 'lead_1', status: 'Converted' }]], 'only the status: the server stamps convertedAt');
     assert.deepEqual(leads.value[0], stored);
     assert.equal(leads.value[1].status, 'New');
@@ -122,13 +135,16 @@ test('RUN: markLeadConverted — the lead through the leads endpoint, as the ser
 
     const before = stateOf([{ id: 'lead_1', status: 'Qualified' }]);
     await markOf()(() => 'org_a', () => true, async () => ({ ok: false, error: 'Only managers and admins can change lead assignment.' }),
-        (t) => toasts.push(t), before.set)('lead_1');
+        (t) => toasts.push(t), before.set, noticeOf, maybeSaid)('lead_1');
     assert.equal(before.value[0].status, 'Qualified', 'a refusal changes nothing on screen');
-    assert.match(toasts[0].error, /^The deal was saved; its lead was not marked Converted — Only managers/);
+    assert.equal(toasts[0].title, 'The deal was saved');   // a notice that stays (§0.373)
+    assert.match(toasts[0].words, /^Its lead was not marked Converted: Only managers/);
+    await markOf()(() => 'org_a', () => true, async () => ({ ok: false, unknown: true, error: 'The server returned 502.' }), (t) => toasts.push(t), before.set, noticeOf, maybeSaid)('lead_1');
+    assert.equal(toasts[1].words, 'Its lead may have been marked Converted — reload the page to see whether it was: The server returned 502.');
 
     const switched = stateOf([{ id: 'lead_1', status: 'Qualified' }]);
     const toastsAfter = [];
-    await markOf()(() => 'org_a', () => false, async () => ({ ok: false, error: 'x' }), (t) => toastsAfter.push(t), switched.set)('lead_1');
+    await markOf()(() => 'org_a', () => false, async () => ({ ok: false, error: 'x' }), (t) => toastsAfter.push(t), switched.set, noticeOf, maybeSaid)('lead_1');
     assert.deepEqual(toastsAfter, [], 'an answer after an org switch says nothing in the new org');
 });
 
@@ -136,7 +152,7 @@ test('RUN: markLeadConverted — the lead through the leads endpoint, as the ser
 
 test('WIRING: the convert seeds the window and marks nothing itself', () => {
     const t = code(read('src/Tabs/LeadsTab.jsx'));
-    const fn = between(t, '    const convertLead = useCallback((lead) => {', '    }, [');
+    const fn = between(t, '    const openConvert = useCallback((lead) => {', '    }, [');   // convertLead asks first of a Converted one (§0.373, tests/leads-tab.test.mjs LT4)
     assert.ok(fn.includes('setNewDealSeed({ ...oppSeed, fromLeadId: normalized.id });'));
     const [e, s, o] = ['setEditingOpp(null);', 'setNewDealSeed(', 'setShowModal(true);'].map((x) => fn.indexOf(x));
     assert.ok(e >= 0 && e < s && s < o, 'the seed before the window opens (each present: an indexOf of -1 passes an order alone)');
@@ -144,28 +160,7 @@ test('WIRING: the convert seeds the window and marks nothing itself', () => {
     assert.ok(!fn.includes('setTimeout'), 'REGRESSION (§0.253): the seed set after the form was taken');
 });
 
-test('WIRING: the bulk Convert converts one lead at a time — the first, the rest kept selected and said', () => {
-    const t = code(read('src/Tabs/LeadsTab.jsx'));
-    const bulk = between(t, '                                    const isSel = (l) => !!selected[l.id];', '}}>Convert to opportunity</span>');
-    // The first in the table's order (the shown rows, sorted by score), then any selected and hidden; never a lead already
-    // Converted (the round-2 review: first-checked order, a hidden lead, and a lead converted twice).
-    assert.ok(bulk.includes('const shownSel = allForTable.filter(isSel);'));
-    assert.ok(bulk.includes("const picked = [...shownSel, ...leads.filter(l => isSel(l) && !shownSel.includes(l))].filter(l => l.status !== 'Converted');"));
-    assert.ok(bulk.includes('convertLead(picked[0]);') && !bulk.includes('forEach'), 'REGRESSION (§0.253\'s review): a loop seeded every lead into one window and kept the last');
-    // Every other selected id stays selected — one outside this list (a scope switched, a lead deleted) too (the last review).
-    assert.ok(bulk.includes('const restSel = Object.fromEntries(Object.keys(selected).filter(id => selected[id] && id !== picked[0].id).map(id => [id, true]));'));
-    assert.ok(bulk.includes('setSelected(restSel);'), 'the rest stay selected');
-    assert.ok(bulk.includes("const others = kept === 1 ? 'the other stays selected; convert it' : `the other ${kept} stay selected; convert each`;"), 'the count of those kept');
-    assert.ok(bulk.includes('setBulkNote(kept ? { text: `Opened a deal for 1 of ${picked.length} — ${others} after this one.`, forKeys: Object.keys(restSel).sort().join(\'|\') } : null);'), 'and the bar says so, of that selection');
-    assert.ok(bulk.includes("text: leads.some(isSel) ? 'Every lead selected here is Converted already.' : 'No lead selected is in this list.', forKeys: selectedKeys }); return;"), 'nothing to convert, said as it is');
-    // Every other change to the selection retires the note — a box, Assign, its clear, Change status, Clear.
-    assert.equal(t.split('setSelected({}); setBulkNote(null);').length - 1, 4, 'Assign, its clear, Change status and Clear');
-    assert.ok(t.includes('setSelected(s => ({ ...s, [l.id]:!s[l.id] })); setBulkNote(null); }}'), 'a box');
-    // The note is the selection's it was said of: any change to the selection retires it.
-    assert.ok(t.includes("    const selectedKeys = Object.keys(selected).filter(id => selected[id]).sort().join('|');"));
-    assert.ok(t.includes("    const bulkNoteNow = bulkNote && bulkNote.forKeys === selectedKeys ? bulkNote.text : '';"));
-    assert.ok(t.includes('{bulkNoteNow && <span style={{ fontSize:11, opacity:0.85 }}>{bulkNoteNow}</span>}'));
-});
+// The bulk Convert (one lead at a time, the rest kept selected and said) is RUN in tests/leads-tab.test.mjs LT3 since §0.373.
 
 test('WIRING: the window opens on the seed — the form, the Account and Sales Rep text — and clears it as it opens', () => {
     const m = code(read('src/components/modals/OpportunityModal.jsx'));
@@ -189,16 +184,16 @@ test('WIRING: the window opens on the seed — the form, the Account and Sales R
     assert.equal(read('src/App.jsx').split('        newDealSeed, setNewDealSeed,\n').length - 1, 2, 'from the modal state, into the app context');
 });
 
-test('WIRING: both creates keep the lead id out of the body and mark the lead after the deal lands', () => {
+test('WIRING: both creates keep the lead id out of the deal and mark the lead after the deal lands', () => {
     const save = between(HOOK, '    const handleSave = (formData,', '    const completeLostSave');
     const at = save.indexOf('            const { fromLeadId, ...enrichedNew } = enrichedData;');
     assert.ok(at > 0 && save.indexOf('const newOpp = { ...enrichedNew, id: newId, pipelineId: enrichedNew.pipelineId || activePipeline.id };', at) > at);
-    const after = save.indexOf('                    if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId));');
+    const after = save.indexOf('                    if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId, data?.lead));');
     assert.ok(save.indexOf('                    setShowModal(false); setOppModalError(null);', at) >= 0 && after > save.indexOf('                    setShowModal(false); setOppModalError(null);', at), 'after the landed deal closes the window');
     const lostFn = between(HOOK, '    const completeLostSave = async (', '\n    };\n');
-    const la = lostFn.indexOf('            if (fromLeadId) deps.onLeadConverted?.(fromLeadId);');
+    const la = lostFn.indexOf('            if (fromLeadId) deps.onLeadConverted?.(fromLeadId, r.data?.lead);');
     assert.ok(lostFn.includes("addAudit('create', 'opportunity', newId") && la > lostFn.indexOf("addAudit('create', 'opportunity', newId"), 'after the create is stored');
-    assert.equal(HOOK.split('deps.onLeadConverted?.(fromLeadId)').length - 1, 2, 'the two creates, never an edit');
+    assert.equal(HOOK.split('deps.onLeadConverted?.(fromLeadId, ').length - 1, 2, 'the two creates, never an edit');
     const app = code(read('src/App.jsx'));
     assert.ok(app.includes('        get onLeadConverted()     { return _onLeadConvertedRef.current; },') && app.includes('    _onLeadConvertedRef.current = markLeadConverted;'));
 });

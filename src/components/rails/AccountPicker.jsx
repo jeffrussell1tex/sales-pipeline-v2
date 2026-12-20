@@ -24,8 +24,10 @@ import { T } from '../../tokens.js';
 // a deal takes); dropUp, the list opens above the field (New Task's, at the rail's foot).
 // The list shuts when the field loses the focus, as New Task's Account and the Parent field
 // did; a press on a row, on Create or on the list's foot keeps the focus in the field, so a
-// click still lands.
-export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false }) {
+// click still lands. offerCreate (state §0.373; Jeff, Q11: "Offer Create"): a lead's convert opens the field on a company typed
+// on the lead — where no account has that name, Create stands under the field without it being opened. onCreateAccount: what the
+// host does with an account just made of the name typed, where that differs from a pick — the deal window keeps the Site Name.
+export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null }) {
     // accounts + setAccounts come from context so this drops into any component under
     // AppProvider (rails AND prop-driven modals) with no prop-threading, and stays a
     // single source of truth — a newly created account appears everywhere at once.
@@ -57,7 +59,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
     const { shown, more, exact, unlisted } = open && typedKey
         ? pickerRows(listed, value, { keep: filterFn, viaParents: !!onSelectSite, byId })
         : { shown: [], more: 0, exact: null, unlisted: null };
-    const lookup = open && typedKey && !exact ? resolveLink({ text: value, records: accounts }) : null;
+    const lookup = (open || offerCreate) && typedKey && !exact ? resolveLink({ text: value, records: accounts }) : null;
     const merged = lookup && lookup.refusal === 'merged' ? lookup : null;
 
     const pick = (acc, via = null) => {
@@ -66,6 +68,10 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
         else if (onSelectAccount) onSelectAccount(acc);
         setOpen(false);
     };
+
+    // An account made after the field was given another name or pick is listed, and the field left as it now stands (state §0.373).
+    const typedNow = React.useRef(''); typedNow.current = (value || '').trim();
+    const made = (acc, name) => { if (typedNow.current !== name) return; if (!onCreateAccount) { pick(acc); return; } onCreateAccount(acc); setOpen(false); };
 
     const createAccount = async () => {
         const name = (value || '').trim();
@@ -85,7 +91,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
             if (!res.ok) {
                 const body = await res.json().catch(() => null);
                 if (!stillOrg(askedOrg)) return;
-                if (landedBefore(res.status, body)) { loadAccounts && loadAccounts(); pick(newAccount); return; }
+                if (landedBefore(res.status, body)) { loadAccounts && loadAccounts(); made(newAccount, name); return; }
                 const w = writeRefusal(res, body, `The account "${name}"`, 'created');
                 onError && onError(w.unknown ? w.words : `Couldn't create account "${name}". ${w.words}`);
                 return;
@@ -94,7 +100,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
             if (!stillOrg(askedOrg)) return;
             const saved = data.account || { ...newAccount, orgId: askedOrg };   // the org it was sent to: Mine reads it (§0.356)
             setAccounts && setAccounts(prev => [...prev, saved]);
-            pick(saved);
+            made(saved, name);
         } catch (e) {
             if (!stillOrg(askedOrg)) return;
             onError && onError(`The account "${name}" may have been created — reload the page to see whether it was: ${failureWords(e)}`);   // a throw proves nothing (§0.261)
@@ -145,6 +151,15 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
                             )
                         )}
                     </div>
+                </div>
+            )}
+            {offerCreate && !open && lookup?.refusal === 'none' && (
+                <div style={{ marginTop: 4, fontSize: 12, color: T.inkMid, fontFamily: T.sans, overflowWrap: 'anywhere' }}>
+                    No saved account has this name.{' '}
+                    <button type="button" disabled={creating} onClick={createAccount}
+                        style={{ background: 'none', border: 'none', padding: 0, color: T.info, fontSize: 12, fontWeight: 600, fontFamily: T.sans, textAlign: 'left', cursor: creating ? 'default' : 'pointer' }}>
+                        {creating ? 'Creating…' : `➕ Create “${(value || '').trim()}” as a new account`}
+                    </button>
                 </div>
             )}
         </div>

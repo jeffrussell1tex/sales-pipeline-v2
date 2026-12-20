@@ -406,23 +406,19 @@ test('§0.366 WIRING: the task rail\'s quick Complete bar only for a role that m
     const uc = code('src/hooks/useContacts.js');
     assert.ok(uc.includes('resetContactsOnOrgSwitch: resetAllOf(resets),'), 'REGRESSION: the last org\'s save flag held the next org\'s contact rail');
     assert.ok(/const \[contactModalSaving,\s*setContactModalSaving\][^;]*useOrgBoundState\(/.test(uc), 'the flag is org-bound state, in the resets');
-    const lt = code('src/Tabs/LeadsTab.jsx');
-    const pick = lt.slice(lt.indexOf('    const handleRepPick = (rep) => {'), lt.indexOf('        setRepPick(null);\n    };'));
-    assert.ok(pick.includes('if (lead) saveLead(id, { ownerId: rep.id, fromOwnerId: lead.ownerId ?? null });'), 'REGRESSION: a bulk pick handed on a lead assigned since, unseen');
-    assert.ok(pick.includes('saveLead(repPick.leadId, { ownerId: rep.id, fromOwnerId: lead?.ownerId ?? null });'), 'one row\'s pick likewise');
+    // A Leads pick naming the owner each row showed is RUN below (moved in §0.373).
 });
 
 // ── The review of §0.366: each finding held by a behaviour run, where one can be run ─────────────────────────────────
 
-test('DRIVEN (the review of §0.366): a Leads pick or clear reads the owner each lead showed off the org\'s whole list — a lead ticked under All, the scope then Mine, is never sent from none, nor skipped', () => {
+test('DRIVEN (the review of §0.366): a Leads pick or clear names the owner each lead showed; a bulk one the ticked rows in the list alone (§0.373)', () => {
     const lt = code('src/Tabs/LeadsTab.jsx');
-    const handlers = new Function('allLeads', 'leads', 'selected', 'repPick', 'saveLead', 'setSelected', 'setBulkNote', 'setRepPick',
-        `${between(lt, '    const shownLead = (id) =>', '\n    const hot ')}\nreturn { handleRepPick, handleRepClear };`);
+    const handlers = new Function('allLeads', 'ticked', 'repPick', 'saveLead', 'setSelected', 'setBulkNote', 'setRepPick', 'requestOrg', 'stillOrg', 'onBulkAnswers',
+        `${between(lt, '    const shownLead = (id) =>', '\n    const held ')}\n${between(lt, '    const untick = ', '\n    const totalRev')}\nreturn { handleRepPick, handleRepClear };`);
     const ALL = [{ id: 'l1', ownerId: 'usr_karen' }, { id: 'l2', ownerId: null }];
     const press = (repPick, act) => {
         const sent = [];
-        // Mine: the scoped list holds none of them (Karen's lead and the pool lead were ticked under All).
-        const h = handlers(ALL, [], { l1: true, l2: true, gone: true }, repPick, (id, patch) => sent.push([id, patch]), none, none, none);
+        const h = handlers(ALL, ALL, repPick, async (id, patch) => { sent.push([id, patch]); return { ok: true }; }, none, none, none, () => 'org_a', () => true, none);
         act(h);
         return sent;
     };
@@ -431,7 +427,7 @@ test('DRIVEN (the review of §0.366): a Leads pick or clear reads the owner each
         'REGRESSION: a bulk Unassign of Karen\'s lead sent from none — refused as assigned since, nobody changed it');
     assert.deepEqual(press({ mode: 'bulk' }, (h) => h.handleRepPick({ id: 'usr_bob' })),
         [['l1', { ownerId: 'usr_bob', fromOwnerId: 'usr_karen' }], ['l2', { ownerId: 'usr_bob', fromOwnerId: null }]],
-        'REGRESSION: a bulk pick skipped the leads the scope no longer shows');
+        'each row\'s own owner');
     assert.deepEqual(press({ leadId: 'l1' }, (h) => h.handleRepClear()), [['l1', { ownerId: null, fromOwnerId: 'usr_karen' }]], 'one row\'s clear');
     assert.deepEqual(press({ leadId: 'l1' }, (h) => h.handleRepPick({ id: 'usr_bob' })), [['l1', { ownerId: 'usr_bob', fromOwnerId: 'usr_karen' }]], 'one row\'s pick');
 });
@@ -513,9 +509,12 @@ test('DRIVEN (the review of §0.366): Auto-assign\'s tally is one notice in word
     const { pressNoticeOf } = await import('../src/utils/pressNotice.js');
     const { autoAssignTallyWords } = await import('../src/utils/ownerPicks.js');
     const lt = code('src/Tabs/LeadsTab.jsx');
-    const sayOf = new Function('useCallback', 'setPressNotices', 'pressNoticeOf', 'autoAssignTallyWords',
-        `${between(lt, '    const sayTally = useCallback(', '\n    }, [setPressNotices]);')}\n    }, [setPressNotices]);\nreturn sayTally;`);
-    const said = (done, moved) => { let list = []; sayOf((f) => f, (f) => { list = f(list); }, pressNoticeOf, autoAssignTallyWords)(done, moved); return list.map((n) => [n.title, n.words]); };
+    const { bulkRefusedWords } = await import('../src/utils/leadLists.js');
+    const sayOf = new Function('useCallback', 'setPressNotices', 'pressNoticeOf', 'autoAssignTallyWords', 'bulkRefusedWords', 'allLeads', 'claimTitleOf',
+        `${between(lt, '    const sayBulk = useCallback(', '\n    }, [setPressNotices, sayBulk]);')}\n    }, [setPressNotices, sayBulk]);\nreturn sayTally;`);
+    const answers = (done, moved) => [...Array(done).fill({ ok: true }), ...Array(moved).fill({ ok: false, stale: true, error: 'x' }), null];
+    const said = (done, moved) => { let list = []; sayOf((f) => f, (f) => { list = f(list); }, pressNoticeOf, autoAssignTallyWords, bulkRefusedWords, [], () => 'A lead')(answers(done, moved)); return list.map((n) => [n.title, n.words]); };
+    assert.deepEqual(said(2, 0), []);
     assert.deepEqual(said(2, 1), [['Auto-assign', '2 leads assigned. 1 had been assigned by someone else after this list loaded — left as it is.']]);
     assert.deepEqual(said(1, 3), [['Auto-assign', '1 lead assigned. 3 had been assigned by someone else after this list loaded — left as they are.']]);
     // The wiring, read as the code's own JSX: the tab's sayTally to TriageView, TriageView's onTally to the panel.

@@ -295,7 +295,7 @@ test('PF4 the wiring: Mine, the filters and the export by the rule; Apply and Re
     assert.ok(!p.includes('NON_REP_ROLES'), 'the rep roles are read in repFilter.js alone');
     assert.ok(u.includes('const keptNew = { ...newOpp, orgId: askedOrg };') && u.includes('data.opportunity || keptNew'), 'a create\'s kept copy carries its org (Mine reads it)');
     assert.ok(u.includes('setOpportunities(prev => [...prev, { ...newOpp, orgId: askedOrg }]);'), 'the Closed Lost create\'s copy too');
-    assert.ok(u.includes('body: JSON.stringify(newOpp)'), 'the body sent is the deal as typed — the org is the server\'s');
+    assert.equal(u.split('body: JSON.stringify(fromLeadId ? { ...newOpp, fromLeadId } : newOpp)').length - 1, 2, 'the body sent is the deal as typed, and the lead it was made from (§0.373) — the org is the server\'s');
 });
 
 test('PF5: this file is graded by the harness (§0.355)', () => {

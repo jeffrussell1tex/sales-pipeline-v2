@@ -1935,6 +1935,9 @@ export default function OpportunityModal({
                                                     onSelectSite={(site, parent) => { setAccountSearch(parent.name); setFormData(prev => ({ ...prev, account: parent.name, accountId: parent.id, site: site.name })); setSiteSearch(site.name); keptSiteRef.current = null; setShowSiteSuggestions(false); setValidationErrors(prev => { const n = { ...prev }; delete n.account; return n; }); }}
                                                     onError={(msg) => setValidationErrors(prev => { const n = { ...prev }; if (msg) n.account = msg; else delete n.account; return n; })}
                                                     filterFn={(a) => a.accountTier !== 'site'}
+                                                    offerCreate={!!formData.fromLeadId}
+                                                    /* Made of the name typed: a Site Name typed for it stays (state §0.373) — a pick of another account empties it. */
+                                                    onCreateAccount={(acc) => { setAccountSearch(acc.name); setFormData(prev => ({ ...prev, account: acc.name, accountId: acc.id })); keptSiteRef.current = null; setValidationErrors(prev => { const n = { ...prev }; delete n.account; return n; }); }}
                                                     placeholder="Start typing account name…"
                                                 />
                                             )}

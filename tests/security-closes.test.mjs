@@ -166,12 +166,12 @@ test('LEADS: the write controls are the CRM write roles\' alone', () => {
     assert.equal(main.split('canEdit={canEdit}').length - 1, 2, 'both views are told');
 
     const triage = between(s, 'const TriageView = (', 'const CockpitListRow');
-    assert.ok(triage.includes('{canEdit && selCount > 0 && ('), 'the bulk bar');
+    assert.ok(triage.includes('{canEdit && ticked.length + hiddenTicks > 0 && ('), 'the bulk bar');
     assert.ok(triage.includes("{canEdit ? (\n                                        <div onClick={e => { e.stopPropagation(); setSelected("), 'the row checkbox');
     assert.ok(triage.includes(') : !canEdit ? (\n                                            <LeadAssignee name={l.assignee}/>'), 'no Request button');
     assert.ok(triage.includes('{canEdit && <button onClick={e => { e.stopPropagation(); convertLead(l); }}'), 'the row\'s convert');
 
-    const detail = between(s, 'const CockpitDetail = (', 'const CockpitView');
+    const detail = between(s, 'const CockpitDetail = (', 'export const CockpitView');
     assert.ok(detail.includes("{canEdit && <div style={{ display:'flex', gap:6, marginTop:12, flexWrap:'wrap' }}>\n                    <button onClick={() => convertLead && convertLead(lead)}"), 'Convert, Email, Call, Schedule');
     // Moved in §0.249 (the review's round 2): over a requests list that did not load, a rep's unassigned New lead offers
     // no Request — the gate is still canEdit's.

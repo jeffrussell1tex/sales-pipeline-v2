@@ -421,14 +421,16 @@ function App() {
     // A lead becomes Converted once the deal made from it lands (state §0.253; Jeff, 16 Nov: "When the deal saves") —
     // through the leads endpoint, so its own rules hold (who may change the lead); the server stamps convertedAt. It
     // was marked on the Convert press, before any deal existed: a Cancel left a Converted lead with no deal. A refusal
-    // is said, the deal kept.
-    const markLeadConverted = async (leadId) => {
+    // is said, the deal kept. The deal's create marks it on the server and hands it back (`marked`, state §0.373): taken as it
+    // is. None in the answer — not marked there, or a press an earlier one had landed — and it is asked for here.
+    const markLeadConverted = async (leadId, marked = null) => {
         if (!leadId) return;
+        if (marked && marked.id === leadId) { setLeads(prev => prev.map(l => (l.id === leadId ? marked : l))); return; }
         const askedOrg = requestOrg();
         const r = await dbWrite(`/.netlify/functions/leads?id=${encodeURIComponent(leadId)}`, { method: 'PUT', body: JSON.stringify({ id: leadId, status: 'Converted' }) });
         if (!stillOrg(askedOrg)) return;
         // An answer that proves nothing may have marked it (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
-        if (!r.ok) { setUndoToast({ error: r.unknown ? `The deal was saved; ${maybeSaid('its lead', 'marked Converted', r.error)}` : `The deal was saved; its lead was not marked Converted — ${r.error}` }); return; }
+        if (!r.ok) { setPressNotices(list => [...list, pressNoticeOf('The deal was saved', r.unknown ? maybeSaid('Its lead', 'marked Converted', r.error) : `Its lead was not marked Converted: ${r.error}`)]); return; }
         const stored = r.data && r.data.lead;
         setLeads(prev => prev.map(l => (l.id === leadId ? (stored || { ...l, status: 'Converted' }) : l)));
     };
