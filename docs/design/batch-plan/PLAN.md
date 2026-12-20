@@ -58,7 +58,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
 | 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
-| 44 | Account rail, its stale save and twin account names | Claude | L | 15 |
+| 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378; harness deferred); the rail's stale save next, the twins' tell-apart waits for Jeff** | Claude | L | 15 |
 | 45 | Merged-away rails and lookups | Claude | L | 8 |
 | 46 | Account deletes and Undo | Claude | L | 9 |
 | 47 | Contact merge moves every link | Claude | L | 10 |
@@ -869,15 +869,15 @@ After: Accounts and Contacts lists and readers; Deal window fixes and its stale 
 
 From Jeff: Refuse new duplicate names; namesApart words. Decided 15 Dec: ANSWERS-2.md Q22 A (refuse new duplicate names); ANSWERS-2.md Q24 A (the names told apart).
 
-- `4.6/picker-create-no-audit` — An account made by the account picker's Create writes no audit row at all *(§4.6 line 4198)*
-- `4.6/accounts-post-dup-name` — The accounts POST checks no name against the org's (duplicate accounts such as INEOS/Ineos) *(§4.6 line 4199)* Decided 15 Dec: ANSWERS-2.md Q22 A.
+- `4.6/picker-create-no-audit` — An account made by the account picker's Create writes no audit row at all *(§4.6 line 4198)* — **done in §0.378**
+- `4.6/accounts-post-dup-name` — The accounts POST checks no name against the org's (duplicate accounts such as INEOS/Ineos) *(§4.6 line 4199)* Decided 15 Dec: ANSWERS-2.md Q22 A. — **done in §0.378** (the single POST and PUT; the imports in step 106)
 - `4.1/account-rail-escape-stale-stack` — Account rail's Escape listener reads the rail stack of an older render *(§4.1 line 1814)*
 - `4.2/stale-account-rail` — Account rail sends its name (rename cascade copies old name onto deals and contacts) and owner from a stale copy *(§4.2 line 1925)* Decided 15 Dec: ANSWERS-2.md Q9 A.
 - `4.8/account-rail-second-account` — Save on an account rail whose account has left the screen's list creates a second account *(§4.8 line 5206)*
 - `4.8/subaccount-back-empty-rail` — Back from a sub-account's rail to a parent the user can't open shows an empty rail titled '—' *(§4.8 line 5209)*
-- `4.8/twins-picker-create` — The account picker's Create checks only the caller's list, so a rep can create a second account named like another rep's *(§4.8 line 5280)* Decided 15 Dec: ANSWERS-2.md Q22 A.
-- `4.8/twins-rename` — Renaming an account to another account's name runs no duplicate check *(§4.8 line 5282)* Decided 15 Dec: ANSWERS-2.md Q22 A.
-- `4.8/create-off-partial-foot` — With Create off, a partly typed name shows 'isn't a saved account' beside the row that matches it *(§4.8 line 5292)*
+- `4.8/twins-picker-create` — The account picker's Create checks only the caller's list, so a rep can create a second account named like another rep's *(§4.8 line 5280)* Decided 15 Dec: ANSWERS-2.md Q22 A. — **done in §0.378**
+- `4.8/twins-rename` — Renaming an account to another account's name runs no duplicate check *(§4.8 line 5282)* Decided 15 Dec: ANSWERS-2.md Q22 A. — **done in §0.378**
+- `4.8/create-off-partial-foot` — With Create off, a partly typed name shows 'isn't a saved account' beside the row that matches it *(§4.8 line 5292)* — **done in §0.378**
 - `4.2/contact-merge-twin-options` — Two top-level twin accounts read alike in the contact merge's Company options *(§4.2 line 2265)*
 - `4.2/merge-refusal-twin-sites` — Two same-name sub-accounts under one parent read alike in a merge's refusal *(§4.2 line 2282)* Decided 15 Dec: ANSWERS-2.md Q24 A.
 - `4.2/merge-summary-names` — The merge window's summary names a same-name pair alike *(§4.2 line 2287)* Decided 15 Dec: ANSWERS-2.md Q24 A.

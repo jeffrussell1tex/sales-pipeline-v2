@@ -11,7 +11,7 @@ import { parseLocalDate } from '../../utils/dateLocal.js';
 import AccountPicker from './AccountPicker';
 import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
-import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
+import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT, renameTwinOf, nameTakenWords } from '../../utils/pickLink.js';
 import { employeesShown } from '../../utils/accountFacts.js';   // its own column (§0.377)
 import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
@@ -417,6 +417,14 @@ export default function AccountRail() {
         if (parentLink.how === 'untouched') delete saveData.parentAccountId;
         else saveData.parentAccountId = parentLink.id || null;
 
+        // One account of a name (state §0.378; Jeff, 15 Dec, Q22: "A"): a new name, or one changed from the stored, that a live account
+        // of the list has is refused here, nothing sent — before the near-name warning, so "Create anyway" never passes it. One the
+        // list lacks (another rep's) is the server's refusal, said in the same bar. A new account's twin is shown in the warning box,
+        // with Open existing and no Create anyway; a rename's is said in the bar.
+        const nameTwin = renameTwinOf({ accounts: unarchived(accounts || []), name: saveData.name, selfId: isNew ? formData.id : account?.id, storedName: account?.name, isNew });
+        if (nameTwin && isNew) { setDupWarning([{ ...nameTwin, taken: true }]); return; }
+        if (nameTwin) { setSaveError(nameTakenWords({ name: nameTwin.name, canOpen: true })); return; }
+
         if (isNew && !dupWarning) {
             const dups = checkDuplicate(saveData.name);
             if (dups) { setDupWarning(dups); return; }
@@ -696,7 +704,7 @@ export default function AccountRail() {
                 {/* Duplicate warning */}
                 {dupWarning && (
                     <div style={{ background: `${T.warn}18`, border: `1px solid ${T.warn}40`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12 }}>
-                        <div style={{ fontWeight: 700, color: T.warn, fontSize: 12, marginBottom: 4 }}>⚠ Similar account{dupWarning.length > 1 ? 's' : ''} found</div>
+                        <div style={{ fontWeight: 700, color: T.warn, fontSize: 12, marginBottom: 4 }}>{dupWarning.some((d) => d.taken) ? `⚠ ${nameTakenWords({ name: dupWarning[0].name, canOpen: true })}` : `⚠ Similar account${dupWarning.length > 1 ? 's' : ''} found`}</div>
                         {dupWarning.slice(0, 3).map(d => (
                             <div key={d.id} style={{ fontSize: 12, color: T.warn, marginBottom: 2 }}><strong>{d.name}</strong>{d.verticalMarket ? ` · ${d.verticalMarket}` : ''}</div>
                         ))}
@@ -705,10 +713,10 @@ export default function AccountRail() {
                                 style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Open existing
                             </button>
-                            <button onClick={() => { setDupWarning(null); handleSave(); }}
+                            {!dupWarning.some((d) => d.taken) && <button onClick={() => { setDupWarning(null); handleSave(); }}
                                 style={{ padding: '4px 10px', background: T.warn, color: '#fff', border: 'none', borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Create anyway
-                            </button>
+                            </button>}
                             <button onClick={() => setDupWarning(null)}
                                 style={{ padding: '4px 10px', background: '#fff', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Cancel

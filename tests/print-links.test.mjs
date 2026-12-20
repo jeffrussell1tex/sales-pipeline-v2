@@ -1290,7 +1290,7 @@ test('LINKEDIN: every account write that can name the address refuses one that i
     const post = between(a, "if (event.httpMethod === 'POST') {", "if (event.httpMethod === 'PUT') {");
     const put = between(a, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
     order(post, 'const badLinks = data.filter(d => linkedInRefused(d, null)).map(d => d.id);', 'if (badLinks.length) return', 'await bulkInsert({ table: accounts,');
-    order(post, '&& linkedInRefused(data, null)) ' + ONE, 'await db.insert(accounts).values({ ...newRow, orgId })');
+    order(post, '&& linkedInRefused(data, null)) ' + ONE, 'db.insert(accounts).values({ ...newRow, orgId })');   // repointed §0.378: the insert may ride the name's batch
     order(put, 'linkedInRefused(d, storedLink.get(d.id))).map(d => d.id);', 'if (badLinks.length) return', 'await bulkUpsert({');
     order(put, 'if (linkedInRefused(data, prior)) ' + ONE, 'db.insert(accounts).values({ ...mergedPut, orgId })');
     const m = code(read('netlify/functions/merge.mjs'));

@@ -206,7 +206,7 @@ test('DRIVEN (G8): a task\'s reassignment text goes by the id sent and the id la
 
 const ACC = code('src/hooks/useAccounts.js');
 const accSaveOf = new Function('accounts', 'setAccounts', 'setAccountModalError', 'setAccountModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'sentBody', 'shownRow', 'currentOwnerOf',
-    'refusalWords', 'heardRefusal', 'maybeSaid', 'landedBefore', 'failureWords', 'loadAccounts', 'addAudit', 'console', 'branchTiers', 'parentRefusal', 'tierUnder', 'byIdOf', 'withTiers',
+    'refusalWords', 'heardRefusal', 'maybeSaid', 'landedBefore', 'failureWords', 'loadAccounts', 'addAudit', 'console', 'branchTiers', 'parentRefusal', 'tierUnder', 'byIdOf', 'withTiers', 'NAME_TAKEN',
     between(ACC, '    const handleSaveAccount = async (', '\n    };\n') + '\n    };\nreturn handleSaveAccount;');
 const STORED_ACC = Object.freeze({ id: 'a1', name: 'Acme', ownerId: 'usr_ann', accountOwner: 'Ann Rep', assignedRep: 'Ann Rep', notes: '' });
 // The rail's Save as AccountRail builds it (the two lines pinned below): ownerSaveOf over the pick and the owner the rail
@@ -220,7 +220,7 @@ const accPress = async (body, editing, answer) => {
     const quiet = { error: none, warn: none, log: none };
     const h = accSaveOf([STORED_ACC], (f) => { did.list = typeof f === 'function' ? f(did.list) : f; }, (v) => did.errors.push(v), none, () => 'org_a', () => true,
         async (u, o) => { did.bodies.push([o.method, JSON.parse(o.body)]); return answer; }, sentBody, shownRow, currentOwnerOf,
-        refusalWords, heardRefusal, maybeSaid, landedBefore, failureWords, none, none, quiet, () => ({}), none, none, () => new Map(), (l) => l);
+        refusalWords, heardRefusal, maybeSaid, landedBefore, failureWords, none, none, quiet, () => ({}), none, none, () => new Map(), (l) => l, 'nameTaken');
     const answered = await h(body, { editingAccount: editing, editingSubAccount: null, parentAccountForSub: null, setShowAccountModal: (v) => did.closed.push(v), setOpportunities: none, setContacts: none });
     return { ...did, answered };
 };

@@ -381,6 +381,7 @@ One commit per verified batch; doc patch in the same commit.
   where the import's choice says, the importer by id unless an Admin or a
   Manager picks a member or Unassigned — and an Overwrite's blank keeps the
   stored owner (guide §18b106, §18b107, §18b179 rule 20).
+- An account's name is one live account's in its org (§0.378, guide §18b192; Jeff, 15 Dec, Q22 A, Q23 A; THE GUARD, tests/account-names.test.mjs): a create or a rename to a name another live account has — case and outer spaces aside (`accountNameKey`) — is a 409 `nameTaken` in words, nothing written, the account named with its id only to a caller who may open it; the write's batch opens with the name's lock and check (`accountNameStill`, _links.mjs); a standing pair, an Admin's restore, a blank name and a name kept as stored ask nothing; the imports wait for step 106.
 - A customer's document — a quote's preview, PDF, print copy and email,
   the dispatch customer emails and SMS, the status page, the web form —
   names the org that sent it by one rule (`src/utils/orgIdentity.js`:

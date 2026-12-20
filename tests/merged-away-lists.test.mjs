@@ -239,7 +239,7 @@ const OLD_CHILDREN = ind(8, 'const children = accounts.filter(a => goingIds.incl
 
 test("T3 — an account's Sub-Accounts: one merged away is not listed — the tab's badge and drawer and the rail's section read the hook's one rule; the delete's confirm counts the live sub-accounts it moves — the server lifts a merged-away one too, which no list shows (run as written)", () => {
     const hook = code(read('src/hooks/useAccounts.js'));
-    assert.ok(hook.includes("import { isMergeArchived } from '../utils/pickLink.js';"));
+    assert.ok(hook.includes("import { isMergeArchived, NAME_TAKEN } from '../utils/pickLink.js';"));
     once(hook, SUBS);
     const subsOf = (accounts) => run([SUBS], ['accounts', 'isMergeArchived'], [accounts, isMergeArchived], 'getSubAccounts');
     const getSubAccounts = subsOf(ACCOUNTS);
@@ -288,7 +288,7 @@ test("T4 — the account rail: its Sub-Accounts are the hook's; its People list,
     once(rail, RAIL_SUBS);
     assert.ok(!rail.includes('(a.parentAccountId || a.parentId) === accountRailId'), "REGRESSION: the rail's own copy of the rule (it listed Evonik's merged-away site)");
     assert.ok(between(rail, 'export default function AccountRail', '} = useApp();').includes('\n        getSubAccounts,\n'), 'from the context');
-    assert.ok(rail.includes("import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';"));
+    assert.ok(rail.includes("import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT, renameTwinOf, nameTakenWords } from '../../utils/pickLink.js';"));
     // The rail's line, run with the hook's; then the rail's old copy, on the same rows.
     assert.deepEqual(ids(run([SUBS, RAIL_SUBS], ['accounts', 'isMergeArchived', 'accountRailId'], [ACCOUNTS, isMergeArchived, 'acc_evonik'], 'subAccounts')),
         ['acc_lafayette', 'acc_mobile', 'acc_legacy'], "REGRESSION: the rail lists Evonik's merged-away site");
@@ -1497,7 +1497,7 @@ const SERVER_READS = {
     'netlify/functions/_exportRun.mjs': [`${KEEP}: an export's file holds every row of the scope (its SCOPE_TABLE), merged-away ones included, as the backups do — read in one read-only moment with the person tables (PERSON_ENTRY's contacts) an erasure's plan reads; an erased person and what is theirs left out (state §0.342); no list answered to a screen`, 0, 3],
     'netlify/functions/export-dsr.mjs': [`${KEEP}: since §0.341 an erasure marked completed counts the records here that still hold its address (erasureHolders) — this org's stored contacts, a merged-away one too, as every new snapshot holds them; a count, no list answered`, 1, 0],
     'netlify/functions/merge.mjs': [`${KEEP}: the merge and its Undo (state §0.207) read both records, the ones merged away included, by id; since §0.218 the contacts on the record merged away by its id, the live accounts of the merge's old names (Q16), each account a contact merge carries followed to the live one (liveAccountOf), and the batch's claim read again; since its review, each record read with its stamp (stamped) and its claim asserting it (asStamped) — two hand-offs of each table in each merge; since §0.219 the org's accounts (treeOf, the Undo's read, merged-away rows with their mark) handed to the parent rule's merge placement (mergePlacement — it judges live rows only, Q19, and walks a chain through any row), the sub-accounts taken from that same tree with their mark (a merged-away one moves unjudged; their own select gone — the review: a second read let a change in between pass), and the D22 namesakes through 3c's live read; since §0.270 the survivor answered by its own update in the batch — its two reads again after it gone`, 13, 25],
-    'netlify/functions/_links.mjs': [`${KEEP}: a link names a row of the org by id — a merged-away one is a row, its link named by its survivor on screen (guide §18b99)`, 0, 7],
+    'netlify/functions/_links.mjs': [`${KEEP}: a link names a row of the org by id — a merged-away one is a row, its link named by its survivor on screen (guide §18b99); one account of a name (§0.378): its twin read leaves a merged-away row out in its SQL and again by nameTwinOf, handed to it`, 1, 8],
     'netlify/functions/duplicates.mjs': ['filter in JS: the duplicate scans leave merged-away rows out (`!c.mergeArchived`, `!a.mergeArchived`)', 2, 0],
     'netlify/functions/ai-score.mjs': ["follow to the survivor: a deal's people by id, a merged duplicate followed to the contact it was merged into (up to five steps, as contactIndex)", 1, 0],
     'netlify/functions/opportunities.mjs': ["follow to the survivor: a deal's account by id (accountLink), one merged away followed to the account it was merged into — the bulk paths' too, by the same rule over the accounts read for the batch (bulkDealLinks, state §0.216); since §0.364 a deal's contact added or taken off, worked out over every contact of the org, merge marks included — one merged away stored as the one it was merged into (src/utils/dealPeople.js), no list answered", 4, 0],

@@ -15,7 +15,8 @@ import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel } f
 import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282)
 import { partialRows } from './_sanitize.mjs';
 import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
-import { checkBulkLinks, clearStrayLinks } from './_links.mjs';
+import { checkBulkLinks, clearStrayLinks, accountNameTwin, accountNameStill } from './_links.mjs';
+import { NAME_TAKEN, accountNameKey, nameTakenWords } from '../../src/utils/pickLink.js';   // one account of a name (state §0.378)
 import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
@@ -23,6 +24,15 @@ import { restoredCreated } from '../../src/utils/restoredCreated.js';
 // links"): refused naming the field, nothing written, unless the row holds it as sent (linkHrefs.js linkedInRefused).
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
 import { fitColumn } from '../../src/utils/columnFit.js';   // a Settings list's name, cut to its column (state §0.335)
+
+// A name another live account of the org has (state §0.378; Jeff, 15 Dec, Q22: "A"): refused, nothing written — the
+// account named, with its id, where the caller may open it (the GET's read rule), else only that one exists (Q23's words).
+async function nameTakenAnswer(twin, { userId, orgId, userRole, headers }) {
+    const scope = crmReadScope(userRole);
+    const canOpen = scope === 'all' || (scope === 'own' && (!twin.ownerId || twin.ownerId === await getCallerId(userId, orgId)));
+    return { statusCode: 409, headers, body: JSON.stringify({ error: nameTakenWords({ name: twin.name, canOpen }), code: NAME_TAKEN, field: 'name', ...(canOpen ? { id: twin.id } : {}) }) };
+}
+const NAME_RACE = 'An account of this name was being saved at the same moment — try again.';
 
 // A bulk create's parent: a live account of this org, or one of the batch's own (state §0.199). One merged
 // away is refused, as the single save's placeAccount refuses it (§0.198); then the rest of the single save's
@@ -168,6 +178,15 @@ export const handler = async (event) => {
     // if it carried no mark (state §0.198; the critics, 12 Oct: a rep's forged mark put an
     // account under a site and stored any tier).
     const mayRestore = userRole === 'Admin';
+    // A write whose batch aborted with a name asked (accountNameStill): the account that took the name meanwhile, refused in
+    // its words; none found (it went again, or the abort was a rep's claim riding the same batch), the request once more —
+    // its ownership check first — then the claim's own answer where one rode (`orElse`), else refused in words.
+    const nameLost = async (name, selfId, orElse = null) => {
+        const twin = await accountNameTwin(orgId, name, selfId);
+        if (twin) return nameTakenAnswer(twin, { userId, orgId, userRole, headers });
+        if (!event.nameAgain) return handler({ ...event, nameAgain: true });
+        return orElse ? await orElse() : { statusCode: 409, headers, body: JSON.stringify({ error: NAME_RACE, code: NAME_TAKEN, field: 'name' }) };
+    };
 
     const sanitize = (d) => ({
         id:                d.id,
@@ -337,12 +356,29 @@ export const handler = async (event) => {
             const owner = await ownerDecided({ entity: 'account', sent: data, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole), restore: data.restore === true && mayRestore });
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;
+            // A name another live account has is refused (state §0.378), after every refusal above, so a create refused for
+            // its owner or its place reads no name. A create naming none (stored 'Unnamed Account') and an Admin's restore (a
+            // delete's Undo: the stored row back, as LinkedIn above) are not asked.
+            const nameAsked = !(data.restore === true && mayRestore) && !!accountNameKey(asked.name) && !!accountNameKey(data.name);
+            if (nameAsked) {
+                const twin = await accountNameTwin(orgId, asked.name, asked.id);
+                if (twin) return await nameTakenAnswer(twin, { userId, orgId, userRole, headers });
+            }
+            const nameHeld = nameAsked ? accountNameStill(orgId, asked.name, asked.id) : [];
             const newRow = data.restore === true && mayRestore
                 ? { ...sanitize(data), accountTier: placed.tiers.get(asked.id),
                     ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write }
                 : { ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}), ...owner.write };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
-            const [inserted] = await db.insert(accounts).values({ ...newRow, orgId }).onConflictDoNothing({ target: accounts.id }).returning();
+            // A name asked rides the write's batch behind its lock and check (accountNameStill): one taken meanwhile aborts it.
+            const insertRow = db.insert(accounts).values({ ...newRow, orgId }).onConflictDoNothing({ target: accounts.id }).returning();
+            let inserted;
+            try {
+                [inserted] = nameHeld.length ? (await db.batch([...nameHeld, insertRow])).at(-1) : await insertRow;
+            } catch (e) {
+                if (!(nameHeld.length && claimRefused(e))) throw e;
+                return await nameLost(asked.name, asked.id);
+            }
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(accounts, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That account id is already in use.', code: 'idInUse' }) };
@@ -497,6 +533,15 @@ export const handler = async (event) => {
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;
             if (owner.write) Object.assign(mergedPut, owner.write);
+            // A rename to a name another live account has (state §0.378), after the ownership check and every refusal above: a
+            // name the body leaves out, names blank (stored 'Unnamed Account', as a create naming none, which asks nothing), or names
+            // as stored (in any case or spacing — a pair that stands keeps standing), asks nothing.
+            const nameAsked = 'name' in data && !!accountNameKey(data.name) && accountNameKey(mergedPut.name) !== accountNameKey(prior.name);
+            if (nameAsked) {
+                const twin = await accountNameTwin(orgId, mergedPut.name, prior.id);
+                if (twin) return await nameTakenAnswer(twin, { userId, orgId, userRole, headers });
+            }
+            const nameHeld = nameAsked ? accountNameStill(orgId, mergedPut.name, prior.id) : [];
             const { id: _putId, ...updateDataMerged } = mergedPut;
             // One write: the account; the deals of any account the move made a site, moved up
             // (D22); the accounts under a moved one, with the tiers the move gave them (D17, D21).
@@ -508,6 +553,7 @@ export const handler = async (event) => {
             let wrote;
             try {
                 wrote = await db.batch([
+                    ...nameHeld,
                     ...claim,
                     db.insert(accounts).values({ ...mergedPut, orgId })
                         .onConflictDoUpdate({ target: accounts.id, setWhere: eq(accounts.orgId, orgId), set: { ...updateDataMerged, updatedAt: new Date() } })   // the claim holds the row for the batch (§0.275)
@@ -517,9 +563,10 @@ export const handler = async (event) => {
                 ]);
             } catch (e) {
                 if (!claimRefused(e)) throw e;
+                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, claim.length ? missedPut : null);   // the name's guard, or the claim
                 return await missedPut();
             }
-            const [[upserted], ...lifts] = wrote.slice(claim.length);
+            const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);
             if (!upserted) return await missedPut();
             const liftedDeals = lifts.slice(0, made.length).flat();
             // Cascade rename: opportunities.account and contacts.company are denormalized

@@ -123,6 +123,26 @@ export const stagesStill = (orgId, asRead) => (asRead === undefined ? [] : asRea
     ? [stagesLock(orgId), db.execute(sql`select 1 / (case when exists (select 1 from ${settings} where ${settings.orgId} = ${orgId}) then 0 else 1 end)`)]
     : [db.execute(sql`with s as (select ${settings.id} from ${settings} where ${settings.orgId} = ${orgId} and ${STAGES_TEXT} = ${asRead} for share) select 1 / count(*) from s`)]);
 
+// One account of a name (state §0.378; Jeff, 15 Dec, Q22: "A"; guide §18b192). A create or a rename to a name another live
+// account of the org has is refused: `accountNameTwin` reads it first (a decision read — a failure throws, never "none",
+// §0.292), and the write's batch opens with `accountNameStill`: the name's lock, then the check again — two creates of one
+// name at once wait for each other, and the second finds the first (1 / 0: 22012, claimRefused), nothing landing. The key
+// is one SQL expression for the lock and the check alike (btrim takes spaces, as accountNameKey does); "live" is not merged
+// away (a delete removes the row). The row's own id never counts: a second press of a create that landed passes, and the
+// insert answers idInUse. No index can hold it: dev and prod share one database, and pairs stand (INEOS / Ineos).
+const nameKeySql = (v) => sql`lower(btrim(${v}))`;
+export const accountNameStill = (orgId, name, selfId) => [
+    db.execute(sql`select pg_advisory_xact_lock(hashtext(${`accountName:${orgId}:`} || ${nameKeySql(name)}))`),
+    db.execute(sql`select 1 / (case when exists (select 1 from ${accounts} where ${accounts.orgId} = ${orgId} and ${accounts.id} <> ${selfId} and ${accounts.mergeArchived} is not true and ${nameKeySql(accounts.name)} = ${nameKeySql(name)}) then 0 else 1 end)`),
+];
+export async function accountNameTwin(orgId, name, selfId) {
+    const rows = await db.select({ id: accounts.id, name: accounts.name, ownerId: accounts.ownerId, mergeArchived: accounts.mergeArchived }).from(accounts)
+        .where(and(eq(accounts.orgId, orgId), sql`${accounts.id} <> ${selfId}`, sql`${accounts.mergeArchived} is not true`, sql`${nameKeySql(accounts.name)} = ${nameKeySql(name)}`));
+    // What the SQL matched is the twin — the guard's own key, never a second one (Postgres's lower and JavaScript's differ on a
+    // few letters: a row the guard counts that a JS filter dropped answered "try again" for ever). Live and not itself, again.
+    return rows.find((r) => r && r.mergeArchived !== true && String(r.id) !== String(selfId)) || null;
+}
+
 // The stage each deal a write sends is in (state §0.299; guide §18b142): one of its org's, in the org's spelling. A create
 // that names none is made in the org's first; a save that names it blank does not name it, and the stage a deal has is
 // never asked again (src/utils/stages.js decideStages). { rows } — the rows to write — or { status, error, field, ids }:

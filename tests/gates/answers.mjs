@@ -121,6 +121,10 @@ export const ANSWERS = {
             // a null owner id beside a blank owner — an Admin's or a Manager's alone, its check answering alike.
             ["a bulk create with Unassigned for its blank owner (§0.369)", "201 201 anone disp tech ro unk out"],
             ["a check of a bulk create's owners with Unassigned for its blank owner (§0.369)", "200 200 anone disp tech ro unk out"],
+            // One account of a name (§0.378): every role that may write is asked it alike — a name taken is a 409 to each.
+            ["a rep's create naming a name no live account has (§0.378)", "201 201 201 disp tech ro unk out"],
+            ["a rep's create naming a name another live account has (§0.378)", "409 409 409 disp tech ro unk out"],
+            ["a rep's rename of their own account to a name no live account has (§0.378)", "200 200 200 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",

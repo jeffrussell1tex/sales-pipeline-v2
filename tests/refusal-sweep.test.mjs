@@ -4359,12 +4359,12 @@ const saveAccount = async ({ answer, create = false, switchOrg = false, formId =
         ['accounts', 'setAccounts', 'setAccountModalError', 'setAccountModalSaving', 'requestOrg', 'stillOrg', 'dbFetch', 'refusalWords', 'failureWords',
             'heardRefusal', 'landedBefore', 'maybeSaid', 'loadAccounts',
             'addAudit', 'branchTiers', 'parentRefusal', 'tierUnder', 'byIdOf', 'withTiers', 'console',
-            'sentBody', 'shownRow', 'currentOwnerOf'], 'handleSaveAccount', '\n    };')(   // §0.368: an untouched Owner left out, a stale owner handed back
+            'sentBody', 'shownRow', 'currentOwnerOf', 'NAME_TAKEN'], 'handleSaveAccount', '\n    };')(   // §0.368: an untouched Owner left out, a stale owner handed back; §0.378: a taken name reads the list again
         list, accts.set, (v) => did.errors.push(v), (v) => did.saving.push(v), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg),
         refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid, () => did.reloads.push(1),
         (...a) => did.audits.push(a), () => ({ tiers: new Map() }), () => 'refused', () => 'account',
         (l) => new Map(l.map((a) => [a.id, a])), withTiers, quiet,
-        sentBody, shownRow, currentOwnerOf);
+        sentBody, shownRow, currentOwnerOf, 'nameTaken');
     await handleSaveAccount({ name: 'Acme', industry: 'Glass', ...(formId ? { id: formId } : {}) }, { editingAccount: create ? null : ACME, editingSubAccount: null, parentAccountForSub: null,
         setShowAccountModal: (v) => did.closed.push(v), setOpportunities: () => {}, setContacts: () => {} });
     return { ...did, list: accts.value, same: accts.value === list, said: did.errors[did.errors.length - 1] };
@@ -4397,6 +4397,13 @@ test('§0.261 Part 6: handleSaveAccount — a new account sends the id its rail 
     assert.deepEqual([other.said, other.closed, other.reloads.length], ['That account id is already in use.', [], 0], 'another org\'s id: refused, in its words');
     const edit = await saveAccount({ answer: answerOf(409, { error: 'x', code: 'idInUse' }) });
     assert.deepEqual([edit.said, edit.closed], ['x', []], 'only a create reads it as landed');
+    // One account of a name (§0.378): a twin the rail's list lacked — said in the server's words, the list read again so the
+    // rail's own check knows it; nothing else reads it again.
+    for (const create of [false, true]) {
+        const taken = await saveAccount({ answer: answerOf(409, { error: 'Taken.', code: 'nameTaken', field: 'name' }), create, formId: 'id_rail' });
+        assert.deepEqual([taken.said, taken.closed, taken.audits, taken.reloads.length], ['Taken.', [], [], 1], `${create ? 'create' : 'edit'}: a taken name`);
+    }
+    assert.equal(edit.reloads.length + other.reloads.length, 0);
 });
 
 test('Part 10: handleSaveAccount — landed, the account as stored; a landed answer that cannot be read, the copy sent — RUN', async () => {
@@ -4661,12 +4668,13 @@ test('Part 10: the lead window — a refusal in the house words, never "Unexpect
 // The account picker's Create (a deal's, a contact's Company): its words on the screen's onError, the name named.
 const createPicked = async ({ answer, switchOrg = false }) => {
     const accounts = stateOf([ACME]);
-    const did = { said: [], sent: [], picked: [], creating: [] };
+    const did = { said: [], sent: [], picked: [], creating: [], audits: [] };
     const org = { now: 'org_a' };
     const createAccount = p10Fn('src/components/rails/AccountPicker.jsx', '    const createAccount = async () => {', '\n    };', ['value', 'creating', 'setCreating',
-        'onError', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setAccounts', 'made', 'landedBefore', 'writeRefusal', 'loadAccounts', 'madeIds'], 'createAccount')(
+        'onError', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setAccounts', 'made', 'landedBefore', 'writeRefusal', 'loadAccounts', 'madeIds', 'addAudit', 'NAME_TAKEN'], 'createAccount')(
         'Beta Corp', false, (v) => did.creating.push(v), (v) => did.said.push(v), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg),
-        readRefusal, failureWords, accounts.set, (a) => did.picked.push(a), landedBefore, writeRefusal, () => { did.reloads = (did.reloads || 0) + 1; }, { current: {} });
+        readRefusal, failureWords, accounts.set, (a) => did.picked.push(a), landedBefore, writeRefusal, () => { did.reloads = (did.reloads || 0) + 1; }, { current: {} },
+        (...a) => did.audits.push(a), 'nameTaken');   // §0.378: the audit row on a create that landed, and the list read again on a taken name
     await createAccount();
     return { ...did, list: accounts.value };
 };
@@ -4676,11 +4684,12 @@ test('Part 10: the account picker\'s Create — a refusal in the house words, ne
         const r = await createPicked({ answer });
         // Moved in §0.261: only the server's own 4xx is "Couldn't create"; any other answer may have created it.
         assert.deepEqual(r.said, [null, i === 0 ? `Couldn't create account "Beta Corp". ${words}` : `The account "Beta Corp" may have been created — reload the page to see whether it was: ${words}`], `REGRESSION: ${words}`);
-        assert.deepEqual([r.picked, r.list.length], [[], 1], 'nothing made, nothing picked');
+        assert.deepEqual([r.picked, r.list.length, r.audits], [[], 1, []], 'nothing made, nothing picked, no audit row');
         assert.equal(r.creating[r.creating.length - 1], false);
     }
     const landed = await createPicked({ answer: answerOf(201, { account: { id: 'a9', name: 'Beta Corp', stored: true } }) });
     assert.deepEqual([landed.said, landed.picked.map((a) => a.id), landed.list.length], [[null], ['a9'], 2]);
+    assert.deepEqual(landed.audits, [['create', 'account', 'a9', 'Beta Corp', '']], 'the create\'s audit row, as the rail\'s create writes (§0.378)');
     for (const answer of [answerOf(403, { error: 'Forbidden' }), PAGE_502(), UNSENT(), answerOf(201, { account: { id: 'a9', name: 'Beta Corp' } })]) {
         const r = await createPicked({ answer, switchOrg: true });
         assert.deepEqual([r.said, r.picked, r.list.length], [[null], [], 1], 'REGRESSION: the last org\'s answer said, picked or listed after a switch');

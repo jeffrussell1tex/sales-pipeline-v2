@@ -316,7 +316,7 @@ const PICKER = 'src/components/rails/AccountPicker.jsx';
 
 test('the account picker: merge-archived accounts not listed, each parent named through parentLabel, Create only where the host allows it, why a name it cannot offer is left out, and the list shut when the field loses the focus', () => {
     const p = read(PICKER);
-    assert.ok(p.includes("import { unarchived, parentLabel, siteLine, linkRefusal, resolveLink } from '../../utils/pickLink.js';"));
+    assert.ok(p.includes("import { unarchived, parentLabel, siteLine, linkRefusal, resolveLink, NAME_TAKEN } from '../../utils/pickLink.js';"));   // repointed §0.378
     assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null }) {'),
         "Create, the reason for a name left out and the way the list opens are the host's; the defaults are what the first three hosts had");
     assert.ok(p.includes('    const listed = useMemo(() => unarchived(accounts), [accounts]);'), 'D12: an account merged away is not listed');
@@ -330,7 +330,7 @@ test('the account picker: merge-archived accounts not listed, each parent named 
         'a name no listed account has is asked of every account, those merged away included (F9)');
     assert.ok(p.includes("                        {!exact && (\n                            merged ? (\n                                <div style={{ padding: '6px 10px', fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>{linkRefusal(merged)}</div>\n                            ) : allowCreate ? (\n                                <div onMouseDown={e => e.preventDefault()} onClick={createAccount}\n"),
         'a name only one merged away has: no Create, the account it was merged into named; else Create only where the host allows it');
-    assert.ok(p.includes("                            ) : (\n                                <div style={{ padding: '6px 10px', fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>{linkRefusal({ refusal: 'none', text: value || '' })}</div>\n                            )\n                        )}"),
+    assert.ok(p.includes("                            ) : shown.length === 0 ? (   // with a row listed, the row is the answer: no refusal beside it (state §0.378)\n                                <div style={{ padding: '6px 10px', fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>{linkRefusal({ refusal: 'none', text: value || '' })}</div>\n                            ) : null\n                        )}"),   // repointed §0.378, run in tests/account-names.test.mjs
         "where it offers none, the 'none' wording without Create");
     assert.ok(p.includes("position: 'absolute', [dropUp ? 'bottom' : 'top']: '100%', ") && p.includes('marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0, '), "New Task's Account can open upward, as its old field did");
     assert.ok(p.includes('                onFocus={() => setOpen(true)}\n                onBlur={() => setTimeout(() => setOpen(false), 200)}\n'),

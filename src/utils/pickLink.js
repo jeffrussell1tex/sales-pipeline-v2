@@ -338,6 +338,30 @@ export function openDealsByAccount(deals, accounts) {
 // away: "<name> (merged into <survivor>)" and the note naming what to pick; one the list does
 // not hold (out of a rep's scope, or deleted): HIDDEN_ACCOUNT, no note. null when the options
 // hold it, or for no link.
+// One account of a name (state §0.378; Jeff, 15 Dec, Q22: "A" — "Refuse new duplicates"): a create or a rename to a name another
+// live account of the org has — the same letters in any case, spaces at either end aside — is refused in words, nothing
+// written; pairs that stand are left as they are, and a delete's Undo or a backup restore puts its row back as stored. The key
+// is the server's own (_links.mjs, `lower(btrim(name))`: btrim takes spaces alone), so the screen and the guard agree. Not
+// searchKey, which sets punctuation aside too ("Shell - Port Allen" is "Shell Port Allen") and has no SQL of its own.
+export const NAME_TAKEN = 'nameTaken';
+export const accountNameKey = (name) => String(name ?? '').replace(/^ +| +$/g, '').toLowerCase();
+// The live account of the list with the name's key, never the row's own (selfId) — none for a blank name.
+export function nameTwinOf(list, name, selfId = null) {
+    const key = accountNameKey(name);
+    if (!key) return null;
+    return unarchived(Array.isArray(list) ? list.filter(Boolean) : []).find((a) => accountNameKey(a.name) === key && (!selfId || idOf(a.id) !== idOf(selfId))) || null;
+}
+// The refusal: the account named where the caller may open it, else only that one exists (Jeff, 15 Dec, Q23: "A" — its words).
+export const nameTakenWords = ({ name, canOpen }) => (canOpen
+    ? `An account named “${String(name ?? '').trim()}” already exists — open it, or give this account another name.`
+    : "An account of this name exists that you can't open — ask an Admin.");
+// What the account rail asks before it sends (twins-rename): a new account's name, or a name changed from the stored one, that a
+// live account of the list already has. A name kept, or changed in case alone on the row itself, asks nothing.
+export function renameTwinOf({ accounts, name, selfId = null, storedName = '', isNew = false }) {
+    if (!isNew && accountNameKey(name) === accountNameKey(storedName)) return null;
+    return nameTwinOf(accounts, name, selfId);   // a new account's own id too: a create that landed, the list read since, is not its own twin
+}
+
 export function heldAccountOption(id, accounts) {
     const key = idOf(id);
     if (!key) return null;

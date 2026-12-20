@@ -4,7 +4,7 @@ import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { isOpenDeal } from '../utils/contactDeals.js';
 import { tierUnder, branchTiers, parentRefusal, withTiers, withRows, parentsFirst, undoOfDeletes } from '../utils/accountParent.js';
-import { isMergeArchived } from '../utils/pickLink.js';
+import { isMergeArchived, NAME_TAKEN } from '../utils/pickLink.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
 import { refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 
@@ -289,6 +289,7 @@ export function useAccounts(deps) {
                     return;
                 }
                 const why = refusalWords(res, body);
+                if (res.status === 409 && body?.code === NAME_TAKEN) loadAccounts();   // a twin the list lacked: read again, so the rail's own check knows it (§0.378)
                 setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${auditName}"`, 'saved', why)); setAccountModalSaving(false);
                 const current = currentOwnerOf(res.status, body);   // who has it now (§0.368, as a contact's, Q1): the rail adopts it
                 return current ? { current } : undefined;

@@ -560,7 +560,9 @@ test('§0.198 — D21: a move keeps every tier that still fits — a site moved 
     try {
         await shellFamily();
         await seedAccount(PA, 'acc_pa_dow', 'Itest Dow');
-        await seedTier(PA, 'acc_pa_site', 'Itest Shell - Port Allen', 'acc_pa_shell', 'site');
+        // UKG's pair — a unit and a site of one name under Shell — stands from before §0.378, so it is written straight to the
+        // table: a create of the name is refused now (Q22 A).
+        await db.insert(accounts).values({ id: 'acc_pa_site', orgId: PA, name: 'Itest Shell - Port Allen', parentAccountId: 'acc_pa_shell', accountTier: 'site' });
         await seedAccount(PA, 'acc_pa_evonik', 'Itest Evonik');
         await seedTier(PA, 'acc_pa_laf', 'Itest Evonik - Lafayette', 'acc_pa_evonik', 'site');
         // UKG's site moved from Shell to Dow: a site
@@ -1318,4 +1320,39 @@ test("§0.198 — H7: a stale rail's save that touched only Notes sends no paren
         assert.equal(r.statusCode, 400, r.body);
         assert.match(errorOf(r), /merged into another account/);
     } finally { await paCleanup(); }
+});
+
+// ── One account of a name (state §0.378; Jeff, 15 Dec, Q22: "A"): on Postgres, the name's lock and check in the write's batch ──
+const NA = 'itest_names_A', NB = 'itest_names_B';
+const naCleanup = async () => { for (const o of [NA, NB]) await db.delete(accounts).where(eq(accounts.orgId, o)); };
+const namesOf = async (org) => (await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(eq(accounts.orgId, org))).map((r) => r.name).sort();
+
+test('§0.378 — two creates of one name at once: one lands, the other is refused naming it; a merged-away account\'s name and another org\'s are free', async () => {
+    await naCleanup();
+    try {
+        const [one, two] = await Promise.all([handler(ev(NA, 'POST', { id: 'acc_na_1', name: 'Itest Twin' })), handler(ev(NA, 'POST', { id: 'acc_na_2', name: ' itest twin ' }))]);
+        assert.deepEqual([one.statusCode, two.statusCode].sort(), [201, 409], one.body + two.body);
+        const refused = JSON.parse((one.statusCode === 409 ? one : two).body);
+        assert.equal(refused.code, 'nameTaken');
+        assert.equal(refused.id, one.statusCode === 201 ? 'acc_na_1' : 'acc_na_2', 'the account that took it, named — read by its name in any case and spacing (never the race words, which name none)');
+        assert.equal((await namesOf(NA)).length, 1, 'REGRESSION: both stored');
+        await db.insert(accounts).values({ id: 'acc_na_gone', orgId: NA, name: 'Itest Gone', mergeArchived: true, mergedIntoId: 'acc_na_1' });
+        assert.equal((await handler(ev(NA, 'POST', { id: 'acc_na_3', name: 'itest gone' }))).statusCode, 201, 'a record merged away is not live');
+        await db.insert(accounts).values({ id: 'acc_nb_1', orgId: NB, name: 'Itest Other Org' });
+        assert.equal((await handler(ev(NA, 'POST', { id: 'acc_na_4', name: 'Itest Other Org' }))).statusCode, 201, "another org's names are not this org's");
+    } finally { await naCleanup(); }
+});
+
+test('§0.378 — a rename to another live account\'s name is refused and changes nothing; a pair that stands keeps standing, renamed in case alone; a rename and a create of one name at once: one lands', async () => {
+    await naCleanup();
+    try {
+        await db.insert(accounts).values([{ id: 'acc_na_a', orgId: NA, name: 'Itest Alpha' }, { id: 'acc_na_b', orgId: NA, name: 'Itest Beta' }, { id: 'acc_na_p1', orgId: NA, name: 'Itest Pair' }, { id: 'acc_na_p2', orgId: NA, name: 'ITEST PAIR' }]);
+        const taken = await handler(ev(NA, 'PUT', { id: 'acc_na_a', name: 'itest beta' }));
+        assert.deepEqual([taken.statusCode, JSON.parse(taken.body).code, JSON.parse(taken.body).id], [409, 'nameTaken', 'acc_na_b']);
+        assert.equal((await rowOf('acc_na_a')).name, 'Itest Alpha');
+        assert.equal((await handler(ev(NA, 'PUT', { id: 'acc_na_p2', name: 'Itest PAIR' }))).statusCode, 200, 'a case-only rename inside a pair from before the rule');
+        const [put, post] = await Promise.all([handler(ev(NA, 'PUT', { id: 'acc_na_a', name: 'Itest Gamma' })), handler(ev(NA, 'POST', { id: 'acc_na_c', name: 'itest gamma' }))]);
+        assert.equal([put.statusCode, post.statusCode].filter((c) => c === 409).length, 1, put.body + post.body);
+        assert.equal((await namesOf(NA)).filter((n) => n.toLowerCase() === 'itest gamma').length, 1);
+    } finally { await naCleanup(); }
 });

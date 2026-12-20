@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b191** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b192** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b192. An Account's Name Is One Live Account's In Its Org (hard rule)
+
+**Origin (§0.378, 20 Dec 2026 — the batch plan's step 44, its name items: OPEN_ITEMS §4.6 "The accounts POST checks no name" and the picker's missing audit row, §4.8 "Twins are still easy to make" (the picker's Create and a rename) and "With Create off, a partly typed name reads as refused"; Jeff, 15 Dec, ANSWERS-2 Q22: "A" — "Refuse new duplicates"; Q23: "A" — its words; 20 Dec: "Keep fixing items that you can").** The dev org held INEOS and Ineos; nothing on the server asked a name, the picker's Create checked only the caller's own list, and a rename asked nothing at all.
+
+1. **A create or a rename to a name another live account of the org has is refused**, 409 `code: 'nameTaken'`, `field: 'name'`, nothing written. One name is the same letters in any case, spaces at either end aside (`accountNameKey`, src/utils/pickLink.js; on the server `lower(btrim(name))`). Live is not merged away; the row itself never counts, so a second press of a create that landed passes and is answered `idInUse`.
+2. **Who may open the account is told which it is**: its name and id to an Admin or a Manager, and to a Sales Rep for her own account or one nobody owns (`nameTakenWords`); anyone else reads only "An account of this name exists that you can't open — ask an Admin."
+3. **The write holds what was asked**: its batch opens with an advisory lock on the org and the name's key, then the check again (`accountNameStill`, netlify/functions/_links.mjs) — two creates of one name at once wait for each other, and the second finds the first. An abort re-reads the twin and names it; none found, the request runs once more (its ownership check first), then a rep's claim riding the batch answers for itself (`missedPut`), else the words "being saved at the same moment". The twin read answers what its SQL matched — never filtered again by a second key.
+4. **What stands is left**: pairs from before the rule stay, and a save naming a pair's name as stored, in any case, asks nothing. A blank name (stored "Unnamed Account") and an Admin's restore of a deleted account ask nothing.
+5. **The screens ask first and read the server's refusal**: the account rail asks its list before the near-name warning — a new account's twin shown in the warning box with Open existing and no Create anyway, a rename's said in the bar — and reads the list again on the server's `nameTaken`, as the picker's Create does. The picker's Create writes its audit row; with Create off, a name a listed row matches shows the row and no refusal beside it.
+
+Left: the imports (the batch plan's step 106, Q23's words), a merge's Undo bringing back a name a create took meanwhile, and the rest of step 44 (OPEN_ITEMS "Left by §0.378").
+
+THE GUARD: tests/account-names.test.mjs (the endpoint run on the faked database, its SQL read; the picker mounted; the rail's lines run as written); tests/integration/accounts.itest.mjs "§0.378" (the races on Postgres).
 
 ## 18b191. A Field Read Off A Record Is One Its Table Has; A Deal Is Open By One Rule (hard rule)
 

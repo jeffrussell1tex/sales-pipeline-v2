@@ -102,7 +102,7 @@ test('§0.275 THE GUARD: each single PUT writes its row only while still the cal
         if (f === 'accounts') {
             // Its batch's claim is the guard: it holds the row, locked, until the batch ends — so its upsert's setWhere
             // could decide nothing (the proof's one survivor of 20 Nov, an equivalent mutant), and names the org alone.
-            assert.ok(src.includes('wrote = await db.batch([\n                    ...claim,\n'), 'accounts: the batch opens with the claim');
+            assert.ok(src.includes('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n'), 'accounts: the batch opens with the claim — behind a name asked anew (repointed §0.378: its lock and check first)');
         } else {
             assert.ok(new RegExp(`setWhere: and\\(eq\\(${T}\\.orgId, orgId\\), mine\\)`).test(src), `${f}: the PUT's setWhere names the org and the owner filter`);
             assert.ok(!new RegExp(`setWhere: eq\\(${T}\\.orgId, orgId\\)`).test(src), `${f}: no setWhere by the org alone`);
@@ -151,9 +151,9 @@ test("§0.275 THE GUARD: the accounts PUT's batch opens with the owner claim —
     const src = read('netlify/functions/accounts.mjs');
     const put = between(src, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
     assert.ok(put.includes("const claim = ownerClaim(accounts, data.id, orgId, mine);"));
-    assert.ok(put.includes('wrote = await db.batch([\n                    ...claim,\n                    db.insert(accounts)'), 'the claim first, then the account, its deal lifts and tier writes');
-    assert.ok(put.includes('                if (!claimRefused(e)) throw e;\n                return await missedPut();\n'), 'the claim\'s refusal answered as a missed write; anything else thrown');
-    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(claim.length);'));
+    assert.ok(put.includes('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), 'the claim first (behind a name asked anew, §0.378), then the account, its deal lifts and tier writes');
+    assert.ok(put.includes('                if (!claimRefused(e)) throw e;\n                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, claim.length ? missedPut : null);   // the name\'s guard, or the claim\n                return await missedPut();\n'), 'the claim\'s refusal answered as a missed write — a batch holding a name asked again whole (§0.378); anything else thrown');
+    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);'));
     const lib = read('netlify/functions/_lib.mjs');
     assert.ok(lib.includes("export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? [] : [db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${filter} for update) select 1 / count(*) from c`)]);"), 'the claim: the row in this org, still the caller\'s or nobody\'s, locked for the batch — else 1 / 0');
     assert.ok(lib.includes("export const claimRefused = (e) => String(e?.cause?.code || e?.code || '') === '22012';"));

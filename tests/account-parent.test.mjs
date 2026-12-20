@@ -569,7 +569,7 @@ test("the account rail: its Parent field is the shared picker, fed the accounts 
     assert.ok(src.includes("import HiddenLink from './HiddenLink';"));
     assert.ok(src.includes("import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';"));
     // unarchived joins it (state §0.206): the rail's People list and CONTACTS leave a merged-away contact out.
-    assert.ok(src.includes("import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';"));
+    assert.ok(src.includes("import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT, renameTwinOf, nameTakenWords } from '../../utils/pickLink.js';"));   // repointed §0.378: one account of a name
     assert.ok(src.includes('    const selfId = isNew ? null : accountRailId;'));
     assert.ok(src.includes('    const accountsById = useMemo(() => new Map((accounts || []).map(a => [a.id, a])), [accounts]);'));
     assert.ok(src.includes('    const parentIds = useMemo(() => parentChoices(accounts, selfId, accountsById), [accounts, accountsById, selfId]);'));
@@ -714,11 +714,11 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(put.includes('            } else {\n                clean.accountTier = sanitize(prior).accountTier;\n            }'), "the parent as stored: the tier as stored, whatever the body says (a screen loaded before another session's move)");
     // Moved pin (§0.275): a rep's batch opens with its owner claim, the account's write after it.
     const batch = between(put, 'wrote = await db.batch([', ']);');
-    assert.ok(batch.startsWith('wrote = await db.batch([\n                    ...claim,\n                    db.insert(accounts)'), "the owner claim first (state §0.275): a rep's account reassigned since the check aborts the whole batch");
+    assert.ok(batch.startsWith('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), "the owner claim first (state §0.275): a rep's account reassigned since the check aborts the whole batch");   // repointed §0.378: a name asked anew first
     assert.ok(batch.includes('db.insert(accounts).values({ ...mergedPut, orgId })'), 'one write: the account,');
     assert.ok(batch.includes('...dealLifts(orgId, made),\n'), 'the deals moved up (D22),');
     assert.ok(batch.includes('...tierWrites(orgId, retiered),\n'), 'and the tiers re-fitted under it — all or nothing');
-    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(claim.length);'), 'the claim\'s answer set aside (§0.275)');
+    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);'), 'the claim\'s answer set aside (§0.275), and a name\'s (§0.378)');
     assert.ok(put.includes('const liftedDeals = lifts.slice(0, made.length).flat();'));
     assert.ok(put.includes('JSON.stringify({ account: upserted, renamed, retiered, liftedDeals })'), 'and handed back for the screen');
     const del = between(src, "if (event.httpMethod === 'DELETE') {", 'return { statusCode: 405');

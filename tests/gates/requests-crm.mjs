@@ -76,11 +76,20 @@ const authors = [
     { what: "a delete's Undo of an activity whose author is deactivated (§0.369)", method: 'POST', body: { id: 'n1', type: 'Call', date: '2026-11-20', subject: 'Intro', restore: true, ownerId: 'usr_dee', author: 'Dee Crm1' }, rows: authored, userId },
 ];
 
+// One account of a name (state §0.378; Q22 A): a create or a rename to a name another live account has is refused, nothing
+// written; a name none has lands behind its lock and check (_links.mjs accountNameStill).
+const named = (op, twins) => ({ users, accounts: op.kind === 'insert' ? [{ ...own(account), id: op.given?.id || 'x1' }] : twins }[op.table] || []);
+const names = [
+    { what: 'a rep\'s create naming a name no live account has (§0.378)', method: 'POST', body: { id: 'n1', name: 'New Co' }, rows: (op) => named(op, []), userId },
+    { what: 'a rep\'s create naming a name another live account has (§0.378)', method: 'POST', body: { id: 'n1', name: 'New Co' }, rows: (op) => named(op, [{ ...account, id: 'acc_t', name: 'new co ' }]), userId },
+    { what: 'a rep\'s rename of their own account to a name no live account has (§0.378)', method: 'PUT', body: { id: 'x1', name: 'Beta' }, rows: (op) => named(op, [own(account)]), userId },
+];
+
 export const REQUESTS = {
     // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
     // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
     accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account),
-        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' })],
+        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names],
     activities: [...requests('activities', activity, { notes: 'Left a message' }), ...authors],
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
