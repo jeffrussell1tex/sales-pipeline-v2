@@ -154,6 +154,13 @@ test('the function stamps the author from the caller, filters through the pure m
     assert.ok(read('db/schema.ts').includes("teamJoinedAt:  timestamp('team_joined_at'),"), 'users carry the first-day stamp');
 });
 
+// State §0.371 (OPEN_ITEMS §4.6): tests/integration/coaching-notes.itest.mjs runs it — two members at once, both kept.
+test('a mark is merged in the write\'s own SQL onto the marks the row holds then, never a map from the read before it', () => {
+    const fn = read('netlify/functions/coaching-notes.mjs').replace(/\r\n/g, '\n');
+    assert.ok(fn.includes("readBy: sql`(case when jsonb_typeof(${coachingNotes.readBy}) = 'object' then ${coachingNotes.readBy} else '{}'::jsonb end) || jsonb_build_object(${me.id}::text, ${at.toISOString()}::text)`,"));
+    assert.ok(!fn.includes('...(note.readBy'), 'REGRESSION: of two members marking one note at once, the first lost their mark');
+});
+
 test('users.mjs stamps team_joined_at when a rep\'s team changes, and the settings blob is no longer Manager-writable', () => {
     const u = read('netlify/functions/users.mjs');
     assert.ok(u.includes("if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;"), 'the stamp');

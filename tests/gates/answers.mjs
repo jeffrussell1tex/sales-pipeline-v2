@@ -296,18 +296,20 @@ export const ANSWERS = {
         plain: { GET: ". adm1 adm1 adm1 adm1 adm1 adm1 out", POST: "x x x x x x x x", PUT: "x x x x x x x x", PATCH: "x x x x x x x x", DELETE: "x x x x x x x x", HEAD: "x x x x x x x x" },
     },
     'netlify/functions/coaching-notes.mjs': {
-        plain: { GET: ". . . . . . . out", POST: "roster roster role disp tech ro unk out", PUT: ". . . disp tech ro unk out", PATCH: "x x x disp tech ro unk out", DELETE: "roster roster roster disp tech ro unk out", HEAD: "x x x x x x x out" },
+        plain: { GET: ". . . . . . . out", POST: "roster roster role disp tech ro unk out", PUT: ". . . . . . unk out", PATCH: "x x x disp tech ro unk out", DELETE: "roster roster roster disp tech ro unk out", HEAD: "x x x x x x x out" },
         aimed: [
             ["a team’s coaching note is a manager’s to write", "201 201 role disp tech ro unk out"],
-            ["a member who is neither its author nor its recipient marks no note read (an Admin may)", "200 404 404 disp tech ro unk out"],
-            ["a caller with no roster row marks no note read", "roster roster roster disp tech ro unk out"],
-            ["a recipient marks their note read", "200 200 200 disp tech ro unk out"],
+            ["a member who is neither its author nor its recipient marks no note read (an Admin may)", "200 404 404 404 404 404 unk out"],
+            ["a team’s note is marked read by its members, whatever their role", "200 200 200 200 200 200 unk out"],
+            ["a note deleted since the read is marked by no one", "404 404 404 404 404 404 unk out"],
+            ["a caller with no roster row marks no note read", "roster roster roster roster roster roster unk out"],
+            ["a recipient marks their note read", "200 200 200 200 200 200 unk out"],
             ["a note is deleted by its author or an Admin", "200 note note disp tech ro unk out"],
             ["a note’s author deletes it", "200 200 200 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
-            "PUT { action: 'read' }": "roster roster roster disp tech ro unk out",
+            "PUT { action: 'read' }": "roster roster roster roster roster roster unk out",
         },
     },
     'netlify/functions/contacts.mjs': {

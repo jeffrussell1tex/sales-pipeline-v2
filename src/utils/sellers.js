@@ -15,9 +15,9 @@ import { canEditCrm } from './roles.js';
 // A Sales Rep: the screen's `userType`, or a stored row's `role` column (which has no userType at its top).
 export const isSalesRep = (m) => (m?.userType ?? m?.role) === 'User';
 
-// Whom a coaching note may be addressed to by name: an active member who can mark it read — the server takes that from
-// an Admin, a Manager or a Sales Rep alone (requireWrite), so a note to any other role would stand unread for good — and
-// never the viewer themselves. The Coach buttons and the dialog's list ask this one rule.
+// Whom a coaching note may be addressed to by name: an active member who works the CRM — an Admin, a Manager or a Sales
+// Rep — and never the viewer themselves. The Coach buttons and the dialog's list ask this one rule. (A team note reaches
+// the whole team, and every member may mark it read since §0.371.)
 export const canCoach = (m, viewerId) => !!m && m.active !== false && canEditCrm(m.userType ?? m.role) && m.id !== viewerId;
 
 // The app ids that own a deal of this org.

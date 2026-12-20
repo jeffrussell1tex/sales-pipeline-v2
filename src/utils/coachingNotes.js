@@ -37,6 +37,9 @@ export function audienceLabel(note, roster = [], teams = []) {
     return `${names[0]} & ${names.length - 1} others`;
 }
 
+/** A failed load, in one sentence each: the reason ends in its own full stop or is given one — it read "(The server returned 502.)." (state §0.371). */
+export const notesUnreadWords = (why) => `Coaching notes couldn't be loaded — ${/[.!?]$/.test(why) ? why : `${why}.`} Reload the page to try again.`;
+
 /** Is the note addressed to this user — directly, or through their team? (Authors and Admins see more; this is the "for you" test.) */
 export function isAddressedTo(note, userId, teamId = null) {
     if (!note || !userId) return false;

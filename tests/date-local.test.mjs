@@ -800,7 +800,7 @@ const HELPER_CLOCK = (line) => /\btodayYmd\(\s*\)/.test(line)
 const SERVER_HELPER_CLOCK = [
     { file: /[\\/]invoices\.mjs$/,        line: /\btodayYmd\(\)/, count: 3, why: SERVER_4_2 + " (an invoice's issue day and paid day, stored)" },
     { file: /[\\/]dispatch-automations\.mjs$/, line: /const row = taskFromAction\(action, triggerEvent, data\);/, count: 1, why: SERVER_4_2 + " (a rule-made task's due day, stored — automationEvents.js isoDate)" },
-    { file: /[\\/]users\.mjs$/,           line: /const thisYear = currentFiscalYear\(fiscalStartOf\(quotaSettings\?\.fiscalYearStart\)\);/, count: 1, why: SERVER_4_2 + " (the quota board's fiscal year)" },
+    { file: /[\\/]users\.mjs$/,           line: /const thisYear = currentFiscalYear\(fiscalStartOf\(quotaSettings\?\.fiscalYearStart\)\);/, count: 1, why: SERVER_4_2 + " (the fiscal year a quota, and since §0.371 a forecast call, is held to)" },
 ];
 const COMMENT_LINE = /^\s*(?:\/\/|\*|\/\*)/;
 // Every line of the functions tree a scan takes, with the exception that names it (or none). `rest` is the line and

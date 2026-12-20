@@ -18,6 +18,7 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
+const { requireRole, requireWrite } = await import('../../netlify/functions/_roleGate.mjs');
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
         verifyAuth: async (event) => {
@@ -30,16 +31,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
         canSeeAll:    (role) => role === 'Admin' || role === 'Manager',
         isReadOnly:   (role) => role === 'ReadOnly',
         isTechnician: (role) => role === 'Technician',
-        requireRole: (auth, allowedRoles, headers) => (
-            allowedRoles.includes(auth?.userRole)
-                ? null
-                : { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: insufficient role' }) }
-        ),
-        requireWrite: (auth, event, headers) => {
-            if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(event?.httpMethod)) return null;
-            if (auth?.userRole === 'ReadOnly') return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: read-only access' }) };
-            return null;
-        },
+        requireRole, requireWrite,   // the real gate (§0.371): which roles may mark a note read is part of what this proves
     },
 });
 
@@ -58,6 +50,8 @@ const MGR2  = 'usr_itest-cnote-mgr2';    // clerk 'u_mgr2' — manages nothing
 const REP1  = 'usr_itest-cnote-rep1';    // clerk 'u_rep1' — T1, joined 1 Sep
 const REP2  = 'usr_itest-cnote-rep2';    // clerk 'u_rep2' — T1, joined 10 Sep
 const REP3  = 'usr_itest-cnote-rep3';    // clerk 'u_rep3' — no team
+// Members of T1 whose role writes nothing here (§0.371), clerk 'u_ro', 'u_disp', 'u_tech'.
+const QUIET = [['usr_itest-cnote-ro', 'u_ro', 'ReadOnly'], ['usr_itest-cnote-disp', 'u_disp', 'Dispatcher'], ['usr_itest-cnote-tech', 'u_tech', 'Technician']];
 const T1 = 'itest_cnote_team1';
 
 const ev = (org, method, body, qs, extra) => ({
@@ -90,6 +84,7 @@ before(async () => {
         { id: REP1,  clerkUserId: 'u_rep1', name: 'Itest Cnote Rep1',  email: 'cnote-rep1@itest.local',  role: 'User',    orgId: A, team: 'West', profile: { teamId: T1 }, teamJoinedAt: new Date(2026, 8, 1, 9) },
         { id: REP2,  clerkUserId: 'u_rep2', name: 'Itest Cnote Rep2',  email: 'cnote-rep2@itest.local',  role: 'User',    orgId: A, team: 'West', profile: { teamId: T1 }, teamJoinedAt: new Date(2026, 8, 10, 9) },
         { id: REP3,  clerkUserId: 'u_rep3', name: 'Itest Cnote Rep3',  email: 'cnote-rep3@itest.local',  role: 'User',    orgId: A },
+        ...QUIET.map(([id, clerkUserId, role]) => ({ id, clerkUserId, role, name: `Itest Cnote ${role}`, email: `cnote-${role.toLowerCase()}@itest.local`, orgId: A, team: 'West', profile: { teamId: T1 }, teamJoinedAt: new Date(2026, 8, 1, 9) })),
     ]);
     await db.insert(settings).values({ id: 'itest_cnote_settings_A', orgId: A, extra: { teams: [{ id: T1, name: 'West', managerId: MGR, repIds: [REP1, REP2] }] } });
     invalidateRoster();
@@ -144,6 +139,36 @@ test('marking read needs visibility (404, not 403); the stamp is per user', asyn
     assert.ok(r.readBy[REP1], 'REP1 stamped');
     assert.equal(r.readBy[MGR], undefined);
     assert.equal((await handler(asRep1(ev(A, 'PUT', { id: 'cn_t5', action: 'archive' })))).statusCode, 400);
+});
+
+// State §0.371 (Jeff, 19 Dec: "Yes, mark read only").
+test('a Read-only member, a Dispatcher and a Technician mark their team\'s note read — their own stamp alone — and still write, and delete, nothing', async () => {
+    const was = await row('cn_t5');
+    for (const [id, clerk, role] of QUIET) {
+        const me = as(role, clerk);
+        assert.equal((await handler(me(ev(A, 'PUT', { id: 'cn_t5', action: 'read', text: 'changed', readBy: {} })))).statusCode, 200, role);
+        assert.ok((await row('cn_t5')).readBy[id], `REGRESSION: the note stands unread for good before a ${role}`);
+        assert.equal((await handler(me(ev(A, 'PUT', { id: 'cn_p1', action: 'read' })))).statusCode, 404, `${role}: a note to someone else is not theirs to mark`);
+        assert.equal((await handler(me(ev(A, 'PUT', { id: 'cn_t5', action: 'archive' })))).statusCode, 400, role);
+        assert.equal((await handler(me(ev(A, 'POST', { id: 'cn_quiet', text: 'x', date: '2026-09-03', recipientIds: [REP1] })))).statusCode, 403, role);
+        assert.equal((await handler(me(ev(A, 'DELETE', null, { id: 'cn_t5' })))).statusCode, 403, role);
+    }
+    const now = await row('cn_t5');
+    const { readBy: _a, updatedAt: _b, ...kept } = now, { readBy: _c, updatedAt: _d, ...keptWas } = was;
+    assert.deepEqual(kept, keptWas, 'nothing of the note but the marks');
+    assert.equal((await handler(as('Owner', 'u_ro')(ev(A, 'PUT', { id: 'cn_t5', action: 'read' })))).statusCode, 403, 'a role no rule knows: denied');
+});
+
+test('members marking one note at once each keep their mark; a row whose marks are no object takes the first', async () => {
+    await db.update(coachingNotes).set({ readBy: {} }).where(eq(coachingNotes.id, 'cn_t5'));
+    const all = [asRep1, ...QUIET.map(([, clerk, role]) => as(role, clerk)), asMgr];
+    const res = await Promise.all(all.map((me) => handler(me(ev(A, 'PUT', { id: 'cn_t5', action: 'read' })))));
+    assert.deepEqual(res.map((r) => r.statusCode), all.map(() => 200));
+    const ids = [REP1, ...QUIET.map(([id]) => id), MGR].sort();
+    assert.deepEqual(Object.keys((await row('cn_t5')).readBy).sort(), ids, 'REGRESSION: the map written whole from the read — the first mark lost');
+    await db.update(coachingNotes).set({ readBy: [] }).where(eq(coachingNotes.id, 'cn_t5'));
+    assert.equal((await handler(asRep1(ev(A, 'PUT', { id: 'cn_t5', action: 'read' })))).statusCode, 200);
+    assert.deepEqual(Object.keys((await row('cn_t5')).readBy), [REP1]);
 });
 
 test('delete: a recipient and another manager are refused; the author succeeds; Admin may delete anyone\'s', async () => {

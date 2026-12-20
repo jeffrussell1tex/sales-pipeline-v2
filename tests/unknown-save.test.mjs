@@ -588,9 +588,10 @@ test('RUN (Part 3): a saved report\'s Delete — the server\'s own refusal "Repo
 
 test('WIRING (Part 3): the Sales Manager\'s three throws say may-have; the quote and product forms send their ids; each Part 3 file names its may-have words', () => {
     const sm = read('src/Tabs/SalesManagerTab.jsx');
-    assert.ok(sm.includes("setSaveState({ status: 'error', msg: maybeSaid(`${who || 'A member'}'s ${label}`, 'saved', failureWords(err)) });"), 'a forecast call that never answered');
-    assert.ok(sm.includes("? maybeSaid(`The ${label}`, 'saved', NETWORK_ERROR, true)"), 'the tiers and SPIFFs that never answered');
-    assert.ok(sm.includes("const noteNotDeleted = (r) => (!r.unknown && ownRefusal(r.status, saidOf(r.status, r.error))"), 'a coaching note Delete that never answered');
+    // Moved in §0.371: the call's own line; a save another module sent judged on its `unknown`.
+    assert.ok(sm.includes("say('forecast', key, maybe(failureWords(err)));"), 'a forecast call that never answered');
+    assert.ok(sm.includes("w.unknown ? maybeSaid(`The ${label}`, 'saved', w.error.trim(), true)"), 'the tiers and SPIFFs that never answered');
+    assert.ok(sm.includes('const noteNotDeleted = (r) => (!r.unknown'), 'a coaching note Delete that never answered');
     const tab = read(QUOTES_TAB);
     assert.ok(tab.includes("const openNew  = () => { newProductId.current = 'prod_' + crypto.randomUUID(); setForm(EMPTY); setEditing('new'); setError(null); };"));
     assert.ok(tab.includes('await onSave(stored ? { ...changes, id: stored.id } : { ...changes, id: newProductId.current }, stored);'));

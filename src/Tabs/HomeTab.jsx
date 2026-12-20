@@ -11,7 +11,7 @@ import { laneReader } from '../utils/stages.js';
 import { commitOf, openCommitArr } from '../utils/forecastCall.js';   // one Commit, Sales Manager's too (state §0.370)
 import { quotaPlanOf } from '../utils/quotaPlan.js';
 import { dealOwnerIds } from '../utils/sellers.js';
-import { isAddressedTo, isReadBy, sortNotes, audienceLabel } from '../utils/coachingNotes';
+import { isAddressedTo, isReadBy, sortNotes, audienceLabel, notesUnreadWords } from '../utils/coachingNotes';
 import { T } from '../tokens.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { pressNoticeOf } from '../utils/pressNotice.js';
@@ -284,7 +284,8 @@ export default function HomeTab() {
     // what is FOR me — a direct recipient, or my team — for the Home block and
     // the unread count. Authors and Admins read the wider list on the Sales
     // Manager tab.
-    const myTeamId        = (settings?.users || []).find(u => u.id === currentUserId)?.teamId || null;
+    // My team is my own profile's (state §0.371): a rep's member list carries names alone, so Home never showed a team's note.
+    const myTeamId        = myProfileHere?.teamId || null;
     const myCoachingNotes = sortNotes((coachingNotes || []).filter(n => isAddressedTo(n, currentUserId, myTeamId)));
     const unreadCoaching  = myCoachingNotes.filter(n => !isReadBy(n, currentUserId)).length;
     // "Mark read" (state §0.246, docs/design/refusal-sweep 7b; Jeff's Q1): a refusal is said in a press notice,
@@ -715,7 +716,7 @@ export default function HomeTab() {
                         <div>
                             <div style={{ ...eyebrow(T.goldInk), marginBottom: '0.625rem' }}>Notes from your manager</div>
                             <div role="alert" style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, padding: '0.75rem 1rem', fontSize: '0.8125rem', color: T.danger, fontFamily: T.sans, lineHeight: 1.45 }}>
-                                Coaching notes couldn't be loaded ({coachingNotesError}). Reload the page to try again.
+                                {notesUnreadWords(coachingNotesError)}
                             </div>
                         </div>
                     )}

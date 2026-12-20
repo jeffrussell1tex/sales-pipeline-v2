@@ -143,7 +143,7 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
 // renders the dialog while `coachingNoteModal` is set. Lives here so ModalLayer
 // renders one tag and never grows a second useApp() destructure for it.
 //   Admin   — every active rep, every team. A rep here is whom Sales Manager lists (sellers.js, state §0.359): a Sales
-//             Rep, or any other member who owns a deal of the org — who can mark a note read, never the viewer (canCoach).
+//             Rep, or any other member who owns a deal of the org — who works the CRM, never the viewer (canCoach).
 //   Manager — the reps of the teams they manage (team.managerId) or belong to
 //             (their own teamId), and those teams.
 export function CoachingNoteDialogHost() {
@@ -166,5 +166,7 @@ export function CoachingNoteDialogHost() {
     // A preset from a Coach button is honoured only for reps this caller may
     // address — a Manager's button cannot pre-address a rep outside their teams.
     const preset = (coachingNoteModal.recipientIds || []).filter(id => reps.some(r => r.id === id));
-    return <CoachingNoteDialog reps={reps} teams={addressableTeams} onSave={onSave} onClose={() => setCoachingNoteModal(null)} isMobile={isMobile} initialRecipientIds={preset} />;
+    // It closes itself, never a dialog opened since (state §0.371): after an org switch a Send's late answer closed the one open then.
+    const closeThis = () => setCoachingNoteModal(open => (open === coachingNoteModal ? null : open));
+    return <CoachingNoteDialog reps={reps} teams={addressableTeams} onSave={onSave} onClose={closeThis} isMobile={isMobile} initialRecipientIds={preset} />;
 }

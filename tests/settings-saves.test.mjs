@@ -2380,25 +2380,21 @@ test('S10 — Edit brand\'s window while its save is out, run as written (critic
     assert.equal(closeDecision({ busy: false, dirty: false }), 'close');
 });
 
-// Moved in §0.249 (review fixes, last pass, F4): saveExtra judges writeSettings' words by the tab's module-scope ownRefusal and saidOf, and says
-// refusalWords' words — read here as written, with refusalWords as the tab imports it.
-// maybeSaid too since §0.262 (the unknown-save rule, Part 3): a request with no answer says the SPIFFs may have been saved.
+// maybeSaid since §0.262 (the unknown-save rule, Part 3): a request with no answer says the SPIFFs may have been saved. Moved in
+// §0.371: saveExtra judges a refusal by writeSettings' own `unknown` (it compared its words), so the answers here carry it.
 const salesManagerWords = async () => {
-    const { refusalWords, maybeSaid } = await import('../src/utils/refusalWords.js');
-    const lines = read(SALES_MANAGER).split(/\r?\n/);
-    const line = (start) => { const l = lines.find((x) => x.startsWith(start)); assert.ok(l, start); return l; };
-    return new Function('refusalWords', 'maybeSaid', `${line('const ownRefusal = ')}\n${line('const saidOf = ')}\nreturn { refusalWords, maybeSaid, ownRefusal, saidOf };`)(refusalWords, maybeSaid);
+    const { maybeSaid } = await import('../src/utils/refusalWords.js');
+    return { maybeSaid };
 };
 // The Sales Manager's saveExtra as written: the drafts' tokens (`opened`); writeSettings answers `answer`; the latest,
 // when given, is taken into the copy.
 const runSaveExtra = async ({ patch = { spiffs: [{ id: 's1', name: 'Q4 push' }] }, label = 'SPIFFs', answer, latest = null, loaded = true }) => {
     const { revsAfter, listChanged } = await import('../src/utils/settingsRevs.js');
-    const { NETWORK_ERROR } = await import('../src/utils/storage.js');   // as the tab imports it (§0.249, review fixes: Q4's sentence)
     const st = { copy: { spiffs: [], quotaData: {}, revs: { quotaData: 'Q0', spiffs: 'S0' } }, opened: { quotaData: 'QD', spiffs: 'SD' },
         sends: [], states: [], drafts: [], taken: 0, thrown: null, out: undefined };
     try {
         st.out = await runAs(handlerIn(read(SALES_MANAGER), 'SalesManagerTab', 'saveExtra'), {
-            settingsLoaded: loaded, opened: st.opened, revsAfter, listChanged, NETWORK_ERROR, ...await salesManagerWords(),
+            settingsLoaded: loaded, opened: st.opened, revsAfter, listChanged, ...await salesManagerWords(),
             writeSettings: async (...a) => { st.sends.push(a); return answer; },
             takeLatestSettings: async (set) => { st.taken += 1; if (!latest) return null; set((prev) => ({ ...prev, ...latest })); return latest; },
             setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
@@ -2436,13 +2432,12 @@ test('S10 — the Sales Manager\'s saveExtra, run as written (JB3-5): the tokens
     assert.deepEqual([unread.taken, unread.drafts, unread.thrown, unread.out], [1, [], null, false], 'the latest unread: the draft kept, nothing thrown');
     assert.deepEqual(unread.states.at(-1), { status: 'error', msg: `Not saved — ${STALE_ERROR}` });
     for (const [answer, msg] of [
-        [{ ok: false, status: 403, error: 'x' }, 'Not saved — only Admins can change SPIFFs.'],
-        // Q4's one sentence (state §0.249, review fixes) — whatever the answer's error says; it was "network error while saving SPIFFs."
+        [{ ok: false, status: 403, error: 'x', unknown: false }, 'Not saved — only Admins can change SPIFFs.'],
         // Moved in §0.262 (the unknown-save rule, Part 3 — Jeff's Q1): a request with no answer may have saved them.
-        [{ ok: false, status: 0, error: 'x' }, 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.'],
+        [{ ok: false, status: 0, error: 'The server could not be reached.', unknown: true }, 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.'],
         // Moved in §0.249 (review fixes, last pass, F4): a 5xx may have saved — only the server's own refusal (a 4xx in its words) is "Not saved".
-        [{ ok: false, status: 500, error: 'The server returned 500.' }, 'The SPIFFs may have been saved — reload the page to see whether they were: The server returned 500.'],
-        [{ ok: false, status: 400, error: 'Quota periods are quarters or months.' }, 'Not saved — Quota periods are quarters or months.'],
+        [{ ok: false, status: 500, error: 'The server returned 500.', unknown: true }, 'The SPIFFs may have been saved — reload the page to see whether they were: The server returned 500.'],
+        [{ ok: false, status: 400, error: ' Quota periods are quarters or months. ', unknown: false }, 'Not saved — Quota periods are quarters or months.'],
     ]) {
         const r = await runSaveExtra({ answer });
         assert.deepEqual([r.out, r.taken, r.drafts, r.thrown, r.states.at(-1)], [false, 0, [], null, { status: 'error', msg }], `${answer.status}`);
@@ -2506,7 +2501,8 @@ const fnAs = (fnSrc, scope) => {
 // answers it; the latest, when given, taken into the copy), the cards' sends, their flights and their flags (recorded in
 // st.flags; state §0.228), and
 // saveAdminDrafts — the quotas' save a stand-in that lands.
-const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraft = null, latest = null } = {}) => {
+const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraft = null, latest = null, quotasOut = null } = {}) => {
+    const landedDrafts = { current: new WeakSet() };   // §0.371 — `redrafted`: the member has typed again, another draft
     const { revsAfter, listChanged } = await import('../src/utils/settingsRevs.js');
     const src = read(SALES_MANAGER);
     const st = { flags: [], sends: [], states: [], quotas: 0, copy: { quotaData: {}, spiffs: [], revs: { quotaData: 'Q0', spiffs: 'S0' } } };
@@ -2518,8 +2514,8 @@ const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraf
         setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
         setSaveState: (v) => st.states.push(v), setTiersDraft: () => {}, setSpiffsDraft: () => {},
         requestOrg: () => 'org_A', stillOrg: () => true, refuse: (msg) => new Error(msg),
-        saveQuotas: async () => { st.quotas += 1; },
-        commissionSaving: { current: null }, spiffsSaving: { current: null },
+        saveQuotas: async () => { st.quotas += 1; await quotasOut; },
+        commissionSaving: { current: null }, spiffsSaving: { current: null }, landedDrafts,
         setCommissionSending: (v) => st.flags.push(['commission', v]), setSpiffsSending: (v) => st.flags.push(['spiffs', v]),
     };
     scope.saveExtra = fnAs(handlerIn(src, 'SalesManagerTab', 'saveExtra'), scope);
@@ -2529,6 +2525,7 @@ const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraf
     }
     for (const name of ['saveCommission', 'saveSpiffBoard']) scope[name] = st[name] = fnAs(handlerIn(src, 'SalesManagerTab', name), scope);
     st.saveAdminDrafts = fnAs(handlerIn(src, 'SalesManagerTab', 'saveAdminDrafts'), scope);
+    st.redrafted = () => { landedDrafts.current = new WeakSet(); };
     return st;
 };
 const TIERS_DRAFT = [{ min: 0, rate: 5 }];
@@ -2545,6 +2542,7 @@ test("S10 — the Sales Manager's commission plan and SPIFF board, run as writte
         assert.equal(second, first, `${card}: the second save shares the first one's outcome`);
         st.sends[0].resolve(LANDS);
         assert.deepEqual([await first, await second], [undefined, undefined]);
+        st.redrafted();   // a draft made since (§0.371: the one that landed is never sent again)
         const third = st[card]();
         assert.notEqual(third, first, `${card}: REGRESSION — the flight never cleared: every later save answers the first one's outcome`);
         assert.equal(st.sends.length, 2);
@@ -2567,6 +2565,7 @@ test("S10 — the Sales Manager's commission plan and SPIFF board, run as writte
         assert.equal(st.sends.length, 1, `${card}: REGRESSION (state §0.228) — the guard sent the draft again while the card's own save was out: refused by it, the guard says the change was not saved when it landed`);
         st.sends[0].resolve(LANDS);
         assert.deepEqual([await own, await guard], [undefined, undefined]);
+        st.redrafted();
         st[card]();
         assert.equal(st.sends.length, 2, `${card}: cleared once it settled`);
         st.sends[1].resolve(LANDS);
@@ -2600,6 +2599,24 @@ test("S10 — the Sales Manager's saveAdminDrafts over saveExtra's own stale ref
     const e2 = await refusedAfter(refusedFirst);
     assert.deepEqual([refusedFirst.quotas, e2?.message, e2?.tookLatest], [0, listChanged('commission tier'), true]);
     assert.equal('partial' in e2, false, 'REGRESSION (critic m6): refused with nothing landed before it, thrown as partial — the guard says the ones saved before it stay saved');
+});
+
+// Moved in §0.371 (OPEN_ITEMS §4.3): the leave guard's save holds the drafts of the render it was pressed in.
+test("S10 — the Sales Manager's saveAdminDrafts: a draft its own card's Save landed while the quotas were out is not sent again — it went with its old token, was refused, and the guard said a saved change was not saved — RUN", async () => {
+    for (const [card, drafts] of [['saveCommission', { tiersDraft: TIERS_DRAFT }], ['saveSpiffBoard', { spiffsDraft: SPIFFS_DRAFT }]]) {
+        const hold = deferred();
+        const st = await salesManagerRig({ quotaDrafts: { usr_a: {} }, ...drafts, quotasOut: hold.p });
+        const own = st[card]();
+        const guard = st.saveAdminDrafts();
+        st.sends[0].resolve(LANDS);
+        await own; await tick();
+        hold.resolve();
+        assert.equal(await Promise.race([guard.then(() => 'left'), until(() => st.sends.length > 1).then(() => 'sent again')]), 'left', `${card}: REGRESSION — sent again`);
+        assert.deepEqual([st.quotas, st.sends.length], [1, 1], card);
+        // A draft made since is another draft: sent.
+        const again = await salesManagerRig(drafts);
+        again[card](); assert.equal(again.sends.length, 1);
+    }
 });
 
 test('S10 — the Sales Manager\'s drafts\' setters, run as written (critic B9): each takes its list\'s token when its draft begins — from the render its first edit is built on — and never again while it is open', () => {
@@ -2644,6 +2661,7 @@ test("S10 — the Sales Manager's cards locked through their own save, run as wr
         st.sends[0].resolve(LANDS);
         await first; await tick();
         assert.deepEqual(st.flags, [[key, true], [key, false]], `${card}: REGRESSION (state §0.228) — never unlocked once its save landed`);
+        st.redrafted();
         const second = st[card]();
         st.sends[1].resolve({ ok: false, status: 500, error: 'The server returned 500.' });
         await second.catch(() => {}); await tick();

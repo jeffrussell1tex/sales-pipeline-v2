@@ -164,5 +164,5 @@ test('the header\'s three inert buttons are gone and no other control took their
     assert.doesNotMatch(smt, />This quarter</);
     assert.doesNotMatch(smt, />All reps</);
     assert.doesNotMatch(smt, />Export</);
-    assert.match(smt, /weeks remaining<\/div>\s*<\/div>\s*<\/div>\s*<SubTabs \/>/, 'the header closes straight after the subtitle');
+    assert.match(smt, /weeks remaining<\/div>\s*<\/div>\s*<\/div>\s*<SubTabs subTab=\{subTab\} setSubTab=\{setSubTabPersist\} \/>/, 'the header closes straight after the subtitle');
 });

@@ -678,14 +678,14 @@ test("a claim's Delete: every claim, every status, for whoever the tab shows (an
         ind(12, 'if (!res.ok) {'),
         ind(16, 'const d = await res.json().catch(() => ({}));'),
         ind(16, 'if (!stillOrg(askedOrg)) return;'),
-        ind(16, "setSaveState({ status: 'error', msg: claimRefused('deleted', d, res.status) });"),
+        ind(16, "sayClaim(claim, claimRefused('deleted', d, res.status));"),   // its own line since §0.371
         ind(16, 'return;'),
         ind(12, '}'),
         ind(12, 'if (!stillOrg(askedOrg)) return;'),
         ind(12, 'setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));'),
-        ind(12, "setSaveState({ status: 'saved', msg: '' });"),
+        ind(12, 'sayClaim(claim, null);'),
         ind(8, '} catch (err) {'),
-        ind(12, "if (stillOrg(askedOrg)) setSaveState({ status: 'error', msg: claimUnanswered('deleted') });"),
+        ind(12, "if (stillOrg(askedOrg)) sayClaim(claim, claimUnanswered('deleted'));"),
         ind(8, '} finally {'),
         ind(12, 'setDeletingIds(s => { const n = new Set(s); n.delete(claim.id); return n; });'),
         ind(8, '}'),
@@ -709,12 +709,11 @@ test("the SPIFF board's Active / Inactive control: a component at module scope (
     const DECL = '\nfunction SpiffStatus({ name, active, disabled, onChange }) {\n';
     const at = m.indexOf(DECL);
     assert.ok(at > 0, 'declared at the top level, column 0');
-    // Moved in §0.249 (review fixes, last pass, F4): the tab's one test of the server's own refusal (ownRefusal), its words read as a
-    // body (saidOf) and a coaching note's Delete words (noteNotDeleted) sit with the claim words, module scope.
+    // Moved in §0.249 (review fixes, last pass, F4): the tab's one test of the server's own refusal (ownRefusal), and a coaching note's Delete words (noteNotDeleted) sit with the claim words, module scope.
     const words = m.indexOf('\nconst ownRefusal = (status, d) => ');
     assert.ok(words > 0 && words < at && m.slice(0, words).trimEnd().endsWith('\n}'), 'after the module-level function before it has closed, and the claim words');
     assert.deepEqual(m.slice(words + 1, at).split('\n').filter((l) => /^\S/.test(l)).map((l) => l.slice(0, l.indexOf(' = ('))),
-        ['const ownRefusal', 'const saidOf', 'const claimRefused', 'const claimUnanswered', 'const noteNotDeleted'], 'nothing else at column 0 between them — each a module-scope declaration');
+        ['const ownRefusal', 'const claimRefused', 'const claimUnanswered', 'const noteNotDeleted'], 'nothing else at column 0 between them — each a module-scope declaration');
     assert.ok(at < m.indexOf('\nfunction AdminTab({'), 'above AdminTab, outside it');
     assert.ok(!between(m, 'function AdminTab({', '\n}\n').includes('function SpiffStatus'), 'never declared inside the tab');
     const comp = between(m, DECL, '\n}\n');
@@ -747,7 +746,7 @@ test("a claim's Approve and Reject send only the change (D2) and say the server'
         // Moved in §0.249 (review fixes, last pass, F4): a 404 drops the row only in the server's words — a wordless 404 (a gateway's page) proves nothing.
         ind(16, 'if (res.status === 404 && ownRefusal(res.status, d)) setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));'),
         ind(16, 'if (res.status === 409 && ownRefusal(res.status, d)) readClaimsAgain();'),
-        ind(16, "setSaveState({ status: 'error', msg: claimRefused('saved', d, res.status) });"),
+        ind(16, "sayClaim(claim, claimRefused('saved', d, res.status));"),
         ind(16, 'return;'),
         ind(12, '}'),
         // Moved pin (§0.367): landed — the claim as the server stored it, once it is this claim; an answer that cannot be read
@@ -757,9 +756,9 @@ test("a claim's Approve and Reject send only the change (D2) and say the server'
         ind(12, 'const stored = payload && payload.spiffClaim && payload.spiffClaim.id === claim.id ? payload.spiffClaim : null;'),
         ind(12, 'if (stored) setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? stored : c)));'),
         ind(12, 'else { setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? { ...c, status } : c))); readClaimsAgain(); }'),
-        ind(12, "setSaveState({ status: 'saved', msg: '' });"),
+        ind(12, 'sayClaim(claim, null);'),
         ind(8, '} catch (err) {'),
-        ind(12, "if (stillOrg(askedOrg)) setSaveState({ status: 'error', msg: claimUnanswered('saved') });"));
+        ind(12, "if (stillOrg(askedOrg)) sayClaim(claim, claimUnanswered('saved'));"));
     assert.ok(!upd.includes('approvedBy') && !upd.includes('approvedAt') && !upd.includes('currentUser'), "REGRESSION: the browser's clock and name sent as the approval — the server's (§0.367)");
     assert.ok(upd.includes('if (stillOrg(askedOrg) && Array.isArray(data?.spiffClaims)) setSpiffClaims(data.spiffClaims);'), 'the claims read again, in the org asked (§0.276)');
     assert.ok(!upd.includes('JSON.stringify(u)') && !upd.includes('JSON.stringify(claim)'), 'REGRESSION: the whole claim sent — a stale copy put back');

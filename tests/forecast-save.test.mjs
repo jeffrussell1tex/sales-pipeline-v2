@@ -11,7 +11,8 @@
 // refuses the old tab's body; a create stores no calls; every whole-profile write keeps the calls the row holds
 // (keepQuotaPlans). What the SQL does to real rows runs against the test database in
 // tests/integration/forecast-calls.itest.mjs.
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
+mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-19T12:00:00Z') });   // the quarters below are read against the fiscal year it is (§0.371)
 import assert from 'node:assert/strict';
 import { ask, load, ROOT } from './gates/engine.mjs';
 
@@ -31,7 +32,8 @@ const CALLER = { id: 'usr_max', clerkUserId: 'user_me', orgId: 'org_a', name: 'M
 const isCallerRead = (op) => /"clerk_user_id" = \$1/.test(op.sql?.()?.text || '');
 // The users table answers `read` to a select of the member, the caller to the caller's read, `wrote` to the update;
 // a select after a missed update reads `after`.
-const rowsOf = ({ read = [rae()], wrote = null, after = [] } = {}) => (op) => {
+const rowsOf = ({ read = [rae()], wrote = null, after = [], start = null } = {}) => (op) => {
+    if (op.table === 'settings' && start) return [{ fiscalYearStart: start }];
     if (op.table !== 'users') return [];
     if (op.kind === 'update') return wrote ? [wrote] : [];
     if (op.kind !== 'select') return [];
@@ -59,7 +61,7 @@ test('§0.315 refused in words before any write: no id, the request, no member o
         [{ ...ok, id: '' }, {}, 400, { error: 'id is required' }],
         ['null', {}, 400, { error: 'id is required' }],
         [{ ...ok, quarter: '2026-Q9' }, {}, 400, { error: 'Name the quarter this call is for.', field: 'quarter' }],
-        [{ id: 'usr_rae', quarter: '2026-Q1' }, {}, 400, { error: 'Name the figure to save — Commit or Best case.', field: 'commit' }],
+        [{ id: 'usr_rae', quarter: '2026-Q1' }, {}, 400, { error: 'Name the figure to save — Commit or Best case.' }],
         [{ ...ok, bestCase: -1 }, {}, 400, { error: 'A forecast figure is a number of 0 or more, or blank to clear it.', field: 'bestCase' }],
         [ok, { read: [] }, 404, GONE],
         [ok, { read: [rae({ role: 'Manager', name: 'Max Manager' })] }, 400, NOT_REP('Max Manager')],
@@ -78,6 +80,21 @@ test('§0.315 refused in words before any write: no id, the request, no member o
     const [read] = of(r.ops, 'select', 'users');
     assert.deepEqual(read.sql().params, ['usr_rae', 'org_a']);
     assert.match(read.sql().text, /where \("users"\."id" = \$1 and "users"\."org_id" = \$2\)$/);
+});
+
+// Moved in §0.371 (OPEN_ITEMS §4.6): any year's quarter was taken, and stored where no screen shows it. The years a quota may be
+// set for, by the org's own fiscal year — a July year that began in July is named by the year it ends in.
+test('§0.371 a call for a quarter outside the years a quota can be set for is refused in words, nothing written; the years run by the org\'s own fiscal year — RUN', async () => {
+    {
+        const at = async (quarter, opts = {}) => { const r = await forecast({ id: 'usr_rae', quarter, commit: 1 }, { wrote: rae(), ...opts }); return [r.status, r.wrote, r.body.error, r.body.field, r.ops]; };
+        for (const q of ['2024-Q1', '2026-Q4', '2028-Q4']) assert.deepEqual((await at(q)).slice(0, 2), [200, true], q);
+        for (const q of ['2023-Q4', '2029-Q1', '9999-Q1']) assert.deepEqual((await at(q)).slice(0, 4), [400, false, `${q} is outside the years a forecast call can be made for (FY2024–FY2028).`, 'quarter'], q);
+        const july = await at('2029-Q1', { start: '7' });
+        assert.deepEqual(july.slice(0, 2), [200, true], 'a July year: December 2026 is FY2027');
+        assert.equal((await at('2024-Q4', { start: '7' }))[0], 400);
+        const [asked] = of(july[4], 'select', 'settings');
+        assert.deepEqual(asked.sql().params.slice(0, 1), ['org_a'], "the caller's own org's row");
+    }
 });
 
 test('§0.315 a Sales Rep or a Read-only member is refused by the gate; an Admin and a Manager reach the save — RUN', async () => {

@@ -247,7 +247,7 @@ test('Sales Manager: the drafts are the page\'s — kept across sub-tabs, droppe
     const s = code(read('src/Tabs/SalesManagerTab.jsx'));
     const page = s.slice(s.indexOf('export default function SalesManagerTab'));
     assert.ok(page.includes('const [quotaDrafts, setQuotaDrafts] = useState({});'));
-    assert.ok(page.includes('useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); }, [activeOrgId]);'),
+    assert.ok(page.includes('useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setSaveState({ status: \'idle\', msg: \'\' }); setSaid([]); }, [activeOrgId]);'),
         'one org\'s drafts never go out with the next org\'s token');
     assert.ok(page.includes('useRegisterSave(settingsSaveRef, adminDirty, saveAdminDrafts);'));
     assert.ok(page.includes("useEffect(() => { if (setSettingsDirty) setSettingsDirty(adminDirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [adminDirty]);"));
@@ -261,10 +261,10 @@ test('Sales Manager: the drafts are the page\'s — kept across sub-tabs, droppe
 
 test('Sales Manager: a rep is read from state, not out of a state updater — the save was skipped when React ran it later', () => {
     const s = code(read('src/Tabs/SalesManagerTab.jsx'));
-    const upd = between(s, 'const saveForecastCall = async (userId, quarterKey, patch) => {', 'return true;');   // moved in §0.315 (the one-figure save)
+    const upd = between(s, 'const sendForecastCall = async (askedOrg, userId, quarter, patch) => {', 'return true;');   // moved in §0.371 (one sender)
     assert.ok(upd.includes('const rep = (settings.users || []).find(u => u.id === userId);'));
     assert.ok(!/let updatedUser|updatedUser = updatedUsers/.test(s), 'no value smuggled out of an updater');
-    before(upd, "if (!await saveUser({ id: userId, quarter: quarterKey, ...patch }, 'forecast call', rep.name)) return false;", 'setSettings(prev =>', 'the copy follows the save');
+    before(upd, 'const answer = await res.json().catch(() => null);', 'setSettings(prev =>', 'the copy follows the save');
     assert.ok(!upd.includes('...rep'), "REGRESSION: a forecast call re-sends the rep's whole cached row (state §0.205)");
     assert.ok(!s.includes('setAllQuotaMode'), 'the Annual / Quarterly switch is gone: a plan per fiscal year, one checked save (state §0.203)');
 });

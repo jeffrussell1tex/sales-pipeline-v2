@@ -360,10 +360,9 @@ test('users.mjs: PUT ?quotas=true — above the generic PUT, its checks in order
         "                return { statusCode: 400, headers, body: JSON.stringify({ error: 'Send each member\\'s id and quota, once.' }) };",
         '            if (!Number.isInteger(fy)) {',
         '            if (!QUOTA_PERIODS.includes(body.breakdown)) {',
-        '                .from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);',
+        '            const { quotaSettings, thisYear } = await fiscalYearOf(orgId);',   // the org's own row (moved in §0.371: one reader, the forecast call's too)
         '            const breakdown = cleanQuotaPeriods(quotaSettings?.extra?.quotaPeriods);',
         '            if (body.breakdown !== breakdown) {',
-        '            const thisYear = currentFiscalYear(fiscalStartOf(quotaSettings?.fiscalYearStart));',
         '            if (!quotaYearAllowed(fy, thisYear)) {',
         '            const quotaRows = await db.select().from(users).where(and(eq(users.orgId, orgId), inArray(users.id, memberIds)));',
         '            if (notHere) {',
@@ -443,7 +442,7 @@ test('the board saves once: the rows checked first, then one PUT ?quotas=true na
         '        if (!stillOrg(askedOrg)) return;',
         "        if (!Array.isArray(answer?.users)) { setQuotaDrafts({}); setSaveState({ status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }); return; }",
         '        const rows = new Map(answer.users.map(u => [u.id, u]));',
-        '        setSettings(prev => ({ ...prev, users: (prev.users || []).filter(u => !removed.has(u.id)).map(u => rows.get(u.id) || u) }));',
+        '        setSettings(prev => ({ ...prev, users: (prev.users || []).filter(u => !removed.has(u.id)).map(u => (rows.has(u.id) ? withCallsHeld(rows.get(u.id), u) : u)) }));',
         '        setQuotaDrafts({});');
     assert.equal((save.match(/dbFetch\(/g) || []).length, 1, 'one request');
     assert.ok(!/for \(const user of changes\)|saveUser\(/.test(save), 'no save per member');

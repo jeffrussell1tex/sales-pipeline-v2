@@ -78,6 +78,7 @@ const WORDS = {
     reload: 'Forecast calls are saved one figure at a time now — reload the page, then enter the call again.',
 };
 
+const YEAR = new Date().getFullYear();   // no fiscal start saved: a January year
 const ADMIN = 'clerk_itest_fcall_admin', MGR1 = 'clerk_itest_fcall_mgr1', MGR2 = 'clerk_itest_fcall_mgr2', REPC = 'clerk_itest_fcall_rep', RO = 'clerk_itest_fcall_ro';
 const ADMIN_B = 'clerk_itest_fcall_admin_b';
 const RAE = 'usr_itest_fcall_rae', REX = 'usr_itest_fcall_rex', NELL = 'usr_itest_fcall_nell', OTTO = 'usr_itest_fcall_otto', MGR1_ID = 'usr_itest_fcall_mgr1';
@@ -159,7 +160,8 @@ test('F2 refused before any write — the gate, the target, the quarter, the fig
         [ADMIN, { ...ok, quarter: undefined }, 400, { error: WORDS.quarter, field: 'quarter' }, 'no quarter'],
         [ADMIN, { ...ok, quarter: '2026-Q5' }, 400, { error: WORDS.quarter, field: 'quarter' }, 'a fifth quarter'],
         [ADMIN, { ...ok, quarter: 'Q3' }, 400, { error: WORDS.quarter, field: 'quarter' }, 'a quarter with no year'],
-        [ADMIN, { id: REX, quarter: '2026-Q3' }, 400, { error: WORDS.none, field: 'commit' }, 'no figure'],
+        [ADMIN, { ...ok, quarter: `${YEAR + 3}-Q1` }, 400, { error: `${YEAR + 3}-Q1 is outside the years a forecast call can be made for (FY${YEAR - 2}–FY${YEAR + 2}).`, field: 'quarter' }, 'a year no quota can be set for (§0.371)'],
+        [ADMIN, { id: REX, quarter: '2026-Q3' }, 400, { error: WORDS.none }, 'no figure'],
         [ADMIN, { ...ok, commit: -1 }, 400, { error: WORDS.figure, field: 'commit' }, 'a negative figure'],
         [ADMIN, { ...ok, commit: 'abc' }, 400, { error: WORDS.figure, field: 'commit' }, 'a text figure'],
         [ADMIN, { ...ok, commit: '12abc' }, 400, { error: WORDS.figure, field: 'commit' }, 'a figure that starts as a number'],

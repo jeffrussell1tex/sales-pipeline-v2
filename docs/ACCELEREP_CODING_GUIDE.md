@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 19, 2026 · rules current through **§18b184** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 19, 2026 · rules current through **§18b185** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -95,8 +95,7 @@ Upload this file at the start of every new conversation to give Claude full cont
 │   │   │   └── TimePicker.jsx
 │   │   ├── FunnelView.jsx
 │   │   ├── KanbanView.jsx
-│   │   ├── LeadForm.jsx
-│   │   └── QuotaRepCard.jsx
+│   │   └── LeadForm.jsx
 │   └── utils/
 │       ├── storage.js                   # safeStorage, dbFetch, waitForToken
 │       └── constants.js                 # initialOpportunities, stages, productOptions
@@ -4942,6 +4941,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b185. A Refusal Has A Line Of Its Own, Beside What Was Pressed; A Save's Sender Says Whether It May Have Landed (hard rule)
+
+**Origin (§0.371, 19 Dec 2026 — OPEN_ITEMS §4.2, §4.3, §4.5, §4.6 and §4.8, "Left by §0.315", "Left by §0.359" (b); the batch plan's step 33; Jeff, 13 Dec: "Headers for Managers too, the rep under each territory"; 19 Dec: "Yes, mark read only (Recommended)").** The Sales Manager tab said every save's answer on one status line, drawn on two of its four sub-tabs. A forecast call refused on the Forecast tab flipped back to the old figure with no word; a SPIFF claim's "Changes saved" took the place of a refused SPIFF save's message.
+
+1. **One line per control** (`say(tab, key, msg)`, `RefusalLines`): a refusal is filed under the sub-tab it was pressed on and a key of its own — a call's member, quarter and figure; a claim's id; a note's id. Pressing the same control again replaces or clears its own line, never another's. It is drawn beside the control on its own sub-tab and over the page on the others, until its ×. `saveState` is left to the Administration cards' own saves.
+2. **A save another module sends is judged by its `unknown`** (writeSettings, the coaching hook), never by its words put back into a body and compared. `ownRefusal` is for an answer the tab reads itself.
+3. **A landed save takes the record as the server answers it**, for the fields that save may change and no others: a forecast call takes `forecastCalls`, so another Manager's call shows too.
+4. **Send each figure as it is pressed; order the answers, not the requests.** A Best case held back behind a Commit was lost unsaid by a reload or an org switch. Two calls of one member out at once each put only their own figure on the screen's copy. Only the same figure typed again waits, so the last typed is the one stored.
+5. **A draft that landed is not sent again** (`landedDrafts`): the leave guard holds the drafts of the render it was pressed in, and a card's own Save may have landed one since.
+6. **"Mark read" is any member's** (coaching-notes.mjs, `isAppRole`): the PUT's one action, it writes the caller's own stamp on a note they can see, merged in SQL onto the marks the row holds then. Every other write there keeps the gate.
+7. **No component is made inside the tab**: SubTabs, TeamTab and AuditTab are at module scope, handed every name they read.
+
+THE GUARD: tests/sales-manager-saves.test.mjs; tests/gate-matrix.test.mjs for who may mark a note read; tests/integration/coaching-notes.itest.mjs for two members marking at once.
+
 ## 18b184. A Quota Is Read Two Ways, Actual And Pace; One Health Score And One Commit, Wherever They Show (hard rule)
 
 **Origin (§0.370, 19 Dec 2026 — OPEN_ITEMS §4.2, "Left by §0.328" (d), (g) and "Left by §0.349" (o)-(r); the batch plan's step 32; Jeff, 15 Dec: "Can we show both tracks? Actual and Pace?"; 19 Dec: "First 14 days (Recommended)", ""Behind pace" (Recommended)", "14+ days in one stage (Recommended)", "One figure on both (Recommended)").** A rep's wins were measured against the whole quarter's quota, so a rep exactly on track read 10% in week two and lost 25 health points for it. The health score was written out twice, Sales Manager's and the Monday digest's ("mirrors frontend logic"), and they had come apart: one rep, two scores on one morning. Commit was two figures: $0 on Sales Manager where no call was typed, the rep's commit deals on Home, and the call a Manager typed shown to the rep nowhere.
@@ -4964,7 +4977,7 @@ THE GUARD: tests/quota-pace.test.mjs — HP7 runs `buildRepStats` and the digest
 2. **A Manager's are their own team's** (`teamMemberIds`, §18b179), narrowed after the rule, on the tab and in the email alike.
 3. **The server asks the same before it saves for such a member**: `PUT /users?quotas=true` and `?forecast=true` take a Sales Rep, or a member who owns a deal of the caller's org (`dealOwnersAmong`; a read that fails throws). **A quota for a member who is no Sales Rep is an Admin's alone** — a Manager is on their own board; a forecast call is an Admin's or a Manager's, asked again in the write's own SQL.
 4. **What stays the Sales Reps'**: the "no territory" warning, and a Manager's claims list — a Manager who sells never decides their own claim.
-5. **A note is addressed by name only to one who can mark it read** (`canCoach`): active, a role that may write, never the viewer. If coaching-notes.mjs lets "mark read" past its write gate, widen it there.
+5. **A note is addressed by name only to one who works the CRM** (`canCoach`): an active Admin, Manager or Sales Rep, never the viewer. Any member may mark a note read since §0.371 (§18b185 rule 6); whether a Read-only member, a Dispatcher or a Technician may be coached by name is filed, OPEN_ITEMS "Left by §0.371" (a).
 6. **A row can leave the board while a figure is typed for it** — its last deal moved on. The save leaves that figure out and names the member, and throws so the leave guard stays; sent, the server would refuse every other rep's with it.
 
 THE GUARD: tests/sellers.test.mjs; tests/record-owner.test.mjs and tests/refusal-sweep.test.mjs "§0.359".

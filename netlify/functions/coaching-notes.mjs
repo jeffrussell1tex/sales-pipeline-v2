@@ -18,16 +18,18 @@
 //   POST              create (Admin | Manager). body: { id, text, date, recipientIds? | teamId? }
 //                     (the one-time legacy import branch ran on dev and prod on 3 Sep 2026
 //                     and is gone — §0.83; rows it wrote carry legacy:true)
-//   PUT               { id, action:'read' } — the caller marks a note they can see as read
+//   PUT               { id, action:'read' } — the caller marks a note they can see as read: the one write here a
+//                     Read-only member, a Dispatcher or a Technician may make (state §0.371)
 //   DELETE ?id=       author or Admin
 import { db } from '../../db/index.js';
 import { coachingNotes, users, settings } from '../../db/schema.js';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import { verifyAuth, requireRole, requireWrite } from './auth.mjs';
 import { serverErrorBody, writeAudit } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
 import { noteVisibleTo, canDeleteNote, audienceOf, isDay } from './_coaching.mjs';
 import { checkLinks } from './_links.mjs';
+import { isAppRole } from '../../src/utils/roles.js';
 
 // A team note's team is an entry of THIS org's teams list (state §0.221 — Q10): the house link, read from every
 // settings row of the org, refused 404 naming teamId.
@@ -66,7 +68,10 @@ export const handler = async (event) => {
     if (auth.error) return reply(auth.status || 401, { error: auth.error });
     const { userId, orgId, userRole } = auth;
 
-    const forbidden = requireWrite(auth, event, headers);
+    // "Mark read", the PUT's one action, is any member's (state §0.371; Jeff, 19 Dec: "Yes, mark read only"): it writes the
+    // caller's own stamp and nothing else. A team note stood unread for good before a member whose role writes nothing.
+    const markingRead = event.httpMethod === 'PUT' && isAppRole(userRole);
+    const forbidden = markingRead ? null : requireWrite(auth, event, headers);
     if (forbidden) return forbidden;
 
     try {
@@ -141,9 +146,16 @@ export const handler = async (event) => {
             if (!note) return reply(404, { error: 'Not found' });
             const teams = await teamsOf(orgId);
             if (!noteVisibleTo(note, me, teams)) return reply(404, { error: 'Not found' });   // not 403: do not confirm the note exists
-            const readBy = { ...(note.readBy && typeof note.readBy === 'object' ? note.readBy : {}), [me.id]: new Date().toISOString() };
-            const [updated] = await db.update(coachingNotes).set({ readBy, updatedAt: new Date() })
+            // The caller's own stamp, merged into the marks the row holds when the write lands (state §0.371): the map was
+            // written whole from the read above, so of two members marking one note at once the first lost their mark.
+            const at = new Date();
+            const [updated] = await db.update(coachingNotes)
+                .set({
+                    readBy: sql`(case when jsonb_typeof(${coachingNotes.readBy}) = 'object' then ${coachingNotes.readBy} else '{}'::jsonb end) || jsonb_build_object(${me.id}::text, ${at.toISOString()}::text)`,
+                    updatedAt: at,
+                })
                 .where(and(eq(coachingNotes.id, data.id), eq(coachingNotes.orgId, orgId))).returning();
+            if (!updated) return reply(404, { error: 'Not found' });   // deleted since the read
             return reply(200, { coachingNote: updated });
         }
 

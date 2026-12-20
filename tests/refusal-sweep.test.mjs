@@ -2432,18 +2432,18 @@ test('Part 7b: WIRING — the hook reads ok first and never rejects; App hands o
     const app = read('src/App.jsx');
     assert.ok(app.includes('const { reloadCoachingNotes, coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote } = useCoachingNotes({ waitForToken, orgId: activeOrgId });'));
     assert.ok(between(app, 'const appContextValue = {', '\n    };').includes('coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote,'), 'handed to the screens');
-    const said = "Coaching notes couldn't be loaded ({coachingNotesError}). Reload the page to try again.";
+    const said = '{notesUnreadWords(coachingNotesError)}';   // moved in §0.371: one sentence, its reason's own full stop (coaching-notes.test.mjs runs it)
     const home = code(read('src/Tabs/HomeTab.jsx'));
     assert.ok(home.includes('coachingNotes, coachingNotesError, markCoachingNoteRead, currentUserId, setPressNotices,'));
     assert.ok(home.includes('<button onClick={() => markNoteRead(n)}') && !home.includes('onClick={() => markCoachingNoteRead(n.id)}'), 'REGRESSION: Mark read ignores its answer');
     order(home, '{coachingNotesError && (', 'Notes from your manager', said, '{!coachingNotesError && myCoachingNotes.length > 0 && (');
     const sm = code(read('src/Tabs/SalesManagerTab.jsx'));
     order(sm, '{coachingNotesError && (', 'Recent coaching', said, '{!coachingNotesError && recentNotes.length > 0 && (');
-    const banner = between(sm, "{saveState.status === 'error' && (\n                <div role=\"alert\"", '{coachingNotesError && (');
-    order(banner, '{saveState.msg}', "<button onClick={() => setSaveState({ status:'idle', msg:'' })}", '×</button>');
+    // Moved in §0.371: each refusal is a line of its own (RefusalLines), kept until its × — tests/sales-manager-saves.test.mjs draws them.
+    order(between(sm, 'function RefusalLines({ lines, say }) {', '\n}\n'), '<div key={key} role="alert"', '{msg}', '<button onClick={() => say(null, key, null)} title="Close"', '×</button>');
     // Moved in §0.249 (review fixes, last pass, F4): the delete's words are noteNotDeleted's — "Not deleted" and the hook's words for the server's own
     // refusal or a request that never left, else "may have been deleted" (run in the F4 section at the end).
-    assert.ok(sm.includes('if (!r.ok) setSaveState({ status: \'error\', msg: noteNotDeleted(r) });'), 'the delete\'s refusal on that banner');
+    assert.ok(sm.includes("say('team', `note:${n.id}`, r.ok ? null : noteNotDeleted(r));"), 'the delete\'s refusal on its own line');
     assert.ok(sm.includes('\n    ? `Not deleted — ${r.error}`\n'), 'its words: the hook\'s, after "Not deleted"');
 });
 
@@ -8518,11 +8518,11 @@ const P12B_CLAIM_2 = Object.freeze({ id: 'claim_2', repName: 'Ben', spiffName: '
 const p12bClaimWords = () => {
     const s = code(read(P12B_SMT));
     // Moved in §0.249 (review fixes, round 3, S3): claimRefused says refusalWords' words, handed in as the module imports it.
-    // Moved in §0.249 (review fixes, last pass, F4): claimRefused reads the tab's one ownRefusal; saidOf and noteNotDeleted (the coaching note's
-    // Delete) beside it, each as written.
+    // Moved in §0.249 (review fixes, last pass, F4): claimRefused reads the tab's one ownRefusal; noteNotDeleted (the coaching note's Delete)
+    // beside it, each as written. Moved in §0.371: saidOf is gone — a save another module sent says `unknown` itself.
     const line = (start) => s.split('\n').find((l) => l.startsWith(start));
     // maybeSaid since §0.262 (the unknown-save rule, Part 3): noteNotDeleted says a Delete that never answered may have landed.
-    return new Function('refusalWords', 'NETWORK_ERROR', 'maybeSaid', `${line('const ownRefusal = ')}\n${line('const saidOf = ')}\n${between(s, 'const claimRefused = (done, d, status) => (', '\nconst claimUnanswered')}\n${line('const claimUnanswered = ')}\n${between(s, 'const noteNotDeleted = (r) => (', ');\n')});\nreturn { claimRefused, claimUnanswered, ownRefusal, saidOf, noteNotDeleted };`)(refusalWords, NETWORK_ERROR, maybeSaid);
+    return new Function('refusalWords', 'NETWORK_ERROR', 'maybeSaid', `${line('const ownRefusal = ')}\n${between(s, 'const claimRefused = (done, d, status) => (', '\nconst claimUnanswered')}\n${line('const claimUnanswered = ')}\n${between(s, 'const noteNotDeleted = (r) => (', ');\n')});\nreturn { claimRefused, claimUnanswered, ownRefusal, noteNotDeleted };`)(refusalWords, NETWORK_ERROR, maybeSaid);
 };
 const p12bClaimPress = async (which, { answer, switchOrg = false }) => {
     const { claimRefused, claimUnanswered, ownRefusal } = p12bClaimWords();
@@ -8530,17 +8530,19 @@ const p12bClaimPress = async (which, { answer, switchOrg = false }) => {
     const did = { sent: [], states: [] };
     const org = { now: 'org_a' };
     const fetch = p10Fetch(did, answer, org, switchOrg);
+    // Moved in §0.371: a claim's answer is said on its own line (sayClaim), never the page's one status — no message clears it.
+    const sayClaim = (c, msg) => { assert.equal(c, P12B_CLAIM); did.states.push(msg === null ? { status: 'saved', msg: '' } : { status: 'error', msg }); };
     if (which === 'status') {
         const h = p12aFn(P12B_SMT, '    const updateClaimStatus = async (claim, status) => {', '\n    };', '\n    };',
-            ['currentUser', 'requestOrg', 'stillOrg', 'dbFetch', 'setSpiffClaims', 'setSaveState', 'claimRefused', 'claimUnanswered', 'console', 'ownRefusal'], 'updateClaimStatus')(
-            'Jeff', () => 'org_a', (o) => o === org.now, fetch, claims.set, (v) => did.states.push(v), claimRefused, claimUnanswered, quiet, ownRefusal);
+            ['currentUser', 'requestOrg', 'stillOrg', 'dbFetch', 'setSpiffClaims', 'sayClaim', 'claimRefused', 'claimUnanswered', 'console', 'ownRefusal'], 'updateClaimStatus')(
+            'Jeff', () => 'org_a', (o) => o === org.now, fetch, claims.set, sayClaim, claimRefused, claimUnanswered, quiet, ownRefusal);
         await h(P12B_CLAIM, 'approved');
     } else {
         let ids = new Set();
         const h = p12aFn(P12B_SMT, '    const deleteClaim = (claim) => showConfirm(', '\n    }, true);', '\n    }, true);',
             // Moved in §0.367: the confirm names the member by their name now (claimRepNameOf over the roster).
-            ['showConfirm', 'requestOrg', 'setDeletingIds', 'dbFetch', 'stillOrg', 'setSaveState', 'claimRefused', 'setSpiffClaims', 'claimUnanswered', 'console', 'claimRepNameOf', 'settings'], 'deleteClaim')(
-            async (msg, run) => run(), () => 'org_a', (f) => { ids = f(ids); }, fetch, (o) => o === org.now, (v) => did.states.push(v), claimRefused, claims.set, claimUnanswered, quiet, claimRepNameOf, { users: [] });
+            ['showConfirm', 'requestOrg', 'setDeletingIds', 'dbFetch', 'stillOrg', 'sayClaim', 'claimRefused', 'setSpiffClaims', 'claimUnanswered', 'console', 'claimRepNameOf', 'settings'], 'deleteClaim')(
+            async (msg, run) => run(), () => 'org_a', (f) => { ids = f(ids); }, fetch, (o) => o === org.now, sayClaim, claimRefused, claims.set, claimUnanswered, quiet, claimRepNameOf, { users: [] });
         await h(P12B_CLAIM);
         assert.equal(ids.size, 0, 'the row released however the Delete ends');
     }
@@ -8599,21 +8601,21 @@ test('Part 12b: Sales Manager\'s Approve adopts the claim the server answers onl
 });
 
 // The quota board's save, as written, over one drafted rep. `onRead`: the org switches while the answer's body is read.
-const p12bQuotaSave = async ({ answer, onRead = null, switchOrg = false, drafts = { usr_1: { annual: 400 } }, listed = ['usr_1', 'usr_2'], me = null }) => {
+const p12bQuotaSave = async ({ answer, onRead = null, switchOrg = false, drafts = { usr_1: { annual: 400 } }, listed = ['usr_1', 'usr_2'], me = null, again = false, calls = null }) => {
     const did = { sent: [], bodies: [], states: [], drafts: [], thrown: null };
-    const profile = stateOf(me && { id: me, name: 'Ann', phone: '1' });
-    const settings = stateOf({ users: [{ id: 'usr_1', name: 'Ann' }, { id: 'usr_2', name: 'Bo' }] });
+    const profile = stateOf(me && { id: me, name: 'Ann', phone: '1', ...(calls ? { forecastCalls: calls } : {}) });
+    const settings = stateOf({ users: [{ id: 'usr_1', name: 'Ann', ...(calls ? { forecastCalls: calls } : {}) }, { id: 'usr_2', name: 'Bo' }] });
     const org = { now: 'org_a' };
     const s = code(read(P12B_SMT));
     const line = (start) => s.split('\n').find((l) => l.startsWith(start));
     const h = new Function('settingsLoaded', 'quotaDrafts', 'settings', 'quotaDraftRow', 'planYear', 'quotaBreakdown', 'checkQuotaSave', 'quotaRefusal', 'setQuotaDrafts',
-        'setSaveState', 'requestOrg', 'stillOrg', 'dbFetch', 'console', 'setSettings', 'refusalWords', 'ownRefusal', 'visibleReps', 'myIdHere', 'setMyProfile',
+        'setSaveState', 'requestOrg', 'stillOrg', 'dbFetch', 'console', 'setSettings', 'refusalWords', 'ownRefusal', 'visibleReps', 'myIdHere', 'setMyProfile', 'landedDrafts',
         `${line('    const refuse = (msg) => ')}\n${line('    const unsure = (msg) => ')}\n${between(s, '    const sendQuotas = async () => {', '\n    };')}\n    };\nreturn sendQuotas;`)(
         true, drafts, settings.value, () => ({ annual: 400, periods: [100, 100, 100, 100] }), 2026, 'quarters', () => null, () => '',
         (v) => did.drafts.push(v), (v) => did.states.push(v), () => 'org_a', (o) => o === org.now,
         p10Fetch(did, onRead ? p12bSwitchOnRead(org, ...onRead) : answer, org, switchOrg), quiet, settings.set, refusalWords, p12bClaimWords().ownRefusal,
-        settings.value.users.filter((u) => listed.includes(u.id)), me, profile.set);
-    try { await h(); } catch (e) { did.thrown = e.message; did.flags = { tookLatest: e.tookLatest, partial: e.partial }; }
+        settings.value.users.filter((u) => listed.includes(u.id)), me, profile.set, { current: new WeakSet() });
+    try { await h(); if (again) await h(); } catch (e) { did.thrown = e.message; did.flags = { tookLatest: e.tookLatest, partial: e.partial }; }
     return { ...did, users: settings.value.users, said: did.states.slice(1), profile: profile.value };
 };
 
@@ -8634,6 +8636,10 @@ test('§0.359 the quota board\'s save: a draft for a member the board no longer 
     const own = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }), me: 'usr_1' });
     assert.deepEqual([own.thrown, own.said], [null, [{ status: 'saved', msg: '' }]]);
     assert.deepEqual(own.profile, { id: 'usr_1', name: 'Ann', phone: '1', quotaPlans: STORED.quotaPlans }, 'REGRESSION: Home read "No quota set" until a reload');
+    // §0.371: the rows' forecast calls are older than one that landed while the quotas were out — the calls held stay.
+    const CALLS = { '2026-Q1': { commit: 9 } }, OLD = { ...STORED, forecastCalls: { '2026-Q1': { commit: 1 } } };
+    const held = await p12bQuotaSave({ answer: onceOf(200, { users: [OLD], removed: [] }), me: 'usr_1', calls: CALLS });
+    assert.deepEqual([held.users[0], held.profile.forecastCalls], [{ ...STORED, forecastCalls: CALLS }, CALLS], 'REGRESSION: the newer call hidden until a reload');
     const other = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }), me: 'usr_2' });
     assert.deepEqual(other.profile, { id: 'usr_2', name: 'Ann', phone: '1' });
 });
@@ -8658,6 +8664,9 @@ test('Part 12b: the quota board\'s save — the ok check first: the server\'s ow
     const STORED = { id: 'usr_1', name: 'Ann', quotaPlans: { 2026: { annual: 400, quarters: [100, 100, 100, 100], months: null } } };
     const landed = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }) });
     assert.deepEqual([landed.thrown, landed.states, landed.drafts, landed.users[0]], [null, [SAVING, { status: 'saved', msg: '' }], [{}], STORED]);
+    // §0.371: saved again by the leave guard, whose render holds the drafts that just landed — nothing is sent.
+    const twice = await p12bQuotaSave({ answer: onceOf(200, { users: [STORED], removed: [] }), again: true });
+    assert.deepEqual([twice.thrown, twice.sent.length, twice.states.length], [null, 1, 2], 'REGRESSION: the landed quotas sent again');
     for (const answer of [P11_UNREADABLE(), onceOf(200, {})]) {
         const r = await p12bQuotaSave({ answer });
         assert.deepEqual([r.thrown, r.said, r.drafts, r.users[0]], [null, [{ status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }], [{}], { id: 'usr_1', name: 'Ann' }],
@@ -8681,7 +8690,7 @@ test('Part 12b: WIRING — Sales Manager: each claim write and the quota save re
     order(between(s, '    const sendQuotas = async () => {', '\n    };'), 'if (!res.ok) {', 'const refused = await res.json().catch(() => ({}));', 'const answer = await res.json().catch(() => null);');
     for (const start of ['    const updateClaimStatus = async (claim, status) => {', '    const deleteClaim = (claim) => showConfirm(']) {
         // Moved in §0.367: Approve's landed answer is read — the claim as stored — after the ok check; Delete's reads none.
-        order(between(s, start, '} catch (err) {'), 'if (!res.ok) {', 'const d = await res.json().catch(() => ({}));', 'if (!stillOrg(askedOrg)) return;', 'msg: claimRefused(',
+        order(between(s, start, '} catch (err) {'), 'if (!res.ok) {', 'const d = await res.json().catch(() => ({}));', 'if (!stillOrg(askedOrg)) return;', 'sayClaim(claim, claimRefused(',
             start.includes('updateClaimStatus')
                 ? '                return;\n            }\n            let payload = null;\n            try { payload = await res.json(); }'
                 : '                return;\n            }\n            if (!stillOrg(askedOrg)) return;\n            setSpiffClaims(');
@@ -9897,24 +9906,28 @@ test('Part 12 fix C: WIRING — Home and Tasks say a failed calendar read, never
 // looked only for the old constant's text: a WIRING scan now holds that no source under src/ draws "network error" to
 // a member — only refusalWords.js's NETWORK_WORDS (it reads a thrown fetch's message) and console lines say it.
 const P12FXS_SMT = 'src/Tabs/SalesManagerTab.jsx';
+const P12FXS2_SEND = '    const sendForecastCall = async (askedOrg, userId, quarter, patch) => {';
 // Moved in §0.249 (review fixes, round 2 — S2): saveUser takes its org (requestOrg / stillOrg) and says refusalWords'
 // words, so it is built over them too; `switchOrg` switches the org as the PUT goes out.
 const p12fxSSaveUser = async (answer, switchOrg = false) => {
     const did = { sent: [], states: [] };
     const org = { now: 'org_a' };
-    const h = p12aFn(P12FXS_SMT, '    const saveUser = async (user, label, who = user.name) => {', '\n    };', '\n    };',
-        ['requestOrg', 'stillOrg', 'dbFetch', 'setSaveState', 'refusalWords', 'failureWords', 'console', 'ownRefusal', 'maybeSaid'], 'saveUser')(
-        () => org.now, (o) => o === org.now, p10Fetch(did, answer, org, switchOrg), (v) => did.states.push(v), refusalWords, failureWords, quiet, p12bClaimWords().ownRefusal, maybeSaid);
-    did.out = await h({ id: 'usr_1', forecastCalls: {} }, 'forecast call', 'Ann');
+    // Moved in §0.371: saveUser and its caller are one sender, sendForecastCall; its words go to the call's own line.
+    const h = p12aFn(P12FXS_SMT, P12FXS2_SEND, '\n    };', '\n    };',
+        ['settings', 'stillOrg', 'dbFetch', 'say', 'refusalWords', 'failureWords', 'console', 'ownRefusal', 'maybeSaid', 'setSettings', 'withForecastCall', 'myIdHere', 'setMyProfile', 'calls', 'figureKey'], 'sendForecastCall')(
+        { users: [{ id: 'usr_1', name: 'Ann' }] }, (o) => o === org.now, p10Fetch(did, answer, org, switchOrg),
+        (tab, key, msg) => { assert.deepEqual([tab, key], ['forecast', 'call:usr_1:2026-Q4:commit']); if (msg) did.states.push({ status: 'error', msg }); },
+        refusalWords, failureWords, quiet, p12bClaimWords().ownRefusal, maybeSaid, () => {}, (r) => r, null, () => {}, { turn: {}, out: {}, unproven: {} }, (...a) => a.join(':'));
+    did.out = await h('org_a', 'usr_1', '2026-Q4', { commit: '5' });
     return did;
 };
 const p12fxSSaveExtra = async (answer) => {
     const did = { sends: [], states: [], drafts: [] };
     const h = p12aFn(P12FXS_SMT, '    const saveExtra = async (patch, label) => {', '\n    };', '\n    };',
         ['settingsLoaded', 'setSaveState', 'writeSettings', 'opened', 'setSettings', 'revsAfter', 'takeLatestSettings', 'setTiersDraft', 'setSpiffsDraft',
-            'listChanged', 'NETWORK_ERROR', 'ownRefusal', 'saidOf', 'refusalWords', 'maybeSaid'], 'saveExtra')(
+            'listChanged', 'maybeSaid'], 'saveExtra')(
         true, (v) => did.states.push(v), async (...a) => { did.sends.push(a); return answer; }, {}, () => {}, () => ({}), async () => null,
-        (v) => did.drafts.push(v), (v) => did.drafts.push(v), () => 'changed', NETWORK_ERROR, p12bClaimWords().ownRefusal, p12bClaimWords().saidOf, refusalWords, maybeSaid);
+        (v) => did.drafts.push(v), (v) => did.drafts.push(v), () => 'changed', maybeSaid);
     did.out = await h({ spiffs: [] }, 'SPIFFs');
     return did;
 };
@@ -9934,29 +9947,28 @@ test('Part 12 fixes (S): the Sales Manager\'s forecast-call save — a request t
     assert.deepEqual([refused.out, refused.states], [false, [{ status: 'error', msg: 'Ann\'s forecast call may have been saved — reload the page to see whether it was: Internal server error' }]], 'a refusal still names the member');
 });
 
-test('Part 12 fixes (S): the Sales Manager\'s commission tiers and SPIFF board — a save that never left says "Not saved — The server could not be reached.", whatever the answer\'s error holds; a 403 and a refusal keep their words — RUN', async () => {
-    for (const error of [NETWORK_ERROR, 'x']) {
-        const r = await p12fxSSaveExtra({ ok: false, status: 0, error });
+// Moved in §0.371: the answers carry `unknown`, as writeSettings hands it (tests/settings-saves.test.mjs) — saveExtra judges by it.
+test('Part 12 fixes (S): the Sales Manager\'s commission tiers and SPIFF board — a save that never left may have been saved, in Q4\'s sentence; a 403 and a refusal keep their words — RUN', async () => {
+    {
+        const r = await p12fxSSaveExtra({ ok: false, status: 0, error: NETWORK_ERROR, unknown: true });
         // Moved in §0.262 (the unknown-save rule, Part 3): a request with no answer may have saved them.
         assert.deepEqual([r.out, r.states.at(-1), r.drafts], [false, { status: 'error', msg: 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.' }, []],
             'REGRESSION: "Not saved — network error while saving SPIFFs."');
     }
-    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 403, error: 'x' })).states.at(-1), { status: 'error', msg: 'Not saved — only Admins can change SPIFFs.' });
+    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 403, error: 'x', unknown: false })).states.at(-1), { status: 'error', msg: 'Not saved — only Admins can change SPIFFs.' });
     // Moved in §0.249 (review fixes, last pass, F4): a 5xx may have saved — its words with their ref; a 4xx in the server's words is "Not saved".
-    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 500, error: 'Internal server error (ref r1)' })).states.at(-1),
+    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 500, error: 'Internal server error (ref r1)', unknown: true })).states.at(-1),
         { status: 'error', msg: 'The SPIFFs may have been saved — reload the page to see whether they were: Internal server error (ref r1)' }, 'the server\'s words with their ref');
-    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 400, error: 'Quota periods are quarters or months. (ref r2)' })).states.at(-1),
+    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 400, error: 'Quota periods are quarters or months. (ref r2)', unknown: false })).states.at(-1),
         { status: 'error', msg: 'Not saved — Quota periods are quarters or months. (ref r2)' }, 'the server\'s own refusal with its ref');
 });
 
-test('Part 12 fixes (S): WIRING — the Sales Manager takes NETWORK_ERROR and failureWords; saveUser\'s catch and saveExtra\'s status-0 branch say them', () => {
+test('Part 12 fixes (S): WIRING — the forecast call\'s catch says failureWords\' sentence, and saveExtra writeSettings\' own', () => {
     const s = code(read(P12FXS_SMT));
-    assert.ok(s.includes("import { dbFetch, requestOrg, stillOrg, NETWORK_ERROR } from '../utils/storage';"));
     assert.ok(s.includes("import { refusalWords, failureWords, maybeSaid } from '../utils/refusalWords.js';"));   // maybeSaid since §0.262
-    order(between(s, '    const saveUser = async (user, label, who = user.name) => {', '\n    };'), '} catch (err) {',
-        "console.error('[SalesManagerTab] save ' + label, err);", "setSaveState({ status: 'error', msg: maybeSaid(`${who || 'A member'}'s ${label}`, 'saved', failureWords(err)) });", 'return false;');   // moved in §0.262
-    assert.ok(between(s, '    const saveExtra = async (patch, label) => {', '\n    };').includes(": w.status === 0\n            ? maybeSaid(`The ${label}`, 'saved', NETWORK_ERROR, true)\n"),
-        'REGRESSION: the status-0 branch says its own words');
+    order(between(s, P12FXS2_SEND, '\n    };'), '} catch (err) {', "if (stillOrg(askedOrg)) say('forecast', key, maybe(failureWords(err)));", 'return false;');   // moved in §0.371
+    assert.ok(between(s, '    const saveExtra = async (patch, label) => {', '\n    };').includes(": w.unknown ? maybeSaid(`The ${label}`, 'saved', w.error.trim(), true) : `Not saved — ${w.error.trim()}` });"),
+        'REGRESSION: the no-answer branch says its own words');
     assert.ok(!/network error/i.test(s), 'REGRESSION: the Sales Manager says "network error"');
 });
 
@@ -10971,8 +10983,7 @@ test('Part 12 fix C2: Tasks\' calendar rail — a read in flight with no connect
 // "Not saved — <who>: " and refusalWords(res, d), the ref kept, "The server returned N." over a page — the body read
 // only under the ok check, once; a 403 with no words keeps its role sentence; and an answer after an org switch says
 // nothing (requestOrg before the PUT, stillOrg after the refusal's read and in the catch).
-const P12FXS2_SAVE_USER = '    const saveUser = async (user, label, who = user.name) => {';
-const P12FXS2_ROLE = 'Not saved — only Admins can change forecast call.';
+const P12FXS2_ROLE = 'Not saved — only Admins and Managers can set a forecast call.';   // §0.371: it named Admins alone
 
 test('Part 12 fixes, round 2 (S2): the Sales Manager\'s forecast-call save — a refusal in the house words with its ref, "The server returned N." over a page, naming the member; a 403 with no words its role sentence — RUN', async () => {
     for (const [answer, msg] of [
@@ -10994,7 +11005,7 @@ test('Part 12 fixes, round 2 (S2): the Sales Manager\'s forecast-call save — a
             `REGRESSION: ${msg} — the ref dropped, or "the server returned N. Your forecast call changes are not stored."`);
         assert.doesNotMatch(r.states[0].msg, /changes are not stored|Body is unusable|Unexpected token|undefined/);
     }
-    // Landed is landed: the body is never read, an unreadable one included — never a failure that invites a second save.
+    // Landed is landed, whatever its body (read since §0.371, for the calls as stored) — never a failure that invites a second save.
     for (const answer of [onceOf(200, {}), P11_UNREADABLE()]) {
         const r = await p12fxSSaveUser(answer);
         assert.deepEqual([r.out, r.states], [true, []], 'a landed save says nothing here');
@@ -11006,26 +11017,20 @@ test('Part 12 fixes, round 2 (S2): the Sales Manager\'s forecast-call save — a
         const r = await p12fxSSaveUser(answer, true);
         assert.deepEqual([r.out, r.sent, r.states], [false, ['PUT'], []], 'REGRESSION: the other org\'s refusal said on this org\'s screen');
     }
-    // A landed save hands true back: saveForecastCall's own org check stops the copy (updateRepField's before §0.315) (pinned in member-links T6).
     const landed = await p12fxSSaveUser(onceOf(200, {}), true);
-    assert.deepEqual([landed.out, landed.states], [true, []]);
+    assert.deepEqual([landed.out, landed.states], [false, []], 'landed after a switch: the other org\'s copy is not touched');
 });
 
-test('Part 12 fixes, round 2 (S2): WIRING — saveUser takes its org, reads a refusal\'s body once under the ok check, says refusalWords\' words; no escaped dash, no "changes are not stored"', () => {
-    const fn = between(code(read(P12FXS_SMT)), P12FXS2_SAVE_USER, '\n    };');
-    order(fn, 'const askedOrg = requestOrg();', "await dbFetch('/.netlify/functions/users?forecast=true', {", 'if (!res.ok) {',   // the route moved in §0.315 (the one-figure save)
-        'const d = await res.json().catch(() => null);', 'if (!stillOrg(askedOrg)) return false;',
-        // Moved in §0.249 (review fixes, last pass, F4): the 403's role sentence, the server's own refusal, then the maybe.
-        "setSaveState({ status: 'error', msg: res.status === 403 && !ownRefusal(res.status, d)",
-        '? `Not saved — only Admins can change ${label}.`', ': ownRefusal(res.status, d)', "? `Not saved — ${who || 'a member'}: ${refusalWords(res, d)}`",
-        ": `${who || 'A member'}'s ${label} may have been saved — reload the page to see whether it was: ${refusalWords(res, d)}` });",
-        'return false;', 'return true;', '} catch (err) {', "console.error('[SalesManagerTab] save ' + label, err);",
-        'if (!stillOrg(askedOrg)) return false;', "setSaveState({ status: 'error', msg: maybeSaid(`${who || 'A member'}'s ${label}`, 'saved', failureWords(err)) });");   // moved in §0.262
-    assert.equal(count(fn, 'res.json('), 1, 'one read of the body, the refusal\'s');
-    assert.equal(count(fn, 'if (!stillOrg(askedOrg)) return false;'), 2, 'after the refusal\'s read and in the catch');
-    assert.ok(!/changes are not stored|the server returned \$\{res\.status\}|d\.error\}/.test(fn), 'REGRESSION: saveUser\'s own words for a refusal');
+test('Part 12 fixes, round 2 (S2): WIRING — the forecast call\'s save reads a refusal\'s body once under the ok check, says refusalWords\' words; no escaped dash, no "changes are not stored"', () => {
+    const fn = between(code(read(P12FXS_SMT)), P12FXS2_SEND, '\n    };');
+    // Moved in §0.371: the words in order — the server's own refusal, a wordless 403's role sentence, the maybe.
+    order(fn, "await dbFetch('/.netlify/functions/users?forecast=true', {", '} catch (err) {', 'if (!res.ok) {', 'const d = await res.json().catch(() => null);', 'if (!stillOrg(askedOrg)) return false;',
+        'refused ? `Not saved — ${who}: ${refusalWords(res, d)}`', ": res.status === 403 ? 'Not saved — only Admins and Managers can set a forecast call.'", ': maybe(refusalWords(res, d)));', 'return false;',
+        'const answer = await res.json().catch(() => null);', 'if (!stillOrg(askedOrg)) return false;', 'return true;');
+    assert.equal(count(fn, 'res.json('), 2, 'a refusal\'s body, or the landed answer\'s: each once');
+    assert.ok(!/changes are not stored|the server returned \$\{res\.status\}|d\.error\}/.test(fn), 'REGRESSION: its own words for a refusal');
     // The dash is the character, never its escape (a backslash and "u2014" \u2014 built here so no escape is typed).
-    assert.ok(!fn.includes(`${String.fromCharCode(92)}u2014`), 'an escaped dash in saveUser');
+    assert.ok(!fn.includes(`${String.fromCharCode(92)}u2014`), 'an escaped dash in the forecast call\'s save');
 });
 
 // ── Part 12 — the review's fixes, round 2 (L2 — Leads and Settings load) ──
@@ -13442,23 +13447,16 @@ const P12FXF4_SMT = 'src/Tabs/SalesManagerTab.jsx';
 const P12FXF4_OWN = "const ownRefusal = (status, d) => status >= 400 && status < 500 && typeof d?.error === 'string' && !!d.error.trim();";
 const P12FXF4_NEVER = /\[object Object\]|undefined|null|the server returned|Unexpected token|HTTP|:\s*$|—\s+\.|\(ref\s*\)|\s{2,}/;
 // writeSettings' refusal as saveSettings.js builds it: refusalOf's words over the body as read.
-const p12fxF4Written = async (status, body, stale = null) => ({ ok: false, status, error: await refusalOf({ status, json: async () => body }), ...(stale ? { stale } : {}) });
+const p12fxF4Written = async (status, body, stale = null) => ({ ok: false, status, error: await refusalOf({ status, json: async () => body }), unknown: !heardRefusal(status, body), ...(stale ? { stale } : {}) });
 
-test('Part 12 fixes, last pass (F4): ownRefusal — the server\'s own refusal is a 4xx whose error is words (a string, trimmed), nothing else; saidOf reads words already said as their body, none for the status\'s own — RUN', () => {
-    const { ownRefusal, saidOf } = p12bClaimWords();
+test('Part 12 fixes, last pass (F4): ownRefusal — the server\'s own refusal is a 4xx whose error is words (a string, trimmed), nothing else — RUN', () => {
+    const { ownRefusal } = p12bClaimWords();
     for (const [status, d, own] of [
         [400, { error: 'id required' }, true], [403, { error: ' Forbidden ' }, true], [404, { error: 'Claim not found in your organization', requestId: 'r1' }, true], [499, { error: 'x' }, true],
         [500, { error: 'Internal server error', requestId: 'r1' }, false], [502, { error: 'Bad gateway' }, false], [399, { error: 'x' }, false],
         [400, {}, false], [400, null, false], [400, undefined, false], [400, { error: '   ' }, false], [422, { error: 42 }, false],
         [409, { error: { message: 'x' } }, false], [404, { requestId: 'r9' }, false],
     ]) assert.equal(ownRefusal(status, d), own, `REGRESSION: ${status} ${JSON.stringify(d)}`);
-    for (const [status, words, body] of [
-        [400, 'Quota periods are quarters or months.', { error: 'Quota periods are quarters or months.' }],
-        [500, 'Internal server error (ref r1)', { error: 'Internal server error (ref r1)' }],
-        [400, 'The server returned 400.', null], [502, 'The server returned 502.', null],
-        [400, 'The server returned 500.', { error: 'The server returned 500.' }],
-        [422, 42, null], [400, undefined, null], [400, null, null],
-    ]) assert.deepEqual(saidOf(status, words), body, `REGRESSION: ${status} ${JSON.stringify(words)}`);
 });
 
 test('Part 12 fixes, last pass (F4): the quota board\'s save — "Not saved" only for the server\'s own refusal; a blank, numbered or missing error, a JSON null body, a 5xx or a page say the quotas may have been saved, in refusalWords\' words with their ref — never a throw out of the save — RUN', async () => {
@@ -13496,7 +13494,7 @@ test('Part 12 fixes, last pass (F4): a forecast call\'s save — "Not saved" nam
         [onceOf(422, { error: 42 }), MAYBE('The server returned 422.')],
         [onceOf(400, null), MAYBE('The server returned 400.')],
         [P11_PAGE(), MAYBE('The server returned 502.')],
-        [onceOf(403, {}), 'Not saved — only Admins can change forecast call.'],
+        [onceOf(403, {}), P12FXS2_ROLE],
     ]) {
         const r = await p12fxSSaveUser(answer);
         assert.deepEqual([r.out, r.sent, r.states], [false, ['PUT'], [{ status: 'error', msg }]], `REGRESSION: ${msg}`);
@@ -13526,7 +13524,7 @@ test('Part 12 fixes, last pass (F4): the commission tiers and SPIFFs — on writ
     // The 403 keeps its role sentence; a request that never left says Q4's.
     assert.deepEqual((await p12fxSSaveExtra(await p12fxF4Written(403, { error: 'Forbidden: insufficient role' }))).states.at(-1), { status: 'error', msg: 'Not saved — only Admins can change SPIFFs.' });
     // Moved in §0.262 (the unknown-save rule, Part 3): a request with no answer may have saved them.
-    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 0, error: NETWORK_ERROR })).states.at(-1), { status: 'error', msg: 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.' });
+    assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 0, error: NETWORK_ERROR, unknown: true })).states.at(-1), { status: 'error', msg: 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.' });
 });
 
 test('Part 12 fixes, last pass (F4): a claim\'s Approve answered 404 drops its row only in the server\'s words — a wordless 404 (a gateway\'s page, no body, a blank error) keeps it and says the claim may have been saved — RUN', async () => {
@@ -13571,8 +13569,9 @@ test('Part 12 fixes, last pass (F4): WIRING — one test of the server\'s own re
     assert.equal(lines.filter((l) => l === P12FXF4_OWN).length, 1, 'the test, whole, at column 0');
     assert.ok(s.includes(`\n${P12FXF4_OWN}\n`) && s.indexOf(`\n${P12FXF4_OWN}\n`) < s.indexOf('\nfunction AdminTab({'), 'module scope, above the tabs');
     assert.equal(count(s, "typeof d?.error === 'string'"), 1, 'REGRESSION: a second copy of the test');
-    assert.equal(count(s, 'ownRefusal('), 8, 'claimRefused, the 404, the 409 read again (§0.276), saveUser (twice), saveExtra, sendQuotas, noteNotDeleted');
-    assert.equal(lines.filter((l) => l === "const saidOf = (status, words) => (typeof words === 'string' && words !== `The server returned ${status}.` ? { error: words } : null);").length, 1, 'saidOf, whole');
+    // Moved in §0.371: a save another module sent (saveExtra's, the coaching hook's) is judged on its own `unknown`.
+    assert.equal(count(s, 'ownRefusal('), 5, 'claimRefused, the 404, the 409 read again (§0.276), the forecast call, sendQuotas');
+    assert.ok(!s.includes('saidOf'), 'REGRESSION: words rebuilt into a body and judged by comparing strings');
     const quotas = between(s, '    const sendQuotas = async () => {', '\n    };');
     order(quotas, 'if (!res.ok) {', 'const refused = await res.json().catch(() => ({}));', 'if (!stillOrg(askedOrg)) return;',
         'throw ownRefusal(res.status, refused) ? refuse(refusalWords(res, refused)) : unsure(`The quotas may have been saved — reload the page to see whether they were: ${refusalWords(res, refused)}`);');
@@ -13580,18 +13579,9 @@ test('Part 12 fixes, last pass (F4): WIRING — one test of the server\'s own re
     const upd = between(s, '    const updateClaimStatus = async (claim, status) => {', '\n    };');
     assert.equal(count(upd, 'setSpiffClaims(prev => prev.filter('), 1);
     assert.ok(upd.includes('if (res.status === 404 && ownRefusal(res.status, d)) setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));'), 'REGRESSION: a wordless 404 drops the claim\'s row');
-    const user = between(s, '    const saveUser = async (user, label, who = user.name) => {', '\n    };');
-    order(user, "setSaveState({ status: 'error', msg: res.status === 403 && !ownRefusal(res.status, d)", '? `Not saved — only Admins can change ${label}.`',
-        ': ownRefusal(res.status, d)', "? `Not saved — ${who || 'a member'}: ${refusalWords(res, d)}`",
-        ": `${who || 'A member'}'s ${label} may have been saved — reload the page to see whether it was: ${refusalWords(res, d)}` });");
-    const extra = between(s, '    const saveExtra = async (patch, label) => {', '\n    };');
-    order(extra, ': w.status === 0', "? maybeSaid(`The ${label}`, 'saved', NETWORK_ERROR, true)", ': ownRefusal(w.status, saidOf(w.status, w.error))',   // moved in §0.262
-        '? `Not saved — ${refusalWords(w, saidOf(w.status, w.error))}`',
-        ': `The ${label} may have been saved — reload the page to see whether they were: ${refusalWords(w, saidOf(w.status, w.error))}` });');
-    assert.ok(!extra.includes('${w.error}'), 'REGRESSION: writeSettings\' raw words — a number, a blank, "[object Object]"');
     const note = between(s, 'const noteNotDeleted = (r) => (', ');\n');
     // Moved in §0.262 (the unknown-save rule, Part 3): the hook's `unknown` — a request that never answered may have deleted it.
-    order(note, '!r.unknown && ownRefusal(r.status, saidOf(r.status, r.error))', '? `Not deleted — ${r.error}`',
+    order(note, '(!r.unknown', '? `Not deleted — ${r.error}`',
         ": maybeSaid('The coaching note', 'deleted', r.error)");
     assert.equal(count(s, 'noteNotDeleted(r)'), 1, 'the Delete\'s banner says it');
     assert.ok(!s.includes('`Not deleted — ${r.error}` }'), 'REGRESSION: the Delete\'s own "Not deleted" over every refusal');
@@ -13599,7 +13589,7 @@ test('Part 12 fixes, last pass (F4): WIRING — one test of the server\'s own re
     // Moved in §0.261: beside them, whether the answer proved nothing and whether it says already stored.
     assert.ok(hook.includes('if (!res.ok) { const refused = await res.json().catch(() => null); return { ok: false, status: res.status, error: refusalWords(res, refused), unknown: !heardRefusal(res.status, refused), landed: landedBefore(res.status, refused) }; }'), 'the hook hands the status beside the words');
     // The dash is the character, never its escape (a backslash and "u2014" built here so no escape is typed).
-    const added = [between(s, P12FXF4_OWN, '\nconst claimUnanswered'), note, quotas, upd, user, extra].join('\n');
+    const added = [between(s, P12FXF4_OWN, '\nconst claimUnanswered'), note, quotas, upd, between(s, P12FXS2_SEND, '\n    };'), between(s, '    const saveExtra = async (patch, label) => {', '\n    };')].join('\n');
     assert.ok(!added.includes(`${String.fromCharCode(92)}u2014`), 'an escaped dash in the lines this pass wrote');
 });
 

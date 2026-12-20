@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { audienceLabel, sortNotes } from '../utils/coachingNotes';
+import { audienceLabel, sortNotes, notesUnreadWords } from '../utils/coachingNotes';
 import { useApp } from '../AppContext';
-import { dbFetch, requestOrg, stillOrg, NETWORK_ERROR } from '../utils/storage';
+import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { refusalWords, failureWords, maybeSaid } from '../utils/refusalWords.js';
 import { todayLocal, daysSince } from '../utils/dateLocal';
 import { currentQuarter, fiscalStartOf, fiscalMonthOf } from '../utils/quarters';
@@ -184,18 +184,25 @@ function QuotaRow({ u, row, breakdown, fiscalStart, won, dotColor, subtitle, dis
     );
 }
 
+// The forecast calls on their way (state §0.371), kept here so that leaving the tab and coming back forgets none, each key
+// opening with its org. `turn`: a figure's last save. `out`: a member's calls out now, and whether two were at once.
+// `unproven`: a figure's last one sent, until an answer proves it landed or was refused.
+const calls = { turn: {}, out: {}, unproven: {} };
+const figureKey = (org, userId, quarter, field) => `${org}:${userId}:${quarter}:${field}`;
+
 // A forecast-call cell (Commit / Best case): click to type, blur or Enter to
 // save, Escape to keep the old value. `estimated` renders the fallback muted
 // and in italics with an "est." tag, so a figure the rep never called is not
 // read as one they did (state §0.84). Module scope: defined inside the tab it
 // would remount on every render and lose the input mid-edit.
-// `basis` says what an estimate is made of, for the tooltip.
-function CallCell({ value, estimated, basis, editing, onEdit, onCancel, onSave, color }) {
-    const skip = React.useRef(false);
+// `basis` says what an estimate is made of, for the tooltip. `unproven`: a save of this figure is out, or may have landed.
+function CallCell({ value, estimated, basis, unproven, editing, onEdit, onCancel, onSave, color }) {
+    const skip = React.useRef(false), touched = React.useRef(false);
     if (editing) return (
         <input type="number" min="0" defaultValue={estimated ? '' : value} placeholder={estimated ? String(Math.round(value)) : '0'}
             autoFocus
-            onBlur={e => { if (skip.current) { skip.current = false; onCancel(); return; } const typed = figureToSave(e.target.value, estimated ? '' : value, e.target.validity?.badInput); if (typed === undefined) { onCancel(); return; } onSave(typed); }}
+            onChange={() => { touched.current = true; }}
+            onBlur={e => { const again = unproven && touched.current; touched.current = false; if (skip.current) { skip.current = false; onCancel(); return; } const typed = figureToSave(e.target.value, estimated ? '' : value, e.target.validity?.badInput, again); if (typed === undefined) { onCancel(); return; } onSave(typed); }}
             onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape' && !e.defaultPrevented && (e.preventDefault(), true)) { skip.current = true; e.target.blur(); } }}
             style={{ width:80, padding:'3px 6px', border:`1.5px dashed ${T.goldInk}`, borderRadius:T.r, fontSize:12, fontFamily:T.sans, background:T.surface2, color:T.ink, textAlign:'right', outline:'none' }} />
     );
@@ -216,24 +223,21 @@ function CallCell({ value, estimated, basis, editing, onEdit, onCancel, onSave, 
 // answer that proves nothing was written (the quota board's rule, §0.203; the document record step's). A 5xx, a gateway's
 // page or a 4xx with no words of its own may have written it: it says to reload and see, in refusalWords' words — typed
 // and trimmed. Round 3 said a wordless 4xx was "Not saved", and the 5xx a raw d.error ("—    .", "[object Object]").
-// Since the last pass that test is ownRefusal, the tab's one: every save here reads its answer by it — a claim's Approve,
-// Reject and Delete, the quota board, a forecast call, the commission tiers and SPIFFs, a coaching note's Delete. Each
-// server sends its worded 4xx before it writes (spiff-claims.mjs, users.mjs, settings.mjs, coaching-notes.mjs), and may
-// answer a 500 after (the audit, the caller's name); a JSON null body is none.
+// Since the last pass that test is ownRefusal, the tab's one: every save the tab sends itself reads its answer by it — a
+// claim's Approve, Reject and Delete, the quota board, a forecast call. Each server sends its worded 4xx before it writes
+// (spiff-claims.mjs, users.mjs), and may answer a 500 after (the audit, the caller's name); a JSON null body is none.
 const ownRefusal = (status, d) => status >= 400 && status < 500 && typeof d?.error === 'string' && !!d.error.trim();
-// A save whose words were read for it — writeSettings' (refusalOf), the coaching hook's (readRefusal) — is judged on those
-// words as the body they came from: none when they are the status's own ("The server returned N.") or not words at all.
-const saidOf = (status, words) => (typeof words === 'string' && words !== `The server returned ${status}.` ? { error: words } : null);
+// A save another module sent — writeSettings, the coaching hook — says itself whether its answer proves nothing
+// (`unknown`, read off the body: heardRefusal); it was judged on its words, rebuilt into a body (state §0.371).
 const claimRefused = (done, d, status) => (ownRefusal(status, d)
     ? `Not ${done} — ${refusalWords({ status }, d)}`
     : `The claim may have been ${done} — reload the page to see whether it was: ${refusalWords({ status }, d)}`);
 const claimUnanswered = (done) => `No answer from the server \u2014 reload the page to see whether the claim was ${done}.`;
-// A coaching note's Delete refused (state §0.246, 7b; the last pass): "Not deleted" only for the server's own refusal, or a
-// request that never reached it (Q4's sentence, NETWORK_ERROR); any other answer — a 5xx (coaching-notes.mjs audits after it
-// deletes), a gateway's page, a 4xx with no words — may have deleted it. The hook's words are readRefusal's, with its ref.
+// A coaching note's Delete refused (state §0.246, 7b; the last pass): "Not deleted" only for the server's own refusal;
+// anything else — no answer, a 5xx (coaching-notes.mjs audits after it deletes), a gateway's page, a 4xx with no words — may have deleted it. The hook's words are readRefusal's, with its ref.
 // Since §0.261 (the unknown-save rule, Part 3 — Jeff's Q1) a request that never answered may have deleted it too: only the
 // server's own refusal is "Not deleted"; the hook's `unknown` says which (useCoachingNotes `answered`).
-const noteNotDeleted = (r) => (!r.unknown && ownRefusal(r.status, saidOf(r.status, r.error))
+const noteNotDeleted = (r) => (!r.unknown
     ? `Not deleted — ${r.error}`
     : maybeSaid('The coaching note', 'deleted', r.error));
 
@@ -280,7 +284,7 @@ const BEST_CASE_BASIS = '60% of open pipeline, or Commit or Closed when higher';
 // ════════════════════════════════════════════════════════
 // `period` is the current fiscal quarter (currentQuarter): the calls are keyed
 // by its `key` and the export is named by it (state §0.84).
-function ForecastTab({ commitHasEstimates, card, cardHdr, eyebrow, repStats, teamAttain, teamPace, earlyNote, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, period, exportToCSV, exportingCSV, showCoachingNote, myIdHere }) {
+function ForecastTab({ lines, say, commitHasEstimates, card, cardHdr, eyebrow, repStats, teamAttain, teamPace, earlyNote, teamBest, teamClosed, teamCommit, teamPipe, teamQuota, saveForecastCall, callUnproven, period, exportToCSV, exportingCSV, showCoachingNote, myIdHere }) {
     const [editing, setEditing] = useState(null);   // { id, field: 'commit' | 'bestCase' }
 
     // The tab's one export: the ledger as CSV, one row per rep plus the team
@@ -351,6 +355,7 @@ function ForecastTab({ commitHasEstimates, card, cardHdr, eyebrow, repStats, tea
         </div>
 
         {/* ── Ledger table ── */}
+        <RefusalLines lines={lines} say={say} />
         <div style={card}>
             <div style={cardHdr}>
                 <div>
@@ -399,14 +404,14 @@ function ForecastTab({ commitHasEstimates, card, cardHdr, eyebrow, repStats, tea
                             PUT /users?forecast=true (§0.315); click to set, blank to clear.
                             Either one unset shows its estimate (state §0.370). */}
                         <div style={{ textAlign:'right' }}>
-                            <CallCell value={rs.commit} estimated={rs.commitEstimated} basis={COMMIT_BASIS} color={T.goldInk}
+                            <CallCell value={rs.commit} estimated={rs.commitEstimated} basis={COMMIT_BASIS} color={T.goldInk} unproven={callUnproven(rs.rep.id, period.key, 'commit')}
                                 editing={editing?.id === rs.rep.id && editing.field === 'commit'}
                                 onEdit={() => setEditing({ id: rs.rep.id, field: 'commit' })}
                                 onCancel={() => setEditing(null)}
                                 onSave={v => { saveForecastCall(rs.rep.id, period.key, { commit: v }); setEditing(null); }} />
                         </div>
                         <div style={{ textAlign:'right' }}>
-                            <CallCell value={rs.bestCase} estimated={rs.bestCaseEstimated} basis={BEST_CASE_BASIS} color={T.inkMid}
+                            <CallCell value={rs.bestCase} estimated={rs.bestCaseEstimated} basis={BEST_CASE_BASIS} color={T.inkMid} unproven={callUnproven(rs.rep.id, period.key, 'bestCase')}
                                 editing={editing?.id === rs.rep.id && editing.field === 'bestCase'}
                                 onEdit={() => setEditing({ id: rs.rep.id, field: 'bestCase' })}
                                 onCancel={() => setEditing(null)}
@@ -471,7 +476,7 @@ function ForecastTab({ commitHasEstimates, card, cardHdr, eyebrow, repStats, tea
 // every deal ever (state §0.80), and never another year's plan (§0.203).
 function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSaveState, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
                    planYear, setQuotaYear, thisYear, breakdown, fiscalStart, settingsLoaded,
-                   quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending }) {
+                   quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending, claimLines, say }) {
     // The territories a rep stands in (state §0.351; DESIGN.md Q9 A — Jeff, 13 Dec: "List, then name", "Under every list"):
     // every territory whose own list holds them, else the one named on their profile (teamMembership.js). A rep on two
     // lists is drawn in both groups — each group's header counts them, the board's total once. Every place below reads
@@ -485,10 +490,10 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // has theirs set by an Admin (state §0.359; commission is worked out from it).
     const adminSets = (u) => !isAdmin && !isSalesRep(u);
     const visibleTerritories = [...new Set(visibleReps.flatMap(u => territoryNamesOf(u, settings.territories)))].sort();
-    const terrFilter = settings.__qbTerrFilter || 'all';
+    const terrFilter = isAdmin ? settings.__qbTerrFilter || 'all' : 'all';   // the filter's buttons are an Admin's
     const setTerrFilter = v => setSettings(prev => ({...prev, __qbTerrFilter:v}));
-    const filteredReps = isAdmin && terrFilter !== 'all' ? visibleReps.filter(u => onTerritory(u, terrFilter)) : visibleReps;
-    const renderTerritories = isAdmin && terrFilter === 'all' ? visibleTerritories : (terrFilter !== 'all' ? [terrFilter] : visibleTerritories);
+    const filteredReps = terrFilter !== 'all' ? visibleReps.filter(u => onTerritory(u, terrFilter)) : visibleReps;
+    const renderTerritories = terrFilter !== 'all' ? [terrFilter] : visibleTerritories;
     // The year's plans (state §0.203): what is saved for planYear, and each row as typed.
     const savedYearly = (u) => quotaPlanOf(u, planYear).annual;
     const rowOf = (u) => quotaDraftRow(u, planYear, breakdown, quotaDrafts[u.id]);
@@ -522,6 +527,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // is still that — one another Manager approved, rejected or paid since, or a second press after the first landed, is
     // refused in its words (409), and the list is read again to show what it is now. Since §0.367 (Q6 A) the time and the
     // approver are the server's: the press sends the move alone, and the list takes the claim the server answers.
+    const sayClaim = (claim, msg) => say('admin', `claim:${claim.id}`, msg);
     const updateClaimStatus = async (claim, status) => {
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         const readClaimsAgain = () => dbFetch('/.netlify/functions/spiff-claims')
@@ -542,7 +548,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                 if (res.status === 404 && ownRefusal(res.status, d)) setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));
                 // Changed since the list loaded (409 in the server's words, §0.276): the claims read again, to show it as it is.
                 if (res.status === 409 && ownRefusal(res.status, d)) readClaimsAgain();
-                setSaveState({ status: 'error', msg: claimRefused('saved', d, res.status) });
+                sayClaim(claim, claimRefused('saved', d, res.status));
                 return;
             }
             // Landed: the claim as the server stored it — its status, time and approver (state §0.367; the list kept its own
@@ -554,10 +560,10 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
             const stored = payload && payload.spiffClaim && payload.spiffClaim.id === claim.id ? payload.spiffClaim : null;
             if (stored) setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? stored : c)));
             else { setSpiffClaims(prev => prev.map(c => (c.id === claim.id ? { ...c, status } : c))); readClaimsAgain(); }
-            setSaveState({ status: 'saved', msg: '' });
+            sayClaim(claim, null);
         } catch (err) {
             console.error('[SalesManagerTab] claim ' + status, err);
-            if (stillOrg(askedOrg)) setSaveState({ status: 'error', msg: claimUnanswered('saved') });
+            if (stillOrg(askedOrg)) sayClaim(claim, claimUnanswered('saved'));
         }
     };
 
@@ -577,15 +583,15 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
             if (!res.ok) {
                 const d = await res.json().catch(() => ({}));
                 if (!stillOrg(askedOrg)) return;
-                setSaveState({ status: 'error', msg: claimRefused('deleted', d, res.status) });
+                sayClaim(claim, claimRefused('deleted', d, res.status));
                 return;
             }
             if (!stillOrg(askedOrg)) return;
             setSpiffClaims(prev => prev.filter(c => c.id !== claim.id));
-            setSaveState({ status: 'saved', msg: '' });
+            sayClaim(claim, null);
         } catch (err) {
             console.error('[SalesManagerTab] claim delete', err);
-            if (stillOrg(askedOrg)) setSaveState({ status: 'error', msg: claimUnanswered('deleted') });
+            if (stillOrg(askedOrg)) sayClaim(claim, claimUnanswered('deleted'));
         } finally {
             setDeletingIds(s => { const n = new Set(s); n.delete(claim.id); return n; });
         }
@@ -615,7 +621,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     // what was typed then was lost — the save out sends the draft it began with and, landed, drops the draft, and
     // the leave guard's "Save changes and continue", sharing that save, said it was saved. `busy` holds every card
     // while the banner says a save is out, the quotas' included; each card's own flag holds it through its own
-    // save, whatever another save (a claim's Approve) does to the banner. A disabled fieldset holds every control
+    // save, whatever another save (the other card's) does to the banner. A disabled fieldset holds every control
     // in the card — its fields, the status, ×, + Add Tier, + Add SPIFF, Remove, and its Cancel and Save.
     const tiersLocked  = busy || commissionSending;
     const spiffsLocked = busy || spiffsSending;
@@ -727,7 +733,9 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                     const terrTotal = terrReps.reduce((s,u)=>s+savedYearly(u),0);
                     return (
                         <div key={terr}>
-                            {isAdmin && terrFilter==='all' && (
+                            {/* A Manager's board too (state §0.371; Jeff, 15 Dec: "Headers for Managers too, the rep under each
+                                territory"): a rep on two lists was two rows alike. */}
+                            {terrFilter==='all' && (
                                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'5px 16px', background:dotColor+'18', borderBottom:`1px solid ${dotColor}33`, fontFamily:T.sans }}>
                                     <div style={{ display:'flex', alignItems:'center', gap:6 }}>
                                         <div style={{ width:3, height:14, borderRadius:1, background:dotColor }} />
@@ -878,6 +886,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                 </div>
             </div>
             <div style={{ padding:'12px 16px' }}>
+                <RefusalLines lines={claimLines} say={say} />
                 {(() => {
                     const filter = settings._spiffClaimFilter||'pending';
                     const filtered = spiffClaims.filter(c=>claimInView(c)&&(filter==='all'||c.status===filter)).sort((a,b)=>new Date(b.claimedAt)-new Date(a.claimedAt));
@@ -918,25 +927,508 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     );
 }
 
+// The refusals a press of this tab left, each kept until its own × (state §0.371): a forecast call's over the ledger, a
+// SPIFF claim's on its card, a coaching note's Delete over Recent coaching — beside the control pressed, and over every
+// other sub-tab while its own is closed. One status line was every save's: a refused call was said only on Team and
+// Administration, and a claim's "Changes saved" took the place of a SPIFF save's refusal, or of its "Saving…".
+function RefusalLines({ lines, say }) {
+    return lines.map(({ key, msg }) => (
+        <div key={key} role="alert" style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 12px', marginBottom:12, background:'rgba(156,58,46,0.08)', border:`1px solid rgba(156,58,46,0.3)`, borderRadius:T.r, fontSize:12, color:T.danger, fontFamily:T.sans }}>
+            <span style={{ flex:1 }}>{msg}</span>
+            <button onClick={() => say(null, key, null)} title="Close"
+                style={{ marginLeft:'auto', background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:14 }}>×</button>
+        </div>
+    ));
+}
+
+// ── SUB-TAB HEADER ────────────────────────────────────────
+const SubTabs = ({ subTab, setSubTab }) => (
+    <div style={{ display:'flex', alignItems:'center', borderBottom:`1px solid ${T.border}`, marginBottom:16 }}>
+        {[
+            { id:'audit',      label:'Today'          },
+            { id:'forecast',   label:'Forecast'       },
+            { id:'team',       label:'Team'           },
+            { id:'admin',      label:'Administration' },
+        ].map(t => {
+            const active = subTab === t.id;
+            return (
+                <button key={t.id} onClick={() => setSubTab(t.id)} style={{
+                    padding:'8px 16px', border:'none',
+                    borderBottom: active ? `2px solid ${T.ink}` : '2px solid transparent',
+                    background:'transparent', color: active ? T.ink : T.inkMuted,
+                    fontSize:12, fontWeight: active ? 600 : 400,
+                    cursor:'pointer', fontFamily:T.sans, transition:'color 120ms, border-color 120ms',
+                    whiteSpace:'nowrap', marginBottom:-1,
+                }}
+                onMouseEnter={e => { if (!active) e.currentTarget.style.color = T.inkMid; }}
+                onMouseLeave={e => { if (!active) e.currentTarget.style.color = T.inkMuted; }}>
+                    {t.label}
+                </button>
+            );
+        })}
+    </div>
+);
+
+// ════════════════════════════════════════════════════════
+// TEAM TAB
+// ════════════════════════════════════════════════════════
+function TeamTab({ card, cardHdr, repStats, settings, qLabel, teamClosed, teamQuota, teamAttain, teamPace, teamCommit, commitHasEstimates, coachingNotes, coachingNotesError, showCoachingNote, deleteCoachingNote, currentUserId, myIdHere, isAdmin, setActiveTab, showConfirm, lines, say }) {
+    const inBand  = (...bands) => repStats.filter(r => bands.includes(r.band)).length;
+    const onTrack = inBand('strong', 'ontrack');
+    const behind  = inBand('behind');
+    const wobbly  = inBand('wobbly');
+    const atRisk  = inBand('risk');
+
+    // Coaching notes come from their own table (state §0.82), already filtered
+    // by the server to what this caller may see. The one-time import of the old
+    // settings-blob notes ran on dev and prod on 3 Sep 2026 and is gone (§0.83).
+    const recentNotes = sortNotes(coachingNotes).slice(0, 8);
+    const roster      = settings.users || [];
+    const teams       = settings.teams || [];
+
+    return (
+        <>
+        {/* Summary bar */}
+        <div style={{ display:'flex', alignItems:'center', gap:20, padding:'10px 0', marginBottom:12, fontFamily:T.sans }}>
+            <div style={{ fontSize:13, color:T.inkMid }}>
+                Closed <strong style={{ color:T.ink }}>{fmtV(teamClosed)}</strong>{teamQuota > 0 ? ` of ${fmtV(teamQuota)} · ${teamAttain}%${teamPace.pacePct !== null ? ` · ${paceWords(teamPace.pacePct)} of pace` : ''}` : ` · no quota set for ${qLabel}`} · commit {fmtV(teamCommit)}{commitHasEstimates ? ' est.' : ''}
+            </div>
+            <div style={{ display:'flex', gap:12, fontSize:12 }}>
+                {onTrack>0 && <span style={{ color:T.ok, fontWeight:600 }}>{onTrack} on track</span>}
+                {behind>0  && <span style={{ color:T.warn, fontWeight:600 }}>{behind} behind pace</span>}
+                {wobbly>0  && <span style={{ color:T.warn, fontWeight:600 }}>{wobbly} wobbly</span>}
+                {atRisk>0  && <span style={{ color:T.danger, fontWeight:600 }}>{atRisk} at risk</span>}
+            </div>
+            <div style={{ marginLeft:'auto' }}>
+                <button style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}
+                    onClick={showCoachingNote}>
+                    + Add coaching note
+                </button>
+            </div>
+        </div>
+
+        {/* Rep cards grid */}
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:20 }}>
+            {repStats.map(rs => (
+                <div key={rs.rep.id} style={{ background:T.surface, border:`1px solid ${T.border}`, borderLeft:`3px solid ${rs.healthColor}`, borderRadius:`0 ${T.r+1}px ${T.r+1}px 0`, overflow:'hidden', fontFamily:T.sans }}>
+                    {/* Card header */}
+                    <div style={{ padding:'12px 14px', borderBottom:`1px solid ${T.border}` }}>
+                        <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+                            <Avatar name={rs.rep.name} size={30} />
+                            <div style={{ flex:1, minWidth:0 }}>
+                                <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
+                                <div style={{ fontSize:10, color:T.inkMuted }}>{rs.territoryLabel ? roleWord(rs.rep)+' · '+rs.territoryLabel : rs.rep.team || roleWord(rs.rep)}</div>
+                            </div>
+                            <span style={{ fontSize:9, fontWeight:700, color:rs.healthColor, letterSpacing:0.5 }}>{rs.healthLabel}</span>
+                        </div>
+
+                        {/* Attainment bar */}
+                        <div style={{ marginTop:10 }}>
+                            <div style={{ display:'flex', justifyContent:'space-between', marginBottom:4, fontSize:10, color:T.inkMuted }}>
+                                <span>Attainment</span>
+                                <span style={{ fontWeight:700, color:rs.attainPct !== null ? rs.healthColor : T.inkMuted }}>{rs.attainPct !== null ? rs.attainPct+'%' : '—'}</span>
+                            </div>
+                            <div style={{ height:4, background:T.border, borderRadius:2 }}>
+                                <div style={{ height:'100%', width:Math.min(rs.attainPct||0,100)+'%', background:rs.healthColor, borderRadius:2, transition:'width 0.4s' }} />
+                            </div>
+                            <div style={{ display:'flex', justifyContent:'space-between', marginTop:4, fontSize:10, color:T.inkMuted }}>
+                                <span>Pace</span>
+                                <span style={{ fontWeight:700, color:paceColor(rs.pace) }}>{paceWords(rs.pace.pacePct)}</span>
+                            </div>
+                        </div>
+
+                        {/* Closed / Commit / Quota */}
+                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:4, marginTop:10 }}>
+                            {[
+                                { v:fmtV(rs.closedArr), l:'closed' },
+                                { v:fmtV(rs.commit),    l:rs.commitEstimated ? 'commit est.' : 'commit' },
+                                { v:rs.quota > 0 ? fmtV(rs.quota) : '—', l:'quota'  },
+                            ].map(({v,l}) => (
+                                <div key={l}>
+                                    <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{v}</div>
+                                    <div style={{ fontSize:9, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.5 }}>{l}</div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Stats row */}
+                    <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:0 }}>
+                        {[
+                            { v:fmtV(rs.pipelineArr), l:'Pipeline'     },
+                            { v:rs.act7d,              l:'Activity 7D'  },
+                            { v:rs.stuck,              l:'Stuck',
+                              color:rs.stuck>0?T.danger:undefined       },
+                        ].map(({v,l,color}) => (
+                            <div key={l} style={{ padding:'8px 14px', borderRight:`1px solid ${T.border}` }}>
+                                <div style={{ fontSize:12, fontWeight:600, color:color||T.ink }}>{v}</div>
+                                <div style={{ fontSize:9, color:T.inkMuted }}>{l}</div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Buttons */}
+                    <div style={{ display:'flex', gap:8, padding:'8px 14px', borderTop:`1px solid ${T.border}` }}>
+                        {/* Coach → the note dialog addressed to this rep; Pipeline → the Pipeline
+                            tab narrowed to them by their app id (the Viewing slice) — state §0.84, §0.354 */}
+                        {canCoach(rs.rep, myIdHere) && <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+                            Coach
+                        </button>}
+                        <button onClick={() => setActiveTab('pipeline', { viewing: rs.rep.id })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                            Pipeline
+                        </button>
+                        <span style={{ marginLeft:'auto', fontSize:10, color:T.inkMuted, alignSelf:'center' }}>{rs.activeOpps.length} open</span>
+                    </div>
+                </div>
+            ))}
+        </div>
+
+        {/* ── Coaching Red Flags ─────────────────────────────────────
+            Computed from repStats (buildRepStats) which uses live
+            opportunities and activities scoped to visibleReps.
+            Benchmarks: win rate < 45%, last activity > 7d, stuck deals > 14d.
+        ────────────────────────────────────────────────────────────── */}
+        {(() => {
+            const WB = 45, AB = 7, SD = 14;
+            const FC = {
+                danger:  { bg:'rgba(156,58,46,0.08)',  border:'rgba(156,58,46,0.3)',  text:T.danger, dot:T.danger },
+                warning: { bg:'rgba(184,115,51,0.10)', border:T.gold,                 text:T.warn,   dot:T.warn   },
+                info:    { bg:'rgba(58,90,122,0.08)',  border:T.borderStrong,         text:T.info,   dot:T.info   },
+            };
+
+            const flagged = repStats.map(rs => {
+                const fl = [];
+                const rWon  = rs.wonOpps;
+                const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)
+                const cl    = rWon.length + rLost.length;
+                const wr    = cl > 0 ? Math.round(rWon.length / cl * 100) : null;
+
+                if (wr !== null && wr < WB && cl >= 3)
+                    fl.push({ t:'warning', s:`${wr}% win rate vs ${WB}% benchmark (${cl} closed deals)` });
+
+                if (rs.daysSinceAct !== null && rs.daysSinceAct >= AB * 2)
+                    fl.push({ t:'danger',  s:`${rs.daysSinceAct}d since last activity — above ${AB}d ideal` });
+                else if (rs.daysSinceAct !== null && rs.daysSinceAct >= AB)
+                    fl.push({ t:'warning', s:`${rs.daysSinceAct}d since last activity (ideal is ${AB}d)` });
+                else if (rs.daysSinceAct === null)
+                    fl.push({ t:'warning', s:'No activities logged' });
+
+                if (rs.stuck > 0)
+                    fl.push({ t:'danger',  s:`${rs.stuck} deal${rs.stuck>1?'s':''} stuck in stage 14+ days` });
+
+                if (rs.activeOpps.length === 0 && rWon.length === 0)
+                    fl.push({ t:'info',    s:'No open or won deals' });
+                if (rs.band === 'behind') fl.push({ t:'warning', s:`${paceWords(rs.pace.pacePct)} of pace this quarter` });
+
+                return fl.length > 0 ? { id:rs.rep.id, name:rs.rep.name, fl } : null;
+            }).filter(Boolean);
+
+            return (
+                <div style={{ ...card }}>
+                    <div style={{ ...cardHdr }}>
+                        <span style={{ fontSize:14, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink }}>
+                            🚩 Coaching red flags
+                        </span>
+                        <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>
+                            {flagged.length} rep{flagged.length!==1?'s':''} flagged
+                        </span>
+                    </div>
+                    <div style={{ padding:'8px 16px 12px' }}>
+                        {flagged.length === 0 ? (
+                            <div style={{ fontSize:13, color:T.ok, fontWeight:600, padding:'8px 0' }}>
+                                No coaching concerns detected — team is healthy ✓
+                            </div>
+                        ) : (
+                            <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+                                {flagged.map(({ id, name, fl }) => (
+                                    <div key={id} style={{ border:`1px solid ${T.border}`, borderRadius:T.r+1, overflow:'hidden' }}>
+                                        <div style={{ padding:'7px 14px', background:T.surface2, borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', gap:8 }}>
+                                            <Avatar name={name} size={20} />
+                                            <span style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{name}</span>
+                                            <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans, marginLeft:4 }}>{fl.length} flag{fl.length>1?'s':''}</span>
+                                        </div>
+                                        <div style={{ padding:'8px 14px', display:'flex', flexDirection:'column', gap:5 }}>
+                                            {fl.map((f, fi) => {
+                                                const c = FC[f.t] || FC.info;
+                                                return (
+                                                    <div key={fi} style={{ display:'flex', alignItems:'flex-start', gap:8, padding:'6px 10px', background:c.bg, border:`0.5px solid ${c.border}`, borderRadius:T.r }}>
+                                                        <div style={{ width:7, height:7, borderRadius:'50%', background:c.dot, flexShrink:0, marginTop:4 }} />
+                                                        <div style={{ fontSize:12, color:c.text, lineHeight:1.5, fontFamily:T.sans }}>{f.s}</div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        })()}
+
+        {/* A refused Delete of a note, kept until its Close (state §0.246; its own line since §0.371). */}
+        <RefusalLines lines={lines} say={say} />
+        {/* Recent coaching — the coaching_notes table, server-filtered (state §0.82). The
+            inert "See all →" button is gone; the header states what the list is. A failed load is said, never
+            hidden as if there were none (state §0.246, Jeff's Q17). */}
+        {coachingNotesError && (
+            <div style={card}>
+                <div style={{ ...cardHdr }}>
+                    <span style={{ fontSize:14, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink }}>Recent coaching</span>
+                </div>
+                <div role="alert" style={{ padding:'12px 16px', fontSize:12, color:T.danger, fontFamily:T.sans, lineHeight:1.45 }}>
+                    {notesUnreadWords(coachingNotesError)}
+                </div>
+            </div>
+        )}
+        {!coachingNotesError && recentNotes.length > 0 && (
+            <div style={card}>
+                <div style={{ ...cardHdr }}>
+                    <span style={{ fontSize:14, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink }}>Recent coaching</span>
+                    <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{coachingNotes.length} note{coachingNotes.length !== 1 ? 's' : ''} you can see</span>
+                </div>
+                <div style={{ padding:'8px 0' }}>
+                    {recentNotes.map((n,i) => {
+                        const who = audienceLabel(n, roster, teams);
+                        return (
+                        <div key={n.id} style={{ display:'flex', gap:12, padding:'10px 16px', borderBottom:i<recentNotes.length-1?`1px solid ${T.border}`:'none' }}>
+                            <Avatar name={who} size={26} />
+                            <div style={{ flex:1, minWidth:0 }}>
+                                <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{who}</div>
+                                <div style={{ fontSize:11, color:T.inkMuted, marginTop:1 }}>
+                                    {n.date ? new Date(n.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : ''}
+                                    {n.authorName ? ` · ${n.authorName}` : ''}{n.legacy ? ' · imported' : ''}
+                                </div>
+                                <div style={{ fontSize:12, color:T.inkMid, marginTop:4, fontStyle:'italic' }}>"{n.text}"</div>
+                            </div>
+                            {(isAdmin || n.authorId === currentUserId) && (
+                                <button title="Delete this note"
+                                    onClick={() => showConfirm('Delete this coaching note? The people it was addressed to will no longer see it.', async () => {
+                                        const r = await deleteCoachingNote(n.id);
+                                        say('team', `note:${n.id}`, r.ok ? null : noteNotDeleted(r));
+                                    }, true)}
+                                    style={{ background:'none', border:'none', color:T.inkMuted, cursor:'pointer', fontSize:15, lineHeight:1, alignSelf:'flex-start', fontFamily:T.sans }}>×</button>
+                            )}
+                        </div>
+                        );
+                    })}
+                </div>
+            </div>
+        )}
+        </>
+    );
+}
+
+// ════════════════════════════════════════════════════════
+// PIPELINE AUDIT (Morning Brief)
+// ════════════════════════════════════════════════════════
+function AuditTab({ card, cardHdr, eyebrow, currentUser, repStats, visibleReps, opportunities, settings, activeOrgId, qLabel, weeksLeft, teamQuota, teamCommit, commitHasEstimates, showCoachingNote, scheduleOneOnOne, setActiveTab, myIdHere }) {
+    const firstName = (currentUser||'').split(' ')[0];
+    const today     = new Date();
+    const hour      = today.getHours();
+    const greeting  = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    const dayName   = today.toLocaleDateString('en-US',{weekday:'long'});
+    const dateFmt   = today.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}).toUpperCase();
+
+    // Reps at risk (score < 40)
+    const needsCoaching = repStats.filter(r => r.band === 'risk');
+
+    // A win to celebrate is one: a rep in good health who has closed something this quarter (state §0.370).
+    const wins = repStats.filter(r => (r.band === 'strong' || r.band === 'ontrack') && r.closedArr > 0);
+
+    // Stuck deals (14+ days no stage change) — the deals of the reps on screen, by owner id in this org, as every
+    // other figure here (state §0.351; Jeff, 13 Dec: "Fix in B3"): a team Manager saw the whole org's.
+    // The tile and the card's header count and total every stuck deal; the card lists the longest-stuck
+    // STUCK_SHOWN (state §0.352): the tile counted the list after its cut, so 12 stuck deals read "8".
+    const repIds = memberIdSet(visibleReps);
+    const stuckDealsAll = (opportunities||[])
+        .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && !['Closed Won','Closed Lost'].includes(o.stage) && o.stageChangedDate)
+        .map(o => {
+            const days = daysSince(o.stageChangedDate, today);   // calendar days (§0.240)
+            return { ...o, daysSince:days };
+        })
+        .filter(o => o.daysSince >= STUCK_DAYS)
+        .sort((a,b) => b.daysSince - a.daysSince);
+    const stuckDeals = stuckDealsAll.slice(0, STUCK_SHOWN);
+    const stuckArr   = stuckDealsAll.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
+
+    // What is still to find: the quota less each rep's Commit, or their wins where those have passed it. Never below
+    // nothing (a commit over the quota read as a negative gap).
+    const gapToQuota  = Math.max(0, teamQuota - repStats.reduce((s, r) => s + Math.max(r.commit, r.closedArr), 0));
+    const repsAtRisk  = needsCoaching.length;
+    const behindPace  = repStats.filter(r => r.band === 'behind').length;
+
+    return (
+        <>
+        {/* Morning Brief header */}
+        <div style={{ marginBottom:20 }}>
+            <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:1, textTransform:'uppercase', fontFamily:T.sans, marginBottom:4 }}>
+                {dayName} · {dateFmt} · Morning Brief
+            </div>
+            <div style={{ fontSize:24, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, lineHeight:1.2, marginBottom:4 }}>
+                {greeting}, {firstName}.{' '}
+                <span style={{ color:T.inkMid }}>Here's what needs you today.</span>
+            </div>
+        </div>
+
+        {/* 4 KPI tiles */}
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12, marginBottom:20 }}>
+            {[
+                { label:'Team Commit',   value:fmtV(teamCommit),  sub:(teamQuota > 0 ? `of ${fmtV(teamQuota)} quota` : `no quota set for ${qLabel}`) + (commitHasEstimates ? ' · includes estimates' : ''), color:T.ink },
+                { label:'Gap to Quota',  value:teamQuota > 0 ? fmtV(gapToQuota) : '—',  sub:teamQuota > 0 ? `after commit · ${weeksLeft} weeks · ${fmtV(gapToQuota/weeksLeft)}/wk needed` : `no quota set for ${qLabel}`, color:teamQuota > 0 ? (gapToQuota>0?T.danger:T.ok) : T.inkMuted },
+                { label:'Reps at Risk',  value:repsAtRisk,         sub:repsAtRisk>0?needsCoaching.map(r=>r.rep.name.split(' ')[0]).join(', '):behindPace>0?`${behindPace} behind pace`:'None at risk', color:repsAtRisk>0?T.danger:T.ok },
+                { label:'Stuck Deals',   value:stuckDealsAll.length,    sub:stuckDealsAll.length>0?`${fmtV(stuckArr)} at stake`:'Pipeline flowing well', color:stuckDealsAll.length>0?T.warn:T.ok },
+            ].map(({label,value,sub,color}) => (
+                <div key={label} style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'12px 14px', fontFamily:T.sans }}>
+                    <div style={{ fontSize:9, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, marginBottom:4 }}>{label}</div>
+                    <div style={{ fontSize:22, fontWeight:700, color }}>{value}</div>
+                    <div style={{ fontSize:10, color:T.inkMuted, marginTop:3 }}>{sub}</div>
+                </div>
+            ))}
+        </div>
+
+        {/* Two-column body */}
+        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
+            {/* LEFT column */}
+            <div>
+                {/* Needs coaching today */}
+                <div style={{ ...card }}>
+                    <div style={{ ...cardHdr }}>
+                        <div>
+                            <div style={eyebrow}>Needs Coaching Today</div>
+                            {needsCoaching.length > 0
+                                ? <div style={{ fontSize:15, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>{needsCoaching.length === 1 ? 'One rep at risk' : `${needsCoaching.length} reps at risk`}</div>
+                                : <div style={{ fontSize:13, color:T.ok, fontWeight:600, marginTop:2 }}>No reps at risk ✓</div>
+                            }
+                        </div>
+                    </div>
+                    {needsCoaching.length === 0 ? (
+                        <div style={{ padding:'20px 16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>{behindPace > 0 ? `${behindPace} behind pace, none at risk.` : 'No reps need attention today.'}</div>
+                    ) : needsCoaching.map(rs => (
+                        <div key={rs.rep.id} style={{ padding:'12px 16px', borderBottom:`1px solid ${T.border}` }}>
+                            <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
+                                <Avatar name={rs.rep.name} size={26} />
+                                <div>
+                                    <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
+                                    <div style={{ fontSize:10, color:T.danger }}>
+                                        {rs.attainPct !== null ? `${rs.attainPct}% of quota${rs.pace.pacePct !== null ? ` · ${paceWords(rs.pace.pacePct)} of pace` : ''}` : rs.pace.state === 'zero' ? 'no quota this quarter' : 'no quota set'} · {rs.stuck} stuck deals · {rs.act7d} activities this week
+                                    </div>
+                                </div>
+                            </div>
+                            <div style={{ display:'flex', gap:6 }}>
+                                {/* Three real destinations (state §0.84): the coaching dialog addressed to
+                                    this rep, a new 1:1 task in the rail, the Pipeline tab viewing as them. */}
+                                {[
+                                    { l:'Open coaching',  fn: () => showCoachingNote({ recipientIds: [rs.rep.id] }), off: !canCoach(rs.rep, myIdHere) },
+                                    { l:'Schedule 1:1',   fn: () => scheduleOneOnOne(rs.rep), off: rs.rep.active === false || rs.rep.id === myIdHere },
+                                    { l:'Their pipeline', fn: () => setActiveTab('pipeline', { viewing: rs.rep.id }) },
+                                ].filter(b => !b.off).map(({l,fn}) => (
+                                    <button key={l} onClick={fn} style={{ fontSize:10, padding:'3px 8px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>{l}</button>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                {/* Stuck deals */}
+                <div style={card}>
+                    <div style={{ ...cardHdr }}>
+                        <div>
+                            <div style={eyebrow}>Stuck Deals</div>
+                            <div style={{ fontSize:13, color:T.ink, fontWeight:600, marginTop:2 }}>{stuckDealsAll.length} {stuckDealsAll.length===1?'opportunity':'opportunities'} aging in stage{stuckDealsAll.length > stuckDeals.length ? ` · the ${stuckDeals.length} longest shown` : ''}</div>
+                        </div>
+                    </div>
+                    {stuckDeals.length === 0 ? (
+                        <div style={{ padding:'20px 16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>No stuck deals.</div>
+                    ) : stuckDeals.map((o,i) => (
+                        <div key={o.id} style={{ display:'grid', gridTemplateColumns:'1fr 80px 30px 60px', alignItems:'center', gap:8, padding:'9px 16px', borderBottom:i<stuckDeals.length-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
+                            <div>
+                                <div style={{ fontSize:12, fontWeight:600, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{o.opportunityName || o.account}</div>
+                                <div style={{ fontSize:10, color:T.inkMuted }}>{ownerWords(ownerShownOf(o, rosterById(settings.users), 'opportunity'))}</div>
+                            </div>
+                            <div style={{ fontSize:11, color:T.inkMuted }}>{o.stage}</div>
+                            <div style={{ fontSize:11, fontWeight:600, color:T.warn }}>{o.daysSince}d</div>
+                            <div style={{ fontSize:11, fontWeight:600, color:T.ink, textAlign:'right' }}>{fmtV(o.arr)}</div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* RIGHT column */}
+            <div>
+                {/* Forecast Rhythm */}
+                <div style={card}>
+                    <div style={{ ...cardHdr }}>
+                        <div>
+                            <div style={eyebrow}>Forecast Rhythm</div>
+                            <div style={{ fontSize:13, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>Team at a glance</div>
+                        </div>
+                    </div>
+                    <div style={{ padding:'8px 0' }}>
+                        {repStats.map((rs,i) => (
+                            <div key={rs.rep.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'8px 16px', borderBottom:i<repStats.length-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
+                                <div style={{ width:8, height:8, borderRadius:'50%', background:rs.healthColor, flexShrink:0 }} />
+                                <div style={{ flex:1, fontSize:12, color:T.ink }}>{rs.rep.name}</div>
+                                <div style={{ flex:2, height:4, background:T.border, borderRadius:2 }}>
+                                    <div style={{ height:'100%', width:Math.min(rs.attainPct||0,100)+'%', background:rs.healthColor, borderRadius:2 }} />
+                                </div>
+                                <div style={{ fontSize:11, fontWeight:600, color:rs.attainPct !== null ? rs.healthColor : T.inkMuted, minWidth:32, textAlign:'right' }}>{rs.attainPct !== null ? rs.attainPct+'%' : '—'}</div>
+                                <div title="Pace: wins against the part of the quota due by today" style={{ fontSize:11, fontWeight:600, color:paceColor(rs.pace), minWidth:64, textAlign:'right' }}>{rs.pace.pacePct !== null ? `${paceWords(rs.pace.pacePct)} pace` : ''}</div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Wins to celebrate */}
+                <div style={card}>
+                    <div style={{ ...cardHdr }}>
+                        <div>
+                            <div style={eyebrow}>Wins to Celebrate</div>
+                            <div style={{ fontSize:13, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>Team bright spots</div>
+                        </div>
+                    </div>
+                    <div style={{ padding:'8px 0' }}>
+                        {wins.slice(0,3).map((rs,i) => (
+                            <div key={rs.rep.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 16px', borderBottom:i<Math.min(wins.length,3)-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
+                                <Avatar name={rs.rep.name} size={28} />
+                                <div>
+                                    <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
+                                    <div style={{ fontSize:10, color:T.inkMuted }}>
+                                        {fmtV(rs.closedArr)} closed · {rs.act7d} activities · {HEALTH_WORDS[rs.band].toLowerCase()}
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                        {wins.length === 0 && (
+                            <div style={{ padding:'16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>Keep pushing — wins coming soon.</div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+        </>
+    );
+}
+
 // ════════════════════════════════════════════════════════════
 export default function SalesManagerTab() {
     const {
         settings, setSettings,
         opportunities, activities, tasks,
         currentUser, userRole, setMyProfile,
-        getQuarter, getQuarterLabel,
-        exportToCSV, exportingCSV, showConfirm, softDelete, setUndoToast,
+        exportToCSV, exportingCSV, showConfirm,
         coachingNotes, coachingNotesError, showCoachingNote, deleteCoachingNote, currentUserId, myIdHere,
-        activeTab, setActiveTab,
+        setActiveTab,
         setEditingTask, setTaskRailId, setTaskRailMode,
         spiffClaims, setSpiffClaims,
-        isMobile,
         activeOrgId, settingsOrgId,
         setSettingsDirty, settingsSaveRef,
     } = useApp();
 
     const isAdmin   = userRole === 'Admin';
-    const isManager = userRole === 'Manager';
     const [subTab, setSubTab] = useState(() => localStorage.getItem('tab:salesmgr:subTab') || 'forecast');
 
     // Only an Admin or a Manager reaches this tab — App.jsx renders it for those
@@ -989,73 +1481,76 @@ export default function SalesManagerTab() {
         [visibleReps, opportunities, activities, tasks, curQ.key, activeOrgId, settings]   // eslint-disable-line react-hooks/exhaustive-deps
     );
 
-    // Lifted out of AdminTab: saveForecastCall and the saves below live here but the
-    // status banner renders in AdminTab, so the state has to sit above both.
-    // Declared above saveUser, which closes over it.
+    // The Administration page's saves — the quotas, the commission plan, the SPIFF board: its banner, and over another
+    // sub-tab a refusal the leave guard's save left there.
     const [saveState, setSaveState] = useState({ status: 'idle', msg: '' });
 
-    // These PUTs used to live INSIDE the setSettings updater. A state reducer must
-    // be pure: React invokes it twice under StrictMode, so every quota edit fired
-    // two writes. Moved out, and the response is now checked.
-    // A forecast call's save (state §0.315): one quarter's one figure, `{ id, quarter, commit }` or `{ id, quarter,
-    // bestCase }`, to PUT /users?forecast=true, which merges it into the calls the rep's row holds. It sent the rep's
-    // whole calls map as this tab held it (withForecastCall), so another Manager's call made since was put back — one
-    // for another quarter, or this quarter's other figure (OPEN_ITEMS §4.6). `who` names the member a refusal is about.
-    const saveUser = async (user, label, who = user.name) => {
-        // An answer after an org switch says nothing (state §0.249, review fixes round 2): the banner is the org's on screen.
-        const askedOrg = requestOrg();
-        try {
-            const res = await dbFetch('/.netlify/functions/users?forecast=true', {
-                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user),
-            });
-            if (!res.ok) {
-                // The server's words, naming the member (state §0.202): one removed
-                // since the screen loaded answers 404, a row a Manager cannot change 403.
-                // In the house words (state §0.249, review fixes round 2): refusalWords — the server's words with their
-                // ref, else "The server returned N."; it dropped the ref and said its own "the server returned N. Your
-                // <label> changes are not stored." over a page. A 403 with no words keeps its role sentence.
-                const d = await res.json().catch(() => null);
-                if (!stillOrg(askedOrg)) return false;
-                // Only the server's own refusal (ownRefusal) is "Not saved" (§0.249, the last pass): users.mjs answers a 500
-                // after the row is written (the caller's name for the audit) — a 5xx, a page or a wordless 4xx says to reload.
-                setSaveState({ status: 'error', msg: res.status === 403 && !ownRefusal(res.status, d)
-                    ? `Not saved — only Admins can change ${label}.`
-                    : ownRefusal(res.status, d)
-                    ? `Not saved — ${who || 'a member'}: ${refusalWords(res, d)}`
-                    : `${who || 'A member'}'s ${label} may have been saved — reload the page to see whether it was: ${refusalWords(res, d)}` });
-                return false;
-            }
-            return true;
-        } catch (err) {
-            console.error('[SalesManagerTab] save ' + label, err);
-            if (!stillOrg(askedOrg)) return false;
-            // A request with no answer may have landed (state §0.261, the unknown-save rule — Jeff's Q1): said as maybe, in
-            // failureWords' words (Q4's one sentence for a request that never answered).
-            setSaveState({ status: 'error', msg: maybeSaid(`${who || 'A member'}'s ${label}`, 'saved', failureWords(err)) });
-            return false;
-        }
-    };
+    // The refusals of a call, a claim or a note, beside what was pressed (RefusalLines): `say` puts one in its place by its
+    // key — a later press of the same control replaces or clears its own, never another's. No message clears it.
+    const [said, setSaid] = useState([]);   // [{ tab, key, msg }]
+    const say = (tab, key, msg) => setSaid(list => [...list.filter(l => l.key !== key), ...(msg ? [{ tab, key, msg }] : [])]);
 
-    // A rep's forecast call — one quarter's one figure — saved, then the app's copy (state §0.170).
-    // The rep is the one in state NOW: it was read back out of a setSettings
-    // updater, which React may run later than the line after it, and then the
-    // save was skipped without a word.
-    // Each save below stops at an org switch (state §0.175): the next PUT would carry
-    // the new org's token, and the app's copy it updates is the new org's.
-    // Only the figure is sent — { id, quarter, commit } or { id, quarter, bestCase } (state §0.315; §0.205 — Jeff: "Send
-    // only what changed"): the rep's whole cached row put back a team, a name or pins saved since the tab loaded, and the
-    // whole calls map another Manager's call. The copy takes the figure onto the rep as it stands in state when it lands.
-    const saveForecastCall = async (userId, quarterKey, patch) => {
-        const askedOrg = requestOrg();
+    // A rep's forecast call — one quarter's one figure, { id, quarter, commit } or { id, quarter, bestCase } — to
+    // PUT /users?forecast=true, which merges it into the calls the row holds (state §0.315, §0.205 — Jeff: "Send only what
+    // changed"). The copy takes the member's calls as the server answers them (state §0.371), so another Manager's made
+    // since shows too; it kept its own figure alone. An answer that cannot be read is landed: the figure typed goes onto the copy.
+    // Only the server's own refusal (ownRefusal) is "Not saved" (§0.249): a 5xx, a page, a wordless 4xx or no answer may
+    // have saved it. An answer after an org switch says and changes nothing (§0.175).
+    const sendForecastCall = async (askedOrg, userId, quarter, patch) => {
         const rep = (settings.users || []).find(u => u.id === userId);
         if (!rep) return false;
-        if (!await saveUser({ id: userId, quarter: quarterKey, ...patch }, 'forecast call', rep.name)) return false;
+        const who = rep.name || 'A member', key = `call:${userId}:${quarter}:${Object.keys(patch)[0]}`;
+        const maybe = (words) => maybeSaid(`${who}'s forecast call`, 'saved', words);
+        const figure = figureKey(askedOrg, userId, quarter, Object.keys(patch)[0]);
+        const proven = () => { if (calls.unproven[figure] === patch) delete calls.unproven[figure]; };   // not a later one's, still out
+        let res;
+        try {
+            res = await dbFetch('/.netlify/functions/users?forecast=true', {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: userId, quarter, ...patch }),
+            });
+        } catch (err) {
+            console.error('[SalesManagerTab] save forecast call', err);
+            if (stillOrg(askedOrg)) say('forecast', key, maybe(failureWords(err)));
+            return false;
+        }
+        if (!res.ok) {
+            const d = await res.json().catch(() => null);
+            const refused = ownRefusal(res.status, d);
+            if (refused) proven();
+            if (!stillOrg(askedOrg)) return false;
+            say('forecast', key, refused ? `Not saved — ${who}: ${refusalWords(res, d)}`
+                : res.status === 403 ? 'Not saved — only Admins and Managers can set a forecast call.'
+                : maybe(refusalWords(res, d)));
+            return false;
+        }
+        proven();
+        const answer = await res.json().catch(() => null);
         if (!stillOrg(askedOrg)) return false;
-        setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === userId ? { ...u, forecastCalls: withForecastCall(u, quarterKey, patch) } : u) }));
+        say('forecast', key, null);
+        // Another call of the member's out beside this one: their rows can answer out of turn, so each puts its own figure on.
+        const row = !calls.out[`${askedOrg}:${userId}`]?.many && answer?.user?.id === userId ? answer.user : null;
+        const withCalls = (held) => ({ ...held, forecastCalls: row ? row.forecastCalls : withForecastCall(held, quarter, patch) });
+        setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === userId ? withCalls(u) : u) }));
         // The caller's own call is on Home's quota card too, which reads their own profile (state §0.370).
-        if (userId === myIdHere) setMyProfile(prev => (prev ? { ...prev, forecastCalls: withForecastCall(prev, quarterKey, patch) } : prev));
+        if (userId === myIdHere) setMyProfile(prev => (prev ? withCalls(prev) : prev));
         return true;
     };
+    // Each call is sent as it is pressed — a Best case never waits behind a Commit, where a switch or a reload would lose it
+    // unsaid. One figure typed again while its first save is out waits for it, so the last typed is the one stored (state §0.371).
+    const saveForecastCall = (userId, quarter, patch) => {
+        const askedOrg = requestOrg();
+        const figure = figureKey(askedOrg, userId, quarter, Object.keys(patch)[0]), member = `${askedOrg}:${userId}`;
+        const flight = calls.out[member] || (calls.out[member] = { out: 0, many: false });
+        flight.out += 1;
+        if (flight.out > 1) flight.many = true;
+        calls.unproven[figure] = patch;
+        const sent = (calls.turn[figure] || Promise.resolve())
+            .then(() => (stillOrg(askedOrg) ? sendForecastCall(askedOrg, userId, quarter, patch) : false))
+            .finally(() => { flight.out -= 1; if (!flight.out) delete calls.out[member]; });
+        calls.turn[figure] = sent;
+        return sent;
+    };
+    const callUnproven = (userId, quarter, field) => !!calls.unproven[figureKey(requestOrg(), userId, quarter, field)];
     // ── The Administration page's drafts (state §0.170) ──
     // Quotas, the commission plan and the SPIFF board are drafts until their
     // card's Save; held here, above the sub-tabs, so a sub-tab switch keeps them
@@ -1068,11 +1563,15 @@ export default function SalesManagerTab() {
     // render its first edit is built from — never at save time; a draft dropped (saved, cancelled, refused, an org
     // switch) takes the token again with its next first edit.
     const [opened, setOpened] = useState({});
+    // The drafts a save has landed (state §0.371). The leave guard's save holds the drafts of the moment it was pressed and
+    // sends them in turn: one its own card's Save landed meanwhile went again with its old token, was refused as changed
+    // since, and the guard said a saved change was not saved.
+    const landedDrafts = React.useRef(new WeakSet());
     const draftTiers  = (next) => { if (tiersDraft === null) setOpened(o => ({ ...o, quotaData: settings.revs?.quotaData ?? null })); setTiersDraft(next); };
     const draftSpiffs = (next) => { if (spiffsDraft === null) setOpened(o => ({ ...o, spiffs: settings.revs?.spiffs ?? null })); setSpiffsDraft(next); };
     // A draft is this org's: an org switch drops it (state §0.162's rule), or a
     // save would send one org's figures with the next org's token.
-    useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); }, [activeOrgId]);
+    useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setSaveState({ status: 'idle', msg: '' }); setSaid([]); }, [activeOrgId]);   // the messages too: they were the other org's (state §0.371)
     // and the board goes back to this year (state §0.203).
     useEffect(() => { setQuotaYear(null); }, [activeOrgId]);
 
@@ -1125,14 +1624,9 @@ export default function SalesManagerTab() {
         }
         setSaveState({ status: 'error', msg: w.status === 403
             ? `Not saved — only Admins can change ${label}.`
-            : w.status === 0
-            // No answer may have landed it (state §0.261, the unknown-save rule — Jeff's Q1), in Q4's one sentence.
-            ? maybeSaid(`The ${label}`, 'saved', NETWORK_ERROR, true)
-            // Only the server's own refusal (ownRefusal, on writeSettings' words) is "Not saved" (§0.249, the last pass):
-            // a 5xx, a page or a wordless 4xx may have written it — settings.mjs answers a 500 after its transaction.
-            : ownRefusal(w.status, saidOf(w.status, w.error))
-            ? `Not saved — ${refusalWords(w, saidOf(w.status, w.error))}`
-            : `The ${label} may have been saved — reload the page to see whether they were: ${refusalWords(w, saidOf(w.status, w.error))}` });
+            // Only the server's own refusal is "Not saved" (§0.249, §0.261): no answer, a 5xx, a page or a wordless 4xx may
+            // have written it — settings.mjs answers a 500 after its transaction. writeSettings says which (`unknown`).
+            : w.unknown ? maybeSaid(`The ${label}`, 'saved', w.error.trim(), true) : `Not saved — ${w.error.trim()}` });
         return false;
     };
 
@@ -1147,6 +1641,7 @@ export default function SalesManagerTab() {
     const quotaSaving = React.useRef(null);
     const [quotaSending, setQuotaSending] = useState(false);
     const sendQuotas = async () => {
+        if (landedDrafts.current.has(quotaDrafts)) return;
         if (!settingsLoaded) throw refuse('this organization\'s settings have not loaded. Reload the page and try again.');
         const members = [];
         const gone = [];
@@ -1193,6 +1688,7 @@ export default function SalesManagerTab() {
             // may have — said in refusalWords' words with their ref; a JSON null body is none, never a throw out of the try.
             throw ownRefusal(res.status, refused) ? refuse(refusalWords(res, refused)) : unsure(`The quotas may have been saved — reload the page to see whether they were: ${refusalWords(res, refused)}`);
         }
+        landedDrafts.current.add(quotaDrafts);
         const answer = await res.json().catch(() => null);
         if (!stillOrg(askedOrg)) return;
         // Saved, with an answer that cannot be read: the plans are in, but not the rows the server gave back — said, the
@@ -1200,10 +1696,12 @@ export default function SalesManagerTab() {
         if (!Array.isArray(answer?.users)) { setQuotaDrafts({}); setSaveState({ status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }); return; }
         const rows = new Map(answer.users.map(u => [u.id, u]));
         const removed = new Set(answer.removed || []);
-        setSettings(prev => ({ ...prev, users: (prev.users || []).filter(u => !removed.has(u.id)).map(u => rows.get(u.id) || u) }));
+        // Its rows' forecast calls are left: a call that landed while the quotas were out is newer than they are (state §0.371).
+        const withCallsHeld = ({ forecastCalls: _older, ...row }, held) => ({ ...row, ...(held.forecastCalls ? { forecastCalls: held.forecastCalls } : {}) });
+        setSettings(prev => ({ ...prev, users: (prev.users || []).filter(u => !removed.has(u.id)).map(u => (rows.has(u.id) ? withCallsHeld(rows.get(u.id), u) : u)) }));
         // The viewer's own row (an Admin who sells, state §0.359): Home's quota card reads their profile, not the team.
         const mine = rows.get(myIdHere);
-        if (mine) setMyProfile(prev => (prev && prev.id === mine.id ? { ...prev, ...mine } : prev));
+        if (mine) setMyProfile(prev => (prev && prev.id === mine.id ? { ...prev, ...withCallsHeld(mine, prev) } : prev));
         setQuotaDrafts({});
         const lost = removed.size + gone.length;
         const but = [notHere && `${notHere}, so their quota was not saved`, lost ? `${lost === 1 ? 'a rep was' : `${lost} reps were`} removed since the page loaded; reload it` : ''].filter(Boolean).join('; ');
@@ -1238,10 +1736,11 @@ export default function SalesManagerTab() {
     const [commissionSending, setCommissionSending] = useState(false);
     const [spiffsSending, setSpiffsSending] = useState(false);
     const sendCommission = async () => {
-        if (tiersDraft === null) return;
+        if (tiersDraft === null || landedDrafts.current.has(tiersDraft)) return;
         const quotaData = { ...(settings.quotaData || {}), commissionTiers: tiersDraft };
         const askedOrg = requestOrg();
         if (!await saveExtra({ quotaData }, 'commission tiers')) throw new Error('Commission plan not saved.');
+        landedDrafts.current.add(tiersDraft);
         if (!stillOrg(askedOrg)) return;
         setSettings(prev => ({ ...prev, quotaData }));
         setTiersDraft(null);
@@ -1257,12 +1756,13 @@ export default function SalesManagerTab() {
     };
     const cancelCommission = () => setTiersDraft(null);
     const sendSpiffBoard = async () => {
-        if (spiffsDraft === null) return;
+        if (spiffsDraft === null || landedDrafts.current.has(spiffsDraft)) return;
         // A SPIFF goes live only with a name: a nameless one reached reps' claim
         // screens as "Unnamed SPIFF".
         if (spiffsDraft.some(sp => !String(sp.name || '').trim())) throw refuse('give every SPIFF a name.');
         const askedOrg = requestOrg();
         if (!await saveExtra({ spiffs: spiffsDraft }, 'SPIFFs')) throw new Error('SPIFFs not saved.');
+        landedDrafts.current.add(spiffsDraft);
         if (!stillOrg(askedOrg)) return;
         setSettings(prev => ({ ...prev, spiffs: spiffsDraft }));
         setSpiffsDraft(null);
@@ -1321,487 +1821,10 @@ export default function SalesManagerTab() {
     const card = { background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, overflow:'hidden', marginBottom:16 };
     const cardHdr = { padding:'12px 16px', borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', justifyContent:'space-between' };
     const eyebrow = { fontSize:10, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, fontFamily:T.sans };
-    const inputSt = { padding:'4px 8px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:'0.8125rem', fontFamily:T.sans, background:T.surface2, color:T.ink, width:100, outline:'none' };
 
-    // ── SUB-TAB HEADER ────────────────────────────────────────
-    const SubTabs = () => (
-        <div style={{ display:'flex', alignItems:'center', borderBottom:`1px solid ${T.border}`, marginBottom:16 }}>
-            {[
-                { id:'audit',      label:'Today'          },
-                { id:'forecast',   label:'Forecast'       },
-                { id:'team',       label:'Team'           },
-                { id:'admin',      label:'Administration' },
-            ].map(t => {
-                const active = subTab === t.id;
-                return (
-                    <button key={t.id} onClick={() => setSubTabPersist(t.id)} style={{
-                        padding:'8px 16px', border:'none',
-                        borderBottom: active ? `2px solid ${T.ink}` : '2px solid transparent',
-                        background:'transparent', color: active ? T.ink : T.inkMuted,
-                        fontSize:12, fontWeight: active ? 600 : 400,
-                        cursor:'pointer', fontFamily:T.sans, transition:'color 120ms, border-color 120ms',
-                        whiteSpace:'nowrap', marginBottom:-1,
-                    }}
-                    onMouseEnter={e => { if (!active) e.currentTarget.style.color = T.inkMid; }}
-                    onMouseLeave={e => { if (!active) e.currentTarget.style.color = T.inkMuted; }}>
-                        {t.label}
-                    </button>
-                );
-            })}
-        </div>
-    );
-
-    // ════════════════════════════════════════════════════════
-    // TEAM TAB
-    // ════════════════════════════════════════════════════════
-    const TeamTab = () => {
-        const inBand  = (...bands) => repStats.filter(r => bands.includes(r.band)).length;
-        const onTrack = inBand('strong', 'ontrack');
-        const behind  = inBand('behind');
-        const wobbly  = inBand('wobbly');
-        const atRisk  = inBand('risk');
-
-        // Coaching notes come from their own table (state §0.82), already filtered
-        // by the server to what this caller may see. The one-time import of the old
-        // settings-blob notes ran on dev and prod on 3 Sep 2026 and is gone (§0.83).
-        const recentNotes = sortNotes(coachingNotes).slice(0, 8);
-        const roster      = settings.users || [];
-        const teams       = settings.teams || [];
-
-        return (
-            <>
-            {/* Summary bar */}
-            <div style={{ display:'flex', alignItems:'center', gap:20, padding:'10px 0', marginBottom:12, fontFamily:T.sans }}>
-                <div style={{ fontSize:13, color:T.inkMid }}>
-                    Closed <strong style={{ color:T.ink }}>{fmtV(teamClosed)}</strong>{teamQuota > 0 ? ` of ${fmtV(teamQuota)} · ${teamAttain}%${teamPace.pacePct !== null ? ` · ${paceWords(teamPace.pacePct)} of pace` : ''}` : ` · no quota set for ${qLabel}`} · commit {fmtV(teamCommit)}{commitHasEstimates ? ' est.' : ''}
-                </div>
-                <div style={{ display:'flex', gap:12, fontSize:12 }}>
-                    {onTrack>0 && <span style={{ color:T.ok, fontWeight:600 }}>{onTrack} on track</span>}
-                    {behind>0  && <span style={{ color:T.warn, fontWeight:600 }}>{behind} behind pace</span>}
-                    {wobbly>0  && <span style={{ color:T.warn, fontWeight:600 }}>{wobbly} wobbly</span>}
-                    {atRisk>0  && <span style={{ color:T.danger, fontWeight:600 }}>{atRisk} at risk</span>}
-                </div>
-                <div style={{ marginLeft:'auto' }}>
-                    <button style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 11px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}
-                        onClick={showCoachingNote}>
-                        + Add coaching note
-                    </button>
-                </div>
-            </div>
-
-            {/* Rep cards grid */}
-            <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:20 }}>
-                {repStats.map(rs => (
-                    <div key={rs.rep.id} style={{ background:T.surface, border:`1px solid ${T.border}`, borderLeft:`3px solid ${rs.healthColor}`, borderRadius:`0 ${T.r+1}px ${T.r+1}px 0`, overflow:'hidden', fontFamily:T.sans }}>
-                        {/* Card header */}
-                        <div style={{ padding:'12px 14px', borderBottom:`1px solid ${T.border}` }}>
-                            <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                                <Avatar name={rs.rep.name} size={30} />
-                                <div style={{ flex:1, minWidth:0 }}>
-                                    <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                    <div style={{ fontSize:10, color:T.inkMuted }}>{rs.territoryLabel ? roleWord(rs.rep)+' · '+rs.territoryLabel : rs.rep.team || roleWord(rs.rep)}</div>
-                                </div>
-                                <span style={{ fontSize:9, fontWeight:700, color:rs.healthColor, letterSpacing:0.5 }}>{rs.healthLabel}</span>
-                            </div>
-
-                            {/* Attainment bar */}
-                            <div style={{ marginTop:10 }}>
-                                <div style={{ display:'flex', justifyContent:'space-between', marginBottom:4, fontSize:10, color:T.inkMuted }}>
-                                    <span>Attainment</span>
-                                    <span style={{ fontWeight:700, color:rs.attainPct !== null ? rs.healthColor : T.inkMuted }}>{rs.attainPct !== null ? rs.attainPct+'%' : '—'}</span>
-                                </div>
-                                <div style={{ height:4, background:T.border, borderRadius:2 }}>
-                                    <div style={{ height:'100%', width:Math.min(rs.attainPct||0,100)+'%', background:rs.healthColor, borderRadius:2, transition:'width 0.4s' }} />
-                                </div>
-                                <div style={{ display:'flex', justifyContent:'space-between', marginTop:4, fontSize:10, color:T.inkMuted }}>
-                                    <span>Pace</span>
-                                    <span style={{ fontWeight:700, color:paceColor(rs.pace) }}>{paceWords(rs.pace.pacePct)}</span>
-                                </div>
-                            </div>
-
-                            {/* Closed / Commit / Quota */}
-                            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:4, marginTop:10 }}>
-                                {[
-                                    { v:fmtV(rs.closedArr), l:'closed' },
-                                    { v:fmtV(rs.commit),    l:rs.commitEstimated ? 'commit est.' : 'commit' },
-                                    { v:rs.quota > 0 ? fmtV(rs.quota) : '—', l:'quota'  },
-                                ].map(({v,l}) => (
-                                    <div key={l}>
-                                        <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{v}</div>
-                                        <div style={{ fontSize:9, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.5 }}>{l}</div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        {/* Stats row */}
-                        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:0 }}>
-                            {[
-                                { v:fmtV(rs.pipelineArr), l:'Pipeline'     },
-                                { v:rs.act7d,              l:'Activity 7D'  },
-                                { v:rs.stuck,              l:'Stuck',
-                                  color:rs.stuck>0?T.danger:undefined       },
-                            ].map(({v,l,color}) => (
-                                <div key={l} style={{ padding:'8px 14px', borderRight:`1px solid ${T.border}` }}>
-                                    <div style={{ fontSize:12, fontWeight:600, color:color||T.ink }}>{v}</div>
-                                    <div style={{ fontSize:9, color:T.inkMuted }}>{l}</div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {/* Buttons */}
-                        <div style={{ display:'flex', gap:8, padding:'8px 14px', borderTop:`1px solid ${T.border}` }}>
-                            {/* Coach → the note dialog addressed to this rep; Pipeline → the Pipeline
-                                tab narrowed to them by their app id (the Viewing slice) — state §0.84, §0.354 */}
-                            {canCoach(rs.rep, myIdHere) && <button onClick={() => showCoachingNote({ recipientIds: [rs.rep.id] })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
-                                Coach
-                            </button>}
-                            <button onClick={() => setActiveTab('pipeline', { viewing: rs.rep.id })} style={{ display:'inline-flex', alignItems:'center', gap:4, padding:'4px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:11, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                                Pipeline
-                            </button>
-                            <span style={{ marginLeft:'auto', fontSize:10, color:T.inkMuted, alignSelf:'center' }}>{rs.activeOpps.length} open</span>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            {/* ── Coaching Red Flags ─────────────────────────────────────
-                Computed from repStats (buildRepStats) which uses live
-                opportunities and activities scoped to visibleReps.
-                Benchmarks: win rate < 45%, last activity > 7d, stuck deals > 14d.
-            ────────────────────────────────────────────────────────────── */}
-            {(() => {
-                const WB = 45, AB = 7, SD = 14;
-                const FC = {
-                    danger:  { bg:'rgba(156,58,46,0.08)',  border:'rgba(156,58,46,0.3)',  text:T.danger, dot:T.danger },
-                    warning: { bg:'rgba(184,115,51,0.10)', border:T.gold,                 text:T.warn,   dot:T.warn   },
-                    info:    { bg:'rgba(58,90,122,0.08)',  border:T.borderStrong,         text:T.info,   dot:T.info   },
-                };
-
-                const flagged = repStats.map(rs => {
-                    const fl = [];
-                    const rWon  = rs.wonOpps;
-                    const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)
-                    const cl    = rWon.length + rLost.length;
-                    const wr    = cl > 0 ? Math.round(rWon.length / cl * 100) : null;
-
-                    if (wr !== null && wr < WB && cl >= 3)
-                        fl.push({ t:'warning', s:`${wr}% win rate vs ${WB}% benchmark (${cl} closed deals)` });
-
-                    if (rs.daysSinceAct !== null && rs.daysSinceAct >= AB * 2)
-                        fl.push({ t:'danger',  s:`${rs.daysSinceAct}d since last activity — above ${AB}d ideal` });
-                    else if (rs.daysSinceAct !== null && rs.daysSinceAct >= AB)
-                        fl.push({ t:'warning', s:`${rs.daysSinceAct}d since last activity (ideal is ${AB}d)` });
-                    else if (rs.daysSinceAct === null)
-                        fl.push({ t:'warning', s:'No activities logged' });
-
-                    if (rs.stuck > 0)
-                        fl.push({ t:'danger',  s:`${rs.stuck} deal${rs.stuck>1?'s':''} stuck in stage 14+ days` });
-
-                    if (rs.activeOpps.length === 0 && rWon.length === 0)
-                        fl.push({ t:'info',    s:'No open or won deals' });
-                    if (rs.band === 'behind') fl.push({ t:'warning', s:`${paceWords(rs.pace.pacePct)} of pace this quarter` });
-
-                    return fl.length > 0 ? { id:rs.rep.id, name:rs.rep.name, fl } : null;
-                }).filter(Boolean);
-
-                return (
-                    <div style={{ ...card }}>
-                        <div style={{ ...cardHdr }}>
-                            <span style={{ fontSize:14, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink }}>
-                                🚩 Coaching red flags
-                            </span>
-                            <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>
-                                {flagged.length} rep{flagged.length!==1?'s':''} flagged
-                            </span>
-                        </div>
-                        <div style={{ padding:'8px 16px 12px' }}>
-                            {flagged.length === 0 ? (
-                                <div style={{ fontSize:13, color:T.ok, fontWeight:600, padding:'8px 0' }}>
-                                    No coaching concerns detected — team is healthy ✓
-                                </div>
-                            ) : (
-                                <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
-                                    {flagged.map(({ id, name, fl }) => (
-                                        <div key={id} style={{ border:`1px solid ${T.border}`, borderRadius:T.r+1, overflow:'hidden' }}>
-                                            <div style={{ padding:'7px 14px', background:T.surface2, borderBottom:`1px solid ${T.border}`, display:'flex', alignItems:'center', gap:8 }}>
-                                                <Avatar name={name} size={20} />
-                                                <span style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{name}</span>
-                                                <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans, marginLeft:4 }}>{fl.length} flag{fl.length>1?'s':''}</span>
-                                            </div>
-                                            <div style={{ padding:'8px 14px', display:'flex', flexDirection:'column', gap:5 }}>
-                                                {fl.map((f, fi) => {
-                                                    const c = FC[f.t] || FC.info;
-                                                    return (
-                                                        <div key={fi} style={{ display:'flex', alignItems:'flex-start', gap:8, padding:'6px 10px', background:c.bg, border:`0.5px solid ${c.border}`, borderRadius:T.r }}>
-                                                            <div style={{ width:7, height:7, borderRadius:'50%', background:c.dot, flexShrink:0, marginTop:4 }} />
-                                                            <div style={{ fontSize:12, color:c.text, lineHeight:1.5, fontFamily:T.sans }}>{f.s}</div>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                );
-            })()}
-
-            {/* A refused coaching-note delete, kept until its Close (state §0.246, docs/design/refusal-sweep 7b) — as
-                AdminTab's banner. The tab remounts on an org switch (App.jsx's keyed fragment), so a late answer sets
-                nothing shown. */}
-            {saveState.status === 'error' && (
-                <div role="alert" style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 12px', marginBottom:12, background:'rgba(156,58,46,0.08)', border:`1px solid rgba(156,58,46,0.3)`, borderRadius:T.r, fontSize:12, color:T.danger, fontFamily:T.sans }}>
-                    <span style={{ flex:1 }}>{saveState.msg}</span>
-                    <button onClick={() => setSaveState({ status:'idle', msg:'' })} title="Close"
-                        style={{ marginLeft:'auto', background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:14 }}>×</button>
-                </div>
-            )}
-            {/* Recent coaching — the coaching_notes table, server-filtered (state §0.82). The
-                inert "See all →" button is gone; the header states what the list is. A failed load is said, never
-                hidden as if there were none (state §0.246, Jeff's Q17). */}
-            {coachingNotesError && (
-                <div style={card}>
-                    <div style={{ ...cardHdr }}>
-                        <span style={{ fontSize:14, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink }}>Recent coaching</span>
-                    </div>
-                    <div role="alert" style={{ padding:'12px 16px', fontSize:12, color:T.danger, fontFamily:T.sans, lineHeight:1.45 }}>
-                        Coaching notes couldn't be loaded ({coachingNotesError}). Reload the page to try again.
-                    </div>
-                </div>
-            )}
-            {!coachingNotesError && recentNotes.length > 0 && (
-                <div style={card}>
-                    <div style={{ ...cardHdr }}>
-                        <span style={{ fontSize:14, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink }}>Recent coaching</span>
-                        <span style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{coachingNotes.length} note{coachingNotes.length !== 1 ? 's' : ''} you can see</span>
-                    </div>
-                    <div style={{ padding:'8px 0' }}>
-                        {recentNotes.map((n,i) => {
-                            const who = audienceLabel(n, roster, teams);
-                            return (
-                            <div key={n.id} style={{ display:'flex', gap:12, padding:'10px 16px', borderBottom:i<recentNotes.length-1?`1px solid ${T.border}`:'none' }}>
-                                <Avatar name={who} size={26} />
-                                <div style={{ flex:1, minWidth:0 }}>
-                                    <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{who}</div>
-                                    <div style={{ fontSize:11, color:T.inkMuted, marginTop:1 }}>
-                                        {n.date ? new Date(n.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) : ''}
-                                        {n.authorName ? ` · ${n.authorName}` : ''}{n.legacy ? ' · imported' : ''}
-                                    </div>
-                                    <div style={{ fontSize:12, color:T.inkMid, marginTop:4, fontStyle:'italic' }}>"{n.text}"</div>
-                                </div>
-                                {(isAdmin || n.authorId === currentUserId) && (
-                                    <button title="Delete this note"
-                                        onClick={() => showConfirm('Delete this coaching note? The people it was addressed to will no longer see it.', async () => {
-                                            const r = await deleteCoachingNote(n.id);
-                                            if (!r.ok) setSaveState({ status: 'error', msg: noteNotDeleted(r) });
-                                        }, true)}
-                                        style={{ background:'none', border:'none', color:T.inkMuted, cursor:'pointer', fontSize:15, lineHeight:1, alignSelf:'flex-start', fontFamily:T.sans }}>×</button>
-                                )}
-                            </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
-            </>
-        );
-    };
-
-    // ════════════════════════════════════════════════════════
-    // PIPELINE AUDIT (Morning Brief)
-    // ════════════════════════════════════════════════════════
-    const AuditTab = () => {
-        const firstName = (currentUser||'').split(' ')[0];
-        const today     = new Date();
-        const hour      = today.getHours();
-        const greeting  = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-        const dayName   = today.toLocaleDateString('en-US',{weekday:'long'});
-        const dateFmt   = today.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}).toUpperCase();
-
-        // Reps at risk (score < 40)
-        const needsCoaching = repStats.filter(r => r.band === 'risk');
-
-        // A win to celebrate is one: a rep in good health who has closed something this quarter (state §0.370).
-        const wins = repStats.filter(r => (r.band === 'strong' || r.band === 'ontrack') && r.closedArr > 0);
-
-        // Stuck deals (14+ days no stage change) — the deals of the reps on screen, by owner id in this org, as every
-        // other figure here (state §0.351; Jeff, 13 Dec: "Fix in B3"): a team Manager saw the whole org's.
-        // The tile and the card's header count and total every stuck deal; the card lists the longest-stuck
-        // STUCK_SHOWN (state §0.352): the tile counted the list after its cut, so 12 stuck deals read "8".
-        const repIds = memberIdSet(visibleReps);
-        const stuckDealsAll = (opportunities||[])
-            .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && !['Closed Won','Closed Lost'].includes(o.stage) && o.stageChangedDate)
-            .map(o => {
-                const days = daysSince(o.stageChangedDate, today);   // calendar days (§0.240)
-                return { ...o, daysSince:days };
-            })
-            .filter(o => o.daysSince >= STUCK_DAYS)
-            .sort((a,b) => b.daysSince - a.daysSince);
-        const stuckDeals = stuckDealsAll.slice(0, STUCK_SHOWN);
-        const stuckArr   = stuckDealsAll.reduce((s,o) => s+(parseFloat(o.arr)||0), 0);
-
-        // What is still to find: the quota less each rep's Commit, or their wins where those have passed it. Never below
-        // nothing (a commit over the quota read as a negative gap).
-        const gapToQuota  = Math.max(0, teamQuota - repStats.reduce((s, r) => s + Math.max(r.commit, r.closedArr), 0));
-        const repsAtRisk  = needsCoaching.length;
-        const behindPace  = repStats.filter(r => r.band === 'behind').length;
-
-        return (
-            <>
-            {/* Morning Brief header */}
-            <div style={{ marginBottom:20 }}>
-                <div style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:1, textTransform:'uppercase', fontFamily:T.sans, marginBottom:4 }}>
-                    {dayName} · {dateFmt} · Morning Brief
-                </div>
-                <div style={{ fontSize:24, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, lineHeight:1.2, marginBottom:4 }}>
-                    {greeting}, {firstName}.{' '}
-                    <span style={{ color:T.inkMid }}>Here's what needs you today.</span>
-                </div>
-            </div>
-
-            {/* 4 KPI tiles */}
-            <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:12, marginBottom:20 }}>
-                {[
-                    { label:'Team Commit',   value:fmtV(teamCommit),  sub:(teamQuota > 0 ? `of ${fmtV(teamQuota)} quota` : `no quota set for ${qLabel}`) + (commitHasEstimates ? ' · includes estimates' : ''), color:T.ink },
-                    { label:'Gap to Quota',  value:teamQuota > 0 ? fmtV(gapToQuota) : '—',  sub:teamQuota > 0 ? `after commit · ${weeksLeft} weeks · ${fmtV(gapToQuota/weeksLeft)}/wk needed` : `no quota set for ${qLabel}`, color:teamQuota > 0 ? (gapToQuota>0?T.danger:T.ok) : T.inkMuted },
-                    { label:'Reps at Risk',  value:repsAtRisk,         sub:repsAtRisk>0?needsCoaching.map(r=>r.rep.name.split(' ')[0]).join(', '):behindPace>0?`${behindPace} behind pace`:'None at risk', color:repsAtRisk>0?T.danger:T.ok },
-                    { label:'Stuck Deals',   value:stuckDealsAll.length,    sub:stuckDealsAll.length>0?`${fmtV(stuckArr)} at stake`:'Pipeline flowing well', color:stuckDealsAll.length>0?T.warn:T.ok },
-                ].map(({label,value,sub,color}) => (
-                    <div key={label} style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+1, padding:'12px 14px', fontFamily:T.sans }}>
-                        <div style={{ fontSize:9, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, marginBottom:4 }}>{label}</div>
-                        <div style={{ fontSize:22, fontWeight:700, color }}>{value}</div>
-                        <div style={{ fontSize:10, color:T.inkMuted, marginTop:3 }}>{sub}</div>
-                    </div>
-                ))}
-            </div>
-
-            {/* Two-column body */}
-            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
-                {/* LEFT column */}
-                <div>
-                    {/* Needs coaching today */}
-                    <div style={{ ...card }}>
-                        <div style={{ ...cardHdr }}>
-                            <div>
-                                <div style={eyebrow}>Needs Coaching Today</div>
-                                {needsCoaching.length > 0
-                                    ? <div style={{ fontSize:15, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>{needsCoaching.length === 1 ? 'One rep at risk' : `${needsCoaching.length} reps at risk`}</div>
-                                    : <div style={{ fontSize:13, color:T.ok, fontWeight:600, marginTop:2 }}>No reps at risk ✓</div>
-                                }
-                            </div>
-                        </div>
-                        {needsCoaching.length === 0 ? (
-                            <div style={{ padding:'20px 16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>{behindPace > 0 ? `${behindPace} behind pace, none at risk.` : 'No reps need attention today.'}</div>
-                        ) : needsCoaching.map(rs => (
-                            <div key={rs.rep.id} style={{ padding:'12px 16px', borderBottom:`1px solid ${T.border}` }}>
-                                <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
-                                    <Avatar name={rs.rep.name} size={26} />
-                                    <div>
-                                        <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                        <div style={{ fontSize:10, color:T.danger }}>
-                                            {rs.attainPct !== null ? `${rs.attainPct}% of quota${rs.pace.pacePct !== null ? ` · ${paceWords(rs.pace.pacePct)} of pace` : ''}` : rs.pace.state === 'zero' ? 'no quota this quarter' : 'no quota set'} · {rs.stuck} stuck deals · {rs.act7d} activities this week
-                                        </div>
-                                    </div>
-                                </div>
-                                <div style={{ display:'flex', gap:6 }}>
-                                    {/* Three real destinations (state §0.84): the coaching dialog addressed to
-                                        this rep, a new 1:1 task in the rail, the Pipeline tab viewing as them. */}
-                                    {[
-                                        { l:'Open coaching',  fn: () => showCoachingNote({ recipientIds: [rs.rep.id] }), off: !canCoach(rs.rep, myIdHere) },
-                                        { l:'Schedule 1:1',   fn: () => scheduleOneOnOne(rs.rep), off: rs.rep.active === false || rs.rep.id === myIdHere },
-                                        { l:'Their pipeline', fn: () => setActiveTab('pipeline', { viewing: rs.rep.id }) },
-                                    ].filter(b => !b.off).map(({l,fn}) => (
-                                        <button key={l} onClick={fn} style={{ fontSize:10, padding:'3px 8px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>{l}</button>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-
-                    {/* Stuck deals */}
-                    <div style={card}>
-                        <div style={{ ...cardHdr }}>
-                            <div>
-                                <div style={eyebrow}>Stuck Deals</div>
-                                <div style={{ fontSize:13, color:T.ink, fontWeight:600, marginTop:2 }}>{stuckDealsAll.length} {stuckDealsAll.length===1?'opportunity':'opportunities'} aging in stage{stuckDealsAll.length > stuckDeals.length ? ` · the ${stuckDeals.length} longest shown` : ''}</div>
-                            </div>
-                        </div>
-                        {stuckDeals.length === 0 ? (
-                            <div style={{ padding:'20px 16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>No stuck deals.</div>
-                        ) : stuckDeals.map((o,i) => (
-                            <div key={o.id} style={{ display:'grid', gridTemplateColumns:'1fr 80px 30px 60px', alignItems:'center', gap:8, padding:'9px 16px', borderBottom:i<stuckDeals.length-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
-                                <div>
-                                    <div style={{ fontSize:12, fontWeight:600, color:T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{o.opportunityName || o.account}</div>
-                                    <div style={{ fontSize:10, color:T.inkMuted }}>{ownerWords(ownerShownOf(o, rosterById(settings.users), 'opportunity'))}</div>
-                                </div>
-                                <div style={{ fontSize:11, color:T.inkMuted }}>{o.stage}</div>
-                                <div style={{ fontSize:11, fontWeight:600, color:T.warn }}>{o.daysSince}d</div>
-                                <div style={{ fontSize:11, fontWeight:600, color:T.ink, textAlign:'right' }}>{fmtV(o.arr)}</div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-
-                {/* RIGHT column */}
-                <div>
-                    {/* Forecast Rhythm */}
-                    <div style={card}>
-                        <div style={{ ...cardHdr }}>
-                            <div>
-                                <div style={eyebrow}>Forecast Rhythm</div>
-                                <div style={{ fontSize:13, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>Team at a glance</div>
-                            </div>
-                        </div>
-                        <div style={{ padding:'8px 0' }}>
-                            {repStats.map((rs,i) => (
-                                <div key={rs.rep.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'8px 16px', borderBottom:i<repStats.length-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
-                                    <div style={{ width:8, height:8, borderRadius:'50%', background:rs.healthColor, flexShrink:0 }} />
-                                    <div style={{ flex:1, fontSize:12, color:T.ink }}>{rs.rep.name}</div>
-                                    <div style={{ flex:2, height:4, background:T.border, borderRadius:2 }}>
-                                        <div style={{ height:'100%', width:Math.min(rs.attainPct||0,100)+'%', background:rs.healthColor, borderRadius:2 }} />
-                                    </div>
-                                    <div style={{ fontSize:11, fontWeight:600, color:rs.attainPct !== null ? rs.healthColor : T.inkMuted, minWidth:32, textAlign:'right' }}>{rs.attainPct !== null ? rs.attainPct+'%' : '—'}</div>
-                                    <div title="Pace: wins against the part of the quota due by today" style={{ fontSize:11, fontWeight:600, color:paceColor(rs.pace), minWidth:64, textAlign:'right' }}>{rs.pace.pacePct !== null ? `${paceWords(rs.pace.pacePct)} pace` : ''}</div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Wins to celebrate */}
-                    <div style={card}>
-                        <div style={{ ...cardHdr }}>
-                            <div>
-                                <div style={eyebrow}>Wins to Celebrate</div>
-                                <div style={{ fontSize:13, fontFamily:T.serif, fontStyle:'italic', fontWeight:300, color:T.ink, marginTop:2 }}>Team bright spots</div>
-                            </div>
-                        </div>
-                        <div style={{ padding:'8px 0' }}>
-                            {wins.slice(0,3).map((rs,i) => (
-                                <div key={rs.rep.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'10px 16px', borderBottom:i<Math.min(wins.length,3)-1?`1px solid ${T.border}`:'none', fontFamily:T.sans }}>
-                                    <Avatar name={rs.rep.name} size={28} />
-                                    <div>
-                                        <div style={{ fontSize:12, fontWeight:600, color:T.ink }}>{rs.rep.name}</div>
-                                        <div style={{ fontSize:10, color:T.inkMuted }}>
-                                            {fmtV(rs.closedArr)} closed · {rs.act7d} activities · {HEALTH_WORDS[rs.band].toLowerCase()}
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                            {wins.length === 0 && (
-                                <div style={{ padding:'16px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>Keep pushing — wins coming soon.</div>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            </>
-        );
-    };
+    // Each sub-tab draws its own lines; over it, the ones of a sub-tab that is closed.
+    const linesOn = (tab) => said.filter(l => l.tab === tab);
+    const elsewhere = [...(saveState.status === 'error' && subTab !== 'admin' ? [{ key: 'page', msg: saveState.msg }] : []), ...said.filter(l => l.tab !== subTab)];
 
     return (
         <div className="tab-page" style={{ fontFamily:T.sans }}>
@@ -1813,15 +1836,25 @@ export default function SalesManagerTab() {
                 </div>
             </div>
 
-            <SubTabs />
+            <SubTabs subTab={subTab} setSubTab={setSubTabPersist} />
+            <RefusalLines lines={elsewhere} say={(tab, key, msg) => (key === 'page' ? setSaveState({ status: 'idle', msg: '' }) : say(tab, key, msg))} />
 
-            {subTab === 'forecast' && <ForecastTab commitHasEstimates={commitHasEstimates}
-                card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} saveForecastCall={saveForecastCall}
+            {subTab === 'forecast' && <ForecastTab commitHasEstimates={commitHasEstimates} lines={linesOn('forecast')} say={say}
+                card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} saveForecastCall={saveForecastCall} callUnproven={callUnproven}
                 period={curQ} exportToCSV={exportToCSV} exportingCSV={exportingCSV} showCoachingNote={showCoachingNote} myIdHere={myIdHere}
                 teamQuota={teamQuota} teamClosed={teamClosed} teamCommit={teamCommit}
                 teamBest={teamBest} teamPipe={teamPipe} teamAttain={teamAttain} teamPace={teamPace} earlyNote={earlyNote} />}
-            {subTab === 'team'     && <TeamTab />}
-            {subTab === 'audit'    && <AuditTab />}
+            {subTab === 'team'     && <TeamTab
+                card={card} cardHdr={cardHdr} repStats={repStats} settings={settings} qLabel={qLabel}
+                teamClosed={teamClosed} teamQuota={teamQuota} teamAttain={teamAttain} teamPace={teamPace} teamCommit={teamCommit} commitHasEstimates={commitHasEstimates}
+                coachingNotes={coachingNotes} coachingNotesError={coachingNotesError} showCoachingNote={showCoachingNote} deleteCoachingNote={deleteCoachingNote}
+                currentUserId={currentUserId} myIdHere={myIdHere} isAdmin={isAdmin} setActiveTab={setActiveTab} showConfirm={showConfirm}
+                lines={linesOn('team')} say={say} />}
+            {subTab === 'audit'    && <AuditTab
+                card={card} cardHdr={cardHdr} eyebrow={eyebrow} currentUser={currentUser} repStats={repStats} visibleReps={visibleReps}
+                opportunities={opportunities} settings={settings} activeOrgId={activeOrgId} qLabel={qLabel} weeksLeft={weeksLeft}
+                teamQuota={teamQuota} teamCommit={teamCommit} commitHasEstimates={commitHasEstimates}
+                showCoachingNote={showCoachingNote} scheduleOneOnOne={scheduleOneOnOne} setActiveTab={setActiveTab} myIdHere={myIdHere} />}
             {subTab === 'admin'    && <AdminTab
                 card={card} cardHdr={cardHdr} eyebrow={eyebrow}
                 settings={settings} setSettings={setSettings}
@@ -1833,7 +1866,7 @@ export default function SalesManagerTab() {
                 tiersDraft={tiersDraft} setTiersDraft={draftTiers} spiffsDraft={spiffsDraft} setSpiffsDraft={draftSpiffs}
                 saveQuotas={saveQuotas} quotaSending={quotaSending} cancelQuotas={cancelQuotas} saveCommission={saveCommission} cancelCommission={cancelCommission}
                 saveSpiffBoard={saveSpiffBoard} cancelSpiffBoard={cancelSpiffBoard} commissionSending={commissionSending} spiffsSending={spiffsSending}
-                saveState={saveState} setSaveState={setSaveState}
+                saveState={saveState} setSaveState={setSaveState} claimLines={linesOn('admin')} say={say}
                 setActiveTab={setActiveTab}
                 showConfirm={showConfirm} spiffClaims={spiffClaims} setSpiffClaims={setSpiffClaims} />}
         </div>

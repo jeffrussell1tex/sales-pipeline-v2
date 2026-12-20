@@ -129,7 +129,7 @@ export function forecastCallRequest(body) {
     const quarter = body?.quarter;
     if (typeof quarter !== 'string' || !QUARTER_KEY_RE.test(quarter)) return { error: FORECAST_WORDS.quarter, field: 'quarter' };
     const named = FORECAST_FIGURES.filter((k) => Object.prototype.hasOwnProperty.call(body, k));
-    if (!named.length) return { error: FORECAST_WORDS.none, field: 'commit' };
+    if (!named.length) return { error: FORECAST_WORDS.none };   // no field: neither figure is the one at fault
     const figures = {};
     for (const k of named) {
         const v = body[k];
@@ -145,12 +145,13 @@ export function forecastCallRequest(body) {
  * What a Commit or Best case cell saves when it loses focus: the text typed, or undefined for nothing — when it is the
  * figure the cell opened with (a click in and out re-sent the tab's copy, so a call another Manager made since was put
  * back, and an unset Commit, shown as 0, was stored as a call of 0), or when the browser holds text its number box
- * cannot read (`validity.badInput` — the value it gives is '', which would clear the call).
+ * cannot read (`validity.badInput` — the value it gives is '', which would clear the call). `again`: typed while a save of
+ * this figure is out or may have landed — the cell still draws the figure before it, so one typed back to that is a change.
  */
-export function figureToSave(typed, start, badInput = false) {
+export function figureToSave(typed, start, badInput = false, again = false) {
     if (badInput) return undefined;
     const text = typed == null ? '' : String(typed);
-    return text === (start == null ? '' : String(start)) ? undefined : text;
+    return !again && text === (start == null ? '' : String(start)) ? undefined : text;
 }
 
 /** True when every figure named already stands as stored (a repeat: nothing to write). */

@@ -47,7 +47,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; pushed to dev 19 Dec)** | Claude | L | 2 |
 | 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; pushed to dev 19 Dec)** | Claude | M | 5 |
 | 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred)** | Claude | L | 9 |
-| 33 | Sales Manager saves, forecast and coaching notes | Claude | L | 15 |
+| 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred)** | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save | Claude | L | 13 |
 | 35 | Leads tab and lead requests | Claude | L | 11 |
 | 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
@@ -640,21 +640,21 @@ From Jeff: NOW: Manager two-territory board.
 
 **Decided 19 Dec (Jeff; ANSWERS-2.md, "Steps 33 to 35"):** a member who can only look may mark their own copy of a team coaching note read, and nothing else.
 
-- `4.7/overtaken-loads-coaching-dispatch` — Coaching notes' and Dispatch's loads keep an answer a later load overtook; add the generation counter *(§4.7 line 4896)*
-- `1.8/manager-quota-two-territories` — Decide a Manager's quota board for a rep on two territory lists (no headers for a Manager, so two identical rows) *(§1 item 8, line 736 ("Jeff's to decide"; state §0.351 Left))*
-- `4.6/coaching-readby-merge` — A coaching note's readBy is rebuilt whole from a read, so two readers can lose a mark *(§4.6 line 4113)*
-- `4.2/quota-dead-code` — Dead code: src/components/QuotaRepCard.jsx (imported nowhere) and unread locals in SalesManagerTab.jsx *(§4.2 line 1910)*
-- `4.3/sales-manager-guard-landed-save` — Sales Manager's leave guard can say a landed save was not saved *(§4.3 line 2789)*
-- `4.8/forecast-refusal-subtab` — A refused forecast call is said only on the Team and Admin sub-tabs, never on Forecast; a later success never clears it *(§4.8 line 5174)*
-- `4.8/sales-manager-status-line` — The Sales Manager tab has one status line for every save; a claim action replaces a SPIFF or commission save's 'Saving…' or its refusal *(§4.8 line 5187)*
-- `4.2/salesmanager-refusalof` — Sales Manager commission/SPIFF saves judge a refusal on words rebuilt from a string (non-string/blank error + requestId reads as own refusal) *(§4.2 line 2513)*
-- `4.5/coaching-note-double-create` — Coaching notes: a lost answer re-sends with a new id (note made twice); a late success closes whichever coaching dialog is open *(§4.5 line 3738)*
-- `4.5/coaching-load-punctuation` — Coaching notes load failure reads '(The server returned 502.).' — doubled punctuation *(§4.5 line 3739)*
-- `4.5/coaching-second-delete` — A coaching note's second Delete after a maybe-Delete says 'Not deleted — Not found' and the gone note stays drawn *(§4.5 line 3740)*
-- `4.6/forecast-call-adopt-answer` — After a forecast call lands, Sales Manager keeps its own figure, not the server's answered row — another Manager's call shows only after reload *(§4.6 line 3762 (Left by §0.315 (a)))*
-- `4.6/forecast-quarter-window` — A forecast call's quarter is any \d{4}-Q[1-4] with no year window *(§4.6 line 3762 (Left by §0.315 (b)))*
-- `4.6/forecast-nits` — Forecast-save nits: 400 says field 'commit' for no figure; old whole-row body answers 200 unsaid; saveUser's general name; dead QuotaRepCard.jsx *(§4.6 line 3762 (Left by §0.315 (c)-(f)))*
-- `4.6/home-coaching-team-notes` — Home's coaching block never shows a rep their team's notes (rep's member list carries no team) *(§4.6 line 3899)*
+- `4.7/overtaken-loads-coaching-dispatch` — Coaching notes' and Dispatch's loads keep an answer a later load overtook; add the generation counter *(§4.7 line 4896)* — **closed in §0.371**: coaching notes' half done in §0.295; Dispatch's eight lists load once, so none is overtaken today (OPEN_ITEMS §4.7 keeps what to do if they are read again)
+- `1.8/manager-quota-two-territories` — Decide a Manager's quota board for a rep on two territory lists (no headers for a Manager, so two identical rows) *(§1 item 8, line 736 ("Jeff's to decide"; state §0.351 Left))* — **done in §0.371**
+- `4.6/coaching-readby-merge` — A coaching note's readBy is rebuilt whole from a read, so two readers can lose a mark *(§4.6 line 4113)* — **done in §0.371**
+- `4.2/quota-dead-code` — Dead code: src/components/QuotaRepCard.jsx (imported nowhere) and unread locals in SalesManagerTab.jsx *(§4.2 line 1910)* — **done in §0.371**
+- `4.3/sales-manager-guard-landed-save` — Sales Manager's leave guard can say a landed save was not saved *(§4.3 line 2789)* — **done in §0.371**
+- `4.8/forecast-refusal-subtab` — A refused forecast call is said only on the Team and Admin sub-tabs, never on Forecast; a later success never clears it *(§4.8 line 5174)* — **done in §0.371**
+- `4.8/sales-manager-status-line` — The Sales Manager tab has one status line for every save; a claim action replaces a SPIFF or commission save's 'Saving…' or its refusal *(§4.8 line 5187)* — **done in §0.371**
+- `4.2/salesmanager-refusalof` — Sales Manager commission/SPIFF saves judge a refusal on words rebuilt from a string (non-string/blank error + requestId reads as own refusal) *(§4.2 line 2513)* — **done in §0.371**
+- `4.5/coaching-note-double-create` — Coaching notes: a lost answer re-sends with a new id (note made twice); a late success closes whichever coaching dialog is open *(§4.5 line 3738)* — **done in §0.371** (its first half by §0.261)
+- `4.5/coaching-load-punctuation` — Coaching notes load failure reads '(The server returned 502.).' — doubled punctuation *(§4.5 line 3739)* — **done in §0.371**
+- `4.5/coaching-second-delete` — A coaching note's second Delete after a maybe-Delete says 'Not deleted — Not found' and the gone note stays drawn *(§4.5 line 3740)* — **done already, §0.271**
+- `4.6/forecast-call-adopt-answer` — After a forecast call lands, Sales Manager keeps its own figure, not the server's answered row — another Manager's call shows only after reload *(§4.6 line 3762 (Left by §0.315 (a)))* — **done in §0.371**
+- `4.6/forecast-quarter-window` — A forecast call's quarter is any \d{4}-Q[1-4] with no year window *(§4.6 line 3762 (Left by §0.315 (b)))* — **done in §0.371**
+- `4.6/forecast-nits` — Forecast-save nits: 400 says field 'commit' for no figure; old whole-row body answers 200 unsaid; saveUser's general name; dead QuotaRepCard.jsx *(§4.6 line 3762 (Left by §0.315 (c)-(f)))* — **done in §0.371**, but the old whole-row body, still filed ("Left by §0.315" (d))
+- `4.6/home-coaching-team-notes` — Home's coaching block never shows a rep their team's notes (rep's member list carries no team) *(§4.6 line 3899)* — **done in §0.371**
 
 ### 34. Deal window fixes and its stale save
 

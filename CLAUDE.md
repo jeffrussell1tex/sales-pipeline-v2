@@ -314,7 +314,8 @@ One commit per verified batch; doc patch in the same commit.
   only through `fiscalStartOf`, January when none (guide §18b96). A rep's
   forecast call is saved one figure at a time: `PUT /users?forecast=true`
   merges it in its own write; every other save keeps the calls
-  (`keepQuotaPlans`); the old `{ id, forecastCalls }` body is a 409 (§0.315,
+  (`keepQuotaPlans`); the old `{ id, forecastCalls }` body is a 409; since §0.371 its quarter one a quota may be set for, the answered calls
+  taken, each Sales Manager refusal a line of its own, a coaching note any member's to mark read (guide §18b185; THE GUARD, tests/sales-manager-saves.test.mjs) (§0.315,
   guide §18b148; THE GUARD, tests/forecast-save.test.mjs). Since §0.359 a member
   who is no Sales Rep and owns a deal of the org has both too: their quota set by
   an Admin alone, their call by an Admin or a Manager, the deal asked for in the

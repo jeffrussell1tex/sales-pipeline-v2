@@ -59,6 +59,15 @@ const teamNameLookup = async (data, orgId) => {
 const dealOwnersAmong = async (orgId, ids) => new Set(!ids.length ? [] : (await db.select({ ownerId: opportunities.ownerId }).from(opportunities)
     .where(and(eq(opportunities.orgId, orgId), inArray(opportunities.ownerId, ids)))).map((o) => o.ownerId));
 
+// This org's settings row, and the fiscal year it is in now (none saved: a January year) — the years a quota, and since
+// §0.371 a forecast call, may be set for (quotaYearAllowed).
+const fiscalYearOf = async (orgId) => {
+    const [quotaSettings] = await db.select({ extra: settingsTable.extra, fiscalYearStart: settingsTable.fiscalYearStart })
+        .from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
+    const thisYear = currentFiscalYear(fiscalStartOf(quotaSettings?.fiscalYearStart));
+    return { quotaSettings, thisYear };
+};
+
 // ── Clerk organization invitations (state §0.165) ───────────────────────────
 // Every call names the CALLER's org — the token's, never one from the request —
 // so a list or a revoke reaches no other org's invitations.
@@ -1079,13 +1088,11 @@ export const handler = async (event) => {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'Quota periods are quarters or months.' }) };
             }
             // The company's own setting decides — this org's row only (none: quarters, a January year).
-            const [quotaSettings] = await db.select({ extra: settingsTable.extra, fiscalYearStart: settingsTable.fiscalYearStart })
-                .from(settingsTable).where(eq(settingsTable.orgId, orgId)).limit(1);
+            const { quotaSettings, thisYear } = await fiscalYearOf(orgId);
             const breakdown = cleanQuotaPeriods(quotaSettings?.extra?.quotaPeriods);
             if (body.breakdown !== breakdown) {
                 return { statusCode: 409, headers, body: JSON.stringify({ error: `This company now sets quotas by ${breakdown === 'months' ? 'month' : 'quarter'}. Reload the page to see its board.` }) };
             }
-            const thisYear = currentFiscalYear(fiscalStartOf(quotaSettings?.fiscalYearStart));
             if (!quotaYearAllowed(fy, thisYear)) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: `FY${fy} is outside the years quotas can be set for (FY${thisYear - 2}–FY${thisYear + 2}).` }) };
             }
@@ -1184,6 +1191,12 @@ export const handler = async (event) => {
             if (!await sells(r)) return notRep(r);
             if (!isObjectProfile(r.profile)) return unread(r);
             const { quarter, figures } = asked;
+            // The years a quota may be set for, by the company's own fiscal year (state §0.371): a quarter of any year was
+            // taken, and stored where no screen shows it.
+            const { thisYear } = await fiscalYearOf(orgId);
+            if (!quotaYearAllowed(Number(quarter.slice(0, 4)), thisYear)) {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: `${quarter} is outside the years a forecast call can be made for (FY${thisYear - 2}–FY${thisYear + 2}).`, field: 'quarter' }) };
+            }
             if (sameForecastCall(r.profile?.forecastCalls, quarter, figures)) return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(r) }) };
             // Built over the row as it stands when the update runs, never as read above, one step at a time: c, the calls
             // (an object, else none); q, the quarter's call (an object, else none) with each figure named set or removed;

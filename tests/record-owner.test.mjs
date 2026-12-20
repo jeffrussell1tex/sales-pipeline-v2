@@ -646,9 +646,9 @@ test('MR4 Sales Manager reads the rule: every list by owner id in this org, the 
         '{rs.territoryLabel || rs.rep.team || roleWord(rs.rep)}',
         "{rs.territoryLabel ? roleWord(rs.rep)+' · '+rs.territoryLabel : rs.rep.team || roleWord(rs.rep)}",
         "                                    subtitle={(u.team||terr)+(adminSets(u) ? ADMIN_SETS : '')} disabled={busy || adminSets(u)} onChange={onQuotaChange} />",
-        '                    const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)',
+        '                const rLost = rs.lostOpps;   // by owner id, in this org — the list rWon comes from (state §0.351)',
         "isOwnedBy(o, u, { orgId: activeOrgId })&&closeDayInRange(o, fyRange.from, fyRange.to)).reduce(",
-        '            .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && ']) assert.ok(sm.includes(line), line);
+        '        .filter(o => inMembers(o, repIds, { orgId: activeOrgId }) && ']) assert.ok(sm.includes(line), line);
     assert.ok(sm.includes('                activeOrgId={activeOrgId}'), 'AdminTab is handed the org');
     assert.ok(!/rs\.rep\.territory|u\.territory/.test(sm), 'no label reads the profile\'s territory field: every one the board\'s rule (Jeff, 13 Dec: "One rule everywhere")');
     assert.ok(sm.includes('    const claimInView = (c) => isAdmin || claimInMembers(c, teamReps);'), 'the SPIFF claims: the team\'s Sales Reps\', by id (B13)');
