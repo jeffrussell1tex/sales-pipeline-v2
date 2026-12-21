@@ -350,7 +350,7 @@ test("the contact rail: Company saves through contactCompany against a seed take
     assert.ok(c.includes('    const companySeed = useRef(NO_LINK);'), 'the seed is a ref');
     const open = between(c, '// Seed form when rail opens or contact changes', '}, [contactRailId, contactRailMode]);');
     assert.ok(open.includes("            setCompanySearch(snap.companySearch || '');\n            companySeed.current = NO_LINK;"), 'a draft restored: a new contact, no link');
-    assert.ok(open.includes("        setCompanySearch(src.company || '');\n        companySeed.current = contactSeed(contact);"), 'the stored link, taken when the rail opens');
+    assert.ok(open.includes("        setCompanySearch(seed.companySearch);\n        openedSave.current = contact ? contactSaveOf(seed.form, seed) : null;\n        wentOut.current = new Set();\n        companySeed.current = contactSeed(contact);"), 'the stored link, taken when the rail opens (the seed one rule since §0.381)');
     assert.equal(c.split('companySeed.current = ').length - 1, 2, 'set only when the rail opens');
     assert.ok(between(c, 'const handleSelectCompany = (acc) => {', 'setDirty(true);').includes('accountId: acc.id,'), 'a pick holds its row');
     const save = between(c, 'const handleSave = async () => {', 'const handleDiscard = () => {');

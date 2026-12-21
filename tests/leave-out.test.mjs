@@ -55,7 +55,8 @@ test('sameList: the same values in the same order', () => {
 // ── THE GUARD: the hooks ────────────────────────────────────────────────────
 
 const HOOKS = [
-    ['src/hooks/useContacts.js', 'contacts', 'payload', 'setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || shownRow(payload)) : c));'],
+    // An unreadable landed edit: the row as listed, what was sent over it (§0.381; tests/contact-rail.test.mjs CR1e).
+    ['src/hooks/useContacts.js', 'contacts', 'payload', 'setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || { ...c, ...sentBody(payload) }) : c));'],
     ['src/hooks/useTasks.js', 'tasks', 'payload', 'setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || shownRow(payload)) : t));'],
     ['src/hooks/useActivities.js', 'activities', 'payload', 'setActivities(prev => prev.map(a => a.id === editingActivity.id ? (data.activity || shownRow(payload)) : a));'],
     ['src/hooks/useOpportunities.js', 'opportunities', 'updatedOpp', 'setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));'],
@@ -64,7 +65,7 @@ const HOOKS = [
 test('THE GUARD: each hook sends an edit through sentBody — never the data whole — and lists the row the server answers', () => {
     for (const [file, fn, name, list] of HOOKS) {
         const src = code(read(file));
-        assert.ok(src.includes("import { sentBody, shownRow } from '../utils/leaveOut.js';"), file);
+        assert.ok(src.includes("import { sentBody, shownRow } from '../utils/leaveOut.js';") || src.includes("import { sentBody } from '../utils/leaveOut.js';"), file);
         // A deal's edit also leaves out its notes and stage history (dealBody, state §0.236).
         const sent = fn === 'opportunities' ? `dealBody(sentBody(${name}))` : `sentBody(${name})`;
         assert.ok(src.includes(`dbFetch('/.netlify/functions/${fn}', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(${sent}) })`), `${file}: the edit's PUT`);
@@ -90,7 +91,10 @@ test('the contact rail: an untouched Company is left out of an edit, never of a 
     const r = code(read('src/components/rails/ContactRail.jsx'));
     assert.ok(r.includes("import { leaveOut } from '../../utils/leaveOut.js';"));
     // Moved in §0.366: an edit leaves out the owner too, unless a member was picked (ownerSaveOf's `leave`).
-    assert.ok(r.includes("        }, isNew ? [] : [...(link.untouched ? ['company', 'accountId'] : []), ...own.leave]);\n"));
+    // Moved in §0.381: every untouched field is left out of an edit (tests/contact-rail.test.mjs), the Company sent again after an
+    // answer that proved nothing.
+    assert.ok(r.includes("        const left = isNew ? [] : [\n            ...(link.untouched && !wentOut.current.has('accountId') ? ['company', 'accountId'] : []),\n            ...own.leave,\n"));
+    assert.ok(r.includes("        }, left);\n"));
     assert.ok(r.includes('await handleSaveContact(saveData, {'), 'the data as marked is what the hook sends');
 });
 

@@ -3,8 +3,8 @@ import { useOrgBoundState, resetAllOf } from './useOrgBoundState.js';
 import { readList } from '../utils/listLoads.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
 import { activeDealsOf } from '../utils/contactDeals.js';
-import { sentBody, shownRow } from '../utils/leaveOut.js';
-import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
+import { sentBody } from '../utils/leaveOut.js';
+import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
 import { restoreBody } from '../utils/restoredCreated.js';
 
@@ -181,17 +181,20 @@ export function useContacts(deps) {
                     const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
                     setContactModalError(writeRefusal(res, body, `"${fullName || 'The contact'}"`).words); setContactModalSaving(false);
                     const current = currentOwnerOf(res.status, body);   // who has it now (state §0.366, Q1): the rail adopts it
-                    return current ? { current } : undefined;
+                    // A refusal in the server's own words wrote nothing; any other may have saved, so the rail sends it again (§0.381).
+                    return current ? { current } : heardRefusal(res.status, body) ? undefined : { unproven: true };
                 }
                 const data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
                 if (!stillOrg(askedOrg)) return;
-                setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || shownRow(payload)) : c));
+                // A landed edit that cannot be read: the row as listed, what was sent over it — never the rail's whole copy (§0.381).
+                setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || { ...c, ...sentBody(payload) }) : c));
                 addAudit('update', 'contact', editingContact.id, fullName || editingContact.id, contactData.company || '');
                 setShowContactModal(false); setContactModalError(null);
             } catch (err) {
                 if (!stillOrg(askedOrg)) return;
                 console.error('Failed to update contact:', err);
                 setContactModalError(maybeSaid(`"${fullName || 'The contact'}"`, 'saved', failureWords(err)));   // a throw proves nothing (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)
+                return { unproven: true };   // sent again on the next Save (§0.381)
             } finally { setContactModalSaving(false); }
         } else {
             // The rail's id, given when it opened (state §0.261, Part 6): a second press after an answer that proved nothing

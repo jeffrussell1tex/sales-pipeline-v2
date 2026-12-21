@@ -209,7 +209,7 @@ test('THE GUARD: the task, contact and account rails, Quick Log and the document
     const c = read('src/components/rails/ContactRail.jsx');
     assert.ok(c.includes('    const handleSave = async () => {\n        if (contactModalSaving || checkingDupRef.current) return;'), 'a second Create during the check sends nothing');
     assert.ok(c.includes('            checkingDupRef.current = true; setCheckingDup(true);\n            let dups;\n            try { dups = await checkDuplicate(saveData); } finally { checkingDupRef.current = false; setCheckingDup(false); }'), 'held through the check');
-    assert.ok(c.includes('<button onClick={handleSave} disabled={contactModalSaving || checkingDup}'));
+    assert.ok(c.includes('<button onClick={handleSave} disabled={contactModalSaving || checkingDup || gone}'))   // and a contact gone (§0.381);
     const q = read('src/components/layout/QuickLogFab.jsx');
     assert.ok(q.includes('    const [logging, setLogging] = React.useState(false);\n    const loggingRef = React.useRef(false);'));
     assert.ok(q.includes("useEscapeLayer(quickLogOpen, () => { if (!loggingRef.current) setQuickLogOpen(false); },"), 'Escape');

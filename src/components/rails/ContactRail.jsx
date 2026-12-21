@@ -16,6 +16,7 @@ import { unreadWords } from '../../utils/listLoads.js';
 import { standsFor } from '../../utils/pickLink.js';
 import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext, outOfList } from '../../utils/railLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
+import { contactSeedOf, contactSaveOf, untouchedContactFields, CONTACT_GONE_SAVE_WORDS, CONTACT_GONE_WORDS, HIDDEN_CONTACT } from '../../utils/contactForm.js';   // send only what changed (§0.381)
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed persona's length (state §0.335)
 // Assign Rep by id (state §0.366; Q16 A): Pipeline's rule + you over the org's live contacts, a Sales Rep herself alone
 // (Q6 "Screen only"); a save sends the member's id and the owner the rail opened on, never a name.
@@ -212,6 +213,9 @@ export default function ContactRail() {
     const contact   = isNew ? null : (contacts || []).find(c => c.id === contactRailId) || null;
     const isOpen    = !!contactRailId;
     const isEditing = contactRailMode === 'edit' || contactRailMode === 'new';
+    // A contact the list does not hold — deleted, given to another member, or never this member's (§0.381). A merged-away
+    // contact stays in the list (its survivor's links read through it): its rail is the batch plan's step 45, next.
+    const gone = !isNew && !contact;
 
     // ── Form state ────────────────────────────────────────────────────────────
     const [formData,        setFormData]        = useState(EMPTY_CONTACT);
@@ -237,6 +241,10 @@ export default function ContactRail() {
     // taken when the rail opens or changes mode, never again from the live row (state
     // §0.198): a Save with the field as it opened keeps it exactly (D1). utils/railLinks.js.
     const companySeed = useRef(NO_LINK);
+    // The save as the rail opened (§0.381): each field still holding it is left out of an edit. `wentOut`: the fields sent on
+    // an answer that proved nothing — sent again on the next Save, even typed back, as the owner pick is.
+    const openedSave = useRef(null);
+    const wentOut = useRef(new Set());
 
     // Seed form when rail opens or contact changes
     useEffect(() => {
@@ -263,13 +271,17 @@ export default function ContactRail() {
         const src = contact || { ...EMPTY_CONTACT, ...(isNew && newContactSeed ? { firstName: newContactSeed.firstName || '', lastName: newContactSeed.lastName || '' } : {}) };
         // A new contact's id is given here, once per open (state §0.261, the unknown-save rule's Part 6): a second Save after
         // an answer that proved nothing sends the same contact, so a first that landed is never made twice.
-        setFormData({ ...EMPTY_CONTACT, ...src, ...(contact ? {} : { id: 'id_' + crypto.randomUUID() }) });
-        setCompanySearch(src.company || '');
+        const seed = contactSeedOf(src, EMPTY_CONTACT);
+        // A rail on a contact the list lacks keeps its own id, never a fresh one: a fresh one was a new contact on Save (§0.381).
+        setFormData(isNew ? { ...seed.form, id: 'id_' + crypto.randomUUID() } : seed.form);
+        setCompanySearch(seed.companySearch);
+        openedSave.current = contact ? contactSaveOf(seed.form, seed) : null;
+        wentOut.current = new Set();
         companySeed.current = contactSeed(contact);
         // A new contact opens on the viewer — what a create naming no one is (the server's); an edit on its owner (§0.366).
         setOwnerPick(contact ? openedOwnerOf(contact, 'contact') : (ownerIdOf({ ownerId: myIdHere }) || ''));
         openedOwner.current = contact ? openedOwnerOf(contact, 'contact') : null;
-        setPersonaSearch(src.buyerPersona || '');
+        setPersonaSearch(seed.personaSearch);
         setActiveTab('primary');
         setDupWarning(null);
         setDirty(false);
@@ -358,6 +370,8 @@ export default function ContactRail() {
         if (contactModalSaving || checkingDupRef.current) return;
         setSaveError(null);
         setContactModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
+        // A contact the list no longer holds is never sent: it went as a new contact of its own id (§0.381).
+        if (gone) { setSaveError(CONTACT_GONE_SAVE_WORDS); return; }
         // A pick is saved as the record picked (state §0.198). Company saves what it shows: the
         // contact's stored company and link, exactly, when nobody touched it (a legacy company
         // no account has, a link outside a rep's list); the account it holds while its text
@@ -368,14 +382,21 @@ export default function ContactRail() {
         // this rail's lists say of them (the pre-ship round; utils/leaveOut.js).
         const link = contactCompany({ text: companySearch, heldId: formData.accountId, seed: companySeed.current, accounts });
         if (link.error) { setSaveError(link.error); return; }
-        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'contact' });
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'contact', again: wentOut.current.has('ownerId') });
+        // Only what changed (§0.381): a field holding what the rail opened with is left out, unless it went out on an answer
+        // that proved nothing — then it goes again, the Company too.
+        const body = contactSaveOf(formData, { personaSearch });
+        const left = isNew ? [] : [
+            ...(link.untouched && !wentOut.current.has('accountId') ? ['company', 'accountId'] : []),
+            ...own.leave,
+            ...untouchedContactFields(openedSave.current, body).filter((k) => !wentOut.current.has(k)),
+        ];
         const saveData = leaveOut({
-            ...formData,
+            ...body,
             company:   link.company,
             accountId: link.accountId,
             ...own.set,   // the owner by id (§0.366): a pick and the owner it opened on; a create's name blank (A3)
-            buyerPersona: personaSearch,
-        }, isNew ? [] : [...(link.untouched ? ['company', 'accountId'] : []), ...own.leave]);
+        }, left);
 
         // The org this Save began in (state §0.284): handleSaveContact takes the org at its own start, so called after a
         // switch it wrote this rail's contact in the org switched to.
@@ -407,6 +428,8 @@ export default function ContactRail() {
         // Changed by someone else after the rail opened (Q1): the rail keeps the pick and every edit, the words kept; the owner
         // it opened on is now theirs — a second Save gives the contact to the pick.
         if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
+        // An answer that proved nothing (§0.381): what was sent goes again on the next Save.
+        if (answered && answered.unproven) Object.keys(saveData).filter((k) => !left.includes(k)).forEach((k) => wentOut.current.add(k));
         if (answered && answered.made && newContactSeed?.forDeal && stillOrg(askedOrg)) setMadeContact({ contact: answered.made, forDeal: newContactSeed.forDeal });
     };
 
@@ -418,11 +441,12 @@ export default function ContactRail() {
             closeRail();
         } else {
             const src = contact || EMPTY_CONTACT;
-            setFormData({ ...EMPTY_CONTACT, ...src });
-            setCompanySearch(src.company || '');
+            const seed = contactSeedOf(src, EMPTY_CONTACT);
+            setFormData(seed.form);
+            setCompanySearch(seed.companySearch);
             setOwnerPick(openedOwnerOf(src, 'contact'));
             openedOwner.current = openedOwnerOf(src, 'contact');
-            setPersonaSearch(src.buyerPersona || '');
+            setPersonaSearch(seed.personaSearch);
             setContactRailMode('view');
             setDirty(false);
             setDupWarning(null);
@@ -467,6 +491,13 @@ export default function ContactRail() {
             setContactRailId(prev.id);
             setContactRailMode(prev.mode);
             setAccountRailId(null);
+        } else if (prev.type === 'account') {
+            // Back to the account this contact was opened from, as the account rail's own Back returns to a contact: the
+            // account's rail again, this one closed. It only emptied the stack, the account never coming back (§0.381's review).
+            setContactRailId(null);
+            setContactRailMode('view');
+            setAccountRailId(prev.id);
+            setAccountRailMode(prev.mode);
         }
     };
 
@@ -572,7 +603,7 @@ export default function ContactRail() {
                 )}
 
                 {/* Avatar */}
-                {!isNew && (
+                {!isNew && contact && (
                     <div style={{ width: 36, height: 36, borderRadius: '50%', background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: '#fff', flexShrink: 0 }}>
                         {initials(contact?.firstName, contact?.lastName)}
                     </div>
@@ -580,7 +611,7 @@ export default function ContactRail() {
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 700, color: '#f5f1eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {isNew ? 'New Contact' : fullName}
+                        {isNew ? 'New Contact' : contact ? fullName : HIDDEN_CONTACT}
                     </div>
                     {!isNew && contact?.title && (
                         <div style={{ fontSize: 11, color: 'rgba(245,241,235,0.55)', marginTop: 1 }}>{contact.title}</div>
@@ -657,12 +688,12 @@ export default function ContactRail() {
             )}
 
             {/* ── Sub-tabs ───────────────────────────────────────────────────── */}
-            <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
+            {!(gone && !isEditing) && <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
                 {tabBtn('primary', 'Primary Info')}
                 {tabBtn('additional', 'Additional Info')}
                 {!isNew && tabBtn('activity', 'Activity')}
                 {!isNew && tabBtn('documents', 'Documents')}
-            </div>
+            </div>}
 
             {/* ── Scrollable body ────────────────────────────────────────────── */}
             <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '14px 18px' }}>
@@ -675,6 +706,12 @@ export default function ContactRail() {
                     </div>
                 )}
 
+                {gone && (
+                    <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: T.inkMid }}>
+                        {isEditing ? CONTACT_GONE_SAVE_WORDS : CONTACT_GONE_WORDS}
+                    </div>
+                )}
+                {!(gone && !isEditing) && (<>
                 {/* ── Duplicate warning ─────────────────────────────────────── */}
                 {dupWarning && (
                     <div style={{ background: `${T.warn}18`, border: `1px solid ${T.warn}40`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12 }}>
@@ -1070,6 +1107,7 @@ export default function ContactRail() {
                         </div>
                     </div>
                 )}
+                </>)}
             </div>
 
             {/* ── Footer: Save/Discard (edit mode only) ─────────────────────── */}
@@ -1082,7 +1120,7 @@ export default function ContactRail() {
                         style={{ padding: '8px 16px', background: T.surface2, color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans, marginLeft: 'auto' }}>
                         Discard
                     </button>
-                    <button onClick={handleSave} disabled={contactModalSaving || checkingDup}
+                    <button onClick={handleSave} disabled={contactModalSaving || checkingDup || gone}
                         style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: (contactModalSaving || checkingDup) ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: (contactModalSaving || checkingDup) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {(contactModalSaving || checkingDup) && <span style={{ width: 12, height: 12, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
                         {contactModalSaving ? 'Saving…' : checkingDup ? 'Checking…' : isNew ? 'Create Contact' : 'Save Changes'}

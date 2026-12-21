@@ -39,6 +39,12 @@ export function shownRow(data) {
     return rest;
 }
 
+// The keys of a save that hold what its form opened with — what an edit leaves out (the account rail §0.379, the contact
+// rail §0.381; guide §18b193) — but those in `judged`, which the form decides on itself. A list or an object is one value by
+// what it holds, never by which copy it is.
+const valueOf = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''));
+export const untouchedKeys = (opened, saving, judged = new Set()) => Object.keys(saving || {}).filter((k) => !judged.has(k) && valueOf(saving[k]) === valueOf(opened?.[k]));
+
 // Whether two lists hold the same values in the same order — a field's ids as it opened and
 // as it is saved.
 export function sameList(a, b) {

@@ -285,7 +285,7 @@ test('THE GUARD: every file under src/ that sends a write is swept, named with t
 
 test('WIRING: a create keeps its id across presses — the rails, the deal window, the History tab, Quick Log, the coaching note, the SPIFF claim, the lead, the picker, the task notes', () => {
     assert.ok(read('src/components/rails/AccountRail.jsx').includes("setFormData(accountRailId === 'new' ? { ...seed.form, id: 'id_' + crypto.randomUUID() } : seed.form);"));
-    assert.ok(read('src/components/rails/ContactRail.jsx').includes("setFormData({ ...EMPTY_CONTACT, ...src, ...(contact ? {} : { id: 'id_' + crypto.randomUUID() }) });"));
+    assert.ok(read('src/components/rails/ContactRail.jsx').includes("setFormData(isNew ? { ...seed.form, id: 'id_' + crypto.randomUUID() } : seed.form);"))   // repointed §0.381;
     assert.ok(read('src/components/rails/ActivityRail.jsx').includes("{ ...EMPTY_ACTIVITY, date: today(), id: 'id_' + crypto.randomUUID(), ...ctx }"));
     assert.ok(read('src/components/modals/OpportunityModal.jsx').includes("            id: 'id_' + crypto.randomUUID(),\n            ...seeded,"));
     assert.ok(read('src/hooks/useAccounts.js').split("const newId = formData.id || ('id_' + crypto.randomUUID());").length === 3, 'both account creates');

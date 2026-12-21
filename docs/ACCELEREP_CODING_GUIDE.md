@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b194** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b195** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b195. A Contact Edit Sends Only What Changed; A Contact The List Lacks Is Said, Never Saved (hard rule)
+
+**Origin (§0.381, 21 Dec 2026 — the batch plan's step 45, its stale-contact-rail item: OPEN_ITEMS §4.2 "A screen loaded before another change saves its old copy" (the contact rail); Jeff, 15 Dec, ANSWERS-2 Q9: "A" — "Send only what changed"; 20 Dec: "Keep fixing items that you can").** The contact rail sent every field but an untouched Company from the copy it opened on: a Phone change put back the notes, the title and the managers and direct reports another member had set since. A rail on a contact the list lacks was titled "New Contact" and given an id of its own, so an edit whose contact left the list was sent as a new contact — a second copy of the person.
+
+1. **An edit sends only what changed**, on the account rail's pattern (§18b193): the save as the rail opened (`contactSaveOf` over `contactSeedOf`, src/utils/contactForm.js — one seed for the open and Discard) is compared field by field with the save pressed, and each field holding it is left out (`untouchedContactFields`). One compare serves both rails (`untouchedKeys`, src/utils/leaveOut.js): a list or an object is one value by what it holds, none and blank one value. Never judged there: the id, the Company and its account (the link rule, §0.198) and the owner keys (`ownerSaveOf`).
+2. **What went out on an answer that proved nothing goes again**: the hook answers `{ unproven: true }` for any refusal but a 4xx in the server's words, and for a throw; the rail then sends those fields, the Company and the Owner pick (`again`) on the next Save even when typed back. A landed save, a refusal in words, or Discard and Edit again starts afresh. An unreadable landed edit shows the list's row with what was sent laid over it, never the rail's whole copy.
+3. **A contact the list lacks is never sent**: an edit whose contact left the list holds its Save, says so above the form and keeps what was typed; its handler refuses too, whatever presses it. Only a new contact is given an id of its own.
+4. **A rail on a contact the list lacks says so** (`HIDDEN_CONTACT`, one line: no monogram, tabs, empty form or Edit), and the × still closes it. A merged-away contact stays in the list and is not this rule's (step 45, next).
+5. **Back returns to the rail it came from**: to a contact, that contact; to the account a contact was opened from, that account's rail, this one closed — as the account rail's Back does (§0.381's review; it only emptied the stack).
+
+Left: OPEN_ITEMS "Left by §0.381".
+
+THE GUARD: tests/contact-rail.test.mjs (the rail mounted: what an edit sends, sent again, Discard, the Company picked back, a contact gone and one the list lacks; the rule alone; the hook mounted with its answers; Back to an account and to a contact).
 
 ## 18b194. Two Accounts Of One Name In A Merge's Words Are Told Apart (hard rule)
 
