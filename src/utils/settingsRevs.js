@@ -25,7 +25,7 @@ export const REV_KEYS = Object.freeze([
     'companyZip', 'companyCountry', 'companyPhone', 'companySupportEmail', 'quoteHeader', 'customHolidays',
     'federalHolidays', 'approvalTiers', 'approvalRouting', 'priceBookProducts', 'productTypes', 'quoteTemplates',
     'quoteBrand', 'quoteDefaults', 'quoteBoilerplate', 'funnelStages', 'kpiThresholds', 'assignmentRules',
-    'customFieldsByObject', 'customerTypeTiers', 'accountSegmentTiers', 'leadScoring', 'industries', 'buyerPersonas',
+    'customFieldsByObject', 'customerTypeTiers', 'accountSegmentTiers', 'leadScoring', 'leadRouting', 'industries', 'buyerPersonas',
     'quotesEnabled', 'dispatchEnabled', 'repsCanUseDispatch', 'quotaPeriods', 'dispatchSkills', 'dispatchPropertyTypes',
     'dispatchCerts', 'dispatchLicenses', 'dispatchTrades', 'dispatchJobTypes', 'dispatchBlockTypes', 'dispatchVehicles',
     'dispatchEquipment', 'dispatchJobs', 'dispatchCrews', 'dispatchJobTemplates', 'featureFlags', 'aiSettings',

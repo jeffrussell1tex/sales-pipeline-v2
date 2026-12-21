@@ -5,6 +5,8 @@ import { readRefusal, failureWords, landedBefore, maybeSaid, writeRefusal } from
 import { T } from '../../tokens.js';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
 import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/ownerPicks.js';
+// Who a new lead goes to by the org's Lead routing (state §0.388): Round-robin, Whoever creates it or Unassigned.
+import { leadRoutingModeOf, routedOwnerOf, routedOwnerWords, LEAD_ROUTING_LABELS } from '../../utils/leadRouting.js';
 import { contactOfEmail } from '../../utils/pickLink.js';   // a live contact of the address first (§0.382)
 
 // ── Design tokens ─────────────────────────────────────────────
@@ -248,8 +250,8 @@ const BLANK = { firstName:'', lastName:'', company:'', email:'', phone:'', title
 
 // Sentinel for the manager's deliberate "Leave unassigned" pick (§0.58): the
 // server treats an assignedTo key that is PRESENT and blank as an explicit
-// pool seed, so this must survive the `manualAssignee || routing` fallback
-// chain — null means "no manual choice", this means "chose unassigned".
+// pool seed, so routedOwnerOf takes it as its own flag ahead of the setting
+// (§0.388) — null means "no manual choice", this means "chose unassigned".
 const UNASSIGNED = '__unassigned__';
 
 export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
@@ -289,15 +291,19 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
     // rule); a manager can reassign it later.
     // By owner id, in the org (§0.366): a lead named for no member counts for no one.
     const routing = useMemo(() => canSeeAll ? leadRoutingOf(routeOpts, Array.isArray(leads) ? leads : [], { orgId: activeOrgId }) : null, [canSeeAll, routeOpts, leads, activeOrgId]);
-    // The member picked, by app id — the manual pick, else the round-robin's; none for "Leave unassigned" or a rep (the
-    // server makes a rep's new lead her own).
-    const assigneeId = canSeeAll
-        ? (manualAssignee === UNASSIGNED ? null : (manualAssignee || routing?.assignee?.value || null))
+    // The member picked, by app id — the manual pick, else the org's Lead routing (state §0.388): the round-robin's,
+    // the caller's own, or none for the pool; none for "Leave unassigned" or a rep (the server makes a rep's new lead
+    // her own).
+    const routingMode = leadRoutingModeOf(settings);
+    const owned = canSeeAll
+        ? routedOwnerOf(routingMode, { manual: manualAssignee === UNASSIGNED ? null : manualAssignee, manualUnassigned: manualAssignee === UNASSIGNED, routing, myId: myIdHere })
         : null;
+    const assigneeId = canSeeAll ? owned.id : null;
     const assignee = canSeeAll
-        ? (assigneeId ? ([...pickOpts, ...routeOpts].find(o => o.value === assigneeId)?.label || null) : null)
+        ? (assigneeId ? ([...pickOpts, ...routeOpts].find(o => o.value === assigneeId)?.label || (assigneeId === myIdHere ? currentUser || null : null)) : null)
         : (currentUser || null);
-    const choseUnassigned = canSeeAll && manualAssignee === UNASSIGNED;
+    const choseUnassigned = canSeeAll && !!owned.unassigned;
+    const ownedWords = canSeeAll ? routedOwnerWords(routingMode, owned, routing) : null;
 
     // ── Duplicate detection ─────────────────────────────────────
     const duplicate = useMemo(() => {
@@ -575,21 +581,24 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                                 <>
                                     <div style={{ fontSize:13, color:T.ink, marginBottom:6, fontFamily:T.sans, display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
                                         <strong>{choseUnassigned ? 'Unassigned' : assignee}</strong>
-                                        {!manualAssignee && (
+                                        {owned?.how === 'auto' && (
                                             <span style={{ fontSize:9.5, fontWeight:700, padding:'1px 6px', background:'rgba(58,90,122,0.12)', color:T.info, borderRadius:8, textTransform:'uppercase', letterSpacing:0.4 }}>Auto</span>
+                                        )}
+                                        {owned?.how === 'setting' && (
+                                            <span style={{ fontSize:9.5, fontWeight:700, padding:'1px 6px', background:'rgba(58,90,122,0.12)', color:T.info, borderRadius:8, textTransform:'uppercase', letterSpacing:0.4 }}>{owned.unassigned ? 'Lead routing' : 'You'}</span>
                                         )}
                                         {manualAssignee && (
                                             <span style={{ fontSize:9.5, fontWeight:700, padding:'1px 6px', background:'rgba(122,90,60,0.12)', color:T.goldInk, borderRadius:8, textTransform:'uppercase', letterSpacing:0.4 }}>Manual</span>
                                         )}
                                     </div>
-                                    {choseUnassigned && (
+                                    {choseUnassigned && owned?.how === 'manual' && (
                                         <div style={{ fontSize:11, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans }}>
                                             Goes to the unassigned pool — reps can request it, or distribute it later.
                                         </div>
                                     )}
-                                    {routing && !manualAssignee && (
+                                    {ownedWords && (
                                         <div style={{ fontSize:11, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans }}>
-                                            {routing.rule} · position {routing.rrPos}/{routing.total} · {routing.load} active lead{routing.load !== 1 ? 's' : ''}
+                                            {ownedWords}
                                         </div>
                                     )}
                                     <div ref={assigneePickerRef} style={{ position:'relative', marginTop:8 }}>
@@ -617,7 +626,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                                                         style={{ padding:'7px 10px', fontSize:11, color:T.inkMuted, cursor:'pointer', fontFamily:T.sans, borderTop:`1px solid ${T.border}` }}
                                                         onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                                        ↺ Reset to auto-routing
+                                                        ↺ Reset to Lead routing ({LEAD_ROUTING_LABELS[routingMode]})
                                                     </div>
                                                 )}
                                             </div>

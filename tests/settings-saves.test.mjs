@@ -1791,7 +1791,7 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
         PANEL_CHANGED, PANEL_CHANGED_KEY, aiSettingsToSave,
         aiSettings: { model: 'm' }, flags: { 'deal-scoring': true },
         tabViz: { leadsEnabled: true, quotesEnabled: true, dispatchEnabled: false, repsCanUseDispatch: false },
-        aiScoring: false, aiPrompts: true,
+        aiScoring: false, aiPrompts: true, leadRouting: 'me',
     };
     const run = async (keyAction, apiKeyInput, o) => {
         const key = [];
@@ -1805,6 +1805,7 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
     assert.ok(put, 'REGRESSION: the save never went through the sender');
     assert.equal(put[2], ok.opened, 'REGRESSION: the save names no tokens, or not the ones the panel opened with');
     assert.equal(put[1].anthropicApiKey, 'sk-new');
+    assert.equal(put[1].leadRouting, 'me', 'REGRESSION (state §0.388): the panel\'s Lead routing never sent');
     assert.deepEqual(put[1].aiSettings, { model: 'claude-haiku-5-5', fallback: 'claude-sonnet-5-5', availableTo: 'All roles' },
         'REGRESSION (state §0.238): the save sends the model as it runs — an id off the list is the default the panel showed');
     assert.equal(stepOf(ok, 'landed')?.[1], answer, 'the answer to landed');
@@ -2282,7 +2283,7 @@ test('S10 (§0.264) — an answer that proves nothing keeps the change: Pipeline
     const maybe = maybeSettingsError('The server returned 504.');
     const f = await runPanelSave(FEATURES, 'FeaturesDetail', 'handleSaveAi', { PANEL_CHANGED, PANEL_CHANGED_KEY, aiSettingsToSave,
         aiSettings: { model: 'm' }, flags: {}, tabViz: { leadsEnabled: true, quotesEnabled: true, dispatchEnabled: false, repsCanUseDispatch: false },
-        aiScoring: false, aiPrompts: true, keyAction: null, apiKeyInput: '', setApiKeyInput: (v) => key.push(v), setKeyAction: (v) => key.push(v) }, { refusal: maybe });
+        aiScoring: false, aiPrompts: true, leadRouting: 'roundRobin', keyAction: null, apiKeyInput: '', setApiKeyInput: (v) => key.push(v), setKeyAction: (v) => key.push(v) }, { refusal: maybe });
     assert.deepEqual([f.said, f.thrown, f.handed, key], [[MAYBE('The server returned 504.')], maybe, [], []]);
 });
 

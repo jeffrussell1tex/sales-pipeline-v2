@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b201** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b202** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b202. A New Lead Goes Where The Org's Lead Routing Says (hard rule)
+
+**Origin (§0.388, 21 Dec 2026 — asked at the browser check of 21 Dec, step 6: two leads Jeff made went to the round-robin's members and left his Mine list; Jeff: "Is there a selection in setrtings for auto assign round robin or manually assign new leads … If not, lets add it"; Jeff, 21 Dec: "All three", "Features → Lead routing", "The lead window only", "Admins only").** The lead window sent an Admin's or a Manager's new lead to the round-robin's next member unless the window picked one, and no setting chose otherwise.
+
+1. **One setting of the org's, `settings.leadRouting`**, read only through src/utils/leadRouting.js (`leadRoutingModeOf`, `cleanLeadRouting`): `roundRobin`, `me` or `unassigned`. None saved, or a value off the list, is `roundRobin` — as every lead window ran before.
+2. **The server keeps it the settings way**: the GET answers it as it runs; a PUT naming a value off the list is a 400 in words (`leadRoutingRefused`, `field: 'leadRouting'`), nothing written; written only when named, with its revision token (`REV_KEYS`); an Admin's alone, as every settings save.
+3. **A lead window's owner is `routedOwnerOf`'s**: the window's own pick first ("Reassign manually" by id; "Leave unassigned"), then the setting — the round-robin's member, the maker by app id (`myIdHere`; none here — the pool, said), or the pool. Sent by id (`ownerId`); the pool as the blank `assignedTo` and no owner. Drawn tagged Auto, You, Lead routing or Manual, its words by `routedOwnerWords`, naming the setting as an Admin's.
+4. **It reaches the lead window alone**: a Sales Rep's new lead is hers whatever it says (the server's rule); the web form's leads land unassigned; the lead import keeps its own rule (an Admin's or a Manager's blank row the pool, a Sales Rep's hers).
+5. **Features draws it as a choice, not a switch**: three radio buttons (`LeadRoutingRow`, module scope), the stored one marked, sent with the panel's Save and its tokens, held while a save is out; the flags' count leaves it out (`TOGGLE_DEFS`).
+
+THE GUARD: tests/lead-routing.test.mjs LR1 (the rule), LR2 (the endpoint through the real handler: the GET, a refusal in words and nothing written, a save of another key writing none, a Manager's and a Sales Rep's 403), LR3-LR4 (the lead window mounted: each setting's owner shown and sent, the window's pick over it, Reset, no member row here, a Sales Rep's lead), LR5 (Features mounted: live, the three, the stored one, a choice saved with the panel, the filters, held while out); tests/settings-saves.test.mjs S10, tests/settings-links.test.mjs S12, tests/settings-revs.test.mjs, tests/row-matrix.test.mjs.
 
 ## 18b201. Every Pipeline Is One Press Away On The Pipeline Tab (hard rule)
 

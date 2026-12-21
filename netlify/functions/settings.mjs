@@ -19,6 +19,8 @@ import { DEFAULT_LEAD_SCORING } from './score-lead.mjs';
 // app's own copy, so a read, a save and the app's first paint agree.
 import { settingsSeeds, DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
 import { QUOTA_PERIODS, cleanQuotaPeriods } from '../../src/utils/quotaPlan.js';
+// Who a new lead goes to from the lead window (state §0.388): one of three, the round-robin when none was saved.
+import { cleanLeadRouting, leadRoutingRefused } from '../../src/utils/leadRouting.js';
 // The ids inside settings (state §0.221): each list's shape, and the links its entries name.
 import { SETTINGS_LISTS, listShapeRefused } from '../../src/utils/linkIds.js';
 import { checkSettingsLinks, stagesLock } from './_links.mjs';
@@ -232,6 +234,9 @@ const handle = async (event, retry) => {
                 customerTypeTiers:    row.extra?.customerTypeTiers    || null,
                 accountSegmentTiers:  row.extra?.accountSegmentTiers  || null,
                 leadScoring:          row.extra?.leadScoring          || DEFAULT_LEAD_SCORING,
+                // Lead routing (state §0.388): Round-robin, Whoever creates it or Unassigned — the round-robin when none was
+                // saved. Both halves; the lead window reads it through leadRoutingModeOf.
+                leadRouting:          cleanLeadRouting(row.extra?.leadRouting),
                 // Quoting (persisted via quoting settings panels)
                 approvalTiers:        row.extra?.approvalTiers        || null,
                 // Who approves (§0.157): 'role' | 'person', null until an Admin
@@ -305,6 +310,10 @@ const handle = async (event, retry) => {
             const data = bodyKeys(body);
             const sentKeys = revKeysOf(data);
 
+            // Lead routing is one of three (state §0.388) — anything else is refused in words, never stored.
+            if ('leadRouting' in data && leadRoutingRefused(data.leadRouting)) {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: leadRoutingRefused(data.leadRouting), field: 'leadRouting' }) };
+            }
             // A company's quota periods are quarters or months (state §0.203) — anything
             // else is refused, never stored.
             if ('quotaPeriods' in data && !QUOTA_PERIODS.includes(data.quotaPeriods)) {
@@ -559,6 +568,7 @@ const handle = async (event, retry) => {
                 customerTypeTiers:    'customerTypeTiers'    in data ? (data.customerTypeTiers    || null) : existingExtra.customerTypeTiers    || null,
                 accountSegmentTiers:  'accountSegmentTiers'  in data ? (data.accountSegmentTiers  || null) : existingExtra.accountSegmentTiers  || null,
                 leadScoring:          'leadScoring'          in data ? (data.leadScoring          || null) : existingExtra.leadScoring          || null,
+                leadRouting:          'leadRouting'          in data ? data.leadRouting                     : cleanLeadRouting(existingExtra.leadRouting),
                 industries:           'industries'           in data ? (data.industries           || null) : existingExtra.industries           || null,
                 buyerPersonas:        'buyerPersonas'        in data ? (data.buyerPersonas        || [])   : existingExtra.buyerPersonas        || [],
                 quotesEnabled:        'quotesEnabled'        in data ? !!data.quotesEnabled                : existingExtra.quotesEnabled        ?? true,
