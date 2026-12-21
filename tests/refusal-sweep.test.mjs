@@ -163,10 +163,10 @@ test('Part 1a: pressNoticeOf — one notice per press, its own id, kept by Modal
 // and said in a press notice; a landed move takes the deal as stored; an answer after an org switch changes nothing.
 let builtDrop;
 const kanbanDrop = () => builtDrop || (builtDrop = (() => {
-    const fn = between(code(read('src/components/KanbanView.jsx')), '    const handleKanbanDrop = (toStage) => {', '\n    };') + '\n    };';
+    const fn = between(code(read('src/components/KanbanView.jsx')), '    const handleKanbanDrop = (toStage, wonReason, drag = kanbanDragging) => {', '\n    };') + '\n    };';
     return new Function('kanbanDragging', 'setKanbanDragging', 'setKanbanDragOver', 'todayLocal', 'opportunities', 'currentUser',
         'setOpportunities', 'requestOrg', 'dbWrite', 'stillOrg', 'setPressNotices', 'pressNoticeOf', 'promptSpiffClaim', 'console',
-        'dragBase', 'maybeSaid', 'settings', 'probabilityAfterMove', `${fn}\nreturn handleKanbanDrop;`);   // maybeSaid: §0.261
+        'dragBase', 'maybeSaid', 'settings', 'probabilityAfterMove', 'askWonReason', 'oppsNow', `${fn}\nreturn handleKanbanDrop;`);   // maybeSaid: §0.261; the won reason's asker and the deals as they stand: §0.386
 })());
 // The module's dragBase (KanbanView.jsx): one map across every drag, as at module scope.
 const DRAG_BASE = new WeakMap();
@@ -180,7 +180,8 @@ const drag = async ({ toStage = 'Proposal', answer, list = [DEAL, OTHER], oppId 
     const drop = kanbanDrop()({ oppId, fromStage: 'Qualification' }, (v) => did.dragging.push(v), (v) => did.dragOver.push(v),
         () => '2026-01-02', list, 'Karen Rep', opps.set, () => 'org_a',
         (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); return answered; },
-        (o) => o === org, notices.set, pressNoticeOf, (d) => did.spiff.push(d), quiet, DRAG_BASE, maybeSaid, { funnelStages: [{ name: 'Qualification', weight: 10 }, { name: 'Proposal', weight: 60 }] }, probabilityAfterMove);   // §0.300
+        (o) => o === org, notices.set, pressNoticeOf, (d) => did.spiff.push(d), quiet, DRAG_BASE, maybeSaid, { funnelStages: [{ name: 'Qualification', weight: 10 }, { name: 'Proposal', weight: 60 }] }, probabilityAfterMove,   // §0.300
+        undefined, { get current() { return opps.value; } });   // no asker: the move goes as dropped (the won reason's runs: §0.386 below)
     drop(toStage);
     const shown = opps.value;
     if (meanwhile) meanwhile(opps);
@@ -336,14 +337,64 @@ test('Part 1d: a drop on a deal gone since ends the drag, sends nothing — RUN'
     assert.deepEqual(r.notices, []);
 });
 
+// §0.386 (Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back"): a drop on Closed Won asks why before anything moves.
+const wonDrop = async (reply, { switchOrg = false, meanwhile, fromStage = 'Qualification', oppId = 'd1' } = {}) => {
+    const opps = stateOf([DEAL, OTHER]), notices = stateOf([]);
+    const did = { sent: [], spiff: [], asked: [] };
+    let org = 'org_a', answer;
+    const drop = kanbanDrop()({ oppId, fromStage }, () => {}, () => {}, () => '2026-01-02', opps.value, 'Karen Rep', opps.set, () => 'org_a',
+        (url, opts) => { const body = JSON.parse(opts.body); did.sent.push(body); did.atSend = opps.value; return Promise.resolve({ ok: true, status: 200, error: null, data: { opportunity: { ...DEAL, stage: body.stage, wonReason: body.wonReason ?? null } } }); },
+        (o) => o === org, notices.set, pressNoticeOf, (d) => did.spiff.push(d), quiet, DRAG_BASE, maybeSaid, { funnelStages: [{ name: 'Qualification', weight: 10 }] }, probabilityAfterMove,
+        (name) => { did.asked.push(name); return new Promise((r) => { answer = r; }); }, { get current() { return opps.value; } });
+    drop('Closed Won');
+    const shown = opps.value, sentBefore = did.sent.length;
+    if (meanwhile) meanwhile(opps);
+    if (switchOrg) org = 'org_b';
+    if (answer) answer(reply);   // none where nothing was asked
+    await settle();
+    return { ...did, shown, sentBefore, list: opps.value, notices: notices.value };
+};
+
+test('§0.386: a drop on Closed Won asks why first — the card stays and nothing is sent while it asks; Cancel moves nothing; Skip moves it with no reason; a reason goes in the same request, the SPIFF offered after it lands — RUN', async () => {
+    const cancel = await wonDrop(null);
+    assert.deepEqual(cancel.asked, ['Acme renewal'], 'asked by the deal\'s name');
+    assert.deepEqual([cancel.sentBefore, cancel.shown[0]], [0, DEAL], 'REGRESSION: moved before the reason was answered');
+    assert.deepEqual([cancel.sent, cancel.spiff, cancel.notices], [[], [], []], 'Cancel puts it back: nothing sent, nothing offered');
+    assert.equal(cancel.list[0], DEAL);
+    const skip = await wonDrop('');
+    assert.deepEqual(skip.sent, [{ id: 'd1', stage: 'Closed Won', stageChangedDate: '2026-01-02' }], 'Skip: the move alone');
+    assert.equal(skip.spiff.length, 1);
+    const reason = await wonDrop('Best fit');
+    assert.deepEqual(reason.sent, [{ id: 'd1', stage: 'Closed Won', stageChangedDate: '2026-01-02', wonReason: 'Best fit' }], 'the move and its reason in one request');
+    assert.deepEqual([reason.list[0].stage, reason.list[0].wonReason, reason.spiff.map((d) => d.wonReason)], ['Closed Won', 'Best fit', ['Best fit']], 'the deal as stored, the SPIFF offered on it');
+});
+
+test('§0.386: the answer moves the deal as it stands then — not after an org switch, nor a deal gone or won since; one moved since moves from where it is — RUN', async () => {
+    const switched = await wonDrop('Best fit', { switchOrg: true });
+    assert.deepEqual([switched.sent, switched.spiff], [[], []], 'REGRESSION: a reason answered after an org switch moved the last org\'s deal');
+    const gone = await wonDrop('Best fit', { meanwhile: (o) => o.set((l) => l.filter((d) => d.id !== 'd1')) });
+    assert.deepEqual(gone.sent, []);
+    const won = await wonDrop('Best fit', { meanwhile: (o) => o.set((l) => l.map((d) => (d.id === 'd1' ? { ...d, stage: 'Closed Won' } : d))) });
+    assert.deepEqual(won.sent, [], 'won since: no second move');
+    const moved = await wonDrop('Best fit', { meanwhile: (o) => o.set((l) => l.map((d) => (d.id === 'd1' ? { ...d, stage: 'Proposal' } : d))) });
+    assert.equal(moved.sent.length, 1);
+    assert.equal(moved.shown[0], DEAL);
+    assert.equal(moved.atSend[0].stageHistory.at(-1).prevStage, 'Proposal', 'REGRESSION: moved from the copy the drop saw, not the deal as it stands');
+    const before = await wonDrop('x', { oppId: 'gone' });
+    assert.deepEqual([before.asked, before.sent], [[], []], 'a deal gone before the drop: nothing asked, nothing sent');
+    const same = await wonDrop('x', { fromStage: 'Closed Won' });
+    assert.deepEqual([same.asked, same.sent], [[], []], 'a drop on its own column asks nothing');
+});
+
 test('Part 1a/1b/1d: WIRING — the drag writes through dbWrite and says a refusal; only a member who may change deals drags', () => {
     const k = code(read('src/components/KanbanView.jsx'));
-    const drop = between(k, '    const handleKanbanDrop = (toStage) => {', '\n    };');
+    const drop = between(k, '    const handleKanbanDrop = (toStage, wonReason, drag = kanbanDragging) => {', '\n    };');
     assert.ok(!k.includes("console.error('Stage change not saved'"), 'REGRESSION: a refused move logged, never said');
     assert.ok(drop.includes("dbWrite('/.netlify/functions/opportunities', {") && !drop.includes('dbFetch('), 'dbWrite: never throws, so the catch never puts back a move that landed');
     assert.ok(k.includes("import { dbWrite, requestOrg, stillOrg } from '../utils/storage';"));
     assert.ok(k.includes("import { pressNoticeOf } from '../utils/pressNotice.js';"));
-    assert.ok(k.includes('const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices, retryLoads } = useApp();'));
+    assert.ok(k.includes('const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices, retryLoads, askWonReason } = useApp();'), 'the won reason asked through App (§0.386)');
+    assert.ok(/const oppsNow = React\.useRef\(opportunities\);\r?\n    oppsNow\.current = opportunities;/.test(k), 'the deals as they stand, kept at every drawing: the answer sends the deal as it is then, never as at the drop (§0.386)');
     assert.ok(!k.includes('setTimeout'), 'REGRESSION: a refusal on the board closed on a timer');
     assert.ok(!drop.includes('setUndoToast'), 'never the one-slot toast a later toast replaces (Q1)');
     assert.ok(drop.includes('const today = todayLocal();') && !drop.includes('getFullYear'), '1d: the member\'s day through todayLocal');

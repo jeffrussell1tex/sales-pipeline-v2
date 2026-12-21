@@ -85,7 +85,7 @@ test('THE GUARD: the deal window — its ×, its Cancels, its quotes move and Es
     const m = read('src/components/modals/OpportunityModal.jsx');
     const main = m.slice(m.indexOf('export default function OpportunityModal('));
     assert.ok(main.includes('        dirty: () => typedNow() !== openedWith.current || activityDraft.typed,'), 'typed work: the form, or an activity typed in the History tab');
-    assert.ok(main.includes('        busy: () => saving || noteState.saving || activitiesOut > 0 || docsOut > 0,'), 'every save the window shows the answer to (the reviews, 16 Nov)');
+    assert.ok(main.includes('        busy: () => saving || noteState.saving || activitiesOut > 0 || docsOut > 0 || askingWon.current,'), 'every save the window shows the answer to (the reviews, 16 Nov), and the Closed Won reason asked before one (§0.386)');
     assert.ok(main.includes('<RecordDocuments onBusy={onDocsBusy} recordType="opportunity"'), 'its documents counted');
     assert.ok(main.includes('    const pickTab = (t) => { if (activitiesOut > 0 || docsOut > 0) return; setDetailTab(t); };') && count(main, 'onClick={() => pickTab(') === 2, 'the header\'s tabs stay while a log or a batch is out');
     assert.ok(between(m, 'const saveDeal = () => {', 'const errors = {};').includes('        if (noteState.saving || activitiesOut > 0 || docsOut > 0) return;'), 'the deal\'s own save waits for the window\'s other saves');
@@ -246,7 +246,7 @@ test('THE GUARD: every draggable window\'s Escape asks whether it is the one dra
     const dir = new URL('src/components/modals/', ROOT);
     const files = readdirSync(dir).filter((f) => f.endsWith('.jsx')).map((f) => `src/components/modals/${f}`)
         .filter((f) => read(f).includes('useDraggable('));
-    assert.deepEqual(files.sort(), ['CsvImportModal', 'LeadImportModal', 'LostReasonModal', 'OpportunityModal', 'UserModal'].map((n) => `src/components/modals/${n}.jsx`), 'the draggable windows');
+    assert.deepEqual(files.sort(), ['CsvImportModal', 'LeadImportModal', 'LostReasonModal', 'OpportunityModal', 'UserModal', 'WonReasonModal'].map((n) => `src/components/modals/${n}.jsx`), 'the draggable windows');
     for (const f of files) {
         const s = read(f);
         assert.ok(/const \{[^}]*\bonTop\b[^}]*\} = useDraggable\(\);/.test(s), `${f}: takes onTop from useDraggable`);

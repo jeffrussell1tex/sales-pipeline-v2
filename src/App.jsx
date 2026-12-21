@@ -285,6 +285,7 @@ function App() {
         lastCreatedRepId, setLastCreatedRepId,
         newContactSeed, setNewContactSeed, madeContact, setMadeContact,
         confirmModal, setConfirmModal, promptModal, setPromptModal, coachingNoteModal, setCoachingNoteModal, blockedDeleteModal, setBlockedDeleteModal, lostReasonModal, setLostReasonModal,
+        wonReasonAsk, setWonReasonAsk,
         notesPopover, setNotesPopover, undoToast, setUndoToast, pressNotices, setPressNotices,
         taskReminderPopup, setTaskReminderPopup,
         taskReminderSnoozeH, setTaskReminderSnoozeH, taskReminderSnoozeM, setTaskReminderSnoozeM,
@@ -469,6 +470,28 @@ function App() {
         setShowSpiffClaimModal(true);
         return true;
     };
+
+    // Why a deal was won, asked before the move is sent (state §0.386; Jeff, 21 Dec: "Yes, ask for a reason"): the deal window's
+    // save and the board's drop await it, then send the move with the reason in one request — the SPIFF claim after it lands.
+    // Answers the reason picked, '' for Skip, or null for Cancel ("Cancel puts it back"). One ask at a time: a second while one
+    // is open answers null. A dialog the org switch reset is answered null (the effect below), so no save waits on it.
+    const wonAskResolve = useRef(null);
+    const askWonReason = (oppName) => {
+        if (wonAskResolve.current) return Promise.resolve(null);
+        return new Promise((resolve) => { wonAskResolve.current = resolve; setWonReasonAsk({ oppName: oppName || '' }); });
+    };
+    const answerWonReason = (reason) => {
+        const resolve = wonAskResolve.current;
+        wonAskResolve.current = null;
+        setWonReasonAsk(null);
+        if (resolve) resolve(reason);
+    };
+    useEffect(() => {
+        if (wonReasonAsk || !wonAskResolve.current) return;
+        const resolve = wonAskResolve.current;
+        wonAskResolve.current = null;
+        resolve(null);
+    }, [wonReasonAsk]);
 
     // ── Core utility functions ──
     // `labels` (state §0.230): the buttons' words, { confirm, cancel } — a tab's layer asks
@@ -1616,7 +1639,7 @@ loadMyProfile(organization?.id || null);
             showModal || showActivityModal || showUserModal || showShortcuts || showProfilePanel ||
             showCsvImportModal || showLeadImportModal || showLeadModal ||
             showSpiffClaimModal ||
-            confirmModal || promptModal || coachingNoteModal || blockedDeleteModal || lostReasonModal ||
+            confirmModal || promptModal || coachingNoteModal || blockedDeleteModal || lostReasonModal || wonReasonAsk ||
             viewingActivity ||
             meetingPrepOpen || logFromCalOpen || showCalConfig ||
             quickLogOpen || showNavGuard
@@ -1627,7 +1650,7 @@ loadMyProfile(organization?.id || null);
         showModal, showActivityModal, showUserModal, showShortcuts, showProfilePanel,
         showCsvImportModal, showLeadImportModal, showLeadModal,
         showSpiffClaimModal,
-        confirmModal, blockedDeleteModal, lostReasonModal,
+        confirmModal, blockedDeleteModal, lostReasonModal, wonReasonAsk,
         viewingActivity,
         meetingPrepOpen, logFromCalOpen, showCalConfig,
         quickLogOpen, showNavGuard,
@@ -1680,7 +1703,7 @@ loadMyProfile(organization?.id || null);
         activityDetail: !!viewingActivity, taskRail: !!taskRailId, activityRail: !!showActivityModal,
         accountRail: !!accountRailId, contactRail: !!contactRailId,
         spiffClaim: !!(showSpiffClaimModal && spiffClaimContext), duePopup: !!taskDuePopup, reminderPopup: !!taskReminderPopup,
-        draggable: !!(showModal || showUserModal || lostReasonModal || showCsvImportModal || showLeadImportModal),
+        draggable: !!(showModal || showUserModal || lostReasonModal || wonReasonAsk || showCsvImportModal || showLeadImportModal),
         shortcuts: showShortcuts, quickLog: quickLogOpen, meetingPrep: !!(meetingPrepOpen && meetingPrepEvent),
         leadModal: showLeadModal, merge: !!(mergeModal || contactMergeModal),
         search: showSearchResults, profile: showProfilePanel, notifications: showNotifications, notes: !!notesPopover,
@@ -2018,6 +2041,7 @@ loadMyProfile(organization?.id || null);
         coachingNoteModal, setCoachingNoteModal,
         blockedDeleteModal, setBlockedDeleteModal,
         lostReasonModal, setLostReasonModal,
+        wonReasonAsk, askWonReason, answerWonReason,   // the Closed Won reason (state §0.386)
         notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices,

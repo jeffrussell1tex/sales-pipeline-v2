@@ -248,6 +248,10 @@ export function useOpportunities(deps) {
                         if ((data?.opportunity || keptNew).ownerId) {
                             fireMentionSms({ type: 'dealAssigned', recordId: newId });
                         }
+                        // A new deal saved as Closed Won is offered the SPIFF claim too, as an edit's is (state §0.386; Jeff, 21 Dec:
+                        // "Ask and offer SPIFF") — the deal as stored, one an earlier press made included.
+                        const made = stored || data?.opportunity || keptNew;
+                        if (made.stage === 'Closed Won') deps.onDealWon?.({ ...made, id: made.id || newId });
                     });
                     setShowModal(false); setOppModalError(null);
                     if (fromLeadId) afterLanded(() => deps.onLeadConverted?.(fromLeadId, data?.lead));

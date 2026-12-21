@@ -36,12 +36,13 @@ import CsvImportModal from '../modals/CsvImportModal';
 import LeadImportModal from '../modals/LeadImportModal';
 import LeadModal from '../modals/LeadModal';
 import LostReasonModal from '../modals/LostReasonModal';
+import WonReasonModal from '../modals/WonReasonModal';
 import MergeReviewModal from '../modals/MergeReviewModal';
 import ContactMergeReviewModal from '../modals/ContactMergeReviewModal';
 import { CoachingNoteDialogHost } from '../modals/CoachingNoteDialog';
 import { ActivityDetailDialogHost } from '../modals/ActivityDetailDialog';
 import { T } from '../../tokens.js';
-import { lostReasonsOf } from '../../utils/closeReasons.js';
+import { lostReasonsOf, wonReasonsOf } from '../../utils/closeReasons.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 // ViewingContactPanel and ViewingAccountPanel replaced by ContactRail and AccountRail
 
@@ -124,6 +125,7 @@ export default function ModalLayer() {
         promptModal, setPromptModal,
         blockedDeleteModal, setBlockedDeleteModal,
         lostReasonModal, setLostReasonModal, completeLostSave,
+        wonReasonAsk, answerWonReason,
         notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices,
@@ -1004,6 +1006,15 @@ export default function ModalLayer() {
                     onSkip={() => completeLostSave(lostReasonModal.pendingFormData, lostReasonModal.editingOpp, '', '', activePipeline, currentUser, setLostReasonModal)}
                     onCancel={() => setLostReasonModal(null)}
                     reasons={lostReasonsOf(settings)}
+                />
+            )}
+
+            {/* Won Reason Modal — asked before a move to Closed Won is sent (state §0.386) */}
+            {wonReasonAsk && (
+                <WonReasonModal
+                    oppName={wonReasonAsk.oppName}
+                    reasons={wonReasonsOf(settings)}
+                    onAnswer={answerWonReason}
                 />
             )}
 

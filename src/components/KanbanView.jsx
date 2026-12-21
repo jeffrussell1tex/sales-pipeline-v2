@@ -202,14 +202,37 @@ export default function KanbanView({
     selectMode = false,
     canEdit = false,   // canEditCrm(userRole), PipelineTab's: only a member who may change deals is offered the drag (§0.245, Q2)
 }) {
-    const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices, retryLoads } = useApp();
+    const { stages, settings, opportunities, setOpportunities, currentUser, activities, promptSpiffClaim, setPressNotices, retryLoads, askWonReason } = useApp();
+    // The deals as they stand now: a drop on Closed Won is sent once its reason is answered, from the deal as it is then (state §0.386).
+    const oppsNow = React.useRef(opportunities);
+    oppsNow.current = opportunities;
 
-    const handleKanbanDrop = (toStage) => {
-        if (!kanbanDragging || kanbanDragging.fromStage === toStage) {
+    // `wonReason`: the Closed Won dialog's answer, undefined until it is asked; `drag`: the drag the drop ends — the one under way,
+    // or the one a dialog's answer takes again.
+    const handleKanbanDrop = (toStage, wonReason, drag = kanbanDragging) => {
+        if (!drag || drag.fromStage === toStage) {
             setKanbanDragging(null); setKanbanDragOver(null); return;
         }
+        // A drop on Closed Won asks why first (state §0.386; Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back"): the
+        // card stays in its column while the dialog is open; Cancel moves nothing; Skip moves it with no reason; a reason picked
+        // goes in the same request as the move, the SPIFF claim offered after it lands. The drop is taken again with the answer,
+        // from the deal as it stands then — a deal gone, or won, since moves no more.
+        if (toStage === 'Closed Won' && wonReason === undefined && askWonReason) {
+            const deal = opportunities.find(o => o.id === drag.oppId);
+            setKanbanDragging(null); setKanbanDragOver(null);
+            if (!deal) return;
+            const askedIn = requestOrg();   // an answer after an org switch moves nothing (state §0.175)
+            askWonReason(deal.opportunityName || deal.account || '').then((reason) => {
+                if (!stillOrg(askedIn)) return;
+                if (reason === null) return;
+                const now = oppsNow.current.find(o => o.id === drag.oppId);
+                if (!now) return;   // gone since; one won since comes back as a drop on its own column, which moves nothing
+                handleKanbanDrop(toStage, reason, { oppId: drag.oppId, fromStage: now.stage });
+            });
+            return;
+        }
         const today = todayLocal();   // the member's day (state §0.245, docs/design/refusal-sweep 1d)
-        const updatedOpp = opportunities.find(o => o.id === kanbanDragging.oppId);
+        const updatedOpp = (wonReason === undefined ? opportunities : oppsNow.current).find(o => o.id === drag.oppId);
         if (!updatedOpp) { setKanbanDragging(null); setKanbanDragOver(null); return; }   // a deal gone since: the drag ends
         const newOpp = {
             ...updatedOpp,
@@ -225,7 +248,7 @@ export default function KanbanView({
             ],
         };
         dragBase.set(newOpp, dragBase.get(updatedOpp) ?? updatedOpp);
-        setOpportunities(prev => prev.map(o => o.id === kanbanDragging.oppId ? newOpp : o));
+        setOpportunities(prev => prev.map(o => o.id === drag.oppId ? newOpp : o));
         // The drag sends what it changes — the stage, its date and its history — and nothing
         // else: the server merges a PUT over the stored row, so the rest stays as stored. It sent
         // the whole row this list holds, and a list loaded before another session's save wrote
@@ -245,7 +268,7 @@ export default function KanbanView({
         dbWrite('/.netlify/functions/opportunities', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: newOpp.id, stage: newOpp.stage, stageChangedDate: newOpp.stageChangedDate }),
+            body: JSON.stringify({ id: newOpp.id, stage: newOpp.stage, stageChangedDate: newOpp.stageChangedDate, wonReason: wonReason || undefined }),   // a reason only when answered with one (§0.386)
         }).then(r => {
             if (!stillOrg(askedOrg)) return;
             // An answer that proves nothing keeps the card where it was dropped (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).

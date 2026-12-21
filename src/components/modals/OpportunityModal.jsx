@@ -22,7 +22,7 @@ import { unarchived, HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
 import { unreadWords } from '../../utils/listLoads.js';
 import { leaveOut, sameList } from '../../utils/leaveOut.js';
 import { untouchedFields } from '../../utils/dealForm.js';
-import { lostReasonsOf, wonReasonsOf, heldReason } from '../../utils/closeReasons.js';
+import { lostReasonsOf, wonReasonsOf, heldReason, movesIntoWon } from '../../utils/closeReasons.js';
 import { pipelineIdOf } from '../../utils/pipelines.js';
 import { mayChangeNote } from '../../utils/dealNotes.js';
 import { closeDateMovesOf } from '../../utils/dealHistory.js';
@@ -1081,6 +1081,9 @@ export default function OpportunityModal({
     errorMessage, onDismissError, saving, onNewContact, madeContact, onMadeContactTaken, seed, onSeedTaken }) {
     const { openMeetingPrep } = useApp();   // the header's Prep (state §0.187)
     const { escapeBlocked } = useApp();     // the Escape order (state §0.252)
+    const { askWonReason } = useApp();      // why a deal was won, asked before the move is sent (state §0.386)
+    const askingWon = useRef(false);        // the ask is open: no press of the window saves, and the window holds its close
+    const [askingWonShown, setAskingWonShown] = useState(false);   // ... and is inert while it asks (the review, §0.386)
     // Who may be given the deal (state §0.366; Q16 A "Pipeline's rule + you"): counted over the deals the role sees, every
     // pipeline (visibleAllPipelines), in this org; a Sales Rep herself alone (Q13 A).
     const { myIdHere, activeOrgId, canSeeAll: seesAll, visibleAllPipelines, loads: ownerLoads } = useApp();
@@ -1349,6 +1352,8 @@ export default function OpportunityModal({
         // A second press while the save is out sends nothing (state §0.252): the detail tabs' Saves are not disabled
         // mid-save, and a new deal's second POST was a second deal.
         if (saving) return;
+        // Nor any while the Closed Won reason is asked (state §0.386): its answer sends the save the window asked about.
+        if (askingWon.current) return;
         // Nor while a note, an activity or a documents batch is out (state §0.252): the deal's landed save closes the
         // window, and their answers — said in it — went nowhere.
         if (noteState.saving || activitiesOut > 0 || docsOut > 0) return;
@@ -1397,6 +1402,26 @@ export default function OpportunityModal({
             return;
         }
         setValidationErrors({});
+        // A move to Closed Won asks why first (state §0.386; Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back"):
+        // nothing is sent until the dialog answers — its Cancel sends nothing and the window stays with every edit; Skip sends
+        // the move with no reason; a reason picked goes in the same request as the move, the SPIFF claim offered after it lands.
+        if (askWonReason && movesIntoWon({ opened: opportunity, stage: formData.stage, pressed: stageTouched.current })) {
+            askingWon.current = true;
+            setAskingWonShown(true);
+            const askedIn = requestOrg();   // an answer after an org switch sends nothing (state §0.175)
+            askWonReason(formData.opportunityName || resolvedAccount.name).then((reason) => {
+                askingWon.current = false;
+                setAskingWonShown(false);
+                if (!stillOrg(askedIn)) return;
+                if (reason !== null) sendDeal(resolvedAccount, reason);   // '' is Skip
+            });
+            return;
+        }
+        sendDeal(resolvedAccount);
+    };
+    // The deal as saved: what changed, and `wonReason` — the reason the Closed Won dialog was answered with, '' for its Skip,
+    // undefined where it asked nothing.
+    const sendDeal = (resolvedAccount, wonReason) => {
         const accountKept = !!opportunity?.id && resolvedAccount.how === 'untouched';
         const left = !opportunity?.id ? [] : [
             ...untouchedFields(openedForm, formData),
@@ -1416,7 +1441,11 @@ export default function OpportunityModal({
         // its pick, the name blank (CRITIQUE A3).
         const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: !opportunity?.id, entity: 'opportunity', again: wentOut.current.has('ownerId') });
         left.push(...own.leave);
-        const answered = onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id, ...(resolvedAccount.site != null ? { site: resolvedAccount.site } : {}), arr: parseFloat(formData.arr) || 0, ...own.set, probability: opportunity?.id && !stageTouched.current ? formData.probability ?? null : countedProbability(formData, settings?.funnelStages), closeQuarter, contactIds: selectedContactIds }, left));
+        // A reason the dialog was answered with is sent, never left out as untouched; its Skip sends none — never a blank over
+        // one an earlier press of unknown end may have stored (state §0.386).
+        if (wonReason) left.splice(0, left.length, ...left.filter((k) => k !== 'wonReason'));
+        else if (wonReason === '') left.push('wonReason');
+        const answered = onSave(leaveOut({ ...formData, account: resolvedAccount.name, accountId: resolvedAccount.id, ...(resolvedAccount.site != null ? { site: resolvedAccount.site } : {}), arr: parseFloat(formData.arr) || 0, ...own.set, probability: opportunity?.id && !stageTouched.current ? formData.probability ?? null : countedProbability(formData, settings?.funnelStages), closeQuarter, contactIds: selectedContactIds, ...(wonReason ? { wonReason } : {}) }, left));
         // A stale refusal names who has the deal now (Q1): the window stays open with every edit and the pick, its words
         // kept until closed, and the owner it opened on is now theirs — a second Save gives the deal to the pick.
         const sent = [...Object.keys(formData), 'ownerId'].filter((k) => !left.includes(k));
@@ -1495,7 +1524,7 @@ export default function OpportunityModal({
         dirty: () => typedNow() !== openedWith.current || activityDraft.typed,
         // The deal's save, a team note being posted or edited, the History tab's activity being logged: each is a save
         // the window shows the answer to.
-        busy: () => saving || noteState.saving || activitiesOut > 0 || docsOut > 0,
+        busy: () => saving || noteState.saving || activitiesOut > 0 || docsOut > 0 || askingWon.current,
     });
     // The window's Escape: on document, after the form's own (the @mention list marks the one it takes), while no
     // layer above the windows is open and no window is drawn over this one — "+ New Rep"'s user window, which one
@@ -1594,6 +1623,9 @@ export default function OpportunityModal({
             {/* Modal container */}
             <div
                 ref={containerRef}
+                // Inert while the Closed Won reason is asked (state §0.386): no tap, key or field of the window reaches it, so
+                // the save the answer sends is the window as shown.
+                inert={askingWonShown ? '' : undefined}
                 onClick={e => e.stopPropagation()}
                 style={{
                     ...dragOffsetStyle,
@@ -2183,10 +2215,10 @@ export default function OpportunityModal({
                                         })()}
                                     </div>
 
-                                    {/* ── Reason Won (only when Closed Won) ── */}
-                                    {formData.stage === 'Closed Won' && (() => {
+                                    {/* ── Reason Won: on a deal stored as won, to change it after — a deal pressed Won here is asked by the
+                                         dialog on Save (state §0.386), as a lost one is ── */}
+                                    {opportunity?.stage === 'Closed Won' && formData.stage === 'Closed Won' && (() => {
                                         const reasons = wonReasonsOf(settings), held = heldReason(formData.wonReason, reasons);
-                                        if (reasons.length === 0 && !held) return null;
                                         return (
                                             <div style={{ marginBottom: 16 }}>
                                                 <label style={fieldLabelStyle}>Reason Won</label>

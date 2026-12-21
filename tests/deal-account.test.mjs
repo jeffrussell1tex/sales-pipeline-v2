@@ -637,8 +637,8 @@ test("THE MERGE: a merged-away account's deals follow it to the survivor by id, 
 
 test("H4: the Kanban's stage drag sends the stage and its date — never the whole row its list holds, which wrote a list loaded before another session's save back (a D22 lift undone); since §0.236 not its history either, which the server appends", () => {
     const k = read('src/components/KanbanView.jsx');
-    const drop = between(k, 'const handleKanbanDrop = (toStage) => {', '\n    };\n');
-    assert.ok(drop.includes('body: JSON.stringify({ id: newOpp.id, stage: newOpp.stage, stageChangedDate: newOpp.stageChangedDate }),'), 'the stage alone, merged over the stored row');
+    const drop = between(k, 'const handleKanbanDrop = (toStage, wonReason, drag = kanbanDragging) => {', '\n    };\n');
+    assert.ok(drop.includes('body: JSON.stringify({ id: newOpp.id, stage: newOpp.stage, stageChangedDate: newOpp.stageChangedDate, wonReason: wonReason || undefined }),'), 'the stage alone, merged over the stored row — and since §0.386 the reason a win was answered with');
     assert.ok(!drop.includes('body: JSON.stringify(newOpp)'), 'REGRESSION: the whole row');
     assert.ok(!drop.includes('stageHistory: newOpp.stageHistory'), 'REGRESSION (§0.236): the board sends its own copy of the history');
     const changed = between(drop, 'const newOpp = {\n            ...updatedOpp,\n', '        };');

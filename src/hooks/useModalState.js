@@ -91,6 +91,8 @@ export function useModalState() {
     const [coachingNoteModal, setCoachingNoteModal] = useOrgBoundState(resets, null);
     const [blockedDeleteModal, setBlockedDeleteModal] = useOrgBoundState(resets, null);
     const [lostReasonModal, setLostReasonModal] = useOrgBoundState(resets, null);
+    // { oppName } while the Closed Won reason is asked (state §0.386); asked and answered through App.jsx's askWonReason.
+    const [wonReasonAsk, setWonReasonAsk] = useOrgBoundState(resets, null);
     const [notesPopover, setNotesPopover] = useOrgBoundState(resets, null);
     const [undoToast, setUndoToast] = useOrgBoundState(resets, null);
 
@@ -154,6 +156,7 @@ export function useModalState() {
         coachingNoteModal, setCoachingNoteModal,
         blockedDeleteModal, setBlockedDeleteModal,
         lostReasonModal, setLostReasonModal,
+        wonReasonAsk, setWonReasonAsk,
         notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices,

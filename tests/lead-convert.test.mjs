@@ -37,12 +37,12 @@ const handleSaveOf = () => new Function('opportunities', 'setOpportunities', 'se
 
 const create = async ({ answer, switchOrg = false, formData = SEEDED }) => {
     const opps = stateOf([]);
-    const did = { order: [], bodies: [], converted: [] };
+    const did = { order: [], bodies: [], converted: [], won: [] };
     let org = 'org_a';
     const handleSave = handleSaveOf()([], opps.set, () => {}, () => {}, () => 'org_a', (o) => o === org,
         async (url, opts) => { did.bodies.push(JSON.parse(opts.body)); if (switchOrg) org = 'org_b'; return answer; },
         dealBody, sentBody, shownRow, readRefusal, failureWords, () => {}, () => {},
-        { onLeadConverted: (id, marked) => { did.order.push('converted'); did.converted.push(id); did.marked = marked; } }, quiet, maybeSaid, landedBefore, writeRefusal, () => did.order.push('reread'));
+        { onLeadConverted: (id, marked) => { did.order.push('converted'); did.converted.push(id); did.marked = marked; }, onDealWon: (d) => did.won.push(d) }, quiet, maybeSaid, landedBefore, writeRefusal, () => did.order.push('reread'));
     handleSave({ ...formData }, null, { id: 'pl_1' }, 'Karen Rep', (v) => { if (v === false) did.order.push('closed'); }, () => {});
     await settle();
     return { ...did, opps: opps.value };
@@ -78,6 +78,22 @@ test('RUN: a refused create, or one answered after an org switch, marks nothing;
     assert.deepEqual((await create({ answer: answerOf(201, { opportunity: { id: 'x' } }), switchOrg: true })).converted, [], 'the org on screen changed');
     const { fromLeadId: _l, ...plain } = SEEDED;
     assert.deepEqual((await create({ answer: answerOf(201, { opportunity: { id: 'x' } }), formData: plain })).converted, []);
+});
+
+// §0.386 (Jeff, 21 Dec: "Ask and offer SPIFF"): a new deal saved as Closed Won — + New Deal, or a lead's convert — is offered the
+// SPIFF claim once it lands, as an edit's is: none was.
+test('§0.386 RUN: a new deal saved won is offered the SPIFF claim on the deal as stored; one not won, refused, or answered after an org switch is not', async () => {
+    const stored = { id: 'x', stage: 'Closed Won', wonReason: 'Best fit' };
+    const won = await create({ answer: answerOf(201, { opportunity: stored }), formData: { ...SEEDED, stage: 'Closed Won', wonReason: 'Best fit' } });
+    assert.deepEqual(won.won, [stored], 'REGRESSION: a deal made won was never offered a claim');
+    assert.equal(won.bodies[0].wonReason, 'Best fit', 'the reason the dialog was answered with, in the create');
+    const kept = await create({ answer: answerOf(201, {}), formData: { ...SEEDED, stage: 'Closed Won' } });
+    assert.deepEqual(kept.won.map((d) => [d.stage, !!d.id]), [['Closed Won', true]], 'an answer with no row: the deal as sent, by its id');
+    const again = await create({ answer: answerOf(409, { error: 'That deal id is already in use.', code: 'idInUse', opportunity: stored }), formData: { ...SEEDED, stage: 'Closed Won' } });
+    assert.deepEqual(again.won, [stored], 'an earlier press made it: the deal as stored');
+    assert.deepEqual((await create({ answer: answerOf(201, { opportunity: { id: 'x', stage: 'Qualification' } }) })).won, [], 'not won');
+    assert.deepEqual((await create({ answer: answerOf(403, { error: 'No' }), formData: { ...SEEDED, stage: 'Closed Won' } })).won, [], 'refused');
+    assert.deepEqual((await create({ answer: answerOf(201, { opportunity: stored }), formData: { ...SEEDED, stage: 'Closed Won' }, switchOrg: true })).won, [], 'the org on screen changed');
 });
 
 // ── RUN: the Closed Lost dialog's create ────────────────────────────────────

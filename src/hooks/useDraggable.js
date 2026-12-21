@@ -62,6 +62,7 @@ export function useDraggable({ transparent = false } = {}) {
     const [zIndex, setZIndex]         = useState(10000);
     const [isDragging, setIsDragging] = useState(false);
     const [mobile, setMobile]         = useState(() => isMobileViewport());
+    const [openedOver, setOpenedOver] = useState(false);   // opened while another window was open (state §0.386)
     const dragging     = useRef(false);
     const dragState    = useRef({ startClient: { x: 0, y: 0 }, startPos: { x: 0, y: 0 } });
     const containerRef = useRef(null);
@@ -73,6 +74,9 @@ export function useDraggable({ transparent = false } = {}) {
         // A window opened while another is open starts above it: every window started at 10000, so one opened after
         // another was raised (its header pressed) drew under it — "+ New Rep"'s user window, under its deal window.
         if (OPEN_WINDOWS.size > 0) setZIndex(nextZ());
+        // On a phone too (state §0.386): every window stood at one z there, so one opened over another drew in page
+        // order — the Closed Won reason under the deal window's taps, which sent a second move.
+        if (OPEN_WINDOWS.size > 0) setOpenedOver(true);
         OPEN_WINDOWS.add(containerRef);
         return () => { OPEN_WINDOWS.delete(containerRef); };
     }, []);
@@ -255,16 +259,19 @@ export function useDraggable({ transparent = false } = {}) {
 
     // ── Style objects ────────────────────────────────────────────────────────
     const MOBILE_Z = 600; // Above bottom nav bar (z-index 500)
+    // A window opened over another stands one step above it, its click catcher over the window under it (state §0.386):
+    // one step, never more, so no window climbs past the layers drawn above the windows.
+    const windowZ = mobile ? MOBILE_Z + (openedOver ? 2 : 0) : zIndex;
 
     const dragContainerStyle = pos === null
-        ? { position: 'fixed', visibility: 'hidden', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: mobile ? MOBILE_Z : zIndex }
-        : { position: 'fixed', left: pos.x, top: pos.y, transform: 'none', margin: 0, zIndex: mobile ? MOBILE_Z : zIndex };
+        ? { position: 'fixed', visibility: 'hidden', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: windowZ }
+        : { position: 'fixed', left: pos.x, top: pos.y, transform: 'none', margin: 0, zIndex: windowZ };
 
     const overlayStyle = {
         position:      'fixed',
         inset:         0,
         background:    transparent ? 'transparent' : 'rgba(0,0,0,0.45)',
-        zIndex:        mobile ? MOBILE_Z - 1 : zIndex - 1,
+        zIndex:        windowZ - 1,
         pointerEvents: 'none',
         transition:    'background 200ms',
     };
@@ -272,7 +279,7 @@ export function useDraggable({ transparent = false } = {}) {
     const clickCatcherStyle = {
         position:      'fixed',
         inset:         0,
-        zIndex:        mobile ? MOBILE_Z - 1 : zIndex - 1,
+        zIndex:        windowZ - 1,
         background:    'transparent',
         pointerEvents: isDragging || transparent ? 'none' : 'auto',
     };

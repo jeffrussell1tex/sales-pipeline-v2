@@ -6,7 +6,7 @@ import { putSettings } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
-import { DEFAULT_LOST_REASONS } from '../../../utils/closeReasons.js';
+import { DEFAULT_LOST_REASONS, DEFAULT_WON_REASONS } from '../../../utils/closeReasons.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 
 function FlatListDetail({ title, emptyNote = '', description, placeholder, where = 'Items appear as options in the opportunity form.', settingsKey, settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) {
@@ -140,6 +140,6 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
 
 export const CompetitorsDetail  = (p) => <FlatListDetail {...p} title="Competitors"  settingsKey="competitors" placeholder="e.g. Salesforce, HubSpot…"      description="The competitor names your team keeps." where="A list for reference: deals don’t hold a competitor yet. Reports lists who you lost to from the notes of lost deals — “Lost to …”." />;
 
-export const ReasonsWonDetail   = (p) => <FlatListDetail {...p} title="Reasons won"  settingsKey="reasonsWon"  placeholder="e.g. Best price, Strong support…" description="Win reason options shown when a deal is marked Closed Won." />;
+export const ReasonsWonDetail   = (p) => <FlatListDetail {...p} title="Reasons won"  emptyNote={` Until you do, the app offers its own: ${DEFAULT_WON_REASONS.join(', ')}.`} settingsKey="reasonsWon"  placeholder="e.g. Best price, Strong support…" description="Win reason options shown when a deal is marked Closed Won." />;
 
 export const ReasonsLostDetail  = (p) => <FlatListDetail {...p} title="Reasons lost" emptyNote={` Until you do, the app offers its own: ${DEFAULT_LOST_REASONS.join(', ')}.`} settingsKey="reasonsLost" placeholder="e.g. Lost to competitor, Budget…"  description="Loss reason options shown when a deal is marked Closed Lost." />;

@@ -8,6 +8,9 @@
 // activity typed in its History tab when another tab was picked; opened nothing on '+ New Contact'; refused a deal linked by
 // id whose stored account text is empty; cut a typed probability to one it had not been given; offered a lost reason that
 // nothing read, and eight of its own in place of the org's; and read a throw after a landed save as a save that failed.
+//
+// Since §0.386 (Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back", "These eight", "Reason only", "Ask and offer
+// SPIFF") a move to Closed Won asks why before anything is sent, as a move to Closed Lost does: DW21-DW23.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +18,7 @@ import { createElement } from 'react';
 import { bundleOf, mount, page } from './helpers/mounted.mjs';
 import { settled } from './helpers/settled.mjs';
 import { untouchedFields } from '../src/utils/dealForm.js';
-import { DEFAULT_LOST_REASONS, lostReasonsOf, wonReasonsOf, heldReason } from '../src/utils/closeReasons.js';
+import { DEFAULT_LOST_REASONS, DEFAULT_WON_REASONS, lostReasonsOf, wonReasonsOf, heldReason, movesIntoWon } from '../src/utils/closeReasons.js';
 import { leaveOut, LEFT_OUT, sentBody, shownRow } from '../src/utils/leaveOut.js';
 import { dealBody } from '../src/utils/dealNotes.js';
 import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../src/utils/refusalWords.js';
@@ -25,6 +28,7 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').re
 let built;
 const app = () => (built ??= bundleOf(`export { default as DealWindow } from './src/components/modals/OpportunityModal.jsx';
     export { default as LostDialog } from './src/components/modals/LostReasonModal.jsx';
+    export { default as WonDialog } from './src/components/modals/WonReasonModal.jsx';
     export { default as ContactRail } from './src/components/rails/ContactRail.jsx';
     export { AppProvider } from './src/AppContext.jsx';
     export { setRequestOrg } from './src/utils/storage.js';
@@ -40,12 +44,12 @@ const SETTINGS = { users: [RAE], funnelStages: [{ name: 'Proposal', weight: 50 }
 const READ = Object.fromEntries(['users', 'accounts', 'contacts', 'opportunities', 'tasks', 'activities', 'settings', 'profile'].map((n) => [n, { read: true, error: false }]));
 
 // The window over its deal, as ModalLayer opens it. `answer`: what the save hands back; `over`: props changed as it stands.
-const open = (deal = DEAL, { settings = SETTINGS, answer, size, ...more } = {}) => {
+const open = (deal = DEAL, { settings = SETTINGS, answer, size, ctx: withCtx = {}, ...more } = {}) => {
     const pg = page(size);
     const { DealWindow, AppProvider } = app();
-    const st = { saves: [], asked: [], taken: 0, closed: 0, props: {}, pg };
+    const st = { saves: [], asked: [], taken: 0, closed: 0, props: {}, pg, confirms: [] };
     const ctx = { settings, userRole: 'Admin', canSeeAll: true, myIdHere: 'usr_r', activeOrgId: 'org_a', escapeBlocked: () => false, opportunities: [], visibleAllPipelines: deal ? [deal] : [], accounts: [ACME], contacts: [DANA], tasks: [], activities: [],
-        isMobile: false, currentUser: 'Rae Rep', loads: READ, openMeetingPrep() {}, setOpportunities() {}, showConfirm() {}, setAccounts: (f) => { ctx.accounts = f(ctx.accounts); } };   // a record's window opens once its lists were read
+        isMobile: false, currentUser: 'Rae Rep', loads: READ, openMeetingPrep() {}, setOpportunities() {}, showConfirm: (words) => { st.confirms.push(words); }, setAccounts: (f) => { ctx.accounts = f(ctx.accounts); }, ...withCtx };   // a record's window opens once its lists were read
     st.screen = mount(() => createElement(AppProvider, { value: ctx }, createElement(DealWindow, { opportunity: deal, settings, accounts: ctx.accounts, contacts: [DANA], pipelines: [{ id: 'default', name: 'Sales' }], activePipelineId: 'default',
         activities: [], tasks: [], currentUser: 'Rae Rep', onClose: () => { st.closed++; }, onSave: (f) => { st.saves.push(f); return answer?.(st.saves.length); },
         onNewContact: (s) => st.asked.push(s), onMadeContactTaken: () => { st.taken++; st.props = { ...st.props, madeContact: null }; }, onSaveActivity: async () => ({ ok: true }), ...more, ...st.props })));
@@ -337,12 +341,15 @@ test('DW6 WIRING: the window\'s press opens the rail on the seed; the contact ma
 
 // ── Why it was won or lost ───────────────────────────────────────────────────
 
-test('DW7 the reasons: the org\'s own list, the app\'s eight while it is empty; none of ours for a win; a held one the list lacks is itself', () => {
+test('DW7 the reasons: the org\'s own list, the app\'s eight while it is empty, for a loss and since §0.386 a win; a held one the list lacks is itself', () => {
     assert.deepEqual(lostReasonsOf(SETTINGS), ['Too dear', 'Went quiet']);
     for (const none of [undefined, {}, { reasonsLost: null }, { reasonsLost: [] }, { reasonsLost: ['  ', null, { name: 'x' }] }]) assert.deepEqual(lostReasonsOf(none), [...DEFAULT_LOST_REASONS], JSON.stringify(none));
     assert.equal(DEFAULT_LOST_REASONS.length, 8);
     assert.deepEqual(wonReasonsOf({ reasonsWon: [' Best fit ', 'Best fit', ''] }), ['Best fit']);
-    assert.deepEqual(wonReasonsOf({}), []);
+    for (const none of [undefined, {}, { reasonsWon: null }, { reasonsWon: [] }, { reasonsWon: ['  ', null, { name: 'x' }] }]) assert.deepEqual(wonReasonsOf(none), [...DEFAULT_WON_REASONS], JSON.stringify(none));
+    assert.equal(DEFAULT_WON_REASONS.length, 8, 'Jeff, 21 Dec: "These eight"');
+    assert.deepEqual(wonReasonsOf(SETTINGS), ['Best fit'], 'the org\'s own, and none of the app\'s beside it');
+    assert.ok(Object.isFrozen(DEFAULT_WON_REASONS) && wonReasonsOf({}) !== DEFAULT_WON_REASONS, 'a copy: no screen changes the app\'s list');
     assert.deepEqual([heldReason('Timing', ['Too dear']), heldReason('Too dear', ['Too dear']), heldReason('', ['x'])], ['Timing', '', '']);
 });
 
@@ -380,15 +387,167 @@ test('DW8 a lost deal\'s reason and its words are edited in the window, cleared 
     assert.deepEqual([bodyOf(now.saves[0]).stage, bodyOf(lost.saves[0]).stage], ['Closed Lost', 'Verbal'], 'both presses landed (Reopen: the last open stage, no history to read)');
 });
 
-test('DW9 why a deal was won is sent as wonReason; no list and none held, no field', () => {
+test('DW9 why a deal stored as won was won is changed in the window and sent as wonReason; with no list, the app\'s eight', () => {
     const won = { ...DEAL, stage: 'Closed Won', probability: 100, wonReason: null };
     const st = open(won);
     st.screen.type(st.screen.labelled('Reason won'), 'Best fit'); st.screen.submit();
     assert.deepEqual(bodyOf(st.saves[0]), { wonReason: 'Best fit' });
     const without = { ...SETTINGS, reasonsWon: [] };
-    assert.equal(open(won, { settings: without }).screen.all((n) => n.props['aria-label'] === 'Reason won').length, 0);
-    const held = open({ ...won, wonReason: 'Old one' }, { settings: without });
-    assert.deepEqual(held.screen.all((n) => n.type === 'option', [held.screen.labelled('Reason won')]).map((o) => [o.props.value, !!o.props.disabled]), [['', false], ['Old one', true]]);
+    const options = (s) => s.screen.all((n) => n.type === 'option', [s.screen.labelled('Reason won')]).map((o) => [o.props.value, !!o.props.disabled]);
+    assert.deepEqual(options(open(won, { settings: without })), [['', false], ...DEFAULT_WON_REASONS.map((r) => [r, false])], 'since §0.386: the app\'s eight while the list is empty');
+    assert.deepEqual(options(open({ ...won, wonReason: 'Old one' }, { settings: without })), [['', false], ['Old one', true], ...DEFAULT_WON_REASONS.map((r) => [r, false])]);
+    const boxes = (s) => s.screen.all((n) => n.props['aria-label'] === 'Reason won').length;
+    const now = open(); now.screen.press(now.screen.all((n) => n.props.onClick && now.screen.textOf(n) === '✓ Won').at(-1));
+    assert.equal(boxes(now), 0, 'pressed Won here: the dialog asks on Save (§0.386), as a lost one\'s does');
+    const reopened = open(won); reopened.screen.press(reopened.screen.all((n) => n.props.onClick && reopened.screen.textOf(n) === 'Reopen').at(-1));
+    assert.equal(boxes(reopened), 0, 'moved off Won here: no reason won to give');
+});
+
+// ── A move to Closed Won asks why first (§0.386) ─────────────────────────────
+
+// The asker App hands down (askWonReason): each ask kept with its answer to give.
+const asker = () => { const asks = []; return { asks, askWonReason: (name) => new Promise((r) => asks.push({ name, answer: r })) }; };
+const pressWon = (st) => st.screen.press(st.screen.all((n) => n.props.onClick && st.screen.textOf(n) === '✓ Won').at(-1));
+
+test('DW21 a move to Closed Won asks why before anything is sent: Cancel sends nothing and keeps the window with every edit; a second Save asks nothing more', async () => {
+    const a = asker(), st = open(DEAL, { ctx: { askWonReason: a.askWonReason } });
+    st.screen.type(st.screen.field('Next Steps'), 'Sign it');
+    pressWon(st); st.screen.submit();
+    assert.deepEqual([st.saves.length, a.asks.map((x) => x.name)], [0, ['Renewal']], 'asked, by the deal\'s name, and nothing sent');
+    st.screen.submit();
+    assert.equal(a.asks.length, 1, 'a second Save while the dialog is open asks nothing more');
+    a.asks[0].answer(null); await settled(st.screen.turns());
+    assert.deepEqual([st.saves.length, st.closed], [0, 0], 'Cancel ("Cancel puts it back"): nothing sent, the window open');
+    st.screen.submit(); a.asks[1].answer('Best fit'); await settled(st.screen.turns());
+    assert.equal(st.saves.length, 1);
+    const sent = bodyOf(st.saves[0]);
+    assert.deepEqual([sent.stage, sent.wonReason, sent.nextSteps], ['Closed Won', 'Best fit', 'Sign it'], 'the move, its reason and the edit in one request');
+});
+
+test('DW22 Skip sends the move with no reason; a deal stored as won, saved untouched or edited, asks nothing', async () => {
+    const a = asker(), st = open(DEAL, { ctx: { askWonReason: a.askWonReason } });
+    pressWon(st); st.screen.submit(); a.asks[0].answer(''); await settled(st.screen.turns());
+    const sent = bodyOf(st.saves[0]);
+    assert.deepEqual([sent.stage, 'wonReason' in sent], ['Closed Won', false]);
+    // Skip after a save of unknown end (the review): the same move asked again sends no blank over the reason the first may have stored.
+    const again = asker(), un = open(DEAL, { ctx: { askWonReason: again.askWonReason }, answer: () => ({ unproven: true }) });
+    pressWon(un); un.screen.submit(); again.asks[0].answer('Best fit'); await settled(un.screen.turns());
+    un.screen.submit(); again.asks[1].answer(''); await settled(un.screen.turns());
+    assert.deepEqual([bodyOf(un.saves[0]).wonReason, 'wonReason' in bodyOf(un.saves[1]), bodyOf(un.saves[1]).stage], ['Best fit', false, 'Closed Won'], 'REGRESSION: Skip blanked a reason an earlier press may have stored');
+    const won = open({ ...DEAL, stage: 'Closed Won', probability: 100 }, { ctx: { askWonReason: a.askWonReason } });
+    won.screen.submit(); won.screen.type(won.screen.field('Next Steps'), 'Kick-off'); won.screen.submit();
+    assert.deepEqual([a.asks.length, won.saves.length], [1, 2], 'won already: no question, the saves sent');
+});
+
+test('DW23 the rule: a new deal saved won asks; an edit asks only where Won was pressed on a deal not stored as won', () => {
+    const won = { id: 'd1', stage: 'Closed Won' }, open_ = { id: 'd1', stage: 'Proposal' };
+    assert.deepEqual([
+        movesIntoWon({ opened: null, stage: 'Closed Won', pressed: false }),        // + New Deal, Won pressed, or a lead's convert
+        movesIntoWon({ opened: {}, stage: 'Closed Won', pressed: false }),          // a new deal's seed: no id yet
+        movesIntoWon({ opened: open_, stage: 'Closed Won', pressed: true }),
+        movesIntoWon({ opened: open_, stage: 'Closed Won', pressed: false }),       // a copy holding Closed Won nobody pressed
+        movesIntoWon({ opened: won, stage: 'Closed Won', pressed: true }),          // reopened and won again here
+        movesIntoWon({ opened: open_, stage: 'Closed Lost', pressed: true }),
+        movesIntoWon({ opened: null, stage: 'Proposal', pressed: true }),
+    ], [true, true, true, false, false, false, false]);
+});
+
+test('DW24 the Closed Won dialog offers the reasons it is handed, answers once — the pick, \'\' for Skip, null for Cancel, × and Escape', async () => {
+    page();
+    const { WonDialog, AppProvider } = app();
+    const dialog = () => { const got = []; const s = mount(() => createElement(AppProvider, { value: { escapeBlocked: () => false } }, createElement(WonDialog, { oppName: 'Renewal', reasons: ['Best fit', 'Price'], onAnswer: (r) => got.push(r) }))); return { s, got }; };
+    const btn = (s, words) => s.one((n) => n.type === 'button' && s.textOf(n) === words, words);
+    const layer = read('src/components/layout/ModalLayer.jsx');
+    assert.ok(layer.includes('reasons={wonReasonsOf(settings)}') && layer.includes('onAnswer={answerWonReason}'));
+    const a = dialog();
+    assert.ok(a.s.text().includes('Renewal') && a.s.text().includes('Best fit') && !a.s.text().includes('Product Fit'), 'the list handed in, never the app\'s beside it');
+    assert.equal(btn(a.s, 'Save Win Reason').props.disabled, true, 'nothing picked, nothing to save');
+    a.s.press(btn(a.s, 'Price')); a.s.press(btn(a.s, 'Save Win Reason')); a.s.press(btn(a.s, 'Skip'));
+    assert.deepEqual(a.got, ['Price'], 'one answer: a second press says nothing more');
+    const b = dialog(); b.s.press(btn(b.s, 'Skip')); assert.deepEqual(b.got, ['']);
+    const c = dialog(); c.s.press(btn(c.s, 'Cancel')); assert.deepEqual(c.got, [null]);
+    const d = dialog(); d.s.press(d.s.one((n) => n.type === 'button' && n.props['aria-label'] === 'Close', '×')); assert.deepEqual(d.got, [null]);
+    const w = read('src/components/modals/WonReasonModal.jsx');
+    assert.ok(w.includes("useEscapeLayer(true, cancel, () => escapeBlocked('draggable') || !onTop());"), 'Escape is Cancel, while it is the window on top');
+    await settled(a.s.turns());
+    // The keys are the dialog's while it asks (the review): it takes the focus from the field the Save was pressed in — once it
+    // is placed: drawn hidden until then, a browser gives it none (seen in the browser, 21 Dec: the focus stayed on the page).
+    const focused = [];
+    let f = null;
+    const drawn = () => (f ? (f.one((n) => n.props?.role === 'dialog', 'the dialog').props.style.visibility === 'hidden' ? 'hidden' : 'placed') : 'before it was drawn');
+    f = mount(() => createElement(AppProvider, { value: { escapeBlocked: () => false } }, createElement(WonDialog, { oppName: 'Renewal', reasons: ['Price'], onAnswer() {} })),
+        { nodeOf: (type, props) => ({ addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ width: 480, height: 420 }), focus: () => focused.push(props.role === 'dialog' ? drawn() : type) }) });
+    await settled(f.turns());
+    assert.deepEqual(focused, ['placed'], 'REGRESSION: the dialog took the focus while drawn hidden, so the window under it kept it — typed keys went to its field, an Enter to its Save');
+});
+
+test('DW25 the window holds while it asks: its Cancel neither closes it nor asks to discard; an answer after an org switch sends nothing', async () => {
+    app().setRequestOrg('org_a');
+    const a = asker(), st = open(DEAL, { ctx: { askWonReason: a.askWonReason } });
+    pressWon(st); st.screen.submit();
+    const inert = () => st.screen.all((n) => n.type === 'div' && 'inert' in n.props && n.props.inert !== undefined).length;
+    assert.equal(inert(), 1, 'REGRESSION: the window took taps and keys under the open question (the review: on a phone it sent a second move)');
+    st.screen.press(st.screen.button('Cancel'));
+    assert.deepEqual([st.closed, st.confirms.length], [0, 0], 'REGRESSION: the window closed, or asked to discard, under the open question');
+    st.screen.press(st.screen.all((n) => n.props.onClick && st.screen.textOf(n) === 'Reopen').at(-1)); st.screen.submit();
+    assert.deepEqual([st.saves.length, a.asks.length], [0, 1], 'REGRESSION: a save of another stage went out while the question was open');
+    app().setRequestOrg('org_b');
+    a.asks[0].answer('Best fit'); await settled(st.screen.turns());
+    assert.equal(st.saves.length, 0, 'REGRESSION: a reason answered after an org switch sent the last org\'s deal');
+    assert.equal(inert(), 0, 'answered: the window is the member\'s again');
+    app().setRequestOrg('org_a');
+    pressWon(st); st.screen.submit(); a.asks[1].answer('Best fit'); await settled(st.screen.turns());
+    assert.equal(st.saves.length, 1, 'asked again once the answer is in');
+});
+
+// App's asker (askWonReason, answerWonReason and the effect after them), run: one question at a time, each answered once, and
+// one an org switch reset answered null — no save waits on a question gone.
+test('DW26 App asks one question at a time, answers it once, and answers null a question the org switch reset — RUN', async () => {
+    const src = read('src/App.jsx');
+    const from = src.indexOf('    const wonAskResolve = useRef(null);'), to = src.indexOf('    }, [wonReasonAsk]);');
+    assert.ok(from > 0 && to > from, 'the asker, in App.jsx');
+    assert.ok(src.includes('    const appContextValue = {') && src.indexOf('    const appContextValue = {') < src.indexOf('        wonReasonAsk, askWonReason, answerWonReason,'), 'the asker reaches the board, the deal window and the dialog, through the app context');
+    const build = new Function('useRef', 'useEffect', 'setWonReasonAsk', 'wonReasonAsk', `${src.slice(from, to)}    }, [wonReasonAsk]);\nreturn { askWonReason, answerWonReason };`);
+    const ref = { current: null }, effects = [];
+    let shown = 'unset';
+    const render = (open) => build(() => ref, (fx) => effects.push(fx), (v) => { shown = v; }, open);
+    const r = render(null);
+    const first = r.askWonReason('Renewal');
+    assert.deepEqual(shown, { oppName: 'Renewal' });
+    assert.equal(await settled(r.askWonReason('Beta')), null, 'a second question while one is open is answered null');
+    assert.deepEqual(shown, { oppName: 'Renewal' }, 'the open question stays');
+    effects.length = 0; render({ oppName: 'Renewal' }); effects.forEach((fx) => fx());
+    let early = 'pending'; first.then((v) => { early = v; });
+    await settled(Promise.resolve());
+    assert.equal(early, 'pending', 'a render while it is open answers nothing');
+    r.answerWonReason('Best fit');
+    assert.deepEqual([await settled(first), shown, ref.current], ['Best fit', null, null]);
+    const reset = r.askWonReason('Gamma');
+    effects.length = 0; render(null); effects.forEach((fx) => fx());   // the org switch: the state reset under it
+    assert.equal(await settled(reset), null, 'REGRESSION: a question the org switch reset never answered — its save waited for ever');
+    r.answerWonReason('late');
+    assert.equal(ref.current, null, 'a late answer finds nothing to answer');
+});
+
+// A window opened over another stands above it on a phone too (§0.386, the review): every window stood at z 600 there, so the
+// Closed Won reason drew under the deal window's taps where it did not cover it. A bundle of its own: no window open before.
+test('DW27 on a phone a window opened over another stands above it, its click catcher over the window under it; one step, never more', async () => {
+    page({ innerWidth: 375, innerHeight: 800 });
+    const { useDraggable } = bundleOf("export { useDraggable } from './src/hooks/useDraggable.js';");
+    const st = {};
+    const frame = (k) => function Frame() { st[k] = useDraggable(); st[k].containerRef.current ??= { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ width: 300, height: 400 }), offsetWidth: 300, offsetHeight: 400 }; return null; };
+    const zs = (k) => [st[k].dragContainerStyle.zIndex, st[k].clickCatcherStyle.zIndex, st[k].overlayStyle.zIndex];
+    const Deal = frame('deal'), Won = frame('won'), Third = frame('third');   // each one component, drawn again as itself
+    const deal = mount(() => createElement(Deal));
+    await settled(deal.turns());
+    assert.deepEqual(zs('deal'), [600, 599, 599], 'the first window: above the bottom bar, as before');
+    const won = mount(() => createElement(Won));
+    await settled(won.turns());
+    assert.deepEqual(zs('won'), [602, 601, 601], 'REGRESSION: at 600 the window under it took the taps it did not cover');
+    const third = mount(() => createElement(Third));
+    await settled(third.turns());
+    assert.deepEqual(zs('third'), [602, 601, 601], 'one step: no window climbs past the layers over the windows');
+    assert.deepEqual(zs('deal'), [600, 599, 599]);
 });
 
 test('DW9 the server keeps why a deal was won only while it is won, whichever save moves it', () => {
@@ -467,4 +626,5 @@ test('THE GUARD: the dead names are gone — a field or a prop nothing reads', (
     assert.ok(white(true, false) >= 0.9 && white(false, true) >= 0.7 && white(false, false) >= 0.45, `REGRESSION: a stage's name too dark for the dark panel: ${[white(true, false), white(false, true), white(false, false)]}`);
     // An empty "Reasons lost" in Settings says what the Closed Lost dialog offers meanwhile.
     assert.ok(read('src/Tabs/settings/salesProcess/FlatListDetail.jsx').includes("title=\"Reasons lost\" emptyNote={` Until you do, the app offers its own: ${DEFAULT_LOST_REASONS.join(', ')}.`}"));
+    assert.ok(read('src/Tabs/settings/salesProcess/FlatListDetail.jsx').includes("title=\"Reasons won\"  emptyNote={` Until you do, the app offers its own: ${DEFAULT_WON_REASONS.join(', ')}.`}"), 'Settings says what a win is offered while its list is empty (§0.386)');
 });

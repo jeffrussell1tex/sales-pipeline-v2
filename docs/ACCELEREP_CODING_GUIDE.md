@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b199** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b200** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4941,6 +4941,21 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b200. A Move To Closed Won Asks Why It Was Won (hard rule)
+
+**Origin (§0.386, 21 Dec 2026 — found at the browser check of 21 Dec, step 1: Jeff closed a deal won and "it never asked me for a reason won. It only popped up the spiff claim process"; Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back", "These eight", "Reason only", "Ask and offer SPIFF").** A deal could hold why it was won since §0.372, but only the deal window asked, by a select drawn when Won was pressed and none while the org's list was empty; a card dropped on Closed Won asked nothing.
+
+1. **Every move into Closed Won a member makes on a screen asks first** — the deal window's save that moves into it (`movesIntoWon`, src/utils/closeReasons.js: a new deal saved won, or Won pressed on a deal not stored won) and a drop on the board's Closed Won column. One dialog (WonReasonModal.jsx) asked through one asker (App.jsx `askWonReason`), one question at a time; it saves nothing of its own.
+2. **Its answers**: a reason, sent in the same request as the move; Skip (`''`), the move with no reason — and never a blank over a reason an earlier press of unknown end may have stored; Cancel (`null`, × and Escape too), nothing moved — the window open with everything typed, the card in its column. An org switch answers Cancel; an answer after one sends nothing.
+3. **The reasons are the org's "Reasons won"**, else the app's own eight while that list is empty (`wonReasonsOf`, `DEFAULT_WON_REASONS`); Settings names the eight while it is.
+4. **While it asks, the window under it is the dialog's** — inert, its saves refused, its close held — and the dialog takes the focus once placed: a window drawn hidden takes none. A board drop's answer takes the drop again from the deal as it stands then.
+5. **The SPIFF claim comes after the win lands**, a new deal's too (useOpportunities.js's create, `onDealWon`).
+6. **On a phone a window opened over another stands one step above it** (`windowZ`, useDraggable.js), its click catcher over the window under it; one step, never more.
+
+Left: OPEN_ITEMS "Left by §0.386" — a file's, an automation's and the API's wins ask nothing.
+
+THE GUARD: tests/deal-window.test.mjs DW7, DW9, DW21-DW27 (the window's ask, Skip, Cancel, the org switch, the window held, App's asker run, the dialog answered once and focused as drawn, the phone's order); tests/refusal-sweep.test.mjs (the board's drop: asked first; Cancel, Skip and a reason; a deal gone or won since; an org switch; the deal as it stands sent); tests/lead-convert.test.mjs (a new deal saved won offered the claim); tests/escape-order.test.mjs, tests/window-closes.test.mjs, tests/org-switch-reset.test.mjs, tests/activity-view.test.mjs (its layer, its close, its reset, the page held under it).
+
 ## 18b199. "All Open" Draws This Quarter's Wins on the Board (hard rule)
 
 **Origin (§0.385, 20 Dec 2026 — found at the grouped browser check, 20 Dec: two deals dragged to Closed Won in Jeff's Chrome were saved, the SPIFF prompt came up, and the column showed neither and totalled $0; Jeff, 20 Dec: "This quarter's wins").** The Pipeline tab's default view — "All open stages", no smart view — took every closed deal off the list the views draw (PipelineTab.jsx, since April 2026). The Kanban board draws a Closed Won column whatever the filter, so that column always read 0 and $0, and a deal dragged onto it was saved and vanished. Only a smart view ("Recently touched") or a Stage filter naming Closed Won showed a win.
@@ -5122,7 +5137,7 @@ THE GUARD: tests/leads-tab.test.mjs; tests/lead-claims-server.test.mjs; tests/in
 4. **A draft typed in a tab is held by the window, not the tab** (`useActivityDraft`), and the window's own Save stops at it, saying so, for a landed save closes the window.
 5. **A value typed is kept as typed and refused in words**, never cut to one that passes. The deal form is `noValidate`: the browser's own bubble stops a press before our words can.
 6. **A record made from another window comes back by id, once, for the record that asked** (`newContactSeed` → `madeContact`, each naming `forDeal`, both org-bound). The rail clears the seed and any kept draft when it closes.
-7. **Why a deal was won or lost comes from the org's lists by one rule** (src/utils/closeReasons.js): the app's own eight lost reasons only while the org has none, no reason of ours for a win. `won_reason` stands only while the stage is Closed Won, in the single save's `sanitize` and in the bulk write's own SQL.
+7. **Why a deal was won or lost comes from the org's lists by one rule** (src/utils/closeReasons.js): the app's own eight lost reasons only while the org has none, and since §0.386 its own eight won reasons too (§18b200). `won_reason` stands only while the stage is Closed Won, in the single save's `sanitize` and in the bulk write's own SQL.
 8. **A window is never larger than its screen** (`fitsScreen`, `keptOnScreen`, useDraggable.js), for every window that sizes itself by `useResizable`; it keeps the size asked for and takes it back. Nothing in a window's header scrolls sideways: the window's touch rule stops the swipe, so a narrow header wraps.
 9. **A press in a window is run, not read off the source** where it can be: tests/helpers/mounted.mjs mounts a component with no DOM, its effects run. Reach for it before pinning a line.
 

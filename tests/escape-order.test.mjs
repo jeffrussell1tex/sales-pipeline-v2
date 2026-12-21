@@ -226,7 +226,7 @@ const OPEN_AS = {
     activityDetail: '!!viewingActivity', taskRail: '!!taskRailId', activityRail: '!!showActivityModal',
     accountRail: '!!accountRailId', contactRail: '!!contactRailId',
     spiffClaim: '!!(showSpiffClaimModal && spiffClaimContext)', duePopup: '!!taskDuePopup', reminderPopup: '!!taskReminderPopup',
-    draggable: '!!(showModal || showUserModal || lostReasonModal || showCsvImportModal || showLeadImportModal)',
+    draggable: '!!(showModal || showUserModal || lostReasonModal || wonReasonAsk || showCsvImportModal || showLeadImportModal)',   // the won reason (§0.386)
     shortcuts: 'showShortcuts', quickLog: 'quickLogOpen', meetingPrep: '!!(meetingPrepOpen && meetingPrepEvent)',
     leadModal: 'showLeadModal', merge: '!!(mergeModal || contactMergeModal)',
     search: 'showSearchResults', profile: 'showProfilePanel', notifications: 'showNotifications', notes: '!!notesPopover',
@@ -266,6 +266,7 @@ const LAYERS = {
     showLeadModal: { name: 'leadModal', own: 'src/components/modals/LeadModal.jsx' },
     showLeadImportModal: { name: 'draggable', layer: 'src/components/modals/LeadImportModal.jsx' },
     lostReasonModal: { name: 'draggable', layer: 'src/components/modals/LostReasonModal.jsx' },
+    wonReasonAsk: { name: 'draggable', layer: 'src/components/modals/WonReasonModal.jsx' },   // §0.386
     confirmModal: { name: 'confirm', app: 'confirmModal' },
     promptModal: { name: 'prompt', app: 'promptModal' },
     blockedDeleteModal: { name: 'blockedDelete', layer: 'src/components/layout/ModalLayer.jsx' },

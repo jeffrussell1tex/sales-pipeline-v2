@@ -105,12 +105,12 @@ const hookShape = (src, hook, { lists = ['resets'], reset = 'resetAllOf(resets)'
     assert.ok(c.includes(`import { useOrgBoundState, resetAllOf } from '${from}';`), `${hook}: imports the hook`);
 };
 
-test('useModalState: every value is the org\'s — each modal, rail, confirm, undo, notice and reminder (57), none plain; what the reminders remember, a task completion\'s notices and the SPIFF pairs held (7) apart, which a layer\'s crash keeps', () => {
+test('useModalState: every value is the org\'s — each modal, rail, confirm, undo, notice and reminder (58), none plain; what the reminders remember, a task completion\'s notices and the SPIFF pairs held (7) apart, which a layer\'s crash keeps', () => {
     const src = read('src/hooks/useModalState.js');
     hookShape(src, 'useModalState', { lists: ['resets', 'remembered'], reset: 'resetAllOf([...resets, ...remembered])', from: './useOrgBoundState.js' });
     assert.ok(code(src).includes('        closeLayers: resetAllOf(resets),'), 'a layer\'s crash closes what is open and keeps what the reminders remember (§0.185)');
     const states = statesOf(src);
-    assert.equal(states.length, 57, 'the deal window\'s new contact came, its seed and the contact made (§0.372); the three flags of the modals the rails replaced are gone (§0.190), the four of the copies nothing reached (D8), and the three account values nothing read (D20); a task completion\'s notices came (§0.199), and the reminders snoozed and waiting their turn (§0.200); a new deal\'s starting values came (§0.253); the SPIFF pairs another member\'s claim holds came (§0.367)');
+    assert.equal(states.length, 58, 'the deal window\'s new contact came, its seed and the contact made (§0.372); the three flags of the modals the rails replaced are gone (§0.190), the four of the copies nothing reached (D8), and the three account values nothing read (D20); a task completion\'s notices came (§0.199), and the reminders snoozed and waiting their turn (§0.200); a new deal\'s starting values came (§0.253); the SPIFF pairs another member\'s claim holds came (§0.367); the Closed Won reason asked came (§0.386)');
     assert.deepEqual(states.filter((s) => s.list === 'remembered').map((s) => s.name), ['dismissedDueTodayAlerts', 'snoozedDueAlerts', 'dismissedReminders', 'snoozedReminders', 'taskReminderQueue', 'pressNotices', 'spiffPairsHeld'],
         'the alerts dismissed and snoozed, and the reminders fired: a crash that put them back brought every one back, with its chime; the reminders snoozed and waiting their turn, each come due at a minute that has passed (§0.200); and a task completion\'s notices, whose notes a crash would drop (§0.199); and the SPIFF pairs the server said are held, which a crash would offer again (§0.367)');
     assert.deepEqual(states.filter((s) => !s.bound).map((s) => s.name), [],

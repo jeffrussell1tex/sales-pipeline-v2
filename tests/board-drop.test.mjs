@@ -101,6 +101,8 @@ test('RUN: a board scrolled sideways — a column out of view takes no drop; a m
 test('the board hears the drag on the document while a deal of its own is dragged; no column holds a mouse drop', () => {
     const k = code(read('src/components/KanbanView.jsx'));
     assert.equal(count(k, "import { dropStageAtPoint } from '../utils/boardDrop.js';"), 1);
+    // Since §0.386 the drop is taken once more by itself, when the Closed Won reason is answered — never by a drag event.
+    assert.equal(count(k, 'handleKanbanDrop(toStage, reason, { oppId: drag.oppId, fromStage: now.stage });'), 1);
     assert.equal(count(k, '    const boardRef = React.useRef(null);\n    const dragRef = React.useRef(null);\n'), 1, 'refs that live as long as the board');
     assert.equal(count(k, '    dragRef.current = { drawn: visibleStages, listed: dropStagesOf(stages), over: setKanbanDragOver, drop: handleKanbanDrop, end: setKanbanDragging };'), 1, 'the columns as drawn and the org\'s list (§0.299), read fresh each drag event');
     const fx = k.slice(k.indexOf('    React.useEffect(() => {\n        if (!kanbanDragging) return undefined;'), k.indexOf('    }, [kanbanDragging]);'));
@@ -127,7 +129,7 @@ test('the board hears the drag on the document while a deal of its own is dragge
     assert.ok(!/\n {12}[{<]/.test(boardOpen.slice(boardOpen.indexOf('}}>'))), 'nothing before the map inside the board');
     // One drop, one PUT: no element holds a mouse drop handler of its own.
     for (const x of ['onDragOver={', 'onDrop={', 'onDragLeave={', 'onDragEnter={', 'onTouchStart={', 'onTouchMove={', 'onTouchEnd={']) assert.equal(count(k, x), 0, `REGRESSION (§0.312): ${x} — a column's would take a drop the document's handler takes too`);
-    assert.equal(count(k, 'handleKanbanDrop('), 0, 'the mouse and the finger both go through dragRef (§0.374)');
+    assert.equal(count(k, 'handleKanbanDrop('), 1, 'the mouse and the finger both go through dragRef (§0.374); the one call is the drop taken again when the Closed Won reason is answered (§0.386, above)');
 });
 
 test('the suites: this file is graded by the harness', () => {
