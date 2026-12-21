@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b195** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b196** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b196. A Merged-Away Record's Rail Says So And Leads To The One It Was Merged Into; Lookups Read Live Records First (hard rule)
+
+**Origin (§0.382, 21 Dec 2026 — the batch plan's step 45, its merged-away items: OPEN_ITEMS §4.7 "A merged-away account's rail says nothing of the merge, and four routes still open one", "A merged-away contact's rail prefills itself into every Log button and + Add Task", "A record matched by name or email can be a merged-away one" (its client screens), §4.4 "Left by §0.339" (f), §4.2 "Left by §0.381" (b); Jeff, 18 Oct, D10: "Approve; fix the list"; 20 Dec: "Keep fixing items that you can").** A merged-away account or contact stays in the app's whole lists, so links name the record it was merged into through it (§18b101) — and the rails drew one as live: its own name over the survivor's counts and deals, its Edit and Save (an edit landed on a row no list shows), a contact's Log buttons and + Add Task prefilled with it. Four ways reached one: the account rail's "Open existing" (its near-name check read the whole list, a merged-away name offered with Create anyway), the contact's Company chip where the survivor is outside the list, Back to a parent merged away, and a rail open when its record was merged elsewhere and the list read again. The lead window's duplicate line named the first contact of an address, merged away too.
+
+1. **A merged-away record's rail says so** (`mergedRecordOf`, src/utils/pickLink.js): "“Acme” was merged into “Acme Corp”." with an Open “Acme Corp” button — the live record it was merged into, followed through later merges while the list holds it (`survivorOf`). One the member's list lacks, or a chain that leaves the list, loops or names none, is "… was merged into another account." with no button: a record the member can't open is never named (§18b101 rule 3, §18b192).
+2. **It is neither drawn as live nor edited**: in view, its words in place of the tabs — no counts, Prep, Edit, Log buttons, + Log Activity, + Add Task or Documents, so nothing new is prefilled with it (§18b91 rule 5 kept by withholding); a rail editing a record that is merged meanwhile holds Save, says so above the form (`mergedSaveWords`) and keeps the typing, and its handler refuses whatever presses it. Checked against the list as it stands, every render — not only how the rail was opened.
+3. **Every way in follows the merge**: Back's parent from an account opened anew is its parent by id where the list holds it, one merged away as the record it was merged into, else none (`parentStackOf`, App.jsx's opener); the account rail's near names for a new account are live accounts only (`nearNameAccounts`) — a merged-away one of a near name offered as the record it was merged into, once, saying "“Zenith Labs” was merged into it" when only that name is near; never the new account's own row; so Open existing never opens a merged-away rail and Create anyway is never offered on a name only a merged-away account had. The Company chip's fallback lands on the rail that says so.
+4. **A lookup by address reads a live contact first** (`contactOfEmail`, the lead window's duplicate line): a live contact of the address, in any case; else the one contact merged-away ones of it were merged into; two such, neither.
+5. **The server is not this rule's**: a PUT onto a merged-away row is still accepted (the batch plan's step 46, `4.8/stale-put-merged-away`); this rule holds the screens.
+
+Left: OPEN_ITEMS "Left by §0.382".
+
+THE GUARD: tests/merged-rails.test.mjs (the five rules run on merged-away rows, chains and a survivor outside the list; both rails mounted — merged in view, merged while editing; the near-name warning and Open existing mounted, a create answered with nothing proved; the lead window's finder run as written); tests/merged-away-lists.test.mjs (`mergedRecordOf` and `nearNameAccounts` resolvers, App's opener named, the lead window's read named).
 
 ## 18b195. A Contact Edit Sends Only What Changed; A Contact The List Lacks Is Said, Never Saved (hard rule)
 

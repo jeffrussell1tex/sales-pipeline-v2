@@ -61,6 +61,7 @@ import { csvFile } from './utils/csvCells.js';   // the one CSV rule (state §0.
 import { recordExport } from './utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
 import { pressNoticeOf } from './utils/pressNotice.js';
 import { mayOfferClaim, claimableSpiffsOf } from './utils/spiffClaims.js';   // who is offered a won deal's SPIFF claim, and which (state §0.367)
+import { parentStackOf } from './utils/pickLink.js';   // Back's parent: one the list holds, a merged-away one as its survivor (state §0.382)
 
 
 function App() {
@@ -1818,7 +1819,7 @@ loadMyProfile(organization?.id || null);
     const openContactRail = (c) => { if (c) { setContactRailId(c.id); setContactRailMode('view'); } else { setContactRailId(null); } };
     // A sub-account's parent is stacked for Back only when the list holds it (§0.379): a rep's search reached a sub-account
     // whose parent she cannot open, and Back drew an empty account.
-    const openAccountRail = (a) => { if (a) { setRailStack(a.parentAccountId && accounts.find(p => p.id === a.parentAccountId) ? [{ type: 'account', id: a.parentAccountId, mode: 'view' }] : []); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };
+    const openAccountRail = (a) => { if (a) { setRailStack(parentStackOf(a, accounts)); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };
 
     // Meeting prep for a record (state §0.187): a contact's, an account's or a deal's Prep
     // opens the panel on that deal, over the record it was opened from — the meeting named

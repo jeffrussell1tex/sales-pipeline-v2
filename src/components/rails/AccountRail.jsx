@@ -12,6 +12,7 @@ import AccountPicker from './AccountPicker';
 import HiddenLink from './HiddenLink';
 import { parentChoices, parentNote, parentLeftOut, typedParentRefusal } from '../../utils/accountParent.js';
 import { resolveLink, linkRefusal, unarchived, HIDDEN_ACCOUNT, renameTwinOf, nameTakenWords } from '../../utils/pickLink.js';
+import { mergedRecordOf, mergedSaveWords, nearNameAccounts } from '../../utils/pickLink.js';   // a merged-away account said, near names live (state §0.382)
 import { employeesShown } from '../../utils/accountFacts.js';   // its own column (§0.377)
 import { accountLinks, belongsToAccount, dealOpen } from '../../utils/accountRecords.js';
 import { COLUMN_MAX } from '../../utils/columnFit.js';   // the typed fields' lengths (state §0.335)
@@ -192,6 +193,10 @@ export default function AccountRail() {
     // An account the list does not hold (§0.379): deleted, given to another member, or a parent this member cannot open —
     // said in words, never drawn as a blank account, and an edit of it never sent.
     const gone = !isNew && !account;
+    // A merged-away account (§0.382; Jeff, 18 Oct, D10: "Approve; fix the list"): said, leading to the account it was merged
+    // into — never drawn as live, its counts the survivor's, nor edited onto a row no list shows. `held`: either.
+    const merged = mergedRecordOf(account, accounts, { noun: 'account' });
+    const held = gone || !!merged;
 
     // ── Form state ────────────────────────────────────────────────────────────
     const [formData,          setFormData]          = useState(EMPTY_ACCOUNT);
@@ -353,38 +358,15 @@ export default function AccountRail() {
         setDirty(true);
     }, []);
 
-    // Fuzzy duplicate check
-    const normalize = s => (s || '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-
-    const checkDuplicate = (name) => {
-        const inputNorm = normalize(name);
-        if (!inputNorm) return null;
-        const candidates = (accounts || []).filter(a => {
-            if (account && a.id === account.id) return false;
-            const aNorm = normalize(a.name);
-            if (!aNorm) return false;
-            if (aNorm === inputNorm) return true;
-            if (aNorm.includes(inputNorm) || inputNorm.includes(aNorm)) return true;
-            const longer = Math.max(aNorm.length, inputNorm.length);
-            if (longer <= 6) return false;
-            let dp = Array.from({ length: inputNorm.length + 1 }, (_, i) => i);
-            for (let j = 1; j <= aNorm.length; j++) {
-                let prev = j;
-                for (let i = 1; i <= inputNorm.length; i++) {
-                    const val = aNorm[j-1] === inputNorm[i-1] ? dp[i-1] : 1 + Math.min(dp[i-1], dp[i], prev);
-                    dp[i-1] = prev; prev = val;
-                }
-                dp[inputNorm.length] = prev;
-            }
-            return dp[inputNorm.length] <= 2;
-        });
-        return candidates.length > 0 ? candidates : null;
-    };
+    // Live accounts only (§0.382): a merged-away one of a near name is offered as the account it was merged into, and Open
+    // existing never opens a merged-away rail; the new account's own row is never its own near name.
+    const checkDuplicate = (name) => nearNameAccounts(name, accounts, isNew ? formData.id : account?.id);
 
     const handleSave = async () => {
         setSaveError(null);
         setAccountModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
         if (gone) { setSaveError(ACCOUNT_GONE_SAVE_WORDS); return; }   // never sent: a create of its id read as saved (§0.379)
+        if (merged) { setSaveError(mergedSaveWords(merged)); return; }   // never sent onto a row no list shows (§0.382)
         // The owner by id (§0.368): a pick and the owner it opened on; a create's name blank; an edit whose Owner nobody touched
         // names neither owner key — the account's owner stands as stored (a rail opened before another's reassignment never
         // writes it back; F-13).
@@ -656,7 +638,7 @@ export default function AccountRail() {
             </div>
 
             {/* ── Quick stats bar (view mode only) ──────────────────────────── */}
-            {!isEditing && account && (
+            {!isEditing && account && !merged && (
                 <div style={{ display: 'flex', background: T.surface2, borderBottom: `1px solid ${T.border}`, flexShrink: 0 }}>
                     {[
                         { label: 'CONTACTS',    value: shownContacts.length },
@@ -691,13 +673,13 @@ export default function AccountRail() {
                 </div>
             )}
 
-            {!isEditing && account && showPrepPick && openOpps.length > 1 && (
+            {!isEditing && account && !merged && showPrepPick && openOpps.length > 1 && (
                 <DealPrepPicker deals={openOpps}
                     onPick={(d) => { setShowPrepPick(false); if (openMeetingPrep) openMeetingPrep(`Meeting with ${account.name}`, d.id); }}/>
             )}
 
             {/* ── Sub-tabs ───────────────────────────────────────────────────── */}
-            {!(gone && !isEditing) && <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
+            {!(held && !isEditing) && <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
                 {tabBtn('general', 'General')}
                 {tabBtn('details', 'Details')}
                 {!isNew && tabBtn('people', 'People')}
@@ -722,14 +704,26 @@ export default function AccountRail() {
                         {isEditing ? ACCOUNT_GONE_SAVE_WORDS : ACCOUNT_GONE_WORDS}
                     </div>
                 )}
-                {!(gone && !isEditing) && (<>
+                {/* A merged-away account (§0.382): its words and the account it was merged into, in place of the tabs; editing,
+                    above the form, Save held. */}
+                {merged && (
+                    <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: T.inkMid, fontFamily: T.sans }}>
+                        {isEditing ? mergedSaveWords(merged) : merged.words}
+                        {!isEditing && merged.survivor && (
+                            <div><button onClick={() => { if (railHeld()) return; setAccountRailId(merged.survivor.id); setAccountRailMode('view'); }} style={{ marginTop: 8, padding: '4px 10px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
+                                Open “{merged.survivor.name}”
+                            </button></div>
+                        )}
+                    </div>
+                )}
+                {!(held && !isEditing) && (<>
 
                 {/* Duplicate warning */}
                 {dupWarning && (
                     <div style={{ background: `${T.warn}18`, border: `1px solid ${T.warn}40`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12 }}>
                         <div style={{ fontWeight: 700, color: T.warn, fontSize: 12, marginBottom: 4 }}>{dupWarning.some((d) => d.taken) ? `⚠ ${nameTakenWords({ name: dupWarning[0].name, canOpen: true })}` : `⚠ Similar account${dupWarning.length > 1 ? 's' : ''} found`}</div>
                         {dupWarning.slice(0, 3).map(d => (
-                            <div key={d.id} style={{ fontSize: 12, color: T.warn, marginBottom: 2 }}><strong>{d.name}</strong>{d.verticalMarket ? ` · ${d.verticalMarket}` : ''}</div>
+                            <div key={d.id} style={{ fontSize: 12, color: T.warn, marginBottom: 2 }}><strong>{d.name}</strong>{d.mergedName ? ` — “${d.mergedName}” was merged into it` : ''}{d.verticalMarket ? ` · ${d.verticalMarket}` : ''}</div>
                         ))}
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                             <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, ownerPick, verticalSearch, repSearch, territorySearch, parentSearch, customerTypeInput, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'account', id: accountRailId, mode: accountRailMode }]); setAccountRailId(d.id); setAccountRailMode('view'); }}
@@ -1143,7 +1137,7 @@ export default function AccountRail() {
                         style={{ padding: '8px 16px', background: T.surface2, color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans, marginLeft: 'auto' }}>
                         Discard
                     </button>
-                    <button onClick={handleSave} disabled={accountModalSaving || gone}
+                    <button onClick={handleSave} disabled={accountModalSaving || held}
                         style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: accountModalSaving ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: accountModalSaving ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {accountModalSaving && <span style={{ width: 12, height: 12, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
                         {accountModalSaving ? 'Saving…' : isNew ? 'Create Account' : 'Save Changes'}

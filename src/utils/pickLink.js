@@ -375,3 +375,83 @@ export function heldAccountOption(id, accounts) {
         ? { label: `${name} (merged into ${into.name})`, note: `“${name}” was merged into “${into.name}” — pick “${into.name}”, or “— Not linked —”, and save.` }
         : { label: `${name} (merged into another account)`, note: `“${name}” was merged into another account — pick another, or “— Not linked —”, and save.` };
 }
+
+// ── The merged-away rails and lookups (state §0.382; guide §18b196; Jeff, 18 Oct, D10: "Approve; fix the list") ──────────
+// A merged-away record stays in the app's whole lists, so links name its survivor through it; a rail or a lookup that lands on
+// one says so and leads to the record it was merged into, never draws it as live.
+
+// The words a merged-away record's rail says, and where they lead: null for a live record or none; else { survivor, words } —
+// the live record it was merged into while `records` holds it (survivorOf), "“Acme” was merged into “Acme Corp”."; else
+// "“Acme” was merged into another account." `labelOf` names a record (a contact's full name).
+export function mergedRecordOf(record, records, { noun = 'account', labelOf = (r) => r?.name } = {}) {
+    if (!isMergeArchived(record)) return null;
+    const survivor = survivorOf(record, records);
+    const name = String(labelOf(record) ?? '').trim();
+    const who = name ? `“${name}”` : `This ${noun}`;
+    const into = survivor ? String(labelOf(survivor) ?? '').trim() : '';
+    return { survivor, words: survivor ? `${who} was merged into ${into ? `“${into}”` : `another ${noun}`}.` : `${who} was merged into another ${noun}.` };
+}
+// An edit whose record was merged away while open: never sent (a save landed on a row no list shows), the typing kept.
+export const mergedSaveWords = (merged) => `Not saved — ${merged?.words ?? ''} Copy anything you typed before you close.`;
+
+// What the rail's Back returns to from an account opened anew (state §0.379, §0.382): its parent where the list holds it — one
+// merged away, the account it was merged into while the list holds that live — never the account itself; else nothing.
+export function parentStackOf(account, accounts) {
+    const pid = idOf(account?.parentAccountId);
+    if (!pid) return [];
+    const list = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
+    const parent = list.find((x) => idOf(x.id) === pid) || null;
+    const live = parent ? survivorOf(parent, list) : null;
+    return live && idOf(live.id) !== idOf(account.id) ? [{ type: 'account', id: live.id, mode: 'view' }] : [];
+}
+
+// The account rail's "Similar account found" for a new account's name (state §0.382): every LIVE account whose name is near it
+// — the same letters and digits, one inside the other, or two edits apart past six — a merged-away one as the account it was
+// merged into while the list holds it live, each once — one near only by a merged-away name carries that name (`mergedName`), so
+// the warning says why it is offered; never the new account's own row (`selfId`: a create that landed, the list read since).
+// null when none.
+const nearKey = (s) => String(s ?? '').toLowerCase().trim().replace(/[^a-z0-9]/g, '');
+function nearName(a, b) {
+    if (!a || !b) return false;
+    if (a === b || a.includes(b) || b.includes(a)) return true;
+    if (Math.max(a.length, b.length) <= 6) return false;
+    const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let j = 1; j <= a.length; j++) {
+        let prev = j;
+        for (let i = 1; i <= b.length; i++) {
+            const val = a[j - 1] === b[i - 1] ? dp[i - 1] : 1 + Math.min(dp[i - 1], dp[i], prev);
+            dp[i - 1] = prev; prev = val;
+        }
+        dp[b.length] = prev;
+    }
+    return dp[b.length] <= 2;
+}
+export function nearNameAccounts(name, accounts, selfId = null) {
+    const key = nearKey(name);
+    if (!key) return null;
+    const list = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
+    const out = new Map();
+    for (const a of list) {
+        if (!nearName(nearKey(a.name), key)) continue;
+        const live = survivorOf(a, list);
+        if (!live || (selfId && idOf(live.id) === idOf(selfId))) continue;
+        const liveKey = idOf(live.id);
+        if (live === a) out.set(liveKey, live);   // near by its own name: itself
+        else if (!out.has(liveKey)) out.set(liveKey, { ...live, mergedName: String(a.name ?? '') });   // near only by a name merged into it: said
+    }
+    return out.size ? [...out.values()] : null;
+}
+
+// The contact an email address names, for the lead window's duplicate line (state §0.382): a live contact of the address first;
+// else the one live contact a merged-away one of it was merged into; else none. The address read in lower case, as the window
+// reads the one typed.
+export function contactOfEmail(email, contacts) {
+    const key = String(email ?? '').toLowerCase();
+    if (!key) return null;
+    const list = Array.isArray(contacts) ? contacts.filter(Boolean) : [];
+    const of = list.filter((c) => String(c.email ?? '').toLowerCase() === key);
+    const live = of.find((c) => !isMergeArchived(c));
+    if (live) return live;
+    const survivors = new Map(of.map((c) => survivorOf(c, list)).filter(Boolean).map((s) => [idOf(s.id), s]));
+    return survivors.size === 1 ? survivors.values().next().value : null;
+}

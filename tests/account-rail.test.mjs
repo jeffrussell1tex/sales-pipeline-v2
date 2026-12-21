@@ -19,7 +19,7 @@ import { accountSeedOf, accountSaveOf, untouchedAccountFields, ACCOUNT_GONE_SAVE
 import { leaveOut, sentBody, shownRow } from '../src/utils/leaveOut.js';
 import { currentOwnerOf } from '../src/utils/storage.js';
 import { refusalWords, heardRefusal, maybeSaid, landedBefore, failureWords } from '../src/utils/refusalWords.js';
-import { HIDDEN_ACCOUNT } from '../src/utils/pickLink.js';
+import { HIDDEN_ACCOUNT, parentStackOf } from '../src/utils/pickLink.js';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 let built;
@@ -246,11 +246,10 @@ test('AR4 a rail on an account the list does not hold says so: its own header, o
     for (const name of ['General', 'Details', 'People', 'Activity', 'Edit']) assert.equal(st.screen.all((n) => n.type === 'button' && st.screen.textOf(n) === name).length, 0, name);
     st.screen.press(st.screen.button('← Back'));
     assert.deepEqual([st.id, st.stack], ['a1', []]);
-    // App's opener stacks a parent only when the list holds it (App is not mounted: its one line, and the rule run).
-    const appSrc = read('src/App.jsx');
-    const line = "setRailStack(a.parentAccountId && accounts.find(p => p.id === a.parentAccountId) ? [{ type: 'account', id: a.parentAccountId, mode: 'view' }] : []);";
-    assert.ok(appSrc.includes(line));
-    const stackOf = (accounts, a) => { let s; new Function('setRailStack', 'accounts', 'a', line)((v) => { s = v; }, accounts, a); return s; };
+    // App's opener stacks a parent only when the list holds it (App is not mounted: its one line, and the rule run — one merged
+    // away is its survivor's, §0.382, tests/merged-rails.test.mjs MR1).
+    assert.ok(read('src/App.jsx').includes("setRailStack(parentStackOf(a, accounts));"));
+    const stackOf = (accounts, a) => parentStackOf(a, accounts);
     assert.deepEqual(stackOf([], { parentAccountId: 'p' }), [], 'REGRESSION (§0.379): a parent the member cannot open stacked for Back');
     assert.deepEqual(stackOf([{ id: 'p' }], { parentAccountId: 'p' }), [{ type: 'account', id: 'p', mode: 'view' }]);
     assert.deepEqual(stackOf([{ id: 'p' }], { parentAccountId: null }), []);

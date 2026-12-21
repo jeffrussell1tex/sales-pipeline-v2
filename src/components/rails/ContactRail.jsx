@@ -14,6 +14,7 @@ import HiddenLink from './HiddenLink';
 import { HIDDEN_ACCOUNT } from '../../utils/pickLink.js';
 import { unreadWords } from '../../utils/listLoads.js';
 import { standsFor } from '../../utils/pickLink.js';
+import { mergedRecordOf, mergedSaveWords } from '../../utils/pickLink.js';   // a merged-away contact said (state §0.382)
 import { NO_LINK, contactSeed, contactCompany, linkedAccount, contactLogContext, outOfList } from '../../utils/railLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
 import { contactSeedOf, contactSaveOf, untouchedContactFields, CONTACT_GONE_SAVE_WORDS, CONTACT_GONE_WORDS, HIDDEN_CONTACT } from '../../utils/contactForm.js';   // send only what changed (§0.381)
@@ -28,6 +29,9 @@ import OwnerSelect from '../ui/OwnerSelect.jsx';
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+// A contact's name as the merged-away words say it (§0.382): first and last, either alone.
+const contactNameOf = (c) => [c?.firstName, c?.lastName].filter(Boolean).join(' ');
 
 function initials(first, last) {
     return ((first?.[0] || '') + (last?.[0] || '')).toUpperCase() || '?';
@@ -214,8 +218,12 @@ export default function ContactRail() {
     const isOpen    = !!contactRailId;
     const isEditing = contactRailMode === 'edit' || contactRailMode === 'new';
     // A contact the list does not hold — deleted, given to another member, or never this member's (§0.381). A merged-away
-    // contact stays in the list (its survivor's links read through it): its rail is the batch plan's step 45, next.
+    // contact stays in the list (its survivor's links read through it): `merged`, below (§0.382).
     const gone = !isNew && !contact;
+    // A merged-away contact (§0.382; D10): said, leading to the contact it was merged into — never drawn as live, its Log
+    // buttons and + Add Task never prefilled with it, nor edited onto a row no list shows. `held`: either.
+    const merged = mergedRecordOf(contact, contacts, { noun: 'contact', labelOf: contactNameOf });
+    const held = gone || !!merged;
 
     // ── Form state ────────────────────────────────────────────────────────────
     const [formData,        setFormData]        = useState(EMPTY_CONTACT);
@@ -372,6 +380,7 @@ export default function ContactRail() {
         setContactModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
         // A contact the list no longer holds is never sent: it went as a new contact of its own id (§0.381).
         if (gone) { setSaveError(CONTACT_GONE_SAVE_WORDS); return; }
+        if (merged) { setSaveError(mergedSaveWords(merged)); return; }   // never sent onto a row no list shows (§0.382)
         // A pick is saved as the record picked (state §0.198). Company saves what it shows: the
         // contact's stored company and link, exactly, when nobody touched it (a legacy company
         // no account has, a link outside a rep's list); the account it holds while its text
@@ -629,7 +638,7 @@ export default function ContactRail() {
             </div>
 
             {/* ── Quick-action bar (view mode only) ─────────────────────────── */}
-            {!isEditing && contact && (
+            {!isEditing && contact && !merged && (
                 <div style={{ display: 'flex', gap: 8, padding: '10px 16px', background: T.surface2, borderBottom: `1px solid ${T.border}`, flexShrink: 0 }}>
                     {contact.email && emailTemplates.length === 0 && (
                         <a href={mailtoHref(contact.email)} onClick={() => openCommLog('Email')}
@@ -674,7 +683,7 @@ export default function ContactRail() {
                     </button>
                 </div>
             )}
-            {!isEditing && contact && contact.email && showTemplates && emailTemplates.length > 0 && (
+            {!isEditing && contact && !merged && contact.email && showTemplates && emailTemplates.length > 0 && (
                 <TemplatePicker contact={contact} templates={emailTemplates} ctx={mergeCtx}
                     onBlank={() => { setShowTemplates(false); openCommLog('Email'); }}
                     onPick={(t, r) => {
@@ -682,13 +691,13 @@ export default function ContactRail() {
                         openCommLog('Email', { notes: `Template: ${t.name}${r.subject ? ` — ${r.subject}` : ''}` });
                     }}/>
             )}
-            {!isEditing && contact && showPrepPick && openOpps.length > 1 && (
+            {!isEditing && contact && !merged && showPrepPick && openOpps.length > 1 && (
                 <DealPrepPicker deals={openOpps}
                     onPick={(d) => { setShowPrepPick(false); if (openMeetingPrep) openMeetingPrep(`Meeting with ${fullName}`, d.id); }}/>
             )}
 
             {/* ── Sub-tabs ───────────────────────────────────────────────────── */}
-            {!(gone && !isEditing) && <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
+            {!(held && !isEditing) && <div style={{ display: 'flex', borderBottom: `1px solid ${T.border}`, background: T.surface, flexShrink: 0 }}>
                 {tabBtn('primary', 'Primary Info')}
                 {tabBtn('additional', 'Additional Info')}
                 {!isNew && tabBtn('activity', 'Activity')}
@@ -711,7 +720,17 @@ export default function ContactRail() {
                         {isEditing ? CONTACT_GONE_SAVE_WORDS : CONTACT_GONE_WORDS}
                     </div>
                 )}
-                {!(gone && !isEditing) && (<>
+                {merged && (
+                    <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: T.inkMid, fontFamily: T.sans }}>
+                        {isEditing ? mergedSaveWords(merged) : merged.words}
+                        {!isEditing && merged.survivor && (
+                            <div><button onClick={() => { if (railHeld()) return; setContactRailId(merged.survivor.id); setContactRailMode('view'); }} style={{ marginTop: 8, padding: '4px 10px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
+                                Open “{contactNameOf(merged.survivor)}”
+                            </button></div>
+                        )}
+                    </div>
+                )}
+                {!(held && !isEditing) && (<>
                 {/* ── Duplicate warning ─────────────────────────────────────── */}
                 {dupWarning && (
                     <div style={{ background: `${T.warn}18`, border: `1px solid ${T.warn}40`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12 }}>
@@ -1120,7 +1139,7 @@ export default function ContactRail() {
                         style={{ padding: '8px 16px', background: T.surface2, color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans, marginLeft: 'auto' }}>
                         Discard
                     </button>
-                    <button onClick={handleSave} disabled={contactModalSaving || checkingDup || gone}
+                    <button onClick={handleSave} disabled={contactModalSaving || checkingDup || held}
                         style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: (contactModalSaving || checkingDup) ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: (contactModalSaving || checkingDup) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {(contactModalSaving || checkingDup) && <span style={{ width: 12, height: 12, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
                         {contactModalSaving ? 'Saving…' : checkingDup ? 'Checking…' : isNew ? 'Create Contact' : 'Save Changes'}

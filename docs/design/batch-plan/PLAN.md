@@ -59,7 +59,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
 | 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
 | 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
-| 45 | Merged-away rails and lookups — **the contact rail's stale save built 21 Dec (§0.381; harness deferred); the merged-away rails next** | Claude | L | 8 |
+| 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
 | 46 | Account deletes and Undo | Claude | L | 9 |
 | 47 | Contact merge moves every link | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
@@ -895,14 +895,14 @@ After: Account rail, its stale save and twin account names.
 
 From Jeff: The stale-screen answer (asked in the deal window batch). Decided 15 Dec: ANSWERS-2.md Q9 A.
 
-- `4.7/match-by-name-live-first-client` — Lookups by name or email can land on a merged-away twin; match live records first (client screens) *(§4.7 line 4730)*
-- `4.7/merged-account-rail-routes` — A merged-away account's rail draws it as live with Edit, and four routes still open one *(§4.7 line 4762)*
-- `4.7/merged-contact-rail-check` — A merged-away contact's rail is as silent; which routes still reach it was not re-read *(§4.7 line 4790)*
-- `4.7/merged-contact-rail-prefills` — A merged-away contact's rail prefills itself into every Log button and + Add Task *(§4.7 line 4346)*
+- `4.7/match-by-name-live-first-client` — Lookups by name or email can land on a merged-away twin; match live records first (client screens) *(§4.7 line 4730)* — **done in §0.382** (the Contacts tab and meeting prep since §0.339)
+- `4.7/merged-account-rail-routes` — A merged-away account's rail draws it as live with Edit, and four routes still open one *(§4.7 line 4762)* — **done in §0.382** (the task rail's stack pop waits for Jeff)
+- `4.7/merged-contact-rail-check` — A merged-away contact's rail is as silent; which routes still reach it was not re-read *(§4.7 line 4790)* — **done in §0.382**
+- `4.7/merged-contact-rail-prefills` — A merged-away contact's rail prefills itself into every Log button and + Add Task *(§4.7 line 4346)* — **done in §0.382**
 - `4.2/stale-contact-rail` — Contact rail sends the whole row: stale owner (re-claim of a row unassigned since) and org-chart lists go back *(§4.2 line 1923)* Decided 15 Dec: ANSWERS-2.md Q9 A. — **done in §0.381**
-- `4.2/log-activity-merged-survivor` — Log Activity from a contact whose account was merged into one the caller's list lacks: untouched Company refused, picker offers Create (would remake survivor) *(§4.2 line 1980)*
-- `4.2/merged-line-names-survivor` — The "merged" line does not name the survivor *(§4.2 line 1985)*
-- `4.4/merged-rail-survivor` — A merged-away account's rail reads its survivor's records *(§4.4 line 3310 (Left by §0.339 (f)))*
+- `4.2/log-activity-merged-survivor` — Log Activity from a contact whose account was merged into one the caller's list lacks: untouched Company refused, picker offers Create (would remake survivor) *(§4.2 line 1980)* — **waits for Jeff** (OPEN_ITEMS "Left by §0.382" (a))
+- `4.2/merged-line-names-survivor` — The "merged" line does not name the survivor *(§4.2 line 1985)* — **waits for Jeff** (OPEN_ITEMS "Left by §0.382" (a))
+- `4.4/merged-rail-survivor` — A merged-away account's rail reads its survivor's records *(§4.4 line 3310 (Left by §0.339 (f)))* — **done in §0.382** (it reads none: its words in place of the tabs)
 
 ### 46. Account deletes and Undo
 

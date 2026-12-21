@@ -5,6 +5,7 @@ import { readRefusal, failureWords, landedBefore, maybeSaid, writeRefusal } from
 import { T } from '../../tokens.js';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
 import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/ownerPicks.js';
+import { contactOfEmail } from '../../utils/pickLink.js';   // a live contact of the address first (§0.382)
 
 // ── Design tokens ─────────────────────────────────────────────
 
@@ -90,9 +91,8 @@ function findDuplicate(form, leads, contacts) {
 
     // Check contacts
     if (email) {
-        const contactMatch = (contacts || []).find(c =>
-            (c.email||'').toLowerCase() === email
-        );
+        // A live contact of the address, else the one a merged-away one was merged into — never the merged-away name (§0.382).
+        const contactMatch = contactOfEmail(email, contacts);
         if (contactMatch) return { type: 'contact', record: contactMatch, label: ((contactMatch.firstName||'') + ' ' + (contactMatch.lastName||'')).trim() || 'Contact', company: contactMatch.company || '' };
     }
 

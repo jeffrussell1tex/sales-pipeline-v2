@@ -48,7 +48,7 @@ test('the contact rail: Prep opens the one open deal, offers the list when there
     assert.ok(prep.includes('if (openOpps.length > 1) { setShowPrepPick(v => !v); setShowTemplates(false); return; }'), 'more than one: the list — the email templates closed');
     assert.ok(prep.includes('if (openMeetingPrep) openMeetingPrep(`Meeting with ${fullName}`, openOpps[0].id);'), 'one: the panel on it');
     assert.ok(prep.includes("📋 Prep{openOpps.length > 1 ? ' ▾' : ''}"), 'a list says so');
-    assert.ok(src.includes('{!isEditing && contact && showPrepPick && openOpps.length > 1 && (\n                <DealPrepPicker deals={openOpps}'), 'the list: the open deals');
+    assert.ok(src.includes('{!isEditing && contact && !merged && showPrepPick && openOpps.length > 1 && (\n                <DealPrepPicker deals={openOpps}'), 'the list: the open deals');
     assert.ok(src.includes('onPick={(d) => { setShowPrepPick(false); if (openMeetingPrep) openMeetingPrep(`Meeting with ${fullName}`, d.id); }}/>'), 'the deal picked');
     assert.ok(src.includes('    useEffect(() => { setShowPrepPick(false); }, [contactRailId]);'), 'closed when the rail shows another contact');
     assert.ok(src.includes('onClick={() => { setShowTemplates(v => !v); setShowPrepPick(false); }}'), 'Email ▾ closes the list: one list at a time');
@@ -65,7 +65,7 @@ test('the account rail: the same, in the strip beside Edit — the actions take 
     assert.ok(strip.includes('if (openOpps.length > 1) { setShowPrepPick(v => !v); return; }'), 'more than one: the list');
     assert.ok(strip.includes('if (openMeetingPrep) openMeetingPrep(`Meeting with ${account.name}`, openOpps[0].id);'), 'one: the panel on it');
     assert.ok(strip.includes("📋 Prep{openOpps.length > 1 ? ' ▾' : ''}"));
-    assert.ok(src.includes('{!isEditing && account && showPrepPick && openOpps.length > 1 && (\n                <DealPrepPicker deals={openOpps}'), 'the list: the open deals');
+    assert.ok(src.includes('{!isEditing && account && !merged && showPrepPick && openOpps.length > 1 && (\n                <DealPrepPicker deals={openOpps}'), 'the list: the open deals');
     assert.ok(src.includes('onPick={(d) => { setShowPrepPick(false); if (openMeetingPrep) openMeetingPrep(`Meeting with ${account.name}`, d.id); }}/>'), 'the deal picked');
     assert.ok(src.includes('    useEffect(() => { setShowPrepPick(false); }, [accountRailId]);'), 'closed when the rail shows another account');
     assert.ok(between(src, 'export default function AccountRail', '} = useApp();').includes('        openMeetingPrep,'), 'from the context');

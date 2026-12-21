@@ -534,6 +534,10 @@ const RESOLVERS = {
         'tests/merged-away-cleanup.test.mjs', "C1 — pickLink helpers: standsFor, mergedInto, mergedSearchWords, accountOfDeal and heldAccountOption on merged-away rows, a chain, a NULL mark, an undone merge and a rep's list (run)"],
     siteLine: [PICK_LINK, "a site's line under the Account picker: its parent looked up by id in the whole list — a parent merged away is held there, so the line says \"a site — pick the account it belongs to\", never \"an account you can't open\"",
         'tests/pick-link.test.mjs', "the deal window (F7): 'unreachable' — D11's sentence — only for a site whose account the list does not hold; a site whose account is listed but no deal's (merged away, or a site itself) is a site to refuse, in its own words"],
+    mergedRecordOf: [PICK_LINK, "a rail's merged-away record (state §0.382): its words and the live record it was merged into, found through the whole list (survivorOf) — the rail drawn as neither live nor saved",
+        'tests/merged-rails.test.mjs', "MR1 the rules: a merged-away record says what it was merged into, by name while the list holds it live; Back, near names and an address follow it there"],
+    nearNameAccounts: [PICK_LINK, "the account rail's near names for a new account (state §0.382): live accounts only, a merged-away one as the one it was merged into, each once — never offered to open",
+        'tests/merged-rails.test.mjs', "MR1 the rules: a merged-away record says what it was merged into, by name while the list holds it live; Back, near names and an address follow it there"],
     linkedAccount: ['src/utils/railLinks.js', "a contact's company chip: its account by id — one merged away opens the account it was merged into (T6)",
         'tests/rail-links.test.mjs', "REGRESSION (the pre-ship audit): a contact's untouched Company linked to an account merged away returns the text it opened with — never the merged-away name — and says untouched, so the rail leaves it out"],
     outOfList: ['src/utils/railLinks.js', "whether the list holds a link's record: on the whole list a merged-away link is held and named, not \"an account you can't open\" (T6)",
@@ -609,7 +613,6 @@ const WHOLE_CONTEXT = {
 // screens; §0.210, the numbers), so every read left here stays, and no reason may name a step to come ("until §0.…").
 // A read not here fails; one here read a different number of times fails ("gone or moved: take it out").
 const STAY = 'stay';
-const BY_NAME = 'matched by name (or email) among the whole list, merged away included — filed: OPEN_ITEMS §4.7, "A record matched by name or email can be a merged-away one"';
 const WHOLE_READS = {
     // ── stay ──
     'src/Tabs/DuplicateScanView.jsx': [
@@ -636,13 +639,12 @@ const WHOLE_READS = {
     ],
     'src/components/rails/AccountRail.jsx': [
         ['accounts', 'const accountsById = useMemo(() => new Map((accounts || []).map(a => [a.id, a])), [accounts]);', 1, "an index by id: the Parent field's choices (parentChoices, typedParentRefusal and parentLeftOut read it), and the parent named by its id — a merge moves parentAccountId (merge.mjs), so no row names a merged-away parent", STAY],
-        ['accounts', 'const candidates = (accounts || []).filter(a => {', 1, `the rail's "Open existing" (checkDuplicate): a name another account has — ${BY_NAME}`, STAY],
     ],
     'src/components/layout/AppHeader.jsx': [
         ['accounts', 'const accountsById = React.useMemo(() => new Map((accounts || []).map(a => [a.id, a])), [accounts]);', 1, "the search's account rows: an index by id — each row's parent named by its id (state §0.214); the rows themselves are unarchived(accounts)", STAY],
     ],
     'src/components/modals/LeadModal.jsx': [
-        ['contacts', 'return findDuplicate(form, normalizedLeads, contacts);', 1, `a lead's duplicate warning by name or email — ${BY_NAME}`, STAY],
+        ['contacts', 'return findDuplicate(form, normalizedLeads, contacts);', 1, "a lead's duplicate warning by email: contactOfEmail (pickLink.js) — a live contact of the address first, else the one a merged-away one was merged into, never the merged-away name (state §0.382; run as written in tests/merged-rails.test.mjs MR6)", STAY],
     ],
     'src/Tabs/DispatchTab.jsx': [
         ['accounts', 'opportunities, jobs, customers, accounts,', 1, "Dispatch's won-deal jobs (buildWonBridgeJobs): each deal's account by accountForDeal — by its link, one merged away as its survivor; an id-less deal the one live account of its name, never the first of two (state §0.214)", STAY],
@@ -1086,6 +1088,7 @@ const APP_READS = [
     ['contacts', 'contacts, setContacts,', 1, "the context hands every row on (T6)"],
     ['visibleAccounts', 'visibleAccounts,', 1, 'the context hands it on'],
     ['visibleContacts', 'visibleContacts,', 1, 'the context hands it on'],
+    ['accounts', "const openAccountRail = (a) => { if (a) { setRailStack(parentStackOf(a, accounts)); setAccountRailId(a.id); setAccountRailMode('view'); } else { setAccountRailId(null); setRailStack([]); } };", 1, "Back's parent for an account opened anew: parentStackOf (pickLink.js) — its parent by id where the list holds it, one merged away as its survivor while the list holds that live, else none (state §0.382; run on merged-away rows in tests/merged-rails.test.mjs MR1)"],
 ];
 // The list hooks are the only screens' reads of either list endpoint: a screen that fetched its own list would be
 // outside the guard. Every other call naming the endpoint writes (a method, or a bulk post or put).
