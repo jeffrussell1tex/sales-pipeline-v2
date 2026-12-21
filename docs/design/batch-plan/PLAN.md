@@ -46,21 +46,21 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 29 | Rep-deals follow-ups A3: owner by id on the other screens, Mine and the former-member cell — **built 18 Dec (§0.368, with 27, 28, 30; pushed to dev 19 Dec)** | Claude | M | 4 |
 | 30 | Rep-deals follow-ups A4: the other owner pickers on one role rule — **built 18 Dec (§0.368, with 27-29; pushed to dev 19 Dec)** | Claude | L | 2 |
 | 31 | Rep-deals follow-ups B: member rename carry and rep gates on imports — **built 18 Dec (§0.369; the rename carry not built — rep-deals Q4 A; pushed to dev 19 Dec)** | Claude | M | 5 |
-| 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred)** | Claude | L | 9 |
-| 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred)** | Claude | L | 15 |
-| 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; its column on the shared database 20 Dec)** | Claude | L | 13 |
-| 35 | Leads tab and lead requests — **built 20 Dec (§0.373; harness deferred)** | Claude | L | 11 |
-| 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the scoped run over `d8f0f10b` GREEN 20-21 Dec (11,077 entries, four copies, 6 h 17 min; its survivor fixed in `b134c82d`; a red control regraded, 40 of 40); the push waits for Jeff's word, after the browser check of §0.370-§0.380 and a scoped run from `d8f0f10b`** | Jeff | — | 1 |
+| 32 | Figures follow-ups: quota pace, digest copies, Commit — **built 19 Dec (§0.370; harness deferred; pushed to dev 21 Dec)** | Claude | L | 9 |
+| 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred; pushed to dev 21 Dec)** | Claude | L | 15 |
+| 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; pushed to dev 21 Dec; its column on the shared database 20 Dec)** | Claude | L | 13 |
+| 35 | Leads tab and lead requests — **built 20 Dec (§0.373; harness deferred; pushed to dev 21 Dec)** | Claude | L | 11 |
+| 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the scoped run over `d8f0f10b` GREEN 20-21 Dec (11,077 entries, four copies, 6 h 17 min; its survivor fixed in `b134c82d`; a red control regraded, 40 of 40); then the scoped run over `c8ded0d3` GREEN 21 Dec (12,095 of 12,095); pushed 21 Dec (`187c55a..3cfd81f`, §0.370-§0.385; Jeff: "Push to dev"; Tests GREEN); the browser check's last steps wait for Jeff** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
-| 38 | Pipeline tab follow-ups, board drags and the selection rule — **built 20 Dec (§0.374; harness deferred)** | Claude | L | 15 |
-| 39 | Settings Pipelines, stage saves and stage colours — **built 20 Dec but the colours, which wait for Jeff (§0.375; harness deferred)** | Claude | L | 12 |
-| 40 | Deals endpoint: imports, stage races and rescore — **built 20 Dec (§0.376; harness deferred)** | Claude | L | 8 |
+| 38 | Pipeline tab follow-ups, board drags and the selection rule — **built 20 Dec (§0.374; harness deferred; pushed to dev 21 Dec)** | Claude | L | 15 |
+| 39 | Settings Pipelines, stage saves and stage colours — **built 20 Dec but the colours, which wait for Jeff (§0.375; harness deferred; pushed to dev 21 Dec)** | Claude | L | 12 |
+| 40 | Deals endpoint: imports, stage races and rescore — **built 20 Dec (§0.376; harness deferred; pushed to dev 21 Dec)** | Claude | L | 8 |
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
-| 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
-| 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
-| 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
-| 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred); part 2: the move answer built 20 Dec (§0.384; harness deferred), the rest next** | Claude | L | 9 |
+| 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred; pushed to dev 21 Dec); the rest waits for Jeff's answers** | Claude | L | 11 |
+| 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; pushed to dev 21 Dec; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
+| 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred; pushed to dev 21 Dec) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
+| 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred; pushed to dev 21 Dec); part 2: the move answer built 20 Dec (§0.384; harness deferred; pushed to dev 21 Dec), the rest next** | Claude | L | 9 |
 | 47 | Contact merge moves every link | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) | Claude | L | 11 |
