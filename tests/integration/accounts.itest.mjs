@@ -1446,3 +1446,33 @@ test('§0.378 — a rename to another live account\'s name is refused and change
         assert.equal((await namesOf(NA)).filter((n) => n.toLowerCase() === 'itest gamma').length, 1);
     } finally { await naCleanup(); }
 });
+
+test("§0.384 — a rep's move answers only what she may read: the re-tiered accounts unassigned or her own, the lifted deals her own — the writes the same, a colleague's unit a site and its deals moved up all the same", async () => {
+    const ids = ['acc_mv_p', 'acc_mv_x', 'acc_mv_c', 'acc_mv_d'];
+    const deals = ['opp_mv_mine', 'opp_mv_theirs'];
+    const clean = async () => {
+        for (const id of deals) await db.delete(opportunities).where(eq(opportunities.id, id));
+        for (const id of ids) await db.delete(accounts).where(eq(accounts.id, id));
+    };
+    await clean();
+    try {
+        await db.insert(accounts).values([
+            { id: 'acc_mv_p', orgId: A, name: 'Itest Move Parent', accountTier: 'account' },
+            { id: 'acc_mv_x', orgId: A, name: 'Itest Move Mine', accountTier: 'account', ownerId: 'usr_itest_accounts_rep', accountOwner: REP_NAME },
+            { id: 'acc_mv_c', orgId: A, name: 'Itest Move Their Unit', accountTier: 'business_unit', parentAccountId: 'acc_mv_x', ownerId: 'usr_itest_accounts_other', accountOwner: OTHER_NAME },
+            { id: 'acc_mv_d', orgId: A, name: 'Itest Move Open Unit', accountTier: 'business_unit', parentAccountId: 'acc_mv_x' },
+        ]);
+        await seedAccountDeal(A, 'opp_mv_mine', 'Discovery', 'acc_mv_c', 'Itest Move Their Unit');
+        await seedAccountDeal(A, 'opp_mv_theirs', 'Discovery', 'acc_mv_c', 'Itest Move Their Unit');
+        await db.update(opportunities).set({ ownerId: 'usr_itest_accounts_rep', salesRep: REP_NAME }).where(eq(opportunities.id, 'opp_mv_mine'));
+        await db.update(opportunities).set({ ownerId: 'usr_itest_accounts_other', salesRep: OTHER_NAME }).where(eq(opportunities.id, 'opp_mv_theirs'));
+        const res = await handler(asRep(A, 'PUT', { id: 'acc_mv_x', parentAccountId: 'acc_mv_p', accountTier: 'business_unit' }));
+        assert.equal(res.statusCode, 200, res.body);
+        const body = JSON.parse(res.body);
+        assert.deepEqual(body.retiered, [{ id: 'acc_mv_d', accountTier: 'site' }], "the unassigned unit's tier — never the colleague's");
+        assert.deepEqual(body.liftedDeals, [{ id: 'opp_mv_mine', accountId: 'acc_mv_x', account: 'Itest Move Mine', site: 'Itest Move Their Unit' }], 'her own deal alone, its owner not answered');
+        assert.equal(await tierOf('acc_mv_c'), 'site', "the colleague's unit is a site all the same");
+        const theirs = (await db.select().from(opportunities).where(eq(opportunities.id, 'opp_mv_theirs')))[0];
+        assert.deepEqual([theirs.accountId, theirs.site], ['acc_mv_x', 'Itest Move Their Unit'], "and the colleague's deal moved up all the same");
+    } finally { await clean(); }
+});

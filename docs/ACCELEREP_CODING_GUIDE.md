@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b197** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b198** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b198. An Account Move Answers Only What Its Caller May Read (hard rule)
+
+**Origin (§0.384, 20 Dec 2026 — the batch plan's step 46 part 2, its move-answer item: OPEN_ITEMS §4.6 "Left by §0.298" (d); Jeff, 20 Dec: "Keep fixing items that you can").** The accounts single PUT that moves an account under a new parent answers the screen two lists — `retiered`, every account below it whose tier the move changed, and `liftedDeals`, every deal moved up off an account the move made a site. It answered both whole, whoever owned them: a Sales Rep moving her own account was handed the new tier of a colleague's unit under it and the account and site of a colleague's deal — rows her own GETs never show her. The writes themselves were right; only the answer reached past her read rule.
+
+1. **The answer is read by the caller's own rules** (`moveSeenBy`, accounts.mjs): a re-tiered account is answered where `crmReadScope` reads it — every account for a role that reads the whole CRM, for a Sales Rep her own by owner id and the unassigned (`!ownerId`; never by a stored name); a lifted deal is answered where `dealVisibleTo` reads it, with `dealReadContext` — the deals GET's rule, the Admin's unassigned-deals switch included.
+2. **The writes are every role's alike**: the re-tier and the lift run over the whole branch whatever the caller may read — the house parent rule is the org's, not the caller's (§18b105); only the answer is cut. The screen's list keeps what it holds of the rest until its next read.
+3. **The owners are read with the tree**: the org's tree read the move already makes carries each account's `ownerId`; a lifted deal's `.returning` carries its `ownerId` and `salesRep` for the rule and strips them from the answer — no new statement for an account, one settings read for the deal rule, only where something was re-tiered or made a site.
+
+Left: OPEN_ITEMS "Left by §0.384".
+
+THE GUARD: tests/move-answer.test.mjs (the handler on the gate engine — a rep's answer her own and the unassigned re-tiered accounts and her own lifted deal, the keys answered; an Admin's every one; the writes equal for both; the moved account itself made a site, nothing re-tiered, its deals cut alike, the unassigned one with the switch on); tests/integration/accounts.itest.mjs ("§0.384 —" — a rep's move on the database: the colleague's unit still made a site and the colleague's deal still moved up, neither answered); tests/account-parent.test.mjs (the answer's two lines).
 
 ## 18b197. An Account Delete's Open Deal Is The One Account Its Name Reads As, The Twin It Was Let Go By Held In Its Batch; The Lift Answers What It Lifted; The Undo's Date Reads Alike Under Every DateStyle (hard rule)
 

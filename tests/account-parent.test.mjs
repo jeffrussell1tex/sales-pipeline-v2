@@ -719,8 +719,8 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(batch.includes('...dealLifts(orgId, made),\n'), 'the deals moved up (D22),');
     assert.ok(batch.includes('...tierWrites(orgId, retiered),\n'), 'and the tiers re-fitted under it — all or nothing');
     assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);'), 'the claim\'s answer set aside (§0.275), and a name\'s (§0.378)');
-    assert.ok(put.includes('const liftedDeals = lifts.slice(0, made.length).flat();'));
-    assert.ok(put.includes('JSON.stringify({ account: upserted, renamed, retiered, liftedDeals })'), 'and handed back for the screen');
+    assert.ok(put.includes('const liftedDeals = lifts.slice(0, made.length).flat().filter((d) => seen?.deal(d))'));   // repointed §0.384: the caller's to read (tests/move-answer.test.mjs)
+    assert.ok(put.includes('JSON.stringify({ account: upserted, renamed, retiered: retiered.filter((r) => seen?.account(r)), liftedDeals })'), 'and handed back for the screen — what the caller may read (repointed §0.384)');
     const del = between(src, "if (event.httpMethod === 'DELETE') {", 'return { statusCode: 405');
     // Moved pin (§0.273): its 404 says `gone` — none of this id in this org.
     const unknown = del.indexOf("if (!target) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };");

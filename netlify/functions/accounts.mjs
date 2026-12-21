@@ -3,6 +3,8 @@ import { accounts, settings as settingsTable, opportunities, contacts } from '..
 import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
+import { dealVisibleTo } from '../../src/utils/roles.js';   // the deals read rule, as the deals GET reads it (state §0.384)
+import { dealReadContext } from './_dealAccess.mjs';   // what a move answers, by the deals read rule (state §0.384)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
     rekeyBulkOwners, ambiguousOwnerResponse,
@@ -107,6 +109,22 @@ async function resolveTerritory(orgId, account) {
     return applyTerritoryRules(await loadTerritoryRules(orgId), account);
 }
 
+// What a move answers is what its caller may read — the answer alone, never where the account stands, so it sits
+// outside the parent rule below (state §0.384; OPEN_ITEMS "Left by §0.298" (d)): it re-tiers the
+// accounts below the moved one and lifts the deals off any it made a site, whoever owns them — written all the same —
+// and answered the accounts by the accounts read rule (every one, or unassigned and the caller's own by owner id, as the
+// GET), the deals by the deals read rule (dealVisibleTo, as the deals GET). Read before the write: no read follows it.
+const moveSeenBy = async (auth, tree) => {
+    const scope = crmReadScope(auth.userRole);
+    const callerId = scope === 'own' ? await getCallerId(auth.userId, auth.orgId) : null;
+    const owners = new Map(tree.map((a) => [a.id, a.ownerId || null]));
+    const ctx = await dealReadContext(auth);
+    return {
+        account: (r) => scope === 'all' || (scope === 'own' && (!owners.get(r.id) || owners.get(r.id) === callerId)),
+        deal: (d) => dealVisibleTo(d, ctx),
+    };
+};
+
 // ── An account's parent and tier (state §0.198; Jeff, 11 Oct — D3: "No self, no loops, no
 // sites"; D18: "Yes, make them 'account'"; D21: "Keep what fits") ──────────────────────────
 // The rule is the account rail's own (src/utils/accountParent.js placeAccount), run on THIS
@@ -117,7 +135,9 @@ async function resolveTerritory(orgId, account) {
 const orgTreeOf = (orgId) => db.select({
     id: accounts.id, name: accounts.name, parentAccountId: accounts.parentAccountId,
     accountTier: accounts.accountTier, mergeArchived: accounts.mergeArchived,
+    ownerId: accounts.ownerId,   // whose each is: a move answers only the re-tiered accounts its caller may read (state §0.384)
 }).from(accounts).where(eq(accounts.orgId, orgId));
+
 
 // Each account's tier as the rule re-fitted it — the accounts under a moved one (D21) — for
 // this org's rows only, one update a tier: the statements, which the move they follow sends in
@@ -154,7 +174,7 @@ const dealLifts = (orgId, made) => made.map((s) => db.update(opportunities)
     .where(and(eq(opportunities.orgId, orgId), s.alone
         ? or(eq(opportunities.accountId, s.id), and(isNull(opportunities.accountId), eq(opportunities.account, s.storedName)))
         : eq(opportunities.accountId, s.id)))
-    .returning({ id: opportunities.id, accountId: opportunities.accountId, account: opportunities.account, site: opportunities.site }));
+    .returning({ id: opportunities.id, accountId: opportunities.accountId, account: opportunities.account, site: opportunities.site, ownerId: opportunities.ownerId, salesRep: opportunities.salesRep }));   // whose: the answer is the caller's to read (state §0.384)
 
 // A parent placeAccount refused: the rail shows the error (useAccounts reads data.error).
 const refusedPlace = (placed, headers) => ({ statusCode: placed.status, headers, body: JSON.stringify({ error: placed.error }) });
@@ -510,6 +530,7 @@ export const handler = async (event) => {
             // stored. After the ownership check: a caller who may not save learns nothing.
             let retiered = [];
             let made = [];
+            let seen = null;   // what the caller may read of what the move writes beside the account (state §0.384)
             const marked = data.restore === true && mayRestore && data.parentAccountId;
             if (marked && prior.parentAccountId) return refusedPlace({ status: 409, error: movedSinceDelete(clean.name) }, headers);
             const restored = marked
@@ -524,6 +545,7 @@ export const handler = async (event) => {
                 clean.accountTier = placed.tiers.get(clean.id);
                 retiered = tierChanges(tree, placed.tiers, clean.id);
                 made = sitesMade(tree, placed.tiers, { selfId: clean.id, selfName: clean.name, parentId: clean.parentAccountId });
+                if (retiered.length || made.length) seen = await moveSeenBy(auth, tree);
             } else {
                 clean.accountTier = sanitize(prior).accountTier;
             }
@@ -570,7 +592,8 @@ export const handler = async (event) => {
             }
             const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);
             if (!upserted) return await missedPut();
-            const liftedDeals = lifts.slice(0, made.length).flat();
+            const liftedDeals = lifts.slice(0, made.length).flat().filter((d) => seen?.deal(d))
+                .map(({ id, accountId, account, site }) => ({ id, accountId, account, site }));   // the caller's to read, as the screen takes it (state §0.384)
             // Cascade rename: opportunities.account and contacts.company are denormalized
             // display labels keyed by accountId. Keep them in sync so a rename never
             // leaves stale names anywhere in the UI or reports.
@@ -582,7 +605,7 @@ export const handler = async (event) => {
                     .where(and(eq(contacts.accountId, upserted.id), eq(contacts.orgId, orgId)));
                 renamed = true;
             }
-            return { statusCode: 200, headers, body: JSON.stringify({ account: upserted, renamed, retiered, liftedDeals }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ account: upserted, renamed, retiered: retiered.filter((r) => seen?.account(r)), liftedDeals }) };
         }
         if (event.httpMethod === 'DELETE') {
             if (event.queryStringParameters?.clear === 'true') {

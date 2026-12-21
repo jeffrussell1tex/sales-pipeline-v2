@@ -60,7 +60,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
 | 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
 | 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
-| 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred); part 2 next** | Claude | L | 9 |
+| 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred); part 2: the move answer built 20 Dec (§0.384; harness deferred), the rest next** | Claude | L | 9 |
 | 47 | Contact merge moves every link | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) | Claude | L | 11 |
@@ -919,7 +919,7 @@ After: Merged-away rails and lookups.
 - `4.8/delete-survivor-and-merged` — A press deleting both a survivor and the record merged into it deletes both; its Undo re-POSTs the merged one as live, without its merge mark *(§4.8 line 5085)*
 - `4.8/stale-put-merged-away` — A stale tab's save (PUT) of a merged-away contact or account lands on a record no list shows *(§4.8 line 5085)*
 - `4.8/gone-brought-back` — A row shown as 'gone' can be brought back by another tab's Undo or a stale upsert, and stays shown as gone until a reload *(§4.8 line 5085)*
-- `4.6/account-move-answer-leak` — accounts.mjs single PUT that moves an account answers every lifted deal's account/site and re-tiered accounts whoever owns them *(§4.6 line 3755 (Left by §0.298 (d)))*
+- `4.6/account-move-answer-leak` — accounts.mjs single PUT that moves an account answers every lifted deal's account/site and re-tiered accounts whoever owns them *(§4.6 line 3755 (Left by §0.298 (d)))* — **done in §0.384**
 - `4.4/dup-probe-no-caller` — The accounts on-create duplicate probe has no caller *(§4.4 line 3464)*
 
 ### 47. Contact merge moves every link
