@@ -45,6 +45,7 @@
 // rep's list may not hold every account under one it holds); the server hands it its own
 // org's rows.
 import { isMergeArchived, parentLabel, resolveLink } from './pickLink.js';
+import { ownerShownOf, ownerWords } from './recordOwner.js';   // a twin's owner, drawn (§0.380)
 
 export const PARENT_WALK = 16;
 
@@ -399,7 +400,7 @@ const listed = (names) => {
     const q = names.map((n) => n || 'an account');
     return q.length < 2 ? q.join('') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`;
 };
-export function mergePlacement(rows, { survivorId = null, archivedId = null } = {}) {
+export function mergePlacement(rows, { survivorId = null, archivedId = null, roster = null } = {}) {
     const all = rowsOf(rows);
     const byIdAll = new Map(all.map((a) => [a.id, a]));
     const y = byIdAll.get(survivorId), x = byIdAll.get(archivedId);
@@ -408,7 +409,7 @@ export function mergePlacement(rows, { survivorId = null, archivedId = null } = 
         const chain = [];
         for (let up = byIdAll.get(y.parentAccountId); up && up.id !== x.id && !chain.includes(up); up = byIdAll.get(up.parentAccountId)) chain.push(up);
         const names = [y, ...chain, x].map((a) => a.name || '');
-        const said = namesApart([y, ...chain, x], byIdAll, { survivorId: y.id, archivedId: x.id });
+        const said = namesApart([y, ...chain, x], byIdAll, { survivorId: y.id, archivedId: x.id, roster });
         return { problem: 'chain', names, error: `${said(y) || 'The survivor'} stands under ${[...chain, x].map((a) => said(a) || 'an account').join(', which stands under ')} — move ${said(y) || 'it'} first.`, named: [y, ...chain, x].map((a) => a.id) };
     }
     const live = all.filter((a) => !isMergeArchived(a));
@@ -427,7 +428,7 @@ export function mergePlacement(rows, { survivorId = null, archivedId = null } = 
     // The records the words name — the two merged always, as the window's swap names the other — read apart where two
     // share a name (namesApart).
     const named = [y, x, ...underSite, ...changed.map((m) => m.c)];
-    const said = namesApart(named, byIdAll, { survivorId: y.id, archivedId: x.id });
+    const said = namesApart(named, byIdAll, { survivorId: y.id, archivedId: x.id, roster });
     const words = changed.map(({ c, stored }) => `${said(c) || 'An account'} is ${TIER_WORDS[stored]} and would have to become ${TIER_WORDS[TIERS[rankAfter + 1]]} under ${said(y) || 'the survivor'} — move it first.`);
     if (underSite.length) words.unshift(`${said(y) || 'The survivor'} is a site — a site can't have accounts under it, and ${listed(underSite.map(said))} ${underSite.length === 1 ? 'stands' : 'stand'} under ${said(x) || 'the record merged away'}. Move ${underSite.length === 1 ? 'it' : 'them'} first.`);
     return { problem: 'place', names: [...underSite, ...changed.map((m) => m.c)].map((c) => c.name || ''), error: words.join(' '), named: named.map((a) => a.id) };
@@ -446,24 +447,47 @@ export const levelName = (tier) => LEVEL_NAMES[tier] || LEVEL_NAMES.account;
 //   - any other by its level — “Dock” (business unit) — or, where a record of its name has its level too (a row stored
 //     before the rule), its place: “Kid” (site of “Plant”), “Kid” (top level) — top level only with no parent; a parent
 //     the rows lack, or one of no name, its level.
-// Two of one name, one level and one parent read alike still (a twin pair under one account, each named for its move).
+// Two of one name, one level and one parent — a twin pair under one account — are told apart by their owners' names now
+// (§0.380; Jeff, 15 Dec, ANSWERS-2 Q24: "A"): “Kid” (unit of “Plant”, owned by Karen Rep), “Kid” (unit of “Plant”,
+// unassigned); where those read alike too (one owner, two members of one name, or no roster read), by their place among
+// them by id, in Activity History's words (recordChoices.js): “Kid” (unit of “Plant”, 1 of 2 of this name).
 // records: the accounts the words name; byId: the org's accounts, for a parent's name; survivorId / archivedId: the
-// merge's two. A function of an account → its words, or null for none.
-export function namesApart(records, byId, { survivorId = null, archivedId = null } = {}) {
+// merge's two; roster: the org's members by app id (recordOwner.js rosterById), or null for none read. A function of an
+// account → its words, or null for none.
+export function namesApart(records, byId, { survivorId = null, archivedId = null, roster = null } = {}) {
     const key = (a) => String(a?.name ?? '').trim().toLowerCase();
     const level = (a) => levelName(a?.accountTier).toLowerCase();
     const list = (records || []).filter(Boolean);
+    // What the parentheses say from the name, the level and the place alone; null where no other record reads alike.
+    const placeOf = (a) => {
+        const alike = list.filter((b) => b.id !== a.id && key(b) === key(a));
+        if (!alike.length) return null;
+        if (a.id === survivorId) return 'survivor';
+        if (a.id === archivedId) return 'archive';
+        if (!alike.some((b) => level(b) === level(a))) return level(a);
+        if (!a.parentAccountId) return 'top level';
+        const parent = byId ? byId.get(a.parentAccountId) : null;
+        return quoted(parent?.name) ? parentLabel(a, { name: quoted(parent.name) }) : level(a);
+    };
+    // The owner as drawn — words, never a key: two members of one name read alike, and fall to the number.
+    const ownerOf = (a) => { const w = ownerWords(ownerShownOf(a, roster, 'account')); return w === 'Unassigned' ? 'unassigned' : `owned by ${w}`; };
     return (a) => {
         const q = quoted(a?.name);
         if (!q) return null;
-        const alike = list.filter((b) => b.id !== a.id && key(b) === key(a));
-        if (!alike.length) return q;
-        if (a.id === survivorId) return `${q} (survivor)`;
-        if (a.id === archivedId) return `${q} (archive)`;
-        if (!alike.some((b) => level(b) === level(a))) return `${q} (${level(a)})`;
-        if (!a.parentAccountId) return `${q} (top level)`;
-        const parent = byId ? byId.get(a.parentAccountId) : null;
-        return quoted(parent?.name) ? `${q} (${parentLabel(a, { name: quoted(parent.name) })})` : `${q} (${level(a)})`;
+        const place = placeOf(a);
+        if (place === null) return q;
+        // A tagged record's place is its tag, so it is never another's twin.
+        let twins = list.filter((b) => b.id !== a.id && key(b) === key(a) && placeOf(b) === place);
+        if (!twins.length) return `${q} (${place})`;
+        let tail = '';
+        if (roster instanceof Map) {
+            const mine = ownerOf(a);
+            twins = twins.filter((b) => ownerOf(b) === mine);
+            if (!twins.length) return `${q} (${place}, ${mine})`;
+            tail = `${mine}, `;
+        }
+        const group = [a, ...twins].map((b) => String(b.id)).sort();
+        return `${q} (${place}, ${tail}${group.indexOf(String(a.id)) + 1} of ${group.length} of this name)`;
     };
 }
 

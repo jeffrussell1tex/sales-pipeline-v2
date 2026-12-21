@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b193** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b194** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b194. Two Accounts Of One Name In A Merge's Words Are Told Apart (hard rule)
+
+**Origin (§0.380, 21 Dec 2026 — the batch plan's step 44, its merge items: OPEN_ITEMS §4.2 "Two sub-accounts of one name, one level and one parent read alike in a merge's refusal" and "The merge window's summary names a pair of one name alike"; Jeff, 15 Dec, ANSWERS-2 Q24: "A"; 20 Dec: "Keep fixing items that you can").** §18b110 told the records a refusal names apart by their cards' tags, their level or their place — but two of one name, one level and one parent still read alike ("“Kid” (unit of “Plant”)" twice), so nobody could tell which to move; and the window's summary named a pair of one name bare: "linked to “Shell” to “Shell” … Then “Shell” is archived."
+
+1. **Twins are told apart by their owner** (`namesApart`, src/utils/accountParent.js): where two records the words name read alike after §18b110's rule, each says its owner as the screens draw it — by owner id through the roster, their name now (`ownerShownOf` / `ownerWords`; a former member "(former member)", a typed name "(not a member)") — or "unassigned": “Kid” (unit of “Plant”, owned by Karen Rep).
+2. **Else by their place among them, by id**: where the owners read alike too — one owner, two members of one name, or no roster read — "1 of 2 of this name", counted over the ids sorted, so the number is the same whatever order the rows came in (Activity History's words, recordChoices.js). A tagged record (survivor, archive) is never another's twin: its tag is its place.
+3. **The summary names the two merged as their cards do** (`summaryNames`, src/utils/mergeWindow.js): the record merged away and the survivor by the name it will have — tagged (survivor) and (archive) where they read alike, case and outer spaces aside; else their names.
+4. **The server reads its members only when it refuses** (merge.mjs `placementWords`): the org's members by `memberNamesOf`, in this org, after the placement refusal is known — a merge that goes through reads nothing more. The names are a label (§18b138's exception for a label read): a failed read gives the numbers, never a 500.
+5. **The window says what the server will**: it hands `mergeWarning` the roster by app id only once the team list was read (`loads`), else none — the numbers, as the server's words when its read fails.
+
+THE GUARD: tests/merge-twins.test.mjs (the namer run on twins, owners and numbers; the refusals and the warning; the summary; the window mounted; merge.mjs run on the faked database, its member read failing too).
 
 ## 18b193. An Account Edit Sends Only What Changed; An Account The List Lacks Is Said, Never Saved (hard rule)
 

@@ -50,7 +50,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 33 | Sales Manager saves, forecast and coaching notes — **built 19 Dec (§0.371; harness deferred)** | Claude | L | 15 |
 | 34 | Deal window fixes and its stale save — **built 20 Dec (§0.372; harness deferred; its column on the shared database 20 Dec)** | Claude | L | 13 |
 | 35 | Leads tab and lead requests — **built 20 Dec (§0.373; harness deferred)** | Claude | L | 11 |
-| 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the run and the push wait on the Leads tab batch** | Jeff | — | 1 |
+| 36 | Scoped run and dev push 4 (after Leads tab) — **§0.368's and §0.369's browser check done 19 Dec; the scoped run over `d8f0f10b` GREEN 20-21 Dec (11,077 entries, four copies, 6 h 17 min; its survivor fixed in `b134c82d`; a red control regraded, 40 of 40); the push waits for Jeff's word, after the browser check of §0.370-§0.380 and a scoped run from `d8f0f10b`** | Jeff | — | 1 |
 | 37 | Decisions: deals and pipeline | Jeff | — | 9 |
 | 38 | Pipeline tab follow-ups, board drags and the selection rule — **built 20 Dec (§0.374; harness deferred)** | Claude | L | 15 |
 | 39 | Settings Pipelines, stage saves and stage colours — **built 20 Dec but the colours, which wait for Jeff (§0.375; harness deferred)** | Claude | L | 12 |
@@ -58,7 +58,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 41 | Data writes by Jeff's hand (real UKG and demo orgs) | Jeff | — | 16 |
 | 42 | Decisions: merges, deletes and restores | Jeff | — | 13 |
 | 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
-| 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379); harness deferred; the merge words next, the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
+| 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
 | 45 | Merged-away rails and lookups | Claude | L | 8 |
 | 46 | Account deletes and Undo | Claude | L | 9 |
 | 47 | Contact merge moves every link | Claude | L | 10 |
@@ -879,8 +879,8 @@ From Jeff: Refuse new duplicate names; namesApart words. Decided 15 Dec: ANSWERS
 - `4.8/twins-rename` — Renaming an account to another account's name runs no duplicate check *(§4.8 line 5282)* Decided 15 Dec: ANSWERS-2.md Q22 A. — **done in §0.378**
 - `4.8/create-off-partial-foot` — With Create off, a partly typed name shows 'isn't a saved account' beside the row that matches it *(§4.8 line 5292)* — **done in §0.378**
 - `4.2/contact-merge-twin-options` — Two top-level twin accounts read alike in the contact merge's Company options *(§4.2 line 2265)*
-- `4.2/merge-refusal-twin-sites` — Two same-name sub-accounts under one parent read alike in a merge's refusal *(§4.2 line 2282)* Decided 15 Dec: ANSWERS-2.md Q24 A.
-- `4.2/merge-summary-names` — The merge window's summary names a same-name pair alike *(§4.2 line 2287)* Decided 15 Dec: ANSWERS-2.md Q24 A.
+- `4.2/merge-refusal-twin-sites` — Two same-name sub-accounts under one parent read alike in a merge's refusal *(§4.2 line 2282)* Decided 15 Dec: ANSWERS-2.md Q24 A. — **done in §0.380**
+- `4.2/merge-summary-names` — The merge window's summary names a same-name pair alike *(§4.2 line 2287)* Decided 15 Dec: ANSWERS-2.md Q24 A. — **done in §0.380**
 - `4.4/twin-by-name-narrowed` — An unlinked deal or contact read by name on a rep's narrowed list can land on the one twin they can see *(§4.4 line 3310 (Left by §0.339 (c)))*
 - `4.4/account-rail-tasks` — The account rail lists no tasks *(§4.4 line 3310 (Left by §0.339 (d)))*
 - `4.4/twin-accounts-alike` — Two live accounts of one name with no parent (or a parent off the rep's list) read alike in pickers, while the refusal words say each row names its parent *(§4.4 line 3412)*

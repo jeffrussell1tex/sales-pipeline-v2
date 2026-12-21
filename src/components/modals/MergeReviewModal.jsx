@@ -4,7 +4,7 @@ import { requestOrg, stillOrg } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
-import { contactsByAccount, mergeMoves, mergeWarning, ownerCase } from '../../utils/mergeWindow.js';
+import { contactsByAccount, mergeMoves, mergeWarning, ownerCase, summaryNames } from '../../utils/mergeWindow.js';
 import { rosterById } from '../../utils/recordOwner.js';
 import { accountOwnerLineOf } from '../../utils/accountOwner.js';
 import { unreadWords } from '../../utils/listLoads.js';
@@ -119,7 +119,8 @@ export default function MergeReviewModal() {
     const moves = mergeMoves(archived, survivor, { opportunities, contacts }, choices);
     // A merge the server would refuse for its place in the hierarchy, said before Merge is pressed — and the other
     // record as the survivor, where that would merge (state §0.219; Jeff, 31 Oct: Q22 "Warn, keep Merge").
-    const warning = mergeWarning(accounts, survivor, archived);
+    const warning = mergeWarning(accounts, survivor, archived, { roster: unread ? null : roster });   // twins by their owners, as the server's words (§0.380)
+    const names = summaryNames(archived, survivor, moves.name);   // a pair of one name tagged as its cards (§0.380)
 
     // Field analysis relative to the chosen survivor.
     const conflicts = []; // both non-empty + differ -> user picks
@@ -261,9 +262,9 @@ export default function MergeReviewModal() {
                     into a site, the deals moved up to the account above it (D22). Dispatch and the claims are not in the
                     app's context, so they are named without counts. */}
                 <div style={{ margin: '0.9rem 1.25rem 0', padding: '0.6rem 0.8rem', background: C.warnBg, border: `1px solid ${C.warnBorder}`, borderRadius: C.r, fontSize: 12, color: '#7a5a2c', lineHeight: 1.45 }}>
-                    Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b> and <b style={{ fontWeight: 700 }}>{moves.contacts} contacts</b> linked to “{archived.name}” to “{moves.name}”, each taking that name, with <b style={{ fontWeight: 700 }}>{aCounts.activities} activities</b>{aCounts.tasks ? <>, <b style={{ fontWeight: 700 }}>{aCounts.tasks} tasks</b></> : null}{aCounts.subs ? <> and <b style={{ fontWeight: 700 }}>{aCounts.subs} sub-accounts</b></> : null}. Those that name “{archived.name}” with no link are renamed too, unless another account has that name. The SPIFF claims on those opportunities take the name their opportunity carries, and its Dispatch customers and jobs move to “{moves.name}” too.
-                    {survivor.accountTier === 'site' ? <> “{moves.name}” is a site, so the opportunities from “{archived.name}” go up to the account above it when it has one, with “{moves.name}” as their Site Name.</> : null}
-                    {' '}Then “{archived.name}” is archived.
+                    Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b> and <b style={{ fontWeight: 700 }}>{moves.contacts} contacts</b> linked to {names.from} to {names.to}, each taking that name, with <b style={{ fontWeight: 700 }}>{aCounts.activities} activities</b>{aCounts.tasks ? <>, <b style={{ fontWeight: 700 }}>{aCounts.tasks} tasks</b></> : null}{aCounts.subs ? <> and <b style={{ fontWeight: 700 }}>{aCounts.subs} sub-accounts</b></> : null}. Those that name {names.from} with no link are renamed too, unless another account has that name. The SPIFF claims on those opportunities take the name their opportunity carries, and its Dispatch customers and jobs move to {names.to} too.
+                    {survivor.accountTier === 'site' ? <> {names.to} is a site, so the opportunities from {names.from} go up to the account above it when it has one, with “{moves.name}” as their Site Name.</> : null}
+                    {' '}Then {names.from} is archived.
                 </div>
 
                 {warning && (

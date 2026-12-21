@@ -1300,7 +1300,7 @@ test('T23 — the account window counts contacts as an account\'s rail reads the
     assert.deepEqual(W_ACCOUNTS.filter((a) => !isMergeArchived(a)).map((a) => [a.id, old(a)]), [['a_shell', 0], ['a_unit', 3], ['a_site', 3], ['a_res', 0]], 'the old rule');
     const src = code(read(MRM));
     // Repointed in §0.368 (F-8): the Account Owner by id too (ownerCase; T24).
-    once(src, "import { contactsByAccount, mergeMoves, mergeWarning, ownerCase } from '../../utils/mergeWindow.js';");
+    once(src, "import { contactsByAccount, mergeMoves, mergeWarning, ownerCase, summaryNames } from '../../utils/mergeWindow.js';");
     once(src, ind(8, 'const contactsOn = contactsByAccount(contacts, accounts);'));
     once(src, ind(12, 'const cts = contactsOn.get(acc.id) || 0;'), 'REGRESSION: the account window counts contacts by `company === name`');
     // The summary (the review of §0.218): what merge.mjs moves by id — every deal and contact linked to the record merged
@@ -1317,9 +1317,9 @@ test('T23 — the account window counts contacts as an account\'s rail reads the
     assert.deepEqual(mergeMoves(null, Y, {}, {}), { opps: 0, contacts: 0, name: 'Y' });
     once(src, ind(4, 'const moves = mergeMoves(archived, survivor, { opportunities, contacts }, choices);'));
     // its words (re-pinned on purpose, state §0.218): the shared Undo tail is T13's
-    const words = between(src, ind(20, 'Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b>'), ind(20, "{' '}Then “{archived.name}” is archived."));
-    for (const said of ['{moves.contacts} contacts</b> linked to “{archived.name}” to “{moves.name}”', 'each taking that name', 'Those that name “{archived.name}” with no link are renamed too, unless another account has that name.',
-        'The SPIFF claims on those opportunities take the name their opportunity carries', 'Dispatch customers and jobs move to “{moves.name}” too', '“{moves.name}” is a site, so the opportunities from',
+    const words = between(src, ind(20, 'Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b>'), ind(20, "{' '}Then {names.from} is archived."));   // the summary's names tagged where the two read alike (§0.380)
+    for (const said of ['{moves.contacts} contacts</b> linked to {names.from} to {names.to}', 'each taking that name', 'Those that name {names.from} with no link are renamed too, unless another account has that name.',
+        'The SPIFF claims on those opportunities take the name their opportunity carries', 'Dispatch customers and jobs move to {names.to} too', '{names.to} is a site, so the opportunities from {names.from}',
         'go up to the account above it when it has one', 'with “{moves.name}” as their Site Name']) {
         assert.equal(count(words, said), 1, `REGRESSION: the account window's words leave out, or misstate, what the merge does: ${said}`);
     }

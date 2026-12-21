@@ -24,6 +24,14 @@ const norm = (v) => String(v ?? '').trim().toLowerCase();
 // contacts linked to the record merged away by its id — every one, a contact merged away too, as the server moves them —
 // and the name they take: the record merged away's when its name was picked over the survivor's, else the survivor's.
 // The cards' counts stay "what you see" (Jeff, 18 Oct: "Count what you see"); these are the summary's.
+// The summary's two names (§0.380; Q24 A): the record merged away and the survivor as it will be named, quoted, and tagged
+// (survivor) / (archive) as their cards are where the two read alike — a pair of one name read “X” to “X”.
+export function summaryNames(archived, survivor, name) {
+    const after = { ...(survivor || {}), name };
+    const said = namesApart([after, archived], null, { survivorId: survivor?.id, archivedId: archived?.id });
+    return { from: said(archived || {}) || 'the record merged away', to: said(after) || 'the survivor' };
+}
+
 export function mergeMoves(archived, survivor, { opportunities, contacts } = {}, choices = {}) {
     const on = (row) => !!archived?.id && idOf(row?.accountId) === idOf(archived.id);
     const name = (choices.name || 'survivor') === 'archived' && has(archived?.name) ? String(archived.name) : String(survivor?.name ?? '');
@@ -37,14 +45,15 @@ export function mergeMoves(archived, survivor, { opportunities, contacts } = {},
 // app's list, merged-away rows included (the rule judges live rows only, as the server does). null when nothing stands
 // in the way; else { words, swap } — swap, the record that would merge as the survivor, named as the words name it
 // (namesApart over the records they name — “Shell” (archive) where two read alike, as its card's tag; state §0.220) —
-// or null.
-export function mergeWarning(accounts, survivor, archived) {
+// or null. roster: the org's members by app id, as the server reads them for its words (§0.380) — twins told apart by
+// their owners; null while the team is not read (the numbers, as the server's when its read fails).
+export function mergeWarning(accounts, survivor, archived, { roster = null } = {}) {
     if (!survivor?.id || !archived?.id) return null;
-    const refused = mergePlacement(accounts, { survivorId: survivor.id, archivedId: archived.id });
+    const refused = mergePlacement(accounts, { survivorId: survivor.id, archivedId: archived.id, roster });
     if (!refused) return null;
-    const other = mergePlacement(accounts, { survivorId: archived.id, archivedId: survivor.id });
+    const other = mergePlacement(accounts, { survivorId: archived.id, archivedId: survivor.id, roster });
     const byId = new Map((Array.isArray(accounts) ? accounts.filter(Boolean) : []).map((a) => [a.id, a]));
-    const said = namesApart(refused.named.map((id) => byId.get(id)), byId, { survivorId: survivor.id, archivedId: archived.id });
+    const said = namesApart(refused.named.map((id) => byId.get(id)), byId, { survivorId: survivor.id, archivedId: archived.id, roster });
     return { words: refused.error, swap: other ? null : said(archived) || 'the other record' };
 }
 

@@ -5,7 +5,8 @@ import {
 } from '../../db/schema.js';
 import { eq, and, or, isNull, inArray, desc, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
-import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex } from './_lib.mjs';
+import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
+import { rosterById } from '../../src/utils/recordOwner.js';
 import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
 import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
@@ -196,7 +197,7 @@ export const handler = async (event) => {
         // on the org's accounts as read in this org) — so every merge stays exactly undoable.
         const tree = await treeOf(orgId);
         const placement = mergePlacement(tree, { survivorId, archivedId });
-        if (placement) return { statusCode: 409, headers, body: JSON.stringify({ error: placement.error }) };
+        if (placement) return { statusCode: 409, headers, body: JSON.stringify({ error: (await placementWords(orgId, tree, { survivorId, archivedId })) || placement.error }) };
         const oldSurvName = surv.name;
         const survName = (resolved.name != null && String(resolved.name).trim()) ? resolved.name : oldSurvName;
         const archName = arch.name;
@@ -474,7 +475,17 @@ const undoRowsOf = async (table, log, orgId) => {
 const treeOf = (orgId) => db.select({
     id: accounts.id, name: accounts.name, parentAccountId: accounts.parentAccountId,
     accountTier: accounts.accountTier, mergeArchived: accounts.mergeArchived,
+    ownerId: accounts.ownerId, accountOwner: accounts.accountOwner,   // a twin told apart by its owner in the words (§0.380)
 }).from(accounts).where(eq(accounts.orgId, orgId));
+
+// A refusal's words with twins told apart by their owners' names now (§0.380; Q24 A): the members read in this org only
+// when the merge is refused — one that goes through reads nothing more. The names are a label (as getCallerName's,
+// §0.292): a failed read gives the place among them by id, never a 500.
+async function placementWords(orgId, tree, ids) {
+    let roster = null;
+    try { roster = rosterById(await memberNamesOf(orgId)); } catch { roster = null; }
+    return mergePlacement(tree, { ...ids, roster })?.error || null;
+}
 
 // The deals on an account by its id, in this org: an account merge's Undo reads the survivor's — a deal on it keeps
 // it from going back a site (undoPlaces; Jeff, 18 Oct: "Leave such deals and count them").

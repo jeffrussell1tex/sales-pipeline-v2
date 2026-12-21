@@ -165,7 +165,7 @@ test('THE SERVER (state §0.219): the merge reads its place before anything is b
     const at = merge.indexOf('const placement = mergePlacement(tree, { survivorId, archivedId });');
     assert.ok(merge.includes('        const tree = await treeOf(orgId);\n        const placement = mergePlacement(tree, { survivorId, archivedId });'));
     assert.ok(merge.includes('if (owner?.error) return') && at > merge.indexOf('if (owner?.error) return') && at < merge.indexOf('const rewrites = [];'), 'read in this org (treeOf), before the snapshot reads');
-    assert.ok(merge.includes('if (placement) return { statusCode: 409, headers, body: JSON.stringify({ error: placement.error }) };'), 'REGRESSION: a merge that closes a loop, or leaves a sub-account under a site or at a tier the rule would not give it, lands');
+    assert.ok(merge.includes('if (placement) return { statusCode: 409, headers, body: JSON.stringify({ error: (await placementWords(orgId, tree, { survivorId, archivedId })) || placement.error }) };')   /* the words with twins by owner since §0.380 */, 'REGRESSION: a merge that closes a loop, or leaves a sub-account under a site or at a tier the rule would not give it, lands');
     assert.ok(merge.includes('const kids = tree.filter((a) => a.parentAccountId === archivedId).map((a) => ({ id: a.id, accountTier: a.accountTier, mergeArchived: a.mergeArchived }));'),
         'the rows the placement judged (the review: a second read let a child added, moved under it or re-tiered in between pass both checks)');
     assert.ok(!/'accountTier'/.test(between(g, 'const ACCOUNT_FIELDS = [', '];')), 'REGRESSION: a tier sent written unchecked');
@@ -218,7 +218,7 @@ test('THE SCAN (state §0.219): the org-wide scan marks a same-name pair in one 
 
 test("THE WINDOW (state §0.219; Q22): the account merge window warns before Merge in the refusal's words, names the other record where keeping it would merge, and leaves Merge pressable", () => {
     const w = read('src/components/modals/MergeReviewModal.jsx');
-    assert.ok(w.includes('const warning = mergeWarning(accounts, survivor, archived);'));
+    assert.ok(w.includes('const warning = mergeWarning(accounts, survivor, archived, { roster: unread ? null : roster });'), 'twins by their owners, the numbers while the team is unread (§0.380)');
     assert.ok(w.includes('<b style={{ fontWeight: 700 }}>This merge will be refused as it stands.</b> {warning.words}'));
     assert.ok(w.includes('{warning.swap ? <> Keeping {warning.swap} as the survivor instead would merge them — pick its card above.</> : null}'), 'the swap in quotes from mergeWarning, with its level where the two read alike (state §0.220)');
     assert.ok(w.includes('<button onClick={onMerge} disabled={mergeSaving}'), 'Merge stays pressable: the server decides');
@@ -257,7 +257,8 @@ test('SAME NAMES (state §0.220 — Jeff, 1 Nov: "do that"; its review): where a
     // namesApart: top level only with no parent; a parent the rows lack, or of no name, its level; no tier reads as an account
     const byP = new Map([A('p', 'Top', null, 'account'), A('q', ' ', null, 'account')].map((a) => [a.id, a]));
     const rows = [A('n', 'Q', null, null), A('m', 'Q', 'p', 'account'), A('g', 'Q', 'gone', 'account'), A('b', 'Q', 'q', 'account')];
-    assert.deepEqual(rows.map(namesApart(rows, byP)), ['“Q” (top level)', '“Q” (in “Top”)', '“Q” (account)', '“Q” (account)']);
+    // Two reading alike still (a parent off the list, a parent of no name) are told apart by their place among them by id (§0.380).
+    assert.deepEqual(rows.map(namesApart(rows, byP)), ['“Q” (top level)', '“Q” (in “Top”)', '“Q” (account, 2 of 2 of this name)', '“Q” (account, 1 of 2 of this name)']);
     assert.equal(namesApart([A('e', '  ', null, 'site')], byP)(A('e', '  ', null, 'site')), null);
     assert.deepEqual([levelName('account'), levelName('business_unit'), levelName('site'), levelName(null), levelName('bogus')], ['Account', 'Business unit', 'Site', 'Account', 'Account']);
     // the window: each card names its level, as the words do; the server's refusal in the warm colours (red is for deletes)
