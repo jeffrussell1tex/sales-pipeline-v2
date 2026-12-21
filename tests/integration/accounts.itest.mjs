@@ -398,6 +398,68 @@ test('§0.178 — a deal with no account id keeps the account its name names', a
     } finally { await oaCleanup(); }
 });
 
+test('§0.383 — an open deal with no account id, named after two live accounts, keeps neither: the first deletes, then the deal is the one left\'s and keeps it; another org\'s twins and deal are untouched and never hold these', async () => {
+    await oaCleanup();
+    try {
+        // Two live accounts of one name stood before §0.378; a create can no longer make the pair, so it is seeded as stored.
+        for (const [org, id] of [[OA, 'acc_od_tw1'], [OA, 'acc_od_tw2'], [OA_OTHER, 'acc_od_tw3']])
+            await db.insert(accounts).values({ id, orgId: org, name: 'Itest Twin Co', accountTier: 'account' });
+        await seedAccountDeal(OA, 'opp_oa_twin', 'Proposal', null, 'Itest Twin Co');
+        await seedAccountDeal(OA_OTHER, 'opp_ob_twin', 'Proposal', null, 'Itest Twin Co');
+        const first = await handler(ev(OA, 'DELETE', null, { id: 'acc_od_tw1' }));
+        assert.equal(first.statusCode, 200, `a twin is no deal's by name: ${first.body}`);
+        assert.equal(await accountExists('acc_od_tw1'), false);
+        const second = await handler(ev(OA, 'DELETE', null, { id: 'acc_od_tw2' }));
+        assert.equal(second.statusCode, 409, second.body);
+        assert.match(JSON.parse(second.body).error, /has an open deal \("Itest opp_oa_twin"\)/, 'now the one account of the name: the deal keeps it');
+        assert.ok(await accountExists('acc_od_tw2'));
+        assert.ok(await accountExists('acc_od_tw3'), "the other org's account stands");
+        // the other org's one account of the name is held by its own deal alone — never by this org's
+        const other = await handler(ev(OA_OTHER, 'DELETE', null, { id: 'acc_od_tw3' }));
+        assert.equal(other.statusCode, 409, other.body);
+        await db.delete(opportunities).where(eq(opportunities.id, 'opp_ob_twin'));
+        const freed = await handler(ev(OA_OTHER, 'DELETE', null, { id: 'acc_od_tw3' }));
+        assert.equal(freed.statusCode, 200, `no deal of its own org holds it, whatever this org's says: ${freed.body}`);
+    } finally { await oaCleanup(); }
+});
+
+test('§0.383 — both twins of an open deal\'s name deleted at once: one goes, the other is then the deal\'s and is kept — never both (each delete holds the twin it was let go by, locked in its batch)', async () => {
+    await oaCleanup();
+    try {
+        for (const id of ['acc_od_race1', 'acc_od_race2']) await db.insert(accounts).values({ id, orgId: OA, name: 'Itest Race Co', accountTier: 'account' });
+        await seedAccountDeal(OA, 'opp_oa_race', 'Proposal', null, 'Itest Race Co');
+        const answers = await Promise.all(['acc_od_race1', 'acc_od_race2'].map((id) => handler(ev(OA, 'DELETE', null, { id }))));
+        const codes = answers.map((r) => r.statusCode).sort();
+        assert.deepEqual(codes, [200, 409], answers.map((r) => r.body).join(' | '));
+        const refused = JSON.parse(answers.find((r) => r.statusCode === 409).body);
+        assert.ok(/has an open deal \("Itest opp_oa_race"\)/.test(refused.error) || refused.code === 'stale', refused.error);
+        const left = (await db.select({ id: accounts.id, name: accounts.name }).from(accounts).where(eq(accounts.orgId, OA))).filter((r) => r.name === 'Itest Race Co');
+        assert.equal(left.length, 1, 'one account of the name stands, the deal\'s');
+    } finally { await oaCleanup(); }
+});
+
+test('§0.383 — the clear reads a deal with no account id by the name as an account reads, case and spacing aside', async () => {
+    await oaCleanup();
+    try {
+        await seedAccount(OA, 'acc_od_clear_c', 'Itest Clear Case Co.');
+        await seedAccountDeal(OA, 'opp_oa_clear_c', 'Proposal', null, ' itest clear case co ');
+        const res = await handler(ev(OA, 'DELETE', null, { clear: 'true' }));
+        assert.equal(res.statusCode, 409, res.body);
+        assert.ok(await accountExists('acc_od_clear_c'), 'still there');
+    } finally { await oaCleanup(); }
+});
+
+test('§0.383 — a deal with no account id, its name in another case and spacing, keeps the one account of that name', async () => {
+    await oaCleanup();
+    try {
+        await seedAccount(OA, 'acc_od_case', 'Itest Case Co.');
+        await seedAccountDeal(OA, 'opp_oa_case', 'Proposal', null, '  itest case co ');
+        const res = await handler(ev(OA, 'DELETE', null, { id: 'acc_od_case' }));
+        assert.equal(res.statusCode, 409, res.body);
+        assert.ok(await accountExists('acc_od_case'));
+    } finally { await oaCleanup(); }
+});
+
 test('§0.178 — a closed deal does not keep it; a sub-account\'s open deal does not keep the parent — the child is promoted with its deal', async () => {
     await oaCleanup();
     try {
@@ -1169,6 +1231,34 @@ test("§0.198 — H2, J6 and K3: a delete answers its row as stored and each sub
         const nobody = await handler(ev(PA, 'DELETE', null, { id: 'acc_pa_nobody' }));
         assert.equal(nobody.statusCode, 404, 'an unknown id: 404, nothing written');
     } finally { await ownerCleanup(); await paCleanup(); }
+});
+
+test("§0.383 — a created date the delete cannot print as 'YYYY-MM-DD HH24:MI:SS.US' (infinity) is answered as none, and the Admin's Undo lands, dated the Undo — never refused whole; an ordinary date answers as to_char prints it, under any DateStyle", async () => {
+    await paCleanup();
+    try {
+        await seedAccount(PA, 'acc_pa_inf', 'Itest Infinity Co');
+        await db.update(accounts).set({ createdAt: sql`'infinity'::timestamp` }).where(eq(accounts.id, 'acc_pa_inf'));
+        const del = await handler(ev(PA, 'DELETE', null, { id: 'acc_pa_inf' }));
+        assert.equal(del.statusCode, 200, del.body);
+        const deleted = JSON.parse(del.body).deleted;
+        assert.equal(deleted.createdAtText, null, 'none: a date it cannot print so');
+        const r = await handler(ev(PA, 'POST', { ...deleted, restore: true }));
+        assert.equal(r.statusCode, 201, r.body);
+        const [{ ok }] = await db.select({ ok: sql`${accounts.createdAt} <= localtimestamp and ${accounts.createdAt} > localtimestamp - interval '1 hour'` }).from(accounts).where(eq(accounts.id, 'acc_pa_inf'));
+        assert.equal(ok, true, 'dated the Undo');
+        // a whole second answers with its six zeros, which the restore takes as the same instant
+        await db.update(accounts).set({ createdAt: sql`'2024-02-29 23:59:59'::timestamp` }).where(eq(accounts.id, 'acc_pa_inf'));
+        const whole = await handler(ev(PA, 'DELETE', null, { id: 'acc_pa_inf' }));
+        assert.equal(JSON.parse(whole.body).deleted.createdAtText, '2024-02-29 23:59:59.000000');
+        const back = await handler(ev(PA, 'POST', { ...JSON.parse(whole.body).deleted, restore: true }));
+        assert.equal(back.statusCode, 201, back.body);
+        assert.equal(await createdTextOf('acc_pa_inf'), '2024-02-29 23:59:59', 'the same instant');
+        // the text createdAtTextOf reads (its to_char, run here as it renders) does not follow the session's DateStyle, where ::text does
+        const [, read] = await db.batch([db.execute(sql`set local datestyle = 'SQL, DMY'`), db.execute(sql`select to_char(${accounts.createdAt}, 'YYYY-MM-DD HH24:MI:SS.US') as t, ${accounts.createdAt}::text as raw from ${accounts} where ${accounts.id} = 'acc_pa_inf'`)]);
+        const [styled] = read.rows;
+        assert.equal(styled.t, '2024-02-29 23:59:59.000000', 'the same text under SQL, DMY');
+        assert.notEqual(styled.raw, styled.t, '::text printed in the session\'s style');
+    } finally { await paCleanup(); }
 });
 
 test("§0.316 — the created date a restore carries: an Admin's restore alone takes it, and only as the delete answers it — a date as Postgres prints a `timestamp without time zone`; any other shape is refused 400 naming the field, nothing written; a restore naming none (a tab loaded before §0.316) is dated the Undo; a date later than now is held to now; a Manager's marked create or an Admin's unmarked one takes none from its body", async () => {

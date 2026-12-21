@@ -1,6 +1,7 @@
 // The created date a delete's Undo puts back (state §0.316, accounts — Jeff, 1 Dec: "Yes, restore it"; §0.317,
 // contacts, tasks and activities — Jeff, 1 Dec: "Yes, all three"). Each DELETE answers the row's created date as
-// Postgres prints it — `created_at::text`, a `timestamp without time zone` — and a restore writes that text back as
+// text — `to_char(created_at, 'YYYY-MM-DD HH24:MI:SS.US')` since §0.383 (_restoredAt.mjs createdAtTextOf: the same under
+// every DateStyle, none for a date outside years 1-9999), of a `timestamp without time zone` — and a restore writes that text back as
 // it is (accounts.mjs an Admin's; contacts.mjs, tasks.mjs and activities.mjs any role's that may delete). Never a
 // Date: the app's driver reads that column in the function process's own time zone (state §0.91), so a date read as
 // a Date and written again moved by the zone's offset — the round trip §0.198 took out. Pure: the server's rule and

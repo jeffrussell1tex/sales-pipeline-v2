@@ -21,6 +21,9 @@ const handler = await load('accounts');
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
 
 const STORED = '2025-01-02 03:04:05.678912';
+// The created date as every DELETE answers it since §0.383: to_char's pattern (read alike under every DateStyle), and
+// none for a date it cannot print so — infinity, before year 1, past 9999 (OPEN_ITEMS "Left by §0.316" (c)).
+const CREATED_TEXT = `case when "created_at" >= '0001-01-01'::timestamp and "created_at" < '10000-01-01'::timestamp then to_char("created_at", 'YYYY-MM-DD HH24:MI:SS.US') end`;
 const ACME = { id: 'acc_1', name: 'Acme', orgId: 'org_a', ownerId: null, accountOwner: null, mergeArchived: false, parentAccountId: null, accountTier: 'account' };
 const run = async (r, role) => {
     let res;
@@ -51,7 +54,8 @@ test("§0.316 the DELETE answers the row as stored and its created date as text,
     assert.equal(r.body.deleted.createdAtText, STORED, 'answered with the row');
     const del = r.ops.find((o) => o.kind === 'delete' && o.table === 'accounts').sql();
     assert.match(del.text, /^delete from "accounts" where \("accounts"\."id" = \$1 and "accounts"\."org_id" = \$2 and /, "this org's row, by id");
-    assert.ok(del.text.endsWith(', "created_at", "org_id", "updated_at", "created_at"::text'), `every column, then the created date as text: ${del.text.slice(-120)}`);
+    // Moved in §0.383: the text is to_char's, read alike under every DateStyle; a date it cannot print, none (CREATED_TEXT, below).
+    assert.ok(del.text.endsWith(', "created_at", "org_id", "updated_at", ' + CREATED_TEXT), `every column, then the created date as text: ${del.text.slice(-120)}`);
 });
 
 test("§0.316 an Admin's marked restore writes the text back as text, held to now; a restore naming none is dated by the column's default (the Undo) — RUN", async () => {
@@ -103,8 +107,9 @@ test('§0.316 the source: the date read off a body in one place — after the id
     assert.equal(src.split('data.createdAtText').length - 1, 1, 'read off a body once');
     assert.equal(src.split('createdAt:').length - 1, 1, 'written once');
     assert.ok(!/data\.createdAt\b|new Date\(data\.|storedDate/.test(src), 'no Date made of a body, no round trip');
-    assert.ok(src.includes("                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),\n"), 'the delete answers it as text');
-    assert.equal(src.split('::text`').length - 1, 1, 'the one read of the column as text');
+    assert.ok(src.includes("                        .returning({ ...getTableColumns(accounts), createdAtText: createdAtTextOf(accounts) }),\n"), 'the delete answers it as text — the one rule, _restoredAt.mjs (moved in §0.383)');
+    assert.ok(src.includes("import { createdAtTextOf } from './_restoredAt.mjs';"), 'accounts reads the four tables\' one rule');
+    assert.equal(src.split('::text`').length - 1, 0, 'no read of the column as text of its own (§0.383)');
 });
 
 // ── §0.317 (Jeff, 1 Dec: "Yes, all three"): contacts, tasks and activities — any role that may delete may Undo ──
@@ -145,7 +150,7 @@ for (const [name, row] of Object.entries(KINDS)) {
             assert.equal(r.body.createdAtText, STORED, `${role}: answered`);
             const del = r.ops.find((o) => o.kind === 'delete' && o.table === name).sql();
             assert.match(del.text, new RegExp(`^delete from "${name}" where \\("${name}"\\."id" = \\$1 and "${name}"\\."org_id" = \\$2`), "this org's row, by id");
-            assert.ok(del.text.endsWith('"created_at", "org_id", "updated_at", "created_at"::text'), `${role}: every column, then the created date as text: ${del.text.slice(-90)}`);
+            assert.ok(del.text.endsWith('"created_at", "org_id", "updated_at", ' + CREATED_TEXT), `${role}: every column, then the created date as text: ${del.text.slice(-90)}`);   // moved in §0.383
         }
     });
 
@@ -178,7 +183,7 @@ for (const [name, row] of Object.entries(KINDS)) {
 
 test('§0.317 the source: each of the three reads the date off a restore once — after the id check, before any read — writes it once, through createdAtWrite, and answers it from its delete; _restoredAt.mjs holds the two SQL pieces', () => {
     const at = read('netlify/functions/_restoredAt.mjs');
-    assert.ok(at.includes('export const createdAtTextOf = (table) => sql`${table.createdAt}::text`;'), 'the text the column prints');
+    assert.ok(at.includes("export const createdAtTextOf = (table) => sql`case when ${table.createdAt} >= '0001-01-01'::timestamp and ${table.createdAt} < '10000-01-01'::timestamp then to_char(${table.createdAt}, 'YYYY-MM-DD HH24:MI:SS.US') end`;"), 'the text the column prints, alike under every DateStyle; a date out of that shape none (moved in §0.383)');
     assert.ok(at.includes('export const createdAtWrite = (created) => (created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {});'), 'written as text, held to now');
     for (const name of ['contacts', 'tasks', 'activities']) {
         const src = read(`netlify/functions/${name}.mjs`);

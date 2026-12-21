@@ -147,8 +147,7 @@ test('contacts: the tab\'s row menus and bulk Delete call the hook', () => {
 test('accounts: an account with an open deal is kept; its sub-accounts move to the top level and Undo puts them back', () => {
     const src = read('src/hooks/useAccounts.js');
     const fn = between(src, 'const handleDeleteAccounts = (ids, opts = {}) => {', 'const handleSaveAccount');
-    assert.ok(fn.includes('isOpenDeal(o) && (o.accountId ? o.accountId === a.id : o.account === a.name));'), 'by id, or by name where a deal has no id');
-    assert.ok(fn.includes('const kept = wanted.map(a => ({ a, deal: openDealOf(a) })).filter(k => k.deal);'));
+    assert.ok(fn.includes('const { kept, going } = keptInOrder(wanted, deps.opportunities, accounts);'), 'by id, or, with no id, the one live account of its name — the server\'s rule, judged in send order (moved in §0.383)');
     assert.ok(fn.includes('showConfirm(') && fn.indexOf('showConfirm(') < fn.indexOf('dbWrite('), 'nothing sent before the confirm');
     assert.ok(fn.includes("will move to the top level."), 'the confirm says what happens to the sub-accounts');
     assert.ok(fn.includes('setAccounts(prev => prev.map(a => (promoted.some(c => c.id === a.id) ? { ...a, parentAccountId: null } : a)));'), 'the screen promotes them as the server does');
@@ -233,7 +232,7 @@ test('server: contacts.mjs refuses a contact on an open deal — after its gates
 test('server: accounts.mjs refuses an account with an open deal — after its gates, before the delete', () => {
     const src = read('netlify/functions/accounts.mjs');
     const del = between(src, "if (event.httpMethod === 'DELETE') {", "return { statusCode: 405");
-    const check = del.indexOf('const holding = target ? await openDealOfAccount(orgId, target) : null;');
+    const check = del.indexOf('const { deal: holding = null, ties = [] } = target ? await openDealOfAccount(orgId, target) : {};');   // moved in §0.383
     assert.ok(del.includes('if (forbiddenDelete) return forbiddenDelete;') && check > del.indexOf('if (forbiddenDelete) return forbiddenDelete;'), 'after the Admin gate');
     // Moved in §0.282: the delete carries the merged-away condition.
     // Moved in §0.316: the delete names its answer's columns on its next line.
@@ -259,8 +258,10 @@ test('server: _openDeals.mjs reads the org\'s deals with the screens\' own rule'
     assert.ok(src.includes("import { isOpenDeal, dealNamesContact } from '../../src/utils/contactDeals.js';"), 'one rule for the screen and the server');
     assert.ok(src.includes('return rows.find((o) => isOpenDeal(o) && dealNamesContact(o, contact)) || null;'));
     assert.ok(src.includes('const rows = await db.select(DEAL_COLUMNS).from(opportunities).where(and(eq(opportunities.orgId, orgId), named));'), 'this org\'s deals only');
-    assert.ok(src.includes('or(eq(opportunities.accountId, account.id), and(isNull(opportunities.accountId), eq(opportunities.account, account.name))),'));
-    assert.ok(src.includes('return rows.find(isOpenDeal) || null;'));
+    // Moved in §0.383: a deal with no id is read whole in the org and placed by the screen's rule (dealHolds.js), the org's accounts beside it.
+    assert.ok(src.includes('or(eq(opportunities.accountId, account.id), isNull(opportunities.accountId)),'));
+    assert.ok(src.includes('.from(accounts).where(eq(accounts.orgId, orgId)),'), 'this org\'s accounts only');
+    assert.ok(src.includes('const deal = openDealHolding(account, rows, orgAccounts);') && src.includes('return { deal, ties: deal ? [] : tiesOf(account, rows, orgAccounts) };'));
     assert.ok(src.includes("const likeLiteral = (s) => String(s).replace(/[\\\\%_]/g, (c) => '\\\\' + c);"), 'a name\'s % and _ are literal');
 });
 

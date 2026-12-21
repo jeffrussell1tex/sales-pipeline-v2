@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { readList } from '../utils/listLoads.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
 import { sentBody, shownRow } from '../utils/leaveOut.js';
-import { isOpenDeal } from '../utils/contactDeals.js';
+import { keptInOrder } from '../utils/dealHolds.js';   // the server's rule for the deal that keeps an account (state §0.383)
 import { tierUnder, branchTiers, parentRefusal, withTiers, withRows, parentsFirst, undoOfDeletes } from '../utils/accountParent.js';
 import { isMergeArchived, NAME_TAKEN } from '../utils/pickLink.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
@@ -48,12 +48,11 @@ export function useAccounts(deps) {
         const wanted = accounts.filter(a => (ids || []).includes(a.id));
         if (!wanted.length) return;
         const dealName = (o) => o.opportunityName || o.account || 'an open deal';
-        // An account's open deals: by its id, or by its name where a deal has no id — the
-        // rule accounts.mjs applies. The deals as they are now (§0.176).
-        const openDealOf = (a) => (deps.opportunities || []).find(o =>
-            isOpenDeal(o) && (o.accountId ? o.accountId === a.id : o.account === a.name));
-        const kept = wanted.map(a => ({ a, deal: openDealOf(a) })).filter(k => k.deal);
-        const going = wanted.filter(a => !kept.some(k => k.a.id === a.id));
+        // An account's open deal: by its id, or, for a deal with no id, the one live account of its
+        // name — never either of two — the rule accounts.mjs applies (dealHolds.js, state §0.383). The
+        // deals as they are now (§0.176), over every account the app holds, each ticked account judged
+        // in the order the deletes go — once a twin goes, the other is the deal's, as the server answers.
+        const { kept, going } = keptInOrder(wanted, deps.opportunities, accounts);
         if (!going.length) {
             showBlockedDelete(
                 kept.length === 1 ? `Cannot Delete "${kept[0].a.name}"` : `Cannot Delete ${kept.length} Accounts`,

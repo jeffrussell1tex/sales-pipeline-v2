@@ -60,7 +60,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 43 | Accounts and Contacts lists and readers — **part built 20 Dec (§0.377; harness deferred); the rest waits for Jeff's answers** | Claude | L | 11 |
 | 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
 | 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
-| 46 | Account deletes and Undo | Claude | L | 9 |
+| 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred); part 2 next** | Claude | L | 9 |
 | 47 | Contact merge moves every link | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) | Claude | L | 11 |
@@ -912,10 +912,10 @@ accounts.mjs deletes and their Undo.
 
 After: Merged-away rails and lookups.
 
-- `4.2/delete-guard-by-name` — Account delete guard reads a deal with no accountId by name (an open deal named after two accounts blocks deleting either) *(§4.2 line 2045)*
+- `4.2/delete-guard-by-name` — Account delete guard reads a deal with no accountId by name (an open deal named after two accounts blocks deleting either) *(§4.2 line 2045)* — **done in §0.383**
 - `4.2/undo-parent-retiered` — Delete's Undo can put a business unit back under a business unit when the deleted account's parent was re-tiered since *(§4.2 line 2084)*
-- `4.2/0.316-c-unreadable-created-date` — An unreadable created date (non-ISO DateStyle, infinity, BC/>9999) refuses the whole account Undo (400) *(§4.2 line 2144 (c))*
-- `4.2/delete-batch-missed-subaccount` — A delete's batch can miss a sub-account committed between its read and its lift (not in the answer, so Undo misses it) *(§4.2 line 2146)*
+- `4.2/0.316-c-unreadable-created-date` — An unreadable created date (non-ISO DateStyle, infinity, BC/>9999) refuses the whole account Undo (400) *(§4.2 line 2144 (c))* — **done in §0.383**
+- `4.2/delete-batch-missed-subaccount` — A delete's batch can miss a sub-account committed between its read and its lift (not in the answer, so Undo misses it) *(§4.2 line 2146)* — **done in §0.383**
 - `4.8/delete-survivor-and-merged` — A press deleting both a survivor and the record merged into it deletes both; its Undo re-POSTs the merged one as live, without its merge mark *(§4.8 line 5085)*
 - `4.8/stale-put-merged-away` — A stale tab's save (PUT) of a merged-away contact or account lands on a record no list shows *(§4.8 line 5085)*
 - `4.8/gone-brought-back` — A row shown as 'gone' can be brought back by another tab's Undo or a stale upsert, and stays shown as gone until a reload *(§4.8 line 5085)*

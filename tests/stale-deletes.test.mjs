@@ -18,6 +18,7 @@ import { heardRefusal, landedBefore, maybeSaid } from '../src/utils/refusalWords
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../src/utils/restoring.js';
 import { undoOfDeletes, withTiers, withRows, parentsFirst } from '../src/utils/accountParent.js';
 import { isOpenDeal, activeDealsOf } from '../src/utils/contactDeals.js';
+import { keptInOrder } from '../src/utils/dealHolds.js';   // the accounts delete's guard since §0.383
 import { isMergeArchived } from '../src/utils/pickLink.js';
 import { restoreBody } from '../src/utils/restoredCreated.js';   // each Undo's body since §0.317
 
@@ -59,7 +60,7 @@ const screen = (answers) => {
             return answerOf(a[0], a[1]);
         },
         maybeSaid, isRestoring, undoWhileOut, stillRestoringWords, restoreBody, deps: {}, showBlockedDelete: () => { did.blocked = true; },
-        isOpenDeal, activeDealsOf, isMergeArchived, undoOfDeletes, withTiers, withRows, parentsFirst,
+        isOpenDeal, keptInOrder, activeDealsOf, isMergeArchived, undoOfDeletes, withTiers, withRows, parentsFirst,
         adoptScores: () => {}, loadAccounts: () => { did.reread = (did.reread || 0) + 1; },
         loadContacts: () => { did.recontacts = (did.recontacts || 0) + 1; },   // since §0.282: a merged refusal reads the list again
     };
@@ -288,8 +289,25 @@ test('§0.273 RUN contacts: a Delete while their own Undo is out sends nothing a
 });
 
 // ── accounts ──
-const ACCOUNT_NAMES = ['accounts', 'deps', 'isOpenDeal', 'showBlockedDelete', 'isMergeArchived', 'showConfirm', 'requestOrg', 'stillOrg', 'setAccounts', 'dbWrite', 'undoOfDeletes', 'withTiers', 'setUndoToast', 'maybeSaid', 'softDelete', 'parentsFirst', 'withRows', 'loadAccounts', 'isRestoring', 'undoWhileOut', 'stillRestoringWords'];
+const ACCOUNT_NAMES = ['accounts', 'deps', 'keptInOrder', 'showBlockedDelete', 'isMergeArchived', 'showConfirm', 'requestOrg', 'stillOrg', 'setAccounts', 'dbWrite', 'undoOfDeletes', 'withTiers', 'setUndoToast', 'maybeSaid', 'softDelete', 'parentsFirst', 'withRows', 'loadAccounts', 'isRestoring', 'undoWhileOut', 'stillRestoringWords'];
 const accountDelete = build('src/hooks/useAccounts.js', 'const handleDeleteAccounts = (ids, opts = {}) => {', '\n    const handleSaveAccount = async', ACCOUNT_NAMES);
+test('§0.383 RUN accounts: two twins of an open deal\'s name ticked together — the first goes, the second is then the one account of the name and is kept, said in the confirm; only the first sent', async () => {
+    const s = screen([['DELETE', /id=t1$/, [200, { success: true, deleted: { id: 't1', name: 'Zenith' }, children: [], retiered: [] }]]]);
+    const accts = state([{ id: 't1', name: 'Zenith' }, { id: 't2', name: 'zenith ' }, { id: 'a2', name: 'Beta' }]);
+    const del = accountDelete({ ...s.env, deps: { opportunities: [{ id: 'o1', opportunityName: 'Zenith renewal', account: 'Zenith', accountId: null, stage: 'Proposal' }] }, accounts: accts.v, setAccounts: accts.set });
+    del(['t1', 't2']); await s.did.pending;
+    assert.equal(s.did.confirms.length, 1);
+    assert.match(s.did.confirms[0], /^Delete "Zenith"\?/, 'one account goes');
+    assert.match(s.did.confirms[0], /Kept — open deals: zenith \.$/, 'the twin left keeps the deal, as the server will answer');
+    assert.deepEqual(s.did.sent.filter(([m]) => m === 'DELETE').map(([, u]) => u), ['/.netlify/functions/accounts?id=t1'], 'never the second');
+    assert.deepEqual(accts.v.map((a) => a.id).sort(), ['a2', 't2']);
+    const one = screen([]);
+    const solo = state([{ id: 't1', name: 'Zenith' }]);
+    accountDelete({ ...one.env, deps: { opportunities: [{ id: 'o1', account: 'Zenith', accountId: null, stage: 'Proposal' }] }, accounts: solo.v, setAccounts: solo.set })(['t1']);
+    assert.equal(one.did.blocked, true, 'the one account of the name: blocked, nothing confirmed');
+    assert.equal(one.did.confirms.length, 0);
+});
+
 const runAccounts = (answers) => {
     const s = screen(answers);
     const accts = state([{ id: 'a1', name: 'Acme' }, { id: 'a2', name: 'Beta' }, { id: 'a1s', name: 'Acme Site', parentAccountId: 'a1', accountTier: 'site' }]);

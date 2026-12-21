@@ -61,15 +61,15 @@ test('THE GUARD: the accounts DELETE refuses a merged-away account — after the
         'if (forbiddenDelete) return forbiddenDelete;',
         "const mergedAway = await mergedDeleteRefusal({ kind: 'account', id, orgId, headers });",
         'if (mergedAway) return mergedAway;',
-        'const holding = target ? await openDealOfAccount(orgId, target) : null;',
+        'const { deal: holding = null, ties = [] } = target ? await openDealOfAccount(orgId, target) : {};',   // moved in §0.383: the ties beside it
         'const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));',
-        'batched = await db.batch([...claim,',
-        // moved in §0.316: the delete answers its columns and the created date as text
-        'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),',
+        'batched = await db.batch([...held, ...claim,',   // moved in §0.383: a twin a deal was let go by held first
+        // moved in §0.316, §0.383: the delete answers its columns and the created date as text
+        'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), createdAtText: createdAtTextOf(accounts) }),',
         '} catch (e) {',
         'if (!claimRefused(e)) throw e;',
         "return (await mergedDeleteRefusal({ kind: 'account', id, orgId, headers })) || { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };",
-        'const [storedKids, gone, ...written] = batched.slice(claim.length);');
+        'const [gone, ...written] = batched.slice(held.length + claim.length);');   // moved in §0.383: the lift answers the sub-accounts
 });
 
 test('THE GUARD: dbWrite hands on the refusal\'s code; each delete hook reads its list again on a merged refusal and never puts the stale row back', () => {

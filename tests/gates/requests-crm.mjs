@@ -85,11 +85,20 @@ const names = [
     { what: 'a rep\'s rename of their own account to a name no live account has (§0.378)', method: 'PUT', body: { id: 'x1', name: 'Beta' }, rows: (op) => named(op, [own(account)]), userId },
 ];
 
+// An account delete an open deal with no id lets go because a twin of its name stands (state §0.383): its batch holds the twin
+// (tiesStill, the batch's first statement); a twin changed meanwhile aborts it, and the guard is asked again (tieRefusal).
+const twinRows = { users, accounts: [account, { ...account, id: 'x2' }], opportunities: [{ id: 'o1', orgId: 'org_a', opportunityName: 'Acme renewal', account: 'Acme', accountId: null, stage: 'Proposal', contactIds: [], contacts: '' }] };
+const twins = [
+    { what: 'a delete an open deal lets go because a twin of its name stands holds the twin in its batch (§0.383)', method: 'DELETE', qs: { id: 'x1' }, rows: twinRows, userId },
+    { what: 'a delete whose twin changed meanwhile is refused in words, nothing deleted (§0.383)', method: 'DELETE', qs: { id: 'x1' }, rows: twinRows, userId,
+        execute: (op) => { if (/\bl\.id = /.test(op.sql().text)) throw Object.assign(new Error('division by zero'), { code: '22012' }); return []; } },
+];
+
 export const REQUESTS = {
     // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
     // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
     accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account),
-        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names],
+        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...twins],
     activities: [...requests('activities', activity, { notes: 'Left a message' }), ...authors],
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.

@@ -11,7 +11,7 @@ import {
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
-import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel } from './_openDeals.mjs';
+import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel, tiesStill, tieRefusal } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282)
 import { partialRows } from './_sanitize.mjs';
 import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
@@ -20,6 +20,8 @@ import { NAME_TAKEN, accountNameKey, nameTakenWords } from '../../src/utils/pick
 import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';
 import { searchKey } from '../../src/utils/searchMatch.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
+import { createdAtTextOf } from './_restoredAt.mjs';   // a delete's created date, as text read alike under every DateStyle (state §0.383)
+import { alias } from 'drizzle-orm/pg-core';   // the lift reads each sub-account as it stood, in its own statement (state §0.383)
 // An account's LinkedIn address a write names anew is a web address (state §0.334; Jeff, 6 Dec: "Print windows + all
 // links"): refused naming the field, nothing written, unless the row holds it as sent (linkHrefs.js linkedInRefused).
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
@@ -317,7 +319,7 @@ export const handler = async (event) => {
             // review: an account holding one could not come back).
             if (!(data.restore === true && mayRestore) && linkedInRefused(data, null)) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl' }) };
             // A restore's created date (state §0.316): an Admin's marked restore alone reads one off its body — the text
-            // the delete answered (`createdAtText`), as Postgres prints the column; any other shape refused here, before
+            // the delete answered (`createdAtText`, createdAtTextOf's — state §0.383); any other shape refused here, before
             // anything is read or written. An ordinary create — a Manager's marked one too — reads none.
             const created = data.restore === true && mayRestore ? restoredCreated(data.createdAtText) : null;
             if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };
@@ -633,7 +635,8 @@ export const handler = async (event) => {
             // deals are what hold it.
             const [target] = await db.select({ id: accounts.id, name: accounts.name })
                 .from(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId)));
-            const holding = target ? await openDealOfAccount(orgId, target) : null;
+            // ...and the deals it lets go only because a twin of its name stands, which the batch holds (state §0.383)
+            const { deal: holding = null, ties = [] } = target ? await openDealOfAccount(orgId, target) : {};
             if (holding) {
                 return openDealRefusal(headers, `This account has an open deal ("${dealLabel(holding)}"). Close the deal, or move it to another account, before deleting.`);
             }
@@ -651,13 +654,16 @@ export const handler = async (event) => {
             // ONE write (db.batch, all or nothing, as merge.mjs writes), every statement keyed to
             // the rows as they stand when it runs, not as read above (the critics, 12 Oct: when
             // another session's delete landed between the read and the write, this one wrote the
-            // tiers it had read onto rows moved since, and answered 404): each sub-account as
-            // stored — its parent and its tier, which the answer hands the delete's Undo to put back
-            // exactly (a restore), not the screen's copy of it — read in the batch before the
-            // delete; the delete; each account below a lifted one re-fitted while it still stands
-            // there (standsOn); then the lift itself — one update of every row that still names the
-            // deleted account as its parent: the top level, an account (D18). A delete that takes
-            // nothing — another session's came first, and lifted them itself — writes nothing.
+            // tiers it had read onto rows moved since, and answered 404): the delete; each account
+            // below a lifted one re-fitted while it still stands there (standsOn); then the lift
+            // itself — one update of every row that still names the deleted account as its parent:
+            // the top level, an account (D18) — answering each row it lifted as it stood before, its
+            // parent and its tier, which the answer hands the delete's Undo to put back exactly (a
+            // restore), not the screen's copy of it. The lift is its own answer (state §0.383;
+            // OPEN_ITEMS §4.2 "A delete's batch can miss a sub-account"): a separate read of the
+            // sub-accounts ahead of it missed one added between the two, lifted and never put back.
+            // A delete that takes nothing — another session's came first, and lifted them itself —
+            // writes nothing.
             // Written apart, a failure between left the children under a deleted parent with their
             // old tiers while the screen counted the delete as failed (the server critic, 12 Oct).
             //
@@ -680,34 +686,37 @@ export const handler = async (event) => {
             // It opens with a claim (state §0.282): the account, in this org, still not merged away, locked for the batch —
             // merged or gone since the check, the batch aborts and nothing of it lands (the lift included).
             const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));
+            const held = tiesStill(orgId, id, ties);   // a twin a deal was let go by, still standing so (state §0.383)
+            const stood = alias(accounts, 'stood');   // each lifted row as it stood when the lift began (its old parent and tier)
             let batched;
             try {
-                batched = await db.batch([...claim,
-                    db.select({ id: accounts.id, parentAccountId: accounts.parentAccountId, accountTier: accounts.accountTier })
-                        .from(accounts).where(and(eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId))),
-                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316)
+                batched = await db.batch([...held, ...claim,
+                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316, §0.383)
                     db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))
-                        .returning({ ...getTableColumns(accounts), createdAtText: sql`${accounts.createdAt}::text` }),
+                        .returning({ ...getTableColumns(accounts), createdAtText: createdAtTextOf(accounts) }),
                     ...below.map((b) => db.update(accounts).set({ accountTier: b.accountTier })
                         .where(and(eq(accounts.orgId, orgId), eq(accounts.id, b.id), standsOn(orgId, b.chain)))
                         .returning({ id: accounts.id, accountTier: accounts.accountTier })),
                     db.update(accounts)
                         .set({ parentAccountId: null, accountTier: 'account' })
-                        .where(and(eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId)))
-                        .returning({ id: accounts.id }),
+                        .from(stood)
+                        .where(and(eq(stood.id, accounts.id), eq(stood.orgId, orgId), eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId)))   // both rows this org's in their own SQL (THE GUARD, tests/row-matrix.test.mjs)
+                        .returning({ id: accounts.id, parentAccountId: stood.parentAccountId, accountTier: stood.accountTier }),
                 ]);
             } catch (e) {
                 if (!claimRefused(e)) throw e;
+                // A twin a deal was let go by changed meanwhile (state §0.383): asked again, the deal's refusal or words.
+                const tie = held.length ? await tieRefusal(orgId, id, headers) : null;
+                if (tie) return tie;
                 // Merged since the check: refused as merged; else gone (another session's delete came first): the 404.
                 return (await mergedDeleteRefusal({ kind: 'account', id, orgId, headers })) || { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };
             }
-            const [storedKids, gone, ...written] = batched.slice(claim.length);
-            const promoted = written[written.length - 1];
+            const [gone, ...written] = batched.slice(held.length + claim.length);
+            // each sub-account the lift took, as it stood before: what the Undo puts back is what was lifted (state §0.383)
+            const children = written[written.length - 1];
             // Past its claim the row is locked as it stood and the delete takes it (state §0.282, the review): gone before the
             // write (another session's delete) or merged since, the claim aborted the batch — the catch's answer above.
             const [deletedRow] = gone;
-            const promotedIds = new Set(promoted.map((r) => r.id));
-            const children = storedKids.filter((c) => promotedIds.has(c.id));
             // What the delete wrote, for the screen: each sub-account it lifted that was not an
             // account, and each account below whose tier it changed.
             const retiered = [...children.filter((c) => c.accountTier !== 'account').map((c) => ({ id: c.id, accountTier: 'account' })), ...written.slice(0, -1).flat()];
@@ -716,14 +725,14 @@ export const handler = async (event) => {
             // rows is exactly the shape this defect had; the count belongs in the
             // audit entry rather than only in the deleted row's snapshot.
             const audit = deletionAudit('account', deletedRow, { userId, byRole: 'Admin' });
-            if (promoted.length > 0) {
-                audit.detail += ` \u2014 ${promoted.length} sub-account${promoted.length === 1 ? '' : 's'} promoted to top level`;
+            if (children.length > 0) {
+                audit.detail += ` \u2014 ${children.length} sub-account${children.length === 1 ? '' : 's'} promoted to top level`;
             }
             await writeAudit(orgId, audit);
             // The deleted row as it was stored (its created date as text beside it, `createdAtText` — state §0.316), and
             // each sub-account it lifted as it was stored before (its parent, its tier): the Undo re-sends exactly these
             // (state §0.198).
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true, deleted: deletedRow, children, promoted: promoted.length, retiered }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, deleted: deletedRow, children, promoted: children.length, retiered }) };
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {
