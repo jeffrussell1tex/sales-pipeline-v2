@@ -23,11 +23,11 @@ test('ListView shows the deals the tab handed it — no closed-stage filter of i
     assert.ok(s.includes('    if (listOpps.length === 0) {'), 'the empty state keys on the same set');
 });
 
-test('the tab still hides closed deals by default, and only by default', () => {
+test('the tab still hides closed deals by default — but for the board\'s wins of this quarter (§0.385) — and only by default', () => {
     const s = code(read('src/Tabs/PipelineTab.jsx'));
-    assert.ok(s.includes("            if (smartPreset === null && pipelineStageFilter.length === 0) {\n                return opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost';\n            }"),
-        '"All open" with no stage filter excludes closed deals — the default the list used to duplicate');
-    assert.ok(s.includes("            if (pipelineStageFilter.includes('__allOpen__')) return opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost';"));
+    assert.ok(s.includes("            if (smartPreset === null && pipelineStageFilter.length === 0) {\n                return inAllOpen(opp, allOpenRule);\n            }"),
+        '"All open" with no stage filter keeps the open deals (and, on the board alone, this quarter\'s wins — state §0.385; tests/pipeline-views.test.mjs PV17, PV18) — the default the list used to duplicate');
+    assert.ok(s.includes("            if (pipelineStageFilter.includes('__allOpen__')) return inAllOpen(opp, allOpenRule);"));
     assert.ok(s.includes('<option value="Closed Won">Closed Won</option>'), 'the popover offers Closed Won — so the list must be able to show it');
     // Its selection props follow since §0.179 (select-where-tickable.test.mjs).
     assert.ok(s.includes('<ListView\n                        pipelineFilteredOpps={smartFilteredOpps}\n                        handleEdit={handleEdit}\n'), 'ListView receives the smart-filtered set');

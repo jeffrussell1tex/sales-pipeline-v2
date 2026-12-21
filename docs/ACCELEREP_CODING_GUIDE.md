@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 20, 2026 · rules current through **§18b198** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 20, 2026 · rules current through **§18b199** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b199. "All Open" Draws This Quarter's Wins on the Board (hard rule)
+
+**Origin (§0.385, 20 Dec 2026 — found at the grouped browser check, 20 Dec: two deals dragged to Closed Won in Jeff's Chrome were saved, the SPIFF prompt came up, and the column showed neither and totalled $0; Jeff, 20 Dec: "This quarter's wins").** The Pipeline tab's default view — "All open stages", no smart view — took every closed deal off the list the views draw (PipelineTab.jsx, since April 2026). The Kanban board draws a Closed Won column whatever the filter, so that column always read 0 and $0, and a deal dragged onto it was saved and vanished. Only a smart view ("Recently touched") or a Stage filter naming Closed Won showed a win.
+
+1. **On the desktop board, "All open" is the open deals and this fiscal quarter's wins** (`inAllOpen(deal, { board, quarter })`, src/utils/pipelineViews.js): a win counts where `wonThisQuarter` reads it — stage Closed Won and its close day (`closeDayOf`: the won date, else the day it moved, else its forecast close) inside `currentQuarter(fiscalStartOf(settings.fiscalYearStart))` — the rule Sales Manager, Home's quota card and Reports read; never every win ever, never the calendar's quarter. An old saved view's `__allOpen__` is the same rule.
+2. **Every other view keeps the open deals alone**: `board` is `pipelineView === 'kanban' && !isMobile` — the List, the Funnel, the Forecast and a phone's cards draw no win under "All open"; their header and "Showing N of M" are as they were.
+3. **The header says the open deals, none too** (`openKept`): under "All open" the open part stands beside the wins — "0 open deals · $0K total pipeline · 1 won deal · $3K won" — never left out because a win was drawn; weighted and commit stay the open deals'. A Stage filter asking for Closed Won alone still says its wins alone.
+4. **A closed card is neither stale nor overdue** (KanbanView.jsx `open`, by `standsOpen`): its day count and its past close date are drawn muted, as the Stalled chip counts no closed deal.
+5. **A drop dates the win as the server does**: the board's copy of a deal dropped on Closed Won takes today's won date, one moved out of it none (opportunities.mjs's move); the request still names the stage and its day alone — the server stamps the date. So a card dropped on Closed Won stays in the column at once.
+
+Left: OPEN_ITEMS "Left by §0.385".
+
+THE GUARD: tests/pipeline-views.test.mjs PV17 (the rule: the quarter's first and last day, the day before, the moved day, no quarter handed in, the board alone), PV18 (the board mounted: the column holds this quarter's win and totals it, the open figures as before; the List, Funnel, Forecast — "Showing 3 of 3" — and a phone the open deals alone; an old saved view; the org's fiscal start decides the quarter), PV19 (the open part with no open deal, a saved "All open stages" too; a won card's marks muted, an open one's red; a Stage filter of Closed Won alone); tests/touch-drag.test.mjs TD9 (a drop onto Closed Won dated today, one out of it none, an open move as it was; the request names no won date); tests/list-view-closed.test.mjs and tests/deal-account.test.mjs H4 (the lines).
 
 ## 18b198. An Account Move Answers Only What Its Caller May Read (hard rule)
 

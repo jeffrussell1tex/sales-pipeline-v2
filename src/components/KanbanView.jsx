@@ -7,7 +7,7 @@ import { T } from '../tokens.js';
 import { todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
 import { stagesDrawn } from '../utils/stages.js';
 import { dropStageAtPoint } from '../utils/boardDrop.js';
-import { columnsOf, dropStagesOf } from '../utils/pipelineViews.js';
+import { columnsOf, dropStagesOf, standsOpen } from '../utils/pipelineViews.js';
 import { carryDrag } from '../utils/dragData.js';
 import { attachTouchDrag } from '../utils/touchDrag.js';
 import { probabilityAfterMove } from '../utils/dealProbability.js';
@@ -54,11 +54,14 @@ function KanbanCard({ opp, isSelected, onSelect, onOpen, isDragging, activities,
     const daysInStage = opp.stageChangedDate
         ? daysSince(opp.stageChangedDate)   // calendar days (state §0.240): from the day's noon it ran one low
         : null;
-    const stale = daysInStage !== null && daysInStage > 14;
+    // A closed deal is neither stale nor overdue: the Stalled rule's own test (pipelineViews.js), on a won card the board draws (§0.385).
+    const open = standsOpen(opp);
+    const stale = open && daysInStage !== null && daysInStage > 14;
 
     const closedays = opp.forecastedCloseDate
         ? calendarDays(todayLocal(), opp.forecastedCloseDate)   // signed calendar days: overdue from the next morning (§0.240)
         : null;
+    const overdue = open && closedays !== null && closedays < 0;
 
     // Each side by itself, not the `border` shorthand: React re-sets only what changed,
     // and a changed shorthand overwrote the stage's top edge when a card was ticked
@@ -139,8 +142,8 @@ function KanbanCard({ opp, isSelected, onSelect, onOpen, isDragging, activities,
                 </div>
                 <div style={{
                     fontSize: 10,
-                    color: closedays !== null && closedays < 0 ? T.danger : T.inkMuted,
-                    fontWeight: closedays !== null && closedays < 0 ? 600 : 400,
+                    color: overdue ? T.danger : T.inkMuted,
+                    fontWeight: overdue ? 600 : 400,
                 }}>
                     {relDay(opp.forecastedCloseDate)}
                 </div>
@@ -213,6 +216,9 @@ export default function KanbanView({
             stage: toStage,
             probability: probabilityAfterMove(updatedOpp, toStage, settings?.funnelStages),   // as the server's move has it (state §0.300)
             stageChangedDate: today,
+            // Won today, as the server's move dates it, and won no more once moved out: the board's Closed Won column holds this
+            // quarter's wins (state §0.385), so the card stays where it was dropped — a won date the deal held is never read as this one.
+            wonDate: toStage === 'Closed Won' ? today : updatedOpp.stage === 'Closed Won' ? null : updatedOpp.wonDate,
             stageHistory: [
                 ...(updatedOpp.stageHistory || []),
                 { stage: toStage, date: today, prevStage: updatedOpp.stage, author: currentUser || '', timestamp: new Date().toISOString() },

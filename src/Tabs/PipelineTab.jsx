@@ -8,9 +8,9 @@ import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { isoLocal, todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
 import { defaultPipelineOf } from '../utils/pipelines.js';
 import { stagesDrawn, laneReader } from '../utils/stages.js';
-import { fiscalStartOf } from '../utils/quarters';
+import { fiscalStartOf, currentQuarter } from '../utils/quarters';
 // What the tab shows of the deals its filters leave (state §0.374): the smart views, the header, each view's rows, a stage that is gone.
-import { standsOpen, weightedOf, totalOf, inPreset, shownParts, partWords, partTotalWords, lostColumnIn, drawnIn, rowsOnScreen, stageFilterNote, heldStageOfView, heldStageWords, NO_MEMBER_COMMIT } from '../utils/pipelineViews.js';
+import { standsOpen, inAllOpen, weightedOf, totalOf, inPreset, shownParts, openKept, partWords, partTotalWords, lostColumnIn, drawnIn, rowsOnScreen, stageFilterNote, heldStageOfView, heldStageWords, NO_MEMBER_COMMIT } from '../utils/pipelineViews.js';
 import { tickedIds, hiddenTicksWords } from '../utils/tickedRows.js';
 import { openStagesOf, bestCaseFallbackStages } from '../utils/stageOrder.js';
 import KanbanView from '../components/KanbanView';
@@ -483,12 +483,15 @@ export default function PipelineTab() {
     const repIds = repIdsOf(pipelineRepFilter, myIdHere);
     const territoryIds = territoryIdsOf(pipelineTerritoryFilter, settings?.users, settings?.territories);
 
-    // ── Filtered opps — "All open" preset always excludes closed ─
+    // ── Filtered opps — "All open" is the open deals, and on the desktop board this fiscal quarter's wins (state §0.385) ─
+    // The board's Closed Won column held nothing and totalled $0 while "All open" stood, and a deal dropped there vanished.
+    const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
+    const allOpenRule = { board: pipelineView === 'kanban' && !isMobile, quarter: currentQuarter(fiscalStart) };
     const pipelineFilteredOpps = visibleOpportunities
         .filter(opp => {
-            // Always exclude closed from "All open" smart preset
+            // "All open" with no stage filter and no smart view
             if (smartPreset === null && pipelineStageFilter.length === 0) {
-                return opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost';
+                return inAllOpen(opp, allOpenRule);
             }
             return true;
         })
@@ -501,7 +504,7 @@ export default function PipelineTab() {
         })
         .filter(opp => {
             if (pipelineStageFilter.length === 0) return true;
-            if (pipelineStageFilter.includes('__allOpen__')) return opp.stage !== 'Closed Won' && opp.stage !== 'Closed Lost';
+            if (pipelineStageFilter.includes('__allOpen__')) return inAllOpen(opp, allOpenRule);   // an old saved view's "All open stages"
             return pipelineStageFilter.includes(opp.stage);
         })
         .filter(opp => pipelineRepFilter.length === 0 || inMembers(opp, repIds, { orgId: activeOrgId }))
@@ -523,12 +526,13 @@ export default function PipelineTab() {
 
     // Each view's own share of it: the Closed Lost column only when the Stage filter asks for it (Q13); a phone draws cards alone.
     const lostColumn  = lostColumnIn(pipelineStageFilter);
-    const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
     const drawn       = drawnIn(isMobile ? 'table' : pipelineView, smartFilteredOpps, { lostColumn });
 
     // The header describes what is shown (Jeff, 15 Dec, Q12): the deals this view draws — open deals, won, lost, each by itself — it totalled closed deals as
     // pipeline, and left a smart view out. Weighted and commit are the open deals' alone.
     const parts       = shownParts(drawn, pipelineStageFilter);
+    const allOpenShown = (smartPreset === null && pipelineStageFilter.length === 0) || pipelineStageFilter.includes('__allOpen__');
+    const headerParts = openKept(parts, allOpenShown);   // "0 open deals" beside this quarter's wins, never left out (§0.385)
     const commitARR   = totalOf(drawn.filter(o => laneOf(o) === 'commit'));
     const weightedARR = drawn.reduce((s, o) => s + weightedOf(o, settings?.funnelStages), 0);
 
@@ -601,7 +605,7 @@ export default function PipelineTab() {
                     </div>
                     <div style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.4 }}>
                         {allPipelines.length > 1 && <><span style={{ fontWeight: 600, color: T.ink }}>{activePipeline.name}</span><span style={{ margin: '0 7px', color: T.border }}>·</span></>}
-                        {parts.map((p, i) => (
+                        {headerParts.map((p, i) => (
                             <React.Fragment key={p.key}>
                                 {i > 0 && <span style={{ margin: '0 7px', color: T.border }}>·</span>}
                                 <span style={{ fontWeight: 600, color: T.ink }}>{p.count}</span> {partWords(p)}

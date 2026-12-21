@@ -5,7 +5,9 @@ import { todayLocal, daysSince, calendarDays } from './dateLocal.js';
 import { isOwnedBy } from './recordOwner.js';
 import { countedProbability } from './dealProbability.js';
 import { groupByQuarter, quarterOf } from './quarters.js';
+import { closeDayInRange } from './pipelineReport.js';
 
+const WON = 'Closed Won';
 const LOST = 'Closed Lost';
 const ALL_OPEN = '__allOpen__';   // the Stage filter's "All open stages", as an old saved view may hold it
 // Open by the board's rule: in neither closed stage, by its exact name.
@@ -45,6 +47,8 @@ export function shownParts(deals, stageFilter = []) {
     const closed = stageFilter.length > 0 && stageFilter.every((s) => CLOSED_STAGES.includes(s));
     return (closed ? stageFilter.map((s) => PARTS[s]) : ['open']).map((key) => part(key, []));
 }
+// "All open" always says its open deals, none too: the board's wins (state §0.385) never stand in for them.
+export const openKept = (parts, keep) => (keep && !parts.some((p) => p.key === 'open') ? [{ key: 'open', count: 0, total: 0 }, ...parts] : parts);
 export const partWords = ({ key, count }) => `${key} deal${count === 1 ? '' : 's'}`;
 export const partTotalWords = ({ key }) => (key === 'open' ? 'total pipeline' : key);
 
@@ -60,6 +64,15 @@ export function drawnIn(view, deals, { lostColumn = false } = {}) {
     if (view === 'forecast') return deals.filter(standsOpen);
     return view === 'table' || lostColumn ? deals : deals.filter((d) => d.stage !== LOST);
 }
+
+// ── "All open stages" ──────────────────────────────────────────────────────────────────────────────────────────────────
+// The tab's default — no smart view, the Stage filter "All open stages" — is the open deals, and on the desktop board the
+// deals won this fiscal quarter (state §0.385; Jeff, 20 Dec: "This quarter's wins"): the Closed Won column the board always
+// draws held nothing and totalled $0, and a deal dropped there vanished. A win's quarter is the one rule Sales Manager, Home
+// and Reports count by — its close day (`closeDayOf`: the won date, else the day it moved) inside the quarter handed in,
+// `currentQuarter` of the org's fiscal start. The List, the Funnel, the Forecast and a phone keep the open deals alone.
+export const wonThisQuarter = (deal, quarter) => deal?.stage === WON && !!quarter && closeDayInRange(deal, quarter.from, quarter.to);
+export const inAllOpen = (deal, { board = false, quarter = null } = {}) => standsOpen(deal) || (board && wonThisQuarter(deal, quarter));
 
 // The List's quarters, and the one open: the one picked while it has deals, else this quarter, else the first.
 export function quarterShown(deals, picked, fiscalStart) {

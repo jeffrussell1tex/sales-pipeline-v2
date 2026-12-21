@@ -18,6 +18,7 @@ import { tickedIds, allTicked, toggleAllShown } from '../src/utils/tickedRows.js
 import { inBook } from '../src/utils/accountBook.js';
 import { scopeKeyOf, readTabScope } from '../src/hooks/useTabScope.js';
 import { isoLocal } from '../src/utils/dateLocal.js';
+import { currentQuarter } from '../src/utils/quarters.js';
 
 const ORG = 'org_pv';
 const inDays = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return isoLocal(d); };
@@ -348,6 +349,63 @@ test('PV14 the list scrolls in its own box, under its header; the Forecast total
     const fc = open('PipelineTab', {}, { pipelineView: 'forecast' });
     fc.press(/^Recently touched/);
     assert.ok(desktop(fc).includes('Far deal') && fc.has('Showing 1 of'));
+});
+
+// ── "All open stages": the board's Closed Won column holds this fiscal quarter's wins (state §0.385) ─────────────────────
+// Jeff, 20 Dec: two deals dragged to Closed Won were saved, and the column showed neither, nor counted them — "All open" took
+// every closed deal off the list the board draws. "This quarter's wins".
+const dayBefore = (day) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() - 1); return isoLocal(d); };
+
+test('PV17 a win\'s quarter is one rule — its close day, the won date before the day it moved, inside the quarter handed in; "All open" holds open deals always, wins on the board alone', () => {
+    const q = currentQuarter(1);
+    const won = (more) => ({ stage: 'Closed Won', ...more });
+    assert.deepEqual([
+        won({ wonDate: inDays(0) }), won({ wonDate: q.from }), won({ wonDate: q.to }), won({ wonDate: dayBefore(q.from) }),
+        won({ stageChangedDate: inDays(0) }), won({ wonDate: dayBefore(q.from), stageChangedDate: inDays(0) }), won({}),
+        { stage: 'Closed Lost', stageChangedDate: inDays(0) }, { stage: 'Verbal', wonDate: inDays(0) },
+    ].map((d) => V.wonThisQuarter(d, q)), [true, true, true, false, true, false, false, false, false]);
+    assert.equal(V.wonThisQuarter(won({ wonDate: inDays(0) }), null), false, 'no quarter handed in, no win: never every win ever');
+    const [opened, now, then, lost] = [{ stage: 'Verbal' }, won({ wonDate: inDays(0) }), won({ wonDate: dayBefore(q.from) }), { stage: 'Closed Lost', stageChangedDate: inDays(0) }];
+    assert.deepEqual([true, false].map((board) => [opened, now, then, lost].map((d) => V.inAllOpen(d, { board, quarter: q }))), [[true, true, false, false], [true, false, false, false]]);
+    assert.deepEqual([V.inAllOpen(opened), V.inAllOpen(now)], [true, false], 'handed nothing: the open deals alone');
+    assert.deepEqual([V.inAllOpen(opened, { quarter: q }), V.inAllOpen(now, { quarter: q })], [true, false], 'a quarter without the board: the open deals alone — only the board asks for the wins');
+});
+
+test('PV18 the board under "All open": its Closed Won column holds this quarter\'s wins and totals them; the open figures as they were; the List, the Funnel, the Forecast and a phone the open deals alone; the org\'s fiscal start decides the quarter', () => {
+    const q = currentQuarter(1);
+    const deals = [...DEALS.slice(0, 3), deal('Now', 'Closed Won', 3000, 0, 'usr_a', { wonDate: inDays(0) }), deal('Then', 'Closed Won', 9000, 0, 'usr_a', { wonDate: dayBefore(q.from) }), deal('Lost', 'Closed Lost', 500, 0, 'usr_a', { stageChangedDate: inDays(0) })];
+    const ctx = { visibleOpportunities: deals };
+    const kb = open('PipelineTab', ctx, { pipelineView: 'kanban' });
+    assert.deepEqual([desktop(kb).includes('Now deal'), desktop(kb).includes('Then deal'), desktop(kb).includes('Lost deal'), desktop(kb).includes('Closed Won 1 $3K')], [true, false, false, true],
+        `REGRESSION: the Closed Won column held nothing under "All open": ${desktop(kb).slice(0, 600)}`);
+    assert.ok(kb.has('3 open deals · $7K total pipeline · $3K weighted · $5K commit') && kb.has('1 won deal · $3K won') && kb.has('Showing 4 of 4'), kb.screen.text().slice(0, 400));
+    const saved = filtered(['__allOpen__'], ctx, { pipelineView: 'kanban' });
+    assert.deepEqual([desktop(saved).includes('Now deal'), desktop(saved).includes('Then deal')], [true, false], 'an old saved view\'s "All open stages" is the same rule');
+    for (const pipelineView of ['table', 'funnel', 'forecast']) {
+        const v = open('PipelineTab', ctx, { pipelineView });
+        assert.deepEqual([v.has('won deal'), desktop(v).includes('Now deal'), v.has('3 open deals · $7K total pipeline'), v.has('Showing 3 of 3')], [false, false, true, true], `REGRESSION: ${pipelineView} took the board's wins`);
+        assert.ok(!desktop(filtered(['__allOpen__'], ctx, { pipelineView })).includes('Now deal'), pipelineView);
+    }
+    const ph = open('PipelineTab', { ...ctx, isMobile: true }, { pipelineView: 'kanban' });
+    assert.deepEqual([phone(ph).includes('Now deal'), ph.has('Showing 3 of 3')], [false, true], 'a phone draws cards, the open deals alone');
+    // The org's fiscal start, not the calendar's: two wins a day apart, either side of the quarter's first day.
+    const fq = currentQuarter(2);
+    const fiscal = open('PipelineTab', { settings: { users: [ADA, KAREN], funnelStages: BOARD_FUNNEL, fiscalYearStart: '2' }, visibleOpportunities: [deal('First', 'Closed Won', 1000, 0, 'usr_a', { wonDate: fq.from }), deal('Eve', 'Closed Won', 1000, 0, 'usr_a', { wonDate: dayBefore(fq.from) })] }, { pipelineView: 'kanban' });
+    assert.deepEqual([desktop(fiscal).includes('First deal'), desktop(fiscal).includes('Eve deal')], [true, false], 'REGRESSION: the quarter by the calendar, not the org\'s fiscal start');
+});
+
+test('PV19 the board\'s wins under "All open": its open deals said though there are none, and a won card neither stale nor overdue — an open one both', () => {
+    const DANGER = '#9c3a2e';   // T.danger
+    const marks = (st) => st.screen.all((n) => n.props?.style?.color === DANGER).map((n) => st.screen.textOf(n)).filter((w) => /^\d+d$|ago$/.test(w));
+    const late = (stage, more) => deal('Late', stage, 3000, -40, 'usr_a', { stageChangedDate: inDays(-30), ...more });
+    const won = open('PipelineTab', { visibleOpportunities: [late('Closed Won', { wonDate: inDays(0) })] }, { pipelineView: 'kanban' });
+    assert.ok(won.has('0 open deals · $0K total pipeline · 1 won deal · $3K won'), `REGRESSION: the wins stood in for the open deals: ${won.screen.text().slice(0, 300)}`);
+    assert.ok(filtered(['__allOpen__'], { visibleOpportunities: [late('Closed Won', { wonDate: inDays(0) })] }, { pipelineView: 'kanban' }).has('0 open deals · $0K total pipeline · 1 won deal'), 'an old saved view\'s "All open stages" says its open deals too');
+    assert.deepEqual(marks(won), [], 'REGRESSION: a won card drawn red as stale and overdue — the Stalled rule counts no closed deal');
+    const opened = open('PipelineTab', { visibleOpportunities: [late('Verbal')] }, { pipelineView: 'kanban' });
+    assert.deepEqual(marks(opened).length, 2, `an open deal 40 days past its close and 30 in its stage is both: ${marks(opened)}`);
+    assert.ok(opened.has('1 open deal · $3K total pipeline') && !opened.has('won deal'));
+    assert.ok(!filtered(['Closed Won'], { visibleOpportunities: [late('Closed Won', { wonDate: inDays(0) })] }, { pipelineView: 'kanban' }).has('open deal'), 'a Stage filter asking for Closed Won alone says its wins alone, as before');
 });
 
 test('PV15: this file is graded by the harness (§0.374)', () => {

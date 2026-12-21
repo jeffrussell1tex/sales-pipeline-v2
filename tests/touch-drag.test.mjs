@@ -15,6 +15,7 @@ import { attachTouchDrag, edgeStep, HOLD_MS, SLOP_PX, EDGE_PX } from '../src/uti
 import { carryDrag } from '../src/utils/dragData.js';
 import { bundleOf, mount, page } from './helpers/mounted.mjs';
 import { settled } from './helpers/settled.mjs';
+import { isoLocal } from '../src/utils/dateLocal.js';
 
 // A node that listens, and tells who is listening.
 const nodeOf = (more = {}) => {
@@ -121,9 +122,9 @@ let built;
 const app = () => (built ??= bundleOf("export { default as KanbanView } from './src/components/KanbanView.jsx'; export { AppProvider } from './src/AppContext.jsx'; export { setRequestOrg } from './src/utils/storage.js';"));
 const STAGES = ['Lead in', 'Bid', 'Closed Won', 'Closed Lost'];
 const COLUMN = 200;   // each column's width on the made-up page, the board's top at 50
-const board = ({ canEdit = true, lostColumn = false } = {}) => {
+const board = ({ canEdit = true, lostColumn = false, deals } = {}) => {
     const p = page();
-    const st = { deals: [{ id: 'd1', opportunityName: 'One', stage: 'Lead in', arr: 5 }, { id: 'd2', opportunityName: 'Two', stage: 'Bid', arr: 5 }, { id: 'd3', opportunityName: 'Three', stage: 'Closed Lost', arr: 5 }], dragging: null, over: null, sent: [], layer: null, node: null, canEdit };
+    const st = { deals: deals ?? [{ id: 'd1', opportunityName: 'One', stage: 'Lead in', arr: 5 }, { id: 'd2', opportunityName: 'Two', stage: 'Bid', arr: 5 }, { id: 'd3', opportunityName: 'Three', stage: 'Closed Lost', arr: 5 }], dragging: null, over: null, sent: [], layer: null, node: null, canEdit };
     const { KanbanView, AppProvider, setRequestOrg } = app();
     setRequestOrg('org_td');
     globalThis.fetch = async (url, { body } = {}) => { st.sent.push(JSON.parse(body)); if (st.refuse) return st.refuse; return { ok: true, status: 200, json: async () => ({ opportunity: { ...st.deals.find((d) => d.id === JSON.parse(body).id), ...JSON.parse(body) } }) }; };
@@ -187,6 +188,22 @@ test('TD6 a drop on a stage the org has since dropped or renamed puts the card b
         await settled(st.screen.turns(8));
         assert.deepEqual([st.sent.length, st.stageOf('d1'), st.again], [1, 'Lead in', again], `REGRESSION: ${body.error} — the old columns stood until the page was reloaded`);
     }
+});
+
+test('TD9 a card dropped on Closed Won is won today, one moved out of it won no more — as the server dates the move (state §0.385)', async (t) => {
+    const old = '2020-01-01';
+    const st = board({ deals: [{ id: 'd1', opportunityName: 'One', stage: 'Lead in', arr: 5, wonDate: old }, { id: 'd2', opportunityName: 'Two', stage: 'Closed Won', arr: 5, wonDate: old }, { id: 'd4', opportunityName: 'Four', stage: 'Lead in', arr: 5, wonDate: old }] });
+    const wonOf = (id) => st.deals.find((d) => d.id === id).wonDate;
+    await settled(fingerDrag(t, st, 'd1', inColumn(2)));
+    await settled(st.screen.turns());
+    assert.deepEqual([st.stageOf('d1'), wonOf('d1')], ['Closed Won', isoLocal(new Date())], 'REGRESSION: a won date the deal held was read as this win\'s — the card left the board\'s Closed Won column');
+    await settled(fingerDrag(t, st, 'd2', inColumn(1)));
+    await settled(st.screen.turns());
+    assert.deepEqual([st.stageOf('d2'), wonOf('d2')], ['Bid', null], 'a deal moved out of Closed Won is won no more');
+    await settled(fingerDrag(t, st, 'd4', inColumn(1)));
+    await settled(st.screen.turns());
+    assert.deepEqual([st.stageOf('d4'), wonOf('d4')], ['Bid', old], 'an open move keeps what it held');
+    assert.ok(st.sent.every((b) => !('wonDate' in b)), 'the server dates the win: the PUT names no won date');
 });
 
 test('TD7 a mouse drag ends on the card\'s own node: one drawn anew mid-drag leaves no drag behind to move that deal later', () => {
