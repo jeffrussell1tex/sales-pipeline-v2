@@ -6,7 +6,7 @@ import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 // "Score all deals": who may ask Claude, and what a deal keeps of an answer (state §0.238).
 import { isoLocal, todayLocal, daysSince, calendarDays } from '../utils/dateLocal';
-import { defaultPipelineOf } from '../utils/pipelines.js';
+import { defaultPipelineOf, pipelineChipsOf } from '../utils/pipelines.js';
 import { stagesDrawn, laneReader } from '../utils/stages.js';
 import { fiscalStartOf, currentQuarter } from '../utils/quarters';
 // What the tab shows of the deals its filters leave (state §0.374): the smart views, the header, each view's rows, a stage that is gone.
@@ -372,11 +372,14 @@ export default function PipelineTab() {
     const [scope, setScopePersist] = useTabScope('pipeline', activeOrgId);   // kept per org (state §0.374)
     // The Viewing slice (state §0.354, Q5 A): with a rep's id set, the board is that rep's own deals by owner id in this
     // org, whatever Mine or All says (Mine on top of it read an Admin's own deals of the rep's — none), said in its banner.
-    const visibleOpportunities = React.useMemo(() => viewingRep
-        ? slicedTo(allVisibleOpportunities, viewingRep, activeOrgId)
+    const scopedTo = (list) => viewingRep
+        ? slicedTo(list, viewingRep, activeOrgId)
         : scope === 'mine'
-            ? allVisibleOpportunities.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId }))
-            : allVisibleOpportunities, [viewingRep, activeOrgId, scope, allVisibleOpportunities, myIdHere]);
+            ? list.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId }))
+            : list;
+    const visibleOpportunities = React.useMemo(() => scopedTo(allVisibleOpportunities), [viewingRep, activeOrgId, scope, allVisibleOpportunities, myIdHere]);
+    // …and the same over every pipeline the caller may see: what the pipeline chips count (state §0.387).
+    const scopedAllPipelines = React.useMemo(() => scopedTo(visibleAllPipelines), [viewingRep, activeOrgId, scope, visibleAllPipelines, myIdHere]);
 
     // The roster by id: whose a deal is, drawn (Q4) — its owner's current name, '(former member)', '(not a member)'.
     const roster = React.useMemo(() => rosterById(settings?.users), [settings?.users]);
@@ -487,7 +490,8 @@ export default function PipelineTab() {
     // The board's Closed Won column held nothing and totalled $0 while "All open" stood, and a deal dropped there vanished.
     const fiscalStart = fiscalStartOf(settings?.fiscalYearStart);
     const allOpenRule = { board: pipelineView === 'kanban' && !isMobile, quarter: currentQuarter(fiscalStart) };
-    const pipelineFilteredOpps = visibleOpportunities
+    // The filters, one chain: the board's deals, and each pipeline chip's count (state §0.387) — the deals it would draw there.
+    const filtersKeep = (list) => list
         .filter(opp => {
             // "All open" with no stage filter and no smart view
             if (smartPreset === null && pipelineStageFilter.length === 0) {
@@ -509,6 +513,7 @@ export default function PipelineTab() {
         })
         .filter(opp => pipelineRepFilter.length === 0 || inMembers(opp, repIds, { orgId: activeOrgId }))
         .filter(opp => pipelineTerritoryFilter.length === 0 || inMembers(opp, territoryIds, { orgId: activeOrgId }));
+    const pipelineFilteredOpps = filtersKeep(visibleOpportunities);
 
     // What the board says while the Rep filter, or Mine, can show none of what it asks for.
     const repNote = repFilterNote(pipelineRepFilter, { me: myIdHere, users: settings?.users, mine: scope === 'mine', slice: viewingRep });
@@ -519,6 +524,13 @@ export default function PipelineTab() {
     const presetCtx = { laneOf, memberId: viewingRep || myIdHere, orgId: activeOrgId };
     const presetCount = (key) => pipelineFilteredOpps.filter(o => inPreset(key, o, presetCtx)).length;
     const smartFilteredOpps = smartPreset ? pipelineFilteredOpps.filter(o => inPreset(smartPreset, o, presetCtx)) : pipelineFilteredOpps;
+
+    // The pipeline chips (state §0.387; Jeff, 21 Dec: "A row of pipeline chips" — the only way to another pipeline was the
+    // Filter's box, and nothing said there was one): one per pipeline while the org has two or more, each counting the open
+    // deals the board would draw there — Mine / All, the slice, the filters and the smart view as they stand. A press shows it.
+    const chipDeals = filtersKeep(scopedAllPipelines);
+    const pipelineChips = pipelineChipsOf(allPipelines, activePipeline.id,
+        smartPreset ? chipDeals.filter(o => inPreset(smartPreset, o, presetCtx)) : chipDeals, standsOpen);
 
     // What the board says beside itself when it can show nothing of what is asked for.
     const notes = [repNote, stageFilterNote(pipelineStageFilter, stages, visibleOpportunities),
@@ -732,6 +744,18 @@ export default function PipelineTab() {
                     />
                 </div>
             </div>
+
+            {/* ── Pipelines row (state §0.387) ─────────────────── */}
+            {pipelineChips.length > 0 && (
+                <div role="group" aria-label="Pipelines" style={{ padding: '0 0 8px', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase', fontFamily: T.sans, marginRight: 3 }}>Pipelines</span>
+                    {pipelineChips.map(c => (
+                        // A long name cut to fit, whole in its title (the review: a name has no length limit; a phone scrolled sideways).
+                        <Chip key={c.id} active={c.active} count={c.open} onClick={() => { if (!c.active) setActivePipelineId(c.id); }}
+                            label={<span title={c.name} style={{ display: 'inline-block', maxWidth: isMobile ? 160 : 260, overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'bottom' }}>{c.name}</span>} />
+                    ))}
+                </div>
+            )}
 
             {/* ── Smart views + saved views row ────────────────── */}
             <div style={{ padding: '0 0 8px', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>

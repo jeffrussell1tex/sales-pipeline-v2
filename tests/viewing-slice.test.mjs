@@ -205,7 +205,7 @@ const callbackOf = (start, end) => {
     assert.ok(j > i, `App: ${end}`);
     return APP.slice(APP.indexOf('React.useCallback(', i), j + end.length - 1);
 };
-const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep]);');
+const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep, setActivePipelineId]);');
 const NAV = callbackOf('    const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, settingsDirty, arrive]);');
 const SAVE = callbackOf('    const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
 const DISCARD = callbackOf('    const navGuardDiscard = React.useCallback(() => {', '}, [pendingNavTab, arrive]);');
@@ -217,7 +217,7 @@ const guardOf = (start) => {
     const handlers = () => {
         const scope = {
             React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org,
-            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; },
+            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; },
             activeTab: S.tab, settingsDirty: S.dirty, pendingNavTab: S.pending,
             setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
             setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
@@ -323,6 +323,31 @@ test('VS8 under a slice a new deal (the board\'s buttons, N, O) and a new task (
     assert.ok(om.includes('const start = (!opportunity && seed?.ownerId) || ownerIdOf(opportunity);') && om.includes('if (offered(start)) return start;'), 'the deal window opens on the seed when it offers them');
     const tr = read('src/components/rails/TaskRail.jsx');
     assert.ok(tr.includes("setOwnerNote(isNew && !unreadWords(loads, ['users']) ? sliceSeedNoteOf('task', { ownerId: seeded?.ownerId }, opts, { users: settings?.users }) : null);"), 'the task rail says why it does not open on the viewed rep');
+});
+
+test('VS9 a notice\'s Show (§0.387): the move names its pipeline by id and sets it only as the move is taken — at once, by Discard and continue; never on Stay here, never in an org since left; a move naming none leaves the pipeline — RUN as written', () => {
+    assert.deepEqual(pendingMoveOf('pipeline', { pipeline: 'pl_2' }, ORG), { tab: 'pipeline', orgId: ORG, pipeline: 'pl_2' });
+    assert.deepEqual([pendingMoveOf('pipeline', { pipeline: '' }, ORG), pendingMoveOf('pipeline', { pipeline: 7 }, ORG)], [{ tab: 'pipeline', orgId: ORG }, { tab: 'pipeline', orgId: ORG }], 'none, or no id: no pipeline');
+    assert.deepEqual(arrivalOf(pendingMoveOf('pipeline', { pipeline: 'pl_2' }, ORG), ORG), { tab: 'pipeline', setsSlice: false, viewing: null, pipeline: 'pl_2' }, 'the slice left as it stands');
+    assert.equal(arrivalOf(pendingMoveOf('pipeline', { pipeline: 'pl_2' }, ORG), 'org_vs_b'), null);
+    const free = guardOf({ dirty: false, rep: DANA.id });
+    assert.equal(free.h().navigateTo('pipeline', { pipeline: 'pl_2' }), true);
+    assert.deepEqual([free.S.tab, free.S.pipeline, free.S.rep], ['pipeline', 'pl_2', DANA.id], 'at once: the board on it, the slice kept');
+    free.h().navigateTo('tasks');
+    assert.equal(free.S.pipeline, 'pl_2', 'a plain move sets none');
+    const stay = guardOf();
+    assert.equal(stay.h().navigateTo('pipeline', { pipeline: 'pl_2' }), false);
+    stay.h().cancel();
+    assert.deepEqual([stay.S.tab, stay.S.pipeline], ['salesManager', undefined], 'REGRESSION: Stay here set the board\'s pipeline, unsaid');
+    const discard = guardOf();
+    discard.h().navigateTo('pipeline', { pipeline: 'pl_2' });
+    discard.h().discard();
+    assert.deepEqual([discard.S.tab, discard.S.pipeline], ['pipeline', 'pl_2']);
+    const left = guardOf();
+    left.h().navigateTo('pipeline', { pipeline: 'pl_2' });
+    left.S.org = 'org_vs_b';
+    left.h().discard();
+    assert.deepEqual([left.S.tab, left.S.pipeline], ['salesManager', undefined], 'REGRESSION: another org\'s press set this org\'s pipeline');
 });
 
 test('VS5: this file is graded by the harness (§0.354)', () => {

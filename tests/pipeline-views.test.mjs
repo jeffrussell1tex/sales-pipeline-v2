@@ -408,6 +408,39 @@ test('PV19 the board\'s wins under "All open": its open deals said though there 
     assert.ok(!filtered(['Closed Won'], { visibleOpportunities: [late('Closed Won', { wonDate: inDays(0) })] }, { pipelineView: 'kanban' }).has('open deal'), 'a Stage filter asking for Closed Won alone says its wins alone, as before');
 });
 
+test('PV20 the pipeline chips (§0.387): with two pipelines a row of them, each counting the open deals the board would draw there — the slice, the filters and the smart view as they stand — a press on another showing it, on the one shown nothing; with one, no row', () => {
+    const TWO = [{ id: 'p1', name: 'Main' }, { id: 'p2', name: 'Renewals' }];
+    const ALL = [...DEALS, deal('Ren', 'Verbal', 300, 0, 'usr_k', { pipelineId: 'p2' }), deal('RenWon', 'Closed Won', 300, 0, 'usr_k', { pipelineId: 'p2' }), deal('Stray', 'Lead in', 50, 400, 'usr_a', { pipelineId: 'gone' })];
+    const ctx = (more) => { const picked = []; return { picked, ctx: { allPipelines: TWO, activePipeline: TWO[0], visibleOpportunities: [...DEALS, ALL[7]], visibleAllPipelines: ALL, setActivePipelineId: (id) => picked.push(id), ...more } }; };
+    const chips = (st) => st.buttons().filter((b) => /^(Main|Renewals)/.test(b)).map((b) => [b.replace(/\d+$/, ''), +(b.match(/\d+$/)?.[0] || 0)]);
+    const a = ctx(), st = open('PipelineTab', a.ctx);
+    assert.ok(st.has('Pipelines'), 'the row, named');
+    assert.deepEqual(chips(st), [['Main', 4], ['Renewals', 1]], 'open deals each — a won one none, a stray in the default; the header\'s count for the one shown');
+    assert.ok(st.has('4 open deals ·'), st.screen.text().slice(0, 200));
+    const marked = st.screen.all((n) => n.type === 'button' && /^(Main|Renewals)/.test(st.screen.textOf(n))).map((n) => [st.screen.textOf(n).replace(/\d+$/, ''), n.props.style.fontWeight]);
+    assert.deepEqual(marked, [['Main', 600], ['Renewals', 400]], 'the one shown marked, by its id');
+    const second = open('PipelineTab', ctx({ activePipeline: TWO[1], visibleOpportunities: ALL.filter((d) => d.pipelineId === 'p2') }).ctx);
+    assert.deepEqual(second.screen.all((n) => n.type === 'button' && /^(Main|Renewals)/.test(second.screen.textOf(n))).map((n) => n.props.style.fontWeight), [400, 600], 'REGRESSION: the first pipeline marked, whichever is shown');
+    const name = st.screen.one((n) => n.type === 'span' && n.props.title === 'Renewals', 'the chip\'s name');
+    assert.deepEqual([name.props.style.maxWidth, name.props.style.overflow, name.props.style.textOverflow], [260, 'hidden', 'ellipsis'], 'REGRESSION: a long name ran a phone sideways (the review of §0.387)');
+    const phoneName = open('PipelineTab', { ...ctx().ctx, isMobile: true }).screen.one((n) => n.type === 'span' && n.props.title === 'Renewals', 'the phone chip\'s name');
+    assert.equal(phoneName.props.style.maxWidth, 160);
+    st.press(/^Renewals/);
+    assert.deepEqual(a.picked, ['p2'], 'a press shows it');
+    st.press(/^Main/);
+    assert.deepEqual(a.picked, ['p2'], 'the one shown: nothing');
+    // the slice, the filters and the smart view count as they stand
+    assert.deepEqual(chips(open('PipelineTab', ctx({ viewingRep: 'usr_k' }).ctx)), [['Main', 1], ['Renewals', 1]], 'REGRESSION: a slice\'s chips counted every rep\'s deals');
+    const lead = filtered(['Lead in'], ctx().ctx);
+    assert.deepEqual(chips(lead), [['Main', 2], ['Renewals', 0]], 'REGRESSION: the chips counted deals the filter leaves out');
+    const stalled = open('PipelineTab', ctx().ctx);
+    stalled.press(/^Stalled/);
+    assert.deepEqual(chips(stalled), [['Main', 3], ['Renewals', 1]], 'the smart view');
+    // one pipeline: no row
+    const one = open('PipelineTab');
+    assert.ok(!one.has('Pipelines') && !one.buttons().some((b) => /^P\d/.test(b)), 'REGRESSION: a row to switch to nothing');
+});
+
 test('PV15: this file is graded by the harness (§0.374)', () => {
     const suites = readFileSync(new URL('../scripts/mutate-import.mjs', import.meta.url), 'utf8').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
     for (const f of ['pipeline-views', 'touch-drag']) assert.ok(suites.includes(`tests/${f}.test.mjs`), `SUITES runs ${f}`);

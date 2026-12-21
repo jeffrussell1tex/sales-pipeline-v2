@@ -102,9 +102,11 @@ test('EP3 App: every pipeline the caller may see — the Manager narrowing, neve
     // The whole statement, once: no pipeline cut joins it (a second .filter on its line or the next passes inOrder above).
     const whole = '    const visibleAllPipelines = (opportunities || []).filter(opp => isRepVisible(opp.salesRep));\n';
     assert.equal(app.split(whole).length - 1, 1, 'REGRESSION: visibleAllPipelines cut to one pipeline again');
-    // Any cut to the pipeline picked reads it: App reads it twice — the board's cut and saidElsewhere's notice, no third.
-    assert.ok(app.includes('if (!to || to.id === activePipeline.id) return;'), 'saidElsewhere names the pipeline picked');
-    assert.equal((app.match(/\bactivePipeline\.id\b/g) || []).length, 2, 'REGRESSION: a second cut to the pipeline picked in App.jsx — only the board\'s and the notice read it');
+    // Any cut to the pipeline picked reads it: App reads it for the board's cut, saidElsewhere's notice and, since §0.387, the
+    // notice's going once its pipeline is shown (the effect's body and its deps) — no other.
+    assert.ok(app.includes('        if (!to || to.id === activePipeline.id) {'), 'saidElsewhere names the pipeline picked');
+    assert.ok(app.includes('setPressNotices(list => elsewhereGoneOf(list, n => n.show.pipelineId === activePipeline.id));\n    }, [activePipeline.id, setPressNotices]);'), 'a notice goes once its pipeline is shown (§0.387)');
+    assert.equal((app.match(/\bactivePipeline\.id\b/g) || []).length, 4, 'REGRESSION: another cut to the pipeline picked in App.jsx — only the board\'s and the notice\'s read it');
 });
 
 test('EP3b Quick log names a deal\'s pipeline where the org has more than one — two of one name in two pipelines told apart', () => {

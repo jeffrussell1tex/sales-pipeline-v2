@@ -43,13 +43,16 @@ export const MEMBER_NOT_READ = 'a member';
 export const pendingMoveOf = (tab, opts, orgId) => ({
     tab, orgId: orgId ?? null,
     ...(opts && Object.hasOwn(opts, 'viewing') ? { viewing: memberIdOf(opts.viewing) } : {}),
+    // A pipeline the move opens the board on (state §0.387: a notice's Show), set as the move is taken, as the slice is.
+    ...(opts && typeof opts.pipeline === 'string' && opts.pipeline ? { pipeline: opts.pipeline } : {}),
 });
 // What a taken move does in the org on screen: null — nothing (none held, or pressed in another org); else its tab, and
 // whether it sets the slice and to whom — a move naming `viewing` sets it, to the member's app id; one that is no app id
 // (a name) clears it, never a slice by name; a move naming none leaves the slice as it stands.
 export function arrivalOf(pending, orgId) {
     if (!pending || pending.orgId !== (orgId ?? null)) return null;
-    return { tab: pending.tab, setsSlice: Object.hasOwn(pending, 'viewing'), viewing: pending.viewing ?? null };
+    return { tab: pending.tab, setsSlice: Object.hasOwn(pending, 'viewing'), viewing: pending.viewing ?? null,
+        ...(pending.pipeline ? { pipeline: pending.pipeline } : {}) };
 }
 
 // Under a slice a new deal made on the board, and a new task made on the Tasks tab, open on the viewed rep by app id

@@ -264,7 +264,7 @@ test('PF4 the wiring: Mine, the filters and the export by the rule; Apply and Re
     const p = read('src/Tabs/PipelineTab.jsx');
     const l = read('src/components/ListView.jsx');
     const u = read('src/hooks/useOpportunities.js');
-    assert.ok(p.includes('? allVisibleOpportunities.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId }))'), 'Mine is the rule');
+    assert.ok(p.includes('? list.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId }))') && p.includes('const visibleOpportunities = React.useMemo(() => scopedTo(allVisibleOpportunities),'), 'Mine is the rule (since §0.387 one scope over the board\'s list and the chips\')');
     assert.ok(p.includes('.filter(opp => pipelineRepFilter.length === 0 || inMembers(opp, repIds, { orgId: activeOrgId }))'), 'the Rep filter by id');
     assert.ok(p.includes('.filter(opp => pipelineTerritoryFilter.length === 0 || inMembers(opp, territoryIds, { orgId: activeOrgId }));'), 'the Territory filter by id');
     assert.ok(p.includes('const repIds = repIdsOf(pipelineRepFilter, myIdHere);'));

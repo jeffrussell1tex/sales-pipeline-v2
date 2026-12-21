@@ -60,6 +60,19 @@ export function pipelineCounts(deals, list, isOpen) {
     return counts;
 }
 
+// The Pipeline tab's pipeline chips (state §0.387; Jeff, 21 Dec: "A row of pipeline chips"): one per pipeline of the org, in
+// its order, while it has two or more — none with one, where the board names nothing to switch. Each counts the open deals
+// the board would draw there: `deals` the board's own list across every pipeline, its Mine / All, slice and filters applied
+// (a deal naming a pipeline the org lacks counts in the default, as the board draws it). → [{ id, name, active, open }]
+export function pipelineChipsOf(list, activeId, deals, isOpen) {
+    const own = pipelinesOf(list);
+    if (own.length < 2) return [];
+    const of = pipelineReader(list);
+    const open = new Map(own.map((p) => [p.id, 0]));
+    for (const d of deals || []) if (isOpen(d)) open.set(of(d), open.get(of(d)) + 1);
+    return own.map((p) => ({ id: p.id, name: p.name, active: p.id === activeId, open: open.get(p.id) }));
+}
+
 // The open deals that count in a pipeline — a deal naming one the org does not have counts in the default (state §0.375).
 export function openDealsIn(deals, list, id, isOpen) {
     const of = pipelineReader(list);

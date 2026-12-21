@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b200** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b201** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4941,6 +4941,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
 
+## 18b201. Every Pipeline Is One Press Away On The Pipeline Tab (hard rule)
+
+**Origin (§0.387, 21 Dec 2026 — found at the browser check of 21 Dec, step 4: Jeff made a pipeline and a deal in it and found "no place visible to select a pipeline" — "I have no way to navigate to that pipeline and see the deals under it"; Jeff, 21 Dec: "A row of pipeline chips", "Add a Show button").** The board shows one pipeline. The only way to another was the Filter panel's Pipeline box, and nothing on the tab said there was one; a deal saved into another pipeline was said by the one-slot toast for 5 seconds, with no way there — Jeff did not see it.
+
+1. **While the org has two or more pipelines the Pipeline tab draws a row of them** above Smart views (`pipelineChipsOf`, src/utils/pipelines.js): one chip per pipeline in the org's order, the one shown marked by its id, a press on another showing it (`setActivePipelineId`) — the one shown does nothing. With one pipeline, no row.
+2. **A chip counts what pressing it shows**: the open deals of that pipeline (a deal naming a pipeline the org lacks counts in the default, as the board draws it) under Mine / All, the Viewing slice, the filters and the smart view as they stand — one scope (`scopedTo`) and one filter chain (`filtersKeep`) for the board and the chips, never a copy.
+3. **A deal saved into a pipeline the board is not showing is a press notice** (`elsewhereNoticeOf`, `withElsewhere`, src/utils/pressNotice.js): "“Name” is in the X pipeline." with **Show X**, kept until its ✕ or its Show — never the one-slot toast and never a timer; beside what stands, a refusal too; a later notice of the same deal replaces its earlier one. Its callers answer in the org they asked in (useOpportunities.js, `stillOrg`), and the notices are the org's (`useOrgBoundState`).
+4. **Show goes by the pipeline's id** through the guarded tab switch (`pressShow`: `setActiveTab('pipeline', { pipeline })`, `pendingMoveOf` / `arrivalOf`) — the pipeline set only as the move is taken, never on Stay here or in an org since left; the notice dropped once taken. A pipeline gone since is said ("That pipeline is no longer here."), nothing to press; a renamed one shows its name now.
+
+THE GUARD: tests/pipelines.test.mjs PC1 (the chips by value), PC2 (the notice, one per deal, its id; Show by id, the guard holding it, a pipeline gone; the notice as drawn), the saidElsewhere RUN (beside what stands, no timer); tests/pipeline-views.test.mjs PV20 (the row mounted: counts under the slice, a filter and a smart view; the marked chip; a press; one pipeline no row); tests/viewing-slice.test.mjs VS9 (the move's pipeline through the leave guard and an org switch).
+
 ## 18b200. A Move To Closed Won Asks Why It Was Won (hard rule)
 
 **Origin (§0.386, 21 Dec 2026 — found at the browser check of 21 Dec, step 1: Jeff closed a deal won and "it never asked me for a reason won. It only popped up the spiff claim process"; Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back", "These eight", "Reason only", "Ask and offer SPIFF").** A deal could hold why it was won since §0.372, but only the deal window asked, by a select drawn when Won was pressed and none while the org's list was empty; a card dropped on Closed Won asked nothing.
@@ -5775,7 +5786,7 @@ THE GUARD: tests/row-matrix.test.mjs (tests/gates/sqlOrg.mjs, rows.mjs). It does
 3. **A write names a pipeline of the org or none** (_links.mjs kind 'pipeline', the effective list: an org that stored none has one): anew, 404 / a batch 400; held, never asked; none on a create, the org's default; blank on a save, not named.
 4. **A settings save drops no pipeline an open deal of the org names** (409 `inUse`), nor the last one; The page makes an id of the record's own, never from its name, and marks one default on each save (the server asks only that each entry has its own id and name; none marked, the first is the default).
 5. **What a page counts it counts from records read** (PANEL_LISTS), and what it deletes by.
-6. **A deal that leaves the screen is said** — over no toast that stands.
+6. **A deal that leaves the screen is said** — since §0.387 a press notice with Show, kept until its ✕ or until its pipeline is shown, one at a time; every pipeline a chip on the Pipeline tab while the org has two or more (§18b201).
 
 THE GUARD: tests/pipelines.test.mjs, tests/integration/deal-pipeline.itest.mjs.
 

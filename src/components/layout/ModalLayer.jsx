@@ -6,6 +6,7 @@ import { heardRefusal, landedBefore, maybeSaid } from '../../utils/refusalWords.
 import { makeBulkClient, precheckDealImport, precheckImport } from '../../utils/bulkClient';
 import { todayLocal } from '../../utils/dateLocal';
 import { defaultPipelineOf } from '../../utils/pipelines.js';
+import { showTargetOf, pressShow, elsewhereWordsOf } from '../../utils/pressNotice.js';   // a notice's Show (state §0.387)
 import { nextStanding, standingCount, dueStands, reminderStands } from '../../utils/taskAlerts.js';
 import { buildOpportunityRow, newContactRow, newAccountRow, heldAsStamped } from '../../utils/importRows';
 import { importLevels, sendLevels } from '../../utils/importParents.js';
@@ -128,7 +129,7 @@ export default function ModalLayer() {
         wonReasonAsk, answerWonReason,
         notesPopover, setNotesPopover,
         undoToast, setUndoToast,
-        pressNotices, setPressNotices,
+        pressNotices, setPressNotices, showNavGuard,
         taskReminderPopup, setTaskReminderPopup, taskReminderQueue, setTaskReminderQueue, setSnoozedReminders,
         taskReminderSnoozeH, setTaskReminderSnoozeH, taskReminderSnoozeM, setTaskReminderSnoozeM,
         taskDuePopup, setTaskDuePopup,
@@ -428,13 +429,27 @@ export default function ModalLayer() {
                 <div style={{ position: 'fixed', left: '1rem', zIndex: 100200,   // above every rail and modal, as the toast (state §0.177)
                     ...(isMobile ? { right: '1rem', top: '4.5rem' } : { bottom: '5.5rem', width: '420px' }),
                     display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '70vh', overflowY: 'auto' }}>
-                    {[...pressNotices].reverse().map(n => (
+                    {[...pressNotices].reverse().map(n => {
+                        // A deal saved into another pipeline (state §0.387): said as done, with Show — the Pipeline tab on
+                        // that pipeline, by its id, its name now; the move through the guarded switch, the notice gone once
+                        // the board shows it (App). Held while the leave guard asks — a press would replace the move it holds.
+                        // A pipeline gone since is said, with nothing to press.
+                        const showTo = showTargetOf(n, allPipelines);
+                        return (
                         <div key={n.id} style={{ background: T.ink, color: T.surface, borderRadius: '10px', padding: '0.75rem 1rem', boxShadow: '0 8px 32px rgba(0,0,0,0.25)' }}>
                             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
-                                <span style={{ fontSize: '0.875rem', flex: 1, overflowWrap: 'anywhere' }}>⚠ <strong>{n.title}</strong> — {n.words}</span>
+                                <span style={{ fontSize: '0.875rem', flex: 1, overflowWrap: 'anywhere' }}>{n.show
+                                    ? <>✓ <strong>“{n.title}”</strong> {elsewhereWordsOf(n, allPipelines)}</>
+                                    : <>⚠ <strong>{n.title}</strong> — {n.words}</>}</span>
                                 <button onClick={() => setPressNotices(list => list.filter(x => x.id !== n.id))}
                                     style={{ background: 'none', border: 'none', color: T.inkMuted, cursor: 'pointer', fontSize: '1rem', padding: '0 0.25rem', lineHeight: 1 }}>✕</button>
                             </div>
+                            {n.show && (showTo
+                                ? <button disabled={showNavGuard} onClick={() => pressShow(n, allPipelines, setActiveTab)}
+                                    style={{ marginTop: '0.5rem', padding: '0.3rem 0.875rem', background: T.surface, color: T.ink, border: 'none', borderRadius: '6px', fontWeight: '700', cursor: showNavGuard ? 'default' : 'pointer', opacity: showNavGuard ? 0.5 : 1, fontSize: '0.8125rem', fontFamily: 'inherit', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    Show {showTo.name}
+                                  </button>
+                                : <div style={{ marginTop: '0.5rem', fontSize: '0.8125rem', color: T.inkMuted }}>That pipeline is no longer here.</div>)}
                             {n.refused?.notes && (
                                 <>
                                     <div style={{ marginTop: '0.5rem', background: 'rgba(255,255,255,0.08)', borderRadius: '6px', overflow: 'hidden' }}>
@@ -451,7 +466,8 @@ export default function ModalLayer() {
                                 </>
                             )}
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
 

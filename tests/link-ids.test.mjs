@@ -579,8 +579,8 @@ test('THE GUARD: a press whose task rail moved on says what did not land in a no
     assert.ok(ml.includes('{pressNotices && pressNotices.length > 0 && ('), 'drawn while any stands');
     assert.ok(ml.includes("<div style={{ position: 'fixed', left: '1rem', zIndex: 100200,") && ml.includes("...(isMobile ? { right: '1rem', top: '4.5rem' } : { bottom: '5.5rem', width: '420px' }),"),
         "bottom-left, clear of the rails' column and the follow-up card — under the header on a phone (the sixth re-check, code C4)");
-    assert.ok(ml.includes('{[...pressNotices].reverse().map(n => ('), 'newest first');
-    assert.ok(ml.includes('⚠ <strong>{n.title}</strong> — {n.words}</span>'), 'each says its task and what did not land (the sixth re-check, proof P1)');
+    assert.ok(ml.includes('{[...pressNotices].reverse().map(n => {'), 'newest first');
+    assert.ok(ml.includes(': <>⚠ <strong>{n.title}</strong> — {n.words}</>}</span>'), 'each says its task and what did not land (the sixth re-check, proof P1)');
     assert.ok(ml.includes('onClick={() => setPressNotices(list => list.filter(x => x.id !== n.id))}'), 'each until its own ✕');
     assert.ok(inOrder(ml, '{n.refused?.notes && (', "whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '30vh', overflowY: 'auto'", '{n.refused.notes}',
         '<button disabled={showActivityModal || !!taskRailId || quickLogOpen}'),

@@ -9,9 +9,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
     FALLBACK_PIPELINE, PIPELINE_COLORS, pipelinesOf, defaultPipelineOf, entriesOf, pipelineReader, pipelineIdOf, pipelineCounts, withDefaultMarked,
-    pipelinesRefused, removedPipelines, inUseWords, pipelineName, KEEP_ONE_PIPELINE, PIPELINE_NEEDS_NAME, pipelineNameTaken,
+    pipelinesRefused, removedPipelines, inUseWords, pipelineName, KEEP_ONE_PIPELINE, PIPELINE_NEEDS_NAME, pipelineNameTaken, pipelineChipsOf,
 } from '../src/utils/pipelines.js';
 import { DEFAULT_SETTINGS } from '../src/utils/settingsDefaults.js';
+import { elsewhereNoticeOf, withElsewhere, elsewhereGoneOf, elsewhereWordsOf, dealLabelOf, showTargetOf, pressShow, pressNoticeOf } from '../src/utils/pressNotice.js';
 import { isOpenDeal } from '../src/utils/contactDeals.js';
 import { buildOpportunityRow } from '../src/utils/importRows.js';
 import { leaveOut, sentBody } from '../src/utils/leaveOut.js';
@@ -117,20 +118,34 @@ test('the app reads one rule: the org\'s pipelines, the one picked else the defa
     assert.ok(code('src/hooks/useUIState.js').includes('const [activePipelineId, setActivePipelineId] = useOrgBoundState(resets, null);'), 'none picked: the default, never the id of one');
     assert.ok(code('src/Tabs/PipelineTab.jsx').includes('        setDraftPipeline(defaultPipelineOf(allPipelines).id);'), 'and Reset');
     assert.ok(code('src/Tabs/PipelineTab.jsx').includes('{allPipelines.length > 1 && <><span style={{ fontWeight: 600, color: T.ink }}>{activePipeline.name}</span>'), 'the tab names the pipeline on it');
-    // Said: RUN as App has it.
-    const said = slice(app, '    const saidElsewhere = (deal) => {', '    _onDealElsewhereRef.current = saidElsewhere;');
-    let toast = null, clear = null, now = 'org_a'; const run = (active, deal, standing = null) => { toast = standing; clear = null; new Function('allPipelines', 'inPipeline', 'activePipeline', 'setUndoToast', 'setTimeout', 'requestOrg', 'stillOrg', 'deal', `${said}\nsaidElsewhere(deal);`)(pipelinesOf(THREE), pipelineReader(THREE), active, (u) => { toast = u(toast); }, (f, ms) => { clear = [f, ms]; return 7; }, () => 'org_a', (o) => o === now, deal); };
-    const say = (active, deal) => { run(active, deal); return toast ? [toast.notice] : []; };
+    // Said: RUN as App has it — since §0.387 a press notice, kept until its ✕ or until its pipeline is shown; never the one-slot toast.
+    const said = slice(app, '    const saidElsewhere = (deal) => {', '    React.useEffect(() => {\n        setPressNotices(list => elsewhereGoneOf(');
+    let notices = []; const run = (active, deal, standing = []) => { notices = standing; new Function('allPipelines', 'inPipeline', 'activePipeline', 'setPressNotices', 'withElsewhere', 'elsewhereNoticeOf', 'elsewhereGoneOf', 'deal', `${said}\nsaidElsewhere(deal);`)(pipelinesOf(THREE), pipelineReader(THREE), active, (u) => { notices = u(notices); }, withElsewhere, elsewhereNoticeOf, elsewhereGoneOf, deal); };
+    const say = (active, deal) => { run(active, deal); return notices.map((n) => `"${n.title}" ${n.words}`); };
     assert.deepEqual(say({ id: 'renewal' }, { opportunityName: 'Deal', pipelineId: 'exp' }), ['"Deal" is in the Expansion pipeline.']);
     assert.deepEqual([say({ id: 'renewal' }, { account: 'Shell', pipelineId: 'exp' }), say({ id: 'exp' }, { pipelineId: 'gone' })], [['"Shell" is in the Expansion pipeline.'], ['"The deal" is in the Renewals pipeline.']]);
     assert.deepEqual([say({ id: 'exp' }, { pipelineId: 'exp' }), say({ id: 'renewal' }, { pipelineId: 'gone' })], [[], []], 'on the screen: nothing to say');
-    // It stands over nothing, and clears only itself.
-    run({ id: 'renewal' }, { pipelineId: 'exp' }, { error: 'Not deleted — x' }); clear[0]();
-    assert.deepEqual(toast, { error: 'Not deleted — x' }, 'REGRESSION: a refusal, or an Undo, replaced');
-    run({ id: 'renewal' }, { pipelineId: 'exp' }); assert.deepEqual([clear[1], toast.timerId], [5000, 7]);
-    clear[0](); assert.equal(toast, null);
-    run({ id: 'renewal' }, { pipelineId: 'exp' }); now = 'org_b'; clear[0](); assert.ok(toast); now = 'org_a';
-    run({ id: 'renewal' }, { pipelineId: 'exp' }); toast = { error: 'later' }; clear[0](); assert.deepEqual(toast, { error: 'later' });
+    // It stands beside what stands — a refusal kept — names the pipeline by id for its Show, and sets no timer.
+    run({ id: 'renewal' }, { id: 'd1', pipelineId: 'exp' }, [{ id: 'r', title: 'X', words: 'refused' }]);
+    assert.deepEqual(notices.map((n) => (n.id === 'r' ? 'r' : [n.show.pipelineId, n.dealId])), ['r', ['exp', 'd1']], 'REGRESSION: a refusal replaced');
+    assert.ok(!said.includes('setUndoToast') && !said.includes('setTimeout'), 'REGRESSION: the 5-second toast, gone before it was read (state §0.387)');
+    // Saved back onto the pipeline shown: its notice comes off — never another deal's, never a refusal (the review of §0.387).
+    const standing = () => [{ id: 'r', title: 'X', words: 'refused', dealId: 'd1' }, elsewhereNoticeOf({ id: 'd1' }, { id: 'exp', name: 'Expansion' })];
+    run({ id: 'renewal' }, { id: 'd1', pipelineId: 'renewal' }, standing());
+    assert.deepEqual(notices.map((n) => n.id), ['r'], 'REGRESSION: a deal saved back onto the board kept "is in the Expansion pipeline."');
+    run({ id: 'renewal' }, { id: 'd2', pipelineId: 'renewal' }, standing());
+    assert.equal(notices.length, 2, 'another deal\'s stands');
+    run({ id: 'renewal' }, { pipelineId: 'renewal' }, standing());
+    assert.equal(notices.length, 2, 'a deal with no id takes none off');
+    run({ id: 'renewal' }, { id: null, pipelineId: 'renewal' }, [elsewhereNoticeOf({}, { id: 'exp', name: 'Expansion' })]);
+    assert.equal(notices.length, 1, 'REGRESSION: null === null — a deal with no id took off a notice of no deal');
+    // Shown: every notice of that pipeline goes — by its Show, one the leave guard held and took, a chip, the Filter's box. RUN.
+    const shown = slice(app, '    React.useEffect(() => {\n        setPressNotices(list => elsewhereGoneOf(', '    _onDealElsewhereRef.current = saidElsewhere;');
+    const view = (activeId, list) => { let got = list, deps; new Function('React', 'setPressNotices', 'elsewhereGoneOf', 'activePipeline', shown)({ useEffect: (f, d) => { deps = d; f(); } }, (u) => { got = u(got); }, elsewhereGoneOf, { id: activeId }); return [got, deps]; };
+    const [stood, deps] = view('exp', [{ id: 'r', title: 'X', words: 'refused' }, elsewhereNoticeOf({ id: 'd1' }, { id: 'exp', name: 'E' })]);
+    assert.deepEqual([stood.map((n) => n.id), deps.length], [['r'], 2], 'REGRESSION: a notice stood over the pipeline it names, shown');
+    const same = [elsewhereNoticeOf({ id: 'd1' }, { id: 'exp', name: 'E' })];
+    assert.equal(view('renewal', same)[0], same, 'another pipeline shown: the list as it was');
     assert.ok(app.includes('        get onDealElsewhere()     { return _onDealElsewhereRef.current; },'));
     const h = code('src/hooks/useOpportunities.js');
     assert.equal(count(h, 'deps.onDealElsewhere?.('), 4, 'a create and a move, the window\'s and the Closed Lost dialog\'s');
@@ -234,6 +249,54 @@ test('a drag reorders the stored list and moves no default; a new default and a 
     assert.ok(s.includes("id:        'pl_' + crypto.randomUUID(),"), 'never an id made from the name');
     assert.equal(count(s, 'saveList('), 5, 'each change of the list, with its default');
     assert.equal(count(s, "persist({ pipelines:"), 1, 'through saveList alone');
+});
+
+test('PC1 the pipeline chips (§0.387): one per pipeline while the org has two or more, in its order, the one shown marked, each counting its open deals — a deal naming a pipeline the org lacks in the default — none with one', () => {
+    const open = (d) => d.stage !== 'Won';
+    const deals = [{ pipelineId: 'new-biz' }, { pipelineId: 'exp' }, { pipelineId: 'exp', stage: 'Won' }, { pipelineId: 'gone' }, {}, { pipelineId: 'renewal' }];
+    assert.deepEqual(pipelineChipsOf(THREE, 'exp', deals, open), [
+        { id: 'new-biz', name: 'New business', active: false, open: 1 },
+        { id: 'renewal', name: 'Renewals', active: false, open: 3 },
+        { id: 'exp', name: 'Expansion', active: true, open: 1 },
+    ], 'the org\'s order; a won deal none; a stray and a deal naming none in the default (Renewals, marked)');
+    assert.deepEqual(pipelineChipsOf([THREE[0]], THREE[0].id, deals, open), [], 'one pipeline: no chips');
+    assert.deepEqual(pipelineChipsOf(null, 'default', deals, open), [], 'none stored: the one fallback, no chips');
+    assert.deepEqual(pipelineChipsOf(THREE, 'nope', [], open).map((c) => [c.active, c.open]), [[false, 0], [false, 0], [false, 0]], 'an id the org lacks marks none; no deals, none counted');
+    assert.equal(pipelineChipsOf(THREE, 'exp', deals, () => false).every((c) => c.open === 0), true, 'the open rule handed in decides');
+});
+
+test('PC2 a deal saved into another pipeline is a press notice (§0.387) — its words by the pipeline\'s name now, its Show by its id, one at a time; Show goes there through the guarded switch, held while the guard asks — RUN', () => {
+    const p = { id: 'exp', name: 'Expansion' };
+    const n = elsewhereNoticeOf({ id: 'd1', opportunityName: 'Big deal', account: 'Shell' }, p);
+    assert.deepEqual([n.title, n.words, n.show, n.dealId, n.refused, n.id.startsWith('press_')], ['Big deal', 'is in the Expansion pipeline.', { pipelineId: 'exp', name: 'Expansion' }, 'd1', null, true]);
+    assert.deepEqual([dealLabelOf({ account: 'Shell' }), dealLabelOf({}), dealLabelOf(null), elsewhereNoticeOf({}, p).dealId], ['Shell', 'The deal', 'The deal', null]);
+    const refusal = { ...pressNoticeOf('A deal', 'not moved'), dealId: 'd1' };
+    const first = elsewhereNoticeOf({ id: 'd1' }, p), other = elsewhereNoticeOf({ id: 'd2' }, p), again = elsewhereNoticeOf({ id: 'd1' }, { id: 'new', name: 'New' });
+    assert.equal(new Set([first.id, other.id, again.id, refusal.id]).size, 4, 'each its own id: a ✕ closes its own');
+    assert.deepEqual(withElsewhere(withElsewhere(withElsewhere([refusal], first), other), again).map((x) => x.id), [refusal.id, again.id], 'one at a time, the newest (the review: a stack covered a phone); a refusal stays');
+    assert.deepEqual(withElsewhere(null, first), [first]);
+    // taken off by what it names: never a refusal; the same list when none goes
+    const both = [refusal, first];
+    assert.deepEqual(elsewhereGoneOf(both, (n) => n.dealId === 'd1'), [refusal], 'a refusal of the deal stays');
+    assert.equal(elsewhereGoneOf(both, () => false), both, 'none gone: the same list, no new draw');
+    assert.deepEqual(elsewhereGoneOf(null, () => true), null);
+    // its words: the pipeline by its name now; one gone since, as made
+    assert.deepEqual([elsewhereWordsOf(first, [{ id: 'exp', name: 'Upsell' }]), elsewhereWordsOf(first, [{ id: 'new', name: 'N' }])], ['is in the Upsell pipeline.', 'is in the Expansion pipeline.'], 'REGRESSION: a rename left the words and the button naming two');
+    // where Show goes: by id, the name now; a pipeline gone since, none; a notice with no Show, none
+    assert.deepEqual(showTargetOf(first, [{ id: 'exp', name: 'Upsell' }]), { id: 'exp', name: 'Upsell' }, 'renamed since: its name now');
+    assert.deepEqual([showTargetOf(first, [{ id: 'new' }]), showTargetOf(refusal, [{ id: 'exp' }]), showTargetOf(first, null)], [null, null, null]);
+    // the press
+    const run = (pipes, taken) => { const moves = []; const r = pressShow(first, pipes, (...a) => { moves.push(a); return taken; }); return [r, moves]; };
+    assert.deepEqual(run([p], true), [true, [['pipeline', { pipeline: 'exp' }]]], 'taken: the board on it (the notice goes as it is shown — App\'s effect, run beside the said RUN)');
+    assert.deepEqual(run([p], false), [false, [['pipeline', { pipeline: 'exp' }]]], 'the leave guard holds it');
+    assert.deepEqual(run([{ id: 'new' }], true), [false, []], 'a pipeline gone since: no move');
+    // the notice as drawn
+    const ml = code('src/components/layout/ModalLayer.jsx');
+    for (const l of ['                        const showTo = showTargetOf(n, allPipelines);', '? <>✓ <strong>“{n.title}”</strong> {elsewhereWordsOf(n, allPipelines)}</>',
+        '{n.show && (showTo', '? <button disabled={showNavGuard} onClick={() => pressShow(n, allPipelines, setActiveTab)}', 'pressNotices, setPressNotices, showNavGuard,',
+        'Show {showTo.name}', ": <div style={{ marginTop: '0.5rem', fontSize: '0.8125rem', color: T.inkMuted }}>That pipeline is no longer here.</div>)}"]) assert.equal(count(ml, l), 1, l);
+    assert.ok(ml.includes('{n.show && (showTo') && ml.indexOf('{n.show && (showTo') < ml.indexOf('{n.refused?.notes && ('), 'Show under the words');
+    assert.ok(code('src/App.jsx').includes('        pressNotices, setPressNotices,\n        showNavGuard,'), 'App hands the leave guard out: Show is held while it asks');
 });
 
 test('THE GUARD — no screen reads a pipeline around the rule: the list, the default, or a deal\'s pipeline', () => {

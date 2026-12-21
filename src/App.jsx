@@ -59,7 +59,7 @@ import { pushLayer, removeLayer, onTopOfPlace, placesOpen, samePlaces } from './
 import { T } from './tokens.js';
 import { csvFile } from './utils/csvCells.js';   // the one CSV rule (state §0.332), the file's mark (§0.337)
 import { recordExport } from './utils/exportRecord.js';   // an export recorded before its file is saved (state §0.337)
-import { pressNoticeOf } from './utils/pressNotice.js';
+import { pressNoticeOf, elsewhereNoticeOf, withElsewhere, elsewhereGoneOf } from './utils/pressNotice.js';
 import { mayOfferClaim, claimableSpiffsOf } from './utils/spiffClaims.js';   // who is offered a won deal's SPIFF claim, and which (state §0.367)
 import { parentStackOf } from './utils/pickLink.js';   // Back's parent: one the list holds, a merged-away one as its survivor (state §0.382)
 
@@ -897,16 +897,23 @@ loadMyProfile(organization?.id || null);
     const activePipeline = allPipelines.find(p => p.id === activePipelineId) || defaultPipelineOf(allPipelines);
     const inPipeline = pipelineReader(allPipelines);
     // A deal made or moved in a pipeline that is not the one picked leaves the Pipeline board: said (state §0.297; since
-    // §0.328 Home, Reports and Quick log count every pipeline — the board alone follows the one picked).
+    // §0.328 Home, Reports and Quick log count every pipeline — the board alone follows the one picked). Since §0.387 (Jeff,
+    // 21 Dec: "Add a Show button") a press notice, kept until its ✕ or until its pipeline is shown — the toast's 5 seconds went
+    // unread, and it offered no way there; one at a time. A save of the deal back onto the pipeline shown takes its notice off.
+    // Its callers answer in the org they asked in.
     const saidElsewhere = (deal) => {
         const to = allPipelines.find(p => p.id === inPipeline(deal));
-        if (!to || to.id === activePipeline.id) return;
-        // Never over a toast that stands: a refusal kept until closed, an Undo. It clears only itself.
-        const said = { notice: `"${deal.opportunityName || deal.account || 'The deal'}" is in the ${to.name} pipeline.` };
-        const askedOrg = requestOrg();   // after an org switch the timer clears nothing (state §0.175)
-        said.timerId = setTimeout(() => { if (stillOrg(askedOrg)) setUndoToast(t => (t === said ? null : t)); }, 5000);
-        setUndoToast(t => t || said);
+        if (!to || to.id === activePipeline.id) {
+            setPressNotices(list => elsewhereGoneOf(list, n => !!deal?.id && n.dealId === deal.id));
+            return;
+        }
+        setPressNotices(list => withElsewhere(list, elsewhereNoticeOf(deal, to)));
     };
+    // A notice stands while its pipeline is not the one shown: shown — by its Show, one the leave guard held and its Save or
+    // Discard and continue took, a chip, the Filter's box — it goes (state §0.387, the review).
+    React.useEffect(() => {
+        setPressNotices(list => elsewhereGoneOf(list, n => n.show.pipelineId === activePipeline.id));
+    }, [activePipeline.id, setPressNotices]);
     _onDealElsewhereRef.current = saidElsewhere;
 
     // Every pipeline's deals the caller may see — what Reports and Quick log count, and Home's pinned reports and deal
@@ -1672,8 +1679,9 @@ loadMyProfile(organization?.id || null);
         const arrival = arrivalOf(move, requestOrg());
         if (!arrival) return;
         if (arrival.setsSlice) setViewingRep(arrival.viewing);
+        if (arrival.pipeline) setActivePipelineId(arrival.pipeline);   // a notice's Show (state §0.387), as the move is taken
         setActiveTab(arrival.tab);
-    }, [setActiveTab, setViewingRep]);
+    }, [setActiveTab, setViewingRep, setActivePipelineId]);
     const navigateTo = React.useCallback((tab, opts) => {
         const move = pendingMoveOf(tab, opts, requestOrg());
         if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirty && tab !== activeTab) {
@@ -2045,6 +2053,7 @@ loadMyProfile(organization?.id || null);
         notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices,
+        showNavGuard,   // a notice's Show is held while the leave guard asks (state §0.387)
         taskReminderPopup, setTaskReminderPopup,
         taskReminderSnoozeH, setTaskReminderSnoozeH,
         taskReminderSnoozeM, setTaskReminderSnoozeM,
