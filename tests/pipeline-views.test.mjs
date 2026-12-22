@@ -106,7 +106,7 @@ test('PV7 Mine or All is kept per org; the choice made before it was is where an
     } finally { if (was === undefined) delete globalThis.localStorage; else globalThis.localStorage = was; }
     for (const f of ['Accounts', 'Contacts', 'Leads', 'Pipeline', 'Tasks']) {
         const s = readFileSync(new URL(`../src/Tabs/${f}Tab.jsx`, import.meta.url), 'utf8');
-        assert.equal(s.split(`useTabScope('${f.toLowerCase()}', activeOrgId)`).length - 1, 1, f);
+        assert.equal(s.split(`useTabScope('${f.toLowerCase()}', activeOrgId${f === 'Accounts' ? ", group ? 'all' : null" : ''})`).length - 1, 1, f);
         assert.ok(!s.includes(`tab:${f.toLowerCase()}:scope`), `${f}: no key of its own`);
     }
 });

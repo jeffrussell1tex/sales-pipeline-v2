@@ -14,6 +14,7 @@ import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
 import { plural } from '../../../utils/plural.js';
 import { unarchived } from '../../../utils/pickLink.js';
+import { industryIndex, industryTextOf, industryGroup, accountsWords } from '../../../utils/accountGroups.js';   // the count and the list, one rule (state §0.414)
 import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 
 // The defaults carried a typed `n` per industry (118, 74, 62…) that nothing
@@ -39,7 +40,7 @@ const DEFAULT_INDUSTRIES = [
     { k:'Non-profit',          subs:['Foundations','NGOs'] },
 ];
 
-export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, setAccountsDeepFilter, setSettingsDirty, settingsSaveRef }) => {
+export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, setSettingsDirty, settingsSaveRef }) => {
     const saved = settings?.industries?.length ? settings.industries : DEFAULT_INDUSTRIES;
     const [industries, setIndustries] = useState(() => cloneIndustries(saved));
     const [dirty, setDirty]     = useState(false);
@@ -177,14 +178,11 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
     // The live accounts (state §0.210): one merged into another is counted nowhere, as no list shows it.
     const live = useMemo(() => unarchived(accounts), [accounts]);
     const counts = useMemo(() => {
-        const idx = industries.map(ind => ({ k: ind.k, set: new Set([String(ind.k).toLowerCase(), ...(ind.subs || []).map(s => String(s).toLowerCase())]) }));
-        const c = {};
+        const index = industryIndex(industries), c = {};
         for (const a of live) {
             if (a.parentAccountId) continue;
-            const ai = String(a.verticalMarket || a.industry || '').trim().toLowerCase();
-            if (!ai) continue;
-            const hit = idx.find(x => x.set.has(ai));
-            if (hit) c[hit.k] = (c[hit.k] || 0) + 1;
+            const name = index.get(industryTextOf(a));
+            if (name) c[name] = (c[name] || 0) + 1;
         }
         return c;
     }, [live, industries]);
@@ -304,7 +302,9 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
                                                         {/* Apply to accounts group */}
                                                         <div style={{ padding:'5px 14px 3px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', borderTop:`1px solid ${T.border}`, background:T.surface2, fontFamily:T.sans }}>Apply to accounts</div>
                                                         {[
-                                                            { label:'View accounts', sub:'Not available yet', action:() => setOpenIndKebab(null), muted:true },
+                                                            counts[ind.k]
+                                                                ? { label:'View accounts', sub: accountsWords(counts[ind.k]), action:() => { setOpenIndKebab(null); setActiveTab('accounts', { accounts: industryGroup(industries, ind.k) }); } }
+                                                                : { label:'View accounts', sub:'No accounts in this industry', action:() => setOpenIndKebab(null), muted:true },
                                                         ].map((item,mi) => (
                                                             <button key={mi} onClick={item.action}
                                                                 style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', cursor: item.muted ? 'default' : 'pointer', fontFamily:T.sans }}

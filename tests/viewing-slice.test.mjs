@@ -207,7 +207,7 @@ const callbackOf = (start, end) => {
     assert.ok(j > i, `App: ${end}`);
     return APP.slice(APP.indexOf('React.useCallback(', i), j + end.length - 1);
 };
-const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep, setActivePipelineId]);');
+const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep, setActivePipelineId, setAccountsDeepFilter]);');
 const NAV = callbackOf('    const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, arrive]);');
 const SAVE = callbackOf('    const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
 const DISCARD = callbackOf('    const navGuardDiscard = React.useCallback(() => {', '}, [pendingNavTab, arrive]);');
@@ -219,7 +219,7 @@ const guardOf = (start) => {
     const handlers = () => {
         const scope = {
             React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org, stillOrg: (o) => o === S.org,
-            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; },
+            setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; }, setAccountsDeepFilter: (g) => { S.group = g; },
             activeTab: S.tab, settingsDirtyRef: { get current() { return S.dirty; } }, settingsTypedRef: { current: false }, leavesWork, guardFailureOf, setGuardNote: () => {}, pendingNavTab: S.pending,
             setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
             setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
@@ -231,6 +231,23 @@ const guardOf = (start) => {
     };
     return { S, h: handlers };
 };
+
+test('VS10 the accounts a Settings segment names go with the move (§0.414): never on Stay here, nor in an org since left; the next plain move keeps none', async () => {
+    const group = { kind: 'segment', name: 'SMB', texts: ['smb'] }, go = { accounts: group };
+    const at = (o = {}) => guardOf({ tab: 'settings', group: null, ...o });
+    const stay = at();
+    assert.equal(stay.h().navigateTo('accounts', go), false);
+    stay.h().cancel();
+    assert.deepEqual([stay.S.tab, stay.S.group, stay.S.pending], ['settings', null, null], 'REGRESSION: Stay here left the Accounts tab filtered for its next visit');
+    const discard = at(), save = at(), left = at(), free = at({ dirty: false }), shut = at({ dirty: false, closed: { accounts: 'Not here.' } });
+    discard.h().navigateTo('accounts', go); discard.h().discard();
+    save.h().navigateTo('accounts', go); await save.h().save();
+    left.h().navigateTo('accounts', go); left.S.org = 'org_vs_b'; left.h().discard();
+    free.h().navigateTo('accounts', go); shut.h().navigateTo('accounts', go);
+    assert.deepEqual([discard, save, free].map((x) => [x.S.tab, x.S.group]), Array(3).fill(['accounts', group]));
+    assert.deepEqual([left, shut].map((x) => [x.S.tab, x.S.group]), Array(2).fill(['settings', null]));
+    free.h().navigateTo('tasks'); assert.equal(free.S.group, null, 'REGRESSION: a group whose tab never drew kept for a later visit');
+});
 
 test('VS7 the slice move as data (§0.368, A1): a press asking for the board with the slice sets it only as the move is taken — at once, by Save and continue or Discard and continue; never on Stay here, never in an org since left; a plain move leaves it — RUN as written', async () => {
     // the rule

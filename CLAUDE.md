@@ -236,6 +236,7 @@ One commit per verified batch; doc patch in the same commit.
   A contact's, task's and activity's delete and restore likewise, for any
   role that may delete — each Undo sends `restoreBody` (§0.317, guide §18b150).
 - A settings save's figures and lists are asked by one rule on the screen and the server (src/utils/settingsNumbers.js, `spiffsRefused`, `ruleListsRefused`, `approvalDropRefusal`), a stored row never again; a lead's score is none (stored 50) or a whole number 0-100 (`leadScoreRefused`); a key the PUT stores is sent by a screen or named with why it stays (§0.409, guide §18b223; THE GUARD, tests/settings-numbers.test.mjs, tests/lead-score-value.test.mjs, tests/list-readers.test.mjs, tests/settings-revs.test.mjs R11).
+- A number that opens a list is the list's own rule (`accountGroups.js` for Settings' View accounts), and what a tab is to open on goes with the move (`setActiveTab(tab, { … })`, `pendingMoveOf` / `arrivalOf`), never set beside it; the tab takes it once, with a Clear (§0.414, guide §18b228; THE GUARD, tests/view-accounts.test.mjs).
 - A settings page draws only figures counted from the org's records and names only what code reads the setting; one default list per setting (`painPointLibrary`, src/utils/painPoints.js; `benchmarksInForce`, settingsNumbers.js); a pain point's name with a comma and a space is refused where named anew (`painPointsRefused`), a deal's split by `painPointReader`; plurals by src/utils/plural.js (§0.413, guide §18b227; THE GUARD, tests/settings-words.test.mjs).
 - A member's SPIFF claims on Home are split by `claimListsOf` (src/utils/spiffClaims.js): approved with the paid, rejected, waiting every other, newest filed first; a button off for a standing reason reads that reason in its style; a refusal is brought into view (a rail's by its count, the account picker's by shutting its list); a count is only of rows the viewer reads (§0.412, guide §18b226; THE GUARD, tests/spiff-card.test.mjs).
 - Both leave guards ask over an unsaved change or text typed and not added (`leavesWork`, src/Tabs/settings/shared/leaveGuard.js; `useTyped`, a record's form `useRecordGuard`), and say how a save behind them ended (`useGuardNote`); a panel is held while its save is out (`saving`, Held.jsx), its failures said by `settingsSaid`; a page with several Saves says each refusal under its own card; a Settings card says whether its read is out, failed or empty (`cardWordsOf`) (§0.411, guide §18b225; THE GUARD, tests/leave-guard.test.mjs, tests/panel-drafts.test.mjs, tests/settings-cards.test.mjs).
@@ -803,8 +804,8 @@ One commit per verified batch; doc patch in the same commit.
   (`accountOfDeal`). Since §0.210 the numbers and the server's answers
   too: "# of accounts" and the report engine (a deal on a merged-away
   account counts on its survivor), the industry chart, Settings' counts
-  (a persona's by its name or its id; "View accounts" reads "Not
-  available yet"), the merge windows' counts and the delete warning, the
+  (a persona's by its name or its id; "View accounts" opens them,
+  §0.414), the merge windows' counts and the delete warning, the
   public API (`is not true` in its SQL) and the quote email's fallback
   recipient; Settings → Data's export runs and the backups keep every
   row, and each tab's Export follows its list (guide §18b99, §18b101).

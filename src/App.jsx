@@ -201,6 +201,7 @@ function App() {
         showProfilePanel, setShowProfilePanel, myProfile, setMyProfile,
         profileForm, setProfileForm,
         viewingRep, setViewingRep,
+        accountsDeepFilter, setAccountsDeepFilter,
         contactShowAllDeals, setContactShowAllDeals,
         accShowAllClosed, setAccShowAllClosed, accShowAllContacts, setAccShowAllContacts,
         expandedAccounts, setExpandedAccounts, expandedIndustry, setExpandedIndustry,
@@ -1693,8 +1694,9 @@ loadMyProfile(organization?.id || null);
         if (!arrival) return;
         if (arrival.setsSlice) setViewingRep(arrival.viewing);
         if (arrival.pipeline) setActivePipelineId(arrival.pipeline);   // a notice's Show (state §0.387), as the move is taken
+        setAccountsDeepFilter(arrival.accounts || null);   // on every move taken: a group whose tab never drew is not kept for a later visit (state §0.414)
         setActiveTab(arrival.tab);
-    }, [setActiveTab, setViewingRep, setActivePipelineId]);
+    }, [setActiveTab, setViewingRep, setActivePipelineId, setAccountsDeepFilter]);
     const navigateTo = React.useCallback((tab, opts) => {
         const closed = tabClosedRef.current(tab);
         if (closed) { setPressNotices(list => (list.some(n => n.words === closed) ? list : [...list, pressNoticeOf('Not opened', closed)])); return false; }
@@ -1981,6 +1983,7 @@ loadMyProfile(organization?.id || null);
         accShowAllClosed, setAccShowAllClosed,
         accShowAllContacts, setAccShowAllContacts,
         // Viewing/filtering (managers)
+        accountsDeepFilter, setAccountsDeepFilter,   // the accounts a Settings segment or industry names, for the Accounts tab's next opening (state §0.414)
         viewingRep, setViewingRep,   // a rep's app id: the Pipeline board and the Tasks tab narrow to their records (state §0.354)
         // UI state
         exportingCSV, setExportingCSV,

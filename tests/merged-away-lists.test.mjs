@@ -141,7 +141,7 @@ const TAB_LIST = [
     ind(8, "return scope === 'mine' ? live.filter(r => isMineOrOpen(r, myIdHere, { orgId: activeOrgId })) : live;"),
     ind(4, '}, [scope, allVisibleAccounts, myIdHere, activeOrgId]);'),
 ];
-const TAB_SCOPE = ind(4, "const [scope, setScopePersist] = useTabScope('accounts', activeOrgId);   // kept per org (state §0.374)");
+const TAB_SCOPE = ind(4, "const [scope, setScopePersist] = useTabScope('accounts', activeOrgId, group ? 'all' : null);   // kept per org (state §0.374); a group opens on All, for the visit");
 
 test('T1 — the Accounts tab: a merged-away account is not listed, in All or in Mine (the default scope); one whose merge was undone is; every view, count, filter, Select all and Export read this one list (run as written)', () => {
     const tab = code(read('src/Tabs/AccountsTab.jsx'));

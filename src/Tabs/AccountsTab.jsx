@@ -7,6 +7,9 @@ import { canEditCrm, crmReadScope } from '../utils/roles.js';
 import { T } from '../tokens.js';
 import { rankMatches } from '../utils/searchMatch.js';
 import { unarchived } from '../utils/pickLink.js';
+import { inGroup, groupWords, segmentTextOf } from '../utils/accountGroups.js';
+import { nounFor } from '../utils/plural.js';
+import { asHeld } from '../utils/columnFit.js';
 // Imported under another name: a standing's own `daysSince` (its key) reads beside it.
 import { daysSince as daysSinceDay, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings } from '../utils/accountRecords.js';
@@ -509,11 +512,10 @@ function FilterPanel({ open, onClose, accounts, settings, onApply, currentFilter
                     <select value={accountSegment} onChange={e => setAccountSegment(e.target.value)} style={selStyle}>
                         <option value="__all__">All segments</option>
                         {(() => {
-                            const tiers = settings?.customerTypeTiers;
-                            if (Array.isArray(tiers) && tiers.length > 0 && typeof tiers[0] === 'object') {
-                                return tiers.map(t => <option key={t.tier} value={t.tier}>{t.tier}</option>);
-                            }
-                            return ['SMB','Mid-Market','Enterprise','Strategic','Partner'].map(t => <option key={t} value={t}>{t}</option>);
+                            // The segments an account's own Segment box offers (state §0.414): it listed the customer types.
+                            const tiers = settings?.accountSegmentTiers;
+                            const names = [...new Set((tiers?.length ? tiers.map(t => (typeof t === 'object' ? t?.tier : t)) : ['SMB','Mid-Market','Enterprise','Strategic','Partner']).filter(Boolean))];
+                            return names.map(t => <option key={t} value={t}>{t}</option>);
                         })()}
                     </select>
                 </div>
@@ -652,8 +654,18 @@ function BusinessBookView({ filtered, warmthMap, empty, laneProps }) {
     );
 }
 
+// What the list was opened on from Settings, over it, with a Clear (state §0.414); in the Viewing banner's style.
+function GroupBanner({ words, onClear }) {
+    return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 14px', marginBottom: 8, background: 'rgba(58,90,122,0.08)', border: `1px solid ${T.info}30`, borderRadius: T.rMd, fontSize: 12, fontFamily: T.sans }}>
+            <span role="status" style={{ color: T.info, fontWeight: 600 }}>{words}</span>
+            <button onClick={onClear} style={{ marginLeft: 'auto', fontSize: 11, color: T.info, background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600, fontFamily: T.sans }}>Clear ✕</button>
+        </div>
+    );
+}
+
 // ── Main AccountsTab ──────────────────────────────────────────
-export default function AccountsTab({ initialAccountSegmentFilter = '__all__', initialIndustryFilter = '__all__', onDeepFilterConsumed } = {}) {
+export default function AccountsTab() {
     const {
         accounts,
         opportunities, contacts, activities, tasks, settings,
@@ -668,7 +680,14 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
         setViewingAccount,
         selectedAccounts, setSelectedAccounts,
         isMobile,
+        accountsDeepFilter = null, setAccountsDeepFilter = () => {},
     } = useApp();
+
+    // Opened from Settings (a segment's or an industry's View accounts, state §0.414): the accounts it names, taken once
+    // as the tab opens, so the next visit opens on the whole list. Kept apart from the Filter panel's boxes, which list
+    // no group; what is picked there narrows within it.
+    const [group, setGroup] = useState(accountsDeepFilter);
+    React.useEffect(() => { if (accountsDeepFilter) setAccountsDeepFilter(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Who may change CRM records (src/utils/roles.js): Admin, Manager, a rep. A
     // Dispatcher and ReadOnly view; the server's requireWrite is the boundary.
@@ -683,7 +702,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // the unassigned, in the org — nothing for a viewer with no member record
     // here, said beside the list (Jeff, 14 Dec: "None, say why"). Unassigned
     // rows stay visible under Mine, matching the server's read policy.
-    const [scope, setScopePersist] = useTabScope('accounts', activeOrgId);   // kept per org (state §0.374)
+    const [scope, setScopePersist] = useTabScope('accounts', activeOrgId, group ? 'all' : null);   // kept per org (state §0.374); a group opens on All, for the visit
     // A merged-away account leaves the tab (state §0.206 — Jeff, 16 Oct: "Hide them"): every view, count, filter,
     // Select all and Export read this one list. The app's list keeps it — a link to it names its survivor, a name
     // only it holds, typed in the account picker, is refused naming its survivor (AccountPicker.jsx), and the
@@ -708,7 +727,8 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const contactCounts = useMemo(() => contactsByAccount(contacts, accounts), [contacts, accounts]);
 
     // ── View + sort state ─────────────────────────────────────
-    const [view, setView]           = useState(() => localStorage.getItem('accounts:view') || 'signal');
+    // The Business Book draws its lanes' accounts alone: a group opens on Signal there, for the visit (state §0.414).
+    const [view, setView]           = useState(() => { const kept = localStorage.getItem('accounts:view') || 'signal'; return group && kept === 'business' ? 'signal' : kept; });
     const [selectedIds, setSelectedIds] = useState([]);
     const [selectMode, setSelectMode]   = useState(false);
     const [warmthFilter, setWarmthFilter] = useState('all');
@@ -717,17 +737,11 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     const [sortDir,   setSortDir]   = useState('asc');
     const [filterOpen, setFilterOpen]   = useState(false);
     const [panelFilters, setPanelFilters] = useState(() => ({
-        industry: initialIndustryFilter || '__all__', owner: '__all__', assignRep: '__all__', hasPipe: '__all__',
+        industry: '__all__', owner: '__all__', assignRep: '__all__', hasPipe: '__all__',
         accountType: '__all__',
-        accountSegment: initialAccountSegmentFilter || '__all__',
+        accountSegment: '__all__',
     }));
 
-    // Consume the deep filter once on mount so navigating back doesn't re-apply it
-    React.useEffect(() => {
-        if ((initialAccountSegmentFilter && initialAccountSegmentFilter !== '__all__') || (initialIndustryFilter && initialIndustryFilter !== '__all__')) {
-            if (typeof onDeepFilterConsumed === 'function') onDeepFilterConsumed();
-        }
-    }, []); // eslint-disable-line react-hooks/exhaustive-deps
     const [drawerAccount, setDrawerAccount] = useState(null); // account whose subs are shown in side drawer
     const searchRef = useRef(null);
 
@@ -759,6 +773,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     // ── Filtered accounts ─────────────────────────────────────
     const filtered = useMemo(() => {
         let list = visibleAccounts;
+        if (group) list = list.filter(a => inGroup(a, group));
 
         // Search — live as you type
         if (search.trim()) {
@@ -802,11 +817,11 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
             });
         }
         if (panelFilters.accountSegment !== '__all__') {
-            list = list.filter(a => a.accountSegment === panelFilters.accountSegment);
+            list = list.filter(a => segmentTextOf(a) === asHeld(panelFilters.accountSegment, 'accounts.account_segment').toLowerCase());
         }
 
         return list;
-    }, [visibleAccounts, search, warmthFilter, warmthMap, panelFilters, roster, activeOrgId]);
+    }, [visibleAccounts, search, warmthFilter, warmthMap, panelFilters, roster, activeOrgId, group]);
 
     // Warmth counts (from unfiltered visible list)
     const counts = useMemo(() => {
@@ -902,7 +917,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
     ];
 
     // ── What the views are handed (they are drawn at module scope, state §0.339) ──────────
-    const filtering = !!search || warmthFilter !== 'all' || activePanelFilterCount > 0;
+    const filtering = !!group || !!search || warmthFilter !== 'all' || activePanelFilterCount > 0;
     // When Mine can show none of what is asked: no member record here, or an Owner filter on another member (§0.356).
     const mineNote = mineNoteOf({ me: myIdHere, mine: scope === 'mine', noun: 'accounts', one: 'account', owner: panelFilters.owner, users: settings?.users, formerOwned: boxChoices.formerOwned });
     const empty = { filtering, canEdit, onAdd: handleAddAccount };
@@ -931,7 +946,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
                     Accounts
                 </div>
                 <div style={{ fontSize: 12, color: T.inkMuted }}>
-                    <span style={{ fontWeight: 600, color: T.ink }}>{filtered.length}</span> accounts
+                    <span style={{ fontWeight: 600, color: T.ink }}>{filtered.length}</span> {nounFor(filtered.length, 'account')}
                 </div>
             </div>
 
@@ -1139,6 +1154,7 @@ export default function AccountsTab({ initialAccountSegmentFilter = '__all__', i
 
             {/* Combined toolbar: tabs + warmth + sort + filter */}
             {toolbarJSX}
+            {group && <GroupBanner words={groupWords(group)} onClear={() => setGroup(null)} />}
             {mineNote && <div role="status" style={{ fontSize: 12, color: T.inkMid, fontFamily: T.sans, padding: '0 0 8px' }}>{mineNote}</div>}
 
             {/* Sub-account side drawer */}

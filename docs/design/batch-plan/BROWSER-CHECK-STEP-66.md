@@ -1,4 +1,4 @@
-# Browser check: step 66 (§0.413)
+# Browser check: step 66 (§0.413, §0.414)
 
 Waits until the long run ends (the local app stays off while it goes). Localhost:8888, Accelerep QA. Sign in as Jeff (Admin): these are Admin pages. Read the URL bar and the organization's name first.
 
@@ -12,3 +12,6 @@ Waits until the long run ends (the local app stays off while it goes). Localhost
 | E6 | Settings → Industries, Account segments, Customer types: open a row's ⋯ menu on each | No line that does nothing; Edit says accounts keep the name they hold |
 | E7 | Sales Manager → SPIFF claims: pick Approved, go to another tab, come back | Works as before; opens on Pending |
 | E8 | Documents → a document → Link this document to… | "Opportunities" and "Activities", spelled so |
+| E9 | Settings → Account segments, a row's ⋯ → View accounts | The menu shows a number; the Accounts tab opens with that many accounts and a line "Showing accounts in the … segment"; Clear shows the rest |
+| E10 | The same from Settings → Industries | The same, "industry and its sub-types" |
+| E11 | Change a segment's revenue note, do not save, then View accounts → Stay here; then open Accounts from the menu (Discard) | Stay here stays; Accounts then opens on the whole list, with no line |

@@ -15,7 +15,7 @@ import { unarchived } from '../../../utils/pickLink.js';
 import { plural } from '../../../utils/plural.js';
 // A copy's name fits the account's segment column (state §0.335): the Settings save refuses a longer one named anew.
 import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
-import { asHeld } from '../../../utils/columnFit.js';   // an account holds a longer tier's name cut (state §0.408)
+import { segmentIndex, segmentTextOf, segmentGroup, accountsWords } from '../../../utils/accountGroups.js';   // the count and the list, one rule (state §0.414)
 
 const DEFAULT_ACCT_SEGMENTS = [
     { tier:'SMB',        hex:'#8a9a7a', range:'< $10M',       sla:'24h', owner:'SMB teams',   count:312 },
@@ -27,7 +27,7 @@ const DEFAULT_ACCT_SEGMENTS = [
 
 const BLANK_TIER = { tier:'', hex:'#7a6a48', range:'', sla:'', owner:'', count:0 };
 
-export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActiveTab, setAccountsDeepFilter, setSettingsDirty, settingsSaveRef }) => {
+export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActiveTab, setSettingsDirty, settingsSaveRef }) => {
     const saved    = settings?.accountSegmentTiers?.length ? settings.accountSegmentTiers : DEFAULT_ACCT_SEGMENTS;
     const [tiers, setTiers]     = useState(() => JSON.parse(JSON.stringify(saved)));
     const [dirty, setDirty]     = useState(false);
@@ -116,14 +116,11 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
     // The live accounts (state §0.210): one merged into another is counted nowhere, as no list shows it.
     const live = useMemo(() => unarchived(accounts), [accounts]);
     const segCounts = useMemo(() => {
-        const byLower = {}; tiers.forEach(t => { byLower[asHeld(t.tier, 'accounts.account_segment').toLowerCase()] = t.tier; });
-        const c = {};
+        const index = segmentIndex(tiers), c = {};
         for (const a of live) {
             if (a.parentAccountId) continue;
-            const seg = String(a.accountSegment || '').trim().toLowerCase();
-            if (!seg) continue;
-            const canon = byLower[seg];
-            if (canon) c[canon] = (c[canon] || 0) + 1;
+            const name = index.get(segmentTextOf(a));
+            if (name) c[name] = (c[name] || 0) + 1;
         }
         return c;
     }, [live, tiers]);
@@ -247,9 +244,9 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
                                                         {[
                                                             { label:'Edit tier', note:'Accounts keep the name they hold', action: () => { setEditingTierIdx(i); setEditingTierVal({}); setOpenTierKebab(null); } },
                                                             { label:'Duplicate',  action: () => handleDuplicateTier(i) },
-                                                            // It opened nothing since 85cc230 (7 May): no screen reads the deep filter (state §0.210; Jeff, 18 Oct:
-                                                            // "Grey it out"). Making it work is filed as its own feature (OPEN_ITEMS §4.3).
-                                                            { label:'View accounts', note:'Not available yet', disabled:true, action: () => setOpenTierKebab(null) },
+                                                            // The move carries the group; the Accounts tab takes it once the move is taken (state §0.414).
+                                                            { label:'View accounts', note: cnt(t) ? accountsWords(cnt(t)) : 'No accounts in this tier', disabled: !cnt(t),
+                                                              action: () => { setOpenTierKebab(null); setActiveTab('accounts', { accounts: segmentGroup(tiers, t.tier) }); } },
                                                             { label:'Delete', danger:true, action: () => handleDeleteTier(i) },
                                                         ].map((item, mi) => (
                                                             <button key={mi} onClick={item.action} disabled={item.disabled}

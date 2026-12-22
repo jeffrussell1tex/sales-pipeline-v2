@@ -10,9 +10,10 @@ export function readTabScope(tab, orgId) {
     catch { return 'mine'; }
 }
 
-// A tab remounts on an org switch, so this reads the new org's choice.
-export function useTabScope(tab, orgId) {
-    const [scope, setScope] = useState(() => readTabScope(tab, orgId));
+// A tab remounts on an org switch, so this reads the new org's choice. `opensOn`: a visit opened on a filter of its own
+// starts there (state §0.414); nothing is stored until the member picks.
+export function useTabScope(tab, orgId, opensOn = null) {
+    const [scope, setScope] = useState(() => opensOn || readTabScope(tab, orgId));
     const pick = useCallback((v) => {
         setScope(v);
         try { localStorage.setItem(scopeKeyOf(tab, orgId), v); } catch { /* storage refused: the choice lasts this visit */ }

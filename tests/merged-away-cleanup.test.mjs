@@ -52,7 +52,7 @@ import { dealDayOf, dealEventOf, whoseOf } from '../src/utils/historyEvents.js';
 import { historyListsOf } from '../src/utils/reportScope.js';
 import { runReport } from '../src/utils/reportQuery.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
-import { asHeld } from '../src/utils/columnFit.js';
+import { segmentIndex, segmentTextOf, industryIndex, industryTextOf } from '../src/utils/accountGroups.js';
 import { accountLinks, belongsToAccount, touchDayOf, taskDone } from '../src/utils/accountRecords.js';
 import { quoteRecipientOf } from '../src/utils/quoteRecipient.js';
 
@@ -782,7 +782,7 @@ test('C15 — the report engine (Home, the builder, Send now, the scheduled emai
     assert.equal(oldScanned.length, 11, 'the old line scanned every account');
 });
 
-test('C16 — Settings → Account segments and Industries count no merged-away account; their "View accounts" items say "Not available yet" and open nothing (run as written)', () => {
+test('C16 — Settings → Account segments and Industries count no merged-away account (run as written); what their "View accounts" opens: tests/view-accounts.test.mjs', () => {
     const ACCTS = [
         { id: 'acc_resinall', name: 'Resinall', accountSegment: 'SMB', verticalMarket: 'Chemicals' },
         { id: 'acc_resinall_inc', name: 'Resinall, Inc.', accountSegment: 'SMB', verticalMarket: 'Chemicals', mergeArchived: true, mergedIntoId: 'acc_resinall' },
@@ -790,8 +790,8 @@ test('C16 — Settings → Account segments and Industries count no merged-away 
         { id: 'acc_sub', name: 'Resinall - Site', parentAccountId: 'acc_resinall', accountSegment: 'SMB', verticalMarket: 'Chemicals' },
     ];
     for (const [file, memoName, extra, comp] of [
-        [`src/Tabs/settings/salesProcess/AccountSegmentsDetail.jsx`, 'segCounts', { tiers: [{ tier: 'SMB' }], asHeld }, 'SMB'],
-        [`src/Tabs/settings/salesProcess/IndustriesDetail.jsx`, 'counts', { industries: [{ k: 'Chemicals', subs: [] }] }, 'Chemicals'],
+        [`src/Tabs/settings/salesProcess/AccountSegmentsDetail.jsx`, 'segCounts', { tiers: [{ tier: 'SMB' }], segmentIndex, segmentTextOf }, 'SMB'],
+        [`src/Tabs/settings/salesProcess/IndustriesDetail.jsx`, 'counts', { industries: [{ k: 'Chemicals', subs: [] }], industryIndex, industryTextOf }, 'Chemicals'],
     ]) {
         const src = read(file);
         const c = code(src);
@@ -807,12 +807,9 @@ test('C16 — Settings → Account segments and Industries count no merged-away 
         assert.equal(oldCounted[comp], memoName === 'segCounts' ? 3 : 2, 'the old loop counted it');
     }
     const seg = code(read('src/Tabs/settings/salesProcess/AccountSegmentsDetail.jsx'));
-    once(seg, S(60) + "{ label:'View accounts', note:'Not available yet', disabled:true, action: () => setOpenTierKebab(null) },");
     assert.equal(count(seg, '<button key={mi} onClick={item.action} disabled={item.disabled}'), 1, 'the menu honours disabled');
-    assert.ok(!seg.includes('setAccountsDeepFilter({'), 'REGRESSION: "View accounts" offered again (segments) — it opens nothing (85cc230)');
-    const ind = code(read('src/Tabs/settings/salesProcess/IndustriesDetail.jsx'));
-    once(ind, S(60) + "{ label:'View accounts', sub:'Not available yet', action:() => setOpenIndKebab(null), muted:true },");
-    assert.ok(!ind.includes('setAccountsDeepFilter({'), 'REGRESSION: "View accounts" offered again (industries)');
+    // The filter goes with the move, never before it: Stay here at the leave guard would leave it set (§0.368's rule).
+    for (const f of ['src/Tabs/SettingsTab.jsx', 'src/Tabs/AdminView.jsx', 'src/Tabs/settings/salesProcess/AccountSegmentsDetail.jsx', 'src/Tabs/settings/salesProcess/IndustriesDetail.jsx']) assert.ok(!read(f).includes('setAccountsDeepFilter'), `REGRESSION: ${f} can set the filter without the move`);
 });
 
 test("C17 — Settings → Buyer Personas counts live contacts, by the persona's name or its id: a persona only a merged-away contact holds reads 0 (its Delete enabled); one Reports gave by id is counted (run as written)", () => {

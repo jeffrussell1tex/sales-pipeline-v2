@@ -23,7 +23,7 @@ const DEFAULT_CUST_TYPES = [
 
 const BLANK_TIER = { tier:'', hex:'#7a6a48' };
 
-export const CustomerTypesDetail = ({ settings, setSettings, onBack, setActiveTab, setAccountsDeepFilter, setSettingsDirty, settingsSaveRef }) => {
+export const CustomerTypesDetail = ({ settings, setSettings, onBack, setActiveTab, setSettingsDirty, settingsSaveRef }) => {
     const saved    = settings?.customerTypeTiers?.length ? settings.customerTypeTiers : DEFAULT_CUST_TYPES;
     const [tiers, setTiers]     = useState(() => JSON.parse(JSON.stringify(saved)));
     const [dirty, setDirty]     = useState(false);

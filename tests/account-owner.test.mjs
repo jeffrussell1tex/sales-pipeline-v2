@@ -276,7 +276,7 @@ test('AO4 the wiring: Mine, the Owner and Assign Rep filters, the cell, sort and
     once(a, "    const wholeOrg   = crmReadScope(userRole) === 'all';");
     once(a, "            list = list.filter(a => ownerFilterHolds(a, panelFilters.owner, { byId: roster, orgId: activeOrgId }));");
     once(a, "            list = list.filter(a => assignRepHolds(a, panelFilters.assignRep));");
-    once(a, "    }, [visibleAccounts, search, warmthFilter, warmthMap, panelFilters, roster, activeOrgId]);");
+    once(a, "    }, [visibleAccounts, search, warmthFilter, warmthMap, panelFilters, roster, activeOrgId, group]);");
     once(a, "                case 'owner':    return dir * ownerSortKey(a, roster).localeCompare(ownerSortKey(b, roster));");
     once(a, "                ownerExportName(ownerShownOf(a, roster, 'account')),\n                a.assignedRep || '',\n");
     once(a, "'Owner', 'Assign Rep', 'Pipeline Revenue'");

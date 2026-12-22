@@ -34,7 +34,7 @@ export const Typing = ({ out }) => { const [on, setOn] = useState(false); out.ty
 export function Shell({ at, ctx, out, children }) {
     const [activeTab, setActiveTab] = useState(at);
     const { activeOrgId } = ctx, tabClosedRef = React.useRef(() => ''), none = () => {};
-    const setPressNotices = none, setViewingRep = none, setActivePipelineId = none;
+    const setPressNotices = none, setViewingRep = none, setActivePipelineId = none, setAccountsDeepFilter = none;
     ${cut('    const settingsDirtyRef = React.useRef(false);', '    // ── Scroll lock')}
     ${cut('    const arrive = React.useCallback(', '    navigateToRef.current = navigateTo;')}
     ${cut('    const navGuardSave = React.useCallback(', '    if (!clerkLoaded')}
