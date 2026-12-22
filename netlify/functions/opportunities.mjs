@@ -371,7 +371,7 @@ export const handler = async (event) => {
 
     const auth = await verifyAuth(event);
     if (auth.error) {
-        return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
+        return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
     }
     const { userId, orgId, userRole } = auth;
     // What the GET below shows this caller, of one deal: asked of a deal read again once its rules ran (state §0.358).

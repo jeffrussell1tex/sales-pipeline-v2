@@ -22,6 +22,7 @@ const app = () => (built ??= bundleOf(`export { default as AccountRail } from '.
     export { default as ContactRail } from './src/components/rails/ContactRail.jsx';
     export { default as TaskRail } from './src/components/rails/TaskRail.jsx';
     export { default as ActivityRail } from './src/components/rails/ActivityRail.jsx';
+    export { default as AppHeader } from './src/components/layout/AppHeader.jsx';
     export { default as QuickLogFab } from './src/components/layout/QuickLogFab.jsx';
     export { default as DealWindow } from './src/components/modals/OpportunityModal.jsx';
     export { AppProvider } from './src/AppContext.jsx';
@@ -54,12 +55,12 @@ const over = (name, props = {}, more = {}) => {
     const pg = page();
     const { AppProvider, setRequestOrg } = app();
     setRequestOrg('org_a');
-    const st = { pg, shut: 0, picked: [], saves: [], layers: [], edit: true, ql: true, form: { type: 'Call', contactSearch: '', contactId: '', opportunityId: '', notes: '' }, found: [], above: {}, asked: 0, scroll: 0, ...more };
+    const st = { pg, shut: 0, picked: [], saves: [], layers: [], edit: true, ql: true, form: { type: 'Call', contactSearch: '', contactId: '', opportunityId: '', notes: '' }, found: [], above: {}, asked: 0, scroll: 0, opened: [], ...more };
     shown = [st];
     const set = (k) => (v) => { st[k] = typeof v === 'function' ? v(st[k]) : v; };
     st.screen = mount(() => createElement(AppProvider, { value: {
         accounts: [...ACCOUNTS, SITE, ...(st.more || [])], contacts: st.people ? Array.from({ length: st.people }, (_, i) => ({ id: `z${i}`, orgId: 'org_a', firstName: 'Zoe', lastName: `N${i}`, company: 'Acme', accountId: 'a1' })) : CONTACTS, opportunities: [DEAL], visibleAllPipelines: [DEAL], activities: [], tasks: [TASK], settings: SETTINGS, currentUser: 'Ann Rep', loads: READ, userRole: 'Admin', canSeeAll: true, myProfile: ANN, myIdHere: 'usr_ann', activeOrgId: 'org_a', isMobile: false,
-        setAccounts: none, setContacts: none, setOpportunities: none, loadAccounts: none, addAudit: none, showConfirm: () => { st.asked++; }, openMeetingPrep: none, escapeBlocked: (n) => layersAbove(n, { ...st.above, tabPopover: st.above.tabPopover || st.layers.length > 0 }), railStack: [], setRailStack: none, getSubAccounts: (id) => (id === 'a1' ? [SITE] : []),
+        setAccounts: none, setContacts: none, setOpportunities: none, loadAccounts: none, addAudit: none, showConfirm: () => { st.asked++; }, calendarEvents: [], fetchCalendarEvents: none, setCalConnectResult: none, setProfileTabAsk: none, setActiveTab: (t) => st.opened.push(t), clerkUser: null, myProfileHere: null, activeOrgId: 'org_a', anyLayerOpen: () => false, openMeetingPrep: none, escapeBlocked: (n) => layersAbove(n, { ...st.above, tabPopover: st.above.tabPopover || st.layers.length > 0 }), railStack: [], setRailStack: none, getSubAccounts: (id) => (id === 'a1' ? [SITE] : []),
         registerLayer: (id) => st.layers.push(id), unregisterLayer: (id) => { st.layers = st.layers.filter((x) => x !== id); }, localLayerBlocked: (id) => st.layers.at(-1) !== id,
         accountRailId: name === 'AccountRail' ? 'a1' : null, setAccountRailId: () => { st.shut++; }, accountRailMode: 'edit', setAccountRailMode: none, contactRailId: name === 'ContactRail' ? 'c1' : null, setContactRailId: () => { st.shut++; }, contactRailMode: 'edit', setContactRailMode: none,
         taskRailId: name === 'TaskRail' ? 't1' : null, setTaskRailId: () => { st.shut++; }, taskRailMode: 'edit', setTaskRailMode: none, editingTask: null, setEditingTask: none, showActivityModal: name === 'ActivityRail', setShowActivityModal: () => { st.shut++; }, editingActivity: name === 'ActivityRail' ? LOG : null, setEditingActivity: none,
@@ -300,6 +301,16 @@ test('LK11 the row chosen is seen: marked, coloured, and scrolled into the box a
     d.screen.type(cust(), 'acme'); d.key(cust, 'ArrowDown'); d.screen.type(cust(), 'acm'); assert.deepEqual(d.on(cust), []);
     d.screen.type(cust(), 'Zed Co'); d.key(cust, 'ArrowDown'); d.key(cust, 'Enter');
     assert.deepEqual(made, ['Zed Co']);
+});
+
+test('LK12 the header\'s search: Down and Enter open a result, under the text as it stands', () => {
+    const st = over('AppHeader', (x) => ({ showSearchResults: true, setShowSearchResults: none, globalSearch: x.q, setGlobalSearch: (v) => { x.q = v; }, notifications: [], setViewingAccount: none, setShowNotifications: none, setShowProfilePanel: none, profileForm: {}, setProfileForm: none, myProfile: null, setMyProfile: none }), { q: 'acm' });
+    const at = () => st.screen.all((n) => n.type === 'input' && n.props.role === 'combobox')[0];
+    assert.equal(st.key(at, 'ArrowDown'), true); assert.equal(st.on(at).length, 1);
+    st.q = 'acme'; st.screen.settle(); assert.deepEqual(st.on(at), []);
+    st.key(at, 'ArrowDown'); st.key(at, 'Enter');
+    assert.deepEqual([st.opened, st.q], [['accounts'], ''], 'REGRESSION: the search takes no keys');
+    assert.equal(st.key(at, 'Enter'), false, 'nothing typed, no list');
 });
 
 // Every use of the hook gives its field the key handler and what a screen reader is told, its box `list`, and at least one row.

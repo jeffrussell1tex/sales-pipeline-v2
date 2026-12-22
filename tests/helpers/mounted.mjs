@@ -12,7 +12,9 @@ import * as React from 'react';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const requireHere = createRequire(import.meta.url);
-const CLERK = { useAuth: () => ({ getToken: async () => '', isSignedIn: true }), useUser: () => ({ user: null }), useOrganization: () => ({}) };
+/** Clerk's hooks as every bundle reads them: a test that signs another member in sets `useAuth`, and puts it back. */
+export const CLERK = { useAuth: () => ({ getToken: async () => '', isSignedIn: true }), useUser: () => ({ user: null }), useOrganization: () => ({}),
+    useOrganizationList: () => ({ userMemberships: { data: [] } }), useClerk: () => ({ openUserProfile() {} }), OrganizationSwitcher: () => null };
 const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 
 let at = null, root = null;   // the component being drawn, and the mount it is in

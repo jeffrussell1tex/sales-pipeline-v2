@@ -14,6 +14,7 @@ import { buildSync } from 'esbuild';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
+import { pressNoticeOf } from '../src/utils/pressNotice.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { slicedTo, viewingNameOf, viewingWords, UNKNOWN_MEMBER, pendingMoveOf, arrivalOf, sliceSeedOf, sliceSeedNoteOf, SLICE_SCREENS } from '../src/utils/viewingSlice.js';
 
@@ -213,7 +214,7 @@ const CANCEL = callbackOf('    const navGuardCancel = React.useCallback(() => {'
 
 // The leave guard as App holds it: each step builds the handlers over the state of that render, as React would.
 const guardOf = (start) => {
-    const S = { tab: 'salesManager', dirty: true, org: ORG, rep: null, pending: null, guard: false, ...start };
+    const S = { tab: 'salesManager', dirty: true, org: ORG, rep: null, pending: null, guard: false, closed: {}, notices: [], ...start };
     const handlers = () => {
         const scope = {
             React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org,
@@ -221,6 +222,7 @@ const guardOf = (start) => {
             activeTab: S.tab, settingsDirty: S.dirty, pendingNavTab: S.pending,
             setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
             setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
+            tabClosedRef: { current: (t) => S.closed[t] || '' }, setPressNotices: (f) => { S.notices = f(S.notices); }, pressNoticeOf,
         };
         const fnOf = (src, extra = {}) => { const all = { ...scope, ...extra }; return new Function(...Object.keys(all), `return (${src});`)(...Object.values(all)); };
         const arrive = fnOf(ARRIVE);
@@ -325,6 +327,13 @@ test('VS8 under a slice a new deal (the board\'s buttons, N, O) and a new task (
     assert.ok(tr.includes("setOwnerNote(isNew && !unreadWords(loads, ['users']) ? sliceSeedNoteOf('task', { ownerId: seeded?.ownerId }, opts, { users: settings?.users }) : null);"), 'the task rail says why it does not open on the viewed rep');
 });
 
+test('VS10 a press for a tab that is off here (§0.402) moves nothing and asks nothing of an unsaved draft: it is said once, in a notice', () => {
+    const off = guardOf({ closed: { quotes: 'Quotes is off.' } });
+    assert.deepEqual([off.h().navigateTo('quotes'), off.h().navigateTo('quotes')], [false, false]);
+    assert.deepEqual([off.S.tab, off.S.guard, off.S.pending, off.S.notices.map((n) => n.words)], ['salesManager', false, null, ['Quotes is off.']], 'REGRESSION: the header over an empty page');
+    const on = guardOf({ dirty: false, closed: { quotes: 'Quotes is off.' } });
+    assert.deepEqual([on.h().navigateTo('leads'), on.S.tab, on.S.notices], [true, 'leads', []]);
+});
 test('VS9 a notice\'s Show (§0.387): the move names its pipeline by id and sets it only as the move is taken — at once, by Discard and continue; never on Stay here, never in an org since left; a move naming none leaves the pipeline — RUN as written', () => {
     assert.deepEqual(pendingMoveOf('pipeline', { pipeline: 'pl_2' }, ORG), { tab: 'pipeline', orgId: ORG, pipeline: 'pl_2' });
     assert.deepEqual([pendingMoveOf('pipeline', { pipeline: '' }, ORG), pendingMoveOf('pipeline', { pipeline: 7 }, ORG)], [{ tab: 'pipeline', orgId: ORG }, { tab: 'pipeline', orgId: ORG }], 'none, or no id: no pipeline');

@@ -858,7 +858,7 @@ function AiScoreTab({ opportunity, aiScore, askWords = null, onScored, onClose, 
 //  Quotes panel (preserved)
 // ─────────────────────────────────────────────────────────────
 function OppQuotesPanel({ opportunity, contacts, onClose }) {
-    const { quotes, setActiveTab, setQuotesDeepLinkOppId, loads } = useApp();
+    const { quotes, setActiveTab, setQuotesDeepLinkOppId, loads, settings } = useApp();
     const quotesUnread = unreadWords(loads, ['quotes']);   // the deal's quotes were not read (state §0.294)
     const oppQuotes = React.useMemo(() =>
         (quotes || []).filter(q => q.opportunityId === opportunity?.id).sort((a, b) => (b.version || 1) - (a.version || 1)),
@@ -876,6 +876,8 @@ function OppQuotesPanel({ opportunity, contacts, onClose }) {
     // To the deal's quotes once the window has closed — never while its save is out, and with typed work only on
     // "Discard" (state §0.252): the tab switched under the window, then the window closed over its form.
     const handleNavigate = () => {
+        // Quotes off here: the switch says so, and the window keeps its form.
+        if (settings?.quotesEnabled === false) { setActiveTab('quotes'); return; }
         const go = () => {
             if (setQuotesDeepLinkOppId) setQuotesDeepLinkOppId(opportunity?.id);
             if (setActiveTab) setActiveTab('quotes');

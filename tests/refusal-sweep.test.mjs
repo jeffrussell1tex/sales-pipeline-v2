@@ -8770,8 +8770,8 @@ const p12bProfileSave = async ({ answer, switchOrg = false }) => {
     const did = { sent: [], errors: [], saving: [] };
     const org = { now: 'org_a' };
     const h = p12aFn(P12B_HEADER, '    const saveProfile = async (updates) => {', '\n    };', '\n    };',
-        ['myProfile', 'setProfileError', 'requestOrg', 'setProfileSaving', 'setMyProfile', 'dbFetch', 'readRefusal', 'failureWords', 'stillOrg', 'setSettings', 'maybeSaid', 'writeRefusal'], 'saveProfile')(
-        me.value, (v) => did.errors.push(v), () => 'org_a', (v) => did.saving.push(v), me.set, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords, (o) => o === org.now, settings.set, maybeSaid, writeRefusal);
+        ['myProfile', 'setProfileError', 'requestOrg', 'setProfileSaving', 'setMyProfile', 'dbFetch', 'readRefusal', 'failureWords', 'stillOrg', 'setSettings', 'maybeSaid', 'writeRefusal', 'takeTurn'], 'saveProfile')(
+        me.value, (v) => did.errors.push(v), () => 'org_a', (v) => did.saving.push(v), me.set, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords, (o) => o === org.now, settings.set, maybeSaid, writeRefusal, async () => () => {});
     await h({ timezone: 'Europe/London' });
     return { ...did, said: did.errors.filter(Boolean), tz: me.value.timezone, roster: settings.value.users.map((u) => u.name) };
 };

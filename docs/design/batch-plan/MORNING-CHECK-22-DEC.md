@@ -1,0 +1,114 @@
+# Browser check, 22 December
+
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.402).
+
+**Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
+**How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
+**Already passed** on 21 December and not repeated: the won reason, a contact made from a deal, the quote accept, the double save, the pipeline move and chips, and the two-tab account and contact edits.
+
+Press F5 once before you start, so the page has tonight's code.
+
+## Part A. As yourself (Admin): lists, tasks and leads
+
+**A1. A long list says what it leaves out.** Open "TEST3b Karen Deal". In Contacts, type one letter. The list scrolls inside its box, best match first. If more than 50 match, its last line reads "N more — keep typing". Type two parts of a name the other way round, for example "whit dana": the person is still found.
+
+**A2. The keys.** In the same box, with the list open:
+- Press Enter without choosing. Nothing is saved and nothing closes.
+- Press Down twice, then Enter. The second person is added.
+- Type again and press Escape. Only the list closes; the deal stays open.
+
+Close the deal without saving.
+
+**A3. The keys in the header search.** Click the search at the top, type "test", press Down a few times, then Enter. The highlighted record opens.
+
+**A4. Quick log.** Press the Quick log button.
+- Pick Call, leave the notes empty, press Log. It says "Notes are required."
+- Add a note and type a contact name that does not exist, "Zz Nobody". Press Log. It says that is not a saved contact.
+- Pick a real TEST contact with Down and Enter, then Log. It is saved once.
+
+**A5. Two tabs, one task.** Open the same TEST task in two browser tabs.
+- Tab 1: complete the task.
+- Tab 2, without reloading: Edit, change only its title, Save.
+- Press F5. The task has the new title and is still completed.
+
+**A6. A finished task stays on its day.** On the Tasks tab, edit the title of a task completed on an earlier day. It stays under that day, not today.
+
+**A7. Snooze.** Snooze a task that is In-Process. Its date moves and it stays In-Process. (It used to go back to Open.)
+
+**A8. Undo an email log.** Delete a logged TEST email, then press Undo. From and To are still there.
+
+**A9. Link a document.** Documents → any TEST document → Link this document to… Each kind lists eight, with "N more — keep typing" under it. Tick one, then untick it: the row stays where it is. Cancel.
+
+**A10. A document's new version.** Upload a new version of a TEST document in a different file type, for example a PDF over a Word file. It lists and downloads with the new file's own ending.
+
+**A11. Convert a lead.** Leads → All → a "TEST 0343" lead → Convert → Create under Account → Convert. The row reads Converted straight away.
+
+**A12. Lead routing (optional).** Settings → Features → Lead routing shows three choices: Round-robin, Whoever creates it, Unassigned. Change it, press F5, and check it kept your choice. Set it back.
+
+**A13. Dispatch customer.** Dispatch → Customers → a TEST customer → Edit → change only the notes → Save. Its linked account is unchanged.
+
+**A14. The profile panel.** Click your initials, top right.
+- Save Profile is grey until you type something.
+- Type a line in Email signature and press Save Profile. Close the panel and open it again: the signature is there. (It used to look blank.)
+- Type a different Title, do not save, close the panel, open it: the stored Title is back.
+- Notifications tab → Daily digest time: a list of hours, no clock picker. Pick another hour, then set yours back.
+
+**A15. The profile panel in a short window.** Make the browser window about half its height, then open the panel. Its foot stays inside the window and the middle scrolls.
+
+**A16. Tabs after switching organization.** In Accelerep QA open **Settings**. From the profile panel, switch to an organization where you are not an Admin, if you have one. You land on Home, not on an empty page. Switch back to Accelerep QA. (Skip it if you are an Admin everywhere.)
+
+**A17. A tab that is turned off.** Settings → Features & AI → turn **Quotes** off and save. Press the 7 key: a notice says "Not opened — The Quotes tab is turned off for this workspace…" and you stay where you are. Turn Quotes on again and save.
+
+**A18. A new signing secret (optional; only on a TEST destination).** Settings → Audit log → a TEST destination → Rotate secret. The window opens at once, says it is rotating, then shows the secret with Copy. Skip this if there is no TEST destination.
+
+## Part B. As yourself: merges and undo
+
+Accounts: Settings → "Find & merge duplicate accounts". Contacts: Settings → "Find & merge duplicate contacts". Press Re-scan after making records. Past merges, where you undo, is at the bottom of each page.
+
+**B1. The merge window's words.** Make accounts "TEST380 Shell" and "TEST380 Shell2". Scan → Possibly related → their pair → Review & merge → under Company name pick "TEST380 Shell2". The summary ends "Then “TEST380 Shell2” (archive) is archived." Press Cancel.
+
+**B2. A panel open while its account is merged.** Make "TEST382 Alpha" and "TEST382 Alpha Corp".
+- Tab 1: open TEST382 Alpha → Edit → type Phone 555-382-0009. Do not save.
+- Tab 2: scan → Likely duplicates → the pair → merge, keeping TEST382 Alpha Corp.
+- Tab 1: click another tab in the app, then back to Accounts. Save is grey, a line says it "was merged into “TEST382 Alpha Corp”", and the phone is still typed.
+- Press Discard. The panel offers **Open**, which opens TEST382 Alpha Corp.
+
+**B3. Undo with an owner.** Under Past merges, undo B2. Both accounts are back, each with the owner it had.
+
+**B4. A near name.** Give "TEST382 Zenith" and "TEST382 Corp Q" the same Website, `https://zenith382.example`, then scan → Possibly related → merge, keeping TEST382 Corp Q. Then start + New Account "TEST382 Zenith" and press Create. "Similar account found" lists TEST382 Corp Q, says "“TEST382 Zenith” was merged into it", and has its own **Open existing** button. Press it, then Back: your unsaved new account is still filled in. Cancel it.
+
+**B5. Merge two contacts.** Make "TEST382 Cara Lee" (`test382cara@example.invalid`) and "TEST382 Cara Ross" (`test382ross@example.invalid`), both with phone 555-382-0001. Put both on one TEST task and on one TEST deal.
+- Scan → Possibly related → merge, keeping Cara Ross and her email.
+- The task and the deal each show Cara Ross **once**, and not Cara Lee.
+- Leads → + New Lead → Email `test382cara@example.invalid`. "Possible duplicate" names Cara Ross. **Cancel. Do not save.**
+- Undo the merge. The task and the deal show both again.
+
+**B6. A renamed contact.** Change Cara Ross's last name to "Rossi" and save. The TEST deal she is on shows the new name.
+
+**B7. Invoices on a merge (skip it if QA has no draft and sent invoice on one account).** Merge an account that has one draft and one sent invoice. The message counts the one left behind; the draft moves. Undo it.
+
+**B8. Delete a merged pair and undo.** Tick an account that has another merged into it, press Delete, then Undo. It comes back, and the merged one is still merged.
+
+## Part C. As Karen, in the app's browser pane
+
+Stay in Chrome as yourself. In the pane, sign out, then sign in as `accelerep@outlook.com`.
+
+**C1. Home.** The quota card shows Actual, Pace and Commit.
+**C1a. The tabs at sign-in.** As the page loads, the row of tabs is empty for a moment, then Karen's tabs appear once. No tab appears and then goes away.
+**C2. Deal.** Open "TEST3b Karen Deal". Sales Rep offers only Karen. Change one field and save.
+**C3. Lead request.** Request "Fiona Grant", then cancel the request.
+**C4. Do Not Contact.** Flag account "TEST 0369 acct karen": its row shows DNC. Do the same for contact "TEST0369 ConKaren". Unflag both.
+**C5. Employees.** Northwind Facilities Group → Total Employees 250 → Save. Its row and card read "250 employees". Clear it again.
+**C6. Sub-accounts.** Open the "2 subs" drawer of "Pane check 206". Both are listed.
+**C7. New Task's Account.** New Task → Account → type "Cedar" → Down → Enter. Cedar Ridge is picked. Cancel the task.
+**C8. An account Karen cannot open.** + New Deal → Account → Create "Prairie Health Clinics". It says one exists that Karen can't open. Then Create "TEST378 Karen New": it is made. Cancel the deal.
+**C9. No Back button.** Search "TEST3a Twin" and open it. There is no Back button.
+**C10. Reassigned while open.** Karen opens "TEST Elsewhere" → Edit → types a phone. In Chrome, you give that account to Jeff Russell (UKG). Karen clicks another tab and back: "Not saved — this account is no longer in your list…", Save grey, the phone still typed. Repeat with contact "Tia Linked".
+**C11. Merged while open.** Karen opens "TEST 0369 karen blank". You make "TEST 0369 karen blank Inc", owned by Jeff Russell (UKG), and merge Karen's into it. Karen clicks another tab and back: "… was merged into another account.", with no button.
+
+## Part D. Deletes and clean-up (you press Delete)
+
+**D1.** Make "Zz Delete Check" with a sub-account "Zz Delete Check Site". Delete the parent: the question says 1 sub-account moves to the top level. Undo: both are back as they were.
+**D2.** Give "TEST380 Shell" an open deal. Tick it together with "TEST380 Shell2" → Delete. Only Shell2 goes, and the question names what is kept.
+**D3.** Undo every merge still under Past merges.
+**D4.** Delete the TEST380, TEST382 and Zz records, "TEST378 Karen New", "TEST376 Double", "test376" and "TEST372 Dana". Move any open deal out of pipeline "TEST376 Pipe", then delete the pipeline. Remove the "TEST375 Holiday" holiday. Give TEST Elsewhere and Tia Linked back to Karen.

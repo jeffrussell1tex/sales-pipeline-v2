@@ -25,7 +25,7 @@ export function useUIState() {
     const [showSearchResults, setShowSearchResults] = useOrgBoundState(resets, false);
     const [showProfilePanel, setShowProfilePanel] = useState(false);
     const [myProfile, setMyProfile] = useOrgBoundState(resets, null);
-    const [profileForm, setProfileForm] = useOrgBoundState(resets, { firstName: '', lastName: '', email: '', phone: '', title: '' });
+    const [profileForm, setProfileForm] = useOrgBoundState(resets, {});   // what is typed in the profile panel, by field (src/utils/profileForm.js)
 
     // The Viewing slice (managers): a rep's app id, set by Sales Manager's Pipeline / Their pipeline — the Pipeline board
     // and the Tasks tab narrow to that rep's records (state §0.354, src/utils/viewingSlice.js). The org's: a switch clears it.

@@ -5,19 +5,20 @@
 // list read once keeps its screen whatever a later load does (the banner says that one).
 import React from 'react';
 import { T } from '../../tokens.js';
-import { areRead, failedOf, unreadWords } from '../../utils/listLoads.js';
+import { areRead, askableOf, failedOf, unreadWords } from '../../utils/listLoads.js';
 
-// Why, and Try again for the lists that failed.
+// Why, and Try again for the lists that failed or have not answered in half a minute (state §0.400).
 export function Unread({ loads, lists, onRetry, children }) {
     const failed = failedOf(loads, lists);
-    const trying = failed.every(n => loads[n].out);
+    const askable = askableOf(loads, lists);
+    const trying = askable.every(n => loads[n].out && !loads[n].slow);
     return (
         <div role={failed.length ? 'alert' : 'status'} style={{ textAlign: 'center', color: T.inkMuted, fontSize: 14, fontFamily: T.sans }}>
             <div style={{ color: failed.length ? T.ink : T.inkMuted, fontWeight: failed.length ? 600 : 400 }}>{unreadWords(loads, lists)}</div>
-            {failed.length > 0 && (
+            {askable.length > 0 && (
                 <>
-                    <div style={{ marginTop: 6 }}>Nothing is missing from the server — this waits for what it reads.</div>
-                    <button type="button" onClick={() => onRetry(failed)} disabled={trying}
+                    <div style={{ marginTop: 6 }}>{failed.length ? 'Nothing is missing from the server — this waits for what it reads.' : 'The server has not answered yet.'}</div>
+                    <button type="button" onClick={() => onRetry(askable)} disabled={trying}
                         style={{ marginTop: 14, padding: '8px 18px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, fontFamily: T.sans, cursor: trying ? 'default' : 'pointer', opacity: trying ? 0.7 : 1 }}>
                         {trying ? 'Trying…' : 'Try again'}
                     </button>

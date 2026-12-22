@@ -371,12 +371,12 @@ test('THE GUARD — every tab that draws from the app\'s lists is drawn through 
     await quietly(async () => { new Function('retryLoads', 'LIST_NAMES', 'loadSettings', 'clerkUser', 'reloadCoachingNotes', `${again}\nreadAllAgain('org_a');`)((n) => did.push(n), LIST_NAMES, (...a) => did.push(a), 'me', () => { did.push('notes'); }); });
     assert.deepEqual(did, [Object.keys(LIST_NAMES).filter((n) => n !== 'users'), ['me', false, 'org_a'], 'notes'], 'RUN: every list, the settings with the team, and the notes — nothing switched');
     assert.equal(count(code('src/hooks/useSettings.js'), '        loadRoster(usersDelay);'), 1, 'the team read with the org\'s settings');
-    assert.ok(app.includes('                if (data?.joined) readAllAgain(meOrgId);\n                if (meLoadRef.current !== meLoad) return;\n') && app.includes('                if (!stillOrg(meOrgId)) return;\n                if (data?.joined)'), 'REGRESSION: a first sign-in keeps the lists it was answered as no member');
+    assert.ok(app.includes('                if (data?.joined || (again && data?.user)) readAllAgain(meOrgId);\n                if (meLoadRef.current !== meLoad) return;\n') && app.includes('                if (!stillOrg(meOrgId)) return;\n                if (data?.joined ||'), 'REGRESSION: a first sign-in keeps the lists it was answered as no member');
     const ran = []; const retryFn = new Function('loadOpportunities', 'loadAccounts', 'loadContacts', 'loadTasks', 'loadActivities', 'loadLeads', 'documentsHook', 'loadQuotes', 'loadProducts', 'loadRoster', 'loadSpiffClaims', 'readSettings', 'loadMyProfile', 'organization', `${retry}\nreturn retryLoads;`)(
         ...['opportunities', 'accounts', 'contacts', 'tasks', 'activities', 'leads'].map((n) => () => ran.push(n)), { loadDocuments: () => ran.push('documents') }, () => ran.push('quotes'), (...a) => ran.push(`products${a.length}`), (...a) => ran.push(`users${a.length}`), () => ran.push('spiffClaims'),
         (...a) => ran.push(['settings', ...a]), (...a) => ran.push(['profile', ...a]), { id: 'org_a' });
     retryFn(ORG_LOADS);
-    assert.deepEqual(ran.splice(0), [['settings', 'org_a'], ['profile', 'org_a']], 'RUN: Try again reads the settings alone, and the profile');
+    assert.deepEqual(ran.splice(0), [['settings', 'org_a'], ['profile', 'org_a', true]], 'RUN: Try again reads the settings alone, and the profile, which knows it is one (state §0.400)');
     retryFn(Object.keys(LIST_NAMES)); retryFn(['no such list']);
     assert.deepEqual(ran.sort(), ['accounts', 'activities', 'contacts', 'documents', 'leads', 'opportunities', 'products0', 'quotes', 'spiffClaims', 'tasks', 'users0'], 'RUN: each list by its own loader, the price book the active products alone');
     // The banner: no ✕ — what it says stands until it is read.
@@ -387,30 +387,28 @@ test('THE GUARD — every tab that draws from the app\'s lists is drawn through 
 
 test('the profile load reports as a list does: begun, landed — with no row too — or failed and why; one another load overtook, or for another org, says nothing — RUN as App has it (state §0.296)', async () => {
     const app = code('src/App.jsx');
-    const body = app.slice(app.indexOf('    const loadMyProfile = (meOrgId) => {'), app.indexOf('    const retryLoads = (names) => {'));
+    const body = app.slice(app.indexOf('    const loadMyProfile = (meOrgId, again = false) => {'), app.indexOf('    const retryLoads = (names) => {'));
     const { readMyProfile } = await import(new URL('src/utils/myProfileLoad.js', ROOT).href);
     const { failureWords } = await import(new URL('src/utils/refusalWords.js', ROOT).href);
     const make = (ask, { org = 'org_a' } = {}) => {
-        const did = { said: [], profile: [], profileOrg: [], revoked: [], forms: [], again: [] };
+        const did = { said: [], profile: [], profileOrg: [], revoked: [], again: [] };
         const refs = { meLoadRef: { current: 0 }, org };
-        const names = ['meLoadRef', 'stillOrg', 'reportLoad', 'readMyProfile', 'dbFetch', 'readAllAgain', 'setAccessRevokedOrg', 'setMyProfile', 'setMyProfileOrgId', 'setProfileForm', 'failureWords', 'console'];
-        const load = new Function(...names, `${body}\nreturn loadMyProfile;`)(refs.meLoadRef, (o) => refs.org === o, (ev) => did.said.push(ev), readMyProfile, ask, (o) => did.again.push(o), (v) => did.revoked.push(v), (v) => did.profile.push(v), (v) => did.profileOrg.push(v), (v) => did.forms.push(v), failureWords, { error() {} });
+        const names = ['meLoadRef', 'stillOrg', 'reportLoad', 'readMyProfile', 'dbFetch', 'readAllAgain', 'setAccessRevokedOrg', 'setMyProfile', 'setMyProfileOrgId', 'failureWords', 'sayIfSlow', 'console'];
+        const load = new Function(...names, `${body}\nreturn loadMyProfile;`)(refs.meLoadRef, (o) => refs.org === o, (ev) => did.said.push(ev), readMyProfile, ask, (o) => did.again.push(o), (v) => did.revoked.push(v), (v) => did.profile.push(v), (v) => did.profileOrg.push(v), failureWords, () => () => {}, { error() {} });
         return { did, refs, load };
     };
     const answer = (status, b) => ({ ok: status < 400, status, json: async () => b });
     const ev = (o) => ({ org: 'org_a', name: 'profile', ...o });
-    // Landed: the profile, its org, the form; then read.
+    // Landed: the profile, its org; then read.
     const form = { firstName: 'Pat', lastName: 'Lee', email: 'p@x.invalid', phone: '1', mobile: '2', title: 'Rep', emailSignature: 'Best,' };
     const user = { id: 'usr_me', ...form };
     let m = make(async () => answer(200, { user }));
     await m.load('org_a');
-    assert.deepEqual([m.did.said, m.did.profile, m.did.profileOrg, m.did.revoked, m.did.forms, m.did.again], [[ev({ type: 'begin' }), ev({ type: 'ok' })], [user], ['org_a'], [null], [form], []], 'the form whole: a field left blank is wiped by the next save');
-    m = make(async () => answer(200, { user: { id: 'usr_me', phone: null } })); await m.load('org_a');
-    assert.deepEqual(m.did.forms, [Object.fromEntries(Object.keys(form).map((k) => [k, '']))], 'none is blank, never null in a field');
+    assert.deepEqual([m.did.said, m.did.profile, m.did.profileOrg, m.did.revoked, m.did.again], [[ev({ type: 'begin' }), ev({ type: 'ok' })], [user], ['org_a'], [null], []], 'the row whole; the panel draws its form from it (profileForm.js, tests/profile-panel.test.mjs)');
     // A member with no row here is an answer: read, nobody by name (the server makes none for an address another holds).
     m = make(async () => answer(200, { user: null }));
     await m.load('org_a');
-    assert.deepEqual([m.did.said.map((e) => e.type), m.did.profile, m.did.forms], [['begin', 'ok'], [], []], 'REGRESSION: a member with no row waits for good');
+    assert.deepEqual([m.did.said.map((e) => e.type), m.did.profile], [['begin', 'ok'], []], 'REGRESSION: a member with no row waits for good');
     // Turned off: read, the page that says so.
     m = make(async () => answer(403, { error: 'x', code: 'deactivated' }));
     await m.load('org_a');
@@ -425,6 +423,13 @@ test('the profile load reports as a list does: begun, landed — with no row too
     // Joined: everything read again, whichever load it was.
     m = make(async () => answer(200, { user: { id: 'usr_me' }, joined: true })); await m.load('org_a');
     assert.deepEqual(m.did.again, ['org_a']);
+    // Try again (state §0.400): the lists too, once — the row the failed load made may be older than the server's two minutes; none for no member here, or an org since left.
+    for (const [body, status, want] of [[{ user }, 200, ['org_a']], [{ user, joined: true }, 200, ['org_a']], [{ user: null }, 200, []], [{ error: 'x', code: 'deactivated' }, 403, []]]) {
+        m = make(async () => answer(status, body)); await m.load('org_a', true);
+        assert.deepEqual(m.did.again, want, 'REGRESSION: lists answered for no member of this org stand as read');
+    }
+    m = make(async () => { m.refs.org = 'org_b'; return answer(200, { user }); }); await m.load('org_a', true);
+    assert.deepEqual(m.did.again, []);
     // Overtaken as it answers, and as it fails: it says nothing more and sets nothing.
     for (const a of [answer(200, { user: { id: 'old' } }), answer(500, {})]) {
         m = make(async () => { m.refs.meLoadRef.current = 9; return a; }); await m.load('org_a');

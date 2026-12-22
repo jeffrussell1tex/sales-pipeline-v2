@@ -8,6 +8,7 @@
 // (§18b23: the endpoints import db/index.js and cannot load under `npm test`).
 // tests/integration/dispatch-access.itest.mjs proves it against the database.
 import { test } from 'node:test';
+import { landsOnDispatch, tabHere } from '../src/utils/tabRule.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dispatchAccessOf, canUseDispatch, APP_ROLES } from '../src/utils/roles.js';
@@ -139,10 +140,10 @@ test('the client asks ONE question in all four places Dispatch appears; a Dispat
     // Both names from the one role module; App.jsx may take more from it (it took NON_REP_ROLES until §0.354).
     assert.ok(/import \{ isDispatcher, isTechnician, canUseDispatch\b[^}]*\} from '\.\/utils\/roles\.js';/.test(app));
     assert.ok(app.includes("style={{ display: canUseDispatch(userRole, settings) ? '' : 'none' }}"), 'the mobile nav');
-    assert.ok(app.includes("if (activeTab === 'dispatch' && !canUseDispatch(userRole, settings)) {"), 'the redirect');
+    assert.ok(code(read('src/utils/tabRule.js')).includes("if (tab === 'dispatch') return canUseDispatch(role, settings);") && app.includes('const activeTab = orgRead ? tabHere('), 'the tab drawn');
     assert.ok(app.includes("{activeTab === 'dispatch' && canUseDispatch(userRole, settings) && ("), 'the mount');
-    assert.ok(app.includes('if (dispatcherLandedRef.current || !isDispatcher(userRole) || !canUseDispatch(userRole, settings)) return;'), 'the landing waits for the rule to say yes');
-    assert.ok(app.includes("if (activeTab === 'home') setActiveTab('dispatch');"), 'and moves only a Dispatcher still on Home');
+    assert.equal(landsOnDispatch('Dispatcher', {}), false, 'the landing waits for the rule to say yes');
+    assert.deepEqual(['home', 'tasks'].map((t) => tabHere(t, { role: 'Dispatcher', settings: { dispatchEnabled: true }, landed: false })), ['dispatch', 'tasks'], 'and moves only a Dispatcher still on Home');
     // The first cut keyed the landing on settingsReady — a REF (always truthy, flipped
     // after a timeout, re-runs nothing): it ran against the default settings (module
     // off), marked itself done and never landed. Caught in the pane, 30 Sep.

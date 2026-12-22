@@ -2,11 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { OrganizationSwitcher, useOrganizationList, useClerk } from '@clerk/clerk-react';
 import { useListKeys } from '../../hooks/useListKeys';
 import { useApp } from '../../AppContext';
-import { unreadWords } from '../../utils/listLoads.js';
+import { unreadWords, areRead, ORG_LOADS } from '../../utils/listLoads.js';
 import { rosterById } from '../../utils/recordOwner.js';
 import { accountOwnerLineOf } from '../../utils/accountOwner.js';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusal, landedBefore } from '../../utils/refusalWords.js';
+import { profileShown, profileSaveOf, stillTyped, keptOnClose } from '../../utils/profileForm.js';
+import TimeDropdown from '../ui/TimeDropdown.jsx';
+import { Unread } from '../ui/ListsGate.jsx';
 import { calendarReturnMessage } from '../../utils/calendarReturn.js';
 import { startCalendarConnect } from '../../utils/calendarConnect.js';
 import { isDispatcher, canUseDispatch } from '../../utils/roles.js';
@@ -54,6 +57,20 @@ const MergedSearchLine = ({ line, noun, meta, onOpen, row }) => (line.into
     ? <SearchRow primary={noun === 'contact' ? `${line.into.firstName || ''} ${line.into.lastName || ''}`.trim() : line.into.name} secondary={mergedSearchWords(line, noun)} meta={meta} onClick={onOpen} row={row}/>
     : <div style={{ padding: '7px 12px', borderBottom: `1px solid ${T.border}`, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{mergedSearchWords(line, noun)}</div>);
 
+// One SMS switch of the Notifications tab (module scope: declared inside AppHeader's render, it was a new component on
+// every render).
+const SmsSwitch = ({ label, desc, on, enabled, onToggle }) => (
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '0.5rem 0', borderBottom: `1px solid ${T.border}` }}>
+        <div style={{ flex: 1 }}>
+            <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: enabled ? T.ink : T.inkMuted, fontFamily: T.sans }}>{label}</div>
+            {desc && <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 1, fontFamily: T.sans }}>{desc}</div>}
+        </div>
+        <button onClick={() => enabled && onToggle()} style={{ width: 36, height: 20, borderRadius: '999px', border: 'none', cursor: enabled ? 'pointer' : 'not-allowed', background: on && enabled ? T.ink : T.border, position: 'relative', transition: 'background 0.2s', flexShrink: 0 }}>
+            <span style={{ position: 'absolute', top: 2, left: on && enabled ? 18 : 2, width: 16, height: 16, borderRadius: '50%', background: '#fff', transition: 'left 0.2s', display: 'block' }}/>
+        </button>
+    </div>
+);
+
 export default function AppHeader({
     globalSearch, setGlobalSearch,
     showSearchResults, setShowSearchResults,
@@ -72,7 +89,7 @@ export default function AppHeader({
 }) {
     const {
         settings, setSettings, currentUser, userRole, clerkUser, isMobile,
-        accounts, contacts, opportunities, tasks, loads,
+        accounts, contacts, opportunities, tasks, loads, retryLoads, myProfileHere,
         activeTab, setActiveTab,
         getQuarter, getQuarterLabel,
         exportToCSV, exportingCSV,
@@ -146,13 +163,8 @@ export default function AppHeader({
     // A Technician is a field user: the server refuses every CRM endpoint for
     // them, so showing those tabs would only surface errors. Dispatch is the one
     // surface they need, scoped to their own jobs.
-    // activeTab defaults to 'home', which a Technician has no tab for — without
-    // this they land on a blank page behind a nav that offers only My Jobs.
-    React.useEffect(() => {
-        if (isTechnician && activeTab !== 'dispatch') setActiveTab('dispatch');
-    }, [isTechnician, activeTab, setActiveTab]);
-
-    const tabs = isTechnician ? [
+    // None until whose session this is and their org's settings were read: before that these are the defaults and a Sales Rep's.
+    const tabs = !areRead(loads, ORG_LOADS) ? [] : isTechnician ? [
         { id: 'dispatch', label: 'My Jobs' },
     ] : [
         { id: 'home',         label: 'Home'         },
@@ -211,7 +223,8 @@ export default function AppHeader({
 
     const prefs        = myProfile?.notificationPrefs || DEFAULT_PREFS;
     const digestTime   = myProfile?.digestTime || '08:00';
-    const userTimezone = myProfile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const browserZone  = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const userTimezone = myProfile?.timezone || browserZone;
 
     // The member's own row, partial (state §0.196): the server merges what is not sent
     // (mergeForUpdate), so only what changed goes — the whole cached row re-sent a stale
@@ -221,14 +234,26 @@ export default function AppHeader({
     // map): currentUser is the profile's name, and Home, Reports and a Manager's reps list
     // find "me" in settings.users by it, so a First/Last rename reaches the header and the
     // roster at once. Records keep the name they were saved with (a deal's salesRep).
+    // The member's own saves go one after the other: the server writes the whole row from its own read, so of two at
+    // once the later write put the other's fields back.
+    const turnRef = useRef(Promise.resolve());
+    const takeTurn = () => {
+        const before = turnRef.current;
+        let over;
+        turnRef.current = new Promise((r) => { over = r; });
+        return before.then(() => over);
+    };
+    // Answers true when it landed, false when nothing was written, nothing when that is not known.
     const saveProfile = async (updates) => {
-        if (!myProfile?.id) { setProfileError('Your profile has not loaded yet — try again in a moment.'); return; }
+        if (!myProfile?.id) { setProfileError('Your profile has not loaded yet — try again in a moment.'); return false; }
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         const undo = Object.fromEntries(Object.keys(updates).map((k) => [k, myProfile[k]]));
         setProfileError('');
         setProfileSaving(true);
         setMyProfile(prev => ({ ...(prev||{}), ...updates }));
+        const over = await takeTurn();
         try {
+            if (!stillOrg(askedOrg)) return false;
             const res = await dbFetch('/.netlify/functions/users?me=true', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
@@ -245,7 +270,7 @@ export default function AppHeader({
                 if (w.unknown) { setProfileError(w.words); return; }
                 setMyProfile(prev => ({ ...(prev||{}), ...undo }));
                 setProfileError(`Not saved — ${w.words}`);
-                return;
+                return false;
             }
             const data = await res.json().catch(() => ({}));
             if (!stillOrg(askedOrg)) return;
@@ -253,10 +278,12 @@ export default function AppHeader({
                 setMyProfile(prev => ({ ...(prev||{}), ...data.user }));
                 setSettings(prev => ({ ...prev, users: (prev.users||[]).map(u => u.id === data.user.id ? { ...u, name: data.user.name } : u) }));
             }
+            return true;
         } catch (err) {
             if (!stillOrg(askedOrg)) return;
             setProfileError(maybeSaid('Your profile', 'saved', failureWords(err)));   // a throw proves nothing: kept as typed (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)
         } finally {
+            over();
             setProfileSaving(false);
         }
     };
@@ -264,6 +291,51 @@ export default function AppHeader({
     const togglePref = (alertType, field, value) => {
         saveProfile({ notificationPrefs: { ...prefs, [alertType]: { ...(prefs[alertType] || DEFAULT_PREFS[alertType]), [field]: value } } });
     };
+
+    // The browser's time zone, kept with the member's row as the panel opens (the digest's hour is theirs) — a save they
+    // never made, so nothing is said of it: until it lands the Notifications tab names the zone stored, and it is asked
+    // once a page load for an org and a zone, never again at each open.
+    const zoneAskedRef = useRef('');
+    const saveZone = async (me, timezone) => {
+        const askedOrg = requestOrg();   // an answer for an org switched away from changes nothing
+        const over = await takeTurn();
+        try {
+            if (!stillOrg(askedOrg)) return;
+            const res = await dbFetch('/.netlify/functions/users?me=true', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: me.id, timezone }),
+            });
+            if (!res.ok) throw new Error(await readRefusal(res));
+            if (!stillOrg(askedOrg)) return;
+            setMyProfile(prev => (prev && prev.id === me.id ? { ...prev, timezone } : prev));
+        } catch (err) { console.error('The time zone was not saved:', failureWords(err)); } finally { over(); }
+    };
+    useEffect(() => {
+        if (!showProfilePanel || !myProfileHere?.id || !browserZone || myProfileHere.timezone === browserZone) return;
+        const ask = `${activeOrgId} ${browserZone}`;
+        if (zoneAskedRef.current === ask) return;
+        zoneAskedRef.current = ask;
+        saveZone(myProfileHere, browserZone);
+    }, [showProfilePanel, myProfileHere?.id, activeOrgId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+    // The Profile tab's form: the row as stored under what is typed (profileForm.js); typed work goes with the panel.
+    const shown  = profileShown(myProfileHere, profileForm, clerkUser?.emailAddresses?.[0]?.emailAddress);
+    const toSave = profileSaveOf(profileForm, shown);
+    const nothingToSave = Object.keys(toSave).length === 0;
+    const unprovenRef = useRef({});   // what went out and is not known to have landed or been refused
+    const panelOpenRef = useRef(showProfilePanel); panelOpenRef.current = showProfilePanel;
+    const saveProfileForm = async () => {
+        const askedOrg = requestOrg();
+        unprovenRef.current = { ...unprovenRef.current, ...toSave };
+        const landed = await saveProfile(toSave);
+        if (!stillOrg(askedOrg) || landed === undefined) return;
+        unprovenRef.current = stillTyped(unprovenRef.current, toSave);
+        // Landed: typed no more. Refused once the panel was closed: it goes as typed work does at a close.
+        if (landed || !panelOpenRef.current) setProfileForm(p => stillTyped(p, toSave));
+    };
+    useEffect(() => { if (!showProfilePanel) setProfileForm(p => keptOnClose(p, unprovenRef.current)); }, [showProfilePanel]);   // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { unprovenRef.current = {}; }, [activeOrgId]);
 
     // The one Connect every surface uses (calendarConnect.js, state §0.160): the
     // signed-in start answers with the provider's page. Who connects and to which
@@ -362,9 +434,10 @@ export default function AppHeader({
         setCalConn(null); setCalConnLoaded(false);
         setMyBcc(null); setMyBccLoaded(false); setMyBccCopied(false);
     }, [activeOrgId]);
-    // A refusal belongs to the save that drew it: gone when the panel opens or
-    // closes, and on an org switch (the header is not remounted).
-    useEffect(() => { setProfileError(''); }, [showProfilePanel, activeOrgId]);
+    // A refusal belongs to the save that drew it: gone when the panel closes, and on an org switch (the header is
+    // not remounted). One that came after the close is said when the panel opens (state §0.401).
+    useEffect(() => { if (!showProfilePanel) setProfileError(''); }, [showProfilePanel]);
+    useEffect(() => { setProfileError(''); }, [activeOrgId]);
     // The calendar Disconnect's refusal likewise (state §0.249, review fixes): one org's words never stand on another
     // org's Calendar tab, nor hide its calendarError.
     useEffect(() => { setCalActionError(''); }, [showProfilePanel, activeOrgId]);
@@ -633,23 +706,7 @@ export default function AppHeader({
 
                 {/* Avatar → profile panel */}
                 <div style={{ position: 'relative' }}>
-                    <div onClick={() => {
-                            setShowProfilePanel(v => !v);
-                            setProfilePanelTab('profile');
-                            // Timezone drift is corrected through saveProfile, not a
-                            // hand-rolled PUT. The previous version dynamically imported
-                            // storage.js to alias dbFetch as `df` — three problems in one
-                            // line: the Response was discarded into an empty catch so a
-                            // 403 was invisible, the alias hid the call from
-                            // check:dbfetch entirely (18b1/18b11), and the dynamic import
-                            // bought nothing because ~80 modules import storage.js
-                            // statically, so rollup inlines it and warns on every build.
-                            // It also never updated myProfile, so the PUT re-fired on
-                            // every avatar click for the rest of the session.
-                            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                            if (tz && myProfile && myProfile.timezone !== tz) saveProfile({ timezone: tz });
-                            setProfileForm({ firstName: myProfile?.firstName || currentUser.split(' ')[0] || '', lastName: myProfile?.lastName || currentUser.split(' ').slice(1).join(' ') || '', email: myProfile?.email || clerkUser?.emailAddresses?.[0]?.emailAddress || '', phone: myProfile?.phone || '', mobile: myProfile?.mobile || '', title: myProfile?.title || '' });
-                        }}
+                    <div onClick={() => { setShowProfilePanel(v => !v); setProfilePanelTab('profile'); }}
                         title={`${currentUser} · click for profile`}
                         style={{ width: 30, height: 30, borderRadius: '50%', background: _avatarBg(currentUser), color: '#fef4e6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, cursor: 'pointer', userSelect: 'none', flexShrink: 0, border: showProfilePanel ? `2px solid ${T.gold}` : '2px solid transparent', transition: 'border-color 150ms' }}>
                         {userInitials}
@@ -659,7 +716,7 @@ export default function AppHeader({
                     {showProfilePanel && (
                         <>
                         <div style={{ position: 'fixed', inset: 0, zIndex: 1099 }} onClick={() => setShowProfilePanel(false)}/>
-                        <div className="spt-profile-panel" style={{ position: isMobile ? 'fixed' : 'fixed', top: isMobile ? 0 : 56, right: isMobile ? 0 : 16, left: isMobile ? 0 : 'auto', bottom: isMobile ? 0 : 'auto', width: isMobile ? '100%' : 420, background: T.surface, borderRadius: isMobile ? 0 : 6, border: `1px solid ${T.border}`, boxShadow: '0 12px 40px rgba(42,38,34,0.18)', zIndex: 1100, overflow: 'auto', fontFamily: T.sans }} onClick={e => e.stopPropagation()}>
+                        <div className="spt-profile-panel" style={{ position: isMobile ? 'fixed' : 'fixed', top: isMobile ? 0 : 56, right: isMobile ? 0 : 16, left: isMobile ? 0 : 'auto', bottom: isMobile ? 0 : 'auto', width: isMobile ? '100%' : 420, background: T.surface, borderRadius: isMobile ? 0 : 6, border: `1px solid ${T.border}`, boxShadow: '0 12px 40px rgba(42,38,34,0.18)', zIndex: 1100, maxHeight: isMobile ? 'none' : 'calc(100vh - 72px)', display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: T.sans }} onClick={e => e.stopPropagation()}>
 
                             {/* Panel header */}
                             {/* flexWrap: with two orgs the Clerk switcher renders the full org
@@ -673,9 +730,9 @@ export default function AppHeader({
                                     <div style={{ color: T.surfaceInkFg, fontWeight: 700, fontSize: 15, fontFamily: T.sans }}>{currentUser}</div>
                                     <div style={{ color: T.inkMuted, fontSize: 12, marginTop: 2, fontFamily: T.sans }}>{clerkUser?.emailAddresses?.[0]?.emailAddress}</div>
                                     <div style={{ marginTop: 4 }}>
-                                        <span style={{ background: 'rgba(200,185,154,0.18)', color: T.gold, fontSize: 9.5, fontWeight: 700, padding: '2px 8px', borderRadius: T.r, textTransform: 'uppercase', letterSpacing: '0.05em', fontFamily: T.sans, border: '1px solid rgba(200,185,154,0.3)' }}>
+                                        {myProfileHere && <span style={{ background: 'rgba(200,185,154,0.18)', color: T.gold, fontSize: 9.5, fontWeight: 700, padding: '2px 8px', borderRadius: T.r, textTransform: 'uppercase', letterSpacing: '0.05em', fontFamily: T.sans, border: '1px solid rgba(200,185,154,0.3)' }}>
                                             {userRole === 'User' ? 'Sales Rep' : userRole}
-                                        </span>
+                                        </span>}
                                     </div>
                                 </div>
                                 <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
@@ -694,26 +751,31 @@ export default function AppHeader({
                             </div>
 
                             {/* Panel tabs */}
-                            <div style={{ display: 'flex', gap: 0, padding: '0.5rem 1rem 0', borderBottom: `1px solid ${T.border}`, background: T.surface }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 0, padding: '0.5rem 1rem 0', borderBottom: `1px solid ${T.border}`, background: T.surface }}>
                                 {panelTabBtn('profile','👤 Profile')}
                                 {panelTabBtn('notifications','🔔 Notifications')}
                                 {panelTabBtn('calendar','📅 Calendar')}
                                 {panelTabBtn('email','✉️ Email logging')}
                             </div>
 
-                            <div style={{ padding: '1.25rem 1.5rem', maxHeight: 560, overflowY: 'auto', background: T.surface }}>
+                            <div style={{ padding: '1.25rem 1.5rem', maxHeight: 560, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', background: T.surface }}>
+
+                                {/* The two tabs drawn from the member's own row wait for it: before, a Sales Rep's defaults stood in. */}
+                                {!myProfileHere && (profilePanelTab === 'profile' || profilePanelTab === 'notifications') && (unreadWords(loads, ['profile'])
+                                    ? <Unread loads={loads} lists={['profile']} onRetry={retryLoads}/>
+                                    : <div style={{ fontSize: '0.8125rem', color: T.inkMuted, fontFamily: T.sans }}>You have no member record in this organization, so there is no profile to show — ask an Admin of the organization.</div>)}
 
                                 {/* Profile Tab */}
-                                {profilePanelTab === 'profile' && (
+                                {myProfileHere && profilePanelTab === 'profile' && (
                                     <div>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.875rem', marginBottom: '0.875rem' }}>
-                                            <div><label style={panelLabel}>First Name</label><input style={panelInput} value={profileForm.firstName} onChange={e => setProfileForm(p => ({ ...p, firstName: e.target.value }))}/></div>
-                                            <div><label style={panelLabel}>Last Name</label><input style={panelInput} value={profileForm.lastName} onChange={e => setProfileForm(p => ({ ...p, lastName: e.target.value }))}/></div>
+                                            <div><label style={panelLabel}>First Name</label><input style={panelInput} value={shown.firstName} onChange={e => setProfileForm(p => ({ ...p, firstName: e.target.value }))}/></div>
+                                            <div><label style={panelLabel}>Last Name</label><input style={panelInput} value={shown.lastName} onChange={e => setProfileForm(p => ({ ...p, lastName: e.target.value }))}/></div>
                                         </div>
-                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Work Email</label><input style={panelInput} type="email" value={profileForm.email} onChange={e => setProfileForm(p => ({ ...p, email: e.target.value }))}/></div>
-                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Phone</label><input style={panelInput} type="tel" value={profileForm.phone} onChange={e => setProfileForm(p => ({ ...p, phone: e.target.value }))}/></div>
-                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Mobile <span style={{ fontWeight: 400, color: T.inkMuted }}>(SMS notifications)</span></label><input style={panelInput} type="tel" placeholder="+1 (555) 000-0000" value={profileForm.mobile || ''} onChange={e => setProfileForm(p => ({ ...p, mobile: e.target.value }))}/></div>
-                                        <div style={{ marginBottom: '1.25rem' }}><label style={panelLabel}>Title</label><input style={panelInput} value={profileForm.title} onChange={e => setProfileForm(p => ({ ...p, title: e.target.value }))}/></div>
+                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Work Email</label><input style={panelInput} type="email" value={shown.email} onChange={e => setProfileForm(p => ({ ...p, email: e.target.value }))}/></div>
+                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Phone</label><input style={panelInput} type="tel" value={shown.phone} onChange={e => setProfileForm(p => ({ ...p, phone: e.target.value }))}/></div>
+                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Mobile <span style={{ fontWeight: 400, color: T.inkMuted }}>(SMS notifications)</span></label><input style={panelInput} type="tel" placeholder="+1 (555) 000-0000" value={shown.mobile} onChange={e => setProfileForm(p => ({ ...p, mobile: e.target.value }))}/></div>
+                                        <div style={{ marginBottom: '1.25rem' }}><label style={panelLabel}>Title</label><input style={panelInput} value={shown.title} onChange={e => setProfileForm(p => ({ ...p, title: e.target.value }))}/></div>
 
                                         {/* Email signature. Plain text on purpose — this is appended
                                             to mail sent to customers, and the server HTML-escapes it
@@ -724,7 +786,7 @@ export default function AppHeader({
                                             <textarea
                                                 style={{ ...panelInput, minHeight: 96, resize: 'vertical', lineHeight: 1.5, fontFamily: T.sans }}
                                                 placeholder={'Jeff Russell\nAccount Executive · Accelerep\n(214) 555-0134'}
-                                                value={profileForm.emailSignature || ''}
+                                                value={shown.emailSignature}
                                                 onChange={e => setProfileForm(p => ({ ...p, emailSignature: e.target.value }))}/>
                                             <div style={{ fontSize: '0.6875rem', color: T.inkMuted, marginTop: 4, lineHeight: 1.5, fontFamily: T.sans }}>
                                                 Added to quotes you email to customers. Line breaks are kept; formatting and links are not.
@@ -737,23 +799,26 @@ export default function AppHeader({
                                                 Change password →
                                             </button>
                                         </div>
-                                        <button onClick={() => saveProfile({ firstName: profileForm.firstName, lastName: profileForm.lastName, email: profileForm.email, phone: profileForm.phone, mobile: profileForm.mobile, title: profileForm.title, emailSignature: profileForm.emailSignature })} disabled={profileSaving}
-                                            style={{ width: '100%', padding: '0.625rem', background: T.ink, color: T.surfaceInkFg, border: 'none', borderRadius: T.r, fontWeight: 600, fontSize: '0.875rem', cursor: 'pointer', fontFamily: T.sans }}>
+                                        <button onClick={saveProfileForm} disabled={profileSaving || nothingToSave}
+                                            style={{ width: '100%', padding: '0.625rem', background: T.ink, color: T.surfaceInkFg, border: 'none', borderRadius: T.r, fontWeight: 600, fontSize: '0.875rem', cursor: nothingToSave ? 'default' : 'pointer', opacity: nothingToSave ? 0.5 : 1, fontFamily: T.sans }}>
                                             {profileSaving ? 'Saving…' : 'Save Profile'}
                                         </button>
                                     </div>
                                 )}
 
                                 {/* Notifications Tab */}
-                                {profilePanelTab === 'notifications' && (
+                                {myProfileHere && profilePanelTab === 'notifications' && (
                                     <div>
                                         <p style={{ fontSize: '0.8125rem', color: T.inkMid, margin: '0 0 1rem', lineHeight: 1.5, fontFamily: T.sans }}>Choose which alerts you receive and whether they're sent immediately or bundled into a daily digest.</p>
-                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem', background: T.bg, borderRadius: T.r, border: `1px solid ${T.border}`, marginBottom: '1rem' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '0.75rem', background: T.bg, borderRadius: T.r, border: `1px solid ${T.border}`, marginBottom: '1rem' }}>
                                             <div>
                                                 <div style={{ fontWeight: 600, fontSize: '0.8125rem', color: T.ink, fontFamily: T.sans }}>Daily digest time</div>
                                                 <div style={{ fontSize: '0.75rem', color: T.inkMid, marginTop: 2, fontFamily: T.sans }}>Your local time — <span style={{ fontWeight: 600, color: T.ink }}>{userTimezone}</span></div>
                                             </div>
-                                            <input type="time" value={digestTime} onChange={e => saveProfile({ digestTime: e.target.value, timezone: userTimezone })} style={{ padding: '0.375rem 0.5rem', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: '0.875rem', fontFamily: T.sans, background: T.surface }}/>
+                                            {/* On the hour: the digest reads the hour alone. A minute stored before is drawn as itself. */}
+                                            <div style={{ width: 140, flexShrink: 0 }}>
+                                                <TimeDropdown value={digestTime} onChange={v => { if (v && v !== digestTime) saveProfile({ digestTime: v, timezone: browserZone }); }} stepMinutes={60} clearable={false} ariaLabel="Daily digest time"/>
+                                            </div>
                                         </div>
                                         {Object.entries(ALERT_LABELS).map(([alertType, label]) => {
                                             if (alertType === 'managerAlerts' && !isManager && !isAdmin) return null;
@@ -801,17 +866,6 @@ export default function AppHeader({
                                             const sms = myProfile?.smsNotifications || {};
                                             const smsEnabled = !!sms.enabled;
                                             const setSms = (k, v) => saveProfile({ smsNotifications: { ...sms, [k]: v } });
-                                            const ST = ({ label, desc, smsKey }) => (
-                                                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '0.5rem 0', borderBottom: `1px solid ${T.border}` }}>
-                                                    <div style={{ flex: 1 }}>
-                                                        <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: smsEnabled ? T.ink : T.inkMuted, fontFamily: T.sans }}>{label}</div>
-                                                        {desc && <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 1, fontFamily: T.sans }}>{desc}</div>}
-                                                    </div>
-                                                    <button onClick={() => smsEnabled && setSms(smsKey, !sms[smsKey])} style={{ width: 36, height: 20, borderRadius: '999px', border: 'none', cursor: smsEnabled ? 'pointer' : 'not-allowed', background: sms[smsKey] && smsEnabled ? T.ink : T.border, position: 'relative', transition: 'background 0.2s', flexShrink: 0 }}>
-                                                        <span style={{ position: 'absolute', top: 2, left: sms[smsKey] && smsEnabled ? 18 : 2, width: 16, height: 16, borderRadius: '50%', background: '#fff', transition: 'left 0.2s', display: 'block' }}/>
-                                                    </button>
-                                                </div>
-                                            );
                                             return (
                                                 <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: `1px solid ${T.border}` }}>
                                                     <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.625rem', fontFamily: T.sans }}>💬 SMS Notifications</div>
@@ -826,15 +880,15 @@ export default function AppHeader({
                                                         </button>
                                                     </div>
                                                     <div style={{ opacity: smsEnabled ? 1 : 0.45, transition: 'opacity 0.2s' }}>
-                                                        <ST label="Pipeline Alerts"        desc="Once daily · Silent deals, stuck stages, lapsed dates"  smsKey="pipelineAlerts"/>
-                                                        <ST label="Task Reminders"         desc="At due time · Text when a task comes due"               smsKey="taskReminders"/>
-                                                        <ST label="Daily Digest"           desc="Once daily · Morning summary of tasks & pipeline"       smsKey="digest"/>
-                                                        <ST label="Mentions & Assignments" desc="On occurrence · When a deal or task is assigned to you" smsKey="mentions"/>
+                                                        <SmsSwitch label="Pipeline Alerts" desc="Once daily · Silent deals, stuck stages, lapsed dates" on={!!sms.pipelineAlerts} enabled={smsEnabled} onToggle={() => setSms('pipelineAlerts', !sms.pipelineAlerts)}/>
+                                                        <SmsSwitch label="Task Reminders" desc="At due time · Text when a task comes due" on={!!sms.taskReminders} enabled={smsEnabled} onToggle={() => setSms('taskReminders', !sms.taskReminders)}/>
+                                                        <SmsSwitch label="Daily Digest" desc="Once daily · Morning summary of tasks & pipeline" on={!!sms.digest} enabled={smsEnabled} onToggle={() => setSms('digest', !sms.digest)}/>
+                                                        <SmsSwitch label="Mentions & Assignments" desc="On occurrence · When a deal or task is assigned to you" on={!!sms.mentions} enabled={smsEnabled} onToggle={() => setSms('mentions', !sms.mentions)}/>
                                                     </div>
                                                 </div>
                                             );
                                         })()}
-                                        <button onClick={() => saveProfile({ notificationPrefs: prefs, digestTime, timezone: userTimezone, smsNotifications: myProfile?.smsNotifications })} disabled={profileSaving}
+                                        <button onClick={() => saveProfile({ notificationPrefs: prefs, digestTime, timezone: browserZone, smsNotifications: myProfile?.smsNotifications })} disabled={profileSaving}
                                             style={{ width: '100%', padding: '0.625rem', background: T.ink, color: T.surfaceInkFg, border: 'none', borderRadius: T.r, fontWeight: 600, fontSize: '0.875rem', cursor: 'pointer', fontFamily: T.sans, marginTop: '1rem' }}>
                                             {profileSaving ? 'Saving…' : 'Save Notification Settings'}
                                         </button>

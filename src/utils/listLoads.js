@@ -12,7 +12,7 @@
 // Settings panel that waits, ListsWait.jsx a window.
 import { requestOrg, stillOrg } from './storage.js';
 import { dbStatusOf, SIGN_IN_WORDS } from './fetchStatus.js';
-import { readRefusal, failureWords } from './refusalWords.js';
+import { refusalWords, failureWords } from './refusalWords.js';
 
 // The lists, in the order the banner names them, and what a member calls each.
 export const LIST_NAMES = {
@@ -88,7 +88,8 @@ export const PANEL_LISTS = {
 
 // ── The state ────────────────────────────────────────────────────────────────
 // { org, lists: { [name]: { read, out, error, auth } } } (the lists, and the two of ORG_LOADS) — read: a load landed; out: one is out; error: the latest
-// load's words when it failed, kept while the next is out; auth: it was refused as a sign-in no longer valid.
+// load's words when it failed, kept while the next is out; auth: it was refused as a sign-in no longer valid; off: it was refused because
+// the member's access to the org was turned off; slow: one is out and has not answered in LOAD_WAIT_MS. The last two are set only while true.
 export const NO_LOADS = Object.freeze({ org: null, lists: {} });
 const NONE = Object.freeze({ read: false, out: false, error: null, auth: false });
 
@@ -99,10 +100,11 @@ export function loadsReducer(state, ev) {
     // The first load of another org: what is held was the last org's.
     const held = state.org === ev.org ? state : (ev.type === 'begin' ? { org: ev.org, lists: {} } : null);
     if (!held) return state;
-    const was = held.lists[ev.name] || NONE;
+    const { off: _off, slow: _slow, ...was } = held.lists[ev.name] || NONE;   // each is its own load's, never the next one's
     const now = ev.type === 'begin' ? { ...was, out: true }
         : ev.type === 'ok' ? { read: true, out: false, error: null, auth: false }
-        : { ...was, out: false, error: ev.words || 'It could not be loaded.', auth: !!ev.auth };
+        : ev.type === 'slow' ? { ...was, slow: true }
+        : { ...was, out: false, error: ev.words || 'It could not be loaded.', auth: !!ev.auth, ...(ev.off ? { off: true } : {}) };
     return { org: held.org, lists: { ...held.lists, [ev.name]: now } };
 }
 
@@ -134,6 +136,10 @@ export const areRead = (loads, names) => names.every(n => of(loads, n).read);
 // The ones not read, and whether any of those failed.
 export const unreadOf = (loads, names) => inOrder(names).filter(n => !of(loads, n).read);
 export const failedOf = (loads, names) => inOrder(names).filter(n => !of(loads, n).read && of(loads, n).error);
+// The ones not read that Try again may ask for: failed, or out too long.
+export const askableOf = (loads, names) => unreadOf(loads, names).filter(n => of(loads, n).error || of(loads, n).slow);
+// A list said the member's access to this org was turned off.
+export const turnedOffIn = (loads) => Object.values(loads || {}).some(l => l.off);
 
 // What stands in place of "none": '' when every list was read, else why it is not known — the load failed, or has not
 // landed yet.
@@ -162,6 +168,16 @@ export function loadsBanner(loads) {
     return { tone: 'outage', text: said.join(' '), failed, trying };
 }
 
+// ── A load that does not end ─────────────────────────────────────────────────
+// A load out this long says so (state §0.400): "Loading…" stood for good with nothing to press. It is no failure — its answer
+// still lands if it comes and no later load was asked — so nothing says it failed.
+export const LOAD_WAIT_MS = 30 * 1000;
+export const sayIfSlow = (current, say) => {
+    const timer = setTimeout(() => { if (current()) say({ type: 'slow' }); }, LOAD_WAIT_MS);
+    timer?.unref?.();   // node's only: a test process is not held open by it
+    return () => clearTimeout(timer);
+};
+
 // ── The loader ───────────────────────────────────────────────────────────────
 // One read of one list. An answer for an org switched away from is dropped (state §0.173), and one a later load of the
 // list overtook (§0.207) — neither lands, and neither is reported: it says nothing of what is on screen.
@@ -178,15 +194,19 @@ export async function readList(name, { read, take, gen, report, wait = null, pic
     const current = () => stillOrg(askedOrg) && gen.current === mine;
     const say = (ev) => { if (report) report({ org: askedOrg, name, ...ev }); };
     say({ type: 'begin' });
+    const ended = sayIfSlow(current, say);
     try {
         if (wait) await wait();
         const r = await read();
         if (!current()) return { current: false, error: null };
         if (!r.ok) {
-            const words = await readRefusal(r);
+            const body = await r.json().catch(() => null);
             if (!current()) return { current: false, error: null };
+            const words = refusalWords(r, body);
+            // Their access here was turned off (state §0.164): no sign-in to renew — App shows its No access page.
+            const off = r.status === 403 && body?.code === 'deactivated';
             console.error(`Failed to load ${name}:`, words);
-            say({ type: 'failed', words, auth: dbStatusOf(r) === 'auth' });
+            say({ type: 'failed', words, auth: dbStatusOf(r) === 'auth' && !off, off });
             return { current: true, error: words };
         }
         const data = await r.json();
@@ -203,5 +223,7 @@ export async function readList(name, { read, take, gen, report, wait = null, pic
         const words = failureWords(err);
         say({ type: 'failed', words });
         return { current: true, error: words };
+    } finally {
+        ended();
     }
 }

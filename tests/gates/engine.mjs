@@ -162,7 +162,7 @@ export async function ask(handler, f, r, role) {
     const refused = res?.statusCode === 401 || res?.statusCode === 403;
     // A redirect says why in its Location, some answers in their reason.
     const why = new URL(res?.headers?.Location || 'x:/', 'x:/').searchParams.get('reason') || body?.reason || '';
-    return { refused, status: res?.statusCode, said: refused ? body?.error || '' : why, wrote: G.ops.some((o) => WRITES.has(o.kind)), asked: G.ops.length };
+    return { refused, status: res?.statusCode, code: body?.code, said: refused ? body?.error || '' : why, wrote: G.ops.some((o) => WRITES.has(o.kind)), asked: G.ops.length };
 }
 
 function walk(n, visit, parents = []) {

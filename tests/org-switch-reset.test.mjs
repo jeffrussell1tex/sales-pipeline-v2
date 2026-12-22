@@ -199,17 +199,16 @@ test('App: the reset is declared before App\'s other effects, so what they start
         'an effect added above the reset: if it sets an org-bound value, the reset puts it back in the switch\'s commit');
 });
 
-test('App: the Dispatch redirect decides on this org\'s role and settings only', () => {
+test('App: the tab drawn is decided on this org\'s role and settings only', () => {
     const app = code(read('src/App.jsx'));
-    assert.ok(app.includes("useEffect(() => {\n        if (!roleKnown || settingsOrgId !== activeOrgId) return;"), 'the gate is the effect\'s first statement');
-    const block = between(app, 'if (!roleKnown || settingsOrgId !== activeOrgId) return;',
-        '}, [settings.dispatchEnabled, settings.repsCanUseDispatch, userRole, roleKnown, settingsOrgId]);');
+    assert.ok(app.includes("useEffect(() => {\n        if (!orgRead) return;"), 'the gate is the effect\'s first statement');
+    assert.ok(app.includes('const orgRead = areRead(loads, ORG_LOADS);') && app.includes('const activeTab = orgRead ? tabHere('), 'both read, else the tab as asked for, under the gate (§0.402; tests/tab-rule.test.mjs runs it)');
+    const block = between(app, 'if (!orgRead) return;', '}, [orgRead, askedTab, activeTab, userRole, settings]);');
     assert.deepEqual(linesOf(block), [
-        'if (!roleKnown || settingsOrgId !== activeOrgId) return;',
-        "if (activeTab === 'dispatch' && !canUseDispatch(userRole, settings)) {",
-        "setActiveTab('home');",
-        '}',
-        '}, [settings.dispatchEnabled, settings.repsCanUseDispatch, userRole, roleKnown, settingsOrgId]);',
+        'if (!orgRead) return;',
+        'if (activeTab !== askedTab) setActiveTab(now => (now === askedTab ? activeTab : now));',
+        'if (landsOnDispatch(userRole, settings)) setDispatchLanded(true);',
+        '}, [orgRead, askedTab, activeTab, userRole, settings]);',
     ], 'it re-runs when this org\'s role and settings land, and decides then');
     assert.ok(app.includes('const roleKnown = !!myProfile && !!activeOrgId && myProfileOrgId === activeOrgId;'),
         'roleKnown: the profile in state is this org\'s');

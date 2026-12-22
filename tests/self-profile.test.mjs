@@ -14,6 +14,7 @@
 // reads the profile panel: every key it sends must be on the list, or a save
 // there would be dropped silently on the server.
 import { test } from 'node:test';
+import { PROFILE_FIELDS } from '../src/utils/profileForm.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SELF_EDITABLE_KEYS, pickSelfEditable } from '../netlify/functions/_selfProfile.mjs';
@@ -99,7 +100,8 @@ const saveProfileKeys = (src) => {
 };
 
 test('every key the profile panel sends through saveProfile is self-editable — nothing it saves is dropped on the server', () => {
-    const keys = saveProfileKeys(read('src/components/layout/AppHeader.jsx'));
+    // The Profile tab's own seven are named in profileForm.js since §0.401; the rest where they are sent.
+    const keys = new Set([...saveProfileKeys(read('src/components/layout/AppHeader.jsx')), ...PROFILE_FIELDS]);
     assert.ok(keys.size >= 11, `expected the panel's saves to be found — got ${[...keys].join(', ')}`);
     for (const k of keys) {
         assert.ok(SELF_EDITABLE_KEYS.includes(k), `AppHeader saves "${k}" but the server would drop it`);

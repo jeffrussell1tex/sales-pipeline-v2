@@ -168,7 +168,7 @@ test('THE GUARD: the deal window, the app\'s copy and the screens read it by the
     assert.equal(count(ad, "const unset = actions.filter(a => a.type === 'update_field').map(a => updateFieldPatch(a.params)).find(r => !r.ok && !r.tooLong);"), 1);
     assert.equal(count(ad, 'if (unset) { setError(`Update field: ${unset.reason}`); return; }'), 1);
     assert.ok(!/funnelStages \|\| \[\]\)\.find\(/.test(m), 'no reader of a weight of its own');
-    assert.equal(count(h, '                        probability: opp.probability ?? null,'), 1, 'REGRESSION: a deal with none was held as NaN');
+    assert.equal(count(h, '                    probability: opp.probability ?? null,'), 1, 'REGRESSION: a deal with none was held as NaN');
     assert.equal(count(p, "                o.probability == null ? '' : o.probability + '%',"), 1, 'REGRESSION: none was exported as 0%');
     assert.equal(count(code('src/Tabs/QuotesTab.jsx'), 'Revenue · {probabilityText(countedProbability(opp, settings?.funnelStages))} probability'), 1);
     for (const x of ["const stageSent = !(editingOpp && editingOpp.id) || 'stage' in sentBody(formData);", 'const stageChanged = stageSent && prevOpp && prevOpp.stage !== formData.stage;',

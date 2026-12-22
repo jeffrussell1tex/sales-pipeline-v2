@@ -210,7 +210,7 @@ test('the root: a crash nothing else catches shows a page and a Reload, outside 
         if (n.type === 'JSXElement' && nameOf(n) === 'App') around = anc.filter((a) => a.type === 'JSXElement').map(nameOf);
     });
     assert.ok(around, 'App is mounted');
-    assert.deepEqual(around.slice(around.indexOf('RootBoundary')), ['RootBoundary', 'ClerkProvider'], 'the root boundary holds Clerk\'s provider, which holds App');
+    assert.deepEqual(around.slice(around.indexOf('RootBoundary')), ['RootBoundary', 'ClerkProvider', 'PerMember'], 'the root boundary holds Clerk\'s provider, which holds one App per member (state §0.400)');
     const r = read('src/components/RootBoundary.jsx');
     assert.ok(r.includes('static getDerivedStateFromError(error) {\n        return { error };'));
     assert.ok(r.includes('if (!this.state.error) return this.props.children;'));

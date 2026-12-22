@@ -50,7 +50,7 @@ export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
     const auth = await verifyAuth(event);
-    if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error }) };
+    if (auth.error) return { statusCode: auth.status || 401, headers, body: JSON.stringify({ error: auth.error, ...(auth.code ? { code: auth.code } : {}) }) };
     const { userId, orgId, userRole, managedReps } = auth;
     // What the GET below shows this caller, of one task: asked of a task read again once its rules ran (state §0.358).
     const mayReadTask = async (t) => { const scope = crmReadScope(userRole); return scope === 'all' || (scope === 'own' && (!t.ownerId || t.ownerId === await getCallerId(userId, orgId))); };

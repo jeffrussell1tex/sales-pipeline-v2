@@ -38,27 +38,13 @@ export function useOpportunities(deps) {
             read: () => dbFetch('/.netlify/functions/opportunities'),
             gen: loadGen, report: deps.reportLoad,   // whether it was read (state §0.294)
             take: (loadedOpps) => {
-                // Read when the answer lands (state §0.176): App fills these refs during
-                // its render, after this hook has run, so a copy taken at the hook's top
-                // is null on a mount's first render — and a remount with Clerk already
-                // loaded (Vite's Fast Refresh) ran this load with it: "getQuarter is not
-                // a function", and no deals until the next load.
-                const { getQuarter, getQuarterLabel } = deps;
-                const updatedOpps = loadedOpps.map(opp => {
-                    const normalized = {
-                        ...opp,
-                        arr: parseFloat(opp.arr) || 0,
-                        implementationCost: parseFloat(opp.implementationCost) || 0,
-                        probability: opp.probability ?? null,   // none is none (state §0.300): parseFloat(null) is NaN
-                    };
-                    if (!normalized.closeQuarter && normalized.forecastedCloseDate) {
-                        const quarter = getQuarter(normalized.forecastedCloseDate);
-                        const quarterLabel = getQuarterLabel(quarter, normalized.forecastedCloseDate);
-                        return { ...normalized, closeQuarter: quarterLabel };
-                    }
-                    return normalized;
-                });
-                setOpportunities(updatedOpps);
+                // Each deal as the server stores it: a quarter is worked out from the date where one is shown (state §0.400).
+                setOpportunities(loadedOpps.map(opp => ({
+                    ...opp,
+                    arr: parseFloat(opp.arr) || 0,
+                    implementationCost: parseFloat(opp.implementationCost) || 0,
+                    probability: opp.probability ?? null,   // none is none (state §0.300): parseFloat(null) is NaN
+                })));
             },
     });
 

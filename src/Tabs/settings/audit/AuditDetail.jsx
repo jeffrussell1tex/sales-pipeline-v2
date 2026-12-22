@@ -310,8 +310,9 @@ const SecretRevealModal = ({ dest, secret, rotated, onClose }) => {
             <div onClick={e => e.stopPropagation()} style={{ background:T.surface, borderRadius:8, width:560, overflow:'hidden', boxShadow:'0 20px 56px rgba(20,16,12,0.28)', fontFamily:T.sans }}>
                 <div style={{ padding:'16px 20px', borderBottom:`1px solid ${T.border}` }}>
                     <div style={{ fontSize:16, fontWeight:700, color:T.ink }}>{rotated ? 'New signing secret' : 'Signing secret'} — {dest?.name}</div>
-                    <div style={{ fontSize:12, color:T.inkMuted, marginTop:2 }}>Shown once. Store it where your receiver verifies signatures; Accelerep keeps only an encrypted copy and cannot show it again.</div>
+                    <div style={{ fontSize:12, color:T.inkMuted, marginTop:2 }}>{secret ? 'Shown once. Store it where your receiver verifies signatures; Accelerep keeps only an encrypted copy and cannot show it again.' : 'Your new secret shows here once.'}</div>
                 </div>
+                {!secret ? <div role="status" style={{ padding:'18px 20px', fontSize:13, color:T.inkMid }}>Rotating the secret…</div> : (<>
                 <div style={{ padding:'18px 20px' }}>
                     <div style={{ display:'flex', gap:8, alignItems:'center' }}>
                         <input readOnly value={secret} onClick={e => e.currentTarget.select()}
@@ -323,6 +324,7 @@ const SecretRevealModal = ({ dest, secret, rotated, onClose }) => {
                 <div style={{ padding:'12px 20px', borderTop:`1px solid ${T.border}`, background:T.surface2, display:'flex', justifyContent:'flex-end' }}>
                     <SecBtn label="I have stored it" primary onClick={onClose}/>
                 </div>
+                </>)}
             </div>
         </div>
     );
@@ -615,8 +617,11 @@ export const AuditDetail = ({ onBack }) => {
         } finally { setBusyId(null); }
     };
     const rotate = (dest) => showConfirm(`Rotate the signing secret for "${dest.name}"? The current secret stops verifying immediately; you will see the new one once.`, async () => {
-        const data = await putDest({ id: dest.id, rotateSecret: true }, 'Rotate secret');
-        if (data?.newSecret) setReveal({ dest: data.destination, secret: data.newSecret, rotated: true });
+        // The window that will show it opens at the press (state §0.400): with the page free while the rotate was out, another tab,
+        // Back or an org switch lost the new secret for good, the old one stopped already.
+        setReveal({ dest, secret: null, rotated: true });
+        const data = await putDest({ id: dest.id, rotateSecret: true }, 'Rotate secret');   // never throws: it says its own failure
+        setReveal(data?.newSecret ? { dest: data.destination, secret: data.newSecret, rotated: true } : null);
     }, true, { confirm: 'Rotate secret' });   // never "Delete" over a rotate (state §0.272)
     const remove = (dest) => showConfirm(`Remove destination "${dest.name}"? Audit events stop going there at once.`, async () => {
         setDestError(''); setBusyId(dest.id);

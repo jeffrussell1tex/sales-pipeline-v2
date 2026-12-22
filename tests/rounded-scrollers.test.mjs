@@ -214,8 +214,6 @@ const breaches = (file, src, rulesBy = CSS) => {
 
 // Rounded scrollers that stand, each for its reason (pinned below), each for the one kind of breach it excuses.
 const NAMED = [
-    { file: 'src/components/layout/AppHeader.jsx', anchor: "top: isMobile ? 0 : 56, right: isMobile ? 0 : 16", kind: 'scrolls itself',
-        reason: "the profile panel: its height is auto, so it never scrolls down — it is the clipping box of its tab body, which scrolls; it scrolls sideways only if a row is wider than the panel (the org chip once was: it wraps since); on a phone its radius is 0 (index.css .spt-profile-panel)" },
 ];
 const isNamed = (h) => NAMED.some((n) => n.file === h.file && n.kind === h.kind && h.text.includes(n.anchor));
 
@@ -226,17 +224,6 @@ test('THE GUARD — no rounded box under src scrolls itself (6 px and up), and o
     assert.deepEqual(all.filter((h) => !isNamed(h)).map((h) => `${h.file}:${h.line} ${h.kind}`), [], 'a rounded box that scrolls itself, or holds a scroller unclipped, paints a scrollbar square over its corners');
     for (const n of NAMED) assert.ok(all.some((h) => isNamed(h) && h.file === n.file && h.text.includes(n.anchor)), `${n.file}: the named box (${n.reason.slice(0, 40)}…) — gone, or breaching another way`);
     assert.deepEqual(cssRounded(CSS), [], 'and no CSS class rounds a box that scrolls itself');
-});
-
-test('the named boxes are as their reasons say', () => {
-    const h = read('src/components/layout/AppHeader.jsx');
-    const at = h.indexOf("top: isMobile ? 0 : 56, right: isMobile ? 0 : 16");
-    assert.ok(at > 0, 'the profile panel');
-    const line = h.slice(h.lastIndexOf('\n', at) + 1, h.indexOf('\n', at));
-    assert.ok(line.includes('className="spt-profile-panel"') && line.includes("bottom: isMobile ? 0 : 'auto'") && !/maxHeight|[^-]height:/.test(line), 'the profile panel: no height and no max height — it grows with what it holds');
-    assert.ok(line.includes("overflow: 'auto'"), 'it clips its tab body (an overflow of auto, which it never needs down) — visible, the tab body would square its corners');
-    assert.ok(line.includes('borderRadius: isMobile ? 0 : 6'), 'square on a phone');
-    assert.ok(read('src/index.css').includes('.spt-profile-panel'), 'its phone rules');
 });
 
 // What a box's scrollers need to scroll in it, by its layout: why one cannot, or null.
@@ -301,6 +288,7 @@ const SITES = [
     { file: 'src/components/layout/ModalLayer.jsx', box: "animation: 'slideUp 0.18s ease'", what: 'the Keyboard Shortcuts panel' },
     { file: 'src/components/layout/ModalLayer.jsx', box: "background: 'rgba(255,255,255,0.08)'", what: 'a refused-notes box' },
     { file: 'src/components/layout/AppHeader.jsx', box: "maxHeight: isMobile ? '100%' : 500", what: 'the Notifications dropdown' },
+    { file: 'src/components/layout/AppHeader.jsx', box: "top: isMobile ? 0 : 56, right: isMobile ? 0 : 16", what: 'the profile panel' },
     { file: 'src/Tabs/settings/people/TeamsDetail.jsx', box: "width:520, maxHeight:'90vh'", what: 'the team editor' },
     { file: 'src/Tabs/settings/people/TerritoriesDetail.jsx', box: "width:460, maxHeight:'88vh'", what: 'the territory editor' },
     { file: 'src/components/modals/CsvImportModal.jsx', box: 'height: size.h', what: 'the CSV import window' },
@@ -451,11 +439,11 @@ test('the guard finds the shapes as they were, and passes a clipped box, a small
     assert.deepEqual(css('.c { border-radius: 16px; overflow: hidden; } .c-inner { overflow-y: auto; }'), [], 'the class that clips');
     assert.deepEqual(css('.d { border-radius: 4px; overflow: auto; } /* .e { border-radius: 9px; overflow: auto } */'), [], 'under 6 px, and a comment');
 
-    // A NAMED box is excused for its own kind of breach alone: dropping its clip on the tab body is caught.
-    const named = (h) => NAMED.some((n) => n.kind === h.kind && h.text.includes(n.anchor));
+    // The profile panel clips, since §0.401: it scrolled itself, named, and its tab body's foot ran off a short window.
     const panel = (overflow) => `const x = <div style={{ top: isMobile ? 0 : 56, right: isMobile ? 0 : 16, borderRadius: 6, overflow: '${overflow}' }}><div /><div style={{ maxHeight: 560, overflowY: 'auto' }} /></div>;`;
-    assert.deepEqual(breaches('x.jsx', panel('auto'), cssRules('')).filter((h) => !named(h)).map((h) => h.kind), [], 'the panel as it stands');
-    assert.deepEqual(breaches('x.jsx', panel('visible'), cssRules('')).filter((h) => !named(h)).map((h) => h.kind), ['holds a scroller and does not clip'], 'REGRESSION: the panel neither clips nor scrolls — its tab body squares its corners, and is no longer excused');
+    assert.deepEqual(breaches('x.jsx', panel('hidden'), cssRules('')).map((h) => h.kind), [], 'the panel as it stands');
+    assert.deepEqual(breaches('x.jsx', panel('auto'), cssRules('')).map((h) => h.kind), ['scrolls itself'], 'REGRESSION: the panel as it was');
+    assert.deepEqual(breaches('x.jsx', panel('visible'), cssRules('')).map((h) => h.kind), ['holds a scroller and does not clip'], 'REGRESSION: the panel neither clips nor scrolls — its tab body squares its corners');
 
     // The bound a box's scroller needs, by the box's layout.
     const site = (src) => {

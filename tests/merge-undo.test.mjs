@@ -936,7 +936,7 @@ test("T16 — each of the five loads drops an answer a later load overtook (amen
             const pending = [], sets = [];
             const loadFn = run([body], ['useRef', 'readList', 'dbFetch', setter, 'deps'], [
                 (v) => ({ current: v }), readList, () => new Promise((res) => pending.push(res)),
-                (rows) => sets.push(rows.map((r) => r.id)), { getQuarter: () => 1, getQuarterLabel: () => 'Q1 2026' },
+                (rows) => sets.push(rows.map((r) => r.id)), {},
             ], loader);
             const answered = (id) => ({ ok: true, status: 200, json: async () => ({ [list]: [{ id }] }) });
             const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };

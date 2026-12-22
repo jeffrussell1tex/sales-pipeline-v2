@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { readList, tabLists, loadsBanner, areRead, waitsFor, RECORD_LISTS, ORG_LOADS, LIST_NAMES } from './utils/listLoads.js';
+import { readList, tabLists, loadsBanner, areRead, waitsFor, turnedOffIn, sayIfSlow, RECORD_LISTS, ORG_LOADS, LIST_NAMES } from './utils/listLoads.js';
 import { useListLoads } from './hooks/useListLoads.js';
 import ListsGate from './components/ui/ListsGate.jsx';
 import { useUser, useClerk, useAuth, useOrganization, useOrganizationList, OrganizationSwitcher, SignIn } from '@clerk/clerk-react';
@@ -15,6 +15,7 @@ import { featureOn, dealScoreView, withDealScores } from './utils/dealScore.js';
 import { quarterOf, fiscalStartOf } from './utils/quarters';
 import { reminderStep, dueStep, taskBellEntries } from './utils/taskAlerts.js';
 import { isDispatcher, isTechnician, canUseDispatch } from './utils/roles.js';
+import { tabHere, tabClosedWords, landsOnDispatch, TECH_DISPATCH_OFF } from './utils/tabRule.js';
 import { slicedTo, pendingMoveOf, arrivalOf, sliceSeedOf } from './utils/viewingSlice.js';
 import { initialOpportunities, productOptions } from './utils/constants';
 import { orgStages } from './utils/stages.js';
@@ -185,7 +186,7 @@ function App() {
 
     // Destructure for use in this component
     const {
-        activeTab, setActiveTab, activePipelineId, setActivePipelineId,
+        activeTab: askedTab, setActiveTab, activePipelineId, setActivePipelineId,
         isMobile, setIsMobile,
         quickLogOpen, setQuickLogOpen, quickLogForm, setQuickLogForm,
         quickLogContactResults, setQuickLogContactResults,
@@ -247,6 +248,9 @@ function App() {
     // 'deactivated' — the server refuses every request in that org — and the app
     // says so (below) instead of showing a screen of failed loads.
     const [accessRevokedOrg, setAccessRevokedOrg] = React.useState(null);
+    // A list says it too (state §0.400): a member turned off while working sees the page at their next read, not "sign in again".
+    const offHere = turnedOffIn(loads);
+    React.useEffect(() => { if (offHere && activeOrgId) setAccessRevokedOrg(activeOrgId); }, [offHere, activeOrgId]);
     const roleKnown = !!myProfile && !!activeOrgId && myProfileOrgId === activeOrgId;
     const userRole  = (roleKnown && myProfile.role) || 'User';
 
@@ -330,6 +334,12 @@ function App() {
         settings, setSettings,
         loadSettings, loadRoster, readSettings, settingsOrgId,
     } = useSettings({ reportLoad });
+    const orgRead = areRead(loads, ORG_LOADS);   // whose session this is, and their org's settings (state §0.296)
+    const [dispatchLanded, setDispatchLanded] = useState(false);   // a Dispatcher's first landing, once per page load
+    // The tab DRAWN (src/utils/tabRule.js), worked out in the render: one this org does not give the member is never drawn.
+    const activeTab = orgRead ? tabHere(askedTab, { role: userRole, settings, landed: dispatchLanded }) : askedTab;
+    const tabClosedRef = useRef(() => '');   // why a tab pressed for does not open, by this render's role and switches
+    tabClosedRef.current = (tab) => (orgRead ? tabClosedWords(tab, userRole, settings) : '');
     // The org's deal stages (state §0.299; src/utils/stages.js): the Pipeline tab drew a list written into the app.
     const stages = useMemo(() => orgStages(settings), [settings?.funnelStages]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -338,8 +348,6 @@ function App() {
     const _showConfirmRef = useRef(null);
     const _softDeleteRef  = useRef(null);
     const _setUndoRef     = useRef(null);
-    const _getQuarterRef    = useRef(null);
-    const _getQuarterLabelRef = useRef(null);
     const _showBlockedDeleteRef = useRef(null);
     const _opportunitiesRef = useRef([]);
     const _onDealWonRef = useRef(null);
@@ -354,8 +362,6 @@ function App() {
         get showConfirm()         { return _showConfirmRef.current; },
         get softDelete()          { return _softDeleteRef.current; },
         get setUndoToast()        { return _setUndoRef.current; },
-        get getQuarter()          { return _getQuarterRef.current; },
-        get getQuarterLabel()     { return _getQuarterLabelRef.current; },
         get showBlockedDelete()   { return _showBlockedDeleteRef.current; },
         get opportunities()       { return _opportunitiesRef.current; },
         get onDealWon()           { return _onDealWonRef.current; },
@@ -950,9 +956,6 @@ loadMyProfile(organization?.id || null);
         return qk ? `FY${qk.fiscalYear} ${quarter}` : '';
     };
 
-    // Populate getQuarter refs now that the functions are defined
-    _getQuarterRef.current      = getQuarter;
-    _getQuarterLabelRef.current = getQuarterLabel;
 
 
 
@@ -1005,39 +1008,30 @@ loadMyProfile(organization?.id || null);
     // caller's role in THIS org (state §0.163). An answer for an org the user has
     // since switched away from is dropped, not shown as this org's (§18b55) — asked as a list's
     // load asks it (stillOrg), so one that lands while there is no org fills nothing either (state §0.296).
-    const loadMyProfile = (meOrgId) => {
+    const loadMyProfile = (meOrgId, again = false) => {
         // Each load is its own (state §0.292): one the user's next load overtook says and sets nothing. It is tracked as the
         // lists' are (state §0.296): until it is read this session has Clerk's name and no id, no records of its own and a Sales Rep's
-        // role, so no tab, and none of the windows that wait, is drawn from it (the header and the nav are).
+        // role, so no tab, nothing in the header or the nav, and none of the windows that wait, is drawn from it.
         const meLoad = ++meLoadRef.current;
         const meStill = () => meLoadRef.current === meLoad && stillOrg(meOrgId);
         const say = (ev) => reportLoad({ org: meOrgId, name: 'profile', ...ev });
         say({ type: 'begin' });
+        const ended = sayIfSlow(meStill, say);
         return readMyProfile(() => dbFetch('/.netlify/functions/users?me=true'), meStill)
             .then(data => {
                 if (!stillOrg(meOrgId)) return;
                 // Their row here was linked, made or saved just now (state §0.295; users.mjs says so): what was asked beside it may
                 // have been answered for no member of this org — short, or empty, or a rep's — and read as read. All of it is read again, whichever load this was: the
                 // later load's lists may have been asked before the link too.
-                if (data?.joined) readAllAgain(meOrgId);
+                // So is it on Try again (state §0.400): the lists beside the load that failed may have been answered for no member too, and the
+                // row it made is older than the server's two minutes by now.
+                if (data?.joined || (again && data?.user)) readAllAgain(meOrgId);
                 if (meLoadRef.current !== meLoad) return;
                 // Deactivated in this org (§0.164): every request here is refused.
                 setAccessRevokedOrg(data?.deactivated ? meOrgId : null);
                 if (data?.user) {
                     setMyProfile(data.user);
                     setMyProfileOrgId(meOrgId);
-                    setProfileForm({
-                        firstName: data.user.firstName || '',
-                        lastName:  data.user.lastName  || '',
-                        email:     data.user.email     || '',
-                        phone:     data.user.phone     || '',
-                        // `mobile` was missing here while the Save Profile button sends it —
-                        // so the field rendered blank and every profile save wiped a stored
-                        // mobile number. Same trap the signature would have hit.
-                        mobile:    data.user.mobile    || '',
-                        title:     data.user.title     || '',
-                        emailSignature: data.user.emailSignature || '',
-                    });
                 }
                 say({ type: 'ok' });
             })
@@ -1045,7 +1039,8 @@ loadMyProfile(organization?.id || null);
             .catch(err => {
                 console.error('Failed to load your profile:', err);
                 if (meStill()) say({ type: 'failed', words: failureWords(err), auth: !!err?.auth });
-            });
+            })
+            .finally(ended);
     };
     // Try again (state §0.294): the loads named, each read again by its own loader — never the whole of loadData.
     // (The settings here are the settings alone: loadSettings, with the org, brings the team too.)
@@ -1054,7 +1049,7 @@ loadMyProfile(organization?.id || null);
             opportunities: loadOpportunities, accounts: loadAccounts, contacts: loadContacts, tasks: loadTasks, activities: loadActivities,
             leads: loadLeads, documents: documentsHook.loadDocuments, quotes: loadQuotes, products: () => loadProducts(),
             users: () => loadRoster(), spiffClaims: loadSpiffClaims,
-            settings: () => readSettings(organization?.id || null), profile: () => loadMyProfile(organization?.id || null),
+            settings: () => readSettings(organization?.id || null), profile: () => loadMyProfile(organization?.id || null, true),
         };
         for (const n of names) loaders[n]?.();
     };
@@ -1071,7 +1066,6 @@ loadMyProfile(organization?.id || null);
     // A tab, once the lists it draws from were read.
     const gate = { loads, onRetry: retryLoads };
     const listsOf = (tab) => tabLists(tab, { technician: isTechnician(userRole) });
-    const orgRead = areRead(loads, ORG_LOADS);   // whose session this is, and their org's settings (state §0.296)
     const recordsRead = areRead(loads, RECORD_LISTS);   // meeting prep and the quick log wait with the record windows
 
     // A message's link into the app (state §0.237; src/utils/appLinks.js — Jeff's Q1-Q4): a deal opens its window,
@@ -1086,6 +1080,7 @@ loadMyProfile(organization?.id || null);
     const appLinkRef = useRef(undefined);
     if (appLinkRef.current === undefined) appLinkRef.current = takeAppLink(window.location.search);
     const appLinkSwitchRef = useRef(null);   // the org this link switched to — once
+    const appLinkWaitRef = useRef(null);     // the org a quote's link waits in for its switches
     const doneWithAppLink = () => {
         appLinkRef.current = null;
         dropAppLink();
@@ -1103,6 +1098,8 @@ loadMyProfile(organization?.id || null);
     useEffect(() => {
         const link = appLinkRef.current;
         if (!link || !clerkUser || !organization?.id || !roleKnown) return;
+        // The member left the org the link was waiting in: it never brings them back.
+        if (appLinkWaitRef.current && appLinkWaitRef.current !== organization.id) { doneWithAppLink(); return; }
         if (link.org && link.org !== organization.id) {
             if (appLinkSwitchRef.current === link.org) return;   // switching: this runs again in that org
             const member = (userMemberships?.data || []).some(m => m.organization?.id === link.org);
@@ -1113,7 +1110,9 @@ loadMyProfile(organization?.id || null);
             setActive({ organization: link.org });
             return;
         }
+        if (link.kind === 'quote' && !orgRead) { appLinkWaitRef.current = organization.id; return; }   // the org's switches decide whether Quotes opens
         doneWithAppLink();
+        if (link.kind === 'quote' && tabClosedRef.current('quotes')) { setUndoToast({ error: tabClosedRef.current('quotes') }); return; }
         if (link.kind === 'tasks') { setActiveTab('tasks'); return; }
         if (link.kind === 'pipeline') { setActiveTab('pipeline'); return; }
         if (link.kind === 'notifications') { setProfileTabAsk('notifications'); setShowProfilePanel(true); return; }
@@ -1146,7 +1145,7 @@ loadMyProfile(organization?.id || null);
                 setActiveTab('quotes');
             }
         })().catch(() => { if (stillOrg(askedOrg)) { keepAppLink(link); setUndoToast({ error: APP_LINK_WORDS.unread }); } });
-    }, [clerkUser, organization?.id, roleKnown, orgListLoaded]);   // eslint-disable-line react-hooks/exhaustive-deps
+    }, [clerkUser, organization?.id, roleKnown, orgListLoaded, orgRead]);   // eslint-disable-line react-hooks/exhaustive-deps
 
 
     const toggleAccountExpanded = (accountId) => {
@@ -1568,48 +1567,14 @@ loadMyProfile(organization?.id || null);
 
     const handleLogout = () => signOut();
 
-    // Redirect away from leads tab if leads is disabled — must be before early returns
+    // The tab asked for, brought to the one drawn (tabRule.js): a tab this org does not give the member, or a Dispatcher's
+    // first landing — once; after it Home is theirs to choose. Decided on this org's role and settings only.
     useEffect(() => {
-        if (settings.leadsEnabled === false && activeTab === 'leads') {
-            setActiveTab('home');
-        }
-    }, [settings.leadsEnabled]);
-
-    // Redirect away from quotes tab if quotes is disabled
-    useEffect(() => {
-        if (settings.quotesEnabled === false && activeTab === 'quotes') {
-            setActiveTab('home');
-        }
-    }, [settings.quotesEnabled]);
-
-    // Who may see Dispatch is ONE rule (canUseDispatch, §0.152): the module on, and
-    // a role that runs it — a sales rep only where the org lets reps use Dispatch.
-    // It runs when the switches or the role change; nobody is on the tab before the
-    // settings load, because the tab is not offered until the rule says yes.
-    // Decided on THIS org's role and settings only (state §0.174): in the render of
-    // a switch the role reads as a rep until the new org's profile loads
-    // (roleKnown), and the settings are the defaults — Dispatch off — until its
-    // settings load (settingsOrgId). Deciding then sent anyone on Dispatch to Home.
-    useEffect(() => {
-        if (!roleKnown || settingsOrgId !== activeOrgId) return;
-        if (activeTab === 'dispatch' && !canUseDispatch(userRole, settings)) {
-            setActiveTab('home');
-        }
-    }, [settings.dispatchEnabled, settings.repsCanUseDispatch, userRole, roleKnown, settingsOrgId]);   // eslint-disable-line react-hooks/exhaustive-deps
-
-    // A Dispatcher lands on Dispatch — the FIRST time the rule says they may use it
-    // (the role from Clerk AND the org's settings loaded with the module on), and
-    // only from Home; after that the tabs are theirs to choose (the CRM is theirs to
-    // read). Not keyed on the settings hook's old ready flag (a ref, gone with the
-    // autosave in §0.170): a ref never re-runs an effect — the first cut landed
-    // against the default settings (module off), marked itself done and never
-    // tried again.
-    const dispatcherLandedRef = useRef(false);
-    useEffect(() => {
-        if (dispatcherLandedRef.current || !isDispatcher(userRole) || !canUseDispatch(userRole, settings)) return;
-        dispatcherLandedRef.current = true;
-        if (activeTab === 'home') setActiveTab('dispatch');
-    }, [userRole, settings.dispatchEnabled]);   // eslint-disable-line react-hooks/exhaustive-deps
+        if (!orgRead) return;
+        // Only over the tab this render was asked for: a link's own move in the same commit stands.
+        if (activeTab !== askedTab) setActiveTab(now => (now === askedTab ? activeTab : now));
+        if (landsOnDispatch(userRole, settings)) setDispatchLanded(true);
+    }, [orgRead, askedTab, activeTab, userRole, settings]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     // Redirect any user who had 'opportunities' stored in localStorage to 'pipeline'
     useEffect(() => {
@@ -1683,6 +1648,8 @@ loadMyProfile(organization?.id || null);
         setActiveTab(arrival.tab);
     }, [setActiveTab, setViewingRep, setActivePipelineId]);
     const navigateTo = React.useCallback((tab, opts) => {
+        const closed = tabClosedRef.current(tab);
+        if (closed) { setPressNotices(list => (list.some(n => n.words === closed) ? list : [...list, pressNoticeOf('Not opened', closed)])); return false; }
         const move = pendingMoveOf(tab, opts, requestOrg());
         if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirty && tab !== activeTab) {
             setPendingNavTab(move);
@@ -2129,6 +2096,11 @@ loadMyProfile(organization?.id || null);
             )}
 
             <nav className="nav-tabs">
+                {/* None until whose session this is and their org's settings were read: a Technician has their jobs alone. */}
+                {orgRead && isTechnician(userRole) && (
+                    <button className="nav-tab active" onClick={() => navigateTo('dispatch')}>MY JOBS</button>
+                )}
+                {orgRead && !isTechnician(userRole) && (<>
                 <button 
                     className={`nav-tab ${activeTab === 'home' ? 'active' : ''}`}
                     onClick={() => navigateTo('home')}
@@ -2231,6 +2203,7 @@ loadMyProfile(organization?.id || null);
                         👁 {isReadOnly ? 'View Only Mode' : 'CRM view only'}
                     </div>
                 )}
+                </>)}
             </nav>
 
             {/* Every tab is the active org's (state §0.173): an org switch remounts
@@ -2289,6 +2262,10 @@ loadMyProfile(organization?.id || null);
                 <ErrorBoundary tabName="Dispatch">
                     <ListsGate {...gate} lists={listsOf('dispatch')}><DispatchTab /></ListsGate>
                 </ErrorBoundary>
+            )}
+
+            {isTechnician(userRole) && !canUseDispatch(userRole, settings) && (
+                <div className="tab-page" style={{ padding: '3rem 1.5rem', textAlign: 'center', color: T.inkMid, fontSize: 14, fontFamily: T.sans }}>{TECH_DISPATCH_OFF}</div>
             )}
 
             {activeTab === 'documents' && (

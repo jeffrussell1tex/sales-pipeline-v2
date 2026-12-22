@@ -70,7 +70,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 53 | Scoped run and dev push 5 (after Typed lists) | Jeff | — | 1 |
 | 54 | Decisions: owners, managers and pipeline scope | Jeff | — | 5 |
 | 55 | Decisions: members and profiles | Jeff | — | 6 |
-| 56 | App shell: profile panel, loads and org switch | Claude | L | 19 |
+| 56 | App shell: profile panel, loads and org switch — **built 22 Dec (§0.400-§0.402; harness deferred; not pushed; one question left for Jeff, "Left by §0.400-§0.402" (a))** | Claude | L | 19 |
 | 57 | Layers, Escape, popovers and draggable windows | Claude | L | 18 |
 | 58 | Bell, badges and the Notifications tab | Claude | M | 9 |
 | 59 | Members server: users.mjs saves, emails and Clerk sync | Claude | L | 19 |

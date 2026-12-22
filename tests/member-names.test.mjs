@@ -406,7 +406,7 @@ test('the screens: the profile panel sends what changed, shows a refusal and tak
     // list find "me" by it (u.name === currentUser) — currentUser is the profile's name.
     assert.ok(h.includes('        settings, setSettings, currentUser, userRole, clerkUser, isMobile,'),
         'REGRESSION: a rename from the panel leaves the roster on the old name — every "me" lookup by name finds nobody until a reload');
-    assert.ok(h.includes("    useEffect(() => { setProfileError(''); }, [showProfilePanel, activeOrgId]);"), 'a refusal goes with its panel and its org');
+    assert.ok(h.includes("    useEffect(() => { if (!showProfilePanel) setProfileError(''); }, [showProfilePanel]);") && h.includes("    useEffect(() => { setProfileError(''); }, [activeOrgId]);"), 'a refusal goes with its panel and its org');
     assert.ok(h.includes('{profileError && <div role="alert"'), 'and it is shown');
 
     const s = code(read('src/Tabs/settings/people/UsersDetail.jsx'));

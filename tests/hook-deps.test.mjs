@@ -7,7 +7,7 @@
 // before's, and null on a mount's first render:
 //   - the deals load ran with getQuarter null on a remount with Clerk already
 //     loaded (Vite's Fast Refresh): "getQuarter is not a function" and no deals
-//     until the next load (observed in §0.174's red checks; state §9);
+//     until the next load (observed in §0.174's red checks; state §9; it works no quarter out since §0.400);
 //   - the contact delete check read the deals of the render before — a deal saved
 //     in the last render did not block it;
 //   - softDelete read the toast of the render before, so a second delete within
@@ -106,11 +106,14 @@ test('the one hook handed a fresh object is handed one: useMerge, its names read
         ['currentUser', 'loadAccounts', 'loadActivities', 'loadContacts', 'loadOpportunities', 'loadTasks', 'offerUndo', 'setAccounts', 'setContacts'], 'REGRESSION: the scan reads past useMerge');
 });
 
-test('the deals load reads getQuarter when its answer lands', () => {
+test('the deals load takes nothing from App: each deal lands as the server stores it, no quarter made for one with none — RUN', async () => {
     const src = read('src/hooks/useOpportunities.js');
     assert.ok(src.includes('    const { addAudit, showConfirm, softDelete, setUndoToast } = deps;'), 'the hook\'s top copies no quarter helper');
     const load = src.slice(src.indexOf("const loadOpportunities = () => readList('opportunities', {"), src.indexOf('// Deleting deals (state §0.178)'));
-    assert.ok(load.includes('take: (loadedOpps) => {') && load.indexOf('const { getQuarter, getQuarterLabel } = deps;') > load.indexOf('take: (loadedOpps) => {'), 'read in the answer, not before the request');
+    const sets = [];
+    const loadDeals = new Function('readList', 'dbFetch', 'loadGen', 'deps', 'setOpportunities', `${load}\nreturn loadOpportunities;`)((_n, o) => o.take([{ id: 'd1', arr: '5', forecastedCloseDate: '2026-11-10', closeQuarter: null, probability: null }, { id: 'd2', closeQuarter: 'FY2026 Q2' }]), null, { current: 0 }, {}, (v) => sets.push(v));
+    loadDeals();
+    assert.deepEqual(sets, [[{ id: 'd1', arr: 5, implementationCost: 0, forecastedCloseDate: '2026-11-10', closeQuarter: null, probability: null }, { id: 'd2', arr: 0, implementationCost: 0, closeQuarter: 'FY2026 Q2', probability: null }]], 'REGRESSION: a quarter written into the copy, from the fiscal year as the settings held it when the deals landed');
 });
 
 test('the contact delete check reads the deals as they are now', () => {
