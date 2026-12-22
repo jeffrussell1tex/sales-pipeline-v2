@@ -294,8 +294,8 @@ test('every call site hands the engine the shared payload: deals, leads (both en
     assert.ok(fn > 0 && hook > fn && fire > hook && fire < handlerAt, 'task.completed: the webhook and the rules, in one function');
     assert.equal(tasks.split('taskCompleted(orgId, ').length - 1, 3, 'defined once, called by the edit and the create alone');
     // an edit: the first flip of the flag, before its 200
-    const gate = tasks.indexOf('            if (!wasCompleted && upserted.completed) await taskCompleted(orgId, upserted);');
-    const ret  = tasks.indexOf("return { statusCode: 200, headers, body: JSON.stringify({ task: !wasCompleted && upserted.completed ? await asItStands(tasks, upserted, orgId, mayReadTask) : upserted }) };");   // moved pin (§0.358): as it stands once its rules ran
+    const gate = tasks.indexOf('            if (firstDone) await taskCompleted(orgId, upserted);');
+    const ret  = tasks.indexOf("return { statusCode: 200, headers, body: JSON.stringify({ task: firstDone ? await asItStands(tasks, upserted, orgId, mayReadTask) : upserted }) };");   // moved pin (§0.358): as it stands once its rules ran; the first flip claimed in the write since §0.396 (tests/log-writes.test.mjs LW3)
     assert.ok(gate > handlerAt && ret > gate, 'task.completed fires once, on the first flip');
     // a create: a task made already done, never a delete's Undo — after the refusals, before its 201 (§0.339)
     const made = tasks.indexOf('            if (inserted.completed && data.restore !== true) await taskCompleted(orgId, inserted);');

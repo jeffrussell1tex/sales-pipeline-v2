@@ -700,6 +700,7 @@ const SERVER_UTC_DAY = [
     { file: /[\\/]opportunities\.mjs$/,   line: /const createdDayOf = \(d\) => \(isDay\(d\?\.createdDate\) \? d\.createdDate : new Date\(\)\.toISOString\(\)\.slice\(0, 10\)\);/, count: 1, why: SERVER_4_2 + ' (pinned as it stands by tests/five-findings.test.mjs)' },
     { file: /[\\/]opportunities\.mjs$/,   line: /const importDate = new Date\(\)\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]opportunities\.mjs$/,   line: /^\s*const serverDay = now\.slice\(0, 10\);$/, count: 1, why: SCREEN_DAY + ' (a stage move\'s and a close-date move\'s; `now` is the instant\'s text, bound the line before)' },
+    { file: /[\\/]tasks\.mjs$/,           line: /^const dayNow = \(\) => new Date\(\)\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: SERVER_4_2 + ' (a completion that names no day; every screen names one)' },
     { file: /[\\/]pipeline-alerts\.mjs$/, line: /const todayStr = today\.toISOString\(\)\.split\('T'\)\[0\];/, count: 1, why: SERVER_4_2 },
     { file: /[\\/]report-prompt\.mjs$/,   line: /const today = DAY_RE\.test\(body\.today \|\| ''\) \? body\.today : new Date\(\)\.toISOString\(\)\.slice\(0, 10\);/, count: 1, why: 'a request that sends no day of its own' },
     { file: /[\\/]task-reminders\.mjs$/,  line: /^\s*return now\.toISOString\(\)\.slice\(0, 10\);$/, count: 1, why: ZONE_FALLBACK },

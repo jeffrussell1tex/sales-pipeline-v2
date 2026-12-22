@@ -501,7 +501,7 @@ test('THE GUARD: every ownerDecided hands in the RAW body, its entity, the calle
 test('THE GUARD: each refusal is answered before the row is written, and the decided pair goes onto the row written', () => {
     const pins = {
         opportunities: ['const refusal = ownerAnswer(owner, headers);', 'if (refusal) return refusal;', 'if (owner.write) Object.assign(clean, owner.write);'],
-        tasks: ['const refusal = ownerAnswer(owner, headers);', 'if (refusal) return refusal;', 'if (owner.write) Object.assign(clean, owner.write);'],
+        tasks: ['const refusal = ownerAnswer(owner, headers);', 'if (refusal) return refusal;', 'Object.entries({ ...clean, ...(owner.write || {}) })'],
         leads: ['const refusal = ownerAnswer(owner, headers);', 'if (refusal) return refusal;', 'if (owner.write) Object.assign(clean, owner.write);'],
         contacts: ['const refusal = ownerAnswer(owner, headers);', 'if (refusal) return refusal;', 'if (owner.write) Object.assign(clean, owner.write);'],
         accounts: ['const refusal = ownerAnswer(owner, headers);', 'if (refusal) return refusal;', 'Object.assign(mergedPut, owner.write)'],

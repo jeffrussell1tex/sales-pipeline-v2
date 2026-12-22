@@ -155,9 +155,10 @@ test('the deal window: an edit leaves out an untouched Account (and its Site Nam
 
 test('THE GUARD (the fix review): the activities PUT keeps both contact columns as stored when the body names neither — sanitize rebuilds contactId from the list', () => {
     const s = code(read('netlify/functions/activities.mjs'));
-    const at = s.indexOf("            if (!('contactIds' in data) && !('contactId' in data)) { delete updateData.contactIds; delete updateData.contactId; }");
-    assert.ok(s.includes('const { id, ...updateData } = clean;') && at > s.indexOf('const { id, ...updateData } = clean;'), 'after the row is built');
-    assert.ok(at < s.indexOf('set: { ...updateData, updatedAt: new Date() }'), 'before the write');
+    // Moved in §0.396: only the columns the body names are written, the two as one (tests/log-writes.test.mjs LW4 runs it).
+    const pair = "            if (written.has('contactIds') || written.has('contactId')) written.add('contactIds').add('contactId');\n";
+    const at = s.indexOf(pair);
+    assert.ok(at > 0 && at < s.indexOf("filter(([k]) => k !== 'id' && k !== 'author' && written.has(k))"), 'before the row is built');
 });
 
 test('THE GUARD (the re-check): the activities POST reads an empty contact list beside a contactId as that one contact; the deals list is read again after a CSV that named an account', () => {

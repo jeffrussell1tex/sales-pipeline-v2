@@ -276,7 +276,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     const a = fn('activities');
     assert.ok(a.includes('const linked = await checkLinks(ACTIVITY_LINKS, data, null, orgId);'));
     assert.ok(at(a, 'if (forbiddenPut) return forbiddenPut;', 'const linked = await checkLinks(ACTIVITY_LINKS, data, target, orgId);'));
-    assert.ok(a.includes('const relinked = sanitize({ ...base, ...data, ...linked.set });'), 'contactId follows its list');
+    assert.ok(a.includes('const clean = sanitize({ ...base, ...data, ...linked.set });'), 'contactId follows its list');
     const t = fn('tasks');
     assert.ok(t.includes('const linked = await checkLinks(TASK_LINKS, data, null, orgId);'));
     assert.ok(t.includes('const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };'), 'E2: a new task stores the survivor (the review, tests S6; its owner by the owner rule, §0.365)');
@@ -333,7 +333,7 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
     assert.equal(count(fn('tasks'), 'Object.assign(data, linked.set);'), 1);
     assert.equal(count(fn('opportunities'), 'Object.assign(data, people.set);'), 1);
     assert.ok(fn('opportunities').includes('const named = { ...data, ...people.set };'), "a new deal's contacts, the survivor of one merged away");
-    assert.ok(fn('activities').includes("for (const k of Object.keys(relinked)) if (k !== 'id' && k in updateData) { clean[k] = relinked[k]; updateData[k] = relinked[k]; }"), 'an activity update stores the survivor, contactId with its list');
+    assert.ok(fn('activities').includes('const clean = sanitize({ ...base, ...data, ...linked.set });'), 'an activity update stores the survivor, contactId with its list');
     const dc = fn('dispatch-customers');
     assert.ok(dc.includes('if (CUSTOMER_LINKS.some((l) => l.key in data)) {'), "a customer update naming its account is asked — or another of its links (§0.201)");
     // Reversed in §0.290: the create reads no customer it would write over; every account it names is asked whether another

@@ -50,7 +50,7 @@ const screen = (answers) => {
     const did = { sent: [], toasts: [], undo: null, confirms: [] };
     const env = {
         showConfirm: (msg, cb) => { did.confirms.push(msg); did.pending = cb(); },
-        requestOrg: () => 'org_A', stillOrg: (o) => o === 'org_A',
+        requestOrg: () => 'org_A', stillOrg: (o) => o === (did.org || 'org_A'),
         setUndoToast: (t) => { did.toasts.push(typeof t === 'function' ? t({}) : t); },
         softDelete: (label, now, restore) => { now(); did.undo = { label, restore }; },
         dbWrite: async (url, opts = {}) => {
@@ -167,6 +167,25 @@ test('§0.273 RUN activities: gone is off, nothing said, no Undo; no code put ba
     assert.equal(r.did.sent.length, before, 'nothing sent under its own Undo');
     assert.deepEqual(said(r.did).slice(-1), ['Not deleted — "Call" is still being restored by its Undo. Try again in a moment.']);
     post.resolve([201, {}]); await undoing;
+});
+
+test('§0.396 RUN tasks, activities: an Undo takes the row as the server put it back — an owner gone from the org, a contact merged since — and never into another org', async () => {
+    for (const [run, list, url, key, id] of [[runTask, 'tasks', /tasks$/, 'task', 'id_t1'], [runAct, 'acts', /activities$/, 'activity', 'id_a1']]) {
+        const back = { id, title: 'As stored', ownerId: null, contactId: 'kept' };
+        const undo = async (answer, org, meanwhile) => {
+            const r = await run([['POST', url, answer]]);
+            r.del(id); await r.did.pending;
+            const undoing = r.did.undo.restore();
+            if (meanwhile) r[list].v = r[list].v.map((x) => (x.id === id ? { ...x, ...meanwhile } : x));
+            r.did.org = org;
+            await undoing;
+            return r[list].v.find((x) => x.id === id);
+        };
+        assert.deepEqual(await undo([201, { [key]: back }]), back, `REGRESSION: ${key} — the screen keeps an owner and a link the server did not store`);
+        assert.equal((await undo([201, {}])).title, key === 'task' ? 'Call Acme' : undefined, 'an answer with no row keeps the screen\'s');
+        assert.notDeepEqual(await undo([201, { [key]: back }], 'org_B'), back, 'another org since: left alone');
+        assert.equal((await undo([201, { [key]: back }], undefined, { title: 'Edited' })).title, 'Edited', 'REGRESSION: an edit saved while the Undo was out was put back on screen');
+    }
 });
 
 // ── deals (no Undo) ──

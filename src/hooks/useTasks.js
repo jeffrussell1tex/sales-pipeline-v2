@@ -83,6 +83,8 @@ export function useTasks(deps) {
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(restoreBody(task, r.data)),
                     });
+                    // The row as the server put it back (state §0.396): an owner no longer in the org, a link to a record merged since.
+                    if (rr.ok && stillOrg(askedOrg) && rr.data?.task) setTasks(prev => prev.map(t => (t === task ? rr.data.task : t)));   // the copy this Undo put back alone: one edited meanwhile stands
                     // Already stored (a 409 'idInUse') is back; one whose answer proves nothing is kept, said as maybe (§0.261).
                     if (rr.ok || rr.landed || !stillOrg(askedOrg)) return;
                     if (rr.unknown) { setUndoToast({ error: maybeSaid('The task', 'restored', rr.error) }); return; }

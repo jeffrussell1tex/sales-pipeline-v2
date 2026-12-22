@@ -4,6 +4,7 @@ import { eq, asc, and, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
+import { emailEnvelopeOf } from '../../src/utils/activityView.js';
 import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a delete's Undo puts the created date back (state §0.317)
 import {
     serverErrorBody, writeAudit, getCallerId, assertOwnership,
@@ -30,6 +31,15 @@ const ACTIVITY_LINKS = [
     { key: 'contactIds', kind: 'contact', shape: 'many', heldFrom: ['contactIds', 'contactId'] },
     { key: 'contactId', kind: 'contact', heldFrom: ['contactId', 'contactIds'] },
 ];
+
+// The From, To, Cc and Message-ID a logged email carries, as a delete's Undo sends them back (state §0.396): a restore's
+// alone — sanitize leaves them out, so no other save writes one. None stays none.
+const envelopeBack = (d) => {
+    const e = emailEnvelopeOf(d);
+    return { emailFrom: e.from || null, emailTo: d.emailTo == null ? null : e.to, emailCc: d.emailCc == null ? null : e.cc, emailMessageId: e.messageId || null };
+};
+// A contact list named blank is an empty one (state §0.396): read as unnamed, it became the first contact alone.
+const blankContacts = (d) => { if ('contactIds' in d && (d.contactIds === '' || d.contactIds === null)) d.contactIds = []; };
 
 async function rescoreLead(orgId, leadId) {
     if (!leadId) return;
@@ -126,6 +136,7 @@ export const handler = async (event) => {
             // restore reads none.
             const created = data.restore === true ? restoredCreated(data.createdAtText) : null;
             if (created?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: created.error, field: 'createdAtText' }) };
+            blankContacts(data);
             // An older activity holds its one contact in contactId with an empty list, and a delete's
             // Undo re-posts it as the list read it: that is the one contact, not none — sanitize builds
             // contactId from the list (§0.198, the re-check). A PUT that sends an empty list still clears.
@@ -144,7 +155,7 @@ export const handler = async (event) => {
                 member: restoring && sentOwner ? await rosterUserById(sentOwner, orgId) : null,
             });
             if (owner.refused) return { statusCode: owner.refused.status, headers, body: JSON.stringify({ error: owner.refused.error, field: owner.refused.field }) };
-            const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
+            const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write, ...(restoring ? envelopeBack(data) : {}) };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(activities).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: activities.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -157,6 +168,7 @@ export const handler = async (event) => {
         if (event.httpMethod === 'PUT') {
             const data = JSON.parse(event.body);
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
+            blankContacts(data);
             // PUT is strictly an update: unknown ids 404 instead of silently creating.
             // The stored row is read whole and the update built over it (state
             // §0.169): sanitize() builds a FULL row, so a body naming three fields
@@ -169,13 +181,6 @@ export const handler = async (event) => {
             // A body naming only the legacy single contactId means that contact: the
             // stored contactIds must not override it in the merge.
             const base = ('contactId' in data && !('contactIds' in data)) ? { ...target, contactIds: undefined } : target;
-            const clean = sanitize({ ...base, ...data });
-            const { id, ...updateData } = clean;
-            // A body that names neither contact column keeps both as stored, the pair exactly:
-            // sanitize rebuilds contactId from the list, and an older activity holds its one contact
-            // in contactId with an empty list — a Notes-only edit that left the contacts out erased
-            // it (§0.198's pre-ship round: Log Activity leaves untouched contacts out of an edit).
-            if (!('contactIds' in data) && !('contactId' in data)) { delete updateData.contactIds; delete updateData.contactId; }
             // Object-level authorization. Previously selected activities.repName,
             // which is not a column on this table -- the column is `author`. As
             // with contacts.createdBy, db.select({ owner: undefined }) THREW, so
@@ -189,20 +194,21 @@ export const handler = async (event) => {
             // through sanitize, which derives contactId from the list.
             const linked = await checkLinks(ACTIVITY_LINKS, data, target, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
-            if (Object.keys(linked.set).length) {
-                const relinked = sanitize({ ...base, ...data, ...linked.set });
-                for (const k of Object.keys(relinked)) if (k !== 'id' && k in updateData) { clean[k] = relinked[k]; updateData[k] = relinked[k]; }
-            }
+            const clean = sanitize({ ...base, ...data, ...linked.set });
             // Who logged it never changes (state §0.369): the body's author text is not read — the stored author stands —
             // and an owner id naming another member is refused, nothing written.
             const keptOwner = activityOwnerOf({ sent: data, stored: target });
             if (keptOwner.refused) return { statusCode: keptOwner.refused.status, headers, body: JSON.stringify({ error: keptOwner.refused.error, field: keptOwner.refused.field }) };
-            clean.author = target.author ?? null; clean.ownerId = target.ownerId ?? null;
-            delete updateData.author; delete updateData.ownerId;
+            // Only what the body names is written (state §0.396): the rest of the row as read would put back what a teammate's save, or a
+            // merge, wrote since. The contacts are one pair: a body naming neither column keeps both as stored — sanitize
+            // rebuilds contactId from the list, and an older activity holds its one contact in contactId with an empty list
+            // (§0.198's pre-ship round) — one naming either writes both.
+            const written = new Set(Object.keys(data));
+            if (written.has('contactIds') || written.has('contactId')) written.add('contactIds').add('contactId');
+            const fields = Object.fromEntries(Object.entries(clean).filter(([k]) => k !== 'id' && k !== 'author' && written.has(k)));
             const mine = await ownerWriteFilter({ table: activities, entity: 'activity', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const [upserted] = await db.insert(activities).values({ ...clean, orgId })
-                .onConflictDoUpdate({ target: activities.id, setWhere: and(eq(activities.orgId, orgId), mine), set: { ...updateData, updatedAt: new Date() } })
-                .returning();
+            const [upserted] = await db.update(activities).set({ ...fields, updatedAt: new Date() })
+                .where(and(eq(activities.id, data.id), eq(activities.orgId, orgId), mine)).returning();
             if (!upserted) return await missedWrite({ table: activities, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Activity not found in your organization' }) } });
             if (upserted.leadId) { try { await rescoreLead(orgId, upserted.leadId); } catch (e) { console.warn('lead rescore (put) failed:', e.message); } }
             // The deal it names now, and the one it named before when the edit moved it.

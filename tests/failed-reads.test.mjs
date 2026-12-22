@@ -234,8 +234,8 @@ test("a lead is never scored by the default rules, or as having no activity, whe
     // The activity itself has landed: it answers as made, edited or deleted, and its lead is not written — the org's rules
     // unread, its activities unread, or scoring off.
     const ACT = { id: 'x9', leadId: 'l1', ownerId: 'usr_me', type: 'Call', notes: 'n' };
-    const press = { POST: [{ method: 'POST', body: ACT }, 201, 'insert activities'], PUT: [{ method: 'PUT', body: { ...ACT, notes: 'n2' } }, 200, 'insert activities'], DELETE: [{ method: 'DELETE', qs: { id: 'x9' } }, 200, 'delete activities'] };
-    const ofLead = (op) => ACTS(op) && G.ops.some((o) => o.table === 'activities' && /insert|delete/.test(o.kind));   // the read that follows the write
+    const press = { POST: [{ method: 'POST', body: ACT }, 201, 'insert activities'], PUT: [{ method: 'PUT', body: { ...ACT, notes: 'n2' } }, 200, 'update activities'], DELETE: [{ method: 'DELETE', qs: { id: 'x9' } }, 200, 'delete activities'] };
+    const ofLead = (op) => ACTS(op) && G.ops.some((o) => o.table === 'activities' && /insert|update|delete/.test(o.kind));   // the read that follows the write
     for (const [m, [r, status, wrote]] of Object.entries(press)) {
         for (const [what, fails, extra] of [['rules', SETTINGS_ROW, {}], ['activities', ofLead, {}], ['off', null, { leadScoring: { enabled: false } }], ['read', null, {}]]) {
             const x = await run(activities, 'activities', r, 'Admin', fails, { ...rows, activities: [ACT], settings: [{ orgId: 'org_a', extra }] });

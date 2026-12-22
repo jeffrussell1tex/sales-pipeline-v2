@@ -253,12 +253,10 @@ test('HANDLERS: an activity\'s edit keeps who logged it — its author text neve
     let edit;
     try { edit = await run('activities', { method: 'PUT', body: { id: 'x1', notes: 'Called back', author: 'Mallory', ownerId: 'usr_me' }, table: 'activities', row: stored }); } finally { G.sql = wasSql; }
     assert.equal(edit.status, 200, JSON.stringify(edit.body));
-    const upsert = G.ops.find((o) => o.kind === 'insert' && o.table === 'activities')?.sql?.();
-    const setPart = (String(upsert?.text || '').split(/do update set/i)[1] || '').split(/ where /i)[0];
+    const write = G.ops.find((o) => o.kind === 'update' && o.table === 'activities');   // moved in §0.396: an update of what the body names
+    const setPart = (String(write?.sql?.().text || '').split(/ set /i)[1] || '').split(/ where /i)[0];
     assert.ok(setPart.includes('"notes"') && !setPart.includes('"author"') && !setPart.includes('"owner_id"'), `REGRESSION (§0.369): an edit's update writes who logged it from the body — ${setPart}`);
-    // The upsert's row (the engine records its values): the stored pair as filed — never the body's text, never restamped.
-    const vals = G.ops.filter((o) => o.kind === 'insert' && o.table === 'activities').flatMap((o) => flat(o.given));
-    assert.ok(vals.length === 1 && vals[0].notes === 'Called back' && vals[0].author === 'Me Rep (as filed)' && vals[0].ownerId === 'usr_me', `the stored pair kept — ${JSON.stringify(vals)}`);
+    assert.ok(!G.ops.some((o) => o.kind === 'insert' && o.table === 'activities'), 'the stored pair stands: nothing written over it');
     const moved = await run('activities', { method: 'PUT', body: { id: 'x1', ownerId: 'usr_bob' }, table: 'activities', row: stored });
     assert.deepEqual([moved.status, moved.body.error, moved.wrote], [400, ACTIVITY_OWNER_WORDS.moved, 0], JSON.stringify(moved.body));
     const undo = await run('activities', { body: { ...ACTIVITY, id: 'n1', restore: true, ownerId: 'usr_off', author: 'Old Name' }, table: 'activities' });

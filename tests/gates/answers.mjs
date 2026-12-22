@@ -985,6 +985,7 @@ export const ANSWERS = {
             ["a pick taking the owner off the caller's record, from an owner it no longer has (§0.366)", "409 409 409 disp tech ro unk out"],
             ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
             ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
+            ["a task done for the first time (§0.396)", "200 200 200 disp tech ro unk out"],
             ["a delete's Undo of a task whose owner is deactivated", "201 201 201 disp tech ro unk out"],
         ],
         also: {

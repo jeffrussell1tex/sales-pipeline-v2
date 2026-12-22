@@ -220,7 +220,7 @@ test('tasks.mjs PUT merges the stored row before sanitize — a partial PUT must
 for (const [file, merge, why] of [
     ['accounts',     'const clean = sanitize({ ...prior, ...data });',                 'a body naming three fields blanked the rest, the territory among them'],
     ['contacts',     'const clean = sanitize({ ...target, ...data });',                'a body naming three fields blanked the rest'],
-    ['activities',   'const clean = sanitize({ ...base, ...data });',                  'a body naming three fields blanked the rest, the linked contacts among them'],
+    ['activities',   'const clean = sanitize({ ...base, ...data, ...linked.set });',   'a body naming three fields blanked the rest, the linked contacts among them'],
 ]) {
     test(`${file}.mjs PUT merges the stored row before sanitize — ${why}`, () => {
         const src = readFileSync(new URL(`../netlify/functions/${file}.mjs`, import.meta.url), 'utf8');

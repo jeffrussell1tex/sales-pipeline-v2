@@ -1,6 +1,6 @@
 import { db } from '../../db/index.js';
 import { tasks } from '../../db/schema.js';
-import { eq, asc, and, getTableColumns } from 'drizzle-orm';
+import { eq, asc, and, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth, requireRole, canSeeAll, isReadOnly, requireWrite } from './auth.mjs';
 import { crmReadScope } from '../../src/utils/roles.js';
 import { restoredCreated } from '../../src/utils/restoredCreated.js';
@@ -8,6 +8,7 @@ import { createdAtTextOf, createdAtWrite } from './_restoredAt.mjs';   // a dele
 import { dispatchWebhook } from './webhooks.mjs';
 import { dispatchAutomations } from './dispatch-automations.mjs';
 import { taskEventData } from '../../src/utils/automationEvents.js';
+import { statusOf } from '../../src/utils/taskStatus.js';
 import {
     serverErrorBody, writeAudit, getCallerId, assertOwnership,
     ambiguousOwnerResponse,
@@ -27,8 +28,11 @@ const TASK_LINKS = [
     { key: 'contactId', kind: 'contact', heldFrom: ['contactId', 'contacts'] },
 ];
 
+// The day a task is dated where a request makes it done and names none — every screen names its member's own (state §0.396).
+const dayNow = () => new Date().toISOString().slice(0, 10);
+
 // A task done for the first time: its webhook and the org's rules (state §0.124), once — an edit's first flip of the
-// completed flag, or a task made already done (state §0.339; Jeff, 7 Dec: "Add it to 4c").
+// completed flag (claimed in its write, state §0.396), or a task made already done (state §0.339; Jeff, 7 Dec: "Add it to 4c").
 async function taskCompleted(orgId, row) {
     await dispatchWebhook(orgId, 'task.completed', {
         id:             row.id,
@@ -71,12 +75,12 @@ export const handler = async (event) => {
         reminderTime:  d.reminderTime  || null,
         assignedTo:    d.assignedTo    || null,
         priority:      d.priority      || null,
-        status:        d.status        || null,
+        status:        statusOf(d),   // blank: Open, or Completed where the flag is set — the column holds none (state §0.396)
         completed:     d.completed     ?? false,
         completedDate: d.completedDate || null,
         opportunityId: d.opportunityId || null,
         contactId:     d.contactId     || null,
-        contacts:      d.contacts      ?? null,
+        contacts:      Array.isArray(d.contacts) ? d.contacts : null,   // a blank names none; any other non-list is refused (checkLinks)
         accountId:     d.accountId     || null,
         relatedTo:     d.relatedTo     || null,
     });
@@ -128,6 +132,7 @@ export const handler = async (event) => {
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;
             const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
+            if (newRow.completed && !newRow.completedDate && data.restore !== true) newRow.completedDate = dayNow();   // the day is what says it was done once (below)
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             const [inserted] = await db.insert(tasks).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: tasks.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
@@ -167,7 +172,6 @@ export const handler = async (event) => {
             const linked = await checkLinks(TASK_LINKS, data, existing, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             Object.assign(data, linked.set);
-            const wasCompleted = existing?.completed === true;
 
             // The payload is sanitized OVERLAID ON THE STORED ROW (the
             // leads/users merge pattern): a key sent is applied — including an
@@ -186,18 +190,31 @@ export const handler = async (event) => {
             const owner = await ownerDecided({ entity: 'task', sent: data, stored: existing, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole) });
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;
-            if (owner.write) Object.assign(clean, owner.write);
-            const { id, ...updateData } = clean;
+            // Only what the body names is written, with what was decided of it — its links (set above) and its owner (state §0.396):
+            // the rest of the row as read would put back a teammate's Complete, or a link a merge moved, landed since.
+            const written = new Set([...Object.keys(data), ...Object.keys(owner.write || {})]);
+            // A blank day never empties the one stored (the review of §0.396): a screen loaded before a teammate's Complete reopens it
+            // naming none, and the day is what says the task was done once.
+            if (!clean.completedDate) written.delete('completedDate');
+            const fields = Object.fromEntries(Object.entries({ ...clean, ...(owner.write || {}) }).filter(([k]) => k !== 'id' && written.has(k)));
             const mine = await ownerWriteFilter({ table: tasks, entity: 'task', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const [upserted] = await db.insert(tasks).values({ ...clean, orgId })
-                .onConflictDoUpdate({ target: tasks.id, setWhere: and(eq(tasks.orgId, orgId), mine), set: { ...updateData, updatedAt: new Date() } })
-                .returning();
+            const write = db.update(tasks).set({ ...fields, updatedAt: new Date() }).where(and(eq(tasks.id, data.id), eq(tasks.orgId, orgId), mine)).returning();
+            // The first completion claimed in the write's own batch, as a lead's conversion is (state §0.343, §0.396): not done, and
+            // holding no day it was done — a reopened task keeps its day, so finishing it again runs nothing. Two presses at once:
+            // the second's claim waits on the first's and finds the task done.
+            const [claimed, [upserted]] = !existing.completed && clean.completed
+                ? await db.batch([
+                    db.update(tasks).set({ completed: true, completedDate: clean.completedDate || dayNow() }).where(and(eq(tasks.id, data.id), eq(tasks.orgId, orgId), mine, eq(tasks.completed, false), sql`nullif(btrim(${tasks.completedDate}), '') is null`)).returning({ id: tasks.id }),
+                    write,
+                ])
+                : [[], await write];
+            const firstDone = claimed.length > 0;
             if (!upserted) return await missedWrite({ table: tasks, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Task not found' }) } });
 
             // Webhook: task.completed — only fires the first time completed flips to true
-            if (!wasCompleted && upserted.completed) await taskCompleted(orgId, upserted);
+            if (firstDone) await taskCompleted(orgId, upserted);
 
-            return { statusCode: 200, headers, body: JSON.stringify({ task: !wasCompleted && upserted.completed ? await asItStands(tasks, upserted, orgId, mayReadTask) : upserted }) };
+            return { statusCode: 200, headers, body: JSON.stringify({ task: firstDone ? await asItStands(tasks, upserted, orgId, mayReadTask) : upserted }) };
         }
         if (event.httpMethod === 'DELETE') {
             if (event.queryStringParameters?.clear === 'true') {

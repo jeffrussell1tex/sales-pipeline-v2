@@ -168,7 +168,8 @@ test('an explicit completed:false still un-completes — field-present semantics
     assert.equal(res.statusCode, 200);
     const row = await rowOf('task_A_merge1');
     assert.equal(row.completed, false,       'a key sent as false must be applied');
-    assert.equal(row.completedDate, null,    'a key sent as null must clear the column');
+    // Moved in §0.396: the day it was done is kept — a stale screen names none, and the day says the task was done once.
+    assert.equal(row.completedDate, '2026-09-01', 'a blank day never empties the one stored');
     assert.equal(row.title, 'Renamed Task',  'other fields still survive');
     assert.equal(row.assignedTo, 'Someone',  'assignment untouched by the reopen');
 });

@@ -98,14 +98,16 @@ test('§0.275 THE GUARD: each single PUT writes its row only while still the cal
         const src = read(`netlify/functions/${f}.mjs`);
         const T = TABLE[f];
         assert.equal(src.split('assertOwnership({').length - 1, CHECKS[f], `${f}: ${CHECKS[f]} ownership checks — a new one gates a new write: give the write the owner filter and name it here`);
-        // The contacts PUT is an update since §0.389 (a contact deleted since the read is a 404, never written again).
-        assert.equal(src.split('onConflictDoUpdate(').length - 1, f === 'contacts' ? 0 : 1, `${f}: one upsert that updates — the single PUT's`);
+        // The contacts PUT is an update since §0.389, a task's and an activity's since §0.396 (one deleted since the read is a 404, never written again).
+        assert.equal(src.split('onConflictDoUpdate(').length - 1, ['contacts', 'tasks', 'activities'].includes(f) ? 0 : 1, `${f}: one upsert that updates — the single PUT's`);
         if (f === 'accounts') {
             // Its batch's claim is the guard: it holds the row, locked, until the batch ends — so its upsert's setWhere
             // could decide nothing (the proof's one survivor of 20 Nov, an equivalent mutant), and names the org alone.
             assert.ok(src.includes('wrote = await db.batch([\n                    ...placeHeld,\n                    ...nameHeld,\n                    ...claim,\n'), 'accounts: the batch opens with the claim — behind a place asked anew (§0.395) and a name asked anew (repointed §0.378: its lock and check first)');
         } else if (f === 'contacts') {
             assert.ok(src.includes('db.update(contacts).set({ ...updateData, updatedAt: new Date() })\n                .where(and(eq(contacts.id, data.id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))'), "contacts: the PUT's WHERE names the org, the owner filter, and not merged away (§0.389)");
+        } else if (f === 'tasks' || f === 'activities') {
+            assert.ok(src.replace(/\n\s*(?=\.)/g, '').includes(`db.update(${T}).set({ ...fields, updatedAt: new Date() }).where(and(eq(${T}.id, data.id), eq(${T}.orgId, orgId), mine))`), `${f}: the PUT's WHERE names the org and the owner filter`);
         } else {
             assert.ok(new RegExp(`setWhere: and\\(eq\\(${T}\\.orgId, orgId\\), mine\\)`).test(src), `${f}: the PUT's setWhere names the org and the owner filter`);
             assert.ok(!new RegExp(`setWhere: eq\\(${T}\\.orgId, orgId\\)`).test(src), `${f}: no setWhere by the org alone`);

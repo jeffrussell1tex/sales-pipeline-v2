@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b209** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b210** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b210. A Task's And An Activity's Save (hard rule)
+
+**Origin (§0.396, 22 Dec 2026; the batch plan's step 51).** Both PUTs were upserts of the whole row as read, so whatever another member saved between the read and the write was put back.
+
+1. **The PUT is an `update` of the one row** — id, org, and `ownerWriteFilter` in its WHERE — **setting the keys the body names and what was decided of them** (links, owner). A row gone since is a 404, never made again.
+2. **A pair is named together**: an activity's `contactIds` and `contactId` are written both or neither. Who logged it is never written.
+3. **What runs once is claimed in the write's batch**: `completed = false` and no `completed_date`, read off the rows the claim returned, never off the row read before it.
+4. **The day a task was done is that claim's memory.** A blank one in a body never empties it; a completion that names none is given the server's day.
+5. **A delete's Undo puts back what only the server wrote** (an email's envelope) — on `restore: true` alone — and the screen takes the row answered, only over the very copy the Undo put back.
+6. **A blank list is an empty list; a blank Status is `statusOf` the row.**
+
+THE GUARD: tests/log-writes.test.mjs, tests/integration/log-races.itest.mjs.
 
 ## 18b209. Two Writes Of The Account Tree (hard rule)
 

@@ -71,6 +71,8 @@ export function useActivities(deps) {
                         body: JSON.stringify(restoreBody(activity, r.data)),
                     });
                     if (rr.ok && stillOrg(askedOrg)) adoptScores(rr.data);
+                    // The row as the server put it back (state §0.396): an author no longer in the org, a link to a record merged since.
+                    if (rr.ok && stillOrg(askedOrg) && rr.data?.activity) setActivities(prev => prev.map(a => (a === activity ? rr.data.activity : a)));   // the copy this Undo put back alone: one edited meanwhile stands
                     // Already stored (a 409 'idInUse': the delete never took, or a press before landed) is back (§0.261).
                     if (rr.ok || rr.landed || !stillOrg(askedOrg)) return;
                     if (rr.unknown) { setUndoToast({ error: maybeSaid('The activity', 'restored', rr.error) }); return; }   // kept (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)

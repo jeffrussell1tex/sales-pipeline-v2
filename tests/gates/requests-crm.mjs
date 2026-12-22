@@ -134,6 +134,8 @@ export const REQUESTS = {
             rows: (op) => ({ users, opportunities: [{ id: 'o1', contactIds: ['x1'], contacts: 'Ann Lee' }], contacts: [op.kind !== 'select' || globalThis.__gates.ops.some((o) => o.kind === 'insert' && o.table === 'contacts') ? { ...own(contact), lastName: 'Leigh' } : own(contact)] }[op.table] || []) })),
         ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...mergedAway('contacts', contact), ...handed],
     tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }), ...picks('tasks', task),
+        // Done for the first time (state §0.396): its claim and its write, one batch.
+        { what: 'a task done for the first time (§0.396)', method: 'PUT', body: { id: 'x1', status: 'Completed', completed: true, completedDate: '2026-12-22' }, rows: { users, tasks: [own(task)] }, userId },
         // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.
         { what: "a delete's Undo of a task whose owner is deactivated", method: 'POST', body: { id: 'n1', title: 'Call', restore: true, ownerId: 'usr_dee', assignedTo: 'Dee Crm1' },
             rows: (op) => ({ users: roster365, tasks: op.kind === 'insert' ? [{ ...task, id: 'n1', ownerId: 'usr_dee', assignedTo: 'Dee Crm1' }] : [] }[op.table] || []), userId }],

@@ -122,6 +122,8 @@ test('email-inbound stores the envelope on the row, from envelopeOf, beside the 
     assert.ok(!/\b(DROP|ALTER COLUMN|TRUNCATE|DELETE)\b/.test(code(apply)), 'additive only (guide §18c)');
     assert.equal((code(apply).match(/ADD COLUMN IF NOT EXISTS/g) || []).length, 4, 'four nullable ADD COLUMNs');
     assert.ok(read('tests/integration/_schema-guard.mjs').includes("['activities', 'email_message_id'],"), 'the test-schema guard names the new column');
-    const san = code(read('netlify/functions/activities.mjs'));
-    assert.ok(!/email(From|To|Cc|MessageId)/.test(san), 'activities.mjs sanitize() never names the envelope, so a PUT from the editor cannot blank it');
+    // Moved in §0.396: a delete's Undo alone puts it back (envelopeBack) — tests/log-writes.test.mjs LW5 runs both.
+    const acts = code(read('netlify/functions/activities.mjs'));
+    const san = acts.slice(acts.indexOf('const sanitize = (d) => {'), acts.indexOf("if (event.httpMethod === 'GET') {"));
+    assert.ok(san.length > 200 && !/email(From|To|Cc|MessageId)/.test(san), 'activities.mjs sanitize() never names the envelope, so a PUT from the editor cannot blank it');
 });
