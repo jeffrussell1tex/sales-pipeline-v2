@@ -301,7 +301,7 @@ const CLASSIFIED = {
     companyDisplayName: 'value', companyLegalName: 'value', companyBrandColor: 'value', companyAddress: 'value',
     companyCity: 'value', companyState: 'value', companyZip: 'value', companyCountry: 'value', companyPhone: 'value',
     companySupportEmail: 'value', quoteHeader: 'value', customHolidays: 'value', federalHolidays: 'value',
-    priceBookProducts: 'value', quoteBrand: 'value', quoteDefaults: 'value', quoteBoilerplate: 'value', funnelStages: 'value',
+    quoteBrand: 'value', quoteDefaults: 'value', quoteBoilerplate: 'value', funnelStages: 'value',
     kpiThresholds: 'value', assignmentRules: 'value', customFieldsByObject: 'value', customerTypeTiers: 'value',
     accountSegmentTiers: 'value', leadScoring: 'value', industries: 'value', quotesEnabled: 'value', dispatchEnabled: 'value',
     repsCanUseDispatch: 'value', quotaPeriods: 'value', dispatchLicenses: 'value', featureFlags: 'value', aiSettings: 'value',
@@ -314,9 +314,9 @@ test('S12 — THE CLASS: every key the settings PUT stores is classified — che
     const s = code(read('netlify/functions/settings.mjs'));
     const block = s.slice(s.indexOf('const extra = {'), s.indexOf('anthropicApiKey:  encryptedApiKey,') + 'anthropicApiKey:'.length);
     const keys = [...block.matchAll(/^\s{16}([A-Za-z]+):/gm)].map((m) => m[1]);
-    // 81 since §0.287 (23 Nov), 82 since §0.388 (leadRouting): the PUT's keys as measured — at one fewer a key could leave the
-    // list unseen, and a key the PUT's list leaves out is reset on every save.
-    assert.ok(keys.length >= 82, `the PUT's keys read: ${keys.length}`);
+    // 81 since §0.287 (23 Nov), 82 since §0.388 (leadRouting), 81 since §0.409 (priceBookProducts gone): the PUT's keys as
+    // measured — at one fewer a key could leave the list unseen, and a key the PUT's list leaves out is reset on every save.
+    assert.ok(keys.length >= 81, `the PUT's keys read: ${keys.length}`);
     for (const k of keys) assert.ok(k in CLASSIFIED, `${k}: a settings key nobody classified — does it hold ids? (state §0.221)`);
     for (const k of Object.keys(CLASSIFIED)) assert.ok(keys.includes(k), `${k}: classified but no longer stored`);
     for (const k of Object.keys(SETTINGS_LINKS)) assert.equal(CLASSIFIED[k], 'links', k);

@@ -38,9 +38,13 @@ function evalRule(actual, op, expected) {
     }
 }
 
+// The rules as stored: a restore or an old row can hold no list here, or an entry that is no rule (state §0.409) — a throw
+// lost a stranger's web-form lead.
+const rulesIn = (list) => (Array.isArray(list) ? list.filter((r) => r && typeof r === 'object') : []);
+
 export function computeFit(lead, fitConfig) {
     const matched = []; let raw = 0;
-    for (const r of (fitConfig?.rules || [])) {
+    for (const r of rulesIn(fitConfig?.rules)) {
         if (evalRule(lead[r.field], r.op, r.value)) {
             raw += Number(r.points) || 0;
             matched.push({ id: r.id, label: r.label, points: Number(r.points) || 0 });
@@ -56,7 +60,7 @@ export function computeFit(lead, fitConfig) {
 // firstTouchDate||createdAt. (events arg reserved for v1.5 behavioral events.)
 export function computeEngagement(lead, engConfig, now = Date.now(), events = null) {
     const matched = []; let raw = 0;
-    for (const r of (engConfig?.rules || [])) {
+    for (const r of rulesIn(engConfig?.rules)) {
         if (r.op === 'recency') {
             const dateStr = lead.firstTouchDate || lead.createdAt;
             const t = dateStr ? new Date(dateStr).getTime() : NaN;
@@ -72,7 +76,9 @@ export function computeEngagement(lead, engConfig, now = Date.now(), events = nu
             // v1.5: real behavioral events once activities carry a leadId
             for (const ev of (events || [])) {
                 if (ev.type !== r.event) continue;
-                const ageDays = Math.max(0, (now - new Date(ev.at).getTime()) / 86_400_000);
+                const t = new Date(ev.at).getTime();
+                if (isNaN(t)) continue;   // a date that is no day scored NaN, and the lead's save failed (state §0.409)
+                const ageDays = Math.max(0, (now - t) / 86_400_000);
                 const pts = decay(Number(r.points) || 0, ageDays, Number(r.decayHalfLifeDays) || 30);
                 raw += pts;
                 matched.push({ id: r.id, label: r.label, points: Math.round(pts), at: ev.at });
@@ -198,9 +204,10 @@ export function trainLeadModel(rows, { iters = 400, lr = 0.3, l2 = 0.01 } = {}) 
 }
 
 export function predictLead(lead, events, model, now = Date.now()) {
-    if (!model || !model.coefficients) return null;
+    if (!model || ![model.coefficients, model.means, model.stds].every(Array.isArray)) return null;   // a model stored in part (state §0.409)
     const f = leadFeatures(lead, events, model.sourceWinRate, now);
     let z = model.bias || 0;
     for (let j = 0; j < f.length; j++) z += ((f[j] - model.means[j]) / (model.stds[j] || 1)) * model.coefficients[j];
-    return Math.round((1 / (1 + Math.exp(-z))) * 100);
+    const p = Math.round((1 / (1 + Math.exp(-z))) * 100);
+    return Number.isFinite(p) ? p : null;   // lists too short, or a rate that is no number (state §0.409)
 }

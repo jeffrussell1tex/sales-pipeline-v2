@@ -23,7 +23,7 @@ export const REV_KEYS = Object.freeze([
     'leadConvBenchmarks', 'connectedApps', 'slackConfig', 'customerNotifications', 'webToLead', 'emailTemplates',
     'companyDisplayName', 'companyLegalName', 'companyBrandColor', 'companyAddress', 'companyCity', 'companyState',
     'companyZip', 'companyCountry', 'companyPhone', 'companySupportEmail', 'quoteHeader', 'customHolidays',
-    'federalHolidays', 'approvalTiers', 'approvalRouting', 'priceBookProducts', 'productTypes', 'quoteTemplates',
+    'federalHolidays', 'approvalTiers', 'approvalRouting', 'productTypes', 'quoteTemplates',
     'quoteBrand', 'quoteDefaults', 'quoteBoilerplate', 'funnelStages', 'kpiThresholds', 'assignmentRules',
     'customFieldsByObject', 'customerTypeTiers', 'accountSegmentTiers', 'leadScoring', 'leadRouting', 'industries', 'buyerPersonas',
     'quotesEnabled', 'dispatchEnabled', 'repsCanUseDispatch', 'quotaPeriods', 'dispatchSkills', 'dispatchPropertyTypes',

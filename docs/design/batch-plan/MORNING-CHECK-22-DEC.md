@@ -1,6 +1,6 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.408).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.409).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
@@ -102,6 +102,13 @@ Close the deal without saving.
 - Under **Unassigned users**, anyone listed has a reason or is on no team. An invited person says "Invited".
 
 **A33. Territories.** Settings → People & Teams → Territories. Accounts and Pipeline show real numbers, and every row lines up with its headings. Tell me if a number looks wrong to you.
+
+**A34. A figure out of range.** Nothing is saved in this step.
+- Sales Manager → **Administration**. In a TEST SPIFF (or **+ Add SPIFF**), choose **% Revenue** and type 150. Press **Save SPIFFs**: it says why, and nothing is saved. Press **Cancel**: the words go.
+- Settings → **KPI thresholds**. Empty one figure: the row says it must be a number, and Save is off. Press **Cancel**.
+- Settings → **Lead conversion benchmarks**. Raise one Poor above its Average and press **Save benchmarks**: it says which figure to change. Put it back: the words go. Leave without saving.
+
+**A35. Holidays.** Settings → **Company calendar** → **Sync** the holidays. It says how many it synced. (This saves the federal holidays again.)
 
 ## Part B. As yourself: merges and undo
 

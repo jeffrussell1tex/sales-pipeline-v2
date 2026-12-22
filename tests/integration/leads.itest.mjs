@@ -511,3 +511,34 @@ test('§0.343 RACE ("Close it now"): two saves converting one lead at once fire 
         assert.equal((await rowOf(id)).convertedAt, todayUtc());
     }
 });
+
+test('§0.409 a score is a whole number 0-100, or none: refused in words with lead scoring off, nothing written; the one a lead holds stands', async () => {
+    const NO = { error: "A lead's score is a whole number from 0 to 100, or none.", field: 'score' };
+    await db.delete(settingsTable).where(eq(settingsTable.orgId, A));
+    await db.insert(settingsTable).values({ id: A, orgId: A, extra: { leadScoring: { enabled: false } } });
+    try {
+        for (const score of [500, -3, 12.5, 'abc']) {
+            const r = await handler(ev(A, 'POST', { id: 'lead_score_bad', firstName: 'Bad', score }));
+            assert.deepEqual([r.statusCode, JSON.parse(r.body)], [400, NO], JSON.stringify(score));
+        }
+        assert.equal(await rowOf('lead_score_bad'), undefined, 'no create');
+        const batch = [{ id: 'lead_score_b1', firstName: 'B1' }, { id: 'lead_score_b2', firstName: 'B2', score: 101 }];
+        for (const qs of [undefined, { check: 'true' }]) {
+            const r = await handler(ev(A, 'POST', batch, qs));
+            assert.deepEqual([r.statusCode, JSON.parse(r.body)], [400, { ...NO, ids: ['lead_score_b2'] }]);
+        }
+        assert.equal(await rowOf('lead_score_b1'), undefined, 'a batch refused whole');
+        for (const [id, score, kept] of [['lead_score_blank', '', 50], ['lead_score_text', ' 70 ', 70], ['lead_score_zero', 0, 0]]) {
+            assert.equal((await handler(ev(A, 'POST', { id, firstName: 'Ok', score }))).statusCode, 201, JSON.stringify(score));
+            assert.equal((await rowOf(id)).score, kept, JSON.stringify(score));
+        }
+        // One stored before the rule: held on every save, a new one out of range refused.
+        await db.update(leads).set({ score: 500 }).where(eq(leads.id, 'lead_score_text'));
+        assert.equal((await put(A, { id: 'lead_score_text', phone: '555', score: 500 })).status, 200);
+        assert.equal((await put(A, { id: 'lead_score_text', phone: '556' })).status, 200);
+        const bad = await put(A, { id: 'lead_score_text', phone: '557', score: 501 });
+        assert.deepEqual([bad.status, bad.body], [400, NO]);
+        const row = await rowOf('lead_score_text');
+        assert.deepEqual([row.score, row.phone], [500, '556']);
+    } finally { await db.delete(settingsTable).where(eq(settingsTable.orgId, A)); }
+});

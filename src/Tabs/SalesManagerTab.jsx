@@ -20,7 +20,8 @@ import { listChanged, revsAfter } from '../utils/settingsRevs.js';
 import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
 import { teamIdOfMember, teamMemberIds, territoryNamesOf, standsInTerritory } from '../utils/teamMembership.js';
 import { sellersOf, isSalesRep, canCoach } from '../utils/sellers.js';
-import { claimInMembers, claimRepNameOf } from '../utils/spiffClaims.js';   // a SPIFF claim's member by id, drawn by their name now (state §0.367)
+import { claimInMembers, claimRepNameOf, SPIFF_TYPES, spiffsRefused } from '../utils/spiffClaims.js';   // a SPIFF claim's member by id, drawn by their name now (state §0.367); the board's figures (§0.409)
+import { commissionTiersRefused } from '../utils/settingsNumbers.js';
 import { ROLE_OPTIONS } from '../utils/roles.js';
 
 // ── V1 Design tokens ──────────────────────────────────────────
@@ -833,9 +834,11 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                                         style={{ flex:2, minWidth:140, padding:'4px 8px', border:`1.5px solid ${T.border}`, borderRadius:T.r, fontSize:11, fontFamily:T.sans, background:T.surface, outline:'none', color:T.ink }}
                                         onFocus={e=>e.target.style.borderColor=T.info}
                                         onBlur={e=>{ e.target.style.borderColor=T.border; }} />
-                                    <select value={spiff.type} disabled={!canEditIncentives}
+                                    <select value={spiff.type ?? ''} disabled={!canEditIncentives}
                                         onChange={e=>editSpiffs(spiffList.map((s,i)=>i===si?{...s,type:e.target.value}:s))}
                                         style={{ padding:'4px 6px', border:`1.5px solid ${T.border}`, borderRadius:T.r, fontSize:11, fontFamily:T.sans, background:T.surface, cursor:'pointer', outline:'none', color:T.ink }}>
+                                        {/* A stored type off the three, or none, is drawn as itself — it showed as Flat $ (state §0.409) */}
+                                        {!SPIFF_TYPES.includes(spiff.type) && <option value={spiff.type ?? ''} disabled>{spiff.type ? `${spiff.type} (not a SPIFF type)` : 'No type'}</option>}
                                         <option value="flat">Flat $</option><option value="pct">% Revenue</option><option value="multiplier">Multiplier</option>
                                     </select>
                                     <input type="number" value={spiff.amount} placeholder="0"
@@ -1634,6 +1637,14 @@ export default function SalesManagerTab() {
     // the leave guard's "Save and continue" stays; a card's own button swallows it.
     const refuse = (msg) => { setSaveState({ status: 'error', msg: `Not saved — ${msg}` }); return new Error(msg); };
     const unsure = (msg) => { setSaveState({ status: 'error', msg }); return new Error(msg); };
+    // A card's own refusal goes with the draft it was about (state §0.409): typed over, removed or cancelled. Any other words —
+    // the server's, another card's, one that may have been saved — stay.
+    const cardRefused = React.useRef(null);
+    const refuseCard = (card, msg) => { cardRefused.current = { card, msg: `Not saved — ${msg}` }; return refuse(msg); };
+    const dropRefusal = (card) => { const r = cardRefused.current; if (r?.card === card) setSaveState(s => (s.status === 'error' && s.msg === r.msg ? { status: 'idle', msg: '' } : s)); };
+    useEffect(() => { dropRefusal('quotas'); }, [quotaDrafts]);
+    useEffect(() => { dropRefusal('tiers'); }, [tiersDraft]);
+    useEffect(() => { dropRefusal('spiffs'); }, [spiffsDraft]);
     // The year's plans in one request (state §0.203): every drafted row checked first —
     // its periods add up to its year, whole dollars — then PUT /users?quotas=true, the one
     // writer of a member's quota, and the screen takes the rows the answer gives back,
@@ -1654,7 +1665,7 @@ export default function SalesManagerTab() {
             if (!visibleReps.some(u => u.id === userId)) { unlisted.push(rep.name); continue; }
             const row = quotaDraftRow(rep, planYear, quotaBreakdown, draft);
             const check = checkQuotaSave({ breakdown: quotaBreakdown, annual: row.annual, periods: row.periods });
-            if (check) throw refuse(quotaRefusal(rep.name, planYear, check, quotaBreakdown));
+            if (check) throw refuseCard('quotas', quotaRefusal(rep.name, planYear, check, quotaBreakdown));
             members.push({ id: userId, annual: row.annual, periods: row.periods });
         }
         const notHere = unlisted.length ? `${unlisted.join(', ')} ${unlisted.length === 1 ? 'is' : 'are'} no longer listed here` : '';
@@ -1738,6 +1749,9 @@ export default function SalesManagerTab() {
     const sendCommission = async () => {
         if (tiersDraft === null || landedDrafts.current.has(tiersDraft)) return;
         const quotaData = { ...(settings.quotaData || {}), commissionTiers: tiersDraft };
+        // Asked here as the server asks it (state §0.409), so nothing is sent.
+        const badTier = commissionTiersRefused(quotaData, settings.quotaData);
+        if (badTier) throw refuseCard('tiers', badTier.error);
         const askedOrg = requestOrg();
         if (!await saveExtra({ quotaData }, 'commission tiers')) throw new Error('Commission plan not saved.');
         landedDrafts.current.add(tiersDraft);
@@ -1759,7 +1773,10 @@ export default function SalesManagerTab() {
         if (spiffsDraft === null || landedDrafts.current.has(spiffsDraft)) return;
         // A SPIFF goes live only with a name: a nameless one reached reps' claim
         // screens as "Unnamed SPIFF".
-        if (spiffsDraft.some(sp => !String(sp.name || '').trim())) throw refuse('give every SPIFF a name.');
+        if (spiffsDraft.some(sp => !String(sp.name || '').trim())) throw refuseCard('spiffs', 'give every SPIFF a name.');
+        // Its type and amount as the server asks them (state §0.409).
+        const badSpiff = spiffsRefused(spiffsDraft, settings.spiffs);
+        if (badSpiff) throw refuseCard('spiffs', badSpiff.error);
         const askedOrg = requestOrg();
         if (!await saveExtra({ spiffs: spiffsDraft }, 'SPIFFs')) throw new Error('SPIFFs not saved.');
         landedDrafts.current.add(spiffsDraft);

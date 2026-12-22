@@ -56,6 +56,7 @@ const { handler, requestSeam } = await import('../../netlify/functions/integrati
 const { db } = await import('../../db/index.js');
 const { settings, auditLog, users } = await import('../../db/schema.js');
 const { eq, and } = await import('drizzle-orm');
+const { DEFAULT_SETTINGS } = await import('../../src/utils/settingsDefaults.js');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
 
 const ORG_A = 'itest_intreq_A';
@@ -88,6 +89,7 @@ before(async () => {
 after(cleanup);
 
 const extraOf = async (org) => (await db.select().from(settings).where(eq(settings.orgId, org)))[0]?.extra || {};
+const marketsOf = async (org) => (await db.select().from(settings).where(eq(settings.orgId, org)))[0]?.verticalMarkets;
 const auditsOf = async (org) => db.select().from(auditLog).where(and(eq(auditLog.orgId, org), eq(auditLog.action, 'integration.requested')));
 
 test('a request is recorded on the org, audited with the caller, and not mailed when no owner address is set', async () => {
@@ -154,7 +156,7 @@ test('two requests for one app at once: one recorded, the other answered "alread
 test('a settings row made between a request\'s read and its insert: the request merged into it, the row\'s key kept (state §0.224)', async () => {
     requestSeam.beforeWrite = async () => {
         requestSeam.beforeWrite = null;
-        await db.insert(settings).values({ id: ORG_C, orgId: ORG_C, extra: { competitors: ['Made meanwhile'] }, updatedAt: new Date() });
+        await db.insert(settings).values({ id: ORG_C, orgId: ORG_C, verticalMarkets: ['Made meanwhile'], extra: { competitors: ['Made meanwhile'] }, updatedAt: new Date() });
     };
     const { status, body } = parse(await call(ORG_C, { appId: 'hubspot' }));
     requestSeam.beforeWrite = null;
@@ -162,6 +164,7 @@ test('a settings row made between a request\'s read and its insert: the request 
     assert.equal(body.already, false);
     const extra = await extraOf(ORG_C);
     assert.deepEqual(extra.competitors, ['Made meanwhile'], 'the row\'s own key');
+    assert.deepEqual(await marketsOf(ORG_C), ['Made meanwhile'], 'its own markets');
     assert.equal(extra.integrationRequests.hubspot.requestedAt, body.request.requestedAt, 'REGRESSION: the insert broke on the row (a 500)');
 });
 
@@ -210,6 +213,7 @@ test('a workspace with no settings row gets one holding only the request; org A 
     assert.ok(rowB, 'a settings row was created for org B');
     assert.equal(rowB.id, ORG_B, 'the same id/orgId shape settings.mjs uses');
     assert.deepEqual(Object.keys(rowB.extra), ['integrationRequests']);
+    assert.deepEqual(rowB.verticalMarkets, DEFAULT_SETTINGS.verticalMarkets, 'the markets a first settings save gives (§0.409) — no screen can fill an empty list');
     assert.deepEqual(await extraOf(ORG_A), before, 'org A did not change');
     assert.equal((await extraOf(ORG_A)).integrationRequests.stripe, undefined, 'org A does not see org B\'s request');
     assert.equal((await auditsOf(ORG_B)).length, 1);
@@ -258,4 +262,13 @@ test('first sign-in provisioning (§0.108): a member with no roster row gets one
     const r = parse(await call(ORG_B, { appId: 'hubspot' }, { user: 'clerk_bea_new' }));
     assert.equal(r.status, 200);
     assert.equal((await extraOf(ORG_B)).integrationRequests.hubspot.byName, 'Bea New', 'REGRESSION (§0.108): the record names the requester');
+});
+
+test('a request on a row that stands leaves its markets as stored — an empty list too (§0.409)', async () => {
+    for (const markets of [[], ['Their own']]) {
+        await db.update(settings).set({ verticalMarkets: markets, extra: {} }).where(eq(settings.orgId, ORG_C));
+        assert.equal(parse(await call(ORG_C, { appId: 'hubspot' })).status, 200);
+        assert.ok((await extraOf(ORG_C)).integrationRequests.hubspot, 'recorded');
+        assert.deepEqual(await marketsOf(ORG_C), markets);
+    }
 });

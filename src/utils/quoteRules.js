@@ -148,11 +148,12 @@ export function slaHours(sla) {
 // is not the approver); an org with no mode keeps the old free-text name. Whether
 // a named PERSON is an active Admin or Manager of this org is the server's check
 // (settings.mjs) — a pure cleaner cannot read the roster.
+export const MAX_APPROVAL_TIERS = 12;
 export function cleanApprovalTiers(tiers, mode) {
     if (!Array.isArray(tiers) || tiers.length === 0) return null;
     const role = (v) => (APPROVER_ROLES.includes(v) ? v : null);
     const person = (v) => (typeof v === 'string' && /^usr_[A-Za-z0-9-]{1,64}$/.test(v) ? v : null);
-    const out = tiers.slice(0, 12).map((t, i) => {
+    const out = tiers.slice(0, MAX_APPROVAL_TIERS).map((t, i) => {
         const cap = Number(t?.maxDiscount);
         const tier = {
             id: String(t?.id || `tier_${i + 1}`).slice(0, 64),
@@ -184,9 +185,13 @@ export function cleanApprovalTiers(tiers, mode) {
 // roles, or a person named by anything but a member's app id, in the mode the save stores. cleanApprovalTiers stores
 // none for it — and a tier with no approver needs no approval, so the band would open. Words naming the tier, or null.
 // A backup equal to the approver, a backup with no approver and the other mode's keys are dropped by design (no loss).
+// A list longer than the cleaner keeps is refused too (state §0.409): it cut the last tiers off, and the band below them,
+// which may need no approval, then reached 100%.
 export function approverRefusal(tiers, mode) {
-    if (!Array.isArray(tiers) || (mode !== 'role' && mode !== 'person')) return null;
-    for (const [i, t] of tiers.slice(0, 12).entries()) {
+    if (!Array.isArray(tiers)) return null;
+    if (tiers.length > MAX_APPROVAL_TIERS) return `Keep at most ${MAX_APPROVAL_TIERS} approval tiers — remove ${tiers.length - MAX_APPROVAL_TIERS}.`;
+    if (mode !== 'role' && mode !== 'person') return null;
+    for (const [i, t] of tiers.entries()) {
         const kept = cleanApprovalTiers([t], mode)[0];   // this tier alone, as the save would store it
         const name = `Tier "${String(t?.label ?? '').trim().slice(0, 60) || `Tier ${i + 1}`}"`;
         if (mode === 'role') {
@@ -198,6 +203,17 @@ export function approverRefusal(tiers, mode) {
         }
     }
     return null;
+}
+
+// A tier that needs approval and would need none once cleaned for the mode the save stores (state §0.409): a change of
+// routing, by itself, drops the other mode's approvers, and the band's discounts went out with no approval. Words naming
+// the first such tier, or null. The settings PUT's alone: the page's draft keeps an old approver's text until its save
+// cleans it.
+export function approvalDropRefusal(tiers, mode) {
+    if (!Array.isArray(tiers)) return null;
+    const at = tiers.findIndex((t) => tierNeedsApproval(t) && !tierNeedsApproval(cleanApprovalTiers([t], mode)[0]));
+    if (at < 0) return null;
+    return `Tier "${String(tiers[at].label ?? '').trim().slice(0, 60) || `Tier ${at + 1}`}": it needs approval, but names no approver for this routing — choose one, or No approval needed.`;
 }
 
 // The words "this {status} quote", for a refusal.

@@ -63,6 +63,7 @@ const CHOICES = new Map([
 
 // Every held-value option the app draws as a tag, by file and opening tag — a new one joins this list, a removed one leaves it.
 const HELD = [
+    "src/Tabs/SalesManagerTab.jsx <option value={spiff.type ?? ''} disabled>",   // a SPIFF's type off the three, or none (§0.409)
     // the owner pickers (state §0.366): a value of '' where no none is offered draws a disabled placeholder (CRITIQUE A1),
     // and an owner the options leave out is drawn as itself (§0.320)
     'src/components/ui/OwnerSelect.jsx <option value="" disabled>',

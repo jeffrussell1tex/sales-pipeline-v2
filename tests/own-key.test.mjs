@@ -15,6 +15,9 @@ import { parse } from '@babel/parser';
 import { AI_MODELS, AI_KEY_WORDS, aiSettingsToSave, aiKeyState, aiKeyLine, aiKeyCheckWords, aiPromptsWords, aiScoringWords } from '../src/utils/aiModels.js';
 import { emailOrNull, isPlaceholderEmail } from '../src/utils/orgIdentity.js';
 import { reachable } from '../src/utils/approvalNotices.js';
+import { createElement } from 'react';
+import { bundleOf, mount, page } from './helpers/mounted.mjs';
+import { settled } from './helpers/settled.mjs';
 
 const G = globalThis.__gates;
 const SECRET = { SETTINGS_ENCRYPTION_KEY: 'own-key-tests' };
@@ -159,6 +162,57 @@ test('the two switches: off says off; on with no key to use says nothing is sent
     assert.equal(aiScoringWords(true, 'x', 'L'), 'On, but x — nothing is sent to Claude, and no deal is explained.');
     assert.match(aiPromptsWords(true, ''), /sends the prompt sentence \(never your records\) to Claude with your own key; the built-in reader takes over/);
     assert.match(aiScoringWords(true, '', 'Opus 5.5'), /"Explain this deal" sends the deal — its fields, notes and last ten activities — to Claude Opus 5\.5 with your own key;/);
+});
+
+// The Features panel mounted: its settings, what the server answers a save, and the settings it holds when read again.
+let built = null;
+const openFeatures = (settings, saved, latest) => {
+    page();
+    const { FeaturesDetail, setRequestOrg } = (built ??= bundleOf("export { FeaturesDetail } from './src/Tabs/settings/data/FeaturesDetail.jsx'; export { setRequestOrg } from './src/utils/storage.js';"));
+    setRequestOrg('org_a');
+    const st = { sent: [], reads: 0, save: { current: null } }, ok = (body) => ({ ok: true, status: 200, statusText: '', json: async () => body });
+    globalThis.fetch = async (url, { method = 'GET', body } = {}) => {
+        if (method === 'PUT') { st.sent.push(JSON.parse(body)); return ok(saved); }
+        if (!/\/settings$/.test(url)) return ok({ checked: false });
+        st.reads += 1;
+        return latest ? ok({ settings: latest }) : { ok: false, status: 500, statusText: '', json: async () => ({}) };
+    };
+    const s = st.screen = mount(() => createElement(FeaturesDetail, { settings, setSettings: (f) => { settings = f(settings); }, onBack: () => {}, setSettingsDirty: () => {}, settingsSaveRef: st.save }));
+    st.routing = (words) => s.press(s.one((n) => n.type === 'button' && n.props.role === 'radio' && s.textOf(n) === words, words));
+    st.go = async () => { await settled(st.save.current()); await s.turns(); };
+    return st;
+};
+
+test('the Features panel, mounted: a save that answers a key the panel did not show, and no token for it, reads the latest — Remove is then sent with the key\'s token, never refused for it (state §0.409)', async (t) => {
+    const was = Object.fromEntries(['fetch', 'window', 'document', 'localStorage'].map((k) => [k, globalThis[k]]));
+    t.after(() => Object.assign(globalThis, was));
+    const opened = { featureFlags: {}, aiSettings: {}, revs: {} };
+    const latest = { featureFlags: {}, aiSettings: {}, leadRouting: 'me', anthropicApiKeySet: true, anthropicApiKeyLast4: 'wxyz', revs: { aiSettings: 'A2', anthropicApiKey: 'K1' } };
+    // Another panel's save moved the key since this one opened: the server answers this save no token for it.
+    const st = openFeatures(opened, { success: true, anthropicApiKeySet: true, revs: { aiSettings: 'A2' } }, latest);
+    st.routing('Whoever creates it');
+    await st.go();
+    assert.equal(st.reads, 1, 'REGRESSION: the key shown, and its token never read');
+    assert.ok(st.screen.text().includes('wxyz'), 'the key shown by its last four');
+    st.screen.press(st.screen.button('Remove key'));
+    await st.go();
+    assert.equal(st.sent[1].anthropicApiKey, null);
+    assert.equal(st.sent[1].ifRevs.anthropicApiKey, 'K1', 'REGRESSION: Remove names no token for the key on screen — refused as changed since');
+    // The latest unread: the save landed all the same.
+    const unread = openFeatures(opened, { success: true, anthropicApiKeySet: true, revs: { aiSettings: 'A2' } }, null);
+    unread.routing('Whoever creates it');
+    await unread.go();
+    assert.ok(unread.reads === 1 && !unread.screen.text().includes('Failed to save'));
+    // The token answered, or a key the panel already showed: nothing more is read.
+    for (const [from, revs] of [[opened, { aiSettings: 'A2', anthropicApiKey: 'K1' }], [{ ...opened, anthropicApiKeySet: true, revs: { anthropicApiKey: 'K1' } }, { aiSettings: 'A2' }]]) {
+        const own = openFeatures(from, { success: true, anthropicApiKeySet: true, revs }, latest);
+        own.routing('Whoever creates it');
+        await own.go();
+        assert.equal(own.reads, 0);
+        own.screen.press(own.screen.button('Remove key'));
+        await own.go();
+        assert.equal(own.sent[1].ifRevs.anthropicApiKey, 'K1');
+    }
 });
 
 test('the Features panel draws those words, and the key box whatever the settings say: no condition around it, never disabled; the check asked anew is no old answer', () => {

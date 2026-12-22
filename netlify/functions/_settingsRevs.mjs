@@ -18,15 +18,19 @@ const extraObj = sql`(case when jsonb_typeof(${settings.extra}) = 'object' then 
 export const revsBumped = (newRevs) =>
     sql`jsonb_build_object('revs', (case when jsonb_typeof(${settings.extra}->'revs') = 'object' then ${settings.extra}->'revs' else '{}'::jsonb end) || ${JSON.stringify(newRevs)}::jsonb)`;
 
-/** The key's stored token is the one read (none read: none stored). */
-export const revUnchanged = (key, read) => sql`(${settings.extra}->'revs'->>${key}::text) is not distinct from ${read}::text`;
+/**
+ * The key's stored token is the one read (none read: none stored). Read as revsOf reads it (state §0.409): a stored value
+ * that is no text is no token — compared as text it matched no read, and every save of its key was refused for good.
+ */
+export const revUnchanged = (key, read) => sql`(case when jsonb_typeof(${settings.extra}->'revs'->${key}::text) = 'string' then ${settings.extra}->'revs'->>${key}::text end) is not distinct from ${read}::text`;
 
 // The seeded defaults under the row (state §0.170 — a key the workspace has never saved reads as the default). An
 // older row keeps its stages and pain points in their own columns: those, not the default, when they hold any
-// (J-B3 — the GET's own rule, settings.mjs).
+// (J-B3 — the GET's own rule, settings.mjs). Compared with [], never by its length: on a value that is no list the length
+// raises, and Postgres does not promise which side of an `and` it reads first (state §0.409).
 function seedsUnder() {
     const seeds = settingsSeeds();
-    const fromColumn = (column, key) => sql`jsonb_build_object(${key}::text, (case when jsonb_typeof(${column}) = 'array' and jsonb_array_length(${column}) > 0 then ${column} else ${JSON.stringify(seeds[key])}::jsonb end))`;
+    const fromColumn = (column, key) => sql`jsonb_build_object(${key}::text, (case when jsonb_typeof(${column}) = 'array' and ${column} <> '[]'::jsonb then ${column} else ${JSON.stringify(seeds[key])}::jsonb end))`;
     const rest = Object.fromEntries(SEEDED_KEYS.filter((k) => k !== 'funnelStages' && k !== 'painPoints').map((k) => [k, seeds[k]]));
     return sql`(${JSON.stringify(rest)}::jsonb || ${fromColumn(settings.stages, 'funnelStages')} || ${fromColumn(settings.painPoints, 'painPoints')})`;
 }

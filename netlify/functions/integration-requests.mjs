@@ -32,6 +32,7 @@ import { verifyAuth, requireRole } from './auth.mjs';
 import { writeAudit, serverErrorBody, ensureRosterRow } from './_lib.mjs';
 import { sendEmail } from './send-email.mjs';
 import { requestableApp, cleanNote } from '../../src/utils/integrationCatalog.js';
+import { DEFAULT_SETTINGS } from '../../src/utils/settingsDefaults.js';
 import { escapeHtml as esc } from '../../src/utils/escapeMarkup.js';   // the one escape (state §0.329)
 
 const HEADERS = {
@@ -136,10 +137,10 @@ export const handler = async (event) => {
             .where(and(eq(settings.orgId, orgId), sql`(${settings.extra}->'integrationRequests'->${app.id}::text->>'requestedAt') is null`))
             .returning({ id: settings.id });
         // No settings row yet (a workspace that never saved a setting): the
-        // same shape settings.mjs's upsert creates, with only this key — or, when another write made the row first, the
-        // merge above.
+        // same shape settings.mjs's upsert creates, with only this key and the default markets — the column's own default is
+        // none, and no screen can fill it (state §0.409) — or, when another write made the row first, the merge above.
         let landed = row ? await merged()
-            : await db.insert(settings).values({ id: orgId, orgId, extra: { integrationRequests: next }, updatedAt: new Date() }).onConflictDoNothing().returning({ id: settings.id });
+            : await db.insert(settings).values({ id: orgId, orgId, verticalMarkets: DEFAULT_SETTINGS.verticalMarkets, extra: { integrationRequests: next }, updatedAt: new Date() }).onConflictDoNothing().returning({ id: settings.id });
         if (!row && !landed.length) landed = await merged();
         if (!landed.length) {
             const [now] = await db.select({ extra: settings.extra }).from(settings).where(eq(settings.orgId, orgId)).limit(1);

@@ -1870,6 +1870,7 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
         aiSettings: { model: 'm' }, flags: { 'deal-scoring': true },
         tabViz: { leadsEnabled: true, quotesEnabled: true, dispatchEnabled: false, repsCanUseDispatch: false },
         aiScoring: false, aiPrompts: true, leadRouting: 'me',
+        settings: { anthropicApiKeySet: true },   // a key on file already; one newly shown reads the latest (§0.409 — own-key.test.mjs)
     };
     const run = async (keyAction, apiKeyInput, o) => {
         const key = [];
@@ -1887,6 +1888,7 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
     assert.deepEqual(put[1].aiSettings, { model: 'claude-haiku-5-5', fallback: 'claude-sonnet-5-5', availableTo: 'All roles' },
         'REGRESSION (state §0.238): the save sends the model as it runs — an id off the list is the default the panel showed');
     assert.equal(stepOf(ok, 'landed')?.[1], answer, 'the answer to landed');
+    assert.deepEqual([ok.thrown, ok.said], [null, []]);
     assert.deepEqual(ok.key, [['input', ''], ['action', null], ['saves', 1]], 'the plaintext dropped once saved, the key check asked again (state §0.293)');
     assert.deepEqual((await run('clear', '', { answer })).key, [['input', ''], ['action', null], ['saves', 1]], 'a key removed: asked again');
     assert.deepEqual((await run(null, '', { answer })).key, [['input', ''], ['action', null]], 'a save that names no key asks nothing');
@@ -2593,6 +2595,8 @@ const fnAs = (fnSrc, scope) => {
 const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraft = null, latest = null, quotasOut = null } = {}) => {
     const landedDrafts = { current: new WeakSet() };   // §0.371 — `redrafted`: the member has typed again, another draft
     const { revsAfter, listChanged } = await import('../src/utils/settingsRevs.js');
+    const { spiffsRefused } = await import('../src/utils/spiffClaims.js');
+    const { commissionTiersRefused } = await import('../src/utils/settingsNumbers.js');
     const src = read(SALES_MANAGER);
     const st = { flags: [], sends: [], states: [], quotas: 0, copy: { quotaData: {}, spiffs: [], revs: { quotaData: 'Q0', spiffs: 'S0' } } };
     const scope = {
@@ -2602,7 +2606,7 @@ const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraf
         takeLatestSettings: async (set) => { if (!latest) return null; set((prev) => ({ ...prev, ...latest })); return latest; },
         setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
         setSaveState: (v) => st.states.push(v), setTiersDraft: () => {}, setSpiffsDraft: () => {},
-        requestOrg: () => 'org_A', stillOrg: () => true, refuse: (msg) => new Error(msg),
+        requestOrg: () => 'org_A', stillOrg: () => true, refuse: (msg) => new Error(msg), refuseCard: (card, msg) => new Error(msg), spiffsRefused, commissionTiersRefused,
         saveQuotas: async () => { st.quotas += 1; await quotasOut; },
         commissionSaving: { current: null }, spiffsSaving: { current: null }, landedDrafts,
         setCommissionSending: (v) => st.flags.push(['commission', v]), setSpiffsSending: (v) => st.flags.push(['spiffs', v]),
@@ -2617,8 +2621,9 @@ const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraf
     st.redrafted = () => { landedDrafts.current = new WeakSet(); };
     return st;
 };
-const TIERS_DRAFT = [{ min: 0, rate: 5 }];
-const SPIFFS_DRAFT = [{ id: 's1', name: 'Q4 push' }];
+// Figures the sends' own check takes since §0.409 (they were { min, rate } and a SPIFF with no type).
+const TIERS_DRAFT = [{ minPercent: 0, maxPercent: 999, rate: 5 }];
+const SPIFFS_DRAFT = [{ id: 's1', name: 'Q4 push', type: 'flat', amount: 500 }];
 const LANDS = { ok: true, status: 200, error: null, revs: {} };
 
 test("S10 — the Sales Manager's commission plan and SPIFF board, run as written (state §0.228): one flight each — a second save while one is out sends nothing and shares its outcome, a refusal too; cleared once it settles; the leave guard's save while a card's is out shares it", async () => {

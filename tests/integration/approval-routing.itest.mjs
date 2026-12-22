@@ -10,6 +10,8 @@
 //   PERSON   the tier's approver and backup decide; another Manager is refused and
 //            told who decides; an Admin always may
 //   ROLE     an Admin-only tier refuses a Manager; changing the mode drops the people
+//   SWITCH   a change of mode that would leave a tier with no approver is refused, and a
+//            quote over its band still needs approval (state §0.409)
 //   ORG B    another org's settings and quotes never move
 //
 // The auth mock fakes the SIGN-IN only and re-exports the REAL gate and predicates.
@@ -64,7 +66,7 @@ const NAME = (k) => `Itest Route ${k}`;
 const OPP = { mine: 'opp_itest_route_mine', b: 'opp_itest_route_b' };
 const Q = {
     t2a: 'q_itest_route_t2a', t2b: 'q_itest_route_t2b', t2c: 'q_itest_route_t2c', t2d: 'q_itest_route_t2d',
-    top: 'q_itest_route_top', b: 'q_itest_route_b',
+    top: 'q_itest_route_top', b: 'q_itest_route_b', still: 'q_itest_route_still',
 };
 const lines = (disc) => [{ productId: 'p_itest_route', productName: 'Itest Platform', productType: 'recurring', unit: 'month', listPrice: 100, quantity: 2, discountPct: disc }];
 
@@ -110,7 +112,7 @@ before(async () => {
         id, orgId: org, opportunityId: org === A ? OPP.mine : OPP.b, quoteNumber: 'Q-2026-7' + (10 + Object.values(Q).indexOf(id)),
         version: 1, name: id, status: 'Pending Approval', lineItems: lines(disc), createdBy: NAME('rep'),
     });
-    await db.insert(quotes).values([q(Q.t2a, 15), q(Q.t2b, 15), q(Q.t2c, 15), q(Q.t2d, 15), q(Q.top, 25), q(Q.b, 15, B)]);
+    await db.insert(quotes).values([q(Q.t2a, 15), q(Q.t2b, 15), q(Q.t2c, 15), q(Q.t2d, 15), q(Q.top, 25), q(Q.b, 15, B), q(Q.still, 15)]);
 });
 after(cleanup);
 
@@ -176,4 +178,26 @@ test('ROLE: an Admin-only tier refuses a Manager; changing the mode drops the pe
     assert.equal((await asQuotes('mgr1', 'PUT', { id: Q.top, status: 'Approved' })).status, 200, 'the Manager tier');
     assert.equal((await row(Q.b)).status, 'Pending Approval', 'org B\'s quote');
     assert.equal((await stored(B))?.approvalRouting ?? null, null, 'org B\'s settings');
+});
+
+test('SWITCH: a change of mode alone would drop the approvers — refused naming the tier, nothing written, and a quote over the band still needs approval; with someone named for each it lands (state §0.409)', async () => {
+    const extraOf = async (org) => (await db.select().from(settings).where(eq(settings.orgId, org)))[0]?.extra ?? null;
+    const TIERS = [{ id: 'rep', label: 'Rep', maxDiscount: 0.1 }, { id: 'mgr', label: 'Mgr approval', maxDiscount: 0.2, approverRole: 'Admin' }, { id: 'top', label: 'Top approval', maxDiscount: 1, approverRole: 'Manager' }];
+    const seeded = await asSettings('admin', 'PUT', { approvalRouting: 'role', approvalTiers: TIERS });
+    assert.equal(seeded.status, 200, JSON.stringify(seeded.body));
+    const before = await extraOf(A), bBefore = await extraOf(B);
+    for (const approvalRouting of ['person', null]) {
+        const r = await asSettings('admin', 'PUT', { approvalRouting });
+        assert.deepEqual([r.status, r.body.field], [400, 'approvalTiers'], `REGRESSION: a switch to ${approvalRouting} dropped the approvers — ${JSON.stringify(r.body)}`);
+        assert.match(r.body.error, /^Tier "Mgr approval": it needs approval/);
+    }
+    assert.deepEqual(await extraOf(A), before, 'nothing written');
+    await db.update(quotes).set({ status: 'Draft' }).where(eq(quotes.id, Q.still));
+    const sent = await asQuotes('rep', 'PUT', { id: Q.still, status: 'Sent to Customer' });
+    assert.match(sent.body.error || '', /needs approval before the quote is sent/, 'REGRESSION: 15% off sent with no approval');
+    assert.equal((await row(Q.still)).status, 'Draft');
+    const ok = await asSettings('admin', 'PUT', { approvalRouting: 'person', approvalTiers: TIERS.map((t) => (t.approverRole ? { ...t, approverUserId: USR.mgr1 } : t)) });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual((await extraOf(A)).approvalTiers.map((t) => t.approverUserId), [null, USR.mgr1, USR.mgr1], 'the tier with none never blocks it');
+    assert.deepEqual(await extraOf(B), bBefore, 'org B untouched');
 });

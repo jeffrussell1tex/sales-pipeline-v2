@@ -9,7 +9,9 @@
 // tokens is tried again on a fresh read (Q6, J-B15), refused only after two; a first save racing another on an org
 // with no row; a retired key dropped, the server's own and the tokens kept, an older row's own stages kept (J-B3);
 // Train now's model never puts back a save made while it trained, and is refused when the rules changed (J-B9); two
-// saves of one key at once never both land. Org B's row, byte for byte, after every test.
+// saves of one key at once never both land. Since §0.409: the stored AI settings cleaned by another key's save keep
+// their token; an old key a Features save moved is answered its token; a stored token that is no text is none; an older
+// column of any shape reads as its list or the default. Org B's row, byte for byte, after every test.
 //
 // The auth mock fakes the SIGN-IN only; the handler, its role gate and its queries are the real ones.
 //
@@ -18,6 +20,8 @@ if (!process.env.DATABASE_URL_TEST) {
     throw new Error('DATABASE_URL_TEST is not set — refusing to run integration tests against a non-test database.');
 }
 process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
+// A made-up key: a save that moves an old plaintext key encrypts it (state §0.409); without one it answers 503.
+process.env.SETTINGS_ENCRYPTION_KEY = 'itest-setrevs-secret';
 
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
@@ -621,7 +625,7 @@ test("B-3b's spiffs through the sender: writeSettings lands with the token its d
         let opened = { quotaData: copy.revs?.quotaData ?? null };
         opened = { ...opened, spiffs: copy.revs?.spiffs ?? null };
         // Another tab saves the commission plan meanwhile: the token the page holds for it has moved.
-        const PLAN = { commissionTiers: [{ min: 0, rate: 7 }] };
+        const PLAN = { commissionTiers: [{ minPercent: 0, maxPercent: 999, rate: 7 }] };
         const plan = await call(A, { quotaData: PLAN, ifRevs: { quotaData: null } });
         assert.equal(plan.status, 200, JSON.stringify(plan.body));
 
@@ -744,4 +748,119 @@ test("B-3c's web form through the sender: Turn on answers the token the next GET
         globalThis.window = savedWindow; globalThis.fetch = savedFetch;
         setRequestOrg(null);
     }
+});
+
+// ── state §0.409 — a derived key's token, a token that is no text, an older column of any shape ────────────────────────
+
+const setA = async (extra) => { await seedA(); await db.update(settings).set({ extra }).where(eq(settings.orgId, A)); };
+const auditTexts = async (org) => JSON.stringify(await db.select().from(auditLog).where(eq(auditLog.orgId, org)));
+
+test('the stored AI settings cleaned by another key\'s save keep their token: a Features panel opened before it saves', async () => {
+    await setA({ aiSettings: { byokProvider: 'Anthropic', tone: 'brief', apiKey: 'not-a-key' }, revs: { aiSettings: 'tok_ai' } });
+    const opened = await get(A);
+    assert.deepEqual(opened.aiSettings, { byokProvider: 'Anthropic', tone: 'brief' }, 'the GET answers them cleaned already');
+    const other = await call(A, { competitors: ['One'], ifRevs: { competitors: null } });
+    assert.equal(other.status, 200, JSON.stringify(other.body));
+    assert.deepEqual(Object.keys(other.body.revs), ['competitors']);
+    const row = await rowOf(A);
+    assert.deepEqual(row.extra.aiSettings, { byokProvider: 'Anthropic', tone: 'brief' }, 'cleaned');
+    assert.equal(row.extra.revs.aiSettings, 'tok_ai', 'its token as it was');
+    const features = await call(A, { aiSettings: { ...opened.aiSettings, tone: 'long' }, ifRevs: { aiSettings: opened.revs.aiSettings } });
+    assert.equal(features.status, 200, 'REGRESSION: refused, the draft thrown away, for a change the panel already showed');
+    assert.notEqual(features.body.revs.aiSettings, 'tok_ai', 'a real change: a new token');
+    // Hold: that change refuses the panel still open on the first.
+    const stale = await call(A, { aiSettings: { tone: 'Stale' }, ifRevs: { aiSettings: 'tok_ai' } });
+    assert.equal(stale.status, 409);
+    assert.deepEqual(stale.body.stale, ['aiSettings']);
+    await bUntouched();
+});
+
+test('an old plaintext key: a Features save that moves it answers its token, and the panel can clear it; another key\'s save moves it and answers none', async () => {
+    const key = 'sk-' + 'itestsetrevs'.repeat(2);   // made up, of a key's shape
+    await setA({ aiSettings: { byokProvider: key } });
+    const opened = await get(A);
+    assert.equal(opened.anthropicApiKeySet, false);
+    const moved = await call(A, { aiSettings: opened.aiSettings, leadsEnabled: true, ifRevs: { aiSettings: null, leadsEnabled: null } });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+    assert.equal(moved.body.anthropicApiKeySet, true);
+    assert.equal(moved.body.revs.anthropicApiKey, (await get(A)).revs.anthropicApiKey, 'REGRESSION: the panel shows a key and holds no token for it');
+    assert.equal(typeof moved.body.revs.anthropicApiKey, 'string');
+    const seen = [JSON.stringify(moved.body), await extraText(A), await auditTexts(A)];
+    const cleared = await call(A, { anthropicApiKey: null, ifRevs: { anthropicApiKey: moved.body.revs.anthropicApiKey } });
+    assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+    assert.equal((await rowOf(A)).extra.anthropicApiKey, null);
+
+    await setA({ aiSettings: { byokProvider: key } });
+    const other = await call(A, { competitors: ['One'], ifRevs: { competitors: null } });
+    assert.equal(other.status, 200, JSON.stringify(other.body));
+    assert.deepEqual(Object.keys(other.body.revs), ['competitors'], 'this screen never heard of the key');
+    const row = await rowOf(A);
+    assert.ok(row.extra.anthropicApiKey, 'moved');
+    assert.equal(typeof row.extra.revs.anthropicApiKey, 'string', 'the move is a change: a key typed over it is refused once');
+    assert.ok(!('aiSettings' in row.extra.revs), 'the blob cleaned with no token');
+    seen.push(JSON.stringify(other.body), await extraText(A), await auditTexts(A));
+    assert.ok(!seen.some((t) => t.includes(key)), 'the key itself: in no answer, no stored text, no audit row');
+    await bUntouched();
+});
+
+test('a stored token that is no text is none: its key saves, and so does a key judged by it; a real one still refuses', async () => {
+    await setA({ competitors: ['A Rival'], reasonsLost: ['Price'], revs: { competitors: 7, reasonsWon: { a: 1 }, dispatchTrades: 7, reasonsLost: 'tok' } });
+    assert.deepEqual((await get(A)).revs, { reasonsLost: 'tok' });
+    const own = await call(A, { competitors: ['One'], ifRevs: { competitors: null } });
+    assert.equal(own.status, 200, 'REGRESSION: refused for good — a reload never clears it');
+    const unchecked = await call(A, { reasonsWon: ['Fit'] });
+    assert.equal(unchecked.status, 200, JSON.stringify(unchecked.body));
+    const types = await call(A, { dispatchJobTypes: [{ id: 'jt_itest_setrevs', name: 'Repair' }] });
+    assert.equal(types.status, 200, 'the job categories are read, never written: their odd token refuses nothing');
+    const revs = (await rowOf(A)).extra.revs;
+    assert.equal(revs.competitors, own.body.revs.competitors, 'text now');
+    assert.equal(revs.reasonsWon, unchecked.body.revs.reasonsWon);
+    assert.equal(revs.dispatchTrades, 7, 'only read: as stored');
+    const before = await extraText(A);
+    const stale = await call(A, { reasonsLost: ['Stale'], ifRevs: { reasonsLost: 'another' } });
+    assert.equal(stale.status, 409);
+    assert.equal(await extraText(A), before, 'nothing written');
+    await setA({ competitors: ['A Rival'], revs: 'not an object' });
+    assert.equal((await call(A, { competitors: ['Two'], ifRevs: { competitors: null } })).status, 200, 'no tokens at all');
+    await bUntouched();
+});
+
+test('an older row\'s stages and pain points columns, of any shape: a list with entries is kept, anything else is the default, and the save lands (J-B3)', async () => {
+    const first = async (columns) => {
+        await db.delete(settings).where(eq(settings.orgId, NEW));
+        await db.insert(settings).values({ id: NEW, orgId: NEW, extra: { competitors: ['Theirs'] }, updatedAt: new Date(), ...columns });
+        const r = await call(NEW, { reasonsWon: ['Price'] });
+        assert.equal(r.status, 200, JSON.stringify([columns, r.body]));
+        const { extra } = await rowOf(NEW);
+        assert.deepEqual(extra.competitors, ['Theirs']);
+        return extra;
+    };
+    for (const [what, value] of [['an object', sql`'{}'::jsonb`], ['a word', sql`'"x"'::jsonb`], ['a number', sql`'3'::jsonb`], ['an empty list', sql`'[]'::jsonb`], ['a JSON null', sql`'null'::jsonb`], ['none', null]]) {
+        const extra = await first({ stages: value, painPoints: value });
+        assert.deepEqual(extra.funnelStages, DEFAULT_SETTINGS.funnelStages, `stages: ${what}`);
+        assert.deepEqual(extra.painPoints, DEFAULT_SETTINGS.painPoints, `pain points: ${what}`);
+    }
+    const kept = await first({ stages: OLD_STAGES, painPoints: ['Old pain'] });
+    assert.deepEqual(kept.funnelStages, OLD_STAGES);
+    assert.deepEqual(kept.painPoints, ['Old pain']);
+});
+
+test('§0.409: rules named anew that are no list of rules are refused, the row unchanged; the same already stored is taken', async () => {
+    await seedA();
+    const before = await extraText(A);
+    const lead = await call(A, { leadScoring: scoring({ fit: { max: 100, rules: {} } }) });
+    assert.deepEqual([lead.status, lead.body.field], [400, 'leadScoring'], JSON.stringify(lead.body));
+    for (const bad of [{}, [null]]) {
+        const r = await call(A, { assignmentRules: bad });
+        assert.deepEqual([r.status, r.body.error, r.body.field], [400, 'Assignment rules must be a list of rules.', 'assignmentRules'], JSON.stringify(bad));
+    }
+    assert.equal(await extraText(A), before, 'nothing written');
+    // Stored before the rule (a restore, an old row): sent back as it stands, it stands; an old team rule is a rule.
+    const HELD = { assignmentRules: {}, leadScoring: { enabled: true, fit: { rules: {} } } };
+    await db.update(settings).set({ extra: { ...A_EXTRA(), ...HELD } }).where(eq(settings.orgId, A));
+    assert.equal((await call(A, HELD)).status, 200);
+    const old = await call(A, { assignmentRules: [{ team: 'Old' }] });
+    assert.equal(old.status, 200, JSON.stringify(old.body));
+    assert.deepEqual((await rowOf(A)).extra.assignmentRules, [{ team: 'Old' }]);
+    await bUntouched();
 });

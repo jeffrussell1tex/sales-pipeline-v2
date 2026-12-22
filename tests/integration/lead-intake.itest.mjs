@@ -40,9 +40,10 @@ const { assertTestSchema } = await import('./_schema-guard.mjs');
 
 // ORG NAMESPACE: this file owns 'itest_wtl_*'. It seeds settings rows only
 // (no users), so it collides with no other suite.
-const A = 'itest_wtl_A', B = 'itest_wtl_B';
+const A = 'itest_wtl_A', B = 'itest_wtl_B', C = 'itest_wtl_C';   // C: its lead scoring rules cannot be read (state §0.409)
 const TA = 'itestTokenAAAAAAAAAAAAAAAAAAAA01';   // 32 base64url chars
 const TB = 'itestTokenBBBBBBBBBBBBBBBBBBBB02';
+const TC = 'itestTokenCCCCCCCCCCCCCCCCCCCC03';
 const BAD = 'nope';
 
 const post = (token, body, { json = true, headers = {} } = {}) => handler({
@@ -60,7 +61,7 @@ const get = (token, viaPath = false) => handler({
 });
 const leadsOf = (org) => db.select().from(leads).where(eq(leads.orgId, org));
 const cleanup = async () => {
-    for (const o of [A, B]) {
+    for (const o of [A, B, C]) {
         await db.delete(leads).where(eq(leads.orgId, o));
         await db.delete(settingsTable).where(eq(settingsTable.orgId, o));
     }
@@ -72,6 +73,7 @@ before(async () => {
     await db.insert(settingsTable).values([
         { id: 'itest_wtl_settings_A', orgId: A, companyName: 'Alpha Co', extra: { webToLead: { enabled: true,  token: TA, source: 'Website' }, companyDisplayName: 'Alpha Company' } },
         { id: 'itest_wtl_settings_B', orgId: B, companyName: 'Beta Co',  extra: { webToLead: { enabled: false, token: TB } } },
+        { id: 'itest_wtl_settings_C', orgId: C, companyName: 'Gamma Co', extra: { webToLead: { enabled: true, token: TC, source: 'Website' }, leadScoring: { fit: { rules: {} }, engagement: { rules: [null] } } } },
     ]);
 });
 after(cleanup);
@@ -146,6 +148,13 @@ test('a submission with no way to reach the person is refused (400, JSON) and st
     assert.equal((await leadsOf(A)).length, before);
     const bad = await post(TA, { firstName: 'Nobody', email: 'not-an-email' });
     assert.equal(bad.statusCode, 400);
+});
+
+test('§0.409 a stranger\'s lead lands though the org\'s stored scoring rules cannot be read', async () => {
+    const r = await post(TC, { firstName: 'Grace', email: 'grace@example.com' });
+    assert.equal(r.statusCode, 201, r.body);
+    const rows = await leadsOf(C);
+    assert.deepEqual(rows.map((l) => [l.firstName, l.score]), [['Grace', 0]], 'one lead, scored by no rule');
 });
 
 test('the per-token rate limit answers 429 after 30 submissions in the window', async () => {

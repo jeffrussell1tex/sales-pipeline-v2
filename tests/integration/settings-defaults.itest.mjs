@@ -45,7 +45,7 @@ const { handler } = await import('../../netlify/functions/settings.mjs');
 const { DEFAULT_SETTINGS, SEEDED_KEYS } = await import('../../src/utils/settingsDefaults.js');
 const { db } = await import('../../db/index.js');
 const { settings, auditLog } = await import('../../db/schema.js');
-const { eq, inArray } = await import('drizzle-orm');
+const { eq, inArray, sql } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
 
 // ORG NAMESPACE: this file owns 'itest_sdef_*'.
@@ -55,7 +55,8 @@ const NEW  = 'itest_sdef_new';    // no row at all
 const REQ  = 'itest_sdef_req';    // a row integration-requests.mjs created: nothing but its key
 const OLD  = 'itest_sdef_old';    // an older row: stages and pain points in their own columns
 const MOCK = 'itest_sdef_mock';   // what the Roles and Fields & security mockups left behind (§0.171)
-const ORGS = [A, B, NEW, REQ, OLD, MOCK];
+const BOOK = 'itest_sdef_book';   // the old price book list, sent and read by nothing (§0.409)
+const ORGS = [A, B, NEW, REQ, OLD, MOCK, BOOK];
 
 const call = async (org, method, body, role = 'Admin') => {
     const res = await handler({
@@ -86,12 +87,13 @@ before(async () => {
         // A saved pipelines and KPIs, and saved the quota plan as null and pain points empty.
         { id: A, orgId: A, extra: { pipelines: A_PIPELINES, kpiConfig: A_KPI, quotaData: null, painPoints: [], funnelStages: [] }, updatedAt: now },
         { id: B, orgId: B, companyName: 'B Corp', extra: { pipelines: B_PIPELINES, competitors: ['B Rival'] }, updatedAt: now },
-        // What integration-requests.mjs writes for a workspace with no row: its key, the columns at their defaults.
-        { id: REQ, orgId: REQ, extra: { integrationRequests: { hubspot: { appId: 'hubspot', requestedAt: now.toISOString() } } }, updatedAt: now },
+        // What integration-requests.mjs writes for a workspace with no row: its key and the default markets (§0.409).
+        { id: REQ, orgId: REQ, verticalMarkets: DEFAULT_SETTINGS.verticalMarkets, extra: { integrationRequests: { hubspot: { appId: 'hubspot', requestedAt: now.toISOString() } } }, updatedAt: now },
         { id: OLD, orgId: OLD, stages: OLD_STAGES, painPoints: ['Old pain'], extra: {}, updatedAt: now },
         { id: MOCK, orgId: MOCK, fieldVisibility: { arr: { User: 'Hidden' } },
           extra: { roles: [{ id: 'r4', name: 'Customer Success', userCount: 6 }], rolePermissions: { r4: { o1: { view: 'ALL' } } }, competitors: ['Keep Rival'] },
           updatedAt: now },
+        { id: BOOK, orgId: BOOK, extra: { priceBookProducts: [{ id: 'p_old', name: 'Old demo product' }], competitors: ['Book Rival'], revs: { priceBookProducts: 'tok_book' } }, updatedAt: now },
     ]);
 });
 after(cleanup);
@@ -188,4 +190,19 @@ test("the mockups' keys are served no more, and the next save leaves them out �
     assert.ok(!('roles' in row.extra) && !('rolePermissions' in row.extra), 'a save writes the keys it knows; these two it no longer knows');
     assert.deepEqual(row.extra.competitors, ['Keep Rival'], 'every other key kept');
     assert.deepEqual(row.fieldVisibility, before.fieldVisibility, 'the column is left as stored — nothing is deleted from it');
+});
+
+test('the old price book list is served no more, and the next save of any key leaves it out; org B byte for byte (§0.409)', async () => {
+    const textOf = async (org) => (await db.select({ t: sql`${settings.extra}::text` }).from(settings).where(eq(settings.orgId, org)))[0].t;
+    const bBefore = await textOf(B);
+    const s = (await call(BOOK, 'GET')).body.settings;
+    assert.ok(!('priceBookProducts' in s), 'read by nothing, no longer served');
+    assert.deepEqual(s.competitors, ['Book Rival']);
+    // A tab open since before still holds its token, and an old one could send the key: neither refuses the save, neither stores it.
+    const r = await call(BOOK, 'PUT', { reasonsWon: ['Price'], priceBookProducts: [{ id: 'p_new' }], ifRevs: { reasonsWon: null, priceBookProducts: 'tok_older' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const row = await rowOf(BOOK);
+    assert.ok(!('priceBookProducts' in row.extra), 'gone from the row');
+    assert.deepEqual(row.extra.competitors, ['Book Rival'], 'every other key kept');
+    assert.equal(await textOf(B), bBefore);
 });

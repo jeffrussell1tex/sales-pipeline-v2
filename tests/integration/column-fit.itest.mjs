@@ -280,3 +280,21 @@ test('MERGE: two contacts whose first and last make 401 characters merge; the lo
     const [log] = await db.select().from(mergeLog).where(and(eq(mergeLog.orgId, A), eq(mergeLog.id, r.body.mergeLogId)));
     assert.deepEqual([log.survivorName, log.archivedName], [`${LONG('s', 200)} ${LONG('u', 54)}`, `${LONG('q', 200)} ${LONG('w', 54)}`]);
 });
+
+test('§0.409 TERRITORY RULES: a stored rule that is none is passed over — a create, an import row and a save land by the good one', async () => {
+    const RULES = [null, { territory: 'East', contains: 5 }, { field: 'doNotContact', contains: 'x', territory: 'W' }, { field: 'name', contains: 'rulefit', territory: 'West' }];
+    await db.update(settings).set({ extra: { ...A_EXTRA, assignmentRules: RULES } }).where(eq(settings.orgId, A));
+    try {
+        const territoryOf = async (id) => (await db.select().from(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, A))))[0]?.assignedTerritory;
+        const one = await call('accounts', WHO.admin, 'POST', { id: ID('acc_rf1'), name: 'Rulefit One', doNotContact: true });
+        assert.equal(one.status, 201, JSON.stringify(one.body));
+        assert.equal(await territoryOf(ID('acc_rf1')), 'West');
+        const many = await call('accounts', WHO.admin, 'POST', [{ id: ID('acc_rf2'), name: 'Rulefit Two', doNotContact: true }]);
+        assert.equal(many.status, 201, JSON.stringify(many.body));
+        assert.equal(await territoryOf(ID('acc_rf2')), 'West');
+        await db.update(accounts).set({ assignedTerritory: null }).where(eq(accounts.id, ID('acc_rf1')));
+        const saved = await call('accounts', WHO.admin, 'PUT', { id: ID('acc_rf1'), phone: '555' });
+        assert.equal(saved.status, 200, JSON.stringify(saved.body));
+        assert.equal(await territoryOf(ID('acc_rf1')), 'West');
+    } finally { await db.update(settings).set({ extra: A_EXTRA }).where(eq(settings.orgId, A)); }
+});

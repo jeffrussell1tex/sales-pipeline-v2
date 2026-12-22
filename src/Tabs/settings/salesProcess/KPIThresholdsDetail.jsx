@@ -9,6 +9,7 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPSparkline } from './shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { kpiRowRefused, kpiThresholdsRefused } from '../../../utils/settingsNumbers.js';
 
 const DEFAULT_KPI_THRESHOLDS = [
     { k:'Quota attainment',     unit:'%',  good:100, ok:80,  poor:60,  reverse:false, sample:[62,70,68,75,82,88,94,97,103] },
@@ -26,6 +27,11 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     const [errors, setErrors] = useState({});
+    // The panel's own refusal goes once its rows change (state §0.409): typed, reset, removed or cancelled. The server's words,
+    // or that a save may have landed, stay.
+    const refusedHere = React.useRef(null);
+    const refuse = (msg) => { refusedHere.current = msg; setSaveError(msg); return new Error(msg); };
+    useEffect(() => { setSaveError(p => (p === refusedHere.current ? '' : p)); }, [rows]);
     // Kebab menu state
     const [openKPI, setOpenKPI]       = useState(null); // index
     const [editingUnit, setEditingUnit] = useState(null); // index — inline unit editor
@@ -43,11 +49,8 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
     const [newKPI, setNewKPI]     = useState({ k:'', unit:'%', good:80, ok:60, poor:40, reverse:false, sample:[40,45,50,55,60,65,70,75,80], custom:true });
     const [addErr, setAddErr]     = useState('');
 
-    const validate = (row, idx) => {
-        if (!row.reverse && !(row.good > row.ok && row.ok > row.poor)) return 'Good > Ok > Poor required';
-        if (row.reverse  && !(row.good < row.ok && row.ok < row.poor)) return 'Good < Ok < Poor required (lower is better)';
-        return null;
-    };
+    // The server's own rule (state §0.409): a blank threshold is refused, and a row saved as it stands is never asked again.
+    const validate = (row) => kpiRowRefused(row, settings?.kpiThresholds);
 
     const update = (i, field, val) => {
         const n = parseFloat(val);
@@ -56,7 +59,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
         setDirty(true);
         setErrors(prev => {
             const next = { ...prev };
-            const err = validate(updated[i], i);
+            const err = validate(updated[i]);
             if (err) next[i] = err; else delete next[i];
             return next;
         });
@@ -72,10 +75,11 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
         if (hasErrors) {
             // Thrown, not returned (state §0.170): the leave guard's "Save and
             // continue" runs this too, and a return let it move on, the edits lost.
-            const e = new Error('Fix the highlighted thresholds before saving.');
-            setSaveError(e.message);
-            throw e;
+            throw refuse('Fix the highlighted thresholds before saving.');
         }
+        // Every row, as the server asks them (state §0.409): a duplicate of a bad one was never asked.
+        const refused = kpiThresholdsRefused(rows, settings?.kpiThresholds)?.error;
+        if (refused) throw refuse(refused);
         setSaving(true);
         try {
             const answer = await putSettings({ kpiThresholds: rows }, opened);
@@ -140,7 +144,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
     const handleAddKPI = () => {
         if (!newKPI.k.trim()) { setAddErr('KPI name is required.'); return; }
         if (rows.some(r => r.k.toLowerCase() === newKPI.k.trim().toLowerCase())) { setAddErr('A KPI with that name already exists.'); return; }
-        const err = validate(newKPI, -1);
+        const err = validate(newKPI);
         if (err) { setAddErr(err); return; }
         setRows(prev => [...prev, { ...newKPI, k: newKPI.k.trim() }]);
         setNewKPI({ k:'', unit:'%', good:80, ok:60, poor:40, reverse:false, sample:[40,45,50,55,60,65,70,75,80], custom:true });
@@ -199,7 +203,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
                                         <div key={field}>
                                             <label style={{ fontSize:10.5, fontWeight:600, color, display:'block', marginBottom:3, fontFamily:T.sans }}>{lbl}</label>
                                             <input type="number" value={newKPI[field]}
-                                                onChange={e => setNewKPI(p => ({ ...p, [field]: parseFloat(e.target.value)||0 }))}
+                                                onChange={e => { setNewKPI(p => ({ ...p, [field]: parseFloat(e.target.value)||0 })); setAddErr(''); }}
                                                 style={{ ...inpSt, width:'100%', fontFamily:'ui-monospace,Menlo,monospace', color, textAlign:'right' }}/>
                                         </div>
                                     ))}
@@ -209,7 +213,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
                                         style={{ padding:'6px 10px', background:'transparent', color:T.inkMid, border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:12.5, cursor:'pointer', fontFamily:T.sans }}>Cancel</button>
                                 </div>
                                 <div style={{ display:'flex', alignItems:'center', gap:8, marginTop:8 }}>
-                                    <input type="checkbox" id="reverse-chk" checked={newKPI.reverse} onChange={e => setNewKPI(p => ({ ...p, reverse:e.target.checked }))} style={{ cursor:'pointer' }}/>
+                                    <input type="checkbox" id="reverse-chk" checked={newKPI.reverse} onChange={e => { setNewKPI(p => ({ ...p, reverse:e.target.checked })); setAddErr(''); }} style={{ cursor:'pointer' }}/>
                                     <label htmlFor="reverse-chk" style={{ fontSize:12, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Lower is better (e.g. cycle length, churn rate)</label>
                                 </div>
                                 {addErr && <div style={{ fontSize:11.5, color:T.danger, marginTop:6, fontFamily:T.sans }}>{addErr}</div>}

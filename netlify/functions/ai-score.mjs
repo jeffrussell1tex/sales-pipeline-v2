@@ -156,7 +156,7 @@ export const handler = async (event) => {
         const daysToClose    = closeDate
             ? Math.floor((new Date(closeDate + 'T12:00:00').getTime() - Date.now()) / 86400000)
             : null;
-        const stageHistory   = (opp.stageHistory || []).map(h => `${h.prevStage || '?'} → ${h.stage} on ${h.date}`).join('; ');
+        const stageHistory   = (Array.isArray(opp.stageHistory) ? opp.stageHistory : []).filter(h => h?.stage).map(h => `${h.prevStage || '?'} → ${h.stage} on ${h.date}`).join('; ');
         const activitySummary = recentActs.map(a => `${a.date}: ${a.type}${a.outcome ? ' (' + a.outcome + ')' : ''}${a.notes ? ' — ' + a.notes.slice(0, 80) : ''}`).join('\n');
         // The deal's people, and who its activities were logged with — by contact id (state
         // §0.192). This read activity.contactName, which no activity has, and told the model

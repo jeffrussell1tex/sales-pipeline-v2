@@ -187,7 +187,7 @@ test('a refusal on the guard\'s path throws, not returns: Approval tiers and KPI
     assert.ok(!refusal.includes('return;'));
     const kpi = code(read('src/Tabs/settings/salesProcess/KPIThresholdsDetail.jsx'));
     assert.ok(!kpi.includes('if (hasErrors) return;'), 'a silent return let the guard move on, the invalid edits lost');
-    assert.ok(/if \(hasErrors\) \{\s*const e = new Error\('Fix the highlighted thresholds before saving\.'\);\s*setSaveError\(e\.message\);\s*throw e;/.test(kpi));
+    assert.ok(/if \(hasErrors\) \{\s*throw refuse\('Fix the highlighted thresholds before saving\.'\);/.test(kpi));
 });
 
 test('one dialog: the shared LeaveGuardModal, in AdminView and App', () => {
@@ -238,8 +238,8 @@ test('Sales Manager: quotas, the commission plan and the SPIFF board are drafts 
     }
     assert.ok(s.includes("{canEditIncentives && <button onClick={()=>editSpiffs([...spiffList,{id:'spiff_'+Date.now(),name:'',amount:'',type:'flat',condition:'',active:true}])}"),
         '"+ Add SPIFF" adds to the draft — it put a blank, active $0 SPIFF live');
-    assert.ok(s.includes("if (spiffsDraft.some(sp => !String(sp.name || '').trim())) throw refuse('give every SPIFF a name.');"), 'a SPIFF goes live only with a name');
-    assert.ok(s.includes('            if (check) throw refuse(quotaRefusal(rep.name, planYear, check, quotaBreakdown));'),
+    assert.ok(s.includes("if (spiffsDraft.some(sp => !String(sp.name || '').trim())) throw refuseCard('spiffs', 'give every SPIFF a name.');"), 'a SPIFF goes live only with a name');
+    assert.ok(s.includes('            if (check) throw refuseCard(\'quotas\', quotaRefusal(rep.name, planYear, check, quotaBreakdown));'),
         'whole dollars that add up to the year — refused before anything is saved (state §0.203)');
 });
 

@@ -10,7 +10,7 @@ import { cleanEmailTemplates } from '../../src/utils/emailTemplates.js';
 import { cleanProductTypes } from '../../src/utils/invoices.js';
 // Who approves each discount tier (§0.157): the mode and the tiers, cleaned by the
 // quote rule's own cleaner; quotes.mjs enforces them.
-import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes, approverRefusal } from '../../src/utils/quoteRules.js';
+import { cleanApprovalRouting, cleanApprovalTiers, canApproveQuotes, approverRefusal, approvalDropRefusal } from '../../src/utils/quoteRules.js';
 import { randomBytes } from 'crypto';
 import { encrypt, decrypt } from './crypto.mjs';
 import { serverErrorBody, writeAudit, getCallerName } from './_lib.mjs';
@@ -32,6 +32,11 @@ import { blockTypesOf, blockTypeIdsRefused } from '../../src/utils/blockTypes.js
 import { teamNameRefused, teamRenames } from '../../src/utils/teamMembership.js';
 // A Settings list's names fit the columns they are copied into (state §0.335): a territory, a segment, a SPIFF, a rule's.
 import { listNamesRefused } from '../../src/utils/columnFit.js';
+// The figures inside four settings (state §0.409): a SPIFF's, a commission tier's, a KPI's, a lead source's benchmarks.
+import { spiffsRefused } from '../../src/utils/spiffClaims.js';
+import { commissionTiersRefused, kpiThresholdsRefused, benchmarksRefused } from '../../src/utils/settingsNumbers.js';
+// The territory rules and lead scoring's rules are lists of rules (state §0.409).
+import { ruleListsRefused } from '../../src/utils/ruleLists.js';
 // The AI models an Admin may choose and who may ask Claude (state §0.238): a value named anew is on the list.
 import { aiSettingsRefused } from '../../src/utils/aiModels.js';
 import { pipelinesRefused, removedPipelines, inUseWords } from '../../src/utils/pipelines.js';
@@ -244,7 +249,6 @@ const handle = async (event, retry) => {
                 // The six approval "triggers" this blob carried were read by nothing
                 // and are gone — the average discount is the rule (Jeff, 2 Oct).
                 approvalRouting:      cleanApprovalRouting(row.extra?.approvalRouting),
-                priceBookProducts:    row.extra?.priceBookProducts    || [],
                 // Product & service types (§0.149): the built-ins always, then the org's own.
                 productTypes:         cleanProductTypes(row.extra?.productTypes),
                 quoteTemplates:       row.extra?.quoteTemplates       || null,
@@ -359,6 +363,9 @@ const handle = async (event, retry) => {
                 // stored as none, which would let the band's discounts through with no approval.
                 const offApprover = approverRefusal('approvalTiers' in data ? data.approvalTiers : existingExtra.approvalTiers, mode);
                 if (offApprover) return { statusCode: 400, headers, body: JSON.stringify({ error: offApprover, field: 'approvalTiers' }) };
+                // Nor a tier that needs approval left with none by the change of routing itself (state §0.409): refused naming it.
+                const dropped = approvalDropRefusal('approvalTiers' in data ? data.approvalTiers : existingExtra.approvalTiers, mode);
+                if (dropped) return { statusCode: 400, headers, body: JSON.stringify({ error: dropped, field: 'approvalTiers' }) };
                 const tiers = cleanApprovalTiers('approvalTiers' in data ? data.approvalTiers : existingExtra.approvalTiers, mode);
                 const named = [...new Set((tiers || []).flatMap(t => [t.approverUserId, t.backupUserId]).filter(Boolean))];
                 if (named.length) {
@@ -392,11 +399,20 @@ const handle = async (event, retry) => {
             // Settings save"): refused naming the list, nothing written; a name the stored list holds stands, its copies cut.
             const listNamed = listNamesRefused(data, existingExtra);
             if (listNamed) return { statusCode: listNamed.status, headers, body: JSON.stringify({ error: listNamed.error, field: listNamed.field }) };
+            // A SPIFF's amount, a commission tier's, a KPI's or a benchmark's figures the save names anew (state §0.409): refused
+            // naming the row, nothing written; one this org's stored list holds stands. A key not sent asks nothing.
+            const figures = spiffsRefused(data.spiffs, existingExtra.spiffs) || commissionTiersRefused(data.quotaData, existingExtra.quotaData)
+                || kpiThresholdsRefused(data.kpiThresholds, existingExtra.kpiThresholds) || benchmarksRefused(data.leadConvBenchmarks, existingExtra.leadConvBenchmarks);
+            if (figures) return { statusCode: figures.status, headers, body: JSON.stringify({ error: figures.error, field: figures.field }) };
             // The AI blob's model, fallback and "Available to" (state §0.238): one the save names anew must be on the list —
             // refused naming the field, nothing written; a value the row already holds is never asked again.
             const aiRefused = 'aiSettings' in data ? aiSettingsRefused(data.aiSettings, existingExtra.aiSettings) : null;
             if (aiRefused) return { statusCode: aiRefused.status, headers, body: JSON.stringify({ error: aiRefused.error, field: aiRefused.field }) };
             if (quoteDefaultRateRefused(data, existingExtra)) return { statusCode: 400, headers, body: JSON.stringify({ error: QUOTE_DEFAULT_RATE_REFUSED, field: 'quoteDefaults' }) };
+            // The territory rules and lead scoring's rules named anew are lists of rules (state §0.409): refused naming the
+            // setting, nothing written; one the row already holds is never asked again.
+            const badRules = ruleListsRefused(data, existingExtra);
+            if (badRules) return { statusCode: badRules.status, headers, body: JSON.stringify({ error: badRules.error, field: badRules.field }) };
             // The pipelines (state §0.297): never none where the org holds one, each named anew with a name of its own; and none dropped while an open deal of this
             // org names it — judged by the list as it stands, the one pipeline of an org that stored none too. Closed deals hold
             // nothing: they count in the default one (src/utils/pipelines.js).
@@ -553,7 +569,6 @@ const handle = async (event, retry) => {
                 // Quoting
                 approvalTiers:        'approvalTiers'        in data ? (data.approvalTiers        || null) : existingExtra.approvalTiers        || null,
                 approvalRouting:      'approvalRouting'      in data ? cleanApprovalRouting(data.approvalRouting) : cleanApprovalRouting(existingExtra.approvalRouting),
-                priceBookProducts:    'priceBookProducts'    in data ? (data.priceBookProducts    || [])   : existingExtra.priceBookProducts    || [],
                 productTypes:         'productTypes'         in data ? cleanProductTypes(data.productTypes)    : existingExtra.productTypes         || null,
                 quoteTemplates:       'quoteTemplates'       in data ? (data.quoteTemplates       || null) : existingExtra.quoteTemplates       || null,
                 quoteBrand:       'quoteBrand'       in data ? (data.quoteBrand       || null) : existingExtra.quoteBrand       || null,
@@ -617,17 +632,21 @@ const handle = async (event, retry) => {
             };
             // What this save writes (state §0.224 — B1): the keys it sent, and what the PUT derives from them (the approvals
             // pair's other half, the key set, cleared or moved, the AI blob's scrub) — never the rest of the row, which
-            // another save may have changed since this read. Each key written gets a new token; the tokens this save read
-            // are compared in the write itself, for every key it writes or sent.
+            // another save may have changed since this read. Each key written gets a new token, but the scrub's (state §0.409):
+            // the GET answers the blob scrubbed already, so every open tab holds the value it writes — a new token would refuse
+            // their next save for no change. The tokens this save read are compared in the write itself, for every key it
+            // writes or sent.
             const aiScrubbed = !('aiSettings' in data) && JSON.stringify(scrubAiSettings(existingExtra.aiSettings) ?? null) !== JSON.stringify(existingExtra.aiSettings ?? null);
             const written = writtenKeys(data, Object.keys(extra), { keyAction, aiScrubbed });
             const patch = pick(extra, written);
-            const newRevs = revsMinted([...written, ...COLUMN_KEYS.filter((k) => k in data)], mintRev);
+            const newRevs = revsMinted([...written.filter((k) => !(aiScrubbed && k === 'aiSettings')), ...COLUMN_KEYS.filter((k) => k in data)], mintRev);
             // And the keys this save's licence checks read without writing them (state §0.325): a template's level judged by the
             // stored list, a drop's holders among the stored job templates — a save of either since is met in the write, and this
             // one is tried again on a fresh read (refused there, never a template left on a level the list no longer has).
-            // So too a job type's category judged by the stored categories (state §0.327).
+            // So too a job type's category judged by the stored categories (state §0.327), and the AI blob it scrubs: written
+            // over the one read alone, never over one saved since (state §0.409).
             const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : []),
+                ...(aiScrubbed ? ['aiSettings'] : []),
                 ...('dispatchJobTypes' in data && !('dispatchTrades' in data) ? ['dispatchTrades'] : [])];
             const compared = [...new Set([...Object.keys(newRevs), ...sentKeys, ...readAlso])];
             const dropped = keysDropped(existingExtra, new Set([...Object.keys(extra), 'revs']));
@@ -714,7 +733,9 @@ const handle = async (event, retry) => {
 
             // The new tokens of the keys the save SENT — the screen holds their values. A key the server derived is not
             // answered: the screen does not hold its new value, so its next save of it is refused once and reads the latest.
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, sentKeys), ...(dealsRescored ? { dealsRescored } : {}),
+            // One is (state §0.409): an old plaintext key a save of the AI settings moved — Features alone sends them, and
+            // shows the key by anthropicApiKeySet, so its next Remove or Replace is not refused.
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, [...sentKeys, ...(keyAction === 'migrated' && 'aiSettings' in data ? ['anthropicApiKey'] : [])]), ...(dealsRescored ? { dealsRescored } : {}),
                 ...(renamedStages.length ? { renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried } } : {}),
                 ...(renamedLicenses.length ? { levelsRenamed: { technicians: techsCarried, jobs: jobsCarried, templates: templatesCarried > 0 } } : {}) }) };
         }

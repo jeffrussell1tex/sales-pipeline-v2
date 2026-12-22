@@ -92,11 +92,15 @@ async function loadTerritoryRules(orgId) {
     return rules;
 }
 
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
 function applyTerritoryRules(rules, account) {
     if (!rules || account.assignedTerritory) return null;   // already assigned, do not override
     for (const rule of rules) {
-        if (!rule.territory || !rule.contains) continue;
-        const haystack = (account[rule.field] || '').toLowerCase();
+        // A rule that is none, or that names no territory or text, is passed over, and only a field that is text is read
+        // (state §0.409): one such stored rule made every account write a 500.
+        if (!isText(rule?.territory) || !isText(rule.contains)) continue;
+        const held = account[rule.field];
+        const haystack = isText(held) ? held.toLowerCase() : '';
         if (haystack.includes(rule.contains.toLowerCase())) {
             // The rule's territory and rep as Settings holds them, cut to the account's columns (state §0.335): a longer
             // one stored before the Settings save asked failed every create its rule matched.

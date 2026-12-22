@@ -40,8 +40,11 @@ export function planLeadImport(rows, fieldMapping, existingLeads = []) {
         if (email && firstRowOf.has(email)) { const w = `Row ${row}: repeats row ${firstRowOf.get(email)}'s email (${shown})`; duplicates.push(w); errors.push(w); return; }
         if (email && known.has(email)) { const w = `Row ${row}: already a lead (${shown})`; duplicates.push(w); errors.push(w); return; }
 
-        const rawScore = parseInt(get('score')) || 50;
-        const score = Math.min(100, Math.max(0, rawScore));
+        // A 0 is a 0 (state §0.409); blank or unreadable is 50, and so is a fraction below 1, which is no score.
+        const cell = get('score');
+        const rawScore = parseInt(cell);
+        const cutToZero = rawScore === 0 && parseFloat(cell.replace(',', '.')) !== 0;
+        const score = Number.isNaN(rawScore) || cutToZero ? 50 : Math.min(100, Math.max(0, rawScore));
         const estARR = parseFloat((get('estimatedARR') || '').replace(/[$,]/g, '')) || 0;
         const rawStatus = get('status');
         const status = LEAD_STATUSES.includes(rawStatus) ? rawStatus : 'New';

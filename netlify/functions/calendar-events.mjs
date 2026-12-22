@@ -66,6 +66,10 @@ async function getOutlookAccessToken(refreshToken) {
 
 // ── Event fetch helpers ───────────────────────────────────────────────────────
 
+// An entry of a provider's answer that is an event (state §0.409): one that is none lost every event of its connection. An
+// answer that is no list still throws below, so that connection alone fails and is logged — never read as an empty calendar.
+const isEvent = (ev) => !!ev && typeof ev === 'object';
+
 async function fetchGoogleEvents(accessToken, timeMin, timeMax, source) {
     const params = new URLSearchParams({
         timeMin,
@@ -83,7 +87,7 @@ async function fetchGoogleEvents(accessToken, timeMin, timeMax, source) {
         throw new Error(`Google Calendar API error: ${body}`);
     }
     const data = await res.json();
-    return (data.items || []).map((ev) => ({
+    return (data.items || []).filter(isEvent).map((ev) => ({
         id:           ev.id,
         summary:      ev.summary || '',
         start:        ev.start,
@@ -113,7 +117,7 @@ async function fetchOutlookEvents(accessToken, timeMin, timeMax, source) {
         throw new Error(`Outlook Calendar API error: ${body}`);
     }
     const data = await res.json();
-    return (data.value || []).map((ev) => ({
+    return (data.value || []).filter(isEvent).map((ev) => ({
         id:            ev.id,
         summary:       ev.subject || '',
         start:         { dateTime: ev.start?.dateTime, timeZone: ev.start?.timeZone },

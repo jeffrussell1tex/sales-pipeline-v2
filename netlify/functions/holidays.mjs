@@ -1,4 +1,9 @@
 import { verifyAuth } from './auth.mjs';
+import { toLocalDay } from '../../src/utils/dateLocal.js';
+
+// An entry of the service's answer this app can show (state §0.409): a public holiday with a name and a real day.
+const isHoliday = (h) => !!h && Array.isArray(h.types) && h.types.includes('Public')
+    && typeof h.name === 'string' && h.name.trim() !== '' && typeof h.date === 'string' && toLocalDay(h.date) === h.date;
 
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -31,7 +36,7 @@ export const handler = async (event) => {
 
     let apiRes;
     try {
-        apiRes = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/US`);
+        apiRes = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/US`, { signal: AbortSignal.timeout(8000) });   // one that never answers is the 502 below (state §0.409)
     } catch (fetchErr) {
         console.error('holidays.mjs fetch error:', fetchErr.message);
         return { statusCode: 502, headers, body: JSON.stringify({ error: 'Failed to reach holiday API' }) };
@@ -48,8 +53,10 @@ export const handler = async (event) => {
         return { statusCode: 502, headers, body: JSON.stringify({ error: 'Invalid response from holiday API' }) };
     }
 
+    if (!Array.isArray(raw)) return { statusCode: 502, headers, body: JSON.stringify({ error: 'Invalid response from holiday API' }) };
+
     const holidays = raw
-        .filter(h => Array.isArray(h.types) && h.types.includes('Public'))
+        .filter(isHoliday)
         .map(h => {
             const d   = new Date(h.date + 'T12:00:00');
             const mon = MONTHS_SHORT[d.getMonth()];
@@ -57,6 +64,9 @@ export const handler = async (event) => {
             return { date: `${mon} ${day}`, name: h.name, source: 'US · Federal', type: 'observed' };
         })
         .sort((a, b) => new Date(`${a.date} ${year}`) - new Date(`${b.date} ${year}`));
+
+    // None is refused (state §0.409): a Sync would put it in place of the holidays the calendar holds.
+    if (!holidays.length) return { statusCode: 502, headers, body: JSON.stringify({ error: `The holiday service returned no public holidays for ${year}.` }) };
 
     return {
         statusCode: 200,

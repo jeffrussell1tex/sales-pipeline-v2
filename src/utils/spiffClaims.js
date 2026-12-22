@@ -106,6 +106,27 @@ export function claimFigures(spiff, deal) {
     return { figures: { ...names, amount: 0, multiplier, dealArr } };
 }
 
+// ── The board's save (state §0.409) ──────────────────────────────────────────────────────────────────────────────────
+// A SPIFF a save names anew must be one a claim can read: asked claimFigures as a claim is, a blank flat or percent amount 0
+// as it reads one. Held — any stored entry of its id (or of none, as it has) with the same type and amount — it is never
+// asked again; an entry that is no object, and a value that is no list, are listShapeRefused's to judge (linkIds.js).
+const heldText = (v) => JSON.stringify(v ?? null);
+const heldSpiff = (s, e) => !!s && typeof s === 'object' && heldText(s.id) === heldText(e.id) && heldText(s.type) === heldText(e.type)
+    && (sameStored(s.amount, e.amount) || heldText(s.amount) === heldText(e.amount));
+const SPIFF_WORDS = Object.freeze({
+    flat: 'a flat amount must be a number from 0 to 9,999,999,999.99',
+    pct: 'a percent of revenue must be a number from 0 to 100',
+    multiplier: 'a multiplier must be a number above 0, up to 999.999',
+});
+export function spiffsRefused(sent, stored) {
+    if (!Array.isArray(sent)) return null;
+    const had = Array.isArray(stored) ? stored : [];
+    const bad = sent.find((e) => e && typeof e === 'object' && claimFigures(e, null).refused && !had.some((s) => heldSpiff(s, e)));
+    if (!bad) return null;
+    const why = Object.hasOwn(SPIFF_WORDS, bad.type) ? SPIFF_WORDS[bad.type] : 'choose a type — Flat $, % Revenue or Multiplier';
+    return { status: 400, error: `SPIFF "${textOr(bad.name)?.trim() || 'Unnamed'}": ${why}.`, field: 'spiffs' };
+}
+
 // ── What may change after filing (Q6 A) ──────────────────────────────────────────────────────────────────────────────
 export const CLAIM_STATUSES = Object.freeze(['pending', 'approved', 'rejected', 'paid']);
 export const CLAIM_MOVES = Object.freeze({ pending: Object.freeze(['approved', 'rejected']), approved: Object.freeze(['paid']) });

@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 // The save names the tokens this panel opened with; a stale refusal remounts it on the latest (state §0.226).
-import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, takeLatestSettings } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { PANEL_CHANGED, PANEL_CHANGED_KEY } from '../../../utils/settingsRevs.js';
 import { T } from '../shared/tokens.js';
@@ -195,6 +195,9 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
             setKeyAction(null);
             if (keyAction) setKeySaves(n => n + 1);
             setDirty(false);
+            // A key this panel did not show, moved by another panel's save since it opened: the answer names no token for it, so
+            // the latest is read — else the next Remove or Replace would be refused as changed since (state §0.409).
+            if (result.anthropicApiKeySet && !settings?.anthropicApiKeySet && !result.revs?.anthropicApiKey) await takeLatestSettings(setSettings);
         } catch (e) {
             // Refused because another save landed first (J-B5): AdminView reads the latest and remounts this panel on
             // it — the typed key gone with the old mount — and says so, asking for the key again when one was sent

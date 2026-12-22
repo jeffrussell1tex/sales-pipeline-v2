@@ -215,7 +215,7 @@ test("WS5 the Approval tiers: a role a tier holds off the list drawn as itself, 
     inOrder(s, [
         "if (mode === 'person' && tiers.some(t => needsChoice.has(t.id) && !t.approverUserId)) {",
         'const offApprover = approverRefusal(tiers, mode);',
-        'if (offApprover) { setSaveError(offApprover); throw new Error(offApprover); }',
+        'if (offApprover) { refusedHere.current = offApprover; setSaveError(offApprover); throw new Error(offApprover); }',
         'const clean = cleanApprovalTiers(tiers, mode);',
         'const answer = await putSettings({ approvalTiers: clean, approvalRouting: mode }, opened);',
     ]);

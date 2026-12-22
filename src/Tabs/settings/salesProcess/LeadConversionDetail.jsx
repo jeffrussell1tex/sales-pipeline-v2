@@ -7,6 +7,7 @@ import { T, eb } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { benchmarkRowsOf, benchmarkSourceKey, benchmarksRefused } from '../../../utils/settingsNumbers.js';
 
 const DEFAULT_LEAD_CONV_BENCHMARKS = [
     { source: 'Referral / Partner',  good: 30, avg: 15, poor: 15 },
@@ -22,16 +23,20 @@ const DEFAULT_LEAD_CONV_BENCHMARKS = [
 ];
 
 export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, settingsSaveRef }) => {
-    const saved = settings?.leadConvBenchmarks || null;
-    const [rows, setRows] = useState(() =>
-        saved ? JSON.parse(JSON.stringify(saved)) : JSON.parse(JSON.stringify(DEFAULT_LEAD_CONV_BENCHMARKS))
-    );
+    // A stored value of another shape is read as none, a row with no source left out: either stopped the page (state §0.409).
+    const saved = Array.isArray(settings?.leadConvBenchmarks) ? benchmarkRowsOf(settings.leadConvBenchmarks) : null;
+    const [rows, setRows] = useState(() => JSON.parse(JSON.stringify(saved || DEFAULT_LEAD_CONV_BENCHMARKS)));
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     const [saved2, setSaved2] = useState(false);
     // Unsaved edits (state §0.170): the leave guard asks before they are lost.
     const [dirty, setDirty] = useState(false);
     const [newSource, setNewSource] = useState('');
+    const [listed, setListed] = useState('');   // the source an Add found in the list already
+    // The page's own refusal goes once its rows change (state §0.409): typed, removed or reset. The server's words, or that a
+    // save may have landed, stay.
+    const refusedHere = React.useRef(null);
+    React.useEffect(() => { setSaveError(p => (p === refusedHere.current ? '' : p)); }, [rows]);
 
     const update = (i, field, val) => {
         setRows(prev => prev.map((r, ri) => ri === i ? { ...r, [field]: val } : r));
@@ -41,7 +46,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
     const addRow = () => {
         const src = newSource.trim();
         if (!src) return;
-        if (rows.some(r => r.source.toLowerCase() === src.toLowerCase())) return;
+        if (rows.some(r => benchmarkSourceKey(r.source) === benchmarkSourceKey(src))) { setListed(src); return; }
         setRows(prev => [...prev, { source: src, good: 20, avg: 10, poor: 10 }]);
         setDirty(true);
         setNewSource('');
@@ -49,13 +54,16 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
 
     const removeRow = (i) => {
         setRows(prev => prev.filter((_, ri) => ri !== i));
-        setDirty(true);
+        setDirty(true); setListed('');
     };
 
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
     const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
+        // As the server asks them (state §0.409): refused here, nothing sent — thrown, so the leave guard keeps the edits.
+        const refused = benchmarksRefused(rows, settings?.leadConvBenchmarks)?.error;
+        if (refused) { refusedHere.current = refused; setSaveError(refused); throw new Error(refused); }
         setSaving(true);
         // Send ONLY the key this panel owns. It used to PUT the entire settings
         // object, so every unrelated key was rewritten from this component's
@@ -171,7 +179,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14 }}>
                 <input
                     value={newSource}
-                    onChange={e => setNewSource(e.target.value)}
+                    onChange={e => { setNewSource(e.target.value); setListed(''); }}
                     onKeyDown={e => e.key === 'Enter' && addRow()}
                     placeholder="Add a source (e.g. Conference)…"
                     style={{ flex: 1, padding: '7px 10px', fontSize: 12.5, border: `1px dashed ${T.borderStrong}`, borderRadius: T.r, background: T.bg, color: T.ink, fontFamily: T.sans, outline: 'none' }}
@@ -181,6 +189,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
                     + Add source
                 </button>
             </div>
+            {listed && <div style={{ fontSize: 11.5, color: T.danger, marginTop: 6, fontFamily: T.sans }}>{listed} is already listed.</div>}
 
             {/* Legend */}
             <div style={{ marginTop: 16, padding: '10px 14px', background: T.bg, border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 11.5, color: T.inkMid, lineHeight: 1.6, fontFamily: T.sans }}>
@@ -194,7 +203,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
             {/* Save */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 20, justifyContent: 'flex-end' }}>
                 {saved2 && <span style={{ fontSize: 12, color: T.ok, fontWeight: 600, fontFamily: T.sans }}>✓ Saved</span>}
-                <button onClick={() => { setRows(JSON.parse(JSON.stringify(DEFAULT_LEAD_CONV_BENCHMARKS))); setDirty(true); }}
+                <button onClick={() => { setRows(JSON.parse(JSON.stringify(DEFAULT_LEAD_CONV_BENCHMARKS))); setDirty(true); setListed(''); }}
                     style={{ padding: '7px 14px', fontSize: 12, fontWeight: 600, background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
                     Reset to defaults
                 </button>

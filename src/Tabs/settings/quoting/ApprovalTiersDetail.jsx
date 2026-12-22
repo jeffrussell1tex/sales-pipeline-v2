@@ -94,6 +94,10 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
     const [dirty,       setDirty]       = useState(false);
     const [saving,      setSaving]      = useState(false);
     const [saveError,   setSaveError]   = useState('');
+    // The page's own refusal goes once its tiers change (state §0.409): it counts and names them. The server's words, or that a
+    // save may have landed, stay.
+    const refusedHere = React.useRef(null);
+    React.useEffect(() => { setSaveError(p => (p === refusedHere.current ? '' : p)); }, [tiers, mode]);
     const [trialDiscount, setTrialDiscount] = useState(18);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
@@ -144,13 +148,14 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
             // Thrown, not returned (state §0.170): the leave guard's "Save and
             // continue" runs this too, and a return let it move on, the edit lost.
             const e = new Error('Choose an approver for each tier marked "Choose an approver…", or set it to "No approval needed".');
+            refusedHere.current = e.message;
             setSaveError(e.message);
             throw e;
         }
         // A role or person the cleaner would clear unseen (state §0.327 — Jeff, 3 Dec: "Ask before saving"): the tier would
         // need no approval. Refused naming the tier, thrown as the choice above is, until one is chosen.
         const offApprover = approverRefusal(tiers, mode);
-        if (offApprover) { setSaveError(offApprover); throw new Error(offApprover); }
+        if (offApprover) { refusedHere.current = offApprover; setSaveError(offApprover); throw new Error(offApprover); }
         const clean = cleanApprovalTiers(tiers, mode);
         setSaving(true);
         try {

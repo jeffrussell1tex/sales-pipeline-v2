@@ -85,6 +85,12 @@ const rule = async (id) => (await db.select().from(automations).where(eq(automat
 const rulesOf = async (org = A) => db.select().from(automations).where(eq(automations.orgId, org));
 const extra = async (org = A) => (await db.select().from(settings).where(eq(settings.orgId, org)))[0]?.extra;
 const save = (body) => call('settings', 'PUT', body);
+// Figures stored before §0.409 (as a restore lands them): A's own, and B's — which excuse nothing of A's.
+const PUSH = (id, amount, name = 'Push') => ({ id: ID(id), name, type: 'pct', amount, active: true });
+const FIGURES = {
+    A: { spiffs: [PUSH('spf_held', 150)], quotaData: { commissionTiers: [{ minPercent: 0, maxPercent: 50, rate: 150 }] }, kpiThresholds: [{ k: 'Held', good: 1, ok: 2, poor: 3, reverse: false }], leadConvBenchmarks: [{ source: 'Held', good: 10, avg: 40, poor: 5 }] },
+    B: { spiffs: [PUSH('spf_b', 300)], quotaData: { commissionTiers: [{ minPercent: 0, maxPercent: 50, rate: 300 }] }, kpiThresholds: [{ k: 'B only', good: 1, ok: 2, poor: 3, reverse: false }], leadConvBenchmarks: [{ source: 'B only', good: 10, avg: 40, poor: 5 }] },
+};
 
 const TABLES = [automations, auditLog, settings];
 const clear = async () => { for (const t of TABLES) await db.delete(t).where(inArray(t.orgId, ORGS)); };
@@ -103,8 +109,8 @@ before(async () => {
     await clear();
     await db.insert(settings).values([
         // Stored before §0.327 (as a restore lands them): a tier on 'VP', a type on a category the list lacks.
-        { id: A, orgId: A, extra: { approvalRouting: 'role', approvalTiers: TIERS, dispatchTrades: CATS, dispatchJobTypes: TYPES } },
-        { id: B, orgId: B, extra: { approvalRouting: 'role', approvalTiers: TIERS, dispatchTrades: [], dispatchJobTypes: TYPES } },
+        { id: A, orgId: A, extra: { approvalRouting: 'role', approvalTiers: TIERS, dispatchTrades: CATS, dispatchJobTypes: TYPES, ...FIGURES.A } },
+        { id: B, orgId: B, extra: { approvalRouting: 'role', approvalTiers: TIERS, dispatchTrades: [], dispatchJobTypes: TYPES, ...FIGURES.B } },
     ]);
     await db.insert(automations).values([
         RULE('deal', A, 'opportunity.stage_changed', [{ field: 'to_stage', operator: 'eq', value: 'Won' }]),
@@ -207,6 +213,35 @@ test("a job type's category named anew is one of the categories the save leaves;
     assert.equal(between, 1, 'the drop landed between the read and the write');
     assert.deepEqual([r.status, r.body.error], [400, catWords('Drain')], `REGRESSION: a type saved on a category dropped meanwhile — ${JSON.stringify(r.body)}`);
     assert.ok(!(await extra()).dispatchJobTypes.some((t) => t.id === 'jt_pl2'), 'not written');
+});
+
+test("a SPIFF's, a commission tier's, a KPI's or a benchmark's figures out of range: refused, the row unchanged; this org's stored ones stand beside a good edit, another org's excuse nothing (state §0.409)", async () => {
+    const figures = async () => { const x = await extra(); return Object.fromEntries(Object.keys(FIGURES.A).map((k) => [k, x[k]])); };
+    const bad = [
+        [{ spiffs: [PUSH('spf_held', 200)] }, 'SPIFF "Push": a percent of revenue must be a number from 0 to 100.', 'spiffs'],
+        [{ quotaData: { commissionTiers: [{ minPercent: 50, maxPercent: 20, rate: 5 }] } }, 'Commission tier 1: the maximum must be a number above the minimum.', 'quotaData'],
+        [{ kpiThresholds: [{ ...FIGURES.A.kpiThresholds[0], reverse: true, poor: '' }] }, 'KPI "Held": Poor must be a number.', 'kpiThresholds'],
+        [{ leadConvBenchmarks: [...FIGURES.A.leadConvBenchmarks, { source: 'held', good: 9, avg: 5, poor: 1 }] }, 'Held is listed more than once — keep one row for it.', 'leadConvBenchmarks'],
+        // Org B's stored rows, named by org A: read as new.
+        [{ spiffs: FIGURES.B.spiffs }, 'SPIFF "Push": a percent of revenue must be a number from 0 to 100.', 'spiffs'],
+        [{ quotaData: FIGURES.B.quotaData }, 'Commission tier 1: the rate must be a number from 0 to 100.', 'quotaData'],
+        [{ kpiThresholds: FIGURES.B.kpiThresholds }, 'KPI "B only": Good > Ok > Poor required.', 'kpiThresholds'],
+        [{ leadConvBenchmarks: FIGURES.B.leadConvBenchmarks }, 'B only: Good is below Average — raise Good, or lower Average.', 'leadConvBenchmarks'],
+    ];
+    for (const [body, error, field] of bad) {
+        const r = await save(body);
+        assert.deepEqual([r.status, r.body], [400, { error, field }], JSON.stringify(body));
+    }
+    assert.deepEqual(await figures(), FIGURES.A, 'nothing written');
+    const next = {
+        spiffs: [PUSH('spf_held', 150, 'Push renamed'), PUSH('spf_new', 5, 'New')],
+        quotaData: { commissionTiers: [...FIGURES.A.quotaData.commissionTiers, { minPercent: 50, maxPercent: 999, rate: 8 }] },
+        kpiThresholds: [{ ...FIGURES.A.kpiThresholds[0], unit: 'd' }, { k: 'New', good: 3, ok: 2, poor: 1, reverse: false }],
+        leadConvBenchmarks: [...FIGURES.A.leadConvBenchmarks, { source: 'New', good: 9, avg: 5, poor: 1 }],
+    };
+    const r = await save(next);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(await figures(), next);
 });
 
 test("org B's rows are as seeded", async () => {

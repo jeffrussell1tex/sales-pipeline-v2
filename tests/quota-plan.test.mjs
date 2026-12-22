@@ -418,7 +418,7 @@ test('the board saves once: the rows checked first, then one PUT ?quotas=true na
         '            if (!rep) { gone.push(userId); continue; }',
         '            const row = quotaDraftRow(rep, planYear, quotaBreakdown, draft);',
         '            const check = checkQuotaSave({ breakdown: quotaBreakdown, annual: row.annual, periods: row.periods });',
-        '            if (check) throw refuse(quotaRefusal(rep.name, planYear, check, quotaBreakdown));',
+        '            if (check) throw refuseCard(\'quotas\', quotaRefusal(rep.name, planYear, check, quotaBreakdown));',
         "            res = await dbFetch('/.netlify/functions/users?quotas=true', {",
         '                body: JSON.stringify({ fiscalYear: planYear, breakdown: quotaBreakdown, members }),',
         '        if (!stillOrg(askedOrg)) return;',

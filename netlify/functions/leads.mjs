@@ -8,6 +8,7 @@ import { dispatchAutomations } from './dispatch-automations.mjs';
 import { leadEventData } from '../../src/utils/automationEvents.js';
 import { fromWebForm } from '../../src/utils/webToLead.js';
 import { convertedAtRefused, firstConversion } from '../../src/utils/leadConversion.js';   // the converted date is the server's (state §0.343)
+import { leadScoreRefused, leadScoreToStore } from '../../src/utils/leadScoreValue.js';   // a score is a whole number 0-100, or none (state §0.409)
 import { checkOf, checkPassedOf, checkNotListOf } from '../../src/utils/importCheck.js';   // the import's whole-file check (state §0.369)
 import {
     serverErrorBody, writeAudit, getCallerId, bulkInsert, assertOwnership,
@@ -64,7 +65,7 @@ export const handler = async (event) => {
         phone:          d.phone        || null,
         source:         d.source       || null,
         status:         d.status       || 'New',
-        score:          d.score        ?? 50,
+        score:          leadScoreToStore(d.score),
         estimatedARR:   d.estimatedARR ?? null,
         assignedTo:     d.assignedTo   || null,
         notes:          d.notes        || null,
@@ -127,6 +128,9 @@ export const handler = async (event) => {
                 // A lead's converted date is the server's (state §0.343): a batch naming one is refused whole, naming its rows.
                 const dated = data.filter(d => convertedAtRefused(d, null));
                 if (dated.length) return { statusCode: 400, headers, body: JSON.stringify({ ...convertedAtRefused(dated[0], null), ids: dated.map(d => d.id) }) };
+                // Nor a score that is none (state §0.409) — asked whether scoring is on or off, so one file has one answer.
+                const offScore = data.filter(d => leadScoreRefused(d, null));
+                if (offScore.length) return { statusCode: 400, headers, body: JSON.stringify({ ...leadScoreRefused(offScore[0], null), ids: offScore.map(d => d.id) }) };
                 // Every row's assignee by the single create's rule (state §0.369; PLAN step 31; Jeff, 18 Dec: "All four
                 // imports", "Refuse whole file", "As creating one"): a name is an active, joined member of this org that one
                 // member holds; a Sales Rep's rows name only herself, and her blank is hers; an Admin's or a Manager's blank
@@ -178,6 +182,8 @@ export const handler = async (event) => {
             if (refusal) return refusal;
             const datedPost = convertedAtRefused(data, null);   // the converted date is the server's (state §0.343)
             if (datedPost) return { statusCode: 400, headers, body: JSON.stringify(datedPost) };
+            const scorePost = leadScoreRefused(data, null);   // a whole number 0-100, or none (state §0.409)
+            if (scorePost) return { statusCode: 400, headers, body: JSON.stringify(scorePost) };
 
             const cleanPost = sanitize(data);
             const cfgPost = await getLeadScoring(orgId);
@@ -258,6 +264,8 @@ export const handler = async (event) => {
             // The converted date is the server's (state §0.343): a body naming any but the stored one is refused, nothing written.
             const datedPut = convertedAtRefused(data, existing);
             if (datedPut) return { statusCode: 400, headers, body: JSON.stringify(datedPut) };
+            const scorePut = leadScoreRefused(data, existing);   // the score it holds never asked again (state §0.409)
+            if (scorePut) return { statusCode: 400, headers, body: JSON.stringify(scorePut) };
             if (owner.write) Object.assign(clean, owner.write);
             const today = new Date().toISOString().slice(0, 10);
 
