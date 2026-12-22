@@ -843,8 +843,7 @@ export const ROWS = {
         }],
         ['GET ?invitations=pending', [
             'Admin: invitations=',
-            'Manager: 403',
-            'User Dispatcher Technician ReadOnly Nonsense: users=mine,theirs,none {directory} ; from users where org_id = \'org_a\' order by name asc',
+            'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
         }],
         ['GET ?me=true', [
@@ -854,8 +853,7 @@ export const ROWS = {
         }],
         ['GET ?seats=true', [
             'Admin: {limit,members,pendingInvitations}',
-            'Manager: 403',
-            'User Dispatcher Technician ReadOnly Nonsense: users=mine,theirs,none {directory} ; from users where org_id = \'org_a\' order by name asc',
+            'Manager User Dispatcher Technician ReadOnly Nonsense: 403',
         ], {
         }],
     ],
@@ -876,7 +874,7 @@ export const UNREACHED = {
     '_dealScore.mjs': 1,
     '_exportRun.mjs': 1,   // §0.342: the retention sweep's update of the files it removed — the gate's store never removes one (its head always finds the file), so no request lands a remove; read as SQL, held to its org, by tests/export-schedule-runs.test.mjs
     // '_heartbeat.mjs': every statement reached since §0.341 D — the backup job's trigger stamps its error, its background takes and gives back the lease
-    '_lib.mjs': 3,
+    '_lib.mjs': 2,
     '_links.mjs': 8,   // §0.318: the restore's request reaches one more; §0.326: its technician-and-job restore three more; §0.340: its member restore one more; §0.341: its erasure restore one more
     'accounts.mjs': 6,
     'ai-score.mjs': 4,
@@ -921,6 +919,6 @@ export const UNREACHED = {
     'spiff-claims.mjs': 1,
     'task-reminders.mjs': 4,
     'users-sync.mjs': 2,
-    'users.mjs': 5,
+    'users.mjs': 4,
     'webhooks.mjs': 2,
 };

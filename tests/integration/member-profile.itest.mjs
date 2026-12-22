@@ -15,7 +15,7 @@
 //       a Manager's forecast call — and everything else the row holds; one "user.updated" row, the Admin's.
 //       CONTROL: today's body puts the page's copy of each back
 //   I2  a rename over a First and Last set since: the page's body (the name with First and Last cleared) stores the
-//       name typed. CONTROL: a name alone stores the First/Last one — why the pair rides
+//       name typed. Since §0.406 a name alone does the same on the server
 //   I3  a team by its id: the second of two teams of one name stored with its name, the joined date moved; a phone
 //       save leaves a member of the second team, and a member whose team was renamed since, on their teams.
 //       CONTROL: today's body moves the one onto the first team of the name and clears the other's valid team
@@ -216,10 +216,11 @@ test("I1 (P1) the page's body — the changed fields alone — keeps what change
     assert.deepEqual([lou.profile.title, lou.profile.emailSignature, lou.profile.notificationPrefs, lou.profile.forecastCalls],
         // Moved in §0.315: the old body still puts back the member's own changes; the Manager's call it no longer can —
         // every save but PUT ?forecast=true keeps the calls as stored (keepQuotaPlans).
-        ['Rep', 'sig', { digest: true }, { '2026-Q4': { commit: 99 } }], "CONTROL: today's body puts back the member's own changes — the Manager's call kept since §0.315");
+        // And in §0.406: the signature is the member's own, kept on another's save.
+        ['Rep', 'sig (newer)', { digest: true }, { '2026-Q4': { commit: 99 } }], "CONTROL: today's body puts back the member's own title and preferences — the Manager's call kept since §0.315, the signature since §0.406");
 });
 
-test('I2 (P2) a rename over a First and Last set since the page opened: the body with First and Last cleared stores the name typed (a guard). CONTROL: a name alone stores the First/Last one, with a 200 — why the pair rides', async () => {
+test('I2 (P2) a rename over a First and Last set since the page opened: the body with First and Last cleared stores the name typed (a guard). Since §0.406 a name alone does the same on the server', async () => {
     const first = await firstCopy(A, 'rena');
     assert.ok(!first.firstName && !first.lastName, 'the first copy holds no First/Last');
     const own = await call(who(A, 'rena'), 'PUT', { id: U(A, 'rena'), firstName: 'Rena', lastName: 'Before' }, ME);
@@ -227,7 +228,8 @@ test('I2 (P2) a rename over a First and Last set since the page opened: the body
     assert.equal((await one(U(A, 'rena'))).name, 'Rena Before');
     const bare = await call(who(A, 'admin'), 'PUT', { id: U(A, 'rena'), name: 'Rena Renamed' });
     assert.equal(bare.status, 200, JSON.stringify(bare.body));
-    assert.equal((await one(U(A, 'rena'))).name, 'Rena Before', 'CONTROL: First and Last set since rebuild the old name');
+    assert.deepEqual([bare.body.user.name, (await one(U(A, 'rena'))).profile.firstName], ['Rena Renamed', null], 'a name alone is the member\'s name');
+    assert.equal((await call(who(A, 'rena'), 'PUT', { id: U(A, 'rena'), firstName: 'Rena', lastName: 'Before' }, ME)).status, 200);
     const body = { id: U(A, 'rena'), ...memberChanges(first, { ...first, name: 'Rena Renamed' }) };
     assert.deepEqual(body, { id: U(A, 'rena'), name: 'Rena Renamed', firstName: null, lastName: null });
     const r = await call(who(A, 'admin'), 'PUT', body);

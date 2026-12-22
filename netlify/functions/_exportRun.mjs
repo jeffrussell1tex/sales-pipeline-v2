@@ -296,7 +296,7 @@ async function writeWithAudit(orgId, update, { action, entityType, detail, userI
         select ${'audit_' + randomUUID()}, ${orgId}, ${action}, ${entityType}, changed.id, changed.name, ${detail}, ${userId}, ${userName}, localtimestamp
         from changed ${AUDIT_RETURNING}`);
     const rows = rowsOf(res);
-    for (const row of rows) await streamAudit(orgId, row);
+    await streamAudit(orgId, rows);
     return rows;
 }
 
@@ -780,7 +780,7 @@ export async function sweepExportFiles(orgId, { left = left0, today = dayInZone(
                 ${`${plural(gone.length, 'export file', 'export files')} older than ${EXPORT_FILE_DAYS} days deleted — ${listed(gone.map((r) => r.name))}`},
                 null, ${EXPORT_JOB_NAME}, localtimestamp
             where exists (select 1 from changed) ${AUDIT_RETURNING}`);
-        for (const row of rowsOf(res)) await streamAudit(orgId, row);
+        await streamAudit(orgId, rowsOf(res));
     }
     if (kept && left() >= DB_STEP_MS + RECORD_MS) {
         const [last] = await db.select({ at: sql`${auditLog.timestamp}::text` }).from(auditLog)

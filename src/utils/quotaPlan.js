@@ -62,11 +62,6 @@ export function cleanQuotaPlans(x) {
     return Object.keys(out).length ? out : null;
 }
 
-/** The profile keys only the quota save writes; every other save keeps them as stored (users.mjs's merge). */
-export const QUOTA_KEYS = Object.freeze(['quotaPlans', 'annualQuota', 'q1Quota', 'q2Quota', 'q3Quota', 'q4Quota', 'quotaType']);
-/** Every quota key as stored — set even where absent, so a body's key can never win over a row that lacks it. */
-export const storedQuota = (profile) => Object.fromEntries(QUOTA_KEYS.map((k) => [k, profile?.[k] ?? null]));
-
 /** A member's plan for fiscal year `fy`: set false (and zeros) when there is none — never another year's. */
 export function quotaPlanOf(member, fy) {
     const plan = Number.isInteger(fy) ? cleanQuotaPlans(member?.quotaPlans)?.[String(fy)] : null;

@@ -346,7 +346,7 @@ async function failWithRecords(orgId, records, setFailed, { schedule, stored, le
         console.warn(`backup-runs: org ${orgId}: a row finished or went before it could be set failed — none set or said this pass`);
         return [];
     }
-    for (const [row] of results.slice(2)) if (row) await streamAudit(orgId, row);
+    await streamAudit(orgId, results.slice(2).map(([row]) => row));
     const queued = records.filter((x) => x.mails).map((x) => x.item);
     const tried = await mailQueued(orgId, queued, { schedule, stored, left, onSent: () => { counts.mailed++; } });
     counts.notMailed += queued.length - tried;

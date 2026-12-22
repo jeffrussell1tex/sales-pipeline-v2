@@ -251,6 +251,7 @@ function App() {
     // 'deactivated' — the server refuses every request in that org — and the app
     // says so (below) instead of showing a screen of failed loads.
     const [accessRevokedOrg, setAccessRevokedOrg] = React.useState(null);
+    const [noAccessWords, setNoAccessWords] = React.useState(null);   // { org, words }: why, when they were never let in (state §0.406); null — turned off
     // A list says it too (state §0.400): a member turned off while working sees the page at their next read, not "sign in again".
     const offHere = turnedOffIn(loads);
     React.useEffect(() => { if (offHere && activeOrgId) setAccessRevokedOrg(activeOrgId); }, [offHere, activeOrgId]);
@@ -287,7 +288,7 @@ function App() {
         showDocLinkPicker, setShowDocLinkPicker, docLinkPickerContext, setDocLinkPickerContext,
         editingOpp, setEditingOpp,
         newDealSeed, setNewDealSeed,
-        editingUser, setEditingUser, editingTask, setEditingTask, editingContact, setEditingContact,
+        editingTask, setEditingTask, editingContact, setEditingContact,
         editingActivity, setEditingActivity, activityInitialContext, setActivityInitialContext,
         lastCreatedRepId, setLastCreatedRepId,
         newContactSeed, setNewContactSeed, madeContact, setMadeContact,
@@ -988,10 +989,10 @@ loadMyProfile(organization?.id || null);
     };
 
     const {
-        userModalError, setUserModalError, userModalErrorField,
+        userModalError, setUserModalError, userModalErrorField, userModalErrorUnknown,
         userModalSaving, setUserModalSaving,
-        handleAddUser, handleEditUser, handleSaveUser,
-    } = useUserHandlers({ setSettings, showConfirm: (...a) => _showConfirmRef.current?.(...a), showModal, setLastCreatedRepId, editingUser, setEditingUser, setShowUserModal });
+        handleSaveUser,
+    } = useUserHandlers({ setSettings, showConfirm: (...a) => _showConfirmRef.current?.(...a), showModal, setLastCreatedRepId, setShowUserModal });
 
     const {
         quotes, setQuotes,
@@ -1053,6 +1054,7 @@ loadMyProfile(organization?.id || null);
                 if (meLoadRef.current !== meLoad) return;
                 // Deactivated in this org (§0.164): every request here is refused.
                 setAccessRevokedOrg(data?.deactivated ? meOrgId : null);
+                setNoAccessWords(data?.words ? { org: meOrgId, words: data.words } : null);
                 if (data?.user) {
                     setMyProfile(data.user);
                     setMyProfileOrgId(meOrgId);
@@ -1823,7 +1825,7 @@ loadMyProfile(organization?.id || null);
                 <div className="login-card" style={{ textAlign: 'center', padding: '3rem', maxWidth: '420px', margin: '10vh auto' }}>
                     <h2 style={{ color: T.surface, fontSize: '1.25rem', fontWeight: '700', marginBottom: '0.75rem' }}>No access to {organization.name}</h2>
                     <p style={{ color: T.surfaceInkFg, fontSize: '0.875rem', lineHeight: 1.6, marginBottom: '1.5rem' }}>
-                        Your access to this organization has been turned off. Ask an Admin of the organization to restore it.
+                        {(noAccessWords?.org === activeOrgId && noAccessWords.words) || 'Your access to this organization has been turned off. Ask an Admin of the organization to restore it.'}
                     </p>
                     {userMemberships?.data?.length > 1 && (
                         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem' }}>
@@ -2024,11 +2026,9 @@ loadMyProfile(organization?.id || null);
         taskModalError, setTaskModalError,
         taskModalSaving, setTaskModalSaving,
         showUserModal, setShowUserModal,
-        editingUser, setEditingUser,
-        userModalError, setUserModalError, userModalErrorField,
+        userModalError, setUserModalError, userModalErrorField, userModalErrorUnknown,
         userModalSaving, setUserModalSaving,
         handleSaveUser,
-        handleAddUser, handleEditUser,
         showActivityModal, setShowActivityModal,
         editingActivity, setEditingActivity,
         viewingActivity, setViewingActivity,

@@ -281,27 +281,27 @@ test('users.mjs: the self PUT, the Admin/Manager PUT and the create decide the n
     assert.ok(u.includes("        name:         ((data.firstName || '') + ' ' + (data.lastName || '')).trim() || String(data.name ?? '').trim() || 'Unnamed User',"),
         'a name is trimmed on write');
 
-    const self = between(u, 'const own  = { id: data.id, ...pickSelfEditable(data) };', 'invalidateRoster(orgId);');
-    order(self,
-        'const clean = withRole(',
-        '            const selfNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);',
-        '            if (selfNameTaken) return nameTaken(selfNameTaken);',
-        '.set({ ...updateData, profile: keepQuotaPlans(updateData.profile), clerkUserId: userId, updatedAt: new Date() })');   // update-only (state §0.202)
+    // Moved in §0.406: one check, nameRefused, asked where the name is written — run in tests/member-field-writes.test.mjs MF4.
+    assert.ok(u.includes('        const taken = nameRefusal(await memberNamesOf(orgId), name, selfId);\n        return taken ? nameTaken(taken) : null;'));
+    order(between(u, 'const own  = { id: data.id, ...pickSelfEditable(data) };', "        if (event.httpMethod === 'POST') {"),
+        "            const selfNamed = 'name' in set && await nameRefused(clean.name, data.id);",
+        '            if (selfNamed) return selfNamed;',
+        '            const saved = await saveMember(data.id, set);');
 
     const create = between(u, "            const createRole = data.userType || data.role || 'User';", "        if (event.httpMethod === 'PUT') {");
     order(create,
         '                if (taken) {',
         '                const clean = withRole(sanitize({ ...data, status: null, active: true, id: newUserId(), clerkUserId: null }), createRole);',
-        '                const newNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name);',
-        '                if (newNameTaken) return nameTaken(newNameTaken);',
+        '                const newNamed = await nameRefused(clean.name);',
+        '                if (newNamed) return newNamed;',
         '                const result = await upsertUser(clean);');
 
     const put = between(u, "        if (event.httpMethod === 'PUT') {", "        if (event.httpMethod === 'DELETE') {");
     order(put,
         "                    clean.profile = { ...clean.profile, status:",
-        '                const putNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);',
-        '                if (putNameTaken) return nameTaken(putNameTaken);',
-        '                const result = await upsertUser(clean, { updateOnly: true });');
+        "                const putNamed = 'name' in set && await nameRefused(clean.name, data.id);",
+        '                if (putNamed) return putNamed;',
+        '                const result = await saveMember(data.id, set);');
 });
 
 test('users.mjs: an invitation\'s name is decided before Clerk is called — a given name taken is refused, none given is the address\'s front part numbered, and each row joins the names the batch checks', () => {
@@ -310,11 +310,11 @@ test('users.mjs: an invitation\'s name is decided before Clerk is called — a g
     order(inv,
         '                const roster = await memberNamesOf(orgId);',
         '                for (const invite of invites) {',
-        "                    const givenName = typeof invite.name === 'string' ? invite.name.trim().slice(0, 255) : '';",
+        "                    const givenName = typeof invite.name === 'string' ? fitColumn(users.name, invite.name.trim()) : '';",
         "                    const localPart = email.split('@')[0] || email;",
-        '                    const newRow = !roster.some((u) => u.email === email);',
+        '                    const newRow = !roster.some((u) => String(u.email ?? \'\').toLowerCase() === email);',
         '                    const rowName = givenName ? (nameRefusal(roster, givenName) ? null : givenName) : firstFreeName(roster, numbered(localPart));',
-        '                    if (newRow && !rowName) { errors.push({ email, error: nameTakenMessage(givenName || localPart) }); continue; }',
+        '                    if (newRow && !rowName) { refuse(email, nameTakenMessage(givenName || localPart)); continue; }',
         '                    try {',
         'createOrganizationInvitation(',
         '                                name:      rowName ?? email,',
@@ -334,7 +334,7 @@ test('_lib.mjs: memberNamesOf reads this org\'s members fresh; a first sign-in w
     const ens = between(l, 'export async function ensureRosterRow(', "console.warn('_lib.ensureRosterRow:', e.message);");
     order(ens,
         "        const clerkName = ((cu?.firstName || '') + ' ' + (cu?.lastName || '')).trim();",
-        '        const name = firstFreeName(await memberNamesOf(orgId), numbered(clerkName || email || clerkUserId)) || clerkUserId;',
+        '        const name = firstFreeName(await memberNamesOf(orgId), numbered(clerkName || email.split(\'@\')[0] || clerkUserId)) || clerkUserId;',
         "            id: 'usr_' + randomUUID(), clerkUserId, orgId, name,");
 });
 
@@ -512,8 +512,8 @@ const LISTED = ['_backupStore.mjs (top) value',   // the snapshot reads the tabl
     'backup.mjs restoreEntities value', 'backup.mjs restoreEntities value',   // the restore's table list, and its landed members read back by the table (restored.get) — since §0.340 in restoreEntities
     'lead-requests.mjs handler value',   // an approve claims its requester's row (ownerClaim — a select for update, it writes nothing; state §0.279)
     'users-sync.mjs handler .set', 'users-sync.mjs handler .values',
-    'users.mjs handler .set', 'users.mjs upsertUser .onConflictDoUpdate set',   // the self-save's insert went (state §0.202)
-    'users.mjs upsertUser .set',   // the PUT's update-only write (state §0.202) — its name decided above it (putNameTaken)
+    'users.mjs saveMember .set',   // the PUT's and the self-save's one update (state §0.406) — a name in its set decided by nameRefused above each call
+    'users.mjs upsertUser .onConflictDoUpdate set',
     'users.mjs upsertUser .values'];
 
 test('THE GUARD: every write of a name to the users table is a listed site, and each decides the name through memberName.js', () => {
@@ -523,9 +523,10 @@ test('THE GUARD: every write of a name to the users table is a listed site, and 
     assert.deepEqual(found, LISTED, 'a new writer of users.name — decide it through src/utils/memberName.js, then list it here');
     const fn = (f) => code(read(`netlify/functions/${f}`));
     const u = fn('users.mjs');
-    assert.ok(u.includes('const selfNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);'), 'users.mjs handler: the self PUT');
-    assert.equal((u.match(/upsertUser\(/g) || []).length, 3, 'upsertUser is reached from the invite, the create and the PUT — no fourth');
-    for (const decider of ['nameRefusal(roster, givenName)', 'firstFreeName(roster, numbered(localPart))', 'const newNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name);', 'const putNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);']) {
+    assert.equal((u.match(/'name' in set && await nameRefused\(clean\.name, data\.id\)/g) || []).length, 2, 'the PUT and the self PUT');
+    assert.equal((u.match(/saveMember\(/g) || []).length, 2, 'saveMember is reached from the two — no third');
+    assert.equal((u.match(/upsertUser\(/g) || []).length, 2, 'upsertUser is reached from the invite and the create — no third');
+    for (const decider of ['nameRefusal(roster, givenName)', 'firstFreeName(roster, numbered(localPart))', 'const newNamed = await nameRefused(clean.name);', 'nameRefusal(await memberNamesOf(orgId), name, selfId)']) {
         assert.ok(u.includes(decider), `users.mjs: ${decider}`);
     }
     assert.ok(fn('_lib.mjs').includes('firstFreeName(await memberNamesOf(orgId), numbered('), '_lib.mjs ensureRosterRow');

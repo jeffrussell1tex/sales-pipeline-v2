@@ -180,7 +180,7 @@ test('the server: an invitation\'s row carries the team\'s id; GET ?seats=true i
     // The team only when the batch's one read found it (state §0.205): a row removed mid-batch stores no unchecked team.
     assert.ok(u.includes("teamId:    (typeof invite.teamId === 'string' && liveTeams.has(invite.teamId)) ? invite.teamId : null,"));
     const seats = between(u, "if (event.httpMethod === 'GET' && event.queryStringParameters?.seats === 'true') {", "'Could not read the membership limit from Clerk.' }) };");
-    assert.ok(seats.includes("if (userRole !== 'Admin') {"), 'an Admin\'s');
+    // An Admin's: run (tests/gates/answers.mjs — every other role refused alike since §0.406).
     assert.ok(seats.includes('clerk.organizations.getOrganization({ organizationId: orgId, includeMembersCount: true })'), 'the caller\'s org, with its count');
     assert.ok(seats.includes('limit: count(org?.maxAllowedMemberships), members: count(org?.membersCount), pendingInvitations: pending.length'));
     assert.ok(seats.includes('statusCode: 502'), 'a read Clerk refuses is said, not guessed');
@@ -368,6 +368,10 @@ test('C3 settingsAfterRemoval: the row off the roster, the teams and territories
     assert.deepEqual(out, { users: [{ id: 'b' }], teams: [{ id: 't', repIds: [] }], territories: ['old'], spiffs: ['kept'] });
     assert.deepEqual(settingsAfterRemoval(prev, null, {}).users, prev.users, 'a revoke that removed no row keeps every member');
     assert.deepEqual(settingsAfterRemoval(prev, 'b', { lists: null, listsLeft: true }), { ...prev, users: [{ id: 'a' }] });
+    // Who reported to them has no manager, as the server wrote (state §0.406); every other member's stands.
+    const team = [{ id: 'a' }, { id: 'b', managerId: 'a', manager: 'Ann', phone: '1' }, { id: 'c', managerId: 'b', manager: 'Bo' }, { id: 'd', managerId: null, manager: 'Typed' }];
+    assert.deepEqual(settingsAfterRemoval({ users: team }, 'a', null).users, [{ id: 'b', managerId: null, manager: null, phone: '1' }, team[2], team[3]]);
+    assert.deepEqual(settingsAfterRemoval({ users: team }, null, null).users, team);
     assert.equal(removalNote({ listsLeft: true }), REMOVAL_LISTS_LEFT);
     assert.equal(removalNote({ lists: {} }), null);
     assert.equal(removalNote(undefined), null);

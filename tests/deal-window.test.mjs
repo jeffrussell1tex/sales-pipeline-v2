@@ -589,13 +589,15 @@ test('DW28 a finger scrolls a wide table sideways in a window; the page behind n
 test('DW29 a refused save in the New User window is drawn by the window, over it', () => {
     page();
     const { UserModal, AppProvider } = bundleOf("export { default as UserModal } from './src/components/modals/UserModal.jsx'; export { AppProvider } from './src/AppContext.jsx';");
+    for (const errorUnknown of [false, true]) {   // its title says what happened (§0.406; Q51 A)
     let dismissed = 0;
-    const s = mount(() => createElement(AppProvider, { value: { settings: {}, escapeBlocked: () => false } }, createElement(UserModal, { user: null, settings: {}, onClose() {}, onSave() {}, errorMessage: dismissed ? null : 'That email is taken.', onDismissError() { dismissed++; } })));
-    const box = s.all((n) => n.props.style?.boxShadow === '0 12px 40px rgba(0,0,0,0.18)')[0], says = (n) => n.type === 'h3' && s.textOf(n) === 'Failed to Save User';
+    const s = mount(() => createElement(AppProvider, { value: { settings: {}, escapeBlocked: () => false } }, createElement(UserModal, { settings: {}, errorUnknown, onClose() {}, onSave() {}, errorMessage: dismissed ? null : 'That email is taken.', onDismissError() { dismissed++; } })));
+    const box = s.all((n) => n.props.style?.boxShadow === '0 12px 40px rgba(0,0,0,0.18)')[0], says = (n) => n.type === 'h3' && s.textOf(n) === (errorUnknown ? 'May have been saved — reload to see' : 'Not saved');
     assert.equal(s.all(says).length, 1);
     assert.equal(s.all(says, [box]).length, 1, 'REGRESSION: outside its window, under it');
     s.press(s.button('Back to the form'));
     assert.equal(s.all(says).length, 0);
+    }
 });
 
 test('DW9 the server keeps why a deal was won only while it is won, whichever save moves it', () => {

@@ -115,13 +115,7 @@ export function listNamesRefused(data, stored) {
 }
 
 // A member's name is their First and Last together, else the name sent (users.mjs sanitize) — typed by a member, and
-// over the column's 255 the save was a 500 (Jeff, 7 Dec: "Refuse in words"). Refused naming the field, unless the row as
-// stored already makes that very name (`heldName` — a name the rule never saw, filed by a restore): a held one is never
-// asked again, only cut to fit.
+// over the column's 255 the save was a 500 (Jeff, 7 Dec: "Refuse in words"). Refused naming the field. A
+// save asks it only of a name it writes (users.mjs nameRefused, state §0.406): a held one, filed by a restore, is not.
 export const MEMBER_NAME_TOO_LONG = `A member's name can be at most ${COLUMN_MAX['users.name']} characters, first and last name together.`;
-export function memberNameDecided(name, heldName = null) {
-    const max = COLUMN_MAX['users.name'];
-    if (charCount(name) <= max) return { name };
-    if (typeof heldName === 'string' && heldName === name) return { name: fitText(name, max) };
-    return { refused: MEMBER_NAME_TOO_LONG };
-}
+export const memberNameDecided = (name) => (charCount(name) > COLUMN_MAX['users.name'] ? { refused: MEMBER_NAME_TOO_LONG } : { name });

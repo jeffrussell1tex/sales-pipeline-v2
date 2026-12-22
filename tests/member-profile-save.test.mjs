@@ -914,7 +914,7 @@ test('S13 (P14) a member\'s manager is a link: a member of this org by id, never
     assert.equal(s.split('\n').filter((l) => l === MANAGED_REFUSED).length, 2, 'each refused, nothing written');
     order(s, ind(16, 'const teamed = await checkLinks(TEAM_LINK, data, null, orgId);'), MANAGED_NEW, MANAGED_REFUSED, ind(16, 'const result = await upsertUser(clean);'));
     order(s, ind(16, 'const teamed = await checkLinks(TEAM_LINK, data, { teamId: before?.profile?.teamId ?? null }, orgId);'), MANAGED_PUT, MANAGED_REFUSED,
-        PAIR_NAME, PAIR_ID, ind(16, 'const putNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);'));
+        PAIR_NAME, PAIR_ID, ind(16, 'const set = memberSet(held, clean);'));
     // The create's own id is the minted one: a body's id, however it reads, is never the new row's (the review).
     assert.deepEqual(linksAsked(MANAGER_LINK, { id: 'usr_x', managerId: 'usr_x' }, { id: 'usr_minted', managerId: null }).asks.map((a) => a.fresh), [['usr_x']],
         "REGRESSION: a create's body id read as the new row's — refused as naming itself, not looked for");

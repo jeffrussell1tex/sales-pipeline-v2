@@ -269,8 +269,8 @@ test("INVITE (Admin): a new member's team is asked before Clerk is called — or
     ] });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.deepEqual(r.body.errors, [
-        { email: E('inv_b'), error: NOT_IN_ORG.team, field: 'teamId' },
-        { email: E('inv_num'), error: NOT_AN_ID, field: 'teamId' },
+        { email: E('inv_b'), error: NOT_IN_ORG.team, maybeSent: false, field: 'teamId' },
+        { email: E('inv_num'), error: NOT_AN_ID, maybeSent: false, field: 'teamId' },
     ]);
     assert.deepEqual(sentInvitations.slice(sent).map((i) => i.emailAddress), [E('inv_ok')], 'REGRESSION: a refused row reached Clerk — its person can join');
     assert.deepEqual(await byEmail(E('inv_b')), []);

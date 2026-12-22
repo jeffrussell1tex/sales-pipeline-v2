@@ -233,7 +233,7 @@ test('the plans survive every other save: an Admin\'s whole row, a Manager\'s, t
     assert.equal(made.status, 201, JSON.stringify(made.body));
     const p = (await rowOf(made.body.user.id, ORG_A)).profile;
     assert.equal(p.quotaPlans, null, 'REGRESSION: a create stored the plans it was sent');
-    assert.equal(p.annualQuota, null);
+    assert.equal('annualQuota' in p, false, 'nor the old keys (§0.406)');
 });
 
 test('a member who is no Sales Rep and owns a deal of the org has a plan an Admin sets — never a Manager, themselves among them; another org\'s deal makes no one a seller here (§0.359)', async () => {
@@ -290,7 +290,7 @@ test('a whole-profile write that read the row before a quota save keeps that sav
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     const fresh = (await rowOf(ID, ORG_A)).profile.quotaPlans;
     assert.deepEqual(fresh[String(CUR_A)], plan(800, [200, 200, 200, 200]));
-    // the stale read's write, as the PUT and the member's own save make it
+    // a stale whole-profile write (none but the create's conflict arm makes one since §0.406: the rest merge their own keys)
     await db.update(users).set({ profile: keepQuotaPlans({ ...stale, phone: '555-0199' }), updatedAt: new Date() }).where(and(eq(users.id, ID), eq(users.orgId, ORG_A)));
     let row = await rowOf(ID, ORG_A);
     assert.equal(row.profile.phone, '555-0199', 'the write landed');

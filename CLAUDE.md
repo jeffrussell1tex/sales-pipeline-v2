@@ -207,6 +207,7 @@ One commit per verified batch; doc patch in the same commit.
   never a team's `managerId` (the Teams page sets that); an Admin's or
   Manager's save sets it, never their own (`?me`), and the server keeps
   its name and id paired (guide §18b102 rule 9).
+- A member's save writes only what it changes, the profile's keys merged in the write (`memberSet`, `profileWith`); the mobile, texts, signature and pins are the member's own; an address named anew is no other member's in any case (`membersAt`) and no completed erasure's (`addressRefusal`, _memberAddress.mjs) (§0.406, guide §18b220; THE GUARD, tests/member-field-writes.test.mjs, tests/first-sign-in.test.mjs).
 
 ## Endpoint and data invariants
 
@@ -310,12 +311,12 @@ One commit per verified batch; doc patch in the same commit.
   (THE GUARD, tests/deal-score-server.test.mjs; guide §18b130).
 - A Sales Rep's quota is a plan per fiscal year (`profile.quotaPlans`):
   `PUT /users?quotas=true` is its one writer; every other save keeps it
-  (`storedQuota`, and `keepQuotaPlans` on any write of a member's whole
+  (it writes only what it changed, §0.406; `keepQuotaPlans` on a write of a member's whole
   profile); every reader names its year. A company's fiscal start is read
   only through `fiscalStartOf`, January when none (guide §18b96). A rep's
   forecast call is saved one figure at a time: `PUT /users?forecast=true`
   merges it in its own write; every other save keeps the calls
-  (`keepQuotaPlans`); the old `{ id, forecastCalls }` body is a 409; since §0.371 its quarter one a quota may be set for, the answered calls
+  (it names only what it changed, §0.406); the old `{ id, forecastCalls }` body is a 409; since §0.371 its quarter one a quota may be set for, the answered calls
   taken, each Sales Manager refusal a line of its own, a coaching note any member's to mark read (guide §18b185; THE GUARD, tests/sales-manager-saves.test.mjs) (§0.315,
   guide §18b148; THE GUARD, tests/forecast-save.test.mjs). Since §0.359 a member
   who is no Sales Rep and owns a deal of the org has both too: their quota set by

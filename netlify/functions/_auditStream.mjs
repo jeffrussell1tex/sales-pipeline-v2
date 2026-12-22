@@ -13,11 +13,12 @@ import {
     nextDeliveryState, isDelivered,
 } from './_auditPayload.mjs';
 import { postOutbound } from './_outbound.mjs';
-import { outboundDelivered, outboundSentence, outboundCounted } from '../../src/utils/outboundOutcome.js';
+import { DELIVERY_TIMEOUT_MS, MAX_CONSECUTIVE_FAILURES, outboundDelivered, outboundSentence, outboundCounted } from '../../src/utils/outboundOutcome.js';
 
 // ── per-org cache of the destinations, so an audited write adds no SELECT ────
 // 30 s per instance, like the roster cache in _lib.mjs. The endpoint's invalidate reaches only its own instance, but
-// every delivery's record drops the copy, so a removed or re-pointed address is read again before the next send; a
+// every save's record drops the copy, and a save of many rows reads it again before each round after its first (state
+// §0.406), so a removed, paused or re-pointed address is sent no later round; a
 // delivery in flight across an edit records nothing on the edited row (its record names the address it was sent to);
 // and the address is checked again at the send (state §0.345).
 const CACHE_TTL_MS = 30_000;
@@ -54,8 +55,7 @@ async function attempt(dest, payload, type) {
     return { status: sent.outcome === 'answered' ? sent.status : 0, error: outboundDelivered(sent) ? null : outboundSentence(sent), counted: outboundCounted(sent), at };
 }
 
-async function record(orgId, dest, result) {
-    const patch = nextDeliveryState(dest, result);
+async function record(orgId, dest, patch) {
     try {
         await db.update(auditStreamDestinations).set(patch)
             .where(and(eq(auditStreamDestinations.id, dest.id), eq(auditStreamDestinations.orgId, orgId), eq(auditStreamDestinations.url, dest.url)));
@@ -63,27 +63,59 @@ async function record(orgId, dest, result) {
         console.warn('audit-stream: could not record delivery state:', e.message);
     }
     invalidateAuditStream(orgId);
-    return patch;
+}
+
+// Several rows at once (state §0.406): a post each, as one row's — ten at a time, a round started only while it can end
+// within STREAM_MS, so a save of many rows never outlasts the function. A dead destination costs one round of 4 s. A row the
+// endpoint asked to have later (429) goes again after a second, while there is time.
+export const STREAM_MS = 3 * DELIVERY_TIMEOUT_MS;
+const BUSY_WAIT_MS = 1000;
+const through = (r) => isDelivered(r.status);
+
+async function deliverAll(orgId, dest, payloads, started) {
+    const patch = {}, results = [];
+    let left = payloads, up = false, wait = 0, off = false;
+    while (left.length && !patch.paused && (!results.length || Date.now() - started + wait + DELIVERY_TIMEOUT_MS <= STREAM_MS)) {
+        if (results.length) {
+            if (wait) await new Promise((next) => setTimeout(next, wait));
+            invalidateAuditStream(orgId);
+            const now = (await destinationsOf(orgId).catch(() => [dest])).find((d) => d.id === dest.id);   // a failed read stops nothing
+            off = !now || now.paused;
+            if (off) break;
+            if (now.url !== dest.url) return [...results, ...await deliverAll(orgId, now, left, started)];
+        }
+        const round = left.slice(0, MAX_CONSECUTIVE_FAILURES);
+        const ended = await Promise.all(round.map((payload) => attempt(dest, payload, 'audit')));
+        const busy = round.filter((_, i) => ended[i].status === 429);
+        // Up — it answered one, or asked to slow down: ten sent at once are not ten in a row, so its round counts one failure at most.
+        up ||= busy.length > 0 || ended.some(through);
+        const lost = ended.filter((r) => !through(r));
+        for (const r of [...ended.filter(through), ...(up ? lost.slice(-1) : lost)]) Object.assign(patch, nextDeliveryState({ ...dest, ...patch }, r));
+        results.push(...ended);
+        left = [...busy, ...left.slice(round.length)];
+        wait = busy.length ? BUSY_WAIT_MS : 0;
+    }
+    if (left.length && !patch.paused && !off) patch.lastError = `${left.length} of ${payloads.length} events of one save were not sent — the time ran out`;
+    await record(orgId, dest, patch);
+    return results;
 }
 
 /**
- * Deliver one audit row to every un-paused destination of its org, in
- * parallel, each with its own timeout, recording every attempt. Returns
- * { attempted, delivered } for callers that want to know; never throws.
+ * Deliver an audit row, or the rows of one save, to every un-paused destination
+ * of its org, in parallel, within STREAM_MS, recording how they ended. Returns
+ * { attempted, delivered } — posts — for callers that want to know; never throws.
  */
-export async function streamAudit(orgId, row) {
+export async function streamAudit(orgId, rows) {
     try {
-        if (!orgId || !row) return { attempted: 0, delivered: 0 };
+        const sending = [].concat(rows).filter(Boolean);
+        if (!orgId || !sending.length) return { attempted: 0, delivered: 0 };
+        const started = Date.now();
         const dests = (await destinationsOf(orgId)).filter(d => !d.paused);
         if (!dests.length) return { attempted: 0, delivered: 0 };
-        const payload = auditPayloadOf(row, { deliveryId: randomUUID(), sentAt: new Date().toISOString() });
-        const results = await Promise.allSettled(dests.map(async (dest) => {
-            const result = await attempt(dest, payload, 'audit');
-            await record(orgId, dest, result);
-            return result;
-        }));
-        const delivered = results.filter(r => r.status === 'fulfilled' && isDelivered(r.value.status)).length;
-        return { attempted: dests.length, delivered };
+        const payloads = sending.map((row) => auditPayloadOf(row, { deliveryId: randomUUID(), sentAt: new Date().toISOString() }));
+        const settled = await Promise.allSettled(dests.map((dest) => deliverAll(orgId, dest, payloads, started)));
+        const results = settled.flatMap((s) => s.value || []);
+        return { attempted: results.length, delivered: results.filter((r) => isDelivered(r.status)).length };
     } catch (err) {
         console.warn('audit-stream: streamAudit error:', err?.message);
         return { attempted: 0, delivered: 0 };
@@ -94,7 +126,7 @@ export async function streamAudit(orgId, row) {
 export async function sendTestEvent(orgId, dest) {
     const payload = testPayloadOf(orgId, dest, { deliveryId: randomUUID(), sentAt: new Date().toISOString() });
     const result = await attempt(dest, payload, 'audit.test');
-    await record(orgId, dest, result);
+    await record(orgId, dest, nextDeliveryState(dest, result));
     const ok = isDelivered(result.status);
     return { ok, status: result.status, error: ok ? null : (result.error || outboundSentence({})) };
 }

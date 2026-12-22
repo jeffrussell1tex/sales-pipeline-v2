@@ -201,9 +201,11 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(lib.includes('}).returning();\n        await streamAudit(orgId, row);'), '_lib.writeAudit');
     const users = code(read('netlify/functions/users.mjs'));
     assert.ok(users.includes("import { streamAudit } from './_auditStream.mjs';"));
-    assert.ok(users.includes('}).returning();\n        await streamAudit(orgId, row);'), 'users.mjs writer');
-    // The quota writer's rows (state §0.203): one insert for the save, then each row streamed.
-    assert.ok(users.includes('}))).returning();\n                    for (const row of auditRows) await streamAudit(orgId, row);'), 'users.mjs quota writer');
+    assert.ok(users.includes('}).returning();\n        if (later) later.push(row); else await streamAudit(orgId, row);'), 'users.mjs writer');
+    // The invitations' rows (state §0.406): each written as it goes out, streamed together after the last.
+    assert.ok(users.includes('userId, inviterName, invitedRows);') && users.includes('                await streamAudit(orgId, invitedRows);\n                return {'), 'users.mjs invitations');
+    // The quota writer's rows (state §0.203): one insert for the save, its rows streamed together (§0.406).
+    assert.ok(users.includes('}))).returning();\n                    await streamAudit(orgId, auditRows);'), 'users.mjs quota writer');
     const al = code(read('netlify/functions/audit-log.mjs'));
     assert.ok(al.includes('await streamAudit(orgId, inserted);'), 'audit-log POST');
     // An export's record (state §0.337): its row streamed as the client entries' are.
@@ -217,7 +219,7 @@ test('every audit write site streams the inserted rows after the insert', () => 
     // Its one insert (review6 #1, #2): recordAudit, the failure batch and retention's batch each write through it.
     assert.ok(runs.includes('const auditInsert = (values) => db.insert(auditLog).values(values).returning();'), 'backup-runs.mjs auditInsert');
     assert.ok(runs.includes('const [row] = await auditInsert(auditRow(orgId, fields));\n    await streamAudit(orgId, row);'), 'backup-runs.mjs recordAudit');
-    assert.ok(runs.includes('for (const [row] of results.slice(2)) if (row) await streamAudit(orgId, row);'), 'backup-runs.mjs failWithRecords');
+    assert.ok(runs.includes('await streamAudit(orgId, results.slice(2).map(([row]) => row));'), 'backup-runs.mjs failWithRecords');
     assert.ok(runs.includes('auditInsert(auditRow(orgId, { action: \'backup.expired\'') && runs.includes(']);\n        } catch (e) {') && runs.includes('        await streamAudit(orgId, said);'), 'backup-runs.mjs retention\'s record');
     const bk = code(read('netlify/functions/backup.mjs'));
     assert.ok(bk.includes('}).returning();\n                await streamAudit(orgId, recorded);'), 'backup.mjs download');
@@ -229,8 +231,8 @@ test('every audit write site streams the inserted rows after the insert', () => 
     assert.ok(xr.includes("import { streamAudit } from './_auditStream.mjs';"));
     assert.ok(xr.includes('            db.insert(auditLog).values(audit).returning(),\n        ]);\n        if (row) await streamAudit(orgId, row);'), '_exportRun.mjs markRun');
     assert.ok(xr.includes('        if (said) await streamAudit(orgId, said);'), '_exportRun.mjs markRun, read back');
-    assert.ok(xr.includes('    const rows = rowsOf(res);\n    for (const row of rows) await streamAudit(orgId, row);'), '_exportRun.mjs writeWithAudit');
-    assert.ok(xr.includes('        for (const row of rowsOf(res)) await streamAudit(orgId, row);'), '_exportRun.mjs sweepExportFiles');
+    assert.ok(xr.includes('    const rows = rowsOf(res);\n    await streamAudit(orgId, rows);'), '_exportRun.mjs writeWithAudit');
+    assert.ok(xr.includes('        await streamAudit(orgId, rowsOf(res));'), '_exportRun.mjs sweepExportFiles');
     assert.equal((xr.match(/insert into audit_log/g) || []).length, 2, '_exportRun.mjs: its two raw inserts (writeWithAudit, sweepExportFiles), each streamed above');
     // Every audit_log insert in the functions directory, walked (review5 #4): each file named here with its count — a
     // new one fails until it is named, and its row streamed above. Since §0.342 _lib.mjs's two (writeAudit, recordAudit)

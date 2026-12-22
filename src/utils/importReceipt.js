@@ -231,7 +231,7 @@ export const describeReceipt = (r, noun = 'record', words = {}) => {
         : `${parts.length ? `up to ${unread} more` : `Up to ${plural(unread, noun)}`} ${w.unread}`);
     if (onRoster) parts.push(`${onRoster} ${w.onRoster}`);
 
-    const saved = parts.length ? parts.join(', ') : w.none;
+    const saved = parts.length ? parts.join(', ') : (r.maybe && w.noneSure) || w.none;
 
     const reasons = [];
     if (r.notFound)    reasons.push(`${r.notFound} no longer exist`);

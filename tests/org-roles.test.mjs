@@ -79,7 +79,7 @@ test('the first-load link takes an unlinked row by the invited EMAIL only, with 
     // A display-name match linked an unlinked row to whoever named themselves
     // after it — and handed them its records (state §0.172).
     assert.ok(!/eq\(users\.name\b/.test(u) && !/displayName/.test(u), 'REGRESSION: a roster row is looked up by name again — users.mjs filters on no name');
-    assert.ok(u.includes('                        and(eq(users.email, clerkEmail), eq(users.orgId, orgId))'), 'the invited row, by its email, in this org');
+    assert.ok(u.includes('                    const [held] = await membersAt(orgId, at);'), 'the invited row, by its email in any case (§0.406), in this org');
     const lib = code(read('netlify/functions/_lib.mjs'));
     const start = lib.indexOf('export async function ensureRosterRow(');
     assert.ok(start >= 0, 'ensureRosterRow');
@@ -142,7 +142,7 @@ test('a deactivated row has no access in its org: verifyAuth refuses it with a c
 
 test('only an Admin deactivates or reactivates, never themselves; the status says why a row is off; the first-load link keeps a deactivated row off', () => {
     const u = code(read('netlify/functions/users.mjs'));
-    assert.ok(u.includes('                if (before && wasActive !== nowActive) {'));
+    assert.ok(u.includes('                if (wasActive !== nowActive) {'));
     // With its words: the bare line is also the Manager's re-invitation check's (state §0.202).
     assert.ok(u.includes("                    if (userRole !== 'Admin') {\n                        return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can deactivate or reactivate a member.' }) };"), 'REGRESSION: a Manager takes access away');
     assert.ok(u.includes('                    if (!nowActive && before.clerkUserId && before.clerkUserId === userId) {'), 'REGRESSION: an Admin deactivates themselves — a lockout');

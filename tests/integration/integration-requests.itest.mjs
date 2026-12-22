@@ -238,7 +238,7 @@ test('first sign-in provisioning (§0.108): a member with no roster row gets one
     const odd = await ensureRosterRow({ clerkUserId: 'clerk_odd', orgId: ORG_B, clerkUser: { firstName: 'Odd', lastName: 'Role', emailAddresses: [{ emailAddress: 'odd@beta.test' }], publicMetadata: { role: 'superuser' } } });
     assert.equal(odd.role, 'User', 'a value Clerk holds is never copied, ours or not');
     const plain = await ensureRosterRow({ clerkUserId: 'clerk_plain', orgId: ORG_B, clerkUser: { emailAddresses: [{ emailAddress: 'plain@beta.test' }] } });
-    assert.equal(plain.role, 'User'); assert.equal(plain.name, 'plain@beta.test', 'no name in Clerk: the email is the name');
+    assert.equal(plain.role, 'User'); assert.equal(plain.name, 'plain', 'no name in Clerk: the address\'s front part (§0.406)');
     await db.insert(users).values({ id: 'usr_intreq_pending', orgId: ORG_B, name: 'Pending Person', email: 'pending@beta.test', role: 'User' });
     const pend = await ensureRosterRow({ clerkUserId: 'clerk_pending', orgId: ORG_B, clerkUser: { firstName: 'P', lastName: 'P', emailAddresses: [{ emailAddress: 'Pending@beta.test' }] } });
     assert.equal(pend.id, 'usr_intreq_pending', 'the invited row is returned, not duplicated');

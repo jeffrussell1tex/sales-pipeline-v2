@@ -113,7 +113,7 @@ for (const [orgId, orgRows] of [...byOrg.entries()].sort()) {
         const mark = (badCol || badBlob) ? '  ✗' : '   ';
         console.log(`${mark} ${r.email || '(no email)'}  [${clerkId ? 'linked' : 'UNLINKED'}${active === false ? ', inactive' : ''}]`);
         console.log(`      role column       = ${JSON.stringify(role)}${badCol ? '  ← not an Accelerep role' : ''}`);
-        console.log(`      profile.userType  = ${JSON.stringify(blobType ?? null)}${badBlob ? '  ← not an Accelerep role (frozen blob — self-heals on next row write)' : ''}`);
+        console.log(`      profile.userType  = ${JSON.stringify(blobType ?? null)}${badBlob ? '  ← not an Accelerep role (the copy in the profile — a role change or a first sign-in writes it)' : ''}`);
 
         if (badCol)  findings++;
         if (badBlob) findings++;
@@ -123,7 +123,7 @@ for (const [orgId, orgRows] of [...byOrg.entries()].sort()) {
 console.log(`\nScanned ${scanned} row(s) across ${byOrg.size} org(s).`);
 if (findings) {
     console.log(`${findings} refused value(s) found (column and blob counted separately).`);
-    console.log('Column drift is real mirror drift. Blob-only drift self-heals on the next write of that row.');
+    console.log('Column drift is real mirror drift. Blob-only drift is read by nothing and stands until the role of that member is next changed.');
     process.exit(1);
 }
 console.log('Mirror is clean: every stored role and every blob userType is an Accelerep role or absent.');

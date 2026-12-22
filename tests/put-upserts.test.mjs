@@ -112,7 +112,7 @@ const PUT_WRITES = {
     'backup.mjs PUT onConflictDoUpdate': [1, "the org's one backup schedule (sched_<org>): each field the body's, else the stored, else the default (state §0.242)"],
     'dashboard-configs.mjs PUT insert': [1, "a member's own dashboard (one row per member per org): the widgets list is the whole of what it stores"],
     'dashboard-configs.mjs PUT onConflictDoUpdate': [1, "a member's own dashboard (one row per member per org): the widgets list is the whole of what it stores"],
-    'users.mjs PUT insert': [1, "the quota writer's audit rows (audit_log) — a member's save is update-only (upsertUser's updateOnly, state §0.202)"],
+    'users.mjs PUT insert': [1, "the quota writer's audit rows (audit_log) — a member's save is update-only (saveMember, state §0.406)"],
 };
 // The designed create-upserts (§0.201: "The create is an upsert") — a re-POST overwrote with defaults.
 // Reversed in §0.290: a customer's, a location's and a job's create are creates (an id taken writes nothing, answered
@@ -137,7 +137,7 @@ const HELPER_UPSERTS = {
     '_exportRun.mjs helper upsert': [1, "a scheduled export's slot claim (state §0.342): its id the slot's own (slotRunId); a second claim writes nothing unless the slot's row failed before its send mark, in this org, under 3 attempts — the job's own row, no member's save"],
     'backup-runs.mjs helper upsert': [1, "a scheduled slot's claim (state §0.340): its id the slot's own (slotBackupId); a second claim writes nothing unless the slot's row failed, in this org, under 3 attempts — the job's own row, no member's save"],
     'digest.mjs helper upsert': [1, "the digest's record of what it sent: one row per member and digest, the day it went for — no member's save (§0.310)"],
-    'users.mjs helper upsert': [1, "upsertUser: the create's path; a PUT passes updateOnly — an update (state §0.202)"],
+    'users.mjs helper upsert': [1, "upsertUser: the create's path; a PUT is saveMember's — an update (state §0.406)"],
 };
 
 const fnFiles = () => readdirSync(FN_DIR).filter((f) => f.endsWith('.mjs')).sort();

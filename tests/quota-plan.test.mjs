@@ -106,12 +106,6 @@ test('an even split is whole dollars, the remainder on the last period', () => {
     assert.equal(Q.splitEvenly(1000003, 12).reduce((s, x) => s + x, 0), 1000003, 'it always adds up');
 });
 
-test('every quota key, as stored, is set — a key a row lacks can never come from a save\'s body', () => {
-    assert.deepEqual(Q.storedQuota({ quotaPlans: { '2026': plan(1, [1, 0, 0, 0]) }, phone: 'x' }),
-        { quotaPlans: { '2026': plan(1, [1, 0, 0, 0]) }, annualQuota: null, q1Quota: null, q2Quota: null, q3Quota: null, q4Quota: null, quotaType: null });
-    assert.deepEqual(Object.keys(Q.storedQuota(null)), [...Q.QUOTA_KEYS]);
-});
-
 test('the board offers last year, this year and next; a save may name a year within two of this one', () => {
     assert.deepEqual(Q.quotaYearsOffered(2026), [2025, 2026, 2027]);
     for (const [fy, ok] of [[2024, true], [2028, true], [2023, false], [2029, false], [2026.5, false], ['2026', false]]) {
@@ -335,19 +329,16 @@ const profileWritesOf = (s) => {
     }
     return out;
 };
-const keepsPlans = (body) => !/\bprofile\b|\.\.\./.test(body) || /keepQuotaPlans\(|profile: sql`coalesce\(\$\{users\.profile\}/.test(body);
+const keepsPlans = (body) => !/\bprofile\b|\.\.\./.test(body) || /keepQuotaPlans\(|profileWith\(|profile: sql`coalesce\(\$\{users\.profile\}/.test(body);
 
 // ── the server ──────────────────────────────────────────────────────────────
 
-test('users.mjs: sanitize carries the plans; the merge keeps every quota key as stored; a create stores none', () => {
+test('users.mjs: sanitize carries the plans; the merge keeps them as stored; a create stores none', () => {
     const u = code(read('netlify/functions/users.mjs'));
     assert.ok(u.includes('            quotaPlans:    cleanQuotaPlans(data.quotaPlans),'), 'sanitize lists every profile key — the plans a save writes are keepQuotaPlans\'s');
-    const merge = between(u, '    const mergeForUpdate = async (data) => {', '\n    };');
-    order(merge,
-        '            active:      isAccessChange(data) ? data.active : existing.active,',
-        '            ...storedQuota(existing.profile),');
+    assert.ok(between(u, '    const mergeForUpdate = (data, existing, { own = false } = {}) => {', '\n    };').includes("const kept = ['quotaPlans', 'forecastCalls', ...(own ? [] : OWN_KEYS)];"));   // moved in §0.406 (a save writes what it changes); run in tests/member-field-writes.test.mjs
     order(between(u, "            const createRole = data.userType || data.role || 'User';", "        if (event.httpMethod === 'PUT'"),
-        '                for (const k of QUOTA_KEYS) delete data[k];',
+        '                delete data.quotaPlans;',
         '                const clean = withRole(sanitize({ ...data, status: null, active: true, id: newUserId(), clerkUserId: null }), createRole);');
 });
 
@@ -382,7 +373,7 @@ test('users.mjs: PUT ?quotas=true — above the generic PUT, its checks in order
         "                        action:     'user.quota_set',",
         '                        entityId:   String(r.id),',
         "                        entityName: `${r.name} — FY${fy} $${plan.annual.toLocaleString('en-US')}`,",
-        '                    for (const row of auditRows) await streamAudit(orgId, row);   // state §0.87',
+        '                    await streamAudit(orgId, auditRows);   // state §0.87; together, within its time (§0.406)',
         '            return { statusCode: 200, headers, body: JSON.stringify({ users: answer, removed }) };');
     assert.equal((u.match(/'user\.quota_set'/g) || []).length, 1);
     assert.ok(u.includes("event.queryStringParameters?.quotas === 'true'") && u.indexOf("event.queryStringParameters?.quotas === 'true'") < u.indexOf("        if (event.httpMethod === 'PUT') {"), 'above the generic PUT — a server without it answers that PUT\'s 400 and writes nothing');
@@ -548,7 +539,7 @@ test('no quota is said, never "0%" or "of $0": Reports Performance and the score
         "                    Commit {!ready ? '—' : fmtArr(commit)}{has ? ` · ${Math.round((commit / quota) * 100)}%` : ''}{ready && commitEstimated ? ' est.' : ''}");   // the bars stop at full, the words say the real figure (state §0.350, Q6)
 });
 
-test('every whole-profile write of a member keeps the quota plans the row holds when it lands — the PUT, the create\'s conflict, the member\'s own save, the first sign-in\'s link, a re-invitation, a role change', () => {
+test('every write of a member keeps the quota plans the row holds when it lands — a whole profile through keepQuotaPlans (the create\'s conflict), any other its own keys through profileWith', () => {
     const keep = between(code(read('netlify/functions/_lib.mjs')), 'export function keepQuotaPlans(profile) {', '\n}');
     order(keep,
         "    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return profile;",
@@ -557,25 +548,24 @@ test('every whole-profile write of a member keeps the quota plans the row holds 
         "        else ${sent}::jsonb - 'quotaPlans' end)`;");
     const u = code(read('netlify/functions/users.mjs'));
     for (const line of [
-        "profile:     keepQuotaPlans({ ...(row.profile || {}), status: stillOff ? 'Deactivated' : 'Active', userType: linkRole }),",
-        '.set({ ...updateData, profile: keepQuotaPlans(updateData.profile), clerkUserId: userId, updatedAt: new Date() })',
-        '? await db.update(users).set({ ...updateData, profile: keepQuotaPlans(updateData.profile), updatedAt: new Date() })',
+        "profile:     profileWith({ status: stillOff ? 'Deactivated' : 'Active', userType: linkRole }),",
         'set: { ...updateData, profile: keepQuotaPlans(updateData.profile), updatedAt: new Date() },',
-        '.set({ profile: keepQuotaPlans(mergedProfile), updatedAt: new Date() })',
+        ".set({ profile: profileWith({ status: 'Invited' }), updatedAt: new Date() })",
     ]) assert.ok(u.includes(line), line);
-    assert.ok(code(read('netlify/functions/user-role.mjs')).includes('.set({ role, profile: keepQuotaPlans({ ...(target.profile || {}), userType: role }), updatedAt: new Date() })'));
+    assert.ok(code(read('netlify/functions/user-role.mjs')).includes('.set({ role, profile: profileWith({ userType: role }), updatedAt: new Date() })'));
     order(between(u, '                        const [linked] = await db.update(users)', 'invalidateRoster(orgId);'),
         '                            .returning();',
-        '                        row = linked || { ...row, clerkUserId: userId, role: linkRole, active: !stillOff };');
+        "                        if (!linked) throw new Error('the row changed while it was being linked');", '                        row = linked;');
     // the class, over every function file: each update of users, and each insert that updates on a conflict, that
     // writes a profile or a whole row through a spread keeps the plans (the quota writer is their one writer); a set
-    // passed as a variable is users-sync's patch alone, which never carries a profile
+    // passed as a variable is users-sync's patch, which never carries a profile, or users.mjs's memberSet
     let seen = 0;
     for (const f of walk(FUNCTIONS)) {
         const p = f.replace(/\\/g, '/');
         for (const w of profileWritesOf(code(readFileSync(f, 'utf8')))) {
             seen++;
-            if (w.kind === 'var') assert.ok(p.endsWith('netlify/functions/users-sync.mjs') && w.text === 'patch', `${p}: a members write whose set is a variable — ${w.text}; write its keys where the class check can read them`);
+            // users.mjs's one save (§0.406): its set is memberSet's, the profile's changed keys through profileWith.
+            if (w.kind === 'var') assert.ok((p.endsWith('netlify/functions/users-sync.mjs') && w.text === 'patch') || (p.endsWith('netlify/functions/users.mjs') && w.text === 'set'), `${p}: a members write whose set is a variable — ${w.text}; write its keys where the class check can read them`);
             else assert.ok(keepsPlans(w.text), `${p}: a whole-profile write puts back plans saved since its read — keepQuotaPlans: ${w.text.slice(0, 120)}`);
         }
     }

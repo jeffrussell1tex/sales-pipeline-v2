@@ -83,7 +83,7 @@ test('Revoke and Resend are real calls — Revoke withdraws the invitation in Cl
     assert.ok(resend.includes("invites:[{ email: row.email, role: row.role || 'User', team: row.team || null, territory: row.territory || null }]"), 'the row\'s role travels with the resend');
     // Moved in §0.264 (the unknown-save rule, Part 5): a per-invite refusal (a 400 with `errors`, no top-level `error`) is
     // said in its row's words, but is not the server's own refusal — it may have sent (heardRefusal decides).
-    assert.ok(resend.includes('const heard = heardRefusal(res.status, d);'), 'whether the answer is the server\'s own refusal');
+    assert.ok(resend.includes('const heard = heardRefusal(res.status, d) || d.errors?.[0]?.maybeSent === false;'), 'whether the answer is the server\'s own refusal — or its row marked never gone out (§0.406)');
     assert.ok(resend.includes("if (refused) throw refusalError(refused.error || 'Clerk refused the invitation', heard);"), 'a per-invite refusal is shown — the server answers it in `errors`');
     assert.ok(resend.includes('if (!res.ok) throw refusalError(refusalWords(res, d), heard);'), 'any other refusal in the house words, with whether it is the server\'s own');
     const page = between(screen, 'const UsersPendingPage = ', '\nconst UsersSeatPage = ');
@@ -137,12 +137,11 @@ const server = code(read('netlify/functions/users.mjs'));
 
 test('the server: the pending list and the revoke are an Admin\'s, scoped to the caller\'s org, and the revoke fails closed', () => {
     assert.ok(server.includes("const list = await clerk.organizations.getOrganizationInvitationList({ organizationId: orgId, status: ['pending'], limit: 500 });"), 'the CALLER\'s org, never one from the request');
-    const get = between(server, "if (event.httpMethod === 'GET' && event.queryStringParameters?.invitations === 'pending') {", "return { statusCode: 502");
-    assert.ok(get.includes("if (userRole !== 'Admin') {"), 'REGRESSION: a Manager reads the invitations');
+    // Who may read the pending list is run (tests/gates/answers.mjs — every role but an Admin refused alike since §0.406).
     const rev = between(server, "if (data.action === 'revoke-invite') {", "if (data.action === 'invite') {");
     assert.ok(rev.includes("if (userRole !== 'Admin') {\n                    return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can revoke an invitation.' }) };"), 'REGRESSION: a Manager revokes');
     assert.ok(rev.includes("const email = String(data.email || '').trim().toLowerCase();"), 'REGRESSION: an address in another case revokes nothing');
-    assert.ok(rev.includes(".where(and(eq(users.orgId, orgId), sql`lower(${users.email}) = ${email}`)).limit(1);"), 'this org\'s row, the address in any case');
+    assert.ok(rev.includes("const [row] = await membersAt(orgId, email);"), 'this org\'s row, the address in any case');
     assert.ok(rev.includes('if (row && row.clerkUserId) {'), 'REGRESSION: a member who has joined is "revoked"');
     assert.ok(rev.includes("await clerk.organizations.revokeOrganizationInvitation({ organizationId: orgId, invitationId: inv.id, requestingUserId: userId });"));
     assert.ok(rev.includes("return { statusCode: 502, headers, body: JSON.stringify({ error: 'Clerk did not revoke the invitation, so it may still be live. Try again.' }) };"), 'REGRESSION: a refused revoke goes on to remove the row');
@@ -152,9 +151,9 @@ test('the server: the pending list and the revoke are an Admin\'s, scoped to the
 });
 
 test('the server: removing a member is an Admin\'s and never one\'s own; an invitation not yet accepted is revoked, not deleted', () => {
-    const del = between(server, "const id = event.queryStringParameters?.id;", "const deletedOff = deletedRow");
+    const del = between(server, "const id = event.queryStringParameters?.id;", "const deletedOff = await removeWithLists(");
     assert.ok(del.includes("if (userRole !== 'Admin') {\n                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can remove a member.' }) };"), 'REGRESSION: a Manager removes a member — an Admin\'s row demotes them');
-    assert.ok(del.includes('if (deletedRow && deletedRow.clerkUserId && deletedRow.clerkUserId === userId) {'), 'REGRESSION: an Admin removes themselves');
+    assert.ok(del.includes('if (deletedRow.clerkUserId && deletedRow.clerkUserId === userId) {'), 'REGRESSION: an Admin removes themselves');
     assert.ok(del.includes('if (isOpenInvitationRow(deletedRow)) {'), 'REGRESSION: deleting an invitation\'s row leaves its invitation live');
 });
 

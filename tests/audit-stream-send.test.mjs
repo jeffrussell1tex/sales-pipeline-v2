@@ -15,7 +15,7 @@ const G = globalThis.__gates;
 G.sql = true;   // each statement rendered as drizzle writes it
 process.env.SETTINGS_ENCRYPTION_KEY = 'a'.repeat(64);   // the engine clears the machine's keys: this suite's own
 const { encrypt } = await import(new URL('netlify/functions/crypto.mjs', ROOT).href);
-const { streamAudit, sendTestEvent, invalidateAuditStream } = await import(new URL('netlify/functions/_auditStream.mjs', ROOT).href);
+const { streamAudit, sendTestEvent, invalidateAuditStream, STREAM_MS } = await import(new URL('netlify/functions/_auditStream.mjs', ROOT).href);
 
 const ORG = 'org_a';
 const destOf = (more = {}) => ({ id: 'asd_1', orgId: ORG, name: 'Datadog', url: 'https://intake.example.com/v1/logs?k=K', fmt: 'JSON',
@@ -100,4 +100,67 @@ test('SS5: the test event reports the sender\'s ending — a redirect not ok, in
     const held = await run([], { outcome: 'answered', status: 200 }, (o) => sendTestEvent(o, destOf({ url: 'https://10.0.0.5/' })));
     assert.equal(held.sends, 0);
     assert.deepEqual(held.out, { ok: false, status: 0, error: 'Not sent — the address is not allowed' });
+});
+
+// ── Several rows at once (state §0.406): a save of many rows never outlasts the function ──
+const ROWS = (n) => Array.from({ length: n }, (_, i) => ({ ...ROW, id: `audit_${i}` }));
+
+test('SS6: the rows of one save go together — a post each, signed as one row\'s is, ten at a time, one record of them all', async () => {
+    let out = 0, most = 0;
+    const ids = [];
+    const r = await run([destOf({ failures: 3, deliveredCount: 7 })], async () => { most = Math.max(most, ++out); await null; out--; return { outcome: 'answered', status: 200 }; }, (o) => streamAudit(o, ROWS(25)));
+    for (const p of r.posts) {
+        const body = JSON.parse(p.init.body);
+        ids.push(body.id);
+        assert.equal(body.delivery_id, p.init.headers['X-Accelerep-Delivery']);
+        assert.match(p.init.headers['X-Accelerep-Signature'], /^sha256=[0-9a-f]{64}$/);
+    }
+    assert.deepEqual(ids, ROWS(25).map((x) => x.id), 'every row, once, in order');
+    assert.equal(new Set(r.posts.map((p) => p.init.headers['X-Accelerep-Delivery'])).size, 25, 'a delivery id each');
+    assert.ok(most > 1 && most <= 10, `${most} at once`);
+    assert.deepEqual(r.out, { attempted: 25, delivered: 25 });
+    assert.equal(r.updates.length, 1);
+    assert.deepEqual([r.updates[0].given.failures, r.updates[0].given.deliveredCount, r.updates[0].given.lastError], [0, 32, null]);
+});
+
+test('SS7: a dead destination costs one round — paused at the tenth failure, the rest not sent; one that answers some is never paused by the round', async () => {
+    const dead = await run([destOf()], { outcome: 'unknown', why: 'deadline' }, (o) => streamAudit(o, ROWS(40)));
+    assert.equal(dead.posts.length, 10, 'REGRESSION: a hanging destination is waited on row after row');
+    assert.deepEqual([dead.updates.length, dead.updates[0].given.paused, dead.updates[0].given.lastError], [1, true, 'Paused after 10 consecutive failures — last: No answer within 4 s — it may have arrived']);
+    let n = 0;
+    const some = await run([destOf({ failures: 5 })], () => ({ outcome: 'answered', status: ++n % 2 ? 500 : 200 }), (o) => streamAudit(o, ROWS(10)));
+    const g = some.updates[0].given;
+    assert.deepEqual([g.paused, g.failures, g.deliveredCount, g.lastError], [undefined, 1, 5, 'The endpoint answered 500'], 'REGRESSION: an endpoint that answered is paused as dead');
+});
+
+test('SS7b: an endpoint that asks for time (429) has the rows it turned away again after a second — never paused as dead, none lost', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+    const over = async (p) => { let ended = false; p.finally(() => { ended = true; }); for (let i = 0; i < 4000 && !ended; i++) { await new Promise(setImmediate); if (i % 20 === 19) t.mock.timers.tick(250); } assert.ok(ended, 'it ended'); return p; };
+    let n = 0;
+    const busy = await over(run([destOf()], () => ({ outcome: 'answered', status: ++n > 5 && n <= 20 ? 429 : 200 }), (o) => streamAudit(o, ROWS(20))));
+    const g = busy.updates[0].given, ids = new Set(busy.posts.map((p) => JSON.parse(p.init.body).id));
+    assert.deepEqual([g.paused, g.failures, g.deliveredCount, busy.out.delivered, ids.size], [undefined, 0, 20, 20, 20], 'REGRESSION: a save of many rows pauses a live destination and loses its rows');
+    const all = await over(run([destOf()], { outcome: 'answered', status: 429 }, (o) => streamAudit(o, ROWS(10))));
+    assert.equal(all.updates[0].given.paused, undefined, 'asked to slow down is not down');
+    assert.match(all.updates[0].given.lastError, /^10 of 10 events of one save were not sent/);
+});
+
+test('SS7c: a destination removed, paused or re-pointed while a save of many rows is out gets no later round at the old address', async () => {
+    const NEW = 'https://new.example.com/v1/logs';
+    for (const [now, urls] of [[[], []], [[destOf({ paused: true })], []], [[destOf({ url: NEW })], [NEW]]]) {
+        let held = [destOf()], n = 0;
+        const r = await run(held, () => { if (++n === 10) held.splice(0, held.length, ...now); return { outcome: 'answered', status: 200 }; }, (o) => streamAudit(o, ROWS(30)));
+        assert.deepEqual([r.posts.length, [...new Set(r.posts.slice(10).map((p) => p.url))]], [urls.length ? 30 : 10, urls], 'REGRESSION: rows sent on to an address taken off');
+        assert.equal(r.updates[0].given.lastError ?? null, null, 'nothing timed out');
+    }
+});
+
+test('SS8: a round starts only while it can end within STREAM_MS — the rows left are said on the destination', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    let posts = 0;
+    const slow = await run([destOf()], () => { if (++posts % 10 === 0) t.mock.timers.setTime(1_000_000 + (posts / 10) * 3_900); return { outcome: 'answered', status: 200 }; }, (o) => streamAudit(o, ROWS(500)));
+    assert.ok(STREAM_MS <= 12_000, 'inside a synchronous function\'s 60 s, beside the save itself');
+    assert.equal(slow.posts.length, 30, 'three rounds: at 0, 3.9 and 7.8 s; the next could end after 12 s');
+    assert.equal(slow.updates[0].given.lastError, '470 of 500 events of one save were not sent — the time ran out');
+    assert.equal(slow.updates[0].given.paused, undefined);
 });

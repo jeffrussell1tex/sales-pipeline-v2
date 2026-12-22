@@ -65,7 +65,6 @@ export function useModalState() {
     // takes them as it opens, and clears them, so the next new deal opens blank. { opportunityName, account, salesRep,
     // arr, fromLeadId } | null.
     const [newDealSeed, setNewDealSeed] = useOrgBoundState(resets, null);
-    const [editingUser, setEditingUser] = useOrgBoundState(resets, null);
     const [editingTask, setEditingTask] = useOrgBoundState(resets, null);
     const [editingContact, setEditingContact] = useOrgBoundState(resets, null);
     const [editingActivity, setEditingActivity] = useOrgBoundState(resets, null);
@@ -139,7 +138,6 @@ export function useModalState() {
         showDocLinkPicker, setShowDocLinkPicker, docLinkPickerContext, setDocLinkPickerContext,
         editingOpp, setEditingOpp,
         newDealSeed, setNewDealSeed,
-        editingUser, setEditingUser,
         editingTask, setEditingTask,
         editingContact, setEditingContact,
         editingActivity, setEditingActivity,

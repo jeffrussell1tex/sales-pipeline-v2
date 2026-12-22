@@ -376,8 +376,7 @@ test('REMOVE (the DELETE): a Manager\'s, one\'s own, an invitation\'s and anothe
     assert.equal((await call('users', WHO.admin, 'DELETE', undefined, { id: USR.admin })).status, 400);
     assert.equal((await call('users', WHO.admin, 'DELETE', undefined, { id: USR.inv })).status, 409);
     let r = await call('users', WHO.admin, 'DELETE', undefined, { id: USR.bx });
-    assert.equal(r.status, 200);
-    assert.deepEqual(r.body.lists, {}, 'another org\'s id removes no one and writes no list');
+    assert.deepEqual([r.status, r.body.code], [404, 'gone'], 'another org\'s id removes no one, writes no list (§0.406: it answered 200, logged)');
     assert.ok(await rowOf(USR.bx), 'org B\'s member stands');
     assert.equal(await extraText(A), extra);
     r = await call('users', WHO.admin, 'DELETE', undefined, { id: USR.n });
@@ -480,7 +479,7 @@ test('SYNC: the Clerk sync writes no team (J2) — a new row from Clerk takes no
     const nova = (await db.select().from(users).where(and(eq(users.orgId, A), eq(users.email, E('nova')))))[0];
     assert.ok(nova, 'created');
     assert.equal(nova.team, null, 'REGRESSION: a new row takes a team from Clerk — one value for every org, with no id');
-    assert.equal(nova.territory, 'T1', 'the territory still (filed)');
+    assert.equal(nova.territory, null, 'REGRESSION: a new row takes a territory from Clerk — one value for every org (§0.406)');
     assert.equal((await rowOf(USR.n)).team, null, 'REGRESSION: a blank team is filled from Clerk');
     await bUntouched();
 });

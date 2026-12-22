@@ -1,11 +1,14 @@
 import { db } from '../../db/index.js';
 import { users, opportunities, settings as settingsTable } from '../../db/schema.js';
-import { eq, asc, and, sql, inArray } from 'drizzle-orm';
+import { eq, asc, and, sql, inArray, isNull } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
 import { auditLog } from '../../db/schema.js';
-import { serverErrorBody, resolveCaller, invalidateRoster, getCallerName, ensureRosterRow, isOpenInvitationRow, memberNamesOf, keepQuotaPlans } from './_lib.mjs';
+import { serverErrorBody, resolveCaller, invalidateRoster, getCallerName, ensureRosterRow, isOpenInvitationRow, memberNamesOf, membersAt, clerkAddressesOf, keepQuotaPlans, profileWith } from './_lib.mjs';
+import { EMAIL_TAKEN, erasedAddresses, addressRefusal } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
+import { erasedMemberWords, ERASED_SIGN_IN_WORDS } from '../../src/utils/dsrRules.js';
 import { pickSelfEditable } from './_selfProfile.mjs';
 import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 // Pure, shared with the Sales Manager tab (the _stage.mjs / stageClock.js
 // arrangement): one validator decides the forecast-call shape on both sides.
 import { cleanForecastCalls } from '../../src/utils/forecastCall.js';
@@ -17,7 +20,7 @@ import { INVITE_EXPIRY_DAYS, DEFAULT_INVITE_EXPIRY_DAYS } from '../../src/utils/
 // One name per member of an org (state §0.196): every write of users.name here decides through it.
 import { nameRefusal, firstFreeName, numbered, nameTakenMessage } from '../../src/utils/memberName.js';
 // A Sales Rep's quota plan per fiscal year (state §0.203): one rule for the board and this writer.
-import { QUOTA_PERIODS, QUOTA_KEYS, cleanQuotaPeriods, cleanQuotaPlans, storedQuota, checkQuotaSave, quotaRefusal, planFromSave, samePlan, quotaYearAllowed } from '../../src/utils/quotaPlan.js';
+import { QUOTA_PERIODS, cleanQuotaPeriods, cleanQuotaPlans, checkQuotaSave, quotaRefusal, planFromSave, samePlan, quotaYearAllowed } from '../../src/utils/quotaPlan.js';
 import { fiscalStartOf } from '../../src/utils/quarters.js';
 import { currentFiscalYear } from '../../src/utils/reportPeriod.js';
 // A member's team, manager and pinned reports name this org's (state §0.205; the manager since §0.212): asked through
@@ -45,6 +48,26 @@ const PIN_LINKS = [{ key: 'pinnedReports', kind: 'report', shape: 'many' }];
 // by id (guide §18b102 rule 9): any of its members, deactivated or invited too (the profile page offers fewer), never
 // the member themselves. An Admin's or a Manager's save sets it; the member's own (?me) never does (_selfProfile.mjs).
 const MANAGER_LINK = [{ key: 'managerId', kind: 'member', notSelf: true }];
+
+// What the member's own save alone changes (state §0.205, the pins; §0.406, the rest — Jeff, 14 Dec, Q7): another's save
+// keeps them as stored. Of these a create sets the mobile and the texts alone; the phone is an office field.
+const OWN_KEYS = ['pinnedReports', 'mobile', 'smsNotifications', 'emailSignature'];
+
+// What a save changes (state §0.406 — Jeff, 15 Dec, Q10 A: a save writes only the fields it names, merged at the write): the
+// member as read against the member as the save leaves them, both by sanitize → an update's set, the profile's keys over
+// the profile as it stands when the write lands; or null when nothing changes. Never the role, its copy or the login link:
+// the merge gives them as read. Fields that are one value are written together, so two saves at once never store half of each.
+const ONE_VALUE = [['name', 'firstName', 'lastName'], ['team', 'teamId'], ['manager', 'managerId']];
+const memberSet = (held, clean) => {
+    const flat = ({ profile, ...columns }) => ({ ...columns, ...profile });
+    const was = flat(held), now = flat(clean);
+    const changed = new Set(Object.keys(now).filter((k) => !isDeepStrictEqual(was[k] ?? null, now[k] ?? null)));
+    if (!changed.size) return null;
+    for (const keys of ONE_VALUE) if (keys.some((k) => changed.has(k))) for (const k of keys) changed.add(k);
+    const pick = (inProfile) => Object.fromEntries([...changed].filter((k) => (k in clean.profile) === inProfile).map((k) => [k, now[k] ?? null]));
+    const profile = pick(true);
+    return { ...pick(false), ...(Object.keys(profile).length ? { profile: profileWith(profile) } : {}), updatedAt: new Date() };
+};
 
 // The team names a save may need (state §0.222 — a member's team is stored with the name the org's list gives it): the
 // list is read only when the save names a team by its id; otherwise nothing is looked up.
@@ -86,7 +109,8 @@ const pendingInvitationsOf = async (clerk, orgId) => {
 // all three can change, and a primary key that changes is not a primary key.
 const newUserId = () => 'usr_' + randomUUID();
 
-const writeAudit = async (orgId, action, entityId, entityName, actorId, actorName) => {
+// `later`: a list its row joins, for a caller of many rows that streams them together at its end (state §0.406).
+const writeAudit = async (orgId, action, entityId, entityName, actorId, actorName, later = null) => {
     try {
         const [row] = await db.insert(auditLog).values({
             id:         'audit_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
@@ -99,7 +123,7 @@ const writeAudit = async (orgId, action, entityId, entityName, actorId, actorNam
             userName:   actorName  || null,
             timestamp:  new Date(),
         }).returning();
-        await streamAudit(orgId, row);   // state §0.87
+        if (later) later.push(row); else await streamAudit(orgId, row);   // state §0.87
     } catch (e) { console.warn('writeAudit error:', e.message); }
 };
 
@@ -150,7 +174,7 @@ export const handler = async (event) => {
         clerkUserId:  data.clerkUserId ?? null,
         name:         ((data.firstName || '') + ' ' + (data.lastName || '')).trim() || String(data.name ?? '').trim() || 'Unnamed User',
         // email is notNull + unique in schema — use a unique placeholder if not provided
-        email:        (data.email && data.email.trim()) ? data.email.trim() : `${data.id}@placeholder.local`,
+        email:        String(data.email ?? '').trim().toLowerCase() || `${data.id}@placeholder.local`,
         // A team's or territory's name as a list or a restore gave it, cut to the column (state §0.335): a name the
         // Settings save never asked (stored before its rule, or filed by a restore) failed every save of the member.
         team:         fitColumn(users.team, data.team || null),
@@ -195,15 +219,9 @@ export const handler = async (event) => {
             // strings only, capped — a report that no longer exists is skipped on read.
             pinnedReports:    Array.isArray(data.pinnedReports) ? data.pinnedReports.filter(x => typeof x === 'string').slice(0, 50) : null,
             status:           data.status            || null,
-            // Quota fields — stored in profile jsonb so they survive DB round-trips
-            annualQuota:   data.annualQuota   ?? null,
-            q1Quota:       data.q1Quota       ?? null,
-            q2Quota:       data.q2Quota       ?? null,
-            q3Quota:       data.q3Quota       ?? null,
-            q4Quota:       data.q4Quota       ?? null,
-            quotaType:     data.quotaType     || null,
             // A plan per fiscal year (state §0.203) — { "2026": { annual, quarters, months } };
-            // only PUT ?quotas=true writes it, and the merge keeps it as stored for every other save.
+            // only PUT ?quotas=true writes it, and the merge keeps it as stored for every other save. The figures from
+            // before it (annualQuota, q1Quota…, quotaType) stay in storage: nothing here writes or clears them (state §0.406).
             quotaPlans:    cleanQuotaPlans(data.quotaPlans),
             // Forecast calls per fiscal quarter — { '2026-Q4': { commit, bestCase } }
             // (state §0.84). The ledger's Commit used to arrive as `commit`, a key
@@ -213,9 +231,8 @@ export const handler = async (event) => {
     });
 
     // Flatten a DB row back into the shape the frontend expects
-    // Attach a role explicitly. `known` is the stored row's role on an update;
-    // on a create or an invitation it is the role the request names, and only
-    // an Admin names one above Sales Rep (state §0.163).
+    // Attach a new row's role: on a create or an invitation, the role the request names —
+    // only an Admin names one above Sales Rep (state §0.163). A save writes no role (§0.406).
     const withRole = (clean, known) => (known ? { ...clean, role: known } : clean);
 
     // An address another member of this org holds (users_org_email_uq) — Postgres
@@ -229,32 +246,33 @@ export const handler = async (event) => {
         const unique = err?.code === '23505' || pg?.code === '23505' || /duplicate key value violates unique constraint/i.test(pg?.message || '');
         return unique && /email/i.test([pg?.constraint, pg?.detail, pg?.message].filter(Boolean).join(' '));
     };
-    const EMAIL_TAKEN = 'A user with that email address already exists in this organization. Please use a different email.';
+    // An address the body names anew, or a Reactivate's, refused in words (state §0.406), or null.
+    const addressRefused = async (data, id = null, turnedOn = false) => {
+        const refusal = await addressRefusal(orgId, data, id, turnedOn);
+        return refusal && { statusCode: 409, headers, body: JSON.stringify(refusal) };
+    };
 
     // The one-name refusal (state §0.196): the screens show `error`; `field` says which.
     const nameTaken = (message) => ({ statusCode: 409, headers, body: JSON.stringify({ error: message, field: 'name', code: 'NAME_TAKEN' }) });
     // A member's name over its column — First and Last together (state §0.335; Jeff, 7 Dec: "Refuse in words"): a 400
-    // naming the field, nothing written, unless the row as stored already makes that very name — a held name is cut,
-    // never asked again. `clean` takes the name decided. → the refusal, or null.
-    const nameTooLong = async (clean, id) => {
-        let held = null;
-        if (memberNameDecided(clean.name).refused && id) {
-            const [row] = await db.select().from(users).where(and(eq(users.id, id), eq(users.orgId, orgId)));
-            if (row) held = sanitize(flatten(row)).name;
-        }
-        const decided = memberNameDecided(clean.name, held);
-        if (decided.refused) return { statusCode: 400, headers, body: JSON.stringify({ error: decided.refused, field: 'name' }) };
-        clean.name = decided.name;
-        return null;
+    // naming the field, nothing written. Another member's name (state §0.196): a 409. Asked of a create, and of a save that
+    // writes the name: one it does not write is never asked again. → the refusal, or null.
+    const nameRefused = async (name, selfId = null) => {
+        const { refused } = memberNameDecided(name);
+        if (refused) return { statusCode: 400, headers, body: JSON.stringify({ error: refused, field: 'name' }) };
+        const taken = nameRefusal(await memberNamesOf(orgId), name, selfId);
+        return taken ? nameTaken(taken) : null;
     };
 
-    // Preserve the stored role when updating an existing row, so an update that
-    // does not carry a role cannot blank it (the column is notNull default 'User').
-    const roleOf = async (id) => {
-        if (!id) return null;
-        const [row] = await db.select({ role: users.role }).from(users)
-            .where(and(eq(users.id, id), eq(users.orgId, orgId)));
-        return row?.role || null;
+    // A save as one update of this org's row alone (state §0.202) — never an insert: a member removed while it was out
+    // answers no row. A taken address is EMAIL_DUPLICATE, as a create's.
+    const emailRefused = (err) => (isEmailTaken(err) ? Object.assign(new Error(EMAIL_TAKEN), { code: 'EMAIL_DUPLICATE' }) : err);
+    const saveMember = async (id, set) => {
+        try {
+            const [row] = await db.update(users).set(set).where(and(eq(users.id, id), eq(users.orgId, orgId))).returning();
+            invalidateRoster(orgId);
+            return row;
+        } catch (err) { throw emailRefused(err); }
     };
 
     // THE PROFILE BLOB IS SPREAD FIRST, and the order is the whole point.
@@ -273,12 +291,11 @@ export const handler = async (event) => {
     //
     // `userType` is kept as an alias because UserModal and the export columns send
     // and read it, but both fields now resolve to the column. The blob copy
-    // self-heals on the next write of each row: mergeForUpdate re-flattens the
-    // stored row, so sanitize() writes the column value back into profile.userType.
+    // is read by nothing.
     //
     // `userType` is the ONLY key the two objects share — every other profile field
     // is absent from the scalars above — so this reordering changes exactly one
-    // value and nothing else.
+    // value and nothing else. (Since §0.406 a save writes neither: user-role.mjs keeps the copy in step.)
     const flatten = (row) => ({
         ...(row.profile || {}),
         id:            row.id,
@@ -295,36 +312,20 @@ export const handler = async (event) => {
         teamJoinedAt:  row.teamJoinedAt || null,
     });
 
+    // The member as read, for memberSet to measure a save against (state §0.406). An address stored in capitals and named in
+    // lowercase is a change; one named exactly as stored is held: neither written nor asked whether it is taken.
+    const asRead = (row, data, flat = flatten(row)) => ({ ...sanitize(flat), ...('email' in data && flat.email && data.email !== flat.email ? { email: flat.email } : {}) });
+
     // ── Partial-update merge (hard requirement) ──────────────────────────────
-    // `sanitize()` REBUILDS the whole row — every top-level column and the entire
-    // `profile` jsonb — from the request body, and `upsertUser` writes it with
-    // `set: { ...updateData }`. There is no column-level merge anywhere below it.
-    //
-    // So a PUT carrying a partial payload does not update those fields, it
-    // REPLACES THE ROW and nulls everything absent. Five call sites were doing
-    // exactly that: TeamsDetail (78, 351, 402) and TerritoriesDetail (64, 213)
-    // cascade a team/territory change by sending only
-    //     { id, team, territory, vertical, teamId }
-    // which sanitizes to name "Unnamed User", email "<id>@placeholder.local",
-    // quota null, and 31 of 35 profile fields null — wiping the user's real name,
-    // email, phone, email signature, notification prefs and all quota figures.
-    // Every one of those calls sat in a `catch(e) {}` or a bare console.error, so
-    // it had never reported anything. Same mechanism as the `mobile`-wiped-on-save
-    // bug in §0A, with a far wider blast radius.
-    //
-    // Fixing the callers alone would not be enough: any future partial PUT would
-    // do the same. The merge belongs here, once, where every caller inherits it.
-    //
-    // `flatten()` returns a stored row in the same flat shape `sanitize()` accepts,
-    // so overlaying the incoming body on the flattened row gives exact
-    // field-present semantics: a key sent is applied (including an explicit '' or
-    // null, which is how TeamsDetail:351 clears a team), a key omitted keeps its
-    // stored value. Unknown id -> nothing to merge (the PUT answers 404 first).
+    // `sanitize()` builds the whole row, so a save lays its body over the member as stored — `flatten()` answers the shape
+    // sanitize takes: a key sent is applied (an explicit '' or null too, how the Teams page clears a team), a key left out
+    // keeps its stored value — and only what then differs is written (memberSet). A partial body once wrote the whole row,
+    // wiping names, addresses and quotas.
     // The login link and the status are the stored ones, whatever the body says
     // (state §0.202): a save naming another link unlinked the member — an Admin
     // then read as a rep — and a status sent as 'Invited' switched a deactivated
     // member back on at their first sign-in. A row is linked by a sign-in (GET
-    // ?me, by the invited email; PUT ?me pins the caller's own), an Admin's Clerk
+    // ?me, by the invited email), an Admin's Clerk
     // sync (users-sync.mjs, by email) or an Admin's restore — never by a save's
     // body. Its status is set by Deactivate / Reactivate (the PUT's access branch),
     // an invitation and the first sign-in. And its access (`active`) is the stored
@@ -334,22 +335,21 @@ export const handler = async (event) => {
     // §0.202 — switched a member deactivated since back on, or deactivated one who
     // had joined since.
     const isAccessChange = (data) => 'active' in data && Object.keys(data).every((k) => k === 'id' || k === 'active');
-    const mergeForUpdate = async (data) => {
-        const [existing] = await db.select().from(users)
-            .where(and(eq(users.id, data.id), eq(users.orgId, orgId)));
-        if (!existing) return { ...data, clerkUserId: null, status: null };
+    // And (state §0.406) a `name` alone is the member's name (Jeff: "Yes, Full name wins"): First and Last, which sanitize
+    // reads first, are cleared with it. The quota plans and the forecast calls are the stored ones — PUT ?quotas=true and
+    // ?forecast=true are their one writers — and on another member's save what is the member's own (OWN_KEYS), never by
+    // dropping the key from the body, which would make { id, active, pinnedReports } a Deactivate.
+    const mergeForUpdate = (data, existing, { own = false } = {}) => {
+        const alone = 'firstName' in data || 'lastName' in data ? '' : String(data.name ?? '').trim();
+        const kept = ['quotaPlans', 'forecastCalls', ...(own ? [] : OWN_KEYS)];
         return {
             ...flatten(existing), ...data,
+            ...(alone && alone !== existing.name ? { firstName: null, lastName: null } : {}),
             clerkUserId: existing.clerkUserId || null,
+            userType:    existing.role,
             status:      existing.profile?.status || null,
             active:      isAccessChange(data) ? data.active : existing.active,
-            // The quota figures are the stored ones (state §0.203): PUT ?quotas=true is
-            // their one writer, and checks they add up. A whole row sent as loaded — the
-            // profile page, a forecast call, an old tab's Save quotas — put back figures
-            // saved since, and a hand-written body could store figures that do not add up.
-            // The write itself takes the plans the row holds when it lands (keepQuotaPlans):
-            // a quota save between this read and that write is kept.
-            ...storedQuota(existing.profile),
+            ...Object.fromEntries(kept.map((k) => [k, existing.profile?.[k] ?? null])),
         };
     };
 
@@ -386,19 +386,29 @@ export const handler = async (event) => {
                 const { createClerkClient } = await import('@clerk/backend');
                 const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
                 const clerkUser = await clerk.users.getUser(userId);
-                const clerkEmail = clerkUser.emailAddresses?.[0]?.emailAddress?.toLowerCase() || '';
+                const addresses = clerkAddressesOf(clerkUser);
+                let clerkEmail = addresses[0] || '';
 
                 // 2. Email match — catches invited users whose DB row has a pending_ id
-                if (clerkEmail) {
-                    [row] = await db.select().from(users).where(
-                        and(eq(users.email, clerkEmail), eq(users.orgId, orgId))
-                    );
+                // — at their primary address, or at another they have verified (state §0.406); one linked already is judged at the primary alone.
+                for (const at of addresses) {
+                    const [held] = await membersAt(orgId, at);
+                    if (held && !held.clerkUserId) { row = held; clerkEmail = at; break; }
+                    if (at === addresses[0]) row = held;
                 }
                 // A row the address names that is already linked to ANOTHER Clerk
                 // identity is that member's — the address has moved to a new Clerk
                 // user (a shared mailbox handed on). It was answered as the caller's
-                // own profile (state §0.173); it is not the caller's to read or link.
-                if (row && row.clerkUserId && row.clerkUserId !== userId) row = undefined;
+                // own profile (state §0.173); it is not the caller's to read or link. They
+                // used the app as a rep of nobody until §0.406 (Jeff, 15 Dec, Q49: "A"):
+                // stopped, and told why, on the page a deactivated member gets.
+                const stopped = (error, code) => ({ statusCode: 403, headers, body: JSON.stringify({ error, code }) });
+                if (row && row.clerkUserId && row.clerkUserId !== userId) {
+                    return stopped('Your email address belongs to another sign-in in this organization. Ask an Admin of the organization to change it there.', 'addressTaken');
+                }
+                // Nor is anyone added or turned on by signing in at an address a completed erasure covers (state §0.406): an
+                // invitation sent before it was completed, or made in Clerk. A row already on is a member's: never asked again.
+                if (row?.active !== true && clerkEmail && (await erasedAddresses(orgId)).has(clerkEmail)) return stopped(ERASED_SIGN_IN_WORDS, 'erased');
 
                 // Found by the invited email and not yet linked: LINK it. The row
                 // keeps its id -- only clerkUserId, role and active are written.
@@ -426,14 +436,17 @@ export const handler = async (event) => {
                                 clerkUserId: userId,
                                 role:        linkRole,
                                 active:      !stillOff,
-                                profile:     keepQuotaPlans({ ...(row.profile || {}), status: stillOff ? 'Deactivated' : 'Active', userType: linkRole }),
+                                profile:     profileWith({ status: stillOff ? 'Deactivated' : 'Active', userType: linkRole }),
                                 updatedAt:   new Date(),
                             })
-                            .where(and(eq(users.id, row.id), eq(users.orgId, orgId)))
+                            // As it was decided on (state §0.406): a role or a Deactivate saved meanwhile stands, and the next load
+                            // links the row as it then is.
+                            .where(and(eq(users.id, row.id), eq(users.orgId, orgId), isNull(users.clerkUserId), eq(users.role, row.role), eq(users.active, row.active)))
                             .returning();
+                        if (!linked) throw new Error('the row changed while it was being linked');
                         // The row as stored (state §0.203): the copy read before the write
                         // answered plans a quota save had replaced since, and the old status.
-                        row = linked || { ...row, clerkUserId: userId, role: linkRole, active: !stillOff };
+                        row = linked;
                         // The caches of the users table, after a write to it. (The caller cache held
                         // a 30s 'no roster row' answer for this identity until §0.295, which fails
                         // CLOSED — the user owned nothing for half a minute after their first load.)
@@ -489,24 +502,15 @@ export const handler = async (event) => {
             if (!me.id || data.id !== me.id) {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden: cannot update another user\'s profile' }) };
             }
-            // Keep whatever role is already stored. A profile save must never
-            // change it — previously omitting userType downgraded the user to
-            // 'User', which is how Admins quietly lost their roster role.
-            //
-            // And only the keys a member may change about THEMSELVES reach the
-            // merge (state §0.109, guide §18b34). The client sent the whole row it
-            // held until §0.196, so before this every administrative field — quota,
-            // team, territory, active, the quarterly quotas, the forecast calls —
-            // was rewritten from the caller's own body on every preference
-            // toggle, and could be set by a body written by hand. A key the
-            // allowlist drops keeps its stored value (mergeForUpdate); the id is
-            // the only raw key kept, and it was checked against the roster
-            // above. The profile blob's userType copy is pinned to the stored
-            // role too, so a body carrying `userType` cannot pollute the blob
-            // that flatten() used to read the role from.
+            // Only the keys a member may change about THEMSELVES reach the merge (state §0.109, guide §18b34), over their row
+            // as stored; a key the allowlist drops keeps its stored value. Never the role: the write names no role at all
+            // (state §0.406), so one an Admin set since this read stands. A row removed since the caller cache read it: 404.
             const own  = { id: data.id, ...pickSelfEditable(data) };
-            const storedRole = await roleOf(data.id) || 'User';
-            const clean = withRole(sanitize({ ...(await mergeForUpdate(own)), userType: storedRole }), storedRole);
+            const removed = { statusCode: 404, headers, body: JSON.stringify({ error: 'You are no longer a member of this organization\'s roster. Reload the page.' }) };
+            const [mine] = await db.select().from(users).where(and(eq(users.id, data.id), eq(users.orgId, orgId)));
+            if (!mine) return removed;
+            const held  = asRead(mine, own);
+            const clean = sanitize(mergeForUpdate(own, mine, { own: true }));
             // A pin names a saved report of this org (state §0.205 — "Any of this org's, refuse"; any of them, a
             // colleague's private one too — Home shows only those its reader may open): asked only of a pin named anew;
             // the pins the row holds are never asked again (one whose report was deleted since is let go below).
@@ -521,34 +525,18 @@ export const handler = async (event) => {
             }
             // One name per member of an org (state §0.196): a First/Last that spells
             // another member's name is refused — every assignment by it would be a 409.
-            const selfTooLong = await nameTooLong(clean, data.id);
-            if (selfTooLong) return selfTooLong;
-            const selfNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);
-            if (selfNameTaken) return nameTaken(selfNameTaken);
-            const { id, ...updateData } = clean;
-            // Update-only (state §0.202), the Clerk link pinned — a self-save must
-            // never orphan it. It tried an insert first: the caller's id is read
-            // through a 30 s cache, so a member an Admin had just removed came
-            // back, as a rep, on their next preference toggle.
-            let saved;
-            try {
-                [saved] = await db
-                    .update(users)
-                    .set({ ...updateData, profile: keepQuotaPlans(updateData.profile), clerkUserId: userId, updatedAt: new Date() })
-                    .where(and(eq(users.id, data.id), eq(users.orgId, orgId)))
-                    .returning();
-            } catch (err) {
-                // An address another member holds, said as every save says it (state
-                // §0.202) — it was a 500, "Internal server error" on the profile panel.
-                if (isEmailTaken(err)) return { statusCode: 409, headers, body: JSON.stringify({ error: EMAIL_TAKEN, field: 'email' }) };
-                throw err;
-            }
-            invalidateRoster(orgId);
-            if (!saved) {
-                return { statusCode: 404, headers, body: JSON.stringify({ error: 'You are no longer a member of this organization\'s roster. Reload the page.' }) };
-            }
+            const set = memberSet(held, clean);
+            if (!set) return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(mine) }) };
+            const selfNamed = 'name' in set && await nameRefused(clean.name, data.id);
+            if (selfNamed) return selfNamed;
+            const selfAddress = await addressRefused(own, data.id);
+            if (selfAddress) return selfAddress;
+            const saved = await saveMember(data.id, set);
+            if (!saved) return removed;
             return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(saved) }) };
         } catch (err) {
+            // An address another member holds, said as every save says it (state §0.202).
+            if (err.code === 'EMAIL_DUPLICATE') return { statusCode: 409, headers, body: JSON.stringify({ error: err.message, field: 'email' }) };
             console.error('Users /me PUT error:', err.message);
             return { statusCode: 500, headers, body: serverErrorBody(err, 'users') };
         }
@@ -582,6 +570,17 @@ export const handler = async (event) => {
         ? { id: row.id, name: row.name, active: row.active, role: row.role, userType: row.role, team: row.team, teamId: row.teamId || null, territory: row.territory }
         : { id: row.id, name: row.name, active: row.active });
 
+    // The pending invitations and the membership limit are an Admin's (state §0.165, §0.168): one refusal for every other
+    // role (state §0.406) — asked before the directory, which answered a rep's request for either with the names.
+    if (event.httpMethod === 'GET' && userRole !== 'Admin') {
+        if (event.queryStringParameters?.invitations === 'pending') {
+            return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can see the pending invitations.' }) };
+        }
+        if (event.queryStringParameters?.seats === 'true') {
+            return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can see the membership limit.' }) };
+        }
+    }
+
     if (event.httpMethod === 'GET' && !ADMIN_ROLES.includes(userRole)) {
         try {
             const rows = await db.select({ id: users.id, name: users.name, active: users.active, role: users.role, team: users.team, territory: users.territory, teamId: sql`${users.profile}->>'teamId'` })
@@ -610,11 +609,8 @@ export const handler = async (event) => {
         // ── GET ?invitations=pending — this org's pending Clerk invitations ──
         // (state §0.165). The Pending invites page lists them beside the roster's
         // invited rows, with Clerk's own dates — it printed "Sent Recently" and
-        // "in 7d" for every row. An Admin's, like every other part of access.
+        // "in 7d" for every row. An Admin's (above), like every other part of access.
         if (event.httpMethod === 'GET' && event.queryStringParameters?.invitations === 'pending') {
-            if (userRole !== 'Admin') {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can see the pending invitations.' }) };
-            }
             let pending;
             try {
                 pending = await pendingInvitationsOf(await clerkClient(), orgId);
@@ -637,11 +633,8 @@ export const handler = async (event) => {
         // a per-seat price and a 50-seat cap that exist nowhere. The one limit
         // that is real is Clerk's: an organization allows maxAllowedMemberships
         // members — 0 means unlimited, 5 is Clerk's default (§0.153) — and Clerk
-        // counts the members it compares with it. An Admin's, like invitations.
+        // counts the members it compares with it. An Admin's (above), like invitations.
         if (event.httpMethod === 'GET' && event.queryStringParameters?.seats === 'true') {
-            if (userRole !== 'Admin') {
-                return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can see the membership limit.' }) };
-            }
             try {
                 const clerk = await clerkClient();
                 const org = await clerk.organizations.getOrganization({ organizationId: orgId, includeMembersCount: true });
@@ -669,25 +662,20 @@ export const handler = async (event) => {
         }
 
         // ── Upsert helper — returns the saved row, throws on email conflict ────
-        // Every create and update funnels through here, which makes it the one
-        // place the 30s roster cache in _lib.mjs has to be dropped. Without it,
+        // Every create funnels through here (a save is saveMember's), so the 30s
+        // roster cache in _lib.mjs is dropped here. Without it,
         // inviting a user and immediately assigning them a record resolves against
         // the pre-write roster, finds no match, and stamps NULL — an UNASSIGNED
         // record, which by policy is editable org-wide.
-        const upsertUser = async (clean, { updateOnly = false } = {}) => {
+        const upsertUser = async (clean) => {
             // An EXISTING row's role is never changed here — a create that names
-            // an id already in the org, or a PUT: the role on the row is what the
+            // an id already in the org: the role on the row is what the
             // server enforces (state §0.163), and user-role.mjs, Admin-only, is
             // the one path that changes it. A new row is inserted with its role.
-            // A PUT is update-only (state §0.202): a member removed while the save
-            // was out is not inserted again — it answers no row.
             // The quota plans are the row's when the write lands (keepQuotaPlans, state §0.203).
             const { id, role: _keepStoredRole, ...updateData } = clean;
             try {
-                const [row] = updateOnly
-                    ? await db.update(users).set({ ...updateData, profile: keepQuotaPlans(updateData.profile), updatedAt: new Date() })
-                        .where(and(eq(users.id, id), eq(users.orgId, orgId))).returning()
-                    : await db
+                const [row] = await db
                     .insert(users)
                     .values({ ...clean, orgId })
                     .onConflictDoUpdate({
@@ -698,18 +686,16 @@ export const handler = async (event) => {
                 invalidateRoster(orgId);
                 return row;
             } catch (err) {
-                if (isEmailTaken(err)) {
-                    const dupErr = new Error(EMAIL_TAKEN);
-                    dupErr.code = 'EMAIL_DUPLICATE';
-                    throw dupErr;
-                }
-                throw err;
+                throw emailRefused(err);
             }
         };
 
         // ── POST (create) ─────────────────────────────────────────────────────
         if (event.httpMethod === 'POST') {
             const data = JSON.parse(event.body || '{}');
+            if (!data || typeof data !== 'object' || Array.isArray(data)) {
+                return { statusCode: 400, headers, body: JSON.stringify({ error: 'The request names no member to add.' }) };
+            }
 
             // ── Revoke an invitation (state §0.165) ───────────────────────────
             // The Pending invites page's Revoke only hid the row on screen, and
@@ -725,8 +711,7 @@ export const handler = async (event) => {
                 if (!email) {
                     return { statusCode: 400, headers, body: JSON.stringify({ error: 'email is required' }) };
                 }
-                const [row] = await db.select().from(users)
-                    .where(and(eq(users.orgId, orgId), sql`lower(${users.email}) = ${email}`)).limit(1);
+                const [row] = await membersAt(orgId, email);
                 if (row && row.clerkUserId) {
                     return { statusCode: 409, headers, body: JSON.stringify({ error: 'They have already joined. Deactivate them instead.' }) };
                 }
@@ -774,7 +759,9 @@ export const handler = async (event) => {
 
             // ── Invite flow ───────────────────────────────────────────────────
             if (data.action === 'invite') {
-                const invites = Array.isArray(data.invites) ? data.invites : [];
+                // An entry that is no object invites no one: refused as a row with no email (state §0.406), never a 500
+                // after the rows before it were sent.
+                const invites = (Array.isArray(data.invites) ? data.invites : []).map((i) => (i && typeof i === 'object' ? i : {}));
                 if (invites.length === 0) {
                     return { statusCode: 400, headers, body: JSON.stringify({ error: 'No invites provided' }) };
                 }
@@ -807,7 +794,11 @@ export const handler = async (event) => {
                 }
 
                 const results = [];
+                // Each failed row says whether its invitation may have gone out all the same (`maybeSent`, state §0.406;
+                // Jeff, 15 Dec, Q50: "A"): the screen holds Send only for one that may have.
                 const errors  = [];
+                const refuse  = (email, error, more) => errors.push({ email, error, maybeSent: false, ...more });
+                const invitedRows = [];   // their audit rows, streamed together after the last (state §0.406)
                 const inviterName = await getCallerName(userId, orgId);
                 // Every member's name in this org, kept current through the batch
                 // (state §0.196): two invitations of one name are two members of it.
@@ -816,10 +807,13 @@ export const handler = async (event) => {
                 const liveTeams = await liveIdsInOrg('team', invites.map((i) => i?.teamId), orgId);
                 // And their names as the list gives them now (state §0.222 — Q7): a live team's id names the team stored.
                 const teamNames = await teamNamesInOrg(orgId);
+                const erased = await erasedAddresses(orgId);
 
                 for (const invite of invites) {
-                    const email = (invite.email || '').trim().toLowerCase();
-                    if (!email) { errors.push({ email: '', error: 'Email required' }); continue; }
+                    const email = typeof invite.email === 'string' ? invite.email.trim().toLowerCase() : '';
+                    if (!email) { refuse('', 'Email required'); continue; }
+                    // Never at a completed erasure's address (state §0.406), a resend too.
+                    if (erased.has(email)) { refuse(email, erasedMemberWords(email)); continue; }
 
                     // The invited role becomes the role on the person's row in this
                     // org, which the server enforces from their first request (state
@@ -829,13 +823,13 @@ export const handler = async (event) => {
                     // rather than coercing it — the caller chose a role and is entitled
                     // to be told it was not one.
                     if (invite.role !== undefined && invite.role !== null && !isAppRole(invite.role)) {
-                        errors.push({ email, error: `"${invite.role}" is not a valid role. Expected one of: ${APP_ROLES.join(', ')}.` });
+                        refuse(email, `"${invite.role}" is not a valid role. Expected one of: ${APP_ROLES.join(', ')}.`);
                         continue;
                     }
                     // How long the link lasts — one of the screen's choices (state §0.165).
                     const days = invite.expiresInDays ?? DEFAULT_INVITE_EXPIRY_DAYS;
                     if (!INVITE_EXPIRY_DAYS.includes(days)) {
-                        errors.push({ email, error: `An invitation lasts ${INVITE_EXPIRY_DAYS.join(', ')} days — not "${invite.expiresInDays}".` });
+                        refuse(email, `An invitation lasts ${INVITE_EXPIRY_DAYS.join(', ')} days — not "${invite.expiresInDays}".`);
                         continue;
                     }
 
@@ -846,39 +840,40 @@ export const handler = async (event) => {
                     // asked. A re-invite keeps its row and its name. Cut to the column's
                     // 255: the row is written after Clerk has sent the invitation, so a
                     // name it cannot hold must never reach the insert (state §0.167).
-                    const givenName = typeof invite.name === 'string' ? invite.name.trim().slice(0, 255) : '';
+                    const givenName = typeof invite.name === 'string' ? fitColumn(users.name, invite.name.trim()) : '';
                     const localPart = email.split('@')[0] || email;
-                    const newRow = !roster.some((u) => u.email === email);   // the row lookup below: this org, the exact address
+                    const newRow = !roster.some((u) => String(u.email ?? '').toLowerCase() === email);   // the row lookup below: this org, the address in any case
                     const rowName = givenName ? (nameRefusal(roster, givenName) ? null : givenName) : firstFreeName(roster, numbered(localPart));
-                    if (newRow && !rowName) { errors.push({ email, error: nameTakenMessage(givenName || localPart) }); continue; }
+                    if (newRow && !rowName) { refuse(email, nameTakenMessage(givenName || localPart)); continue; }
                     // A new member's team is one of this org's (state §0.205 — "Any of this org's, refuse"), refused before
                     // Clerk is called. A re-invitation stores no team (it keeps the row's), so it is not asked.
                     if (newRow && invite.teamId != null && invite.teamId !== '') {
-                        if (typeof invite.teamId !== 'string') { errors.push({ email, error: NOT_AN_ID, field: 'teamId' }); continue; }
-                        if (!liveTeams.has(invite.teamId)) { errors.push({ email, error: notInOrg('team'), field: 'teamId' }); continue; }
+                        if (typeof invite.teamId !== 'string') { refuse(email, NOT_AN_ID, { field: 'teamId' }); continue; }
+                        if (!liveTeams.has(invite.teamId)) { refuse(email, notInOrg('team'), { field: 'teamId' }); continue; }
                     }
-                    // A Manager's invitation to an address a member of this org already
-                    // holds only resends a Sales Rep's open invitation (state §0.202 —
-                    // Jeff, 15 Oct: "Close both in 4b-2a"). The row keeps its role and is
-                    // marked Invited below, so re-inviting a deactivated member switched
-                    // them back on at their first sign-in — an Admin's row as an Admin —
-                    // and an address moved onto a Manager's row not yet joined handed its
-                    // role to whoever had it. Asked before Clerk is called.
-                    if (userRole !== 'Admin') {
-                        const [held] = await db.select({ role: users.role, clerkUserId: users.clerkUserId, profile: users.profile }).from(users)
-                            .where(and(eq(users.email, email), eq(users.orgId, orgId)));
-                        if (held && !(isOpenInvitationRow(held) && held.role === 'User')) {
-                            errors.push({ email, error: 'Only an Admin can invite an address a member of this organization already holds. A Manager can only resend a Sales Rep\'s open invitation.' });
-                            continue;
-                        }
-                    }
-
+                    let maybeSent = false;   // from the moment Clerk is asked, unless Clerk itself refuses it
+                    let withdrawn = false;   // the earlier link, revoked for this one
                     try {
+                        // A Manager's invitation to an address a member of this org already
+                        // holds only resends a Sales Rep's open invitation (state §0.202 —
+                        // Jeff, 15 Oct: "Close both in 4b-2a"). The row keeps its role and is
+                        // marked Invited below, so re-inviting a deactivated member switched
+                        // them back on at their first sign-in — an Admin's row as an Admin —
+                        // and an address moved onto a Manager's row not yet joined handed its
+                        // role to whoever had it. Asked before Clerk is called.
+                        if (userRole !== 'Admin') {
+                            const held = await membersAt(orgId, email);
+                            if (held.some((r) => !(isOpenInvitationRow(r) && r.role === 'User'))) {
+                                refuse(email, 'Only an Admin can invite an address a member of this organization already holds. A Manager can only resend a Sales Rep\'s open invitation.');
+                                continue;
+                            }
+                        }
+
                         // 1. Revoke any existing pending invitation for this email so the
                         //    re-create below succeeds and sends a brand-new magic link.
                         const existingInv = pendingInvitations.find((inv) => inviteEmail(inv) === email);
                         if (existingInv) {
-                            try { await clerk.organizations.revokeOrganizationInvitation({ organizationId: orgId, invitationId: existingInv.id, requestingUserId: userId }); }
+                            try { await clerk.organizations.revokeOrganizationInvitation({ organizationId: orgId, invitationId: existingInv.id, requestingUserId: userId }); withdrawn = true; }
                             catch (revErr) { console.warn(`users.mjs: revoke failed for ${email}:`, revErr.message); }
                         }
 
@@ -888,6 +883,7 @@ export const handler = async (event) => {
                         //    create their own organization. App-specific role/team live in
                         //    the users table; the Clerk org role only needs membership
                         //    (admins get org:admin so they can manage members).
+                        maybeSent = true;
                         await clerk.organizations.createOrganizationInvitation({
                             organizationId: orgId,
                             inviterUserId:  userId,
@@ -906,16 +902,12 @@ export const handler = async (event) => {
                         //    prior pending_ invite), KEEP it — merge status into the existing
                         //    profile rather than inserting a duplicate (which would violate
                         //    the unique-email constraint and clobber quotas/profile data).
-                        const [existingRow] = await db
-                            .select()
-                            .from(users)
-                            .where(and(eq(users.email, email), eq(users.orgId, orgId)));
+                        const [existingRow] = await membersAt(orgId, email);
 
                         if (existingRow) {
-                            const mergedProfile = { ...(existingRow.profile || {}), status: 'Invited' };
                             const [row] = await db
                                 .update(users)
-                                .set({ profile: keepQuotaPlans(mergedProfile), updatedAt: new Date() })
+                                .set({ profile: profileWith({ status: 'Invited' }), updatedAt: new Date() })
                                 .where(and(eq(users.id, existingRow.id), eq(users.orgId, orgId)))
                                 .returning();
                             results.push(flatten(row || existingRow));
@@ -958,7 +950,8 @@ export const handler = async (event) => {
                         // access and a role, and it was the one change to who has access
                         // the log never recorded. A resend is an invitation too.
                         await writeAudit(orgId, 'user.invited', results[results.length - 1]?.id || email,
-                            `${email} as ${invite.role || 'User'}, ${days} days`, userId, inviterName);
+                            `${email} as ${invite.role || 'User'}, ${days} days`, userId, inviterName, invitedRows);
+                        if (invitedRows.length === 10) await streamAudit(orgId, invitedRows.splice(0));   // ten at a time: a batch cut short has sent its own
 
                     } catch (err) {
                         // Clerk throws if the email already belongs to a signed-up member
@@ -973,10 +966,14 @@ export const handler = async (event) => {
                             console.error(`[users invite] error ${ref}:`, err?.message, err?.stack);
                             said = `The server could not finish this invitation (ref ${ref}).`;
                         }
-                        errors.push({ email, error: said });
+                        if (withdrawn) said = `${said.trim().replace(/\.$/, '')}. Their earlier link no longer works.`;
+                        // Only the create asks Clerk after maybeSent is set, so its own 4xx is the one proof nothing went.
+                        const refusedByClerk = !!clerkMsg && err.status >= 400 && err.status < 500;
+                        errors.push({ email, error: said, maybeSent: maybeSent && !refusedByClerk });
                     }
                 }
 
+                await streamAudit(orgId, invitedRows);
                 return {
                     statusCode: errors.length === invites.length ? 400 : 201,
                     headers,
@@ -1014,11 +1011,14 @@ export const handler = async (event) => {
             // address names only the id, so their mail would land here — or probe
             // another org's (it answered 500 when the id was held there). An id
             // naming this org's member is refused above (§0.164); any other is ignored.
+            const newAddress = await addressRefused(data);
+            if (newAddress) return newAddress;
             try {
                 // No quota from the body either (state §0.203): PUT ?quotas=true sets it, checked.
-                for (const k of QUOTA_KEYS) delete data[k];
+                delete data.quotaPlans;
                 // No pins either (state §0.205 — Jeff, 15 Oct): a member's pins are their own, written by their own Pin.
                 delete data.pinnedReports;
+                delete data.emailSignature;   // nor a signature: theirs to write (state §0.406)
                 // Nor forecast calls (state §0.315): PUT ?forecast=true makes them, one figure at a time.
                 delete data.forecastCalls;
                 // No login link, status or access from the body (state §0.202): a
@@ -1029,10 +1029,8 @@ export const handler = async (event) => {
                 const clean = withRole(sanitize({ ...data, status: null, active: true, id: newUserId(), clerkUserId: null }), createRole);
                 // One name per member of an org (state §0.196): a name another member
                 // holds is refused — the Admin chose it and is told.
-                const newTooLong = await nameTooLong(clean, null);
-                if (newTooLong) return newTooLong;
-                const newNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name);
-                if (newNameTaken) return nameTaken(newNameTaken);
+                const newNamed = await nameRefused(clean.name);
+                if (newNamed) return newNamed;
                 // A new member's team is one of this org's teams (state §0.205 — "Any of this org's, refuse"): another
                 // org's, or one that names nothing, is 404 naming the field, and nothing is written.
                 const teamed = await checkLinks(TEAM_LINK, data, null, orgId);
@@ -1138,10 +1136,9 @@ export const handler = async (event) => {
             const writtenById = new Map(written.map((w) => [w.id, w]));
             const removed = changes.filter(({ r }) => !writtenById.has(r.id)).map(({ r }) => r.id);
             if (written.length) {
-                // Every change's audit row in one insert, then each streamed in turn (state §0.203).
+                // Every change's audit row in one insert, then streamed together (state §0.203, §0.406).
                 // An insert-and-stream per member could outlast the function when an org's audit
-                // destination hung — 4 s a member: the plans were in, the later members' audit rows
-                // were not. In turn, not at once: each delivery counts on the last one's state.
+                // destination hung — 4 s a member: the plans were in, the later members' audit rows were not.
                 const setBy = await getCallerName(userId, orgId);
                 const at = new Date();
                 const audited = changes.filter(({ r }) => writtenById.has(r.id));
@@ -1157,7 +1154,7 @@ export const handler = async (event) => {
                         userName:   setBy  || null,
                         timestamp:  at,
                     }))).returning();
-                    for (const row of auditRows) await streamAudit(orgId, row);   // state §0.87
+                    await streamAudit(orgId, auditRows);   // state §0.87; together, within its time (§0.406)
                 } catch (e) { console.warn('quota audit error:', e.message); }
             }
             const answer = quotaRows.filter((r) => !removed.includes(r.id)).map((r) => flatten(writtenById.get(r.id) || r));
@@ -1233,7 +1230,7 @@ export const handler = async (event) => {
             }
             // A forecast call is saved one figure at a time (state §0.315): PUT ?forecast=true. A tab loaded before it sends
             // the rep's whole calls map alone — refused in words, nothing written, never a 200 that stored nothing. Any
-            // other save keeps the calls as stored, whatever it sends (keepQuotaPlans).
+            // other save keeps the calls as stored, whatever it sends (mergeForUpdate).
             if (Object.keys(data).length === 2 && 'forecastCalls' in data) {
                 return { statusCode: 409, headers, body: JSON.stringify({ error: 'Forecast calls are saved one figure at a time now — reload the page, then enter the call again.', code: 'reload' }) };
             }
@@ -1252,40 +1249,29 @@ export const handler = async (event) => {
             // are an Admin's (§0.164, §0.165): an Admin's row it could unlink, or
             // move the email of; a Manager's or Dispatcher's not yet joined it could
             // re-address, and the invitation then gave that role to whoever it chose.
-            const [target] = await db.select({ role: users.role }).from(users)
+            const [before] = await db.select().from(users)
                 .where(and(eq(users.id, data.id), eq(users.orgId, orgId)));
-            if (!target) {
+            if (!before) {
                 return { statusCode: 404, headers, body: JSON.stringify({ error: 'That member is not in your organization — they may have been removed. Reload and try again.' }) };
             }
-            if (userRole !== 'Admin' && target.role !== 'User') {
+            if (userRole !== 'Admin' && before.role !== 'User') {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can change a member who is not a Sales Rep.' }) };
             }
             try {
-                // Role is preserved, never taken from the body: the role on the row
-                // is what the server enforces (state §0.163), and user-role.mjs is
-                // the one path that changes it.
-                const merged = await mergeForUpdate(data);
-                const storedRole = await roleOf(data.id) || 'User';
-                // The blob's userType copy follows the column (§0.109): a body
-                // carrying a different userType changed the blob and not the
-                // role, putting two answers to one question back in the row.
-                const clean  = withRole(sanitize({ ...merged, userType: storedRole }), storedRole);
-                // First day on a team (state §0.82): when profile.teamId changes, stamp
-                // team_joined_at — the floor a team coaching note is read against.
-                // Leaving a team clears it; an unchanged team leaves the column alone.
-                const [before] = await db.select({ profile: users.profile, active: users.active, clerkUserId: users.clerkUserId, team: users.team }).from(users)
-                    .where(and(eq(users.id, data.id), eq(users.orgId, orgId)));
+                // The member as stored, and as this save leaves them: what differs is all it writes (memberSet, state §0.406).
+                // The role is never taken from the body: user-role.mjs is the one path that changes it (state §0.163).
+                const held  = asRead(before, data);
+                const clean = sanitize(mergeForUpdate(data, before));
+                // A save naming only what no member holds is said (state §0.406): it was dropped with a 200.
+                const named = Object.keys(data).filter((k) => k !== 'id'), known = flatten(clean);
+                if (named.length && !named.some((k) => k in known)) {
+                    return { statusCode: 400, headers, body: JSON.stringify({ error: `Nothing was saved — a member has no field called ${named.map((k) => `"${k}"`).join(', ')}.` }) };
+                }
                 // One team, its name and its id (state §0.222 — Q7, as a manager's are): a team id is stored with the name
-                // the org's list gives it; a name sent alone that differs unlinks the id. Before the stamp, so a name that
-                // unlinks the team clears the join date with it.
-                const pairedTeam = teamPaired(data, { team: before?.team, teamId: before?.profile?.teamId }, await teamNameLookup(data, orgId));
+                // the org's list gives it; a name sent alone that differs unlinks the id. The stamp below reads the team it leaves,
+                // so a name that unlinks the team clears the join date with it.
+                const pairedTeam = teamPaired(data, { team: before.team, teamId: before.profile?.teamId }, await teamNameLookup(data, orgId));
                 if (pairedTeam) { clean.team = fitColumn(users.team, pairedTeam.team); clean.profile = { ...clean.profile, teamId: pairedTeam.teamId }; }
-                const prevTeam = before?.profile?.teamId || null, nextTeam = clean.profile?.teamId || null;
-                if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;
-                // Pins are the member's own (state §0.205 — Jeff, 15 Oct): written only by their own Pin (?me). An Admin's
-                // or a Manager's save keeps the stored ones whatever it sends — not by dropping the key from the body, which
-                // would make { id, active, pinnedReports } a Deactivate (isAccessChange).
-                clean.profile = { ...clean.profile, pinnedReports: Array.isArray(before?.profile?.pinnedReports) ? before.profile.pinnedReports : null };
                 // ACCESS (state §0.164 — Jeff: "Deactivated means no access"). Only
                 // the Deactivate / Reactivate request reaches here with a change: the
                 // merge keeps the stored `active` for any other save (§0.202).
@@ -1293,9 +1279,9 @@ export const handler = async (event) => {
                 // Admin's to give and take back — and never your own (a lockout).
                 // The status says WHY a row is off, so the first-load link can tell
                 // a deactivated row from an invitation not yet accepted.
-                const wasActive = !before || before.active !== false;
+                const wasActive = before.active !== false;
                 const nowActive = clean.active !== false;
-                if (before && wasActive !== nowActive) {
+                if (wasActive !== nowActive) {
                     if (userRole !== 'Admin') {
                         return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can deactivate or reactivate a member.' }) };
                     }
@@ -1318,13 +1304,21 @@ export const handler = async (event) => {
                 // alone drops the old name (the readers name the id's member).
                 if ('manager' in data && !('managerId' in data) && !sameValue(data.manager, before?.profile?.manager)) clean.profile = { ...clean.profile, managerId: null };
                 if ('managerId' in data && !('manager' in data) && !sameValue(data.managerId, before?.profile?.managerId)) clean.profile = { ...clean.profile, manager: null };
+                // A save that changes nothing writes nothing, and no audit row (state §0.406).
+                const set = memberSet(held, clean);
+                if (!set) return { statusCode: 200, headers, body: JSON.stringify({ user: flatten(before) }) };
                 // One name per member of an org (state §0.196) — after the access
                 // checks, so a Manager's deactivate is still the 403 it was.
-                const putTooLong = await nameTooLong(clean, data.id);
-                if (putTooLong) return putTooLong;
-                const putNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);
-                if (putNameTaken) return nameTaken(putNameTaken);
-                const result = await upsertUser(clean, { updateOnly: true });
+                const putNamed = 'name' in set && await nameRefused(clean.name, data.id);
+                if (putNamed) return putNamed;
+                const putAddress = await addressRefused(data, data.id, nowActive && !wasActive);
+                if (putAddress) return putAddress;
+                // First day on a team (state §0.82): when profile.teamId changes, stamp
+                // team_joined_at — the floor a team coaching note is read against.
+                // Leaving a team clears it; an unchanged team leaves the column alone.
+                const nextTeam = clean.profile.teamId;
+                if (nextTeam !== held.profile.teamId) set.teamJoinedAt = nextTeam ? new Date() : null;
+                const result = await saveMember(data.id, set);
                 if (!result) {
                     return { statusCode: 404, headers, body: JSON.stringify({ error: 'That member is not in your organization — they may have been removed. Reload and try again.' }) };
                 }
@@ -1371,7 +1365,8 @@ export const handler = async (event) => {
                 // Every member goes, and their ids — app and Clerk, read first — off the org's team and territory lists, in
                 // one transaction (state §0.222 — Q9; N7: the strays naming no member stay).
                 const leaving = await db.select({ id: users.id, clerkUserId: users.clerkUserId }).from(users).where(eq(users.orgId, orgId));
-                const clearedOff = await removeWithLists(orgId, leaving.flatMap((u) => [u.id, u.clerkUserId]), db.delete(users).where(eq(users.orgId, orgId)).returning({ id: users.id }));
+                // Those read alone (state §0.406): a member created since keeps their row, and the lists that name them.
+                const clearedOff = await removeWithLists(orgId, leaving.flatMap((u) => [u.id, u.clerkUserId]), db.delete(users).where(and(eq(users.orgId, orgId), inArray(users.id, leaving.map((u) => u.id)))).returning({ id: users.id }));
                 const deleted = clearedOff.removed;
                 invalidateRoster(orgId);
                 await writeAudit(orgId, 'user.cleared', 'ALL', `All users (${deleted.length}); ${pending.length} pending invitation(s) revoked`, userId, await getCallerName(userId, orgId));
@@ -1389,7 +1384,12 @@ export const handler = async (event) => {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can remove a member.' }) };
             }
             const [deletedRow] = await db.select().from(users).where(and(eq(users.id, id), eq(users.orgId, orgId)));
-            if (deletedRow && deletedRow.clerkUserId && deletedRow.clerkUserId === userId) {
+            // None here — another org's, or an earlier press that landed (code 'gone') — removes no one and is not logged
+            // (state §0.406; it answered 200 and wrote an audit row).
+            if (!deletedRow) {
+                return { statusCode: 404, headers, body: JSON.stringify({ error: 'That member is not in your organization — they may already have been removed.', code: 'gone' }) };
+            }
+            if (deletedRow.clerkUserId && deletedRow.clerkUserId === userId) {
                 return { statusCode: 400, headers, body: JSON.stringify({ error: 'You cannot remove yourself. Ask another Admin.' }) };
             }
             // An invitation not yet accepted is REVOKED, not deleted: deleting the
@@ -1399,14 +1399,11 @@ export const handler = async (event) => {
                 return { statusCode: 409, headers, body: JSON.stringify({ error: 'They have not joined yet. Revoke the invitation instead.', code: 'invitation' }) };
             }
             // The member goes, and their ids — app and Clerk ((a): a member who rejoins gets a new row with the same Clerk
-            // id) — off the org's team and territory lists, in one transaction (state §0.222 — Q9). An id naming no member
-            // of this org removes no one and writes no list (N8).
-            const deletedOff = deletedRow
-                ? await removeWithLists(orgId, [deletedRow.id, deletedRow.clerkUserId], db.delete(users).where(and(eq(users.id, deletedRow.id), eq(users.orgId, orgId))))
-                : null;
+            // id) — off the org's team and territory lists and every other member's manager, in one transaction (state §0.222 — Q9; §0.406).
+            const deletedOff = await removeWithLists(orgId, [deletedRow.id, deletedRow.clerkUserId], db.delete(users).where(and(eq(users.id, deletedRow.id), eq(users.orgId, orgId))));
             invalidateRoster(orgId);
-            await writeAudit(orgId, 'user.deleted', id, deletedRow?.name || id, userId, await getCallerName(userId, orgId));
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true, lists: deletedOff?.lists ?? {}, revs: deletedOff?.revs ?? {}, listsLeft: !!deletedOff?.listsLeft }) };
+            await writeAudit(orgId, 'user.deleted', id, deletedRow.name || id, userId, await getCallerName(userId, orgId));
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, lists: deletedOff.lists ?? {}, revs: deletedOff.revs ?? {}, listsLeft: !!deletedOff.listsLeft }) };
         }
 
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };

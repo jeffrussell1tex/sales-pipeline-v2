@@ -157,7 +157,7 @@ const SectionCard = ({ title, description, headAction, children }) => (
 const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) => {
     const { setSettings } = useApp();
     const [rows, setRows] = useState([
-        { id:1, email:'', role:'User', team:'', manager:'', territory:'', valid:true, error:'' },
+        { id:1, email:'', role:'User', team:'', territory:'', valid:true, error:'' },
     ]);
     // 'User', not 'Sales Rep'. This held the display label, so every invite row the
     // admin did not touch was sent with a role the server does not recognise — and
@@ -183,10 +183,9 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
     const setHeld = (words) => { setHeldHere(true); setError(words); if (onHeld) onHeld(words); };
 
     const allTeams  = [...new Set((settings.teams || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean))].sort();
-    const allReps   = [...new Set((settings.users || []).map(u => u.name).filter(Boolean))].sort();
     const allTerr   = [...new Set((settings.territories || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean))].sort();
 
-    const addRow = () => setRows(prev => [...prev, { id:Date.now(), email:'', role:defaultRole, team:'', manager:'', territory:'', valid:true, error:'' }]);
+    const addRow = () => setRows(prev => [...prev, { id:Date.now(), email:'', role:defaultRole, team:'', territory:'', valid:true, error:'' }]);
     const removeRow = (id) => setRows(prev => prev.filter(r => r.id !== id));
     const updateRow = (id, field, val) => setRows(prev => prev.map(r => r.id === id ? { ...r, [field]: val } : r));
 
@@ -216,7 +215,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
         setSaving(true); setError('');
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
         try {
-            const invites = validated.map(r => ({ email:r.email.trim(), role:r.role||defaultRole, team:r.team, teamId: teamIdNamed(settings.teams, r.team), manager:r.manager, territory:r.territory, expiresInDays: expiry }));
+            const invites = validated.map(r => ({ email:r.email.trim(), role:r.role||defaultRole, team:r.team, teamId: teamIdNamed(settings.teams, r.team), territory:r.territory, expiresInDays: expiry }));
             let resp;
             try { resp = await dbFetch('/.netlify/functions/users', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'invite', invites }) }); }
             catch (e) {
@@ -228,14 +227,20 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             const d = await resp.json().catch(() => ({}));
             if (!stillOrg(askedOrg)) return;   // and the last org's team list is never PUT into the new org
             // Only the server's own refusal — a 4xx with a top-level `error` — proves none went out (state §0.264, the
-            // unknown-save rule, Part 5). A 5xx, a gateway's page, a wordless answer, and the 400 users.mjs answers when
-            // every row failed (`errors`, no top-level `error`: a row Clerk invited whose database step failed reads
-            // "The server could not finish this invitation") may have sent some: said so, its rows' words with it, Send
-            // held, the rows kept as typed.
+            // unknown-save rule, Part 5) — or the 400 users.mjs answers when every row failed, each marked as never gone out
+            // (`maybeSent: false`, state §0.406; Jeff, 15 Dec, Q50 A): each row says its reason, Send left usable. Any other
+            // answer may have sent some, a row with no mark too: said so, its rows' words with it, Send held, the rows kept as typed.
+            const failed = Array.isArray(d.errors) ? d.errors : [];
+            const mayHaveGone = failed.filter(f => f.maybeSent !== false);
+            const saying = (list) => list.map(f => `${f.email || 'a row'}: ${f.error}`).join('; ');
             if (!resp.ok && !heardRefusal(resp.status, d)) {
-                const rowsSaid = Array.isArray(d.errors) && d.errors.length
-                    ? d.errors.map(f => `${f.email || 'a row'}: ${f.error}`).join('; ')
-                    : refusalWords(resp, d);
+                if (failed.length === invites.length && !mayHaveGone.length) {
+                    const why = new Map(validated.map((r, i) => [r.id, failed[i].error]));   // one error a row, in the order sent
+                    setRows(prev => prev.map(r => (why.has(r.id) ? { ...r, valid: false, error: why.get(r.id) } : r)));   // over the rows as they stand: one added meanwhile stays
+                    setError('No invitations were sent — each row below says why.');
+                    return;
+                }
+                const rowsSaid = failed.length ? saying(failed) : refusalWords(resp, d);
                 setHeld(maybeSaid('The invitations', 'sent', rowsSaid, true));
                 return;
             }
@@ -244,7 +249,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             // (the §0.249 review): the batch is emptied, so Send is never left armed over the same rows — a second press
             // would email each person again — the roster is read again for who they are, and it is said as a notice.
             if (resp.ok && !Array.isArray(d.invited)) {
-                setRows([{ id: Date.now(), email:'', role: defaultRole, team:'', manager:'', territory:'', valid:true, error:'' }]);
+                setRows([{ id: Date.now(), email:'', role: defaultRole, team:'', territory:'', valid:true, error:'' }]);
                 // A roster read again that fails is said in the house words, with the server's ref — as runClerkSync says
                 // its own (the §0.249 review, round 2): never dropped for a bare "reload".
                 let reread = false, why = '';
@@ -284,8 +289,12 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             if (!added.ok) teamNote = added.twice ? ` ${TEAMS_CHANGED_TWICE}` : added.unknown ? ` ${maybeSaid('The team list', 'updated', added.error)}` : ` The team list was not updated — ${added.error}`;
             // Per-invite refusals come back in `errors` — with a 201 when some went
             // out. They were dropped, and the screen said "Sent!".
-            const failed = Array.isArray(d.errors) ? d.errors : [];
-            if (failed.length) throw new Error(`${sent.length} sent; not sent — ${failed.map(f => `${f.email || 'a row'}: ${f.error}`).join('; ')}.${teamNote}`);
+            if (mayHaveGone.length) {   // one of them may be in an inbox: another Send would email it again
+                const notSent = failed.filter(f => f.maybeSent === false);
+                setHeld(`${sent.length} sent${notSent.length ? `; not sent — ${saying(notSent)}` : ''}.${teamNote} ${maybeSaid('The others', 'sent', saying(mayHaveGone), true)}`);
+                return;
+            }
+            if (failed.length) throw new Error(`${sent.length} sent; not sent — ${saying(failed)}.${teamNote}`);
             if (!resp.ok) throw new Error(refusalWords(resp, d));
             if (teamNote) throw new Error(`${sent.length} sent.${teamNote}`);
             setSaved(true);
@@ -606,6 +615,7 @@ const UsersPendingPage = ({ settings, onBack, onUsers }) => {
         catch (err) {
             if (unknownOf(err)) setHeldResends(prev => new Set(prev).add(e.email));
             setActionError(actionSaid(err, `Could not resend to ${e.email}: `, `A fresh link to ${e.email}`, 'sent'));
+            await loadInvites();   // the earlier link may be gone all the same (state §0.406)
         }
         finally { setBusyEmail(null); }
     };
@@ -1020,10 +1030,8 @@ const resendInvite = async (row) => {
     });
     const d = await res.json().catch(() => ({}));
     // Only the server's own refusal (a 4xx with a top-level `error`) proves nothing went out (state §0.264, the unknown-save
-    // rule, Part 5). A one-row invite refused per row answers a 400 with `errors` and no top-level `error` (users.mjs) —
-    // its row's words are said, but it may have sent: a row Clerk invited whose database step failed reads "The server
-    // could not finish this invitation", and the answer cannot tell that row from one Clerk refused.
-    const heard = heardRefusal(res.status, d);
+    // rule, Part 5), or its row marked as never gone out (`maybeSent: false`, state §0.406); a row with no mark may have.
+    const heard = heardRefusal(res.status, d) || d.errors?.[0]?.maybeSent === false;
     const refused = Array.isArray(d.errors) && d.errors[0];
     if (refused) throw refusalError(refused.error || 'Clerk refused the invitation', heard);
     if (!res.ok) throw refusalError(refusalWords(res, d), heard);
@@ -1342,10 +1350,11 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
             try {
                 const res = await dbFetch(`/.netlify/functions/users?id=${encodeURIComponent(user.id)}`, { method:'DELETE' });
                 if (!stillOrg(askedOrg)) return;
-                if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }   // may have landed (state §0.264)
+                // Gone already (state §0.406): an earlier Delete landed, its answer lost — removed, its answer unread.
+                if (!res.ok) { const r = await writeRefusalOf(res); if (!landedBefore(res.status, r.body)) throw refusalError(r.words, r.heard); }   // may have landed (state §0.264)
                 // Off the roster, and the lists as the server wrote them with their ids off (state §0.222). A landed
                 // answer that cannot be read is a delete that landed, its lists unknown (Part 12): said, never "not deleted".
-                const deleted = await res.json().catch(() => null);
+                const deleted = res.ok ? await res.json().catch(() => null) : null;
                 if (!stillOrg(askedOrg)) return;
                 setSettings(prev => settingsAfterRemoval(prev, user.id, deleted));   // the profile page's delete
                 onRemoved(deleted ? removalNote(deleted) : REMOVED_UNREAD);   // back to the list — the member is gone — saying so if the lists were left
@@ -1762,6 +1771,12 @@ export const UsersDetail = ({ settings, onBack }) => {
                 const c = synced.counts || {};
                 msg = `Synced: ${c.created} added, ${c.updated} updated, ${c.unchanged} unchanged`;
                 if (c.dbOnly > 0) msg += ` · ${c.dbOnly} in Accelerep not in Clerk (review)`;
+                const erased = (synced.skipped || []).filter(s => s.reason === 'erased address').map(s => s.email);   // state §0.406
+                if (erased.length) msg += ` · left out, covered by a completed erasure request: ${erased.join(', ')}`;
+                const kept = (reason) => (synced.skipped || []).filter(s => s.reason === reason).map(s => `${s.name} (${s.email})`).join(', ');
+                const keptErased = kept('erased address change'), keptTaken = kept('taken address change');
+                if (keptErased) msg += ` · email not changed, the new one covered by a completed erasure request: ${keptErased}`;
+                if (keptTaken) msg += ` · email not changed, another member here has the new one: ${keptTaken}`;
             }
             // No role report: the sync no longer reads or writes a role — the role is
             // the row's, per org, and an Admin sets it (state §0.163).
@@ -2081,8 +2096,8 @@ export const UsersDetail = ({ settings, onBack }) => {
                                                         try {
                                                             const res = await dbFetch(`/.netlify/functions/users?id=${encodeURIComponent(u.id)}`, { method:'DELETE' });
                                                             if (!stillOrg(askedOrg)) return;
-                                                            if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }   // may have landed (state §0.264)
-                                                            const gone = await res.json().catch(() => null);   // null: landed, its answer unread (Part 12)
+                                                            if (!res.ok) { const r = await writeRefusalOf(res); if (!landedBefore(res.status, r.body)) throw refusalError(r.words, r.heard); }   // may have landed (state §0.264); gone already: removed (§0.406)
+                                                            const gone = res.ok ? await res.json().catch(() => null) : null;   // null: landed, its answer unread (Part 12)
                                                             if (!stillOrg(askedOrg)) return;
                                                             _setSettings(prev => settingsAfterRemoval(prev, u.id, gone));   // the row menu's delete
                                                             const left = gone ? removalNote(gone) : REMOVED_UNREAD;

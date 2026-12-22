@@ -181,16 +181,16 @@ before(async () => {
 
 after(cleanup);
 
-test('EXEMPT: a pair made before the rule stays editable — a save that keeps its own name is let through and trimmed; a respace onto the other is refused; a rename apart is saved', async () => {
+test('EXEMPT: a pair made before the rule stays editable — a save that keeps its own name is let through; a respace onto the other is refused; a rename apart is saved', async () => {
     const keep = parse(await put(ADMIN_A, { id: ID('twin2'), quota: 5 }));
     assert.equal(keep.status, 200, JSON.stringify(keep.body));
-    assert.equal((await rowOf(ID('twin2'), ORG_A)).name, 'Twin Name', 'its own name, kept — and trimmed on write');
+    assert.equal((await rowOf(ID('twin2'), ORG_A)).name, 'Twin Name   ', 'its own name, as stored — a quota\'s save writes no name (§0.406)');
     assert.equal(Number((await rowOf(ID('twin2'), ORG_A)).quota), 5);
     const other = parse(await put(ADMIN_A, { id: ID('twin1'), title: 'AE' }));
     assert.equal(other.status, 200, 'and the other of the pair too');
 
     refused(parse(await put(ADMIN_A, { id: ID('twin2'), name: 'Twin  Name' })), 'a respaced name is another name to the resolver');
-    assert.equal((await rowOf(ID('twin2'), ORG_A)).name, 'Twin Name', 'unchanged');
+    assert.equal((await rowOf(ID('twin2'), ORG_A)).name, 'Twin Name   ', 'unchanged');
     refused(parse(await put(ADMIN_A, { id: ID('pat2'), name: 'pat smith' })), "q may not take p's name by respacing its own");
     assert.equal((await rowOf(ID('pat2'), ORG_A)).name, 'Pat  Smith', 'unchanged');
 
@@ -217,7 +217,7 @@ test('REFUSED: the Admin\'s and the Manager\'s PUT and the create — a name ano
     refused(parse(await create(ADMIN_A, { name: 'brand  new', email: E('brand2'), userType: 'User' })), 'the row just made counts at once — read fresh, never through the roster cache');
 });
 
-test('FULL NAME: an edited Full name with First/Last cleared is stored; a bare name over a stored First/Last is not (the screen clears them)', async () => {
+test('FULL NAME: an edited Full name with First/Last cleared is stored; a bare name over a stored First/Last too, both cleared (§0.406)', async () => {
     const named = parse(await put(ADMIN_A, { id: ID('dee'), name: 'Dee Named', firstName: null, lastName: null }));
     assert.equal(named.status, 200, JSON.stringify(named.body));
     const dee = await rowOf(ID('dee'), ORG_A);
@@ -227,7 +227,8 @@ test('FULL NAME: an edited Full name with First/Last cleared is stored; a bare n
 
     const bare = parse(await put(ADMIN_A, { id: ID('eve'), name: 'Eve Other' }));
     assert.equal(bare.status, 200);
-    assert.equal((await rowOf(ID('eve'), ORG_A)).name, 'Eve Last', 'the server builds the name from First/Last first — "Full name wins" is the screen\'s (recorded)');
+    const eve = await rowOf(ID('eve'), ORG_A);
+    assert.deepEqual([eve.name, eve.profile.firstName, eve.profile.lastName], ['Eve Other', null, null], 'REGRESSION: a 200 that stored the old name');
 });
 
 test('SELF: a member\'s own First/Last that spell another member\'s name are refused; a name only another org has is saved; a save that keeps the name is let through', async () => {
@@ -280,7 +281,7 @@ test('FIRST SIGN-IN: a member whose Clerk name a member here has gets it numbere
     assert.equal(fresh.body.user.name, 'Fresh Face', 'org B\'s "Fresh Face" does not count here');
 
     const plain = await ensureRosterRow({ clerkUserId: 'user_itest_names_plain', orgId: ORG_A, clerkUser: { emailAddresses: [{ emailAddress: E('plain') }] } });
-    assert.equal(plain.name, E('plain'), 'no name in Clerk: the address is the name (OPEN_ITEMS: its front part is its own item)');
+    assert.equal(plain.name, E('plain').split('@')[0], 'no name in Clerk: the address\'s front part (§0.406)');
 });
 
 test('SYNC: a new member whose name a member here has is numbered, in the dry run and the real one — two of one name in one run each get their own', async () => {

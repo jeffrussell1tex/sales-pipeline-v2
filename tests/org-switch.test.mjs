@@ -171,9 +171,9 @@ test('QuickLog mints a UUID, as every other record create does', () => {
 
 test('the first sign-in never answers with a row linked to another identity — the email step refuses it before the link', () => {
     const u = code(read('netlify/functions/users.mjs'));
-    const refuse = 'if (row && row.clerkUserId && row.clerkUserId !== userId) row = undefined;';
+    const refuse = 'if (row && row.clerkUserId && row.clerkUserId !== userId) {';   // stopped, with why, since §0.406 (run in tests/first-sign-in.test.mjs)
     assert.ok(u.includes(refuse));
-    before(u, 'and(eq(users.email, clerkEmail), eq(users.orgId, orgId))', refuse, 'right after the email lookup');
+    before(u, 'const [held] = await membersAt(orgId, at);', refuse, 'right after the email lookup');
     before(u, refuse, 'if (row && !row.clerkUserId) {', 'before the link');
     // ensureRosterRow's half is pinned in tests/roster-provision.test.mjs.
 });

@@ -56,16 +56,12 @@ test('pickSelfEditable keeps only listed keys that are PRESENT — an explicit e
     assert.deepEqual(pickSelfEditable({}), {});
 });
 
-test('users.mjs: the me branch merges only the allowlisted keys and pins the blob role copy; the Admin PUT pins it too', () => {
+test('users.mjs: the me branch merges only the allowlisted keys — moved in §0.406: no save writes the role or its copy (run in tests/member-field-writes.test.mjs)', () => {
     const s = code(read('netlify/functions/users.mjs'));
     assert.ok(s.includes("import { pickSelfEditable } from './_selfProfile.mjs';"), 'imports the allowlist');
     assert.ok(s.includes('const own  = { id: data.id, ...pickSelfEditable(data) };'),
         'the me branch builds the merge input from the allowlist, keeping only the id from the raw body');
-    assert.ok(s.includes('const clean = withRole(sanitize({ ...(await mergeForUpdate(own)), userType: storedRole }), storedRole);'),
-        'the me branch pins profile.userType to the stored role — flatten() used to read the role from that blob');
-    assert.ok(!s.includes('sanitize(await mergeForUpdate(data))'), 'the raw body must not reach the self-profile merge');
-    assert.ok(s.includes('const clean  = withRole(sanitize({ ...merged, userType: storedRole }), storedRole);'),
-        'the Admin PUT pins the blob copy as well');
+    assert.ok(s.includes('const clean = sanitize(mergeForUpdate(own, mine, { own: true }));'), 'the raw body must not reach the self-profile merge');
 });
 
 // Top-level keys of every object literal passed to saveProfile({ ... }) in the

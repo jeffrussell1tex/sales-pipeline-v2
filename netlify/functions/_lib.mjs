@@ -52,10 +52,10 @@ export function serverErrorBody(err, label = 'function') {
 }
 
 // A member's profile as a whole-profile write stores it, with the quota plans the row holds
-// when the write lands (state §0.203). Every save of a member — the PUT, the member's own
-// save, a role change, a re-invitation, the first sign-in's link — reads the row, then
-// writes the whole profile back: a quota save (PUT /users?quotas=true, their one writer)
-// landing between that read and the write was put back to the plans read, silently. The
+// when the write lands (state §0.203). Since §0.406 every change to a member writes its own keys
+// (profileWith below); the one whole-profile write left is a create's conflict arm (users.mjs
+// upsertUser), kept as a guard: a quota save (PUT /users?quotas=true, their one writer)
+// landing between a read and such a write was put back to the plans read, silently. The
 // row's own key at write time, or none when it holds none; anything else — a profile that
 // is no object, or none sent — is written as given. And the forecast calls likewise (state
 // §0.315): PUT /users?forecast=true is their one writer, one figure at a time — a write that
@@ -70,6 +70,13 @@ export function keepQuotaPlans(profile) {
         then jsonb_set(${sent}::jsonb, '{quotaPlans}', ${users.profile} -> 'quotaPlans')
         else ${sent}::jsonb - 'quotaPlans' end)`;
 }
+
+// The profile keys a save changes, over the profile as it stands when the write lands (state §0.406 — Jeff, 15 Dec, Q10 A):
+// every key it does not name is the row's own, whatever was saved since this request read it. A profile held as JSON text (a
+// restore's, before §0.340) is taken as every reader reads it: its object.
+export const profileWith = (keys) => sql`(case when jsonb_typeof(${users.profile}) = 'object' then ${users.profile}
+    when jsonb_typeof(${users.profile}) = 'string' and (${users.profile} #>> '{}') is json object then (${users.profile} #>> '{}')::jsonb
+    else '{}'::jsonb end || ${JSON.stringify(keys)}::jsonb)`;
 
 // Best-effort audit-log writer shared by entity endpoints. Never throws —
 // an audit failure must not fail (or roll back the visibility of) the
@@ -295,6 +302,19 @@ export async function rosterUserById(id, orgId) {
 export async function memberNamesOf(orgId) {
     if (!orgId) throw new Error('_lib.memberNamesOf: orgId is required.');
     return db.select({ id: users.id, name: users.name, email: users.email, clerkUserId: users.clerkUserId }).from(users).where(eq(users.orgId, orgId));
+}
+
+/**
+ * The members of THIS org at an address, in any case (state §0.406): one no sign-in holds yet first, then the exact
+ * spelling. The unique index reads capitals apart, so a row stored before §0.406 as "Pat@x.com" was missed by every
+ * lookup of the lower-case address Clerk hands over.
+ */
+export async function membersAt(orgId, email) {
+    if (!orgId) throw new Error('_lib.membersAt: orgId is required.');
+    const at = String(email ?? '').trim().toLowerCase();
+    if (!at) return [];
+    const rows = await db.select().from(users).where(and(eq(users.orgId, orgId), sql`lower(${users.email}) = ${at}`));
+    return rows.sort((a, b) => !!a.clerkUserId - !!b.clerkUserId || (b.email === at) - (a.email === at));
 }
 
 /**
@@ -779,6 +799,15 @@ export const claimRefused = (e) => String(e?.cause?.code || e?.code || '') === '
 // way, as a merge's batch reads them (merge.mjs mergeBatch) — an account's save and its delete answered a 500 (state §0.395).
 export const batchLost = (e) => claimRefused(e) || ['40001', '40P01'].includes(String(e?.cause?.code || e?.code || ''));
 
+// A person's addresses in Clerk, in lower case (state §0.406): the primary first — Clerk names it by id and promises no
+// order — then the others they have verified, one of which an invitation may have gone to.
+export const clerkAddressesOf = (cu) => {
+    const all = cu?.emailAddresses || [];
+    const primary = all.find((e) => e.id && e.id === cu.primaryEmailAddressId) || all[0];
+    const rest = all.filter((e) => e !== primary && e.verification?.status === 'verified');
+    return [...new Set([primary, ...rest].map((e) => String(e?.emailAddress || '').trim().toLowerCase()).filter(Boolean))];
+};
+
 // ── First sign-in provisioning (state §0.108) ────────────────────────────────
 //
 // Origin: the production workspace had NO roster rows at all — nothing created
@@ -819,9 +848,9 @@ export async function ensureRosterRow({ clerkUserId, orgId, clerkUser, orgRole }
                 return null;
             }
         }
-        const email = String(cu?.emailAddresses?.[0]?.emailAddress || cu?.primaryEmailAddress?.emailAddress || '').trim().toLowerCase();
+        const email = clerkAddressesOf(cu)[0] || '';
         if (email) {
-            const [byEmail] = await db.select().from(users).where(and(eq(users.email, email), eq(users.orgId, orgId)));
+            const [byEmail] = await membersAt(orgId, email);
             // An invited row (unlinked) is handed back for users.mjs ?me=true to
             // link. One already linked is ANOTHER identity's — the address moved to
             // a new Clerk user — and is never handed to this one (state §0.173): no
@@ -836,9 +865,10 @@ export async function ensureRosterRow({ clerkUserId, orgId, clerkUser, orgRole }
             if (!anAdmin) role = 'Admin';
         }
         // One name per member of an org (state §0.196): nobody can be asked at a
-        // first sign-in, so a name a member here already has is numbered, "Pat Smith (2)".
+        // first sign-in, so a name a member here already has is numbered, "Pat Smith (2)". No name in Clerk: the
+        // address's front part, as the sync and a no-name invitation (state §0.406) — the whole address stood in every picker.
         const clerkName = ((cu?.firstName || '') + ' ' + (cu?.lastName || '')).trim();
-        const name = firstFreeName(await memberNamesOf(orgId), numbered(clerkName || email || clerkUserId)) || clerkUserId;
+        const name = firstFreeName(await memberNamesOf(orgId), numbered(clerkName || email.split('@')[0] || clerkUserId)) || clerkUserId;
         const [row] = await db.insert(users).values({
             id: 'usr_' + randomUUID(), clerkUserId, orgId, name, email: email || `${clerkUserId}@no-email.invalid`, role,
             active: true, profile: { status: 'Active', userType: role }, updatedAt: new Date(),

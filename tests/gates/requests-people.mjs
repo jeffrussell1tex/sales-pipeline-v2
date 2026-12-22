@@ -37,8 +37,8 @@ export const REQUESTS = {
         { what: 'a member saves their own row through ?me', method: 'PUT', qs: { me: 'true' }, userId: 'user_profile_self', body: { id: 'usr_me', phone: '1' }, rows: { users: [me('user_profile_self')] } },
         // A name over its column (state §0.335): the row as stored read, in the org, for a name it already makes.
         { what: 'a member\'s own First + Last over 255 is refused, the stored row read for a name it holds', method: 'PUT', qs: { me: 'true' }, userId: 'user_profile_self', body: { id: 'usr_me', firstName: 'a'.repeat(200), lastName: 'b'.repeat(100) }, rows: { users: [me('user_profile_self')] } },
-        { what: 'the pending invitations are an Admin’s: a Manager refused, the rest answered the name directory (filed, OPEN_ITEMS §4.6)', method: 'GET', qs: { invitations: 'pending' } },
-        { what: 'the membership limit is an Admin’s: a Manager refused, the rest answered the name directory (filed, OPEN_ITEMS §4.6)', method: 'GET', qs: { seats: 'true' } },
+        { what: 'the pending invitations are an Admin’s: every other role refused alike (§0.406)', method: 'GET', qs: { invitations: 'pending' } },
+        { what: 'the membership limit is an Admin’s: every other role refused alike (§0.406)', method: 'GET', qs: { seats: 'true' } },
         { what: 'revoking an invitation is an Admin’s', method: 'POST', qs: {}, body: { action: 'revoke-invite', email: 'inv@example.com' }, rows: { users: [invited] } },
         { what: 'inviting above a Sales Rep is an Admin’s', method: 'POST', qs: {}, body: { action: 'invite', invites: [{ email: 'new@example.com', name: 'New Person', role: 'Manager' }] },
             rows: inserts(other({ role: 'Manager' })) },
@@ -52,6 +52,8 @@ export const REQUESTS = {
         ...['Admin', 'Dispatcher', 'Technician', 'ReadOnly'].map((role) => ({ what: `a Manager’s save reaches no ${role}`, method: 'PUT', qs: {}, body: { id: 'usr_other', title: 'Lead' }, rows: { users: [other({ role })] } })),
         { what: 'a Manager’s save reaches a Sales Rep', method: 'PUT', qs: {}, body: { id: 'usr_other', title: 'Lead' }, rows: { users: [other()] } },
         { what: 'deactivating a member is an Admin’s', method: 'PUT', qs: {}, body: { id: 'usr_other', active: false }, rows: { users: [other()] } },
+        // A Reactivate reads the row's addresses, and the org's completed erasures (state §0.406).
+        { what: 'reactivating a member is an Admin’s', method: 'PUT', qs: {}, body: { id: 'usr_other', active: true }, rows: { users: [other({ active: false, profile: { status: 'Deactivated' } })] } },
         // A rep's forecast call, one figure (state §0.315): the read, the merge, and the read again when the merge lands on no row.
         { what: 'a forecast call is an Admin’s or a Manager’s, one figure for a Sales Rep', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: { users: [other()] } },
         { what: 'a forecast call whose rep was removed since the read is said gone', method: 'PUT', qs: { forecast: 'true' }, body: { id: 'usr_other', quarter: '2026-Q1', commit: 1 }, rows: then('users', [other()], []) },

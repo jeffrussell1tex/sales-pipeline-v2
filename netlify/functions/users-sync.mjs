@@ -12,9 +12,8 @@
 //         value for every org a person is in and is not read here at all.
 //       - name: NOT synced — a Clerk name change is reported as nameDrift, for
 //         the reason in the note at the update below
-//       - territory: fill a blank only — never overwrite an in-app edit
-//       - team: NEVER (state §0.222) — Clerk's user-level metadata is one value
-//         for every org a person is in, and it named a team with no id
+//       - team, territory: NEVER (state §0.222, §0.406) — Clerk's user-level
+//         metadata is one value for every org a person is in
 //       - quota, profile prefs, and all other DB-only fields: left untouched
 //   • REPORTS db rows whose email is not in Clerk (departed/stale) — never
 //     deletes or deactivates them (manual action only).
@@ -26,12 +25,12 @@ import { db } from '../../db/index.js';
 import { users, auditLog } from '../../db/schema.js';
 import { eq, and } from 'drizzle-orm';
 import { verifyAuth, requireRole } from './auth.mjs';
-import { serverErrorBody, invalidateRoster, isOpenInvitationRow } from './_lib.mjs';
+import { serverErrorBody, invalidateRoster, isOpenInvitationRow, clerkAddressesOf } from './_lib.mjs';
 import { streamAudit } from './_auditStream.mjs';
 import { randomUUID } from 'crypto';
 // One name per member of an org (state §0.196).
 import { firstFreeName, numbered } from '../../src/utils/memberName.js';
-import { fitColumn } from '../../src/utils/columnFit.js';   // a Settings list's name, cut to its column (state §0.335)
+import { erasedAddresses } from './_memberAddress.mjs';   // no member at a completed erasure's address (state §0.406)
 
 const newUserId = () => 'usr_' + randomUUID();
 
@@ -95,6 +94,7 @@ export const handler = async (event) => {
         // member here already has is numbered, "Pat Smith (2)" — nobody can be
         // asked mid-sync. Kept current through the run, a dry run included.
         const named = dbRows.map((r) => ({ id: r.id, name: r.name }));
+        const erased = await erasedAddresses(orgId);
 
         // Dry run (?check=true): compute exactly the same reconciliation but write
         // nothing. Lets the Users screen show "N users out of sync" on load, so
@@ -113,23 +113,25 @@ export const handler = async (event) => {
             }
             const cu = result.value;
             const clerkUserId = cu.id;
-            const email = (cu.emailAddresses?.[0]?.emailAddress || '').toLowerCase();
+            const addresses = clerkAddressesOf(cu), email = addresses[0];
             if (!email) { summary.skipped.push({ reason: 'no email', clerkUserId }); continue; }
-            clerkEmails.add(email);
+            for (const a of addresses) clerkEmails.add(a);
 
             const name = [cu.firstName, cu.lastName].filter(Boolean).join(' ') || email.split('@')[0];
             // ROLE: a new row is a rep, and an existing row's role is never
             // touched (state §0.163). The role used to be mirrored from Clerk's
             // user-level publicMetadata — one value for every org a person is in —
             // which is how a role set in one org overwrote the row in the next.
-            const existing = dbByClerkId.get(clerkUserId) || dbByEmail.get(email);
+            const existing = dbByClerkId.get(clerkUserId) || addresses.map((a) => dbByEmail.get(a)).find((r) => r && !r.clerkUserId) || dbByEmail.get(email);
+            // An invitation is accepted by its person's first load (users.mjs GET ?me), which links the row and turns it on.
+            // Linked here it stayed off, and they were refused as turned off before that load could run (state §0.406).
+            if (existing && isOpenInvitationRow(existing)) { summary.unchanged.push({ email, nameDrift: false }); continue; }
             const role = 'User';
-            // No team from Clerk (state §0.222 — J2, Jeff, 2 Nov: "Stop it"): the user's metadata is one value for every org
-            // a person is in, and named a team with no id. A member's team is set in this org, with its id.
-            // Clerk's metadata, set outside the app, cut to the column (state §0.335): a longer one failed the sync.
-            const territory = fitColumn(users.territory, cu.publicMetadata?.territory ?? null);
+            // No team from Clerk (state §0.222 — J2, Jeff, 2 Nov: "Stop it"), and no territory (§0.406): the user's metadata is
+            // one value for every org a person is in. Both are set in this org.
 
             if (!existing) {
+                if (erased.has(email)) { summary.skipped.push({ reason: 'erased address', email }); continue; }
                 // CREATE — new roster row from Clerk. The id is ours; the Clerk
                 // identity goes in its own column.
                 const rowId = newUserId();
@@ -142,7 +144,6 @@ export const handler = async (event) => {
                         name:        rowName,
                         email,
                         role,
-                        territory,
                         active:      true,
                         profile:     { status: 'Active', userType: role },
                         updatedAt:   new Date(),
@@ -158,9 +159,14 @@ export const handler = async (event) => {
             // role: never — the row's role is this org's (state §0.163).
             // email: follow Clerk once the row is linked by identity rather than
             // by address, so an address change is an update and not a departure.
-            if (email && existing.email !== email) patch.email = email;
-            // territory: fill a blank only — never clobber an in-app assignment. Never the team (state §0.222).
-            if ((existing.territory == null || existing.territory === '') && territory) patch.territory = territory;
+            if (existing.email !== email) {
+                // Held already but for its capitals: never asked again. One another member here holds is left (state §0.406): the
+                // write failed the whole sync.
+                const other = existing.email?.toLowerCase() !== email && dbByEmail.get(email);
+                if (erased.has(email) && existing.email?.toLowerCase() !== email) summary.skipped.push({ reason: 'erased address change', email, name: existing.name });
+                else if (other) summary.skipped.push({ reason: 'taken address change', email, name: existing.name });
+                else patch.email = email;
+            }
             // Link an unlinked row. The id is NOT touched -- that rewrite is the
             // defect this batch removes.
             if (!existing.clerkUserId) patch.clerkUserId = clerkUserId;
@@ -179,7 +185,8 @@ export const handler = async (event) => {
             // Name sync returns in the phase that moves ownership onto ids, where
             // renaming a user is a display change and nothing more. Until then a
             // Clerk name change is REPORTED, not applied.
-            const nameDrift = (name && existing.name !== name)
+            // A name numbered here because another member had it, "Pat Smith (2)", is no drift (state §0.406).
+            const nameDrift = !numbered(name).includes(existing.name)
                 ? { email, dbName: existing.name, clerkName: name }
                 : null;
             if (nameDrift) summary.nameDrift.push(nameDrift);

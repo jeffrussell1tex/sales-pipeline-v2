@@ -39,6 +39,7 @@ import { blockTypesOf } from '../../src/utils/blockTypes.js';
 // The settings row's writes carry revision tokens (state §0.224 — batch 4b-3, step B).
 import { revsMinted } from '../../src/utils/settingsRevs.js';
 import { mintRev, extraPatched } from './_settingsRevs.mjs';
+import { profileWith } from './_lib.mjs';
 
 // The table each kind of link names — Dispatch's since §0.201; a quote line's product since §0.204 (any of the
 // org's, an inactive one too: a product is only ever deactivated); a member's pinned report since §0.205 — a saved
@@ -229,12 +230,12 @@ export async function teamNamesInOrg(orgId) {
     return teamNamesOf(listed.flatMap((r) => (Array.isArray(r.teams) ? r.teams : [])));
 }
 
-// A member's removal, and their ids off the org's team and territory lists, in one transaction (Q9 — the member
-// DELETE, an invitation's revoke, the Admin clear). removal: the statement removing them, built and not yet run. The
-// lists are read, cleaned (linkIds.js membersOffLists) and written only while they are as read, so a settings save that
+// A member's removal, and their ids off the org's team and territory lists and every other member's manager (the id and its
+// name, one pair — state §0.406), in one transaction (Q9 — the member DELETE, an invitation's revoke, the Admin clear).
+// removal: the statement removing them, built and not yet run. The lists are read, cleaned (linkIds.js membersOffLists) and written only while they are as read, so a settings save that
 // lands between the read and the write is never put back: the write then lands nothing, and it is tried again on a
 // fresh read, twice at most. Nothing to clean — no settings row, an extra that is no object, a member no list names —
-// is the removal alone. { removed: the removal's own answer, lists: the lists as written ({} for none), revs: their
+// is the removal and the managers alone. { removed: the removal's own answer, lists: the lists as written ({} for none), revs: their
 // new revision tokens (state §0.224 — a tab that loaded the lists before is refused its next save of them, shown the
 // latest; the screen that removed the member takes these) } — or lists null and listsLeft when every try met a newer
 // save: the member is removed, the lists still name them.
@@ -242,13 +243,15 @@ export async function teamNamesInOrg(orgId) {
 // caller passes it.
 export async function removeWithLists(orgId, ids, removal, { beforeWrite = null } = {}) {
     let removed = null, ran = false;
+    const unmanaged = db.update(users).set({ profile: profileWith({ manager: null, managerId: null }), updatedAt: new Date() })
+        .where(and(eq(users.orgId, orgId), inArray(sql`${users.profile}->>'managerId'`, ids.filter(Boolean))));
     for (let tries = 0; tries < 3; tries++) {
         const [row] = await db.select({ id: settings.id, extra: settings.extra, asRead: sql`${settings.extra}::text` }).from(settings)
             .where(eq(settings.orgId, orgId));
         const cleanable = !!row && !!row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra);
         const { patch } = cleanable ? membersOffLists(row.extra, ids) : { patch: {} };
         if (!Object.keys(patch).length) {
-            if (!ran) removed = await removal;
+            if (!ran) [removed] = await db.batch([removal, unmanaged]);
             return { removed, lists: {}, revs: {} };
         }
         const newRevs = revsMinted(Object.keys(patch), mintRev);
@@ -260,7 +263,7 @@ export async function removeWithLists(orgId, ids, removal, { beforeWrite = null 
         if (beforeWrite) await beforeWrite(tries);
         let landed;
         if (ran) landed = await write;
-        else { [removed, landed] = await db.batch([removal, write]); ran = true; }
+        else { [removed, , landed] = await db.batch([removal, unmanaged, write]); ran = true; }
         if (landed.length) return { removed, lists: patch, revs: newRevs };
     }
     return { removed, lists: null, listsLeft: true, revs: {} };

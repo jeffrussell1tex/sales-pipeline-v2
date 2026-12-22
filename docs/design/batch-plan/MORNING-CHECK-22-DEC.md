@@ -1,6 +1,6 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.405).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.406).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
@@ -85,6 +85,8 @@ Close the deal without saving.
 **A26. A coaching note.** Sales Manager → add a coaching note. The window scrolls inside if you make the browser short. Cancel.
 
 **A27. On your phone (after the push to dev; not now).** In the lead import's preview, swipe sideways over the table: it moves.
+
+**A28. Two people saving one member.** Open Settings → Users → Karen in two tabs. Tab 1: Edit, change the Title, Save. Tab 2, without reloading: Edit, change the Territory, Save. Reload: both changes are there, and Karen's role and status are as they were. Put both back.
 
 ## Part B. As yourself: merges and undo
 

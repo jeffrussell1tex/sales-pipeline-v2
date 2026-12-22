@@ -391,10 +391,10 @@ test('the profile load reports as a list does: begun, landed — with no row too
     const { readMyProfile } = await import(new URL('src/utils/myProfileLoad.js', ROOT).href);
     const { failureWords } = await import(new URL('src/utils/refusalWords.js', ROOT).href);
     const make = (ask, { org = 'org_a' } = {}) => {
-        const did = { said: [], profile: [], profileOrg: [], revoked: [], again: [] };
+        const did = { said: [], profile: [], profileOrg: [], revoked: [], words: [], again: [] };
         const refs = { meLoadRef: { current: 0 }, org };
-        const names = ['meLoadRef', 'stillOrg', 'reportLoad', 'readMyProfile', 'dbFetch', 'readAllAgain', 'setAccessRevokedOrg', 'setMyProfile', 'setMyProfileOrgId', 'failureWords', 'sayIfSlow', 'takeKeptAlerts', 'console'];
-        const load = new Function(...names, `${body}\nreturn loadMyProfile;`)(refs.meLoadRef, (o) => refs.org === o, (ev) => did.said.push(ev), readMyProfile, ask, (o) => did.again.push(o), (v) => did.revoked.push(v), (v) => did.profile.push(v), (v) => did.profileOrg.push(v), failureWords, () => () => {}, () => {}, { error() {} });
+        const names = ['meLoadRef', 'stillOrg', 'reportLoad', 'readMyProfile', 'dbFetch', 'readAllAgain', 'setAccessRevokedOrg', 'setNoAccessWords', 'setMyProfile', 'setMyProfileOrgId', 'failureWords', 'sayIfSlow', 'takeKeptAlerts', 'console'];
+        const load = new Function(...names, `${body}\nreturn loadMyProfile;`)(refs.meLoadRef, (o) => refs.org === o, (ev) => did.said.push(ev), readMyProfile, ask, (o) => did.again.push(o), (v) => did.revoked.push(v), (v) => did.words.push(v), (v) => did.profile.push(v), (v) => did.profileOrg.push(v), failureWords, () => () => {}, () => {}, { error() {} });
         return { did, refs, load };
     };
     const answer = (status, b) => ({ ok: status < 400, status, json: async () => b });
@@ -412,7 +412,20 @@ test('the profile load reports as a list does: begun, landed — with no row too
     // Turned off: read, the page that says so.
     m = make(async () => answer(403, { error: 'x', code: 'deactivated' }));
     await m.load('org_a');
-    assert.deepEqual([m.did.said.map((e) => e.type), m.did.revoked], [['begin', 'ok'], ['org_a']]);
+    assert.deepEqual([m.did.said.map((e) => e.type), m.did.revoked, m.did.words], [['begin', 'ok'], ['org_a'], [null]]);
+    // Never let in (state §0.406): the same page, in the server's words — asked once.
+    for (const code of ['addressTaken', 'erased']) {
+        let asked = 0;
+        m = make(async () => { asked++; return answer(403, { error: 'Your email address is taken.', code }); });
+        await m.load('org_a');
+        assert.deepEqual([m.did.said.map((e) => e.type), m.did.revoked, m.did.words, m.did.profile, asked], [['begin', 'ok'], ['org_a'], [{ org: 'org_a', words: 'Your email address is taken.' }], [], 1], 'kept with the org they were said for');
+        // Loaded again and not read: the page still says why (it said they were turned off).
+        let n = 0;
+        m = make(async () => { if (n++) throw new TypeError('Failed to fetch'); return answer(403, { error: 'Your email address is taken.', code }); });
+        await m.load('org_a'); await m.load('org_a');
+        assert.deepEqual(m.did.words, [{ org: 'org_a', words: 'Your email address is taken.' }], 'REGRESSION: a load clears why the page stands');
+    }
+    assert.ok(app.includes("{(noAccessWords?.org === activeOrgId && noAccessWords.words) || 'Your access to this organization has been turned off."), 'the page says them, for their own org alone');
     // Failed, twice: why, and a refused sign-in as one.
     for (const [a, words, auth] of [[answer(500, { error: 'Internal server error', requestId: 'r1' }), 'Internal server error (ref r1)', false], [answer(401, { error: 'Sign in.' }), 'Sign in.', true], [answer(403, { error: 'Not a member.' }), 'Not a member.', true]]) {
         m = make(async () => a); await m.load('org_a');

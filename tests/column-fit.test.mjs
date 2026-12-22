@@ -13,7 +13,7 @@
 //             COLUMN_MAX key a file of src/ names is one the module holds (the rails' maxLength among them)
 //   SETTINGS  listNamesRefused: a name named anew longer than its column refused, naming the list; a held one stands
 //   FIELD     updateFieldPatch and updateFieldsRefused: Vertical, Territory and Team over 255 refused, a held one stands
-//   MEMBER    memberNameDecided: First + Last over 255 refused in words; a name the stored row makes is cut
+//   MEMBER    memberNameDecided: First + Last over 255 refused in words; since §0.406 a save asks it only of a name it writes
 //   IMPORT    the old dispatch lists' import cuts the names, types and plates it copies (it runs: a pure module)
 //   SITES     each of the nineteen, and the review's own (industries, buyer personas, a quote's name at the server), is
 //             cut, refused or said where it is written — pinned by scan (the endpoints import db/index.js and cannot load
@@ -273,8 +273,6 @@ test('MEMBER: First + Last over 255 is refused in words; a name the stored row a
     assert.deepEqual(memberNameDecided('Pat Lee'), { name: 'Pat Lee' });
     assert.deepEqual(memberNameDecided('x'.repeat(255)), { name: 'x'.repeat(255) });
     assert.deepEqual(memberNameDecided(n), { refused: MEMBER_NAME_TOO_LONG });
-    assert.deepEqual(memberNameDecided(n, 'something else'), { refused: MEMBER_NAME_TOO_LONG });
-    assert.deepEqual(memberNameDecided(n, n), { name: n.slice(0, 255) });
     assert.deepEqual(memberNameDecided(EMOJI.repeat(255)), { name: EMOJI.repeat(255) });
     assert.equal(MEMBER_NAME_TOO_LONG, 'A member\'s name can be at most 255 characters, first and last name together.');
 });
@@ -311,8 +309,7 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     assert.ok(inbound.includes('author: fitColumn(activities.author, owner?.name || fromEmail || null),'));
     assert.equal(count(inbound, 'author:'), 1);
     const sync = code(read('netlify/functions/users-sync.mjs'));
-    assert.ok(sync.includes('const territory = fitColumn(users.territory, cu.publicMetadata?.territory ?? null);'));
-    assert.equal(count(sync, 'publicMetadata?.territory'), 1);
+    assert.equal(count(sync, 'publicMetadata'), 0, 'the sync takes no text of Clerk\'s metadata (§0.406)');
     const spiff = code(read('netlify/functions/spiff-claims.mjs'));
     // Since §0.367 a claim's every copy is the server's, built where it is filed — each cut by its column (the POST, run, in
     // tests/spiff-claims.test.mjs; the approver's on a move).
@@ -323,7 +320,7 @@ test('SITES: the server cuts what it builds, at the write, by the column itself'
     for (const [f, imp] of [
         ['dispatch-automations', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['merge', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['documents', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['email-inbound', "import { fitColumn } from '../../src/utils/columnFit.js';"],
-        ['users-sync', "import { fitColumn } from '../../src/utils/columnFit.js';"], ['spiff-claims', "import { fitColumn } from '../../src/utils/columnFit.js';"],
+        ['spiff-claims', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['accounts', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['contacts', "import { fitColumn } from '../../src/utils/columnFit.js';"],
         ['quotes', "import { fitColumn } from '../../src/utils/columnFit.js';"],
@@ -403,24 +400,17 @@ test('SITES: a member\'s team and territory are cut; their name over 255 refused
     assert.ok(u.includes('if (newTeam) { clean.team = fitColumn(users.team, newTeam.team);'));
     assert.ok(u.includes('if (pairedTeam) { clean.team = fitColumn(users.team, pairedTeam.team);'));
     assert.equal(count(u, 'clean.team = '), 2);
-    // The rule: refused unless the row as stored makes that very name.
-    const rule = between(u, 'const nameTooLong = async (clean, id) => {', '\n    };');
-    before(rule, 'memberNameDecided(clean.name).refused && id', 'held = sanitize(flatten(row)).name;');
-    assert.ok(rule.includes('.where(and(eq(users.id, id), eq(users.orgId, orgId)))'), 'the stored row read in the org');
-    before(rule, 'const decided = memberNameDecided(clean.name, held);', "if (decided.refused) return { statusCode: 400, headers, body: JSON.stringify({ error: decided.refused, field: 'name' }) };");
-    assert.ok(rule.includes('clean.name = decided.name;'));
-    // Each of the three saves that builds a name asks it, before its one-name check and its write.
-    before(u, 'const selfTooLong = await nameTooLong(clean, data.id);', 'const selfNameTaken = nameRefusal(');
-    before(u, 'if (selfTooLong) return selfTooLong;', 'const selfNameTaken = nameRefusal(');
-    before(u, 'const newTooLong = await nameTooLong(clean, null);', 'const newNameTaken = nameRefusal(');
-    before(u, 'if (newTooLong) return newTooLong;', 'const newNameTaken = nameRefusal(');
-    before(u, 'const putTooLong = await nameTooLong(clean, data.id);', 'const putNameTaken = nameRefusal(');
-    before(u, 'if (putTooLong) return putTooLong;', 'const putNameTaken = nameRefusal(');
-    before(u, 'const putNameTaken = nameRefusal(', 'const result = await upsertUser(clean, { updateOnly: true });');
-    assert.equal(count(u, 'await nameTooLong('), 3);
+    // The rule, before the one-name check; asked by the create, and by a save only where it writes the name (§0.406 — a held
+    // one is not written; run in tests/member-field-writes.test.mjs MF4).
+    before(between(u, 'const nameRefused = async (name, selfId = null) => {', '\n    };'),
+        "if (refused) return { statusCode: 400, headers, body: JSON.stringify({ error: refused, field: 'name' }) };", 'const taken = nameRefusal(await memberNamesOf(orgId), name, selfId);');
+    before(u, "const selfNamed = 'name' in set && await nameRefused(clean.name, data.id);", 'const saved = await saveMember(data.id, set);');
+    before(u, 'const newNamed = await nameRefused(clean.name);', 'const result = await upsertUser(clean);');
+    before(u, "const putNamed = 'name' in set && await nameRefused(clean.name, data.id);", 'const result = await saveMember(data.id, set);');
+    assert.equal(count(u, 'await nameRefused('), 3);
     // Every sanitize that writes a name — but the invite's, whose name is cut where it is decided (state §0.167).
-    assert.equal(count(u, 'sanitize('), 5, 'the three saves, the invite, and the held name\'s own read');
-    assert.ok(u.includes("const givenName = typeof invite.name === 'string' ? invite.name.trim().slice(0, 255) : '';"));
+    assert.equal(count(u, 'sanitize('), 5, 'the create, the invite, the two saves, and the member as read (§0.406)');
+    assert.ok(u.includes("const givenName = typeof invite.name === 'string' ? fitColumn(users.name, invite.name.trim()) : '';"));
 });
 
 test('SITES: the Settings save refuses a long list name before anything is written', () => {

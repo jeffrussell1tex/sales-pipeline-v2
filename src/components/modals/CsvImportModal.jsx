@@ -1110,12 +1110,14 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                     const r = importStats || emptyReceipt();
                     const clean = isClean(r);
                     const partial = isPartial(r);
+                    const unsure = !clean && !partial && r.maybe > 0;   // none known to have landed, some that may have (state §0.406)
                     const tiles = [
                         { n: r.created,   label: isUsers ? 'invited' : 'created', color: '#1c1917', show: r.created > 0 || clean },
                         { n: r.updated,   label: 'overwritten', color: T.info,  show: r.updated > 0 },
                         { n: r.skipped,   label: 'skipped',   color: T.inkMid,  show: r.skipped > 0 },
                         { n: r.dropped,   label: 'not sent',  color: T.warn,    show: r.dropped > 0 },
                         { n: r.refused,   label: 'refused',   color: T.warn,    show: r.refused > 0 },
+                        { n: r.maybe,     label: isUsers ? 'may have been sent' : 'may have saved', color: T.warn, show: r.maybe > 0 },
                         { n: r.failed,    label: 'failed',    color: T.danger,  show: r.failed > 0 },
                         // Sent, its answer unreadable (the §0.249 review, round 2): a tile of its own, so the tiles
                         // account for everyone attempted (attempted === created + updated + failed + unread). Only a
@@ -1129,16 +1131,16 @@ export default function CsvImportModal({ importType, contacts, accounts, opportu
                     return (
                     <div style={{ textAlign: 'center', padding: '32px 0' }}>
                         <div style={{ fontSize: '48px', marginBottom: '16px' }}>
-                            {clean ? '\u2705' : partial ? '\u26a0\ufe0f' : '\u274c'}
+                            {clean ? '\u2705' : partial || unsure ? '\u26a0\ufe0f' : '\u274c'}
                         </div>
-                        <h3 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '8px', color: clean ? T.ink : partial ? T.warn : T.danger }}>
+                        <h3 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '8px', color: clean ? T.ink : partial || unsure ? T.warn : T.danger }}>
                             {isUsers
-                                ? (clean ? 'Invitations Sent' : partial ? 'Some Invitations Sent' : 'No Invitations Sent')
-                                : (clean ? 'Import Complete!' : partial ? 'Partially Imported' : 'Nothing Was Imported')}
+                                ? (clean ? 'Invitations Sent' : partial ? 'Some Invitations Sent' : unsure ? 'Invitations May Have Been Sent' : 'No Invitations Sent')
+                                : (clean ? 'Import Complete!' : partial ? 'Partially Imported' : unsure ? 'May Have Been Imported' : 'Nothing Was Imported')}
                         </h3>
                         <p style={{ color: T.inkMid, marginBottom: '24px', fontSize: '14px', maxWidth: 520, marginLeft: 'auto', marginRight: 'auto' }}>
                             {isUsers
-                                ? describeReceipt(r, 'invitation', { created: 'sent', failed: 'not sent', skipped: 'skipped', none: 'No invitation was sent', maybe: 'may have been sent — reload the page to see whether they were' })
+                                ? describeReceipt(r, 'invitation', { created: 'sent', failed: 'not sent', skipped: 'skipped', none: 'No invitation was sent', noneSure: 'No invitation is known to have been sent', maybe: 'may have been sent — reload the page to see whether they were' })
                                 : describeReceipt(r, importType === 'contacts' ? 'contact' : importType === 'accounts' ? 'account' : 'opportunity')}
                             {importType === 'contacts' && r.companies > 0 && ` ${r.companies} new compan${r.companies === 1 ? 'y was' : 'ies were'} added to your Accounts list.`}
                         </p>

@@ -114,8 +114,8 @@ export default function ModalLayer() {
         editingTask, setEditingTask,
         taskModalError, setTaskModalError, taskModalSaving, setTaskModalSaving,
         taskRailId, setTaskRailId, taskRailMode, setTaskRailMode,
-        showUserModal, setShowUserModal, editingUser, setEditingUser,
-        userModalError, setUserModalError, userModalErrorField, userModalSaving, setUserModalSaving, handleSaveUser,
+        showUserModal, setShowUserModal,
+        userModalError, setUserModalError, userModalErrorField, userModalErrorUnknown, userModalSaving, setUserModalSaving, handleSaveUser,
         showActivityModal, setShowActivityModal, editingActivity, setEditingActivity,
         activityInitialContext, setActivityInitialContext,
         activityModalError, setActivityModalError, activityModalSaving, setActivityModalSaving,
@@ -276,10 +276,7 @@ export default function ModalLayer() {
                     onNewContact={(seed) => { setNewContactSeed(seed); setContactRailId('new'); setContactRailMode('new'); }}
                     madeContact={madeContact}
                     onMadeContactTaken={() => setMadeContact(null)}
-                    onAddRep={() => {
-                        setShowUserModal(true);
-                        setEditingUser(null);
-                    }}
+                    onAddRep={() => setShowUserModal(true)}
                 />
             )}
 
@@ -287,13 +284,13 @@ export default function ModalLayer() {
 
             {showUserModal && (
                 <UserModal
-                    user={editingUser}
                     settings={settings}
                     onClose={() => { document.activeElement?.blur(); setShowUserModal(false); setUserModalError(null); setUserModalSaving(false); }}
                     onDismissError={() => setUserModalError(null)}
                     onSave={handleSaveUser}
                     errorMessage={userModalError}
                     errorField={userModalErrorField}
+                    errorUnknown={userModalErrorUnknown}
                     saving={userModalSaving}
                 />
             )}
@@ -804,6 +801,7 @@ export default function ModalLayer() {
                         const receipt = { ...emptyReceipt(), attempted: invites.length };
                         const refusals = [];
                         const landed = [];
+                        const unsure = [];   // refused rows whose invitation may have gone out all the same (`maybeSent`, state §0.406; Q50 A)
                         const sentUnread = [];   // the requests answered unread (state §0.249), each apart — matched to the roster read again
                         for (let i = 0; i < invites.length; i += INVITES_PER_REQUEST) {
                             if (!stillOrg(askedOrg)) return stopped();
@@ -845,7 +843,10 @@ export default function ModalLayer() {
                             landed.push(...sent);
                             receipt.created += sent.length;
                             receipt.failed += chunk.length - sent.length;
-                            if (Array.isArray(d.errors)) refusals.push(...d.errors);
+                            for (const f of Array.isArray(d.errors) ? d.errors : []) {
+                                if (f.maybeSent === false) refusals.push(f);
+                                else { unsure.push(f); receipt.maybe++; receipt.failed--; }   // a row with no mark too, as on the Invite page
+                            }
                             // The new rows join the roster on screen, as the Invite page's do.
                             if (sent.length) setSettings(prev => {
                                 const byId = new Map((prev.users || []).map(u => [u.id, u]));
@@ -908,6 +909,7 @@ export default function ModalLayer() {
                         // held row keeps its own team (users.mjs) — no row says which (the review, last pass). A person is
                         // "they", never "it" (round 3).
                         if (unreadTeams) warning = [warning, `${unreadTeams} whose ${unreadTeams === 1 ? 'answer' : 'answers'} could not be read named a team — ${rosterWhy ? 'reload the page, then ' : ''}check on the Teams page that they are on ${unreadTeams === 1 ? 'its list' : "their teams' lists"}.`].filter(Boolean).join(' ');
+                        if (unsure.length) warning = [warning, `May have been sent — ${unsure.map(f => `${f.email || 'a row'}: ${f.error}`).join('; ')}`].filter(Boolean).join(' ');
                         return { receipt, refusals, warning };
                     }}
                 />

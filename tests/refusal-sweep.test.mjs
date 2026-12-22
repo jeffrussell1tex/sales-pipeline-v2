@@ -4577,48 +4577,45 @@ test('Part 10: the activity save answers a refusal with its words and the field 
     }
 });
 
-// The member window (Settings → Users' Add / Edit): the server mints a new member's id.
-const saveMember = async ({ answer, create = false, switchOrg = false }) => {
+// The member window (the deal window's "+ New Rep"): the server mints a new member's id. Its edit went in §0.406 (Q42 A).
+const saveMember = async ({ answer, switchOrg = false }) => {
     const settings = stateOf({ users: [{ id: 'usr_1', name: 'Karen Rep' }] });
     const before = settings.value;
-    const did = { errors: [], saving: [], closed: [], sent: [], created: [] };
+    const did = { errors: [], unknown: [], saving: [], closed: [], sent: [], created: [] };
     const org = { now: 'org_a' };
     const h = p10Fn('src/hooks/useUserHandlers.js', '    const handleSaveUser = async (userData) => {', '\n    };\n',
-        ['editingUser', 'setUserModalError', 'setUserModalSaving', 'setSettings', 'setShowUserModal', 'setEditingUser', 'showModal', 'setLastCreatedRepId',
-            'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'console', 'maybeSaid', 'writeRefusal', 'setUserModalErrorField'], 'handleSaveUser', '\n    };')(
-        create ? null : { id: 'usr_1', email: 'k@x.test' }, (v) => did.errors.push(v), (v) => did.saving.push(v), settings.set, (v) => did.closed.push(v), () => {},
-        true, (n) => did.created.push(n), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords, quiet, maybeSaid, writeRefusal, () => {});
+        ['setUserModalError', 'setUserModalSaving', 'setSettings', 'setShowUserModal', 'showModal', 'setLastCreatedRepId',
+            'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'console', 'maybeSaid', 'writeRefusal', 'setUserModalErrorField', 'setUserModalErrorUnknown'], 'handleSaveUser', '\n    };')(
+        (v) => did.errors.push(v), (v) => did.saving.push(v), settings.set, (v) => did.closed.push(v),
+        true, (n) => did.created.push(n), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords, quiet, maybeSaid, writeRefusal, () => {}, (v) => did.unknown.push(v));
     await h({ name: 'Karen Rep', email: 'k@x.test', role: 'User' });
     return { ...did, same: settings.value === before, users: settings.value.users, said: did.errors[did.errors.length - 1] };
 };
 
 test('Part 10: the member window — each refusal in the house words, nothing listed; landed, the member as stored; after a switch nothing — RUN', async () => {
-    for (const create of [false, true]) {
-        for (const [answer, words, i] of P10_REFUSED().map((p, n) => [...p, n])) {
-            const r = await saveMember({ answer, create });
-            // Moved in §0.261 (the unknown-save rule): only the server's own 4xx is "not"; any other answer may have saved.
-            const said = i === 0 ? words : maybeSaid('The member', 'saved', words);
-            assert.equal(r.said, said, `${create ? 'create' : 'edit'}: REGRESSION — ${said}`);
-            assert.ok(r.same, 'nothing listed');
-            assert.deepEqual(r.closed, [], 'the window stays open');
-            assert.equal(r.saving[r.saving.length - 1], false);
-        }
-        const landed = await saveMember({ answer: answerOf(create ? 201 : 200, { user: { id: create ? 'usr_9' : 'usr_1', name: 'Karen Rep', stored: true } }), create });
-        assert.deepEqual([landed.said, landed.closed], [null, [false]]);
-        assert.ok(landed.users.some((u) => u.stored), 'the member as stored');
-        for (const answer of [answerOf(403, { error: 'Forbidden' }), PAGE_502(), UNSENT(), answerOf(200, { user: { id: 'usr_1', name: 'Elsewhere' } })]) {
-            const r = await saveMember({ answer, create, switchOrg: true });
-            assert.deepEqual([r.errors, r.closed], [[null], []], 'an answer after an org switch says nothing');
-            assert.ok(r.same, 'and writes nothing');
-        }
+    for (const [answer, words, i] of P10_REFUSED().map((p, n) => [...p, n])) {
+        const r = await saveMember({ answer });
+        // Moved in §0.261 (the unknown-save rule): only the server's own 4xx is "not"; any other answer may have saved.
+        const said = i === 0 ? words : maybeSaid('The member', 'saved', words);
+        assert.equal(r.said, said, `REGRESSION — ${said}`);
+        assert.equal(r.unknown.at(-1), i !== 0, `REGRESSION (§0.406, Q51 A): the box's title is not what happened — ${said}`);
+        assert.ok(r.same, 'nothing listed');
+        assert.deepEqual(r.closed, [], 'the window stays open');
+        assert.equal(r.saving[r.saving.length - 1], false);
+    }
+    const landed = await saveMember({ answer: answerOf(201, { user: { id: 'usr_9', name: 'Karen Rep', stored: true } }) });
+    assert.deepEqual([landed.said, landed.closed], [null, [false]]);
+    assert.ok(landed.users.some((u) => u.stored), 'the member as stored');
+    for (const answer of [answerOf(403, { error: 'Forbidden' }), PAGE_502(), UNSENT(), answerOf(200, { user: { id: 'usr_1', name: 'Elsewhere' } })]) {
+        const r = await saveMember({ answer, switchOrg: true });
+        assert.deepEqual([r.errors, r.closed], [[null], []], 'an answer after an org switch says nothing');
+        assert.ok(r.same, 'and writes nothing');
     }
     // A new member whose landed answer cannot be read: the server minted the id — said, never "not saved", nothing listed.
-    const unread = await saveMember({ answer: answerOf(201, new SyntaxError("Unexpected token '<'")), create: true });
+    const unread = await saveMember({ answer: answerOf(201, new SyntaxError("Unexpected token '<'")) });
+    assert.equal(unread.unknown.at(-1), true, 'REGRESSION: a member who landed titled "Not saved"');
     assert.equal(unread.said, maybeSaid('The member', 'saved', 'Its answer could not be read.'));   // §0.261: said as maybe
     assert.ok(unread.same);
-    // An edit's: saved, the window closed, the list as it was.
-    const edited = await saveMember({ answer: answerOf(200, new SyntaxError("Unexpected token '<'")) });
-    assert.deepEqual([edited.said, edited.closed], [null, [false]]);
 });
 
 // The quote window's save and the Price Book's product save (useQuotes: useCallback-wrapped).
@@ -8013,7 +8010,7 @@ const P12A_SETTINGS = () => ({ users: [{ id: 'usr_1', name: 'Ann', email: 'ann@x
 // `answer` one answer, or (since the §0.249 review's fixes, U) a list taken in order — the invite, then the roster read again.
 // Moved in §0.264 (the unknown-save rule, Part 5): Send reads `held` (its value at the press), setHeld and the unknown-save
 // helpers, the real ones; `addAnswer` is addToSettingsList's answer.
-const inviteSend = async ({ answer, switchAt = -1, team = '', held = false, addAnswer = { ok: true } }) => {
+const inviteSend = async ({ answer, switchAt = -1, team = '', held = false, addAnswer = { ok: true }, emails = ['new@x.test'] }) => {
     const { teamsWithMembers } = await import('../src/utils/teamMembership.js');
     const did = { sent: [], errors: [], saving: [], saved: [], added: [], timers: [], rows: [], notices: [], warn: [], held: [], panelHeld: [] };
     const org = { now: 'org_a' };
@@ -8024,7 +8021,7 @@ const inviteSend = async ({ answer, switchAt = -1, team = '', held = false, addA
         ['validateRows', 'setRows', 'setError', 'setSaving', 'requestOrg', 'stillOrg', 'defaultRole', 'settings', 'expiry', 'teamIdNamed', 'dbFetch', 'setSettings',
             'addToSettingsList', 'teamsWithMembers', 'TEAMS_CHANGED_TWICE', 'refusalWords', 'failureWords', 'setSaved', 'setTimeout', 'onUsers', 'setNotice', 'readRefusal',
             'setNoticeWarn', 'held', 'setHeld', ...U4_NAMES], 'handleSend')(
-        () => [{ id: 1, email: 'new@x.test', role: 'User', team, valid: true }], (v) => did.rows.push(v), (v) => did.errors.push(v), (v) => did.saving.push(v),
+        () => emails.map((email, i) => ({ id: i + 1, email, role: 'User', team, manager: 'usr_m', territory: 'West', valid: true })), (v) => did.rows.push(typeof v === 'function' ? v([...did.rows.at(-1), { id: 99, email: 'late@x.test' }]) : v), (v) => did.errors.push(v), (v) => did.saving.push(v),   // a row added while Send was out
         () => 'org_a', (o) => o === org.now, 'User', settings.value, 7, () => null, p11Fetch(did, queue ? () => queue.shift() : answer, org, { switchAt }), settings.set,
         async (key, apply) => { did.added.push(key); return addAnswer; }, teamsWithMembers, 'twice', refusalWords, failureWords, (v) => did.saved.push(v),
         (f, ms) => did.timers.push(ms), () => {}, (v) => did.notices.push(v), readRefusal, (v) => did.warn.push(v), held,
@@ -8044,10 +8041,19 @@ test('Part 12a: Users\' invite — a refusal in the server\'s words with its ref
         assert.deepEqual([did.saved, did.users.length, did.saving.at(-1)], [[], 2, false], 'nothing sent said; the roster unchanged; the button back');
         assert.equal(did.rows.length, 1, 'the rows validated once — kept as typed, never emptied');
     }
-    const some = await inviteSend({ answer: onceOf(201, { invited: [{ id: 'usr_9', name: 'New', email: 'new@x.test' }], errors: [{ email: 'b@x.test', error: 'Already a member' }] }) });
+    const some = await inviteSend({ answer: onceOf(201, { invited: [{ id: 'usr_9', name: 'New', email: 'new@x.test' }], errors: [{ email: 'b@x.test', error: 'Already a member', maybeSent: false }] }) });
     assert.deepEqual(some.said, ['1 sent; not sent — b@x.test: Already a member.'], 'the per-invite refusals, read at any status by design');
     assert.deepEqual(some.users.map((u) => u.id), ['usr_1', 'usr_2', 'usr_9']);
-    assert.deepEqual(some.held, [], 'a landed batch is never held');
+    assert.deepEqual(some.held, [], 'a landed batch whose other rows never went out is not held');
+    assert.deepEqual(Object.keys(some.sent[0][2].invites[0]).sort(), ['email', 'expiresInDays', 'role', 'teamId', 'team', 'territory'].sort(), 'only what the server stores (§0.406: it sent a manager, stored nowhere)');
+    // Added in §0.406: a failed row that may have gone out — its invitation may be in an inbox — holds Send in a landed batch too.
+    const half = await inviteSend({ answer: onceOf(201, { invited: [{ id: 'usr_9', name: 'New', email: 'new@x.test' }], errors: [{ email: 'b@x.test', error: 'Already a member', maybeSent: false }, { email: 'c@x.test', error: 'Unfinished', maybeSent: true }] }) });
+    assert.deepEqual([half.said, half.held], [[`1 sent; not sent — b@x.test: Already a member. ${maybeSaid('The others', 'sent', 'c@x.test: Unfinished', true)}`], [true]], 'REGRESSION: a second Send emails c@x.test again');
+    // Added in §0.406 (Jeff, 15 Dec, Q50 A): every row marked as never gone out — each says its reason, Send left usable.
+    const none = await inviteSend({ emails: ['New@x.test', 'new@x.test'], answer: onceOf(400, { invited: [], errors: [{ email: 'new@x.test', error: 'No such team', maybeSent: false }, { email: 'new@x.test', error: 'Not a valid role', maybeSent: false }] }) });
+    assert.deepEqual([none.said, none.held, none.rows.at(-1).map((r) => [r.email, r.error])], [['No invitations were sent — each row below says why.'], [], [['New@x.test', 'No such team'], ['new@x.test', 'Not a valid role'], ['late@x.test', undefined]]], 'each row its own reason, one address typed twice too; one added meanwhile stays');
+    const one = await inviteSend({ answer: onceOf(400, { invited: [], errors: [{ email: 'new@x.test', error: 'Unfinished', maybeSent: true }] }) });
+    assert.deepEqual(one.held, [true], 'REGRESSION: a row that may have gone left Send free');
     // Moved in §0.264: the 400 users.mjs answers when every row failed carries no top-level `error` — a row Clerk invited
     // whose database step failed reads the same — so it may have sent: said so with its rows' words, Send held.
     const allRefused = await inviteSend({ answer: onceOf(400, { invited: [], errors: [{ email: 'new@x.test', error: 'Not a valid role' }] }) });
@@ -8119,9 +8125,9 @@ const profileRemoval = async (which, { answer, switchAt = -1 }) => {
     // Moved in §0.264 (the unknown-save rule, Part 5): the callbacks read the screen's actionSaid and the unknown-save
     // helpers — the real ones.
     const h = new Function('requestOrg', 'stillOrg', 'dbFetch', 'revokeInvite', 'user', 'readRefusal', 'failureWords', 'setSettings', 'settingsAfterRemoval', 'removalNote',
-        'onRemoved', 'setError', 'REMOVED_UNREAD', 'REVOKED_UNREAD', 'actionSaid', ...U4_NAMES, `return (${callback}\n        });`)(
+        'onRemoved', 'setError', 'REMOVED_UNREAD', 'REVOKED_UNREAD', 'actionSaid', 'landedBefore', ...U4_NAMES, `return (${callback}\n        });`)(
         () => 'org_a', (o) => o === org.now, fetch, revokeInvite, { id: 'usr_2', name: 'Bo', email: 'bo@x.test' }, readRefusal, failureWords, settings.set,
-        settingsAfterRemoval, removalNote, (n) => did.removed.push(n), (v) => did.errors.push(v), REMOVED_UNREAD, REVOKED_UNREAD, usersActionSaid(), ...U4);
+        settingsAfterRemoval, removalNote, (n) => did.removed.push(n), (v) => did.errors.push(v), REMOVED_UNREAD, REVOKED_UNREAD, usersActionSaid(), landedBefore, ...U4);
     await h();
     return { ...did, users: settings.value.users.map((u) => u.id), REMOVED_UNREAD, REVOKED_UNREAD };
 };
@@ -8143,10 +8149,27 @@ test('Part 12a: Users\' profile Delete and Revoke — a refusal in the house wor
         assert.deepEqual(unread.errors, [], `${which}: REGRESSION — a landed removal said as refused`);
         assert.deepEqual(unread.removed, [which === 'delete' ? unread.REMOVED_UNREAD : unread.REVOKED_UNREAD], `${which}: said, back on the list`);
         assert.deepEqual(unread.users, which === 'delete' ? ['usr_1'] : ['usr_1', 'usr_2'], 'a delete takes its own row off; a revoke whose row is unknown takes none');
+        // Gone already (§0.271, §0.406): an earlier press landed, its answer lost.
+        const gone = await profileRemoval(which, { answer: onceOf(404, { error: 'No longer here.', code: 'gone' }) });
+        assert.deepEqual([gone.errors, gone.removed, gone.users], [[], unread.removed, unread.users], `${which}: REGRESSION — a removal an earlier press made said as refused`);
         for (const answer of [onceOf(403, { error: 'Forbidden' }), P11_PAGE(), UNSENT(), onceOf(200, { lists: {}, removedRowId: 'usr_2' })]) {
             const late = await profileRemoval(which, { answer, switchAt: 0 });
             assert.deepEqual([late.errors, late.removed, late.users], [[], [], ['usr_1', 'usr_2']], `${which}: after a switch nothing said or removed`);
         }
+    }
+});
+
+test('§0.406: the Users row menu\'s Delete — one an earlier press made (404 `gone`) takes the row off, a refusal keeps it — RUN', async () => {
+    const { settingsAfterRemoval, removalNote } = await import('../src/utils/teamMembership.js');
+    const src = code(read(P12A_USERS));
+    const start = "'To take away their access, deactivate them instead.'}`, ";
+    const from = src.slice(src.indexOf('Permanently delete ${u.name}?'));
+    const callback = between(from, start, '\n                                                    });').slice(start.length);
+    for (const [status, body, users, said] of [[404, { error: 'No longer here.', code: 'gone' }, ['usr_1'], 'unread'], [200, { lists: {} }, ['usr_1'], undefined], [403, { error: 'Forbidden' }, ['usr_1', 'usr_2'], 'Could not delete Bo: Forbidden']]) {
+        const settings = stateOf(P12A_SETTINGS()), words = [];
+        await new Function('requestOrg', 'stillOrg', 'dbFetch', 'u', '_setSettings', 'settingsAfterRemoval', 'removalNote', 'setUserActionError', 'REMOVED_UNREAD', 'actionSaid', 'landedBefore', ...U4_NAMES, `return (${callback}\n});`)(
+            () => 'org_a', () => true, async () => onceOf(status, body), { id: 'usr_2', name: 'Bo' }, settings.set, settingsAfterRemoval, removalNote, (v) => words.push(v), 'unread', usersActionSaid(), landedBefore, ...U4)();
+        assert.deepEqual([settings.value.users.map((x) => x.id), words[0]], [users, said], String(status));
     }
 });
 
@@ -8174,6 +8197,11 @@ test('Part 12a: Users\' Clerk sync — a refusal in the house words; landed unre
     }
     const landed = await clerkSync({ sync: onceOf(200, { counts: { created: 1, updated: 0, unchanged: 3, dbOnly: 0 } }), roster: ROSTER() });
     assert.deepEqual([landed.said, landed.roster, landed.drift], ['Synced: 1 added, 0 updated, 3 unchanged', [{ users: [{ id: 'usr_1' }] }], [null]]);
+    // One left out for a completed erasure is named (state §0.406); the other reasons are not.
+    const left = await clerkSync({ sync: onceOf(200, { counts: { created: 0, updated: 0, unchanged: 1 }, skipped: [{ reason: 'no email' }, { reason: 'erased address', email: 'jane@example.com' }] }), roster: ROSTER() });
+    assert.equal(left.said, 'Synced: 0 added, 0 updated, 1 unchanged · left out, covered by a completed erasure request: jane@example.com');
+    const kept = await clerkSync({ sync: onceOf(200, { counts: { created: 0, updated: 0, unchanged: 2 }, skipped: [{ reason: 'erased address change', email: 'jane@example.com', name: 'Jane Doe' }, { reason: 'taken address change', email: 'b@x.test', name: 'Al' }] }), roster: ROSTER() });
+    assert.equal(kept.said, 'Synced: 0 added, 0 updated, 2 unchanged · email not changed, the new one covered by a completed erasure request: Jane Doe (jane@example.com) · email not changed, another member here has the new one: Al (b@x.test)', 'REGRESSION: a member who is here said as left out');
     const unread = await clerkSync({ sync: P11_UNREADABLE(), roster: ROSTER() });
     assert.deepEqual([unread.said, unread.roster.length], ['Synced. Its answer could not be read, so the counts are not shown', 1], 'REGRESSION: a sync that ran said as failed');
     for (const [roster, words] of P12A_REFUSED()) {
@@ -8200,12 +8228,13 @@ const pendingResend = async ({ answer, held = [], busy = null }) => {
 
 test('Part 12a (§0.264): the Pending page\'s Resend — the server\'s own refusal "Could not resend", Resend free; any other answer may have sent a link, its row held — RUN', async () => {
     for (const [answer, words, heard] of [...P12A_REFUSED(),
-        [onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'The server could not finish this invitation' }] }), 'The server could not finish this invitation', false]]) {
+        [onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'The server could not finish this invitation' }] }), 'The server could not finish this invitation', false],
+        [onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'Not a valid role', maybeSent: false }] }), 'Not a valid role', true]]) {   // §0.406: marked never gone out
         const r = await pendingResend({ answer });
         assert.equal(r.sent.length, 1);
         assert.deepEqual(r.words, [heard ? `Could not resend to a@x.test: ${words}` : maybeSaid('A fresh link to a@x.test', 'sent', words)], `REGRESSION: ${words}`);
         assert.deepEqual(r.held, heard ? [] : ['a@x.test'], `REGRESSION: the row's Resend ${heard ? 'held after the server\'s own refusal' : 'left free after an answer that proved nothing'} (${words})`);
-        assert.deepEqual([r.busy, r.loads], [['a@x.test', null], 0]);
+        assert.deepEqual([r.busy, r.loads], [['a@x.test', null], 1], 'the invitations read again: the earlier link may be gone');
     }
     const landed = await pendingResend({ answer: onceOf(201, { invited: [{ id: 'usr_9' }], errors: [] }) });
     assert.deepEqual([landed.words, landed.held, landed.loads], [[], [], 1], 'landed: the invitations read again, nothing held');
@@ -8869,10 +8898,15 @@ test('Part 12b: the invitation import — a request that stops the run is said i
         const { receipt } = await p12bInvite(answer);
         assert.deepEqual([receipt.error, receipt.failed, receipt.maybe, receipt.created], [`Sending stopped: ${words}`, i === 0 ? 2 : 0, i === 0 ? 0 : 2, 0], `REGRESSION: ${words}`);
     }
-    const part = await p12bInvite(onceOf(201, { invited: [{ id: 'usr_9', email: 'a@x.test' }], errors: [{ email: 'b@x.test', error: 'Already a member.' }] }));
-    assert.deepEqual([part.receipt.error, part.receipt.created, part.receipt.failed, part.refusals], [null, 1, 1, [{ email: 'b@x.test', error: 'Already a member.' }]]);
-    const none = await p12bInvite(onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'x' }, { email: 'b@x.test', error: 'y' }] }));
+    const part = await p12bInvite(onceOf(201, { invited: [{ id: 'usr_9', email: 'a@x.test' }], errors: [{ email: 'b@x.test', error: 'Already a member.', maybeSent: false }] }));
+    assert.deepEqual([part.receipt.error, part.receipt.created, part.receipt.failed, part.receipt.maybe, part.refusals.map((f) => f.email), part.warning], [null, 1, 1, 0, ['b@x.test'], null]);
+    const none = await p12bInvite(onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'x', maybeSent: false }, { email: 'b@x.test', error: 'y', maybeSent: false }] }));
     assert.deepEqual([none.receipt.error, none.receipt.failed], [null, 2], 'every address refused: the receipt names them, the run not stopped');
+    // Added in §0.406 (Q50 A): a refused row whose invitation may have gone out all the same, or one with no mark, is maybe — never listed "Not invited".
+    for (const mark of [{ maybeSent: true }, {}]) {
+        const half = await p12bInvite(onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'x', maybeSent: false }, { email: 'b@x.test', error: 'Unfinished', ...mark }] }));
+        assert.deepEqual([half.receipt.failed, half.receipt.maybe, half.refusals.map((f) => f.email), half.warning], [1, 1, ['a@x.test'], 'May have been sent — b@x.test: Unfinished'], 'REGRESSION: someone who may hold the invitation listed as not invited, Import offered again');
+    }
 });
 
 const P12B_NEW_CLAIM = Object.freeze({ id: 'claim_new', spiffId: 'sp_1', status: 'pending' });
@@ -9488,7 +9522,7 @@ test('Part 12 fixes (U): the invite that landed with an answer that cannot be re
     assert.deepEqual(landed.sent.map(([url, method]) => [url, method]), [['/.netlify/functions/users', 'POST'], ['/.netlify/functions/users', 'GET']], 'one invite, one read, nothing more');
     assert.equal(landed.notices[0], '', 'the last notice cleared as Send is pressed');
     const { id, ...blank } = landed.rows.at(-1)[0];
-    assert.deepEqual([landed.rows.at(-1).length, blank], [1, { email: '', role: 'User', team: '', manager: '', territory: '', valid: true, error: '' }],
+    assert.deepEqual([landed.rows.at(-1).length, blank], [1, { email: '', role: 'User', team: '', territory: '', valid: true, error: '' }],
         'REGRESSION: Send left armed over the same rows — a second press emails each person again');
     for (const [roster, words] of [[onceOf(500, { error: 'x' }), 'x'], [P11_PAGE(), 'The server returned 502.'], [UNSENT(), 'The server could not be reached.'],
         [P11_UNREADABLE(), 'Its answer could not be read.'], [onceOf(200, {}), 'Its answer could not be read.']]) {
@@ -9807,7 +9841,7 @@ test('Part 12 fix I: the invitation import — a 201 whose answer cannot be read
     const people = p12fxIPeople(12, 4);   // p0, p4, p8 name East (the first request)
     const r = await p12fxIImport({ invites: people, answers: [
         p12fxIUnreadable(),
-        onceOf(201, { invited: [{ id: 'usr_10', email: 'p10@x.test', teamId: 't1' }], errors: [{ email: 'p11@x.test', error: 'Already a member.' }] }),
+        onceOf(201, { invited: [{ id: 'usr_10', email: 'p10@x.test', teamId: 't1' }], errors: [{ email: 'p11@x.test', error: 'Already a member.', maybeSent: false }] }),
     ] });
     // Moved in round 3 (I3): the roster read again shows the ten, so they are counted sent — exact, none left unread.
     // Moved in round 4 (I4): the ten are on the roster read again, which proves no who or when — invited by this import or
@@ -9817,7 +9851,7 @@ test('Part 12 fix I: the invitation import — a 201 whose answer cannot be read
     p12fxIInvariant(r.receipt);
     assert.equal(r.sent.length, 2, 'the run goes on to the next request');
     assert.deepEqual(r.progress, [[10, 12], [12, 12]]);
-    assert.deepEqual(r.refusals, [{ email: 'p11@x.test', error: 'Already a member.' }]);
+    assert.deepEqual(r.refusals, [{ email: 'p11@x.test', error: 'Already a member.', maybeSent: false }]);
     assert.deepEqual(r.users.map(u => u.id), ['usr_srv', ...people.map((_, i) => `usr_r${i}`)], 'the roster as the server reads it again (round 2, I2) — never a row the client made up');
     assert.deepEqual(r.reads, ['/.netlify/functions/users'], 'the roster read again once, after the last request');
     assert.deepEqual(r.teams, [{ id: 't1', name: 'East', repIds: ['usr_10'] }], 'only the named rows join the team list');
@@ -9860,7 +9894,12 @@ test('Part 12 fix I: the receipt — sent unread is never failed, never clean, s
     assert.equal(describeReceipt(some, 'invitation', words), '1 invitation sent, up to 10 more sent — the answer could not be read; some may have been refused. 1 not sent.');
     assert.equal(describeReceipt({ ...emptyReceipt(), attempted: 1, unread: 1 }, 'invitation', words), '1 invitation sent — the answer could not be read.');
     // The Results' heading reads isClean / isPartial: "Some Invitations Sent", never "No Invitations Sent" over ones sent.
-    assert.ok(m.includes("(clean ? 'Invitations Sent' : partial ? 'Some Invitations Sent' : 'No Invitations Sent')"));
+    const heading = new Function('clean', 'partial', 'unsure', `return ${m.match(/\(clean \? 'Invitations Sent'[^)]*\)/)[0]};`), unsureOf = new Function('clean', 'partial', 'r', `return ${m.match(/const unsure = ([^;]+);/)[1]};`);
+    const headed = (r) => heading(isClean(r), isPartial(r), unsureOf(isClean(r), isPartial(r), r));
+    const mayHave = { ...emptyReceipt(), attempted: 1, maybe: 1 };   // §0.406: one that may have gone is not none sent
+    assert.deepEqual([headed(all), headed(mayHave), headed({ ...emptyReceipt(), attempted: 1, failed: 1 })], ['Some Invitations Sent', 'Invitations May Have Been Sent', 'No Invitations Sent']);
+    assert.match(describeReceipt(mayHave, 'invitation', words), /^No invitation is known to have been sent\. 1 may have been sent/);
+    assert.ok(m.includes("{ n: r.maybe,     label: isUsers ? 'may have been sent' : 'may have saved', color: T.warn, show: r.maybe > 0 },"), 'the tiles account for them');
     assert.ok(m.includes('const partial = isPartial(r);') && m.includes('const clean = isClean(r);'));
 });
 
@@ -10785,7 +10824,7 @@ const P12FXI2_TEAM_READ = "1 whose answer could not be read named a team — che
 test('Part 12 fix I2: the invitation import — after a request answered unread the roster is read again and set, so the import\'s duplicate check knows who was sent; no "reload" — RUN', async () => {
     const { userConflicts } = await import('../src/utils/userImport.js');
     const r = await p12fxI2Import({ invites: p12fxIPeople(12, 4), roster: onceOf(200, { users: P12FXI2_ROSTER }), posts: [
-        p12fxIUnreadable(), onceOf(201, { invited: [{ id: 'usr_10', email: 'p10@x.test', teamId: 't1' }], errors: [{ email: 'p11@x.test', error: 'x' }] }),
+        p12fxIUnreadable(), onceOf(201, { invited: [{ id: 'usr_10', email: 'p10@x.test', teamId: 't1' }], errors: [{ email: 'p11@x.test', error: 'x', maybeSent: false }] }),
     ] });
     assert.deepEqual(r.reads, [['/.netlify/functions/users', 'GET']], 'REGRESSION: the roster not read again after a request answered unread');
     assert.deepEqual(r.users, P12FXI2_ROSTER, 'REGRESSION: the duplicate check left blind to who was sent');
@@ -11789,14 +11828,14 @@ test('Part 12 fix I3: the invitation import — a roster read again that lands c
     const words = new Function(`return ${lit[1]};`)();
     // p0..p9 the first request (answered unread; p0, p4, p8 name East), p10 sent and p11 refused by the second.
     const r = await p12fxI2Import({ invites: p12fxIPeople(12, 4), roster: onceOf(200, { users: P12FXI3_ROSTER }), posts: [
-        p12fxIUnreadable(), onceOf(201, { invited: [{ id: 'usr_10', email: 'p10@x.test', teamId: 't1' }], errors: [{ email: 'p11@x.test', error: 'x' }] }),
+        p12fxIUnreadable(), onceOf(201, { invited: [{ id: 'usr_10', email: 'p10@x.test', teamId: 't1' }], errors: [{ email: 'p11@x.test', error: 'x', maybeSent: false }] }),
     ] });
     const rc = r.out.receipt;
     // Moved in round 4 (I4): p0 and p1 (two of one request) are on the roster — invited by this import or before it.
     assert.deepEqual([rc.unread, rc.onRoster, rc.created, rc.failed, rc.error, rc.attempted], [2, 2, 1, 9, null, 12],
         'REGRESSION: a roster that landed left the ones sent unread at "up to" — or counted the ones not on it as sent');
     p12fxIInvariant(rc);
-    assert.deepEqual(r.out.refusals, [{ email: 'p11@x.test', error: 'x' },
+    assert.deepEqual(r.out.refusals, [{ email: 'p11@x.test', error: 'x', maybeSent: false },
         ...['p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'].map(p => ({ email: `${p}@x.test`, error: NOT_ON_ROSTER }))],
         'REGRESSION: the ones not on the roster named nowhere — the Admin cannot tell which to fix');
     assert.equal(describeReceipt(rc, 'invitation', words), '1 invitation sent, 2 on the roster — invited by this import or before it. 9 not sent.');
@@ -13697,7 +13736,7 @@ const P12FXG5_FLOORS = [
     ['tests/resize-targets.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/resize-targets.test.mjs', 'assert.ok(all.length >= ', [8], 'the 8 window listeners'],   // AnchoredMenu's one took the place of five menus' own; 12 since AI scoring batch 2B took the bulkScore listener out
     ['tests/rounded-scrollers.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
-    ['tests/sales-links.test.mjs', 'assert.ok(pins.length >= ', [33], 'the suites\' 33 "graded by the harness" pins'],   // 32 -> 33, §0.287
+    ['tests/sales-links.test.mjs', 'assert.ok(pins.length >= ', [57], 'the suites\' 57 "graded by the harness" pins'],   // 33 -> 57, §0.406 (Q118 A)
     ['tests/search-match.test.mjs', 'assert.ok(SRC.length > ', [241], 'the 242 sources under src/'],
     ['tests/self-profile.test.mjs', 'assert.ok(keys.size >= ', [11], 'the profile panel\'s 11 saved keys'],
     ['tests/settings-hygiene.test.mjs', 'assert.ok(resolved.length >= ', [7], 'users.mjs\'s 7 caller-name reads'],

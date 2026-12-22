@@ -71,6 +71,7 @@ const READS = /^(get|list)/;
 const call = (path) => new Proxy(function () {}, { get: (_, k) => (k === 'then' ? undefined : call([...path, k])), apply: (_, __, [a]) => {
     const name = String(path.at(-1));
     G.ops.push({ kind: READS.test(name) ? 'clerk-read' : 'clerk', table: name });
+    if (G.clerkCall) return Promise.resolve().then(() => G.clerkCall(name, a));   // what Clerk answers, call by call, when a suite says (§0.406)
     if (name === 'getUser' && G.clerkUser) return Promise.resolve(G.clerkUser);   // who signs in, when a suite names them
     const orgs = name === 'getOrganizationMembershipList' && a?.userId ? (G.clerk || {})[a.userId] || [] : [];
     return Promise.resolve({ data: orgs.map((id) => ({ organization: { id }, role: 'org:member' })), totalCount: orgs.length });

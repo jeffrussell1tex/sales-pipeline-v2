@@ -185,28 +185,27 @@ test("T5 — users.mjs: a member's team is asked where a write names one anew �
     once(u, PIN_SPEC);
     // The create: no quota keys, no pins; the name decided, then the team asked — before the write.
     order(between(u, "            const createRole = data.userType || data.role || 'User';", "        if (event.httpMethod === 'PUT' && event.queryStringParameters?.quotas === 'true') {"),
-        ind(16, 'for (const k of QUOTA_KEYS) delete data[k];'), ind(16, 'delete data.pinnedReports;'),
+        ind(16, 'delete data.quotaPlans;'), ind(16, 'delete data.pinnedReports;'),
         ind(16, 'const clean = withRole(sanitize({ ...data, status: null, active: true, id: newUserId(), clerkUserId: null }), createRole);'),
-        ind(16, 'if (newNameTaken) return nameTaken(newNameTaken);'), ind(16, 'const teamed = await checkLinks(TEAM_LINK, data, null, orgId);'),
+        ind(16, 'if (newNamed) return newNamed;'), ind(16, 'const teamed = await checkLinks(TEAM_LINK, data, null, orgId);'),
         ind(16, ONE('teamed')), ind(16, 'const result = await upsertUser(clean);'));
     // The invitation: the batch's teams read once; a new member's team refused before Clerk is called; the race's store
     // asks the same read.
     order(between(u, "            if (data.action === 'invite') {", "            const createRole = data.userType || data.role || 'User';"),
         ind(16, 'const roster = await memberNamesOf(orgId);'), ind(16, "const liveTeams = await liveIdsInOrg('team', invites.map((i) => i?.teamId), orgId);"),
-        ind(16, 'for (const invite of invites) {'), ind(20, 'if (newRow && !rowName) { errors.push({ email, error: nameTakenMessage(givenName || localPart) }); continue; }'),
+        ind(16, 'for (const invite of invites) {'), ind(20, 'if (newRow && !rowName) { refuse(email, nameTakenMessage(givenName || localPart)); continue; }'),
         ind(20, "if (newRow && invite.teamId != null && invite.teamId !== '') {"),
-        ind(24, "if (typeof invite.teamId !== 'string') { errors.push({ email, error: NOT_AN_ID, field: 'teamId' }); continue; }"),
-        ind(24, "if (!liveTeams.has(invite.teamId)) { errors.push({ email, error: notInOrg('team'), field: 'teamId' }); continue; }"),
-        ind(20, "if (userRole !== 'Admin') {"), ind(20, 'try {'), ind(24, 'await clerk.organizations.createOrganizationInvitation({'),
+        ind(24, "if (typeof invite.teamId !== 'string') { refuse(email, NOT_AN_ID, { field: 'teamId' }); continue; }"),
+        ind(24, "if (!liveTeams.has(invite.teamId)) { refuse(email, notInOrg('team'), { field: 'teamId' }); continue; }"),
+        ind(20, 'try {'), ind(24, "if (userRole !== 'Admin') {"), ind(24, 'await clerk.organizations.createOrganizationInvitation({'),
         ind(32, "teamId:    (typeof invite.teamId === 'string' && liveTeams.has(invite.teamId)) ? invite.teamId : null,"));
     // The PUT: the stored pins kept on the built row; the team asked over the STORED team, after the access branch.
     order(between(u, "        if (event.httpMethod === 'PUT') {", "        if (event.httpMethod === 'DELETE') {"),
-        ind(16, 'if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;'),
-        ind(16, 'clean.profile = { ...clean.profile, pinnedReports: Array.isArray(before?.profile?.pinnedReports) ? before.profile.pinnedReports : null };'),
-        ind(16, 'if (before && wasActive !== nowActive) {'), ind(20, "clean.profile = { ...clean.profile, status: nowActive ? (before.clerkUserId ? 'Active' : 'Invited') : 'Deactivated' };"),
+        ind(16, 'const clean = sanitize(mergeForUpdate(data, before));'),   // keeps the pins as stored (OWN_KEYS, §0.406 — run in tests/member-field-writes.test.mjs MF5)
+        ind(16, 'if (wasActive !== nowActive) {'), ind(20, "clean.profile = { ...clean.profile, status: nowActive ? (before.clerkUserId ? 'Active' : 'Invited') : 'Deactivated' };"),
         ind(16, 'const teamed = await checkLinks(TEAM_LINK, data, { teamId: before?.profile?.teamId ?? null }, orgId);'),
-        ind(16, ONE('teamed')), ind(16, 'const putNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);'),
-        ind(16, 'const result = await upsertUser(clean, { updateOnly: true });'));
+        ind(16, ONE('teamed')), ind(16, "const putNamed = 'name' in set && await nameRefused(clean.name, data.id);"),
+        ind(16, 'const result = await saveMember(data.id, set);'));
     assert.ok(!u.includes('put a member on a team'), "D7(a)'s dropped refusal words are not built in — the rule itself (a Manager may put a rep on any team of the org, no 403: Jeff, 16 Oct, \"No, leave it\") is tests/integration/member-links.itest.mjs's \"CREATE (Manager): any team of this org's list stands\" and \"PUT (Manager): a rep's team of this org stands\"");
     // The stored pins are kept on the row the PUT builds, never by dropping them from the body (the review): only the
     // create drops them — a PUT that did would make an Admin's { id, active, pinnedReports } the Deactivate request
@@ -214,12 +213,12 @@ test("T5 — users.mjs: a member's team is asked where a write names one anew �
     assert.equal(u.split('\n').filter((l) => l.trim() === 'delete data.pinnedReports;').length, 1,
         "REGRESSION: a PUT drops the pins from its body — an Admin's { id, active, pinnedReports } deactivates the member");
     // The member's own save: a pin named anew asked over the pins the row holds, read in the org, before the write.
-    order(between(u, 'const own  = { id: data.id, ...pickSelfEditable(data) };', 'invalidateRoster(orgId);'),
-        ind(12, 'const clean = withRole(sanitize({ ...(await mergeForUpdate(own)), userType: storedRole }), storedRole);'),
+    order(between(u, 'const own  = { id: data.id, ...pickSelfEditable(data) };', 'const saved = await saveMember(data.id, set);'),
+        ind(12, 'const clean = sanitize(mergeForUpdate(own, mine, { own: true }));'),
         ind(12, "if ('pinnedReports' in own) {"),
         ind(16, 'const [stored] = await db.select({ profile: users.profile }).from(users).where(and(eq(users.orgId, orgId), eq(users.id, data.id)));'),
         ind(16, 'const pinned = await checkLinks(PIN_LINKS, own, { pinnedReports: stored?.profile?.pinnedReports ?? null }, orgId);'),
-        ind(16, ONE('pinned')), ind(12, '}'), ind(12, 'const selfNameTaken = nameRefusal(await memberNamesOf(orgId), clean.name, data.id);'));
+        ind(16, ONE('pinned')), ind(12, '}'), ind(12, "const selfNamed = 'name' in set && await nameRefused(clean.name, data.id);"));
 });
 
 // ── the screens — pinned ────────────────────────────────────────────────────

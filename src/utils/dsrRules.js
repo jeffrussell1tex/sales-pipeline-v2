@@ -36,6 +36,10 @@ export const COMPLETE_DELETES_NOTHING = 'Marking it Completed records that it is
 /** A member of this workspace holds the address: the erasure is not marked completed. */
 export const memberHoldsWords = (address) => `${address} is a member of this workspace — remove them first.`;
 
+/** And the other way round (state §0.406; Jeff, 15 Dec, Q48: "A"): no member at an address a completed erasure covers. */
+export const erasedMemberWords = (address) => `${address} is covered by a completed erasure request in Settings → Data, so no member can have it. Use a different email address.`;
+export const ERASED_SIGN_IN_WORDS = 'Your email address is covered by a completed erasure request in this organization, so you cannot be added to it. Ask an Admin of the organization.';
+
 /** The records here that still hold the address, once the erasure is completed (n > 0). */
 export const stillHeldWords = (n) => `${n} record${n === 1 ? ' here still holds' : 's here still hold'} this address — every new backup and every export leave ${n === 1 ? 'it' : 'them'} out; delete ${n === 1 ? 'it' : 'them'} yourself.`;
 

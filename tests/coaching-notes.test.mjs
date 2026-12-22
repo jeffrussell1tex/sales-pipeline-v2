@@ -163,7 +163,7 @@ test('a mark is merged in the write\'s own SQL onto the marks the row holds then
 
 test('users.mjs stamps team_joined_at when a rep\'s team changes, and the settings blob is no longer Manager-writable', () => {
     const u = read('netlify/functions/users.mjs');
-    assert.ok(u.includes("if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;"), 'the stamp');
+    assert.ok(u.includes("if (nextTeam !== held.profile.teamId) set.teamJoinedAt = nextTeam ? new Date() : null;"), 'the stamp');   // moved in §0.406 (a save writes what it changes); run in tests/member-field-writes.test.mjs
     assert.ok(u.includes('teamJoinedAt:  row.teamJoinedAt || null,'), 'flatten exposes it');
     const s = read('netlify/functions/settings.mjs');
     assert.doesNotMatch(s, /managerNote/, 'the §0.79 carve-out is retired');

@@ -6,12 +6,8 @@ import { T } from '../../tokens.js';
 
 import { ROLE_OPTIONS as ROLES } from '../../utils/roles.js';
 
-// The one list the server checks (src/utils/roles.js). This modal carried its own
-// copy, and Technician was once missing from it, so any Technician opened here
-// displayed as "Admin" — a <select> whose value matches no option falls back to
-// the first one.
+// The one list the server checks (src/utils/roles.js), never a copy of its own.
 const ROLE_OPTIONS = ROLES.map(o => ({ value: o.value, label: `${o.label} — ${o.desc}` }));
-const KNOWN_ROLES = ROLE_OPTIONS.map(o => o.value);
 
 // A notification switch — at module scope (state §0.366's rider; the house rule: never a component inside a component),
 // its data as props. Defined in the notifications tab's render, it was a new component each render: React unmounted and
@@ -41,11 +37,12 @@ const Toggle = ({ label, desc, checked, onChange }) => (
     </div>
 );
 
-export default function UserModal({ user, settings: settingsProp, onClose, onSave, errorMessage, errorField = null, onDismissError, saving }) {
+// A new member only: a member's edit is Settings → Users' profile page (state §0.406; Jeff, 15 Dec, Q42 A).
+export default function UserModal({ settings: settingsProp, onClose, onSave, errorMessage, errorField = null, errorUnknown = false, onDismissError, saving }) {
     // Always use context settings to ensure territories/teams/verticals are current
     const { settings: contextSettings, escapeBlocked } = useApp();
     const settings = contextSettings || settingsProp;
-    const [formData, setFormData] = useState(user || {
+    const [formData, setFormData] = useState({
         prefix: '', firstName: '', middleName: '', lastName: '', suffix: '', nickName: '',
         name: '', title: '', company: '', department: '', workLocation: '',
         email: '', personalEmail: '', phone: '', mobile: '',
@@ -53,12 +50,6 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
         address: '', city: '', state: '', zip: '', country: '',
         homeAddress: '', notes: ''
     });
-    // On CREATE this select genuinely sets the new roster row's role. On EDIT it
-    // did nothing at all: users.mjs PUT deliberately preserves the stored role
-    // (roleOf) and never takes one from the body, because a role that changes here
-    // and not in Clerk changes nothing the server enforces. It rendered, it
-    // accepted a choice, and it discarded it silently — so on edit it now says so.
-    const isExistingUser = !!(user && user.id);
     const [activeUserTab, setActiveUserTab] = useState('primary');
     // The Notes box clips its textarea, so the textarea's own focus ring (index.css .form-group) would be cut off: the box draws it.
     const [notesFocused, setNotesFocused] = useState(false);
@@ -122,7 +113,7 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                      onClick={e => e.stopPropagation()}>
                     <div style={{ background: T.surface, borderRadius: '12px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', padding: '2rem', maxWidth: '420px', width: '90%', textAlign: 'center' }}>
                         <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: `${T.danger}14`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem', fontSize: '1.5rem' }}>⚠️</div>
-                        <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.0625rem', fontWeight: '700', color: T.ink }}>Failed to Save User</h3>
+                        <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.0625rem', fontWeight: '700', color: T.ink }}>{errorUnknown ? 'May have been saved — reload to see' : 'Not saved'}</h3>
                         <p style={{ margin: '0 0 1.5rem', fontSize: '0.875rem', color: T.inkMid, lineHeight: 1.6 }}>{errorMessage}</p>
                         <button
                             onClick={onDismissError}
@@ -135,7 +126,7 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
             {/* The window clips and the box inside it scrolls, so the scrollbar keeps the rounded corners (state §0.213).
                 The resize handles sit in that box, beside its scrollbar — in the window they would lie over its arrows. */}
             <div style={{ height: '100%', overflowY: 'auto', padding: '1.5rem', position: 'relative' }}>
-                <h2 {...dragHandleProps} style={{ ...dragHandleProps.style, marginBottom: '1rem' }}>{user ? 'Edit User' : 'New User'}</h2>
+                <h2 {...dragHandleProps} style={{ ...dragHandleProps.style, marginBottom: '1rem' }}>New User</h2>
 
                 <div style={{ display: 'flex', background: T.surface2, borderRadius: '6px', padding: '3px', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '2px' }}>
                     <button type="button" onClick={() => setActiveUserTab('primary')} style={tabBtnStyle(activeUserTab === 'primary')}>Primary Info</button>
@@ -173,21 +164,13 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                         <div className="form-group"><label>Personal Email</label><input type="email" value={formData.personalEmail || ''} onChange={e => handleChange('personalEmail', e.target.value)} /></div>
                         <div className="form-group"><label>Work Phone</label><input type="tel" value={formData.phone || ''} onChange={e => handleChange('phone', e.target.value)} /></div>
                         <div className="form-group"><label>Mobile</label><input type="tel" value={formData.mobile || ''} onChange={e => handleChange('mobile', e.target.value)} /></div>
-                        <div className="form-group"><label>Territory</label>
-                            <div style={{ padding: '0.5rem 0.75rem', border: `1px solid ${T.border}`, borderRadius: '6px', background: T.surface2, fontSize: '0.875rem', color: formData.territory ? T.ink : T.inkMuted, minHeight: '36px', display: 'flex', alignItems: 'center' }}>
-                                {formData.territory ? `📍 ${formData.territory}` : 'Assigned via Team Builder'}
+                        {['Territory', 'Team', 'Vertical'].map(label => (
+                        <div key={label} className="form-group"><label>{label}</label>
+                            <div style={{ padding: '0.5rem 0.75rem', border: `1px solid ${T.border}`, borderRadius: '6px', background: T.surface2, fontSize: '0.875rem', color: T.inkMuted, minHeight: '36px', display: 'flex', alignItems: 'center' }}>
+                                Assigned via Team Builder
                             </div>
                         </div>
-                        <div className="form-group"><label>Team</label>
-                            <div style={{ padding: '0.5rem 0.75rem', border: `1px solid ${T.border}`, borderRadius: '6px', background: T.surface2, fontSize: '0.875rem', color: formData.team ? T.ink : T.inkMuted, minHeight: '36px', display: 'flex', alignItems: 'center' }}>
-                                {formData.team ? `👥 ${formData.team}` : 'Assigned via Team Builder'}
-                            </div>
-                        </div>
-                        <div className="form-group"><label>Vertical</label>
-                            <div style={{ padding: '0.5rem 0.75rem', border: `1px solid ${T.border}`, borderRadius: '6px', background: T.surface2, fontSize: '0.875rem', color: formData.vertical ? T.ink : T.inkMuted, minHeight: '36px', display: 'flex', alignItems: 'center' }}>
-                                {formData.vertical ? `🏭 ${formData.vertical}` : 'Assigned via Team Builder'}
-                            </div>
-                        </div>
+                        ))}
                     </div>
                     )}
 
@@ -203,24 +186,9 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                             </p>
                             <div className="form-group" style={{ marginBottom: 0 }}>
                                 <label>User Type / Role*</label>
-                                <select value={formData.userType || 'User'} onChange={e => setFormData(prev => ({ ...prev, userType: e.target.value }))} disabled={isExistingUser} required>
-                                    {/* An unrecognised stored value is shown as itself. Without this the
-                                        control silently displays the first option instead, so a user
-                                        stored as `member` reads as "Admin". */}
-                                    {!KNOWN_ROLES.includes(formData.userType || 'User') && (
-                                        <option value={formData.userType} disabled>
-                                            {formData.userType} &mdash; not an Accelerep role
-                                        </option>
-                                    )}
+                                <select value={formData.userType || 'User'} onChange={e => setFormData(prev => ({ ...prev, userType: e.target.value }))} required>
                                     {ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                                 </select>
-                                {isExistingUser && (
-                                    <div style={{ fontSize: '0.6875rem', color: T.inkMid, marginTop: '0.375rem', lineHeight: 1.5 }}>
-                                        Roles are stored in Clerk, so changing one here would update the roster
-                                        without changing what the server enforces. Change it in
-                                        <strong> Settings &rarr; People &amp; Teams &rarr; {formData.name || 'this user'}</strong>.
-                                    </div>
-                                )}
                             </div>
                         </div>
                         <div style={{ padding: '0.875rem 1rem', background: `${T.info}14`, borderRadius: '8px', border: `1px solid ${T.info}14`, fontSize: '0.75rem', color: T.info, lineHeight: 1.6 }}>
@@ -331,7 +299,7 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                                 </div>
 
                                 <div style={{ fontSize: '0.75rem', color: T.inkMuted, marginTop: '0.75rem', lineHeight: 1.5 }}>
-                                    SMS is sent via Twilio. Standard carrier messaging rates may apply. These settings are saved when you click Save/Update.
+                                    SMS is sent via Twilio. Standard carrier messaging rates may apply. These settings are saved when you click Create.
                                 </div>
                             </div>
                         );
@@ -341,7 +309,7 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
                         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
                         <button type="submit" className="btn" disabled={saving} style={{ opacity: saving ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             {saving && <span style={{ width: '14px', height: '14px', border: '2px solid rgba(255,255,255,0.4)', borderTopColor: T.surface, borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
-                            {saving ? 'Saving…' : (user ? 'Save' : 'Create')}
+                            {saving ? 'Saving…' : 'Create'}
                         </button>
                     </div>
                 </form>

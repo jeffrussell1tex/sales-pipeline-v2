@@ -174,7 +174,7 @@ test('users-sync neither reads nor writes a role (§0.163): an existing row keep
     const code = sync.replace(/^\s*\/\/.*$/gm, '');
     assert.ok(!/publicMetadata\s*\?*\.\s*role/.test(code), 'REGRESSION: users-sync reads Clerk\'s user-level role again');
     assert.ok(!/mirrorRoleOf/.test(code), 'the mirror rule is gone');
-    const lookup = sync.indexOf('const existing = dbByClerkId.get(clerkUserId) || dbByEmail.get(email);');
+    const lookup = sync.indexOf('const existing = dbByClerkId.get(clerkUserId) || addresses.map(');
     const role = sync.indexOf("const role = 'User';");
     assert.ok(lookup > -1 && role > lookup, 'a new row is a rep');
     assert.equal((sync.match(/const existing = /g) || []).length, 1, 'one lookup');
@@ -205,8 +205,6 @@ test('the role SELECTs cannot silently present an unmatched value as the first o
     assert.match(detail, /const RoleSelect = /, 'UsersDetail must route role selects through RoleSelect');
     assert.ok(!/<select[^>]*value=\{(form|r)\.role/.test(detail),
         'a raw <select> is bound to a role again — use RoleSelect');
-    assert.match(read('src/components/modals/UserModal.jsx'), /KNOWN_ROLES\.includes/,
-        'UserModal must render an unrecognised stored role as itself');
 });
 
 test('the invite rows are seeded with a role VALUE, never a display label', () => {

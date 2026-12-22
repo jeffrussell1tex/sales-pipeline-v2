@@ -1,0 +1,38 @@
+// _memberAddress.mjs — the address a member may hold (state §0.406). One member an address of the org, whatever its
+// capitals (the unique index reads them apart); and none at an address a completed erasure of the org covers (Jeff, 15 Dec,
+// Q48: "A"), as Mark complete refuses an erasure an active member holds (export-dsr.mjs): an active member's records are
+// never left out of a backup or an export. Both sides are read by the erasure rule (backupRestore.js, §0.341). A read that
+// fails throws.
+import { db } from '../../db/index.js';
+import { users, dsrQueue } from '../../db/schema.js';
+import { and, eq } from 'drizzle-orm';
+import { membersAt } from './_lib.mjs';
+import { erasedEmailsOf, activeAddressesOf } from '../../src/utils/backupRestore.js';
+import { erasedMemberWords } from '../../src/utils/dsrRules.js';
+
+export const EMAIL_TAKEN = 'A user with that email address already exists in this organization. Please use a different email.';
+
+export const erasedAddresses = async (orgId) => erasedEmailsOf(await db
+    .select({ type: dsrQueue.type, status: dsrQueue.status, subject: dsrQueue.subject }).from(dsrQueue)
+    .where(and(eq(dsrQueue.orgId, orgId), eq(dsrQueue.type, 'erasure'), eq(dsrQueue.status, 'completed'))));
+
+const addressesOf = ({ email, personalEmail } = {}) => activeAddressesOf([{ email, profile: { personalEmail }, active: true }]);
+
+/**
+ * A member's create or save refused in words, else null: { error, field }. An address the row (`id`, in the org) holds
+ * already is never asked again; a Reactivate (`turnedOn`) names none, and is asked both the row holds against the erasures.
+ */
+export async function addressRefusal(orgId, data, id = null, turnedOn = false) {
+    const names = 'email' in data || 'personalEmail' in data;
+    if (!names && !turnedOn) return null;
+    const [row] = id ? await db.select({ email: users.email, profile: users.profile }).from(users)
+        .where(and(eq(users.id, id), eq(users.orgId, orgId))) : [];
+    const at = String(data.email ?? '').trim().toLowerCase();
+    if (at && at !== row?.email?.toLowerCase() && (await membersAt(orgId, at)).some((r) => r.id !== id)) return { error: EMAIL_TAKEN, field: 'email' };
+    const stored = addressesOf({ email: row?.email, personalEmail: row?.profile?.personalEmail });
+    const asked = names ? [...addressesOf(data)].filter((a) => !stored.has(a)) : [...stored];
+    if (!asked.length) return null;
+    const erased = await erasedAddresses(orgId);
+    const address = asked.find((a) => erased.has(a));
+    return address ? { error: erasedMemberWords(address), field: names && !addressesOf({ email: data.email }).has(address) ? 'personalEmail' : 'email' } : null;
+}

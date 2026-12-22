@@ -246,8 +246,8 @@ export default function AppHeader({
     // map): currentUser is the profile's name, and Home, Reports and a Manager's reps list
     // find "me" in settings.users by it, so a First/Last rename reaches the header and the
     // roster at once. Records keep the name they were saved with (a deal's salesRep).
-    // The member's own saves go one after the other: the server writes the whole row from its own read, so of two at
-    // once the later write put the other's fields back.
+    // The member's own saves go one after the other: the server merges the fields each names (state §0.406), so two
+    // presses of one field — the alert switches are one value — land in the order they were made.
     const turnRef = useRef(Promise.resolve());
     const takeTurn = () => {
         const before = turnRef.current;

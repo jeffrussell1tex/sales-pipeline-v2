@@ -369,19 +369,19 @@ test('RENDERED (rider): the member window marks Work Email only when the refusal
         if (!hadWindow) globalThis.window = { innerWidth: 1280, innerHeight: 800 };
         try {
             return renderToStaticMarkup(createElement(AppProvider, { value: { settings: { users: [] }, escapeBlocked: () => false } },
-                createElement(UserModal, { user: { id: 'usr_a', name: 'Ann Rep', email: 'ann@x.test' }, onClose: none, onSave: none, onDismissError: none, errorMessage: 'Not saved.', errorField })));
+                createElement(UserModal, { onClose: none, onSave: none, onDismissError: none, errorMessage: 'Not saved.', errorField })));
         } finally { if (!hadWindow) delete globalThis.window; }
     };
-    const emailInput = (html) => html.slice(html.lastIndexOf('<input', html.indexOf('value="ann@x.test"')), html.indexOf('>', html.indexOf('value="ann@x.test"')) + 1);
+    const emailInput = (html) => /<label>Work Email<\/label>(<input[^>]*>)/.exec(html)[1];
     assert.match(emailInput(draw('email')), /border-color/, 'the email refused: marked');
     for (const f of ['name', null, undefined]) assert.doesNotMatch(emailInput(draw(f)), /border-color/, `REGRESSION: a refusal of ${f} marked the email red`);
 });
 
-test('WIRING (rider): the field a member save was refused on reaches the window — useUserHandlers keeps it, App and ModalLayer hand it on', () => {
+test('WIRING (rider): the field a member save was refused on, and whether it may have saved (§0.406), reach the window — useUserHandlers keeps them, App and ModalLayer hand it on', () => {
     const h = code('src/hooks/useUserHandlers.js');
     assert.ok(h.includes('setUserModalErrorField(') && h.includes('userModalErrorField'), 'kept and returned');
-    assert.ok(code('src/components/layout/ModalLayer.jsx').includes('errorField={userModalErrorField}'));
-    assert.ok(code('src/App.jsx').includes('userModalErrorField'));
+    assert.ok(code('src/components/layout/ModalLayer.jsx').includes('errorField={userModalErrorField}\n                    errorUnknown={userModalErrorUnknown}'));
+    assert.equal(code('src/App.jsx').split('userModalErrorField, userModalErrorUnknown,').length - 1, 2, 'taken from the hook, put on the context');
 });
 
 // ── The prove run's survivors (§0.366): each closed by a behaviour where one can be run, else the line read whole ──

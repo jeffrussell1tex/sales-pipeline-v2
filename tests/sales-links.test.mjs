@@ -863,8 +863,8 @@ test("the suites: every suite's 'graded by the harness' pin reads the SUITES val
             pins.push({ f, src, line: src.slice(from, src.indexOf('\n', hit.index)).trim() });
         }
     }
-    // 33 since §0.287 (23 Nov): re-measured; at 32 one pin could go unseen.
-    assert.ok(pins.length >= 33, `the scan finds the suites' pins — seventeen since §0.211 (a scan that finds none proves nothing): ${pins.length}`);
+    // Its count, raised by the batch that adds a pin (§0.406; Jeff, 15 Dec, Q118 A) — below it, a pin could go unseen.
+    assert.ok(pins.length >= 57, `the scan finds the suites' pins (a scan that finds none proves nothing): ${pins.length}`);
     for (const { f, src, line } of pins) {
         assert.equal(line, `assert.ok(suites.includes('tests/${f}'), 'SUITES runs this file');`, `${f}: its own path, looked for in the SUITES value`);
         assert.ok(src.includes(SUITES_PARSE), `${f}: suites is the SUITES line's value, split on spaces`);

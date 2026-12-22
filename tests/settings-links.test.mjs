@@ -373,13 +373,13 @@ test('S15 — _links.mjs: the team names read in this org (its list alone); a re
     assert.ok(rm.includes('for (let tries = 0; tries < 3; tries++) {'), 'three tries at most');
     assert.ok(rm.includes(".where(eq(settings.orgId, orgId));"), 'the lists of this org');
     assert.ok(rm.includes('const cleanable = !!row && !!row.extra && typeof row.extra === \'object\' && !Array.isArray(row.extra);'));
-    assert.ok(rm.includes('if (!ran) removed = await removal;\n            return { removed, lists: {}, revs: {} };'), 'nothing to clean: the removal alone, run once');
+    assert.ok(rm.includes('if (!ran) [removed] = await db.batch([removal, unmanaged]);\n            return { removed, lists: {}, revs: {} };'), 'no list to clean: the removal and the managers (§0.406), run once');
     // The lists written with new revision tokens, answered (state §0.224): a tab that loaded them before is refused.
     assert.ok(rm.includes('const newRevs = revsMinted(Object.keys(patch), mintRev);\n        const write = db.update(settings).set({ extra: extraPatched(patch, newRevs) })'), 'REGRESSION: the lists written with no new token — a stale tab passes');
     assert.ok(rm.includes("sql`${settings.extra}->'teams' is not distinct from (${row.asRead}::jsonb)->'teams'`"), 'REGRESSION: a teams save landing between the read and the write is put back');
     assert.ok(rm.includes("sql`${settings.extra}->'territories' is not distinct from (${row.asRead}::jsonb)->'territories'`"));
     assert.ok(rm.includes("and(eq(settings.orgId, orgId), eq(settings.id, row.id), sql`jsonb_typeof(${settings.extra}) = 'object'`"));
-    assert.ok(rm.includes('else { [removed, landed] = await db.batch([removal, write]); ran = true; }'), 'the removal and the lists in one transaction');
+    assert.ok(rm.includes('else { [removed, , landed] = await db.batch([removal, unmanaged, write]); ran = true; }'), 'the removal and the lists in one transaction');
     assert.ok(rm.includes('if (ran) landed = await write;'), 'a later try writes the lists alone — the member is already removed');
     assert.ok(rm.includes('if (landed.length) return { removed, lists: patch, revs: newRevs };'));
     assert.ok(rm.includes('return { removed, lists: null, listsLeft: true, revs: {} };'));
@@ -392,14 +392,14 @@ test('S16 — users.mjs: a team\'s name paired with its id on the PUT (before th
     const lookup = between(u, 'const teamNameLookup = async (data, orgId) => {', '\n};');
     assert.ok(lookup.includes("if (typeof data?.teamId !== 'string' || !data.teamId) return () => undefined;"), 'REGRESSION: every save reads the teams list — or one naming no team throws');
     assert.ok(lookup.includes('return (teamId) => names.get(teamId);'), 'never a bare names.get (it loses its Map)');
-    const put = between(u, "if (event.httpMethod === 'PUT') {\n            const data = JSON.parse(event.body || '{}');", 'const putNameTaken');
+    const put = between(u, "if (event.httpMethod === 'PUT') {\n            const data = JSON.parse(event.body || '{}');", 'const result = await saveMember(');
     const at = (needle) => { const i = put.indexOf(needle); assert.ok(i > 0, needle); return i; };
     const order = [
-        'const [before] = await db.select({ profile: users.profile, active: users.active, clerkUserId: users.clerkUserId, team: users.team }).from(users)',
-        'const pairedTeam = teamPaired(data, { team: before?.team, teamId: before?.profile?.teamId }, await teamNameLookup(data, orgId));',
+        'const [before] = await db.select().from(users)',
+        'const pairedTeam = teamPaired(data, { team: before.team, teamId: before.profile?.teamId }, await teamNameLookup(data, orgId));',
         'if (pairedTeam) { clean.team = fitColumn(users.team, pairedTeam.team); clean.profile = { ...clean.profile, teamId: pairedTeam.teamId }; }',   // cut to its column since §0.335
-        'const prevTeam = before?.profile?.teamId || null, nextTeam = clean.profile?.teamId || null;',
-        'if (before && prevTeam !== nextTeam) clean.teamJoinedAt = nextTeam ? new Date() : null;',
+        'const nextTeam = clean.profile.teamId;',
+        'if (nextTeam !== held.profile.teamId) set.teamJoinedAt = nextTeam ? new Date() : null;',
     ].map(at);
     assert.deepEqual(order, [...order].sort((a, b) => a - b), 'REGRESSION: the pairing after the stamp — a name that unlinks the team keeps its join date');
     const create = between(u, "const createRole = data.userType || data.role || 'User';", 'const result = await upsertUser(clean);');
@@ -408,15 +408,15 @@ test('S16 — users.mjs: a team\'s name paired with its id on the PUT (before th
     assert.ok(u.includes('const teamNames = await teamNamesInOrg(orgId);'));
     assert.ok(u.includes("team:      (typeof invite.teamId === 'string' && liveTeams.has(invite.teamId) && teamNames.get(invite.teamId)) || invite.team || null,"), 'an invitation\'s team by the list\'s name');
     // The removals (Q9): the DELETE only for a member of this org, both ids; the revoke the row's; the clear every row's.
-    assert.ok(u.includes('const deletedOff = deletedRow\n                ? await removeWithLists(orgId, [deletedRow.id, deletedRow.clerkUserId], db.delete(users).where(and(eq(users.id, deletedRow.id), eq(users.orgId, orgId))))\n                : null;'),
+    assert.ok(u.indexOf('if (!deletedRow) {') > 0 && u.indexOf('if (!deletedRow) {') < u.indexOf('const deletedOff = await removeWithLists(orgId, [deletedRow.id, deletedRow.clerkUserId], db.delete(users).where(and(eq(users.id, deletedRow.id), eq(users.orgId, orgId))));'),
         'REGRESSION: a DELETE of another org\'s id edits this org\'s lists, or the Clerk id stays listed');
     // Each answer carries the lists' new tokens (state §0.224), so the screen that removed the member is not refused.
-    assert.ok(u.includes("body: JSON.stringify({ success: true, lists: deletedOff?.lists ?? {}, revs: deletedOff?.revs ?? {}, listsLeft: !!deletedOff?.listsLeft }) };"));
+    assert.ok(u.includes("body: JSON.stringify({ success: true, lists: deletedOff.lists ?? {}, revs: deletedOff.revs ?? {}, listsLeft: !!deletedOff.listsLeft }) };"));
     assert.ok(u.includes('revokedOff = await removeWithLists(orgId, [row.id], db.delete(users).where(and(eq(users.id, row.id), eq(users.orgId, orgId))));'));
     assert.ok(u.includes('lists: revokedOff?.lists ?? {}, revs: revokedOff?.revs ?? {}, listsLeft: !!revokedOff?.listsLeft'));
     assert.ok(u.includes('lists: clearedOff.lists ?? {}, revs: clearedOff.revs ?? {}, listsLeft: !!clearedOff.listsLeft'));
     assert.ok(u.includes('const leaving = await db.select({ id: users.id, clerkUserId: users.clerkUserId }).from(users).where(eq(users.orgId, orgId));'));
-    assert.ok(u.includes('const clearedOff = await removeWithLists(orgId, leaving.flatMap((u) => [u.id, u.clerkUserId]), db.delete(users).where(eq(users.orgId, orgId)).returning({ id: users.id }));'));
+    assert.ok(u.includes('const clearedOff = await removeWithLists(orgId, leaving.flatMap((u) => [u.id, u.clerkUserId]), db.delete(users).where(and(eq(users.orgId, orgId), inArray(users.id, leaving.map((u) => u.id)))).returning({ id: users.id }));'));
     assert.ok(u.includes('const deleted = clearedOff.removed;'), 'the clear\'s count is the delete\'s own');
     assert.equal((u.match(/await db\.delete\(users\)/g) || []).length, 0, 'REGRESSION: a removal outside removeWithLists — its ids stay on the lists');
     // Every removal of a member in any function file (the review, 2 Nov: however it is written) is the removal handed to
@@ -428,13 +428,12 @@ test('S16 — users.mjs: a team\'s name paired with its id on the PUT (before th
     for (const [f, l] of deletes) assert.ok(f === 'users.mjs' && l.includes('removeWithLists(orgId, '), `REGRESSION: a member removed outside removeWithLists — ${f}: ${l}`);
 });
 
-test('S17 — users-sync.mjs writes no team (J2): Clerk\'s user metadata is one value for every org a person is in', () => {
+test('S17 — users-sync.mjs writes no team (J2) and no territory (§0.406): Clerk\'s user metadata is one value for every org a person is in', () => {
     const y = code(read('netlify/functions/users-sync.mjs'));
-    assert.doesNotMatch(y, /publicMetadata\?\.team/, 'REGRESSION: the sync reads a team from Clerk again');
-    assert.doesNotMatch(y, /patch\.team\b/, 'REGRESSION: the sync fills a blank team');
-    assert.ok(y.includes('const territory = fitColumn(users.territory, cu.publicMetadata?.territory ?? null);'), 'the territory still (filed), cut to its column since §0.335');
+    assert.doesNotMatch(y, /publicMetadata/, 'REGRESSION: the sync reads a team or a territory from Clerk again');
+    assert.doesNotMatch(y, /patch\.(team|territory)\b/, 'REGRESSION: the sync fills a blank team or territory');
     const create = between(y, 'await db.insert(users).values({', '}).onConflictDoNothing();');
-    assert.doesNotMatch(create, /\bteam\b/, 'REGRESSION: a new row from Clerk carries a team with no id');
+    assert.doesNotMatch(create, /\bteam\b|\bterritory\b/, 'REGRESSION: a new row from Clerk carries a team with no id, or a territory');
 });
 
 test('S13 — the suites: this file is graded by the harness; the integration suite runs in test:int', () => {

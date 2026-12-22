@@ -95,7 +95,7 @@ const { handler: usersHandler } = await import('../../netlify/functions/users.mj
 const { handler: roleHandler } = await import('../../netlify/functions/user-role.mjs');
 const { handler: syncHandler } = await import('../../netlify/functions/users-sync.mjs');
 const { db } = await import('../../db/index.js');
-const { users, auditLog } = await import('../../db/schema.js');
+const { users, auditLog, dsrQueue } = await import('../../db/schema.js');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 const { eq, and, inArray } = await import('drizzle-orm');
 const { assertTestSchema } = await import('./_schema-guard.mjs');
@@ -120,6 +120,7 @@ const MANAGER_A = 'user_itest_orgrole_mgr_a';
 const cleanup = async () => {
     await db.delete(users).where(inArray(users.orgId, ORGS));
     await db.delete(auditLog).where(inArray(auditLog.orgId, ORGS));
+    await db.delete(dsrQueue).where(inArray(dsrQueue.orgId, ORGS));
 };
 
 before(async () => {
@@ -249,14 +250,35 @@ test('the first-load link: an address now held by ANOTHER Clerk user never hands
     await db.insert(users).values({ id: 'usr_itest_orgrole_moved', orgId: ORG_A, clerkUserId: FIRST, name: 'First Holder', email: 'moved@itest-orgrole.local', role: 'Manager', active: true, profile: { status: 'Active', mobile: '+15550009999' } });
     person(NEW, 'moved@itest-orgrole.local', 'New', 'Holder');
     const me = parse(await usersHandler(ev(tokenFor(NEW, ORG_A), 'GET', undefined, { me: 'true' })));
-    assert.equal(me.status, 200, JSON.stringify(me.body));
-    assert.equal(me.body.user, null, 'REGRESSION: another member\'s row is answered as the caller\'s own profile');
+    // Stopped, and told why, since §0.406 (Q49 A) — they used the app as a rep of nobody.
+    assert.deepEqual([me.status, me.body.code, me.body.user], [403, 'addressTaken', undefined], 'REGRESSION: another member\'s row is answered as the caller\'s own profile');
     const moved = await rowOf('usr_itest_orgrole_moved', ORG_A);
     assert.equal(moved.clerkUserId, FIRST, 'still the first holder\'s');
     assert.equal(moved.role, 'Manager');
     assert.equal(await rowByClerk(NEW, ORG_A), undefined, 'no row is made for the new holder — the address is the first holder\'s in this org');
     const enforced = await verifyAuth({ headers: { authorization: 'Bearer ' + tokenFor(NEW, ORG_A) } });
     assert.equal(enforced.userRole, 'User', 'the server enforces a rep with no row — nothing of the Manager\'s');
+});
+
+test('an address in any case is one member\'s, and a completed erasure\'s is no one\'s — this org\'s rows alone (§0.406)', async () => {
+    const CAP = 'user_itest_orgrole_cap', GONE = 'user_itest_orgrole_erased', at = 'erased@itest-orgrole.local';
+    await db.insert(users).values([
+        { id: 'usr_itest_orgrole_cap', orgId: ORG_A, clerkUserId: null, name: 'Cap Ital', email: 'Cap@Itest-OrgRole.local', role: 'User', active: false, profile: { status: 'Invited' } },
+        { id: 'usr_itest_orgrole_cap_b', orgId: ORG_B, clerkUserId: null, name: 'Cap Ital', email: 'cap@itest-orgrole.local', role: 'Admin', active: false, profile: { status: 'Invited' } },
+    ]);
+    await db.insert(dsrQueue).values({ id: 'dsr_itest_orgrole', orgId: ORG_A, subject: 'Er Ased <Erased@itest-orgrole.local>', type: 'erasure', status: 'completed', slaDeadline: new Date() });
+    person(CAP, 'cap@itest-orgrole.local', 'Cap', 'Ital');
+    person(GONE, at, 'Er', 'Ased');
+    const me = (who, org) => usersHandler(ev(tokenFor(who, org), 'GET', undefined, { me: 'true' })).then(parse);
+    assert.equal((await me(CAP, ORG_A)).body.user?.id, 'usr_itest_orgrole_cap', 'REGRESSION: a row stored with capitals is never linked');
+    assert.equal((await rowOf('usr_itest_orgrole_cap_b', ORG_B)).clerkUserId, null, 'the other org\'s row untouched');
+    const stopped = await me(GONE, ORG_A);
+    assert.deepEqual([stopped.status, stopped.body.code, await rowByClerk(GONE, ORG_A)], [403, 'erased', undefined]);
+    assert.equal((await me(GONE, ORG_B)).status, 200, 'the erasure is org A\'s');
+    const before = invitations.length;
+    const inv = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'POST', { action: 'invite', invites: [{ email: at, role: 'User' }] })));
+    assert.deepEqual([inv.status, inv.body.errors[0].maybeSent, invitations.length], [400, false, before], 'refused before Clerk is asked');
+    assert.equal(parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'PUT', { id: 'usr_itest_orgrole_cap', email: at }))).status, 409);
 });
 
 test('FIRST ADMIN: a fresh org\'s Clerk admin is its first Admin, once; Clerk\'s user-level Admin is not', async () => {
