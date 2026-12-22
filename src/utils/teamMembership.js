@@ -24,47 +24,53 @@ export function teamIdNamed(teams, name) {
 }
 
 // The teams with each member added to the list of the team its `teamId` names.
-// A member already listed, or naming no team, changes nothing; an untouched team
-// is the same object. `changed` says whether there is anything to save.
+// A member already listed, by app or Clerk id, or naming no team, changes nothing; an untouched team
+// is the same object. `changed` says whether there is anything to save. `named`: a member names a team;
+// `missing` (only when some): the members whose team the list does not have (state §0.408).
 export function teamsWithMembers(teams, members) {
     const joining = new Map();
     for (const m of members || []) {
         if (!m || !m.id || !m.teamId) continue;
         if (!joining.has(m.teamId)) joining.set(m.teamId, []);
-        joining.get(m.teamId).push(m.id);
+        joining.get(m.teamId).push(m);
     }
     let changed = false;
     const next = (teams || []).map((t) => {
         if (!t || typeof t !== 'object' || !joining.has(t.id)) return t;
         const listed = Array.isArray(t.repIds) ? t.repIds : [];
-        const added = joining.get(t.id).filter((id, i, all) => !listed.includes(id) && all.indexOf(id) === i);
+        const added = joining.get(t.id).filter((m, i, all) => !holdsMember(listed, m) && all.findIndex((x) => x.id === m.id) === i);
         if (!added.length) return t;
         changed = true;
-        return { ...t, repIds: [...listed, ...added] };
+        return { ...t, repIds: [...listed, ...added.map((m) => m.id)] };
     });
-    return { teams: next, changed };
+    const missing = [...joining].flatMap(([id, ms]) => (hasTeam(next, id) ? [] : ms));
+    return { teams: next, changed, named: joining.size > 0, ...(missing.length ? { missing } : {}) };
 }
+const hasTeam = (teams, id) => teams.some((t) => !!t && typeof t === 'object' && t.id === id);
 
-// The teams with `memberId` on the list of the team `teamId` names and on no other (state §0.211) — the member profile
-// page's team change, by id: off every other list, onto the new team's once; null takes the member off every list.
+// The teams with a member (their roster row) on the list of the team `teamId` names and on no other (state §0.211) — the
+// member profile page's team change and Assign: off every other list, by app or Clerk id (state §0.408), onto the new team's
+// once, by app id, where an entry of theirs stood; null takes the member off every list.
 // An old plain-string entry has no list and is left as it is; a team with no list gets one when it is the member's.
-// `changed` says whether there is anything to save; an untouched team is the same object.
-export function teamsWithMemberOn(teams, memberId, teamId) {
+// `changed` says whether there is anything to save; an untouched team is the same object. `missing` (only when so): no team
+// of the list is the one named — unchanged is then not "already on it".
+export function teamsWithMemberOn(teams, member, teamId) {
     let changed = false;
     const next = (teams || []).map((t) => {
-        if (!memberId || !t || typeof t !== 'object') return t;
+        if (!member?.id || !t || typeof t !== 'object') return t;
         const held = Array.isArray(t.repIds) ? t.repIds : [];
-        const on = held.includes(memberId);
+        const naming = held.filter((id) => namesMember(id, member)), rest = withoutMember(held, member);
         if (teamId && t.id === teamId) {
-            if (on) return t;
+            if (naming.length === 1 && naming[0] === member.id) return t;
             changed = true;
-            return { ...t, repIds: [...held, memberId] };
+            const at = naming.length ? held.indexOf(naming[0]) : held.length;
+            return { ...t, repIds: [...rest.slice(0, at), member.id, ...rest.slice(at)] };
         }
-        if (!on) return t;
+        if (!naming.length) return t;
         changed = true;
-        return { ...t, repIds: held.filter((id) => id !== memberId) };
+        return { ...t, repIds: rest };
     });
-    return { teams: next, changed };
+    return { teams: next, changed, ...(teamId && !hasTeam(next, teamId) ? { missing: true } : {}) };
 }
 
 // ── A team is one record (state §0.222 — batch 4b-3 of OPEN_ITEMS §1 item 1, step C; Jeff, 2 Nov: "Start please",
@@ -233,24 +239,39 @@ export function standsInTerritory(u, name, territories) {
 // team's id the list did not hold is left as they are (N12), and a rename is the server's (it renames every holder by
 // id — settings.mjs). A join goes only to a member the list holds by their app id, or one the Admin added in this
 // window — never one it holds only by a Clerk id it held when the window opened (the review, 2 Nov: a member moved off
-// the team elsewhere — the profile page moves by app id, N13 — keeps that entry, and a save of the team, a colour
-// change too, put them back on it). opened: the team as the window opened, null for a new team; saved: as saved.
-export function teamSaveMembers({ opened, saved, users }) {
+// the team elsewhere before §0.408 kept that entry — N13 — and a save of the team, a colour change too, put them back on it). opened: the team as the window opened, null for a new team; saved: as saved.
+export function teamSaveMembers({ opened, landed = [], unsure = new Set(), saved, users }) {
     const out = [];
     const onNow = (u) => holdsMember(saved?.repIds, u) || namesMember(saved?.managerId, u);
-    const onBefore = (u) => !!opened && (holdsMember(opened.repIds, u) || namesMember(opened.managerId, u));
+    // landed: the team as each landed save of this window left it (state §0.408) — a save after a member's refusal undoes what
+    // those wrote on the others' rows too; unsure: whose row's last answer proved nothing — sent again, whatever this copy says.
+    const before = [opened, ...landed].filter(Boolean);
+    const onBefore = (u) => before.some((t) => holdsMember(t.repIds, u) || namesMember(t.managerId, u));
     const byAppId = (u) => (Array.isArray(saved?.repIds) && saved.repIds.includes(u.id)) || saved?.managerId === u.id;
-    const placeMoved = !!opened && ((opened.territory || '') !== (saved?.territory || '') || (opened.vertical || '') !== (saved?.vertical || ''));
+    const placeMoved = before.some((t) => (t.territory || '') !== (saved?.territory || '') || (t.vertical || '') !== (saved?.vertical || ''));
     for (const u of users || []) {
         if (!u || !u.id || !saved) continue;
         const now = onNow(u);
-        if (now && u.teamId !== saved.id) {
-            if (byAppId(u) || !onBefore(u)) out.push({ u, body: { id: u.id, team: saved.name, teamId: saved.id, territory: saved.territory, vertical: saved.vertical } });
+        const on = u.teamId === saved.id;
+        if (now && (!on || unsure.has(u.id)) && (byAppId(u) || !onBefore(u))) {
+            out.push({ u, body: { id: u.id, team: saved.name, teamId: saved.id, territory: saved.territory, vertical: saved.vertical } });
         }
-        else if (!now && onBefore(u) && u.teamId === saved.id) out.push({ u, body: { id: u.id, team: '', teamId: '', territory: '', vertical: '' } });
-        else if (now && placeMoved) out.push({ u, body: { id: u.id, territory: saved.territory, vertical: saved.vertical } });
+        else if (!now && onBefore(u) && (on || unsure.has(u.id))) out.push({ u, body: { id: u.id, team: '', teamId: '', territory: '', vertical: '' } });
+        else if (now && on && placeMoved) out.push({ u, body: { id: u.id, territory: saved.territory, vertical: saved.vertical } });
     }
     return out;
+}
+
+// The teams list a team window saves, with each member that team holds by app id, its manager too, off every other list, by either id (state
+// §0.408): left on both, they were counted on both, and the old team's next save took them back. By app id alone, the ones
+// teamSaveMembers puts on the team — an old Clerk entry the window left as it was moves no one. An untouched team is the same object.
+export function joinedOnce(teams, { saved, users }) {
+    const joined = (users || []).filter((u) => (saved?.repIds || []).includes(u.id) || saved?.managerId === u.id);
+    return (teams || []).map((t) => {
+        if (!t || typeof t !== 'object' || t.id === saved?.id) return t;
+        const off = joined.filter((u) => holdsMember(t.repIds, u));
+        return off.length ? { ...t, repIds: off.reduce(withoutMember, t.repIds) } : t;
+    });
 }
 
 // The app's roster once a team's save landed (state §0.222): each member a save went to as the server answered it
@@ -265,6 +286,15 @@ export function rosterAfterTeamSave(users, answered, renamed) {
     });
 }
 
+// The roster with each member's team named as the teams list names it now, by id (state §0.408): the server renames every
+// holder of a renamed team, so a screen that takes the list takes the names. A team gone from the list leaves the name; a
+// roster not read stays so, and one with nothing to rename is the same array.
+export function rosterNamed(users, teams) {
+    if (!Array.isArray(users)) return users;
+    const rows = [...teamNamesOf(teams)].reduce((all, [id, name]) => rosterAfterTeamSave(all, null, { id, name }), users);
+    return rows.every((u, i) => u === users[i]) ? users : rows;
+}
+
 // The app's settings once a member's removal landed (state §0.222 — Q9: the member DELETE and an invitation's revoke
 // take the member's ids off the org's team and territory lists, and answer the lists as written): their row off the
 // roster, and those lists as the server wrote them — without them the same tab's next teams save would send the
@@ -274,14 +304,15 @@ export function rosterAfterTeamSave(users, answered, renamed) {
 // brings the token the server answered for it (`revs`), merged key by key into the copy's: with the list and not its
 // token, the same tab's next save of that list would be refused as stale against its own removal. A token for a list
 // it does not apply is never taken, and with none answered the copy's tokens are left as they are.
-// And the members who reported to them have no manager, as the server wrote (state §0.406).
+// And the members who reported to them have no manager, as the server wrote (state §0.406); a team list applied names its
+// members' teams (rosterNamed).
 export function settingsAfterRemoval(prev, removedId, answer) {
     const lists = answer && answer.lists && typeof answer.lists === 'object' ? answer.lists : {};
     const written = {};
     for (const key of ['teams', 'territories']) if (Array.isArray(lists[key])) written[key] = lists[key];
     const tokens = Object.fromEntries(Object.keys(written).filter((k) => typeof answer?.revs?.[k] === 'string').map((k) => [k, answer.revs[k]]));
-    return { ...prev, users: (prev?.users || []).filter((u) => !removedId || u?.id !== removedId)
-        .map((u) => (removedId && u?.managerId === removedId ? { ...u, manager: null, managerId: null } : u)), ...written, ...(Object.keys(tokens).length ? { revs: { ...(prev?.revs || {}), ...tokens } } : {}) };
+    return { ...prev, users: rosterNamed((prev?.users || []).filter((u) => !removedId || u?.id !== removedId)
+        .map((u) => (removedId && u?.managerId === removedId ? { ...u, manager: null, managerId: null } : u)), written.teams), ...written, ...(Object.keys(tokens).length ? { revs: { ...(prev?.revs || {}), ...tokens } } : {}) };
 }
 // What a removal says when a settings save landed at the same moment every time it tried to write the lists.
 export const REMOVAL_LISTS_LEFT = 'Removed, but the team and territory lists still name them — another settings save landed at the same moment. Reload to see the lists.';

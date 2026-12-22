@@ -18,7 +18,7 @@ import HouseDialog from '../ui/HouseDialog.jsx';
 import TaskAlertText from '../ui/TaskAlertText.jsx';
 // The member import's teams save (state §0.225): the one settings sender, with the list's token.
 import { addToSettingsList } from '../../Tabs/settings/shared/saveSettings.js';
-import { TEAMS_CHANGED_TWICE } from '../../utils/settingsRevs.js';
+import { TEAMS_CHANGED_TWICE, teamsGoneSaid } from '../../utils/settingsRevs.js';
 import {
     mergeReceipts, receiptFromInsert, receiptFromUpdate, isClean, ImportError, emptyReceipt, unreadOnRoster,
 } from '../../utils/importReceipt';
@@ -900,7 +900,8 @@ export default function ModalLayer() {
                         const added = await addToSettingsList('teams', (l) => teamsWithMembers(l, landed), { list: settings.teams, rev: settings.revs?.teams ?? null, setSettings });
                         if (!stillOrg(askedOrg)) return stopped();
                         if (added.twice) warning = TEAMS_CHANGED_TWICE;
-                        else if (!added.ok) warning = `The invitations went out, but the team list was not updated — ${added.error}`;
+                        else if (!added.ok) warning = added.unknown ? `The invitations went out. ${maybeSaid('The team list', 'updated', added.error)}` : `The invitations went out, but the team list was not updated — ${added.error}`;
+                        else if (added.missing) warning = teamsGoneSaid(added.missing);
                         // A roster that could not be read again: reload to see who was sent (the §0.249 review, round 2).
                         if (rosterWhy) warning = [warning, `The roster could not be read again — reload the page to see ${receipt.unread === 1 ? 'the invitation' : 'the invitations'} sent: ${rosterWhy}`].filter(Boolean).join(' ');
                         // The ones sent unread that named a team joined no team's list here (state §0.249) — said, never

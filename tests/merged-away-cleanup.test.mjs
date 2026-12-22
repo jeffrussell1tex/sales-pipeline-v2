@@ -52,6 +52,7 @@ import { dealDayOf, dealEventOf, whoseOf } from '../src/utils/historyEvents.js';
 import { historyListsOf } from '../src/utils/reportScope.js';
 import { runReport } from '../src/utils/reportQuery.js';
 import { contactsByAccount } from '../src/utils/mergeWindow.js';
+import { asHeld } from '../src/utils/columnFit.js';
 import { accountLinks, belongsToAccount, touchDayOf, taskDone } from '../src/utils/accountRecords.js';
 import { quoteRecipientOf } from '../src/utils/quoteRecipient.js';
 
@@ -789,7 +790,7 @@ test('C16 — Settings → Account segments and Industries count no merged-away 
         { id: 'acc_sub', name: 'Resinall - Site', parentAccountId: 'acc_resinall', accountSegment: 'SMB', verticalMarket: 'Chemicals' },
     ];
     for (const [file, memoName, extra, comp] of [
-        [`src/Tabs/settings/salesProcess/AccountSegmentsDetail.jsx`, 'segCounts', { tiers: [{ tier: 'SMB' }] }, 'SMB'],
+        [`src/Tabs/settings/salesProcess/AccountSegmentsDetail.jsx`, 'segCounts', { tiers: [{ tier: 'SMB' }], asHeld }, 'SMB'],
         [`src/Tabs/settings/salesProcess/IndustriesDetail.jsx`, 'counts', { industries: [{ k: 'Chemicals', subs: [] }] }, 'Chemicals'],
     ]) {
         const src = read(file);

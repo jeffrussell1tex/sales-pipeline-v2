@@ -12,8 +12,9 @@ import { heardRefusal, maybeSaid, writeRefusalOf, refusalError, unknownOf, lande
 import { T, eb, STATUS_STYLES } from '../shared/tokens.js';
 import { RCheck, UserAvatar } from '../shared/ui.jsx';
 // A teams save names the token of the list it read (state §0.225): one sender, the latest taken on a refusal.
-import { writeSettings, takeLatestSettings, addToSettingsList } from '../shared/saveSettings.js';
+import { writeSettings, takeLatestSettings, addToSettingsList, listToSend } from '../shared/saveSettings.js';
 import { revsAfter, TEAMS_CHANGED_TWICE, TEAM_MOVE_CHANGED, TEAM_MOVE_CHANGED_UNREAD } from '../../../utils/settingsRevs.js';
+import { teamsGoneSaid, TEAM_MOVE_UNREAD, TEAM_MOVE_GONE } from '../../../utils/settingsRevs.js';
 import { memberStatus, invitationEntries } from './memberStatus.js';
 import { INVITE_EXPIRY_DAYS } from '../../../utils/inviteExpiry.js';
 import { teamIdNamed, teamsWithMembers, teamsWithMemberOn } from '../../../utils/teamMembership.js';
@@ -290,6 +291,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             if (!stillOrg(askedOrg)) return;
             // An answer that proves nothing may have listed them (state §0.264): said so, never "was not updated".
             if (!added.ok) teamNote = added.twice ? ` ${TEAMS_CHANGED_TWICE}` : added.unknown ? ` ${maybeSaid('The team list', 'updated', added.error)}` : ` The team list was not updated — ${added.error}`;
+            else if (added.missing) teamNote = ` ${teamsGoneSaid(added.missing)}`;   // their team gone from the list (state §0.408)
             // Per-invite refusals come back in `errors` — with a 201 when some went
             // out. They were dropped, and the screen said "Sent!".
             if (mayHaveGone.length) {   // one of them may be in an inbox: another Send would email it again
@@ -1318,6 +1320,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
         let row = null;                  // the member as stored, once a request here has landed
         let move = listOwed ? { teamId: user.teamId || null } : null;   // the teams' lists to move: one owed from an earlier save, to the team the row names now, or this save's team
         let roleLanded = false, teamsNow = null, teamsRevs = null, owedNext = listOwed;
+        let latest = null;               // the settings, where this save read them again
         const missed = [];               // what did not land, in the server's words
         let refused = null, unsure = false;   // the pick the server refused; whether what was sent may have landed all the same
         // What a failure whose answer proves nothing may have saved (state §0.264, the unknown-save rule, Part 5).
@@ -1342,19 +1345,26 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
             // depend on nothing else, and writeSettings never throws, so no later request can leave a saved team unlisted.
             // The Manager box changes no team's manager (Jeff, 26 Oct: "Only who they report to") — the Teams page does.
             // A list another tab saved since this page loaded (state §0.225, J-B7): the latest is read and the move
-            // stays owed — the next Save makes it on that list, with its token.
+            // stays owed — the next Save makes it on that list, with its token. A copy that needs no change is read again
+            // first (listToSend, state §0.408): another tab may have moved them since.
             if (move) {
-                const { teams: moved, changed } = teamsWithMemberOn(settings.teams, user.id, move.teamId);
-                if (!changed) owedNext = null;
-                else {
-                    const rt = await writeSettings({ teams: moved }, { teams: settings.revs?.teams ?? null });
+                const moved = (list) => teamsWithMemberOn(list, user, move.teamId);
+                const to = await listToSend('teams', moved, { list: settings.teams, rev: settings.revs?.teams ?? null, setSettings });
+                if (!stillOrg(askedOrg)) return;
+                latest = to.latest;
+                let gone = !!to.made?.missing;   // no team of the list is the one moved to: off the others, and said
+                owedNext = null;
+                if (to.unread) { owedNext = move; missed.push(TEAM_MOVE_UNREAD); }
+                else if (to.made.changed) {
+                    const rt = await writeSettings({ teams: to.made.teams }, { teams: to.rev });
                     if (!stillOrg(askedOrg)) return;
-                    if (rt.ok) { teamsNow = moved; teamsRevs = rt.revs; owedNext = null; }
+                    if (rt.ok) { teamsNow = to.made.teams; teamsRevs = rt.revs; }
                     else if (rt.stale) {
-                        const latest = await takeLatestSettings(setSettings);
+                        latest = await takeLatestSettings(setSettings);
                         // The latest already holds the move (state §0.265): an earlier Save's list landed though its answer
                         // proved nothing — the refusal is the token it moved. Nothing is owed, nothing said.
-                        if (latest && !teamsWithMemberOn(latest.teams || [], user.id, move.teamId).changed) owedNext = null;
+                        const held = latest && moved(latest.teams);
+                        if (held && !held.changed) gone = !!held.missing;
                         else { owedNext = move; missed.push(latest ? TEAM_MOVE_CHANGED : TEAM_MOVE_CHANGED_UNREAD); }
                     }
                     // An answer that proves nothing may have moved them (state §0.264): said so, the move still owed — a
@@ -1363,6 +1373,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                     else if (rt.unknown) { owedNext = move; missed.push(`Saved, but the team list may have been updated — ${clause(rt.error)}. Save changes tries the list again.`); }
                     else { owedNext = move; missed.push(`Saved, but the team list was not updated \u2014 ${clause(rt.error)}. Save changes tries the list again.`); }
                 }
+                if (gone && !owedNext) missed.push(TEAM_MOVE_GONE);
             }
             // A role change goes to user-role.mjs, the one path that changes a
             // role: the PUT above keeps the stored one. The role is this org's
@@ -1429,10 +1440,11 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
         const named = { managerId: 'manager', teamId: 'team' }[refused];   // one picked since stays
         if (named) setForm(prev => (prev[refused] === form[refused] ? { ...prev, [refused]: user[refused], [named]: user[named] } : prev));
         if (refused === 'teamId') takeLatestSettings(setSettings);
-        if (missed.length) { setError(missed.join(' ')); throw Object.assign(refusalError(missed.join(' '), !unsure), { partial: !!(row || teamsNow) }); }
+        if (missed.length) { setError(missed.join(' ')); throw Object.assign(refusalError(missed.join(' '), !unsure), { partial: !!(row || teamsNow || (listOwed && !owedNext)) }); }
         setSaved(true); setTimeout(() => setSaved(false), 2500);
+        const base = latest ? { ...settings, teams: latest.teams, revs: latest.revs } : settings;   // a save waiting on this one names the token as read
         return { user: row || user, form: row ? formAfterSave(now.current.form, form, row, false) : now.current.form, listOwed: owedNext,
-            settings: teamsNow ? { ...settings, teams: teamsNow, revs: revsAfter(settings.revs, teamsRevs) } : settings };
+            settings: teamsNow ? { ...base, teams: teamsNow, revs: revsAfter(base.revs, teamsRevs) } : base };
     };
     // One save at a time (state §0.407): the leave guard's press while one is out waits for it, then sends what was typed since.
     const handleSave = () => {

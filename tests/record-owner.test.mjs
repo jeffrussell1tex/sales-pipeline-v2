@@ -1040,7 +1040,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 44, sites: 49 };   // §0.407: the member's audit card asks by app id; B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
+const CEILING = { entries: 43, sites: 48 };   // §0.408: the Territories page's rename and delete compare by one function; §0.407: the member's audit card asks by app id; B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1062,9 +1062,7 @@ const HELD = new Map([
     ['src/Tabs/ReportsTab.jsx D8 r.ownerId===clerkUserId', { n: 4, until: 'kept', why: 'a saved report\'s owner is a Clerk id (saved-reports.mjs) — no record\'s owner id; kept' }],
     ['src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx D4 u.name === uid', { n: 1, until: 'kept', why: 'a crew\'s member list may hold a legacy name (§0.221) — kept' }],
     ['src/Tabs/settings/people/memberPickers.js D4 u.name === name', { n: 1, until: 'kept', why: 'a held manager stored by name only, said as itself (§0.320) — kept' }],
-    ['src/Tabs/settings/people/TerritoriesDetail.jsx D1 u.territory === oldName', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D4 u.territory !== allUsers[i].territory', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
-    ['src/Tabs/settings/people/TerritoriesDetail.jsx D4 u.territory === tr.name', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
     ['src/Tabs/settings/people/UsersDetail.jsx D4 u.team===t', { n: 1, until: 'kept', why: 'Settings\' team counts by the member\'s team name — not a record\'s owner; kept' }],
     ['src/utils/backupRestore.js D8 .has(r.ownerId)', { n: 1, until: 'kept', why: 'a restore counts owner ids no member holds — a census of ids, not a member\'s records; kept' }],
     ['src/utils/dealNotes.js D1 note.author === me.name', { n: 1, until: 'kept', why: 'a note written before §0.236 has no authorId — its author\'s name decides who may change it; kept' }],
@@ -1078,6 +1076,7 @@ const HELD = new Map([
     // territory their profile names. Kept: the screens' own team and territory, no record's owner.
     ['src/utils/teamMembership.js D4 textOf(t.name) === String(u.team ?? \'\').trim()', { n: 1, until: 'kept', why: 'Q9 A: the team of a member with no team id, by the name they hold (teamIdOfMember) — kept' }],
     ['src/utils/teamMembership.js D1 String(u.team ?? \'\').trim() === teamName', { n: 1, until: 'kept', why: 'Q9 A: a member with no team id on the team their stored name names (teamMemberIds) — kept' }],
+    ['src/utils/territoryFigures.js D1 String(u.territory ?? \'\').trim() === name', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename, the delete and Assign reps carry it (namesTerritory, §0.408) — not a record\'s owner; kept' }],
     ['src/utils/teamMembership.js D1 String(u.territory ?? \'\').trim() === want', { n: 1, until: 'kept', why: 'Jeff, 13 Dec: "List, then name" — a member on no territory\'s list stands in the one their profile names (standsInTerritory) — kept' }],
     // seen since §0.349's review widened the scan (team and territory looked up, M through its wrappers, a
     // literal or handed-in name key, a bare !N)

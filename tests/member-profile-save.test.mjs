@@ -39,7 +39,8 @@ import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unk
 import { HELD_TEAM, teamOptions, teamPicked, heldTeam, managerOptions, managerPicked, managerNameOf, heldManager, heldTerritory } from '../src/Tabs/settings/people/memberPickers.js';
 import { linksAsked, linksDecided, memberLinksCleared, NOT_AN_ID, namesItself, notInOrg } from '../src/utils/linkIds.js';
 import { teamIdNamed, teamsWithMemberOn } from '../src/utils/teamMembership.js';
-import { revsAfter, STALE_ERROR, TEAM_MOVE_CHANGED, TEAM_MOVE_CHANGED_UNREAD } from '../src/utils/settingsRevs.js';
+import { revsAfter, STALE_ERROR, TEAM_MOVE_CHANGED, TEAM_MOVE_CHANGED_UNREAD, TEAM_MOVE_UNREAD, TEAM_MOVE_GONE } from '../src/utils/settingsRevs.js';
+import { listToSendOver } from './helpers/listToSend.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -199,34 +200,43 @@ test('S5 (P8, P11) after a save the form is the member as stored — but a field
 });
 
 test("S6 (P4) teamsWithMemberOn: the member off every other list and onto the new team's once, by id — or off every list; an untouched team is the same object (OLD :976-980: by name, onto both \"East\" lists)", () => {
-    const onWest = teamsWithMemberOn(TEAMS, 'usr_tess', 'team_west');
+    const onWest = teamsWithMemberOn(TEAMS, TESS, 'team_west');
     assert.equal(onWest.changed, true);
     assert.deepEqual(repIdsOf(onWest.teams), [[], ['usr_eve'], ['usr_tess'], 'Legacy'], 'REGRESSION: a moved member stays on their old team\'s list');
     assert.equal(onWest.teams[1], TEAMS[1], 'an untouched team is the same object');
     assert.equal(onWest.teams[3], 'Legacy');
     assert.equal(onWest.teams[0].managerId, 'usr_bob', 'the rest of the team is kept');
-    const again = teamsWithMemberOn(onWest.teams, 'usr_tess', 'team_west');
+    const again = teamsWithMemberOn(onWest.teams, TESS, 'team_west');
     assert.equal(again.changed, false, 'REGRESSION: an untouched list is rebuilt and saved');
     again.teams.forEach((t, i) => assert.equal(t, onWest.teams[i], 'each the same object'));
-    const off = teamsWithMemberOn(TEAMS, 'usr_tess', null);
+    const off = teamsWithMemberOn(TEAMS, TESS, null);
     assert.equal(off.changed, true);
     assert.deepEqual(repIdsOf(off.teams), [[], ['usr_eve'], [], 'Legacy'], 'none: off every list');
-    const listed = teamsWithMemberOn(TEAMS, 'usr_tess', 'team_east');
+    const listed = teamsWithMemberOn(TEAMS, TESS, 'team_east');
     assert.equal(listed.changed, false);
     assert.deepEqual(listed.teams[0].repIds, ['usr_tess'], 'REGRESSION: listed twice on the new team');
     const twice = [{ id: 'a', repIds: ['x'] }, { id: 'b', repIds: ['x', 'y'] }];
-    assert.deepEqual(repIdsOf(teamsWithMemberOn(twice, 'x', 'a').teams), [['x'], ['y']], 'a member is on one team');
+    assert.deepEqual(repIdsOf(teamsWithMemberOn(twice, { id: 'x' }, 'a').teams), [['x'], ['y']], 'a member is on one team');
     const bare = [{ id: 'team_n', name: 'North' }, 'Legacy'];
-    assert.deepEqual(teamsWithMemberOn(bare, 'usr_tess', 'team_n').teams[0].repIds, ['usr_tess'], "a team with no list gets one when it is the member's");
-    assert.equal(teamsWithMemberOn(bare, 'usr_tess', null).teams[0], bare[0], 'and is left alone when not');
+    assert.deepEqual(teamsWithMemberOn(bare, TESS, 'team_n').teams[0].repIds, ['usr_tess'], "a team with no list gets one when it is the member's");
+    assert.equal(teamsWithMemberOn(bare, TESS, null).teams[0], bare[0], 'and is left alone when not');
     // The review (proof-1, proof-2): a move onto a list that holds others keeps them; a join from no list is a change.
-    assert.deepEqual(repIdsOf(teamsWithMemberOn(TEAMS, 'usr_tess', 'team_east2').teams), [[], ['usr_eve', 'usr_tess'], [], 'Legacy'],
+    assert.deepEqual(repIdsOf(teamsWithMemberOn(TEAMS, TESS, 'team_east2').teams), [[], ['usr_eve', 'usr_tess'], [], 'Legacy'],
         "REGRESSION: the new team's other members dropped from its list");
-    assert.equal(teamsWithMemberOn(bare, 'usr_tess', 'team_n').changed, true, 'REGRESSION: a member joining from no list is no change — the list is never written');
+    assert.equal(teamsWithMemberOn(bare, TESS, 'team_n').changed, true, 'REGRESSION: a member joining from no list is no change — the list is never written');
     const none = teamsWithMemberOn(TEAMS, null, 'team_west');
     assert.equal(none.changed, false, 'no member id changes nothing');
     none.teams.forEach((t, i) => assert.equal(t, TEAMS[i]));
-    assert.deepEqual(teamsWithMemberOn(undefined, 'usr_tess', 'team_west'), { teams: [], changed: false });
+    // Moved in §0.408: a team the list does not have is `missing`, never "already on it"; a member is handed as their row, so an
+    // entry of theirs by Clerk id comes off, and on the team picked becomes the one app id, in its place.
+    assert.deepEqual(teamsWithMemberOn(undefined, TESS, 'team_west'), { teams: [], changed: false, missing: true });
+    assert.deepEqual([off, onWest, again, listed].map((r) => 'missing' in r), [false, false, false, false]);
+    const left = teamsWithMemberOn(TEAMS, TESS, 'team_gone');
+    assert.deepEqual([left.missing, left.changed, repIdsOf(left.teams)[0]], [true, true, []], 'still off the old team');
+    const clerk = (ids) => [{ id: 'team_east', repIds: ['user_x', 'clerk_usr_tess'] }, { id: 'team_west', repIds: ids }];
+    assert.deepEqual(repIdsOf(teamsWithMemberOn(clerk([]), TESS, 'team_west').teams), [['user_x'], ['usr_tess']], 'REGRESSION: on both teams, the old one by Clerk id');
+    assert.deepEqual(repIdsOf(teamsWithMemberOn(clerk(['a', 'clerk_usr_tess', 'b', 'usr_tess']), TESS, 'team_west').teams)[1], ['a', 'usr_tess', 'b'], 'REGRESSION: listed twice, by each id');
+    assert.equal(teamsWithMemberOn([{ id: 't', repIds: [null] }], IVY, null).changed, false, 'no Clerk id names no one');
     // OLD (:971-981), verbatim but for its inputs: a member moved from West onto "East" lands on BOTH East lists.
     const OLD = (settings, user, form) => {
         let updatedTeams = settings.teams || [];
@@ -351,7 +361,7 @@ const freeNames = (fnSrc) => {
 const SAVE = handlerOf(read(UD), 'UserProfilePage', 'sendSave');   // the save's body since §0.407: handleSave runs one at a time
 // Moved in §0.264 (the unknown-save rule, Part 5): readRefusal gone; the rule's helpers (maybeSaid, refusalError, unknownOf,
 // writeRefusalOf) read — handed in as the real ones.
-const SAVE_NAMES = ['TEAM_MOVE_CHANGED', 'TEAM_MOVE_CHANGED_UNREAD', 'clause', 'dbFetch', 'failureWords', 'formAfterSave', 'maybeSaid', 'memberChanges', 'now',
+const SAVE_NAMES = ['TEAM_MOVE_CHANGED', 'TEAM_MOVE_CHANGED_UNREAD', 'TEAM_MOVE_GONE', 'TEAM_MOVE_UNREAD', 'clause', 'dbFetch', 'failureWords', 'formAfterSave', 'listToSend', 'maybeSaid', 'memberChanges', 'now',
     'refusalError', 'requestOrg', 'revsAfter', 'roleChanged', 'setError', 'setForm', 'setListOwed', 'setMyProfile', 'setRoleNote', 'setSaved', 'setSaving',
     'setSettings', 'setTimeout', 'setUser', 'stillOrg', 'takeLatestSettings', 'teamsWithMemberOn', 'unknownOf', 'writeRefusalOf', 'writeSettings'];
 
@@ -406,13 +416,14 @@ const runSave = async ({ fn = SAVE, user, form, listOwed = null, teams = TEAMS, 
             setter((prev) => ({ ...latest, users: prev.users }));
             return latest;
         },
-        revsAfter, TEAM_MOVE_CHANGED, TEAM_MOVE_CHANGED_UNREAD,
+        revsAfter, TEAM_MOVE_CHANGED, TEAM_MOVE_CHANGED_UNREAD, TEAM_MOVE_UNREAD, TEAM_MOVE_GONE,
         setError: set('setError', 'error'), setSaving: set('setSaving', 'saving'), setSaved: set('setSaved', 'saved'),
         setRoleNote: set('setRoleNote', 'roleNote'), setUser: set('setUser', 'user'), setForm: set('setForm', 'form'),
         setSettings: set('setSettings', 'settings'), setMyProfile: set('setMyProfile', 'me'), setListOwed: set('setListOwed', 'listOwed'),
         setTimeout: (_f, ms) => { timers.push(ms); },
         now: { current: { user, form, listOwed, settings } },
     };
+    scope.listToSend = listToSendOver(scope.takeLatestSettings);   // since §0.408, as written
     const names = freeNames(fn);
     for (const n of names) assert.ok(n in scope, `the run hands in every name the function reads: ${n}`);
     // Since §0.407 it is handed the member, and throws what did not land for the leave guard (member-page UP2).
@@ -512,7 +523,8 @@ test('S10 (P1, P5, P7-P11) handleSave, run as written: what it sends, in what or
         'REGRESSION: a retried team list that landed is not the list on screen (the review, proof-3)');
     // …and changed back before the retry (proof-4): East's list already holds her — nothing is owed, nothing waits.
     const r6back = await runSave({ user: r6.state.user, form: withTeam(r6.state.form, 'team_east'), listOwed: r6.state.listOwed });
-    assert.deepEqual(r6back.to, ['users']);
+    // Moved in §0.408: her page's copy lists her there already, so the latest is read before that is believed.
+    assert.deepEqual(r6back.calls.map((c) => [c.to, c.method]), [['users', 'PUT'], ['settings', 'GET']]);
     assert.deepEqual(r6back.named('setListOwed'), [null], 'REGRESSION: a move owed to a team the member has left stays owed');
 
     // R7 the member PUT refused: its words; nothing more sent, nothing held; the button stops spinning.

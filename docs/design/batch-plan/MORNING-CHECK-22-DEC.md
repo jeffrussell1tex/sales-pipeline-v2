@@ -1,6 +1,6 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.407).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.408).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
@@ -96,6 +96,12 @@ Close the deal without saving.
 **A30. The Teams page.** Settings → People & Teams → Teams & managers. Every row lines up with its headings, and UKG Shiftboard shows a pipeline, a quota and an attainment.
 
 **A31. Your sign-in email.** Click your initials at the top right. Work Email cannot be typed in. Press **Change sign-in email →**: Clerk's own screen opens. Tell me whether it lets you add an email address there. Close it without changing anything.
+
+**A32. Teams.** Settings → People & Teams → Teams & managers.
+- Open **UKG Shiftboard**. The grid says "Members" with the number selected, and each person who is not a Sales Rep has their role under their name. Press **Cancel**.
+- Under **Unassigned users**, anyone listed has a reason or is on no team. An invited person says "Invited".
+
+**A33. Territories.** Settings → People & Teams → Territories. Accounts and Pipeline show real numbers, and every row lines up with its headings. Tell me if a number looks wrong to you.
 
 ## Part B. As yourself: merges and undo
 

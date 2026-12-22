@@ -7,6 +7,7 @@
 // are pure here; the tab is drawn whole, as each role, with each slice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { territoryFigures } from '../src/utils/territoryFigures.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -482,6 +483,11 @@ test('Territory coverage: a deal\'s own territory, else every one its owner stan
     const grid = (t) => after(t, 'Coverage heatmap', 900).split(' Pipeline ')[1].split(' Industry mix')[0];
     const t = tpl('t4', ADA, 'Admin', {}, over);
     assert.equal(grid(t).trim(), 'Eastside 2 0 0 0 $2K Elsewhere 1 0 0 0 $1K North 1 0 0 0 $1K South 1 0 0 0 $1K', grid(t));
+    // Settings → Territories counts the same dollars (state §0.408): its rows and the grid's of each saved territory.
+    const saved = [...over.settings.territories];
+    const figures = territoryFigures(saved, over.settings.users, [], over.visibleAllPipelines, { orgId: ORG });
+    for (const [i, x] of saved.entries()) assert.equal(grid(t).match(new RegExp(x.name + ' \\d+ \\d+ \\d+ \\d+ \\$(\\d+)K'))?.[1] ?? '0', String(figures[i].openArr / 1000), x.name);
+    assert.ok(figures.some((x) => x.openArr === 2000), 'and not by both being none');
     assert.ok(t.includes('Open opportunities 4 across 4 territories'), 'a deal on two rows is one deal; nobody\'s stands in none');
     assert.equal(grid(tpl('t4', ADA, 'Admin', { rep: SAM.id }, over)).trim(), 'South 1 0 0 0 $1K', 'the slice');
     assert.equal(grid(tpl('t4', MAX, 'Manager', {}, over)).trim(), 'Eastside 1 0 0 0 $1K Elsewhere 1 0 0 0 $1K North 1 0 0 0 $1K', 'a Manager: their team\'s');

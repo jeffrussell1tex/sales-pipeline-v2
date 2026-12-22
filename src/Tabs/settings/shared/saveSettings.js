@@ -42,10 +42,12 @@
 // way the load puts them. addToSettingsList makes an addition to one list that
 // no screen drafted by hand — the member invite's and import's teams (Q5):
 // refused as stale, it takes the latest and makes the same addition once more on
-// it; a second refusal is `twice`, and the screen says so.
+// it; a second refusal is `twice`, and the screen says so. A list this page's copy says needs no change is read again
+// before that is believed (state §0.408): addToSettingsList by itself, Assign and the profile's move by listToSend.
 import { dbFetch, requestOrg, stillOrg, stopped, refusalOf, NETWORK_ERROR } from '../../../utils/storage.js';
 import { withIfRevs, staleOf, revsAfter } from '../../../utils/settingsRevs.js';
 import { settingsAsLoaded } from '../../../utils/settingsDefaults.js';
+import { rosterNamed } from '../../../utils/teamMembership.js';
 import { refusalWords, heardRefusal, maybeSaid, refusalError } from '../../../utils/refusalWords.js';
 
 // Since §0.264 (the unknown-save rule, Part 5 — Jeff's Q1, Q2): only the server's own refusal (a 4xx in its words) proves
@@ -114,7 +116,8 @@ export async function writeSettings(payload, revs) {
 
 // What a stale refusal does next (J-B4): read settings once, and put the latest
 // in the app's copy — the values and their tokens as one set, the roster kept,
-// as the load builds it (settingsAsLoaded). It answers the latest settings, or
+// as the load builds it (settingsAsLoaded), its members' teams named as the latest
+// list names them (state §0.408). It answers the latest settings, or
 // null when they could not be read, and then sets nothing. After an org switch
 // it never settles.
 export async function takeLatestSettings(setSettings) {
@@ -123,8 +126,18 @@ export async function takeLatestSettings(setSettings) {
     try { const r = await dbFetch(SETTINGS_URL); data = r.ok ? await r.json() : null; } catch { data = null; }
     if (!stillOrg(askedOrg)) return stopped();
     if (!data || !data.settings) return null;
-    setSettings((prev) => settingsAsLoaded(prev, data.settings));
+    setSettings((prev) => { const next = settingsAsLoaded(prev, data.settings); return { ...next, users: rosterNamed(next.users, data.settings.teams) }; });
     return data.settings;
+}
+
+// The list a move is made on (state §0.408): this page's copy when it changes there, else the latest — "already so" on a
+// copy another tab has changed since proves nothing. { made: apply's answer, rev: that list's token, latest: the settings
+// read, or null } — or { unread: true }. Never settles after an org switch.
+export async function listToSend(key, apply, { list, rev, setSettings }) {
+    const made = apply(list);
+    if (made.changed) return { made, rev, latest: null };
+    const latest = await takeLatestSettings(setSettings);
+    return latest ? { made: apply(latest[key]), rev: latest.revs?.[key] ?? null, latest } : { unread: true };
 }
 
 // An addition to one settings list that no screen drafted by hand (Q5): the
@@ -133,7 +146,9 @@ export async function takeLatestSettings(setSettings) {
 // token from the same render. Refused as stale, it takes the latest and makes
 // the same addition once more, on the latest list with its token. It answers
 // { ok: true } when the addition landed, { ok: true, already: true } when the
-// latest list already held it, `twice` when the second try was refused too (the
+// latest list already held it (this page's copy holding it is no proof: the latest
+// is read, state §0.408) — each with `missing`, the members whose team that list
+// does not have, when there are some — `twice` when the second try was refused too (the
 // latest is on screen by then), or writeSettings' refusal — a 403, a 404 or the
 // network is never tried again. It never throws, and never settles after an org
 // switch.
@@ -141,15 +156,16 @@ export async function addToSettingsList(key, apply, { list, rev, setSettings }) 
     let held = list, token = rev ?? null;
     for (let tries = 0; tries < 2; tries++) {
         const made = apply(held);
-        if (!made?.changed) return { ok: true, already: tries > 0 };
-        const w = await writeSettings({ [key]: made[key] }, { [key]: token });
-        if (w.ok) {
+        const missing = made?.missing ? { missing: made.missing } : {};
+        if (!made?.changed && (tries > 0 || !made?.named)) return { ok: true, already: tries > 0, ...missing };
+        const w = made.changed ? await writeSettings({ [key]: made[key] }, { [key]: token }) : null;
+        if (w?.ok) {
             setSettings((prev) => ({ ...prev, [key]: made[key], revs: revsAfter(prev?.revs, w.revs) }));
-            return { ok: true };
+            return { ok: true, ...missing };
         }
-        if (!w.stale) return w;
+        if (w && !w.stale) return w;
         const latest = await takeLatestSettings(setSettings);
-        if (!latest) return { ok: false, status: 409, error: w.error, stale: w.stale, unknown: false };
+        if (!latest) return w ? { ok: false, status: 409, error: w.error, stale: w.stale, unknown: false } : { ok: false, status: 0, error: 'it could not be read.', unknown: false };
         held = latest[key];
         token = latest.revs?.[key] ?? null;
     }

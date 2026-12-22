@@ -20,6 +20,7 @@ import { teamIdNamed, teamsWithMembers } from '../src/utils/teamMembership.js';
 import {
     teamNamesOf, teamPaired, teamRenames, teamNameRefused, teamNameTaken, TEAM_NAME_LONG, namesMember, holdsMember, withoutMember,
     teamSaveMembers, rosterAfterTeamSave, settingsAfterRemoval, removalNote, REMOVAL_LISTS_LEFT,
+    joinedOnce, rosterNamed,   // since §0.408
 } from '../src/utils/teamMembership.js';
 import { clause } from '../src/utils/memberSave.js';
 import { parse } from '@babel/parser';
@@ -55,7 +56,7 @@ test('teamIdNamed: the id of the team of that exact name — none for an unknown
 });
 
 test('teamsWithMembers: each member joins the list of the team its teamId names — once, and nothing else changes', () => {
-    const { teams, changed } = teamsWithMembers(TEAMS, [
+    const { teams, changed, missing } = teamsWithMembers(TEAMS, [
         { id: 'usr_b', teamId: 'team_east' },
         { id: 'usr_c', teamId: 'team_west' },
         { id: 'usr_c', teamId: 'team_west' },          // the same row twice
@@ -73,7 +74,12 @@ test('teamsWithMembers: each member joins the list of the team its teamId names 
     const none = teamsWithMembers(TEAMS, [{ id: 'usr_a', teamId: 'team_east' }]);
     assert.equal(none.changed, false, 'nothing to save');
     assert.equal(none.teams[0], EAST, 'an untouched team is the same object');
-    assert.deepEqual(teamsWithMembers(undefined, [{ id: 'x', teamId: 'team_east' }]), { teams: [], changed: false });
+    // Moved in §0.408: `named`, a member names a team; `missing`, whose team the list does not have — left out when none.
+    assert.deepEqual(teamsWithMembers(undefined, [{ id: 'x', teamId: 'team_east' }]), { teams: [], changed: false, named: true, missing: [{ id: 'x', teamId: 'team_east' }] });
+    assert.deepEqual(missing, [{ id: 'usr_d', teamId: 'team_gone' }]);
+    assert.deepEqual(['missing' in none, none.named, teamsWithMembers(TEAMS, [{ id: 'usr_e', teamId: null }]).named], [false, true, false]);
+    const byClerk = [{ id: 'team_east', repIds: ['user_a'] }];
+    assert.equal(teamsWithMembers(byClerk, [{ id: 'usr_a', clerkUserId: 'user_a', teamId: 'team_east' }]).changed, false, 'REGRESSION: listed twice, by each id');
 });
 
 
@@ -122,7 +128,7 @@ test('a team changed on the profile is picked by its id and sent with its name �
     assert.ok(profile.includes('    const pickTeam = (id) => setForm(prev => ({ ...prev, ...teamPicked(teamOpts, id) }));'),
         'REGRESSION: a new team keeps the old teamId — its name and its id are set together (memberPickers.js teamPicked)');
     assert.ok(profile.includes("if ('teamId' in changes) move = { teamId: row.teamId || null };"), 'the lists move only on a team change, to the team as stored');
-    assert.ok(profile.includes('teamsWithMemberOn(settings.teams, user.id, move.teamId)'), 'by id — never every team of either name');
+    assert.ok(profile.includes('teamsWithMemberOn(list, user, move.teamId)'), 'by id — never every team of either name');
     assert.ok(profile.includes('body:JSON.stringify(toSave) });'));
     assert.ok(!profile.includes('body:JSON.stringify(form) });'), 'the form as loaded is not what is saved');
     assert.ok(profile.includes('...(row ? { users: (prev.users||[]).map(u => u.id === row.id ? { ...u, ...row } : u) } : {}),'), 'and the roster on screen holds the row as stored');
@@ -362,6 +368,28 @@ test('C1 rosterAfterTeamSave: the rows the server answered; every holder of a re
     assert.equal(same[0], users[0], 'an untouched row is the same object');
 });
 
+test('C1 rosterNamed (§0.408): each holder of a team by the name the list gives it now, by id; the same array when nothing changed, a roster not read never a list of none', () => {
+    const users = [{ id: 'a', team: 'East', teamId: 't1' }, { id: 'b', team: 'East', teamId: 't1', active: false }, { id: 'c', team: 'East', teamId: 't2' }, { id: 'd', team: 'Old', teamId: 'gone' }, { id: 'e', team: 'East', teamId: '' }];
+    const out = rosterNamed(users, [{ id: 't1', name: 'East Coast' }, { id: 't2', name: 'East' }, 'Legacy']);
+    assert.deepEqual(out.map((u) => u.team), ['East Coast', 'East Coast', 'East', 'Old', 'East']);
+    assert.equal(out[2], users[2], 'another team\'s member is the same object');
+    assert.equal(rosterNamed(users, [{ id: 't1', name: 'East' }]), users);
+    assert.equal(rosterNamed(undefined, [{ id: 't1', name: 'East' }]), undefined, 'REGRESSION: a roster not read made a roster of none (§0.294)');
+    const prev = { users: [{ id: 'x' }, ...users], teams: [] };
+    assert.equal(settingsAfterRemoval(prev, 'x', { lists: { teams: [{ id: 't1', name: 'East Coast', repIds: [] }] } }).users[0].team, 'East Coast', 'a removal\'s list names its members too');
+    assert.equal(settingsAfterRemoval(prev, 'x', { lists: { territories: [] } }).users[0], users[0]);
+});
+
+test('C4 joinedOnce (§0.408): a member the saved team holds by app id comes off every other list, by either id; an old Clerk entry moves no one; an untouched team is the same object', () => {
+    const users = [{ id: 'usr_a', clerkUserId: 'user_a' }, { id: 'usr_b', clerkUserId: 'user_b' }];
+    const teams = [{ id: 'e', repIds: ['user_a', 'usr_b', 'user_gone'] }, { id: 'n', repIds: ['usr_b'] }, 'Legacy', { id: 'w', repIds: ['usr_a', 'user_b'] }];
+    const out = joinedOnce(teams, { saved: teams[3], users });
+    assert.deepEqual(out[0].repIds, ['usr_b', 'user_gone'], 'REGRESSION: on two lists, or one off the list by an entry no save acts on');
+    assert.deepEqual([out[1] === teams[1], out[2], out[3] === teams[3]], [true, 'Legacy', true]);
+    assert.equal(joinedOnce(teams, { saved: { id: 'x' }, users })[0], teams[0]);
+    assert.deepEqual(joinedOnce(teams, { saved: { id: 'x', managerId: 'usr_a' }, users })[0].repIds, ['usr_b', 'user_gone'], 'its manager too');
+});
+
 test('C3 settingsAfterRemoval: the row off the roster, the teams and territories as written — nothing else of the answer', () => {
     const prev = { users: [{ id: 'a' }, { id: 'b' }], teams: ['old'], territories: ['old'], spiffs: ['kept'] };
     const out = settingsAfterRemoval(prev, 'a', { lists: { teams: [{ id: 't', repIds: [] }], spiffs: ['NO'] }, success: true });
@@ -466,6 +494,7 @@ const runTeamSave = async ({ team, form = {}, teams, users, answers = {}, base =
         managerId: form.managerId ?? opened?.managerId ?? '', repIds: form.repIds ?? opened?.repIds ?? [], color: form.color ?? opened?.color ?? '#2a2622',
         allUsers: users.filter((u) => u.name && u.active !== false),
         teamNameRefused, teamSaveMembers, rosterAfterTeamSave, revsAfter, listChanged,
+        joinedOnce, rosterNamed, landed: { current: [] }, unsure: { current: new Set() },   // since §0.408
         newTeamId, memberRowsWords, maybeSaid,   // since §0.264 (the unknown-save rule, Part 5)
         maybeSent, listHolds,                    // since §0.265
         requestOrg: () => 'org_A', stillOrg: (o) => o === 'org_A',
@@ -529,7 +558,7 @@ test('C2 handleSave, run as written: a new team of a taken name says so and send
 
 test('C4 the Teams page reads a list through the matcher — the window\'s ticks, its manager, the counts and the org chart', () => {
     const t = code(read('src/Tabs/settings/people/TeamsDetail.jsx'));
-    assert.ok(t.includes("import { holdsMember, namesMember, withoutMember, teamNameRefused, teamSaveMembers, rosterAfterTeamSave } from '../../../utils/teamMembership.js';"));
+    assert.ok(t.includes("import { holdsMember, namesMember, withoutMember, teamNameRefused, teamSaveMembers, rosterAfterTeamSave, rosterNamed } from '../../../utils/teamMembership.js';"));
     assert.ok(t.includes('const toggleRep = (u) => setRepIds(prev => holdsMember(prev, u) ? withoutMember(prev, u) : [...prev, u.id]);'), 'a tick adds the app id; an untick takes either');
     assert.ok(t.includes('const selected   = holdsMember(repIds, u);'));
     assert.ok(t.includes('const otherTeam  = (settings.teams||[]).find(t => t.id !== team?.id && holdsMember(t.repIds, u));'));

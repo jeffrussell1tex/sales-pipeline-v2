@@ -53,10 +53,20 @@ export const listHolds = (list, entry) => !!entry && typeof entry === 'object' &
     && list.some((t) => t && t.id === entry.id && Object.keys(entry).every((k) => JSON.stringify(canon(t[k])) === JSON.stringify(canon(entry[k]))));
 // The member invite and import: the invitations went out, and the team list refused their addition twice (J-B6).
 export const TEAMS_CHANGED_TWICE = 'The invitations went out, but the team list changed twice while saving and does not list them yet — reload; their team is set on their row.';
+// …and the members on the roster whose team is no longer on the list (state §0.408): on none, so they are named.
+export const teamsGoneSaid = (members) => {
+    const who = members.map((m) => m.name || m.email || 'A member');
+    return who.length === 1 ? `${who[0]}'s team is no longer on the team list, so they are on none — assign them on the Teams page.`
+        : `${who.slice(0, -1).join(', ')} and ${who.at(-1)} name teams no longer on the team list, so they are on none — assign them on the Teams page.`;
+};
 // The member profile page: the member saved, the move on the team list refused — owed to the next Save changes.
 export const TEAM_MOVE_CHANGED = 'Saved, but the team list changed since this page loaded — it now shows the latest. Save changes tries the list again.';
 // …and when the latest could not be read: the same, without saying the page shows it. Neither says Reload (R16b).
 export const TEAM_MOVE_CHANGED_UNREAD = 'Saved, but the team list changed since this page loaded. Save changes tries the list again.';
+// …when this page's copy needed no change and the latest could not be read; and when the team is gone from the list, the
+// move then owed no more (state §0.408).
+export const TEAM_MOVE_UNREAD = 'Saved, but the team list could not be read. Save changes tries the list again.';
+export const TEAM_MOVE_GONE = 'Saved, but that team is no longer on the team list. Pick another.';
 
 // The settings panels' words (state §0.226 — batch 4b-3, step B-3). A panel whose save was refused as stale is drawn
 // again on the latest (J-B5), these words above it (JB3-1) until Back, another card, or its next save that lands.

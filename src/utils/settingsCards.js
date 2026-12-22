@@ -81,10 +81,7 @@ export function cardStateOf(item, settings, liveCounts = {}) {
         const pending = (settings.users||[]).filter(u => u.status === 'Invited').length;
         statusDetail = `${active} user${active!==1?'s':''}${pending > 0 ? ` · ${pending} pending` : ''}`;
     }
-    if (item.id === 'teams' && settings?.users) {
-        const teamNames = [...new Set((settings.users||[]).filter(u=>u.team).map(u=>u.team))];
-        statusDetail = teamNames.length > 0 ? `${teamNames.length} team${teamNames.length!==1?'s':''}` : null;
-    }
+    if (item.id === 'teams') statusDetail = countOrNull(len(settings?.teams), 'team');
     if (item.id === 'territories') statusDetail = countOrNull(len(settings?.territories), 'territory', 'territories');
     // The six roles are the code's (src/utils/roles.js) — no stored list to count (§0.171).
     if (item.id === 'roles')       statusDetail = plural(APP_ROLES.length, 'role');

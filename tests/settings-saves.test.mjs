@@ -52,7 +52,9 @@ import { settled } from './helpers/settled.mjs';   // a send expected to answer,
 import { PIPELINE_COLORS } from '../src/utils/pipelines.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
-import { teamsWithMembers, teamsWithMemberOn } from '../src/utils/teamMembership.js';
+import { teamsWithMembers, teamsWithMemberOn, holdsMember } from '../src/utils/teamMembership.js';
+import { heldByTerritory, namesTerritory } from '../src/utils/territoryFigures.js';
+import { listToSendOver } from './helpers/listToSend.mjs';
 // Since §0.264 (the unknown-save rule, Part 5): the handlers run here read the rule's helpers — the real ones.
 import * as RW from '../src/utils/refusalWords.js';
 
@@ -852,6 +854,19 @@ test('S3 — takeLatestSettings: one read; the values and their tokens as one se
     });
 });
 
+test('S3 — takeLatestSettings (§0.408): the roster kept, each member\'s team by the name the latest list gives it — a roster not read stays so', async () => {
+    const { takeLatestSettings } = await import('../src/Tabs/settings/shared/saveSettings.js');
+    await withServer(async ({ queue }) => {
+        const answer = { status: 200, body: { settings: { teams: [{ id: 't1', name: 'East Coast' }], revs: { teams: 'TL' } } } };
+        const taken = async (users) => { let state = { users }; queue.push(answer); await settled(takeLatestSettings((f) => { state = f(state); })); return state.users; };
+        const users = [{ id: 'a', team: 'East', teamId: 't1' }, { id: 'b', team: 'East', teamId: 't1', active: false, status: 'Invited' }, { id: 'c', team: 'West', teamId: 't2' }];
+        const out = await taken(users);
+        assert.deepEqual(out.map((u) => u.team), ['East Coast', 'East Coast', 'West'], 'REGRESSION: the old team name beside the new list');
+        assert.equal(out[2], users[2]);
+        assert.equal(await taken(undefined), undefined);
+    });
+});
+
 test('S3 — addToSettingsList (Q5): lands; refused as stale, made again on the latest list with its token; already there; twice; unread; a 404 never again; never settles after a switch', async () => {
     const { addToSettingsList } = await import('../src/Tabs/settings/shared/saveSettings.js');
     const { STALE_ERROR } = await import('../src/utils/settingsRevs.js');
@@ -913,6 +928,32 @@ test('S3 — addToSettingsList (Q5): lands; refused as stale, made again on the 
         begin();
         queue.push(new Error('offline'));
         assert.deepEqual(await settled(add()), { ok: false, status: 0, error: 'The server could not be reached.', unknown: true });
+
+        // Since §0.408: this page's copy lists them already — the latest is read before that is believed; and a member whose
+        // team the list judged last does not have is answered in `missing`, only when the addition stands.
+        const GONE = [{ id: 'usr_n', teamId: 'team_east' }];
+        for (const [latest, answer, sends] of [
+            [latestOf([EAST, THEIRS], 'TL'), { ok: true }, ['GET', 'PUT']],
+            [latestOf([EAST_WITH], 'TL'), { ok: true, already: true }, ['GET']],
+            [latestOf([THEIRS], 'TL'), { ok: true, already: true, missing: GONE }, ['GET']],
+            [{ status: 500, body: { error: 'x' } }, { ok: false, status: 0, error: 'it could not be read.', unknown: false }, ['GET']],
+        ]) {
+            begin(); state.teams = [EAST_WITH];
+            queue.push(latest, ...(sends[1] ? [{ status: 200, body: { success: true, revs: { teams: 'T2' } } }] : []));
+            assert.deepEqual(await settled(add()), answer, 'REGRESSION: "already listed" believed on a stale tab');
+            assert.deepEqual(sent.map((s) => s.method), sends);
+            if (sends[1]) assert.deepEqual([sent[1].body.teams, sent[1].body.ifRevs], [[EAST_WITH, THEIRS], { teams: 'TL' }]);
+        }
+        const all = (members) => addToSettingsList('teams', (l) => teamsWithMembers(l, members), { list: state.teams, rev: 'T0', setSettings });
+        begin();
+        queue.push({ status: 200, body: { success: true, revs: {} } });
+        assert.deepEqual(await settled(all([...GONE, { id: 'usr_g', teamId: 'team_gone' }])), { ok: true, missing: [{ id: 'usr_g', teamId: 'team_gone' }] }, 'one added, one missing');
+        begin();
+        queue.push({ status: 403, body: { error: 'No.' } });
+        assert.ok(!('missing' in await settled(all([...GONE, { id: 'usr_g', teamId: 'team_gone' }]))), 'the addition failed: only that is said');
+        begin();
+        assert.deepEqual(await settled(all([{ id: 'usr_g', teamId: null }])), { ok: true, already: false });
+        assert.deepEqual(sent, [], 'no member names a team: nothing asked');
 
         // A switch at each request — the first send, the read of the latest, the second send: it never settles, and
         // sets nothing after the switch.
@@ -1169,6 +1210,7 @@ const runTerritorySave = async ({ mode, territory = null, form = {}, base = null
     if (mode === 'new' && !newTerrId.current) newTerrId.current = `terr_${Date.now()}`;   // as TerritoryModal mints it, once per opening
     const { revsAfter, listChanged, listHolds } = await import('../src/utils/settingsRevs.js');
     const { ownerPatchOf } = await import('../src/utils/territoryOwner.js');   // since §0.321: an Assign owner press's patch
+    const { asHeld } = await import('../src/utils/columnFit.js');
     const save = handlerIn(read('src/Tabs/settings/people/TerritoriesDetail.jsx'), 'TerritoryModal', 'save');
     const said = [], stale = [];
     const state = { settings: { territories: [NORTH, SOUTH], users: TERR_USERS, revs: { territories: 'NEWER', teams: 'TM' } }, base: null, closed: false, taken: 0 };
@@ -1195,6 +1237,7 @@ const runTerritorySave = async ({ mode, territory = null, form = {}, base = null
         newTerrId, userRowsWords, maybeSaid: RW.maybeSaid,   // since §0.264 (the unknown-save rule, Part 5)
         maybeSent, listHolds,                                 // since §0.265
         ownerPatchOf,                                         // since §0.321
+        asHeld, holdsMember, namesTerritory, heldByTerritory, moved: { current: new Set() }, unsure: { current: new Set() },   // since §0.408
         setErr: (v) => said.push(v), setSaving: () => {},
         setSettings: (f) => { state.settings = f(state.settings); },
         onStale: (w) => stale.push(w), onClose: () => { state.closed = true; },
@@ -1290,19 +1333,20 @@ const runAssign = async ({ settings, to, user = ANN, assigning = false, answers 
         settings: () => ({ ok: true, status: 200, error: null, data: { success: true }, revs: { teams: 'T2' } }),
         users: (body) => ({ ok: true, status: 200, error: null, data: { user: { ...TEAM_USERS.find((u) => u.id === body.id), ...body, answered: true } } }),
     });
+    const takeLatestSettings = async (set) => {
+        state.taken += 1;
+        if (!latest) return null;
+        set((prev) => ({ ...prev, teams: latest.teams, revs: latest.revs }));
+        return latest;
+    };
     await runAs(assignTo, {
         assigning, assigningUser: user, teams: settings.teams || [], settings,
         allUsers: (settings.users || []).filter((u) => u.name),
         requestOrg: () => 'org_A', stillOrg: (o) => o === 'org_A',
         dbFetch: r.dbFetch, writeSettings: r.writeSettings,
         dbWrite: (url, opts) => { state.heldAtMember.push(state.settings.revs?.teams); return r.dbWrite(url, opts); },
-        takeLatestSettings: async (set) => {
-            state.taken += 1;
-            if (!latest) return null;
-            set((prev) => ({ ...prev, teams: latest.teams, revs: latest.revs }));
-            return latest;
-        },
-        teamsWithMemberOn, revsAfter, listChanged,
+        takeLatestSettings,
+        teamsWithMemberOn, revsAfter, listChanged, listToSend: listToSendOver(takeLatestSettings),   // since §0.408, as written
         maybeSaid: RW.maybeSaid,   // since §0.264 (the unknown-save rule, Part 5)
         setAssignErr: (v) => said.push(v), setAssigning: (v) => state.busy.push(v),
         setAssigningUser: (v) => { if (v === null) state.open = false; },
@@ -1403,14 +1447,45 @@ test('S7 — Assign, run as written (JB2-8): the member\'s save refused, the sam
     const one = await runAssign({ settings: s, to: EAST_TEAM, answers: { users: () => ({ ok: false, status: 404, error: 'gone' }) } });
     s = one.state.settings;
     assert.deepEqual(s.teams[0].repIds, ['usr_b', 'usr_a'], 'the list landed');
-    const two = await runAssign({ settings: s, to: s.teams[0] });
+    // Handed the list as it stands (§0.408): the copy lists her already, so the latest is read before that is believed.
+    const two = await runAssign({ settings: s, to: s.teams[0], latest: { teams: s.teams, revs: s.revs } });
     s = two.state.settings;
+    assert.equal(two.state.taken, 1);
     assert.deepEqual(two.calls.map((c) => c.to), ['users'], 'REGRESSION: the list already holds them — sent again, listing them twice');
     const three = await runAssign({ settings: s, to: s.teams[1], user: s.users.find((u) => u.id === 'usr_a') });
     s = three.state.settings;
     assert.deepEqual(three.calls[0].body.ifRevs, { teams: 'T2' }, 'the token the first click merged');
     const holding = s.teams.flatMap((t) => (t.repIds || []).filter((id) => id === 'usr_a').map(() => t.id));
     assert.deepEqual(holding, ['team_west'], 'REGRESSION (JB2-8): the member listed twice, or on two teams');
+});
+
+test('S7 (§0.408) — Assign, run as written: a copy that lists her already is read again first — made on the latest with its token, the latest\'s territory on her row; gone or unread, she is sent nothing', async () => {
+    const { listChanged } = await import('../src/utils/settingsRevs.js');
+    const HERE = { ...WEST_TEAM, repIds: ['usr_a'] }, stale = { ...TEAMS_START, teams: [EAST_TEAM, HERE] };
+    const latest = { teams: [{ ...EAST_TEAM, repIds: ['usr_b', 'usr_a'] }, { ...WEST_TEAM, name: 'West Coast', territory: 'PAC' }], revs: { teams: 'TL' } };
+    const r = await runAssign({ settings: stale, to: HERE, latest });
+    assert.deepEqual([r.state.taken, r.calls.map((c) => c.to), r.calls[0].body.ifRevs], [1, ['settings', 'users'], { teams: 'TL' }], 'REGRESSION: "already on it" believed on a stale tab, the list never made');
+    assert.deepEqual(r.calls[0].body.teams.map((t) => t.repIds), [['usr_b'], ['usr_a']]);
+    assert.deepEqual(r.calls[1].body, { id: 'usr_a', team: 'West Coast', teamId: 'team_west', territory: 'PAC', vertical: 'Health' }, 'REGRESSION: the stale tab\'s territory written over the team\'s');
+    const gone = await runAssign({ settings: stale, to: HERE, latest: { teams: [EAST_TEAM], revs: { teams: 'TL' } } });
+    assert.deepEqual([gone.calls, gone.said, gone.state.open], [[], [listChanged('team')], true], 'REGRESSION: a team gone from the list read as "already on it", her row sent onto it');
+    const goneSince = await runAssign({ settings: TEAMS_START, to: WEST_TEAM, answers: { settings: await STALE_ANSWER('teams') }, latest: { teams: [EAST_TEAM], revs: { teams: 'TL' } } });
+    assert.deepEqual([goneSince.calls.map((c) => c.to), goneSince.said], [['settings'], [listChanged('team')]], 'refused as stale, the same');
+    const blind = await runAssign({ settings: stale, to: HERE });
+    assert.deepEqual([blind.calls, blind.said, blind.state.open], [[], ['Not assigned — the team list could not be read. Try again.'], true]);
+    const north = { name: 'North', territory: 'N' }, bare = [{ name: 'South' }, north];   // entries with no id: never another's name
+    assert.equal((await runAssign({ settings: { ...TEAMS_START, teams: bare }, to: north, latest: { teams: bare, revs: {} } })).calls[0].body.team, 'North');
+    const plain = await runAssign({ settings: TEAMS_START, to: WEST_TEAM });
+    assert.equal(plain.state.taken, 0, 'a real change asks for no extra read');
+
+    // Her row not saved, and no list written by this press: never "Team updated".
+    const listed = { teams: stale.teams, revs: { teams: 'TL' } };
+    const press = async (users, more = {}) => (await runAssign({ settings: stale, to: HERE, latest: listed, answers: { users: () => users }, ...more })).said;
+    assert.deepEqual(await press({ ok: false, status: 404, error: 'gone' }), ["Ann's record was not updated — gone"], 'REGRESSION: "Team updated" over a press that wrote none');
+    assert.deepEqual(await press({ ok: false, status: 0, error: 'X' }), [RW.maybeSaid("Ann's record", 'updated', 'X')]);
+    // An earlier press's list found landed is this Assign's: "Team updated" stands.
+    const landed = await runAssign({ settings: TEAMS_START, to: WEST_TEAM, latest: listed, answers: { settings: await STALE_ANSWER('teams'), users: () => ({ ok: false, status: 404, error: 'gone' }) } });
+    assert.deepEqual(landed.said, ['Team updated, but Ann was not — gone']);
 });
 
 // ── S8 — the scanners' own reading ───────────────────────────────────────────
@@ -3542,7 +3617,7 @@ const runDelete = async ({ kind, answer, latest = null }) => {
         setOpenKebab: () => {}, setOpenTerrKebab: () => {}, showConfirm: (_m, f) => { confirmed = f; },
         requestOrg: () => 'org_A', stillOrg: (o) => o === 'org_A',
         [key]: settings[key], settings, allUsers: settings.users.filter((u) => u.name),
-        setDeleteErr: (v) => state.err.push(v), setListNote: () => {},
+        setDeleteErr: (v) => state.err.push(v), setListNote: () => {}, setImportNote: () => {}, heldByTerritory,
         putSettings: async (payload, revs) => {
             calls.push({ to: 'settings', body: { ...payload, ifRevs: revs } });
             if (answer === 'ok') return { success: true, revs: { [key]: 'T2' } };

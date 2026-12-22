@@ -67,7 +67,7 @@ test('FILE: a file that is not UTF-8 is refused in words — decided by its byte
     const lead = read('src/components/modals/LeadImportModal.jsx');
     order(between(lead, '    const readFile = async (file) => {', '\n    };'), 'try { text = await readCsvFile(file); }', 'if (text === null) { setParseError(NOT_UTF8); return; }', 'parseCSV(text);');
     assert.ok(lead.includes('const handleFile = (e) => readFile(e.target.files[0]);') && lead.includes('readFile(e.dataTransfer.files[0]);'), 'a file chosen or dropped alike');
-    order(read('src/Tabs/settings/people/TerritoriesDetail.jsx'), 'const text = await readCsvFile(file);', 'if (text === null) { window.alert(NOT_UTF8); return; }', 'planTerritoryImport(parseCsv(text), territories)');
+    order(read('src/Tabs/settings/people/TerritoriesDetail.jsx'), 'const text = await readCsvFile(file);', 'if (text === null) { refuse(NOT_UTF8); return; }', 'planTerritoryImport(parseCsv(text), territories)');
     order(read('src/Tabs/settings/salesProcess/PainPointsDetail.jsx'), 'try { text = await readCsvFile(file); }', 'if (text === null) { setImportNote(NOT_UTF8); return; }', 'const records = parseCsv(text);');
     for (const f of ['src/components/modals/CsvImportModal.jsx', 'src/components/modals/LeadImportModal.jsx', 'src/Tabs/settings/people/TerritoriesDetail.jsx', 'src/Tabs/settings/salesProcess/PainPointsDetail.jsx']) {
         assert.ok(!/FileReader|readAsText|\.text\(\)/.test(read(f)), `${f}: a lenient read again — a file not UTF-8 read with "�"`);
@@ -393,8 +393,31 @@ test('ROWS: territories — a name too long refused by its row before anything i
     assert.deepEqual(twice.list.map((x) => [x.name, x.parent]), [['West', 'North']]);
     assert.deepEqual(twice.repeated, [3]);
     assert.equal(t.territoryImportWords(twice), 'Imported: 1 new territory, 0 territories updated. Skipped, no name: row 4. Skipped, a name an earlier row gave: row 3.');
+    // Since §0.408 the stored list is changed in its place: two names in different capitals stay two, a plain-text entry is
+    // kept, an empty cell changes nothing, and a name more than one entry fits is refused by its row.
+    const { listShapeRefused } = await imp('src/utils/linkIds.js');
+    const west = { id: 'w1', name: 'West', parent: 'NAM', rule: 'CA', ownerId: 'usr_1', repIds: ['usr_a'] }, low = { id: 'w2', name: 'west', parent: 'EU', rule: 'FR', ownerId: 'usr_2', repIds: ['usr_b'] };
+    const stored = [west, 'Old One', low, 'Old Two'];
+    const into = (csv, list = stored) => t.planTerritoryImport(parseCsv(csv), list);
+    for (const [csv, want, counts] of [
+        ['Name,Parent\nWest,APAC\n', [{ ...west, parent: 'APAC' }, 'Old One', low, 'Old Two'], [0, 1]],
+        ['Name,Parent\nWest,A\nwest,B\n', [{ ...west, parent: 'A' }, 'Old One', { ...low, parent: 'B' }, 'Old Two'], [0, 2]],
+        ['Name,Parent,Rule\nwest,,\n', stored, [0, 1]],
+        ['Name\nWest\n', stored, [0, 1]],
+    ]) {
+        const got = into(csv);
+        assert.deepEqual([got.list, [got.added, got.updated], got.refused], [want, counts, []], 'REGRESSION: a territory lost, or emptied, by an import — ' + csv);
+        assert.equal(listShapeRefused('territories', got.list, stored), null);
+    }
+    const plain = into('Name,Rule\nold one,TX\nNew,\n');
+    const { id, ...named } = plain.list[1];
+    assert.ok(/^terr_/.test(id));
+    assert.deepEqual([named, plain.list[3], plain.list.length], [{ name: 'Old One', parent: '', rule: 'TX', ownerId: '', repIds: [], status: 'Unassigned' }, 'Old Two', 5]);
+    assert.equal(listShapeRefused('territories', plain.list, stored), null);
+    assert.deepEqual(into('Name\nNew\nWEST\n').refused, ['Row 3: more than one territory is named "WEST" in different capitals — type the name exactly as listed.']);
+    for (const typed of ['West', 'WEST']) assert.deepEqual(into('Name\n' + typed + '\n', [west, { ...west, id: 'w3' }]).refused, ['Row 2: more than one territory is named "' + typed + '" — rename one first.']);
     const terr = read('src/Tabs/settings/people/TerritoriesDetail.jsx');
-    order(terr, 'if (plan.refused.length) { window.alert([', 'const w = await writeSettings({ territories: updated }, { territories: listRev });', 'window.alert(territoryImportWords(plan));');
+    order(terr, 'if (plan.refused.length) { refuse([', 'const w = await writeSettings({ territories: updated }, { territories: listRev });', 'setImportNote({ words: territoryImportWords(plan), bad: false });');
     const p = await imp('src/utils/painPointImport.js');
     const real = p.planPainPointImport(parseCsv('Pain of manual entry,Slow quotes\nCost,Price\n,Orphan\n'), []);
     assert.deepEqual(real.groups.map((g) => g.cat), ['Pain of manual entry', 'Cost'], 'REGRESSION: a real first row dropped as a header');

@@ -9,6 +9,7 @@ import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timeline
 import { lossBucketOf, exitStageOf, previousStageOf, lostByStageRowsOf, lostToRowsOf } from '../utils/lossAnalysis';
 import { roleGateOf, reportDataIn, sliceIdsOf, bothIds, recordsIn, membersIn, repsInScopeOf, sellersIn, withOwnRole, repChoicesIn, teamChoicesIn, territoryChoicesOf, pickIn, teamScopeWords, historyListsOf, noOwnerWinsLineOf, showsNoOwnerLine } from '../utils/reportScope.js';
 import { recordChoices, twinSubs } from '../utils/recordChoices.js';
+import { dealTerritories } from '../utils/territoryFigures.js';
 import { isOwnedBy, recordsOf, ownerIdOf, memberIdOf, memberIdSet, rosterById, ownerShownOf, ownerWords, hasNoMemberOwner } from '../utils/recordOwner.js';
 import { memberChoices } from '../utils/repFilter.js';
 import { territoryNamesOf } from '../utils/teamMembership.js';
@@ -4002,8 +4003,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
 
         // A deal's territory is the one it names itself; else every one its owner stands in (an owner on two lists: the
         // deal is on both rows, and counted once in the tile).
-        const territoriesOf = (o) => { const own = String(o.territory||'').trim(); return own ? [own] : (standsIn.get(ownerIdOf(o)) || []); };
-        const oppWithTerr = openOppsT.map(o => ({ terrs: territoriesOf(o), arr: parseFloat(o.arr)||0 })).filter(o => o.terrs.length > 0);
+        const oppWithTerr = openOppsT.map(o => ({ terrs: dealTerritories(o, standsIn), arr: parseFloat(o.arr)||0 })).filter(o => o.terrs.length > 0);
         const territories = [...new Set([...standsIn.values(), ...oppWithTerr.map(o => o.terrs)].flat())].sort();
 
         // Deal-size tiers

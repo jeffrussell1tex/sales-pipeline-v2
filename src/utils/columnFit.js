@@ -37,6 +37,9 @@ export function fitText(value, max) {
     return out;
 }
 
+/** A list's name as a column holds a copy of it: trimmed, cut to the column, a cut that ends in a space trimmed too. */
+export const asHeld = (name, column) => fitText(String(name ?? '').trim(), COLUMN_MAX[column]).trim();
+
 /** `base` then `tail`, the base cut so the two together fit `max` (a quote's " v1", a copy's " (copy)"). */
 export const fitWithTail = (base, tail, max) => fitText(String(base ?? ''), Math.max(0, max - charCount(tail))) + tail;
 

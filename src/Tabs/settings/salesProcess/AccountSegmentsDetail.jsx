@@ -14,6 +14,7 @@ import { useApp } from '../../../AppContext';
 import { unarchived } from '../../../utils/pickLink.js';
 // A copy's name fits the account's segment column (state §0.335): the Settings save refuses a longer one named anew.
 import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
+import { asHeld } from '../../../utils/columnFit.js';   // an account holds a longer tier's name cut (state §0.408)
 
 const DEFAULT_ACCT_SEGMENTS = [
     { tier:'SMB',        hex:'#8a9a7a', range:'< $10M',       sla:'24h', owner:'SMB teams',   count:312 },
@@ -113,7 +114,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
     // The live accounts (state §0.210): one merged into another is counted nowhere, as no list shows it.
     const live = useMemo(() => unarchived(accounts), [accounts]);
     const segCounts = useMemo(() => {
-        const byLower = {}; tiers.forEach(t => { byLower[String(t.tier).toLowerCase()] = t.tier; });
+        const byLower = {}; tiers.forEach(t => { byLower[asHeld(t.tier, 'accounts.account_segment').toLowerCase()] = t.tier; });
         const c = {};
         for (const a of live) {
             if (a.parentAccountId) continue;

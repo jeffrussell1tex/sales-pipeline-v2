@@ -2,8 +2,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useApp } from '../../../AppContext';
-import { dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
-import { putSettings, writeSettings, takeLatestSettings, settingsSaid } from '../shared/saveSettings.js';
+import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
+import { putSettings, writeSettings, takeLatestSettings, settingsSaid, listToSend } from '../shared/saveSettings.js';
 // Only the server's own refusal is "not"; any other answer may have written (state §0.264, the unknown-save rule, Part 5).
 import { maybeSaid } from '../../../utils/refusalWords.js';
 // A teams save names the token its list was read with, and a stale refusal takes the latest (state §0.225).
@@ -14,9 +14,13 @@ import { T } from '../shared/tokens.js';
 import { UserAvatar } from '../shared/ui.jsx';
 // A team is one record (state §0.222): a list's entries read as the members they name, a save sends only what it
 // changes, and no new team takes a name another has.
-import { holdsMember, namesMember, withoutMember, teamNameRefused, teamSaveMembers, rosterAfterTeamSave } from '../../../utils/teamMembership.js';
+import { holdsMember, namesMember, withoutMember, teamNameRefused, teamSaveMembers, rosterAfterTeamSave, rosterNamed } from '../../../utils/teamMembership.js';
 // Assign lists a member once, by app id, on the team picked and on no other (state §0.225 — JB2-8).
 import { teamsWithMemberOn, teamMemberIds } from '../../../utils/teamMembership.js';
+// A member of a team saved in its window comes off every other list (state §0.408).
+import { joinedOnce } from '../../../utils/teamMembership.js';
+import { memberStatus } from './memberStatus.js';
+import { ROLE_OPTIONS } from '../../../utils/roles.js';
 import { quarterFigures, usd } from '../../../utils/quarterFigures.js';
 import { paceWords, paceTone } from '../../../utils/quotaPace.js';
 import { areRead, unreadWords } from '../../../utils/listLoads.js';
@@ -47,14 +51,11 @@ const memberRowsWords = (lead, refused, maybe) => {
 const TEAM_COLORS = ['#2a2622','#4d6b3d','#3a5a7a','#7a6a48','#9c5a3a','#5e4e7a','#3a6a6a','#6b2a22','#3a5530','#7a4a6a'];
 
 const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) => {
-    const allUsers  = (settings.users || []).filter(u => u.name && u.active !== false);
+    // An invited member too (state §0.408): the Invite page sends an Admin here to add one. A manager is one with access.
+    const allUsers  = (settings.users || []).filter(u => u.name && memberStatus(u) !== 'Deactivated');
     const managers  = allUsers.filter(u => {
         const r = (u.userType || u.role || '').toLowerCase();
-        return r.includes('manager') || r.includes('admin');
-    });
-    const reps = allUsers.filter(u => {
-        const r = (u.userType || u.role || '').toLowerCase();
-        return !r.includes('manager') && !r.includes('admin');
+        return u.active !== false && (r.includes('manager') || r.includes('admin'));
     });
     const territories = (settings.territories || []).map(t => t.name || t).filter(Boolean);
     const verticals   = (settings.verticalMarkets || settings.verticals || []).map(v => v.name || v).filter(Boolean);
@@ -71,11 +72,18 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
     // The team as a press whose answer proved nothing sent it (state §0.265): a later press refused as stale finds it on
     // the latest list when that press landed.
     const maybeSent = useRef(null);
+    // What this window's landed saves left (state §0.408), and whose row's answer proved nothing: a save made again undoes both.
+    const landed = useRef([]), unsure = useRef(new Set());
     const [name,       setName]       = useState(team?.name       || '');
     const [territory,  setTerritory]  = useState(team?.territory  || '');
     const [vertical,   setVertical]   = useState(team?.vertical   || '');
     const [managerId,  setManagerId]  = useState(team?.managerId  || '');
     const [repIds,     setRepIds]     = useState(team?.repIds     || []);
+    // Who the grid offers: everyone but Managers and Admins, and one of those the list held as the window opened or holds now.
+    const reps = allUsers.filter(u => {
+        const r = (u.userType || u.role || '').toLowerCase();
+        return (!r.includes('manager') && !r.includes('admin')) || holdsMember(team?.repIds, u) || holdsMember(repIds, u);
+    });
     const [color,      setColor]      = useState(team?.color      || TEAM_COLORS[0]);
     const [saving,     setSaving]     = useState(false);
     const [err,        setErr]        = useState('');
@@ -94,7 +102,7 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
         const saved = { id, name: name.trim(), territory, vertical, managerId, repIds, color };
         // A new team the list already holds — this window's earlier press landed (its list re-based after a member's
         // failure, or the latest taken after a stale refusal) — is that entry, never a second one (state §0.264).
-        const withSaved = (list) => (isEdit || list.some(t => t.id === id) ? list.map(t => t.id === id ? saved : t) : [...list, saved]);
+        const withSaved = (list) => joinedOnce(isEdit || list.some(t => t.id === id) ? list.map(t => t.id === id ? saved : t) : [...list, saved], { saved, users: allUsers });
         let updatedTeams = withSaved(teams);
         // No new team of a name another has (state §0.222 — Q8): the server's rule and words, checked here first.
         const nameRefused = teamNameRefused(updatedTeams, teams);
@@ -106,7 +114,7 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
             // vertical goes to the team's members. A holder of the team the list does not hold is left as they are — before
             // §0.222 every holder the list did not hold by app id was cleared — and a rename is the server's: it renames
             // every holder by id, an inactive one too.
-            const sends = teamSaveMembers({ opened: isEdit ? team : null, saved, users: allUsers });
+            const sends = teamSaveMembers({ opened: isEdit ? team : null, landed: landed.current, unsure: unsure.current, saved, users: allUsers });
 
             // Persist to settings (teams + users). The list goes with the token the window opened with (state §0.225): a
             // save another landed first is refused — nothing written, no one renamed.
@@ -150,6 +158,7 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
             }
             // The list landed: the window holds it with its new token, so a Save after a member's failure sends both.
             setBase({ list: updatedTeams, rev: w.revs.teams ?? null });
+            landed.current.push(saved);
 
             // A member whose row did not update is reported by name; one that did is kept as the server answered it.
             // One whose answer proved nothing may have updated (state §0.264): said apart from the refused.
@@ -158,13 +167,13 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
             for (const { u, body } of sends) {
                 if (!stillOrg(askedOrg)) return;   // the next PUT would carry the new org's token
                 const r = await dbWrite(`/.netlify/functions/users`, { method:'PUT', body: JSON.stringify(body) });
+                if (r.unknown) unsure.current.add(u.id); else if (r.ok) unsure.current.delete(u.id);
                 if (!r.ok) (r.unknown ? maybe : failed).push(`${u.name || u.id}: ${r.error}`);
                 else answered.set(u.id, r.data?.user || { ...u, ...body });
             }
             if (!stillOrg(askedOrg)) return;
 
-            const renamed = isEdit && team.name !== saved.name ? { id, name: saved.name } : null;
-            setSettings(prev => ({ ...prev, teams: updatedTeams, revs: revsAfter(prev.revs, w.revs), users: rosterAfterTeamSave(prev.users, answered, renamed) }));
+            setSettings(prev => ({ ...prev, teams: updatedTeams, revs: revsAfter(prev.revs, w.revs), users: rosterNamed(rosterAfterTeamSave(prev.users, answered, null), updatedTeams) }));
             if (failed.length || maybe.length) {
                 setErr(memberRowsWords('Team saved', failed, maybe));
                 return;                                  // stay open so the message is read
@@ -240,14 +249,15 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
                         </div>
                     </div>
                     <div>
-                        <label style={lbl}>Sales Reps ({reps.filter(u => holdsMember(repIds, u)).length} selected)</label>
+                        <label style={lbl}>Members ({reps.filter(u => holdsMember(repIds, u)).length} selected)</label>
                         {reps.length === 0 ? (
-                            <div style={{ fontSize:12, color:T.inkMuted }}>No Sales Rep users found.</div>
+                            <div style={{ fontSize:12, color:T.inkMuted }}>No members to add.</div>
                         ) : (
                             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:6, maxHeight:180, overflowY:'auto', padding:8, border:`1px solid ${T.border}`, borderRadius:T.r, background:T.surface }}>
                                 {reps.map(u => {
                                     const selected   = holdsMember(repIds, u);
                                     const otherTeam  = (settings.teams||[]).find(t => t.id !== team?.id && holdsMember(t.repIds, u));
+                                    const about      = [u.role !== 'User' && ROLE_OPTIONS.find(o => o.value === u.role)?.label, memberStatus(u) === 'Invited' && 'Invited'].filter(Boolean).join(' · ');
                                     return (
                                         <div key={u.id} onClick={() => toggleRep(u)}
                                             style={{ display:'flex', alignItems:'center', gap:7, padding:'6px 8px', borderRadius:4, cursor:'pointer', background: selected ? 'rgba(58,90,122,0.08)' : T.surface2, border: selected ? `1px solid rgba(58,90,122,0.25)` : `1px solid ${T.border}`, userSelect:'none' }}>
@@ -256,6 +266,7 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
                                             </span>
                                             <div>
                                                 <div style={{ fontSize:12.5, fontWeight:600, color:T.ink }}>{u.name}</div>
+                                                {about && <div style={{ fontSize:10.5, color:T.inkMuted }}>{about}</div>}
                                                 {otherTeam && <div style={{ fontSize:10.5, color:T.warn }}>In: {otherTeam.name}</div>}
                                             </div>
                                         </div>
@@ -435,13 +446,39 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
         return () => document.removeEventListener('click', h);
     }, [openKebab]);
 
-    // Unassigned: active users with no teamId
-    const unassigned = allUsers.filter(u => !u.teamId && u.active !== false && u.userType !== 'Admin');
+    // Unassigned: members, invited ones too, with no teamId, or whose team is gone or does not hold them (state §0.408) — by id,
+    // never by name. Assign puts the row and the list right; without it such a member was nowhere on the page.
+    const teamById = new Map(teams.filter(t => t?.id).map(t => [t.id, t]));
+    const onTheirTeam = (u) => { const t = teamById.get(u.teamId); return !!t && (holdsMember(t.repIds, u) || namesMember(t.managerId, u)); };
+    const offTeam = allUsers.filter(u => !onTheirTeam(u) && memberStatus(u) !== 'Deactivated' && (u.userType !== 'Admin' || u.teamId));
+    // "Their team does not hold them" is said only of a roster and a list read together, now: this tab's two can be of different
+    // times (a refusal takes the latest list alone), and Assign then undid another tab's move. Nothing is read with none to check.
+    const claims = offTeam.filter(u => u.teamId).map(u => `${u.id}:${u.teamId}`).sort().join('|');
+    const teamsRev = settings.revs?.teams ?? null;   // a list taken since makes the check out of date
+    const [claimsRead, setClaimsRead] = useState({ of: '', rev: null, failed: false });
+    const claimsOwn = claimsRead.of === claims && claimsRead.rev === teamsRev;
+    useEffect(() => {
+        if (!claims || (claimsOwn && !claimsRead.failed)) return;
+        let over = false;   // the copy changed while this read was out: its answer may be older, so it is dropped and asked again
+        const askedOrg = requestOrg();
+        (async () => {
+            let d = null;
+            try { const r = await dbFetch('/.netlify/functions/users'); d = r.ok ? await r.json() : null; } catch { d = null; }
+            if (!stillOrg(askedOrg)) return;
+            const latest = Array.isArray(d?.users) && await takeLatestSettings((put) => { if (!over) { setClaimsRead({ of: claims, rev: put({}).revs?.teams ?? null, failed: false }); setSettings(prev => ({ ...put(prev), users: d.users })); } });
+            if (!over && !latest) setClaimsRead({ of: claims, rev: teamsRev, failed: true });
+        })();
+        return () => { over = true; };
+    }, [claims, settings]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const claimsStand = claimsOwn && !claimsRead.failed;
+    const unassigned = offTeam.filter(u => !u.teamId || claimsStand);
 
     // Member count from repIds — the active members the list holds, by app or Clerk id (state §0.222), and its manager
     const activeUsers = allUsers.filter(u => u.active !== false);
     // — a manager who is on the list too is one member (state §0.407).
     const memberCount = (team) => activeUsers.filter(u => holdsMember(team.repIds, u) || namesMember(team.managerId, u)).length;
+    // The invited on its list, who have no access yet (state §0.408): drawn beside the count, never in it.
+    const invitedCount = (team) => allUsers.filter(u => u.active === false && memberStatus(u) === 'Invited' && holdsMember(team.repIds, u)).length;
     // A team's figures are its members' by team id, as Sales Manager and the Monday digest list them; none until the deals were read.
     const dealsRead = areRead(loads, ['opportunities']);
     const figuresOf = (team) => {
@@ -501,45 +538,57 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
     };
 
     // Assign a member to a team (state §0.225 — JB2-5, JB2-7, JB2-8). The member is listed once: on the team picked and
-    // off any other list that holds them by app id (teamsWithMemberOn — a list holding them by a Clerk id is N13, filed);
-    // a list that already has it so is not sent. The list goes with the token of the render that built it; a stale
+    // off any other list that holds them, by app or Clerk id (teamsWithMemberOn); a list that already has it so is not
+    // sent, once the latest says so too (listToSend, state §0.408 — a team gone from it is no team to be on). The list goes
+    // with the token of the copy that built it; a stale
     // refusal takes the latest and says so, the window staying open on it, and the member is sent nothing. The landed
     // list and its token reach the copy before the member's save, so a member save that fails leaves no old token
     // behind; the roster keeps every member, the one assigned as the server answered it.
     const assignTo = async (t) => {
         if (assigning) return;
-        const teamsRev = settings.revs?.teams ?? null;
-        const { teams: updatedTeams, changed } = teamsWithMemberOn(teams, assigningUser.id, t.id);
+        const on = (list) => teamsWithMemberOn(list, assigningUser, t.id);
         setAssignErr('');
         try {
             setAssigning(true);
             const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
-            if (changed) {
-                const rt = await writeSettings({ teams: updatedTeams }, { teams: teamsRev });
+            const to = await listToSend('teams', on, { list: teams, rev: settings.revs?.teams ?? null, setSettings });
+            if (!stillOrg(askedOrg)) return;
+            if (to.unread) { setAssignErr('Not assigned — the team list could not be read. Try again.'); return; }
+            if (to.made.missing) { setAssignErr(listChanged('team')); return; }   // judged on the latest: the buttons are the copy's own teams
+            let latest = to.latest, wrote = false;   // wrote: this press's list, or an earlier press's, is in
+            if (to.made.changed) {
+                const updatedTeams = to.made.teams;
+                const rt = await writeSettings({ teams: updatedTeams }, { teams: to.rev });
                 if (!stillOrg(askedOrg)) return;
                 let listed = false;
                 if (rt.stale) {
-                    const latest = await takeLatestSettings(setSettings);
+                    latest = await takeLatestSettings(setSettings);
                     // The latest already lists them on this team and on no other (state §0.265): an Assign before this one
                     // landed though its answer proved nothing — on to the member's row, the copy already the latest.
-                    if (latest && !teamsWithMemberOn(latest.teams || [], assigningUser.id, t.id).changed) listed = true;
+                    const held = latest && on(latest.teams);
+                    if (held && !held.changed && !held.missing) listed = true;
                     else if (latest) { setAssignErr(listChanged('team')); return; }
                 }
                 // An answer that proves nothing may have listed them (state §0.264, the unknown-save rule, Part 5): said so,
                 // the member sent nothing; a press again is refused as stale if it landed, and finds them listed (§0.265).
                 if (!rt.ok && !listed) { setAssignErr(rt.unknown ? maybeSaid('The team list', 'updated', rt.error) : `Not assigned — ${rt.error}`); return; }
                 if (!listed) setSettings(prev => ({ ...prev, teams: updatedTeams, revs: revsAfter(prev.revs, rt.revs) }));
+                wrote = true;
             }
-            const ru = await dbWrite('/.netlify/functions/users', { method:'PUT', body: JSON.stringify({ id: assigningUser.id, team: t.name, teamId: t.id, territory: t.territory||'', vertical: t.vertical||'' }) });
+            const own = (t.id && latest?.teams?.find(x => x?.id === t.id)) || t;   // the team as last read: its territory and vertical now
+            const place = { team: own.name, teamId: own.id, territory: own.territory || '', vertical: own.vertical || '' };
+            const ru = await dbWrite('/.netlify/functions/users', { method:'PUT', body: JSON.stringify({ id: assigningUser.id, ...place }) });
             if (!stillOrg(askedOrg)) return;
             if (!ru.ok) {
                 // …and the member's row likewise (state §0.264): the server's own refusal "was not", any other answer may have.
-                setAssignErr(ru.unknown
-                    ? `Team updated, but ${maybeSaid(`${assigningUser.name || 'the user'}'s record`, 'updated', ru.error)}`
-                    : `Team updated, but ${assigningUser.name || 'the user'} was not — ${ru.error}`);
+                // "Team updated" only where a list went out (state §0.408).
+                const who = assigningUser.name || 'the user', record = `${who}'s record`;
+                const maybe = maybeSaid(record, 'updated', ru.error);
+                setAssignErr(ru.unknown ? (wrote ? `Team updated, but ${maybe}` : maybe)
+                    : wrote ? `Team updated, but ${who} was not — ${ru.error}` : `${record} was not updated — ${ru.error}`);
                 return;
             }
-            setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === assigningUser.id ? { ...u, ...(ru.data?.user || { team: t.name, teamId: t.id, territory: t.territory || '', vertical: t.vertical || '' }) } : u) }));
+            setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => u.id === assigningUser.id ? { ...u, ...(ru.data?.user || place) } : u) }));
             setAssigningUser(null);
         } finally {
             setAssigning(false);
@@ -702,7 +751,7 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
                             ? <><UserAvatar name={manager.name} size={20}/><span style={{ fontSize:12.5, color:T.inkMid }}>{manager.name}</span></>
                             : <span style={{ fontSize:12, color:T.border }}>—</span>}
                     </div>
-                    <div style={{ fontSize:13, color:T.ink }}>{count}</div>
+                    <div style={{ fontSize:13, color:T.ink }}>{count}{invitedCount(team) > 0 && <div style={{ fontSize:10.5, color:T.inkMuted }}>+{invitedCount(team)} invited</div>}</div>
                     <div style={{ fontSize:12, color:T.inkMid }}>{f ? usd(f.openArr) : '—'}</div>
                     <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{f?.quota > 0 ? usd(f.quota) : '—'}</div>
                     <div>{f && f.attainPct !== null ? <><AttainBar pct={f.attainPct} color={T[paceTone(f)]}/>{f.pacePct !== null && <div style={{ fontSize:10.5, color:T.inkMuted }}>{paceWords(f.pacePct)} of pace</div>}</> : <span style={{ color:T.border }}>—</span>}</div>
@@ -738,9 +787,10 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
         {/* Unassigned users — live from settings.users, filtered by teamId */}
         <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:16 }}>
             <div style={{ fontSize:13.5, fontWeight:700, color:T.ink, marginBottom:3 }}>Unassigned users</div>
-            <div style={{ fontSize:12, color:T.inkMuted, marginBottom:10 }}>Active users not currently in a team.</div>
-            {unassigned.length === 0 ? (
-                <div style={{ fontSize:12.5, color:T.ok }}>None — every active user is in a team. ✓</div>
+            <div style={{ fontSize:12, color:T.inkMuted, marginBottom:10 }}>Members not currently in a team.</div>
+            {claims && !claimsStand && <div style={{ fontSize:12.5, color:T.inkMuted, marginBottom:unassigned.length ? 8 : 0 }}>{claimsOwn && claimsRead.failed ? 'Some members’ teams could not be checked. Reload the page to try again.' : 'Checking the latest member list…'}</div>}
+            {unassigned.length === 0 ? (!claims || claimsStand) && (
+                <div style={{ fontSize:12.5, color:T.ok }}>None — every member is in a team. ✓</div>
             ) : (
                 <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
                     {unassigned.map(u => (
@@ -749,7 +799,8 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
                                 <UserAvatar name={u.name} size={28}/>
                                 <div>
                                     <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{u.name}</div>
-                                    <div style={{ fontSize:11.5, color:T.inkMuted }}>{u.email || ''}{u.userType ? ` · ${u.userType}` : ''}</div>
+                                    <div style={{ fontSize:11.5, color:T.inkMuted }}>{u.email || ''}{u.userType ? ` · ${u.userType}` : ''}{memberStatus(u) === 'Invited' ? ' · Invited' : ''}</div>
+                                    {u.teamId && <div style={{ fontSize:11.5, color:T.warn }}>Their team {u.team ? `“${u.team}” ` : ''}{teamById.has(u.teamId) ? 'does not list them as a member.' : 'is no longer on the team list.'}</div>}
                                 </div>
                             </div>
                             <button onClick={() => setAssigningUser(u)}

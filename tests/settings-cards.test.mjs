@@ -36,8 +36,12 @@ test('sso and connected apps claim nothing: no status, no attention', () => {
 test('a status of ok with nothing behind it becomes none; a real detail keeps ok', () => {
     assert.equal(cardStateOf(item('session'), {}, {}).status, 'none', 'session detail is nulled by design');
     assert.equal(cardStateOf(item('teams'), { users: [{ name: 'A' }] }, {}).status, 'none', 'zero teams: nothing to be ok about');
-    const teams = cardStateOf(item('teams'), { users: [{ name: 'A', team: 'West' }] }, {});
-    assert.deepEqual([teams.status, teams.statusDetail], ['ok', '1 team']);
+    // Moved in §0.408: the teams of the list, as the page counts them — never the names members hold.
+    const teams = (settings) => { const c = cardStateOf(item('teams'), settings, {}); return [c.status, c.statusDetail]; };
+    assert.deepEqual(teams({ teams: [{ id: 't1', name: 'West' }] }), ['ok', '1 team']);
+    assert.deepEqual(teams({ users: [{ name: 'A', team: 'West' }], teams: ['West', 'West', 'East', 'North', 'South'].map((name, i) => ({ id: `t${i}`, name })) }), ['ok', '5 teams'],
+        'REGRESSION: a team with no member, or a second of one name, not counted');
+    assert.deepEqual(teams({ users: [{ name: 'A', team: 'West', teamId: 'gone' }], teams: [] }), ['none', null], 'REGRESSION: a deleted team counted');
 });
 
 test('the MFA card still reads Clerk enrolment through mfaCardOf', () => {

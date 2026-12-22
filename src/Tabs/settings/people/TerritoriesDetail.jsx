@@ -1,5 +1,5 @@
 // settings/people/TerritoriesDetail.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useApp } from '../../../AppContext';
 import { dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
@@ -16,6 +16,12 @@ import { UserAvatar } from '../shared/ui.jsx';
 import { ownerOf, heldOwnerLabel, ownerPatchOf } from '../../../utils/territoryOwner.js';
 import { parseCsv, readCsvFile, NOT_UTF8 } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
 import { planTerritoryImport, territoryImportWords } from '../../../utils/territoryImport.js';   // each row by its row in the file (state §0.337)
+import { asHeld } from '../../../utils/columnFit.js';
+import { holdsMember, withoutMember } from '../../../utils/teamMembership.js';
+import { heldByTerritory, namesTerritory, territoryFigures } from '../../../utils/territoryFigures.js';
+import { usd } from '../../../utils/quarterFigures.js';
+import { unarchived } from '../../../utils/pickLink.js';
+import { areRead, unreadWords } from '../../../utils/listLoads.js';
 
 // A rep loop's words (state §0.264, the unknown-save rule, Part 5): the rows the server refused apart from the rows
 // whose answer proved nothing — those may have been updated, never "did not update" (guide §18b134 rule 11).
@@ -43,6 +49,9 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
     // What a press whose answer proved nothing sent (state §0.265): a later press refused as stale finds it on the latest
     // list when that press landed.
     const maybeSent = useRef(null);
+    // Whose rows this window has written, or may have (state §0.408): a save after a member's refusal carries them too.
+    const moved = useRef(new Set());
+    const unsure = useRef(new Set());   // of those, whose last answer proved nothing: sent again, whatever this copy says
 
     const [name,    setName]    = useState(territory?.name    || '');
     const [parent,  setParent]  = useState(territory?.parent  || '');
@@ -59,7 +68,8 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
     const owners = allUsers; // any user can own a territory
     const heldOwner = heldOwnerLabel(ownerId, territory, settings.users);   // drawn as itself, disabled (state §0.321)
     const reps   = allUsers;
-    const toggleRep = (id) => setRepIds(prev => prev.includes(id) ? prev.filter(r => r !== id) : [...prev, id]);
+    // A list may hold a member by the Clerk id of before they had an app id: read as them, never written (guide §18b112 rule 5).
+    const toggleRep = (u) => setRepIds(prev => holdsMember(prev, u) ? withoutMember(prev, u) : [...prev, u.id]);
 
     const save = async () => {
         if ((mode === 'new' || mode === 'edit') && !name.trim()) { setErr('Name is required.'); return; }
@@ -71,23 +81,29 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
             const targetId = mode === 'new' ? newTerrId.current : territory.id;
             let patch = {};
             if (mode === 'new') {
-                patch = { id:newTerrId.current, name:name.trim(), parent:parent.trim(), rule:rule.trim(), ownerId, repIds, accounts:0, pipeline:'—', status: ownerId ? 'Active' : 'Unassigned' };
+                patch = { id:newTerrId.current, name:name.trim(), parent:parent.trim(), rule:rule.trim(), ownerId, repIds, status: ownerId ? 'Active' : 'Unassigned' };
             } else if (mode === 'edit') {
-                const oldName = territory.name;
                 patch = { name:name.trim(), parent:parent.trim() };
                 // Sync rename onto users
-                updatedUsers = allUsers.map(u => u.territory === oldName ? { ...u, territory: name.trim() } : u);
+                updatedUsers = allUsers.map(u => heldByTerritory(u, territory, territories) || moved.current.has(u.id) ? { ...u, territory: asHeld(name, 'users.territory') } : u);
             } else if (mode === 'rule') {
                 patch = { rule:rule.trim() };
             } else if (mode === 'owner') {
                 patch = ownerPatchOf(ownerId, territory, settings.users);
             } else if (mode === 'reps') {
-                patch = { repIds, reps: repIds.length };
-                // Update u.territory for added/removed reps
+                patch = { repIds };
+                // A member's profile names one territory; a list may hold them on several (state §0.408). One added here is
+                // given this one's name, one held before only where their profile names no list they are on. One taken off is
+                // cleared, unless their profile names another territory on the list.
+                const here = asHeld(territory.name, 'users.territory');
                 updatedUsers = allUsers.map(u => {
-                    if (repIds.includes(u.id)) return { ...u, territory: territory.name };
-                    if ((territory.repIds||[]).includes(u.id) && !repIds.includes(u.id)) return { ...u, territory: '' };
-                    return u;
+                    const was = holdsMember(territory.repIds, u);
+                    if (repIds.includes(u.id)) {
+                        const placed = was && territories.some(t => holdsMember(t.repIds, u) && namesTerritory(u, t));
+                        return here && !placed ? { ...u, territory: here } : u;
+                    }
+                    const elsewhere = !namesTerritory(u, territory) && territories.some(t => namesTerritory(u, t));
+                    return (was || moved.current.has(u.id)) && !holdsMember(repIds, u) && u.territory && !elsewhere ? { ...u, territory: '' } : u;
                 });
             }
             // A new territory the list already holds — this window's earlier press landed and the latest was taken after a
@@ -140,13 +156,15 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
             // Persist changed users. A member whose row did not update is reported by name; one that did is kept as
             // the server answered it — the roster is mapped by id, never replaced from this window's copy, which
             // leaves out a member with no name (state §0.225 — JB2-7).
-            const changedUsers = updatedUsers.filter((u, i) => allUsers[i] && u.territory !== allUsers[i].territory);
+            const changedUsers = updatedUsers.filter((u, i) => allUsers[i] && (u.territory !== allUsers[i].territory || unsure.current.has(u.id)));
             // One whose answer proved nothing may have updated (state §0.264): said apart from the refused.
             const failed = [], maybe = [];
             const answered = new Map();
             for (const u of changedUsers) {
                 if (!stillOrg(askedOrg)) return;   // the next PUT would carry the new org's token
-                const r = await dbWrite('/.netlify/functions/users', { method:'PUT', body: JSON.stringify({ id: u.id, territory: u.territory }) });
+                const r = await dbWrite('/.netlify/functions/users', { method:'PUT', body: JSON.stringify({ id: u.id, territory: u.territory ?? '' }) });
+                if (r.ok || r.unknown) moved.current.add(u.id);
+                if (r.unknown) unsure.current.add(u.id); else if (r.ok) unsure.current.delete(u.id);
                 if (!r.ok) (r.unknown ? maybe : failed).push(`${u.name || u.id}: ${r.error}`);
                 else answered.set(u.id, r.data?.user || u);
             }
@@ -155,6 +173,8 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
             if (failed.length || maybe.length) {
                 setErr(userRowsWords('Territory saved', failed, maybe));
                 setSettings(prev => ({ ...prev, territories: updatedTerritories, revs: revsAfter(prev.revs, w.revs) }));
+                // The rows that did land, in the roster too (state §0.408): the next Save sends only the others.
+                setSettings(prev => ({ ...prev, users: (prev.users || []).map(u => answered.get(u.id) ?? u) }));
                 return;
             }
             setSettings(prev => ({
@@ -219,12 +239,12 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
                     )}
                     {mode === 'reps' && (
                         <div>
-                            <label style={lbl}>Sales reps ({repIds.length} assigned)</label>
+                            <label style={lbl}>Sales reps ({reps.filter(u => holdsMember(repIds, u)).length} assigned)</label>
                             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:6, maxHeight:220, overflowY:'auto', padding:8, border:`1px solid ${T.border}`, borderRadius:T.r }}>
                                 {reps.map(u => {
-                                    const selected = repIds.includes(u.id);
+                                    const selected = holdsMember(repIds, u);
                                     return (
-                                        <div key={u.id} onClick={()=>toggleRep(u.id)}
+                                        <div key={u.id} onClick={()=>toggleRep(u)}
                                             style={{ display:'flex', alignItems:'center', gap:7, padding:'6px 8px', borderRadius:4, cursor:'pointer', background: selected ? 'rgba(58,90,122,0.08)' : T.surface2, border: selected ? `1px solid rgba(58,90,122,0.25)` : `1px solid ${T.border}`, userSelect:'none' }}>
                                             <span style={{ width:14, height:14, borderRadius:3, border: selected?'none':`1.5px solid ${T.border}`, background: selected?T.info:'transparent', display:'inline-flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
                                                 {selected && <span style={{ color:'#fff', fontSize:9, fontWeight:700 }}>✓</span>}
@@ -252,8 +272,11 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
     );
 };
 
+// The table's columns, its header's and every row's (state §0.408, guide §18b221 rule 7): the name keeps a floor, the rule
+// gives way first.
+const TERR_COLS = '24px minmax(110px, 1fr) minmax(0, 80px) minmax(0, 1fr) 70px 96px minmax(0, 140px) 40px 88px 28px';
 export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
-    const { showConfirm } = useApp();
+    const { showConfirm, accounts, opportunities, activeOrgId, loads } = useApp();
     const allUsers    = (settings.users || []).filter(u => u.name);
     const territories = settings.territories || [];
 
@@ -265,6 +288,9 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
     const [deleteErr,     setDeleteErr]     = useState('');
     // An edit window refused because another change landed first closes; its words show here (state §0.225 — J-B8).
     const [listNote,      setListNote]      = useState('');
+    // What an import says, until its ✕ (state §0.408): { words, bad }, or null. The button waits while one is out.
+    const [importNote,    setImportNote]    = useState(null);
+    const [importing,     setImporting]     = useState(false);
     // Escape closes a territory's ⋯ menu, the one on top only (state §0.232).
     useLocalLayer(openTerrKebab !== null, { onClose: () => setOpenTerrKebab(null) });
 
@@ -275,7 +301,7 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
         return () => document.removeEventListener('click', h);
     }, [openTerrKebab]);
 
-    const openModal = (mode, territory = null) => { setOpenTerrKebab(null); setListNote(''); setModal({ mode, territory }); };
+    const openModal = (mode, territory = null) => { setOpenTerrKebab(null); setDeleteErr(''); setListNote(''); setImportNote(null); setModal({ mode, territory }); };
 
     const handleImportCSV = () => {
         // The org whose territories the file is merged into (state §0.175): after a
@@ -283,7 +309,8 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
         const askedOrg = requestOrg();
         // The token of that list (state §0.225): an import merged into a list another tab has changed since is refused.
         const listRev = settings.revs?.territories ?? null;
-        setListNote('');
+        setDeleteErr(''); setListNote(''); setImportNote(null);
+        const refuse = (words) => setImportNote({ words, bad: true });
         const input = document.createElement('input');
         input.type = 'file'; input.accept = '.csv,text/csv';
         input.onchange = async (ev) => {
@@ -293,28 +320,33 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
                 // A file not UTF-8 is refused, nothing sent (state §0.337; Jeff, 7 Dec: "Refuse in words"), decided by its
                 // bytes (readCsvFile).
                 const text = await readCsvFile(file);
-                if (text === null) { window.alert(NOT_UTF8); return; }
+                if (!stillOrg(askedOrg)) return;
+                if (text === null) { refuse(NOT_UTF8); return; }
                 // The one CSV parser (state §0.332, src/utils/csvCells.js): cells trimmed, a quoted line break kept in its
                 // cell; each row by its row in the file (src/utils/territoryImport.js, state §0.337) — a name too long
                 // refused before anything is sent, a row with no name said.
                 const plan = planTerritoryImport(parseCsv(text), territories);
-                if (plan.error) { window.alert(plan.error); return; }
-                if (plan.refused.length) { window.alert(['Nothing was imported.', ...plan.refused].join(String.fromCharCode(10))); return; }
+                if (plan.error) { refuse(plan.error); return; }
+                if (plan.refused.length) { refuse(['Nothing was imported.', ...plan.refused].join(String.fromCharCode(10))); return; }
+                if (!plan.added && !plan.updated) { refuse(territoryImportWords(plan)); return; }   // nothing to send
                 const updated = plan.list;
-                if (!stillOrg(askedOrg)) return;
+                setImporting(true);
                 const w = await writeSettings({ territories: updated }, { territories: listRev });
                 if (!stillOrg(askedOrg)) return;
-                if (w.ok) { setSettings(prev => ({ ...prev, territories: updated, revs: revsAfter(prev.revs, w.revs) })); window.alert(territoryImportWords(plan)); }
+                if (w.ok) { setSettings(prev => ({ ...prev, territories: updated, revs: revsAfter(prev.revs, w.revs) })); setImportNote({ words: territoryImportWords(plan), bad: false }); }
                 else if (w.stale) {
                     // Not re-applied (state §0.225): the page takes the latest; choosing the file again imports it on that.
                     const latest = await takeLatestSettings(setSettings);
-                    window.alert(latest ? listChanged('territory') : `Import failed to save — ${w.error}`);
+                    refuse(latest ? listChanged('territory') : `Import failed to save — ${w.error}`);
                 }
                 // An answer that proves nothing may have imported them (state §0.264, the unknown-save rule, Part 5): said so.
                 // Choosing the file again after one that landed is refused as stale and the page takes the latest; chosen
                 // once more, its rows merge by name onto that list — no second copy of a territory.
-                else window.alert(w.unknown ? maybeSaid('The territories', 'imported', w.error, true) : `Import failed to save — ${w.error}`);
-            } catch (e) { console.error('territory CSV import', e); window.alert('Could not import the CSV. Please check the format.'); }
+                else refuse(w.unknown ? maybeSaid('The territories', 'imported', w.error, true) : `Import failed to save — ${w.error}`);
+            } catch (e) {
+                console.error('territory CSV import', e);
+                if (stillOrg(askedOrg)) refuse('Could not import the CSV. Please check the format.');
+            } finally { setImporting(false); }
         };
         input.click();
     };
@@ -325,8 +357,8 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
             const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
             const updatedTerritories = territories.filter(t => t.id !== tr.id);
             const terrRev = settings.revs?.territories ?? null;   // the token of the list it is built from (state §0.225)
-            const reps = allUsers.filter(u => u.territory === tr.name);
-            setDeleteErr(''); setListNote('');
+            const reps = allUsers.filter(u => heldByTerritory(u, tr, territories));
+            setDeleteErr(''); setListNote(''); setImportNote(null);
             let answer, gone = false;
             try {
                 answer = await putSettings({ territories: updatedTerritories }, { territories: terrRev });   // throws on non-2xx
@@ -376,8 +408,14 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
         return { name: tr.owner || 'Unassigned', found: false };
     };
 
-    // Rep count from repIds or fall back to tr.reps
-    const repCount = (tr) => tr.repIds ? tr.repIds.length : (tr.reps || 0);
+    // The members its list holds, each once, as Assign reps ticks them; an entry with no list, its stored number.
+    const repCount = (tr) => Array.isArray(tr.repIds) ? allUsers.filter(u => holdsMember(tr.repIds, u)).length : (tr.reps || 0);
+
+    // Counted, never stored (state §0.408); a column whose list was not read is a dash, and the line above the table says why.
+    const figures = useMemo(() => territoryFigures(settings.territories || [], settings.users, unarchived(accounts), opportunities, { orgId: activeOrgId }),
+        [settings.territories, settings.users, accounts, opportunities, activeOrgId]);
+    const accountsRead = areRead(loads, ['accounts']), dealsRead = areRead(loads, ['opportunities']);
+    const unread = unreadWords(loads, ['accounts', 'opportunities']);
 
     return (
     <div style={{ fontFamily:T.sans }}>
@@ -415,9 +453,9 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
                 </div>
             </div>
             <div style={{ display:'flex', gap:8 }}>
-                <button onClick={handleImportCSV} style={{ padding:'7px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}
+                <button onClick={handleImportCSV} disabled={importing} style={{ padding:'7px 14px', opacity:importing?0.7:1, background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}
                     onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
-                    onMouseLeave={e=>e.currentTarget.style.background=T.surface}>Import CSV</button>
+                    onMouseLeave={e=>e.currentTarget.style.background=T.surface}>{importing ? 'Importing…' : 'Import CSV'}</button>
                 <button onClick={() => openModal('new')}
                     style={{ padding:'7px 16px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:700, cursor:'pointer', fontFamily:T.sans }}>
                     New territory
@@ -426,13 +464,19 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
         </div>
 
         {deleteErr && (
-            <div style={{ padding:'10px 14px', marginBottom:14, background:'rgba(156,58,46,0.08)', border:`1px solid ${T.danger}`, borderRadius:T.r, color:T.danger, fontSize:12.5 }}>
+            <div role="alert" style={{ padding:'10px 14px', marginBottom:14, background:'rgba(156,58,46,0.08)', border:`1px solid ${T.danger}`, borderRadius:T.r, color:T.danger, fontSize:12.5 }}>
                 {deleteErr}
             </div>
         )}
         {listNote && (
-            <div style={{ padding:'10px 14px', marginBottom:14, background:'rgba(156,58,46,0.08)', border:`1px solid ${T.danger}`, borderRadius:T.r, color:T.danger, fontSize:12.5 }}>
+            <div role="alert" style={{ padding:'10px 14px', marginBottom:14, background:'rgba(156,58,46,0.08)', border:`1px solid ${T.danger}`, borderRadius:T.r, color:T.danger, fontSize:12.5 }}>
                 {listNote}
+            </div>
+        )}
+        {importNote && (
+            <div role={importNote.bad ? 'alert' : 'status'} style={{ display:'flex', alignItems:'flex-start', gap:10, padding:'10px 14px', marginBottom:14, background: importNote.bad ? 'rgba(156,58,46,0.08)' : 'rgba(184,115,51,0.10)', border:`1px solid ${importNote.bad ? T.danger : T.border}`, borderRadius:T.r, color: importNote.bad ? T.danger : T.ink, fontSize:12.5 }}>
+                <span style={{ flex:1, whiteSpace:'pre-line' }}>{importNote.words}</span>
+                <button onClick={() => setImportNote(null)} aria-label="Close" style={{ background:'none', border:'none', color:T.inkMuted, cursor:'pointer', fontSize:13, padding:0 }}>✕</button>
             </div>
         )}
 
@@ -440,9 +484,9 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
         <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8 }}>
             <div style={{ padding:'12px 16px 8px', borderBottom:`1px solid ${T.border}` }}>
                 <div style={{ fontSize:13.5, fontWeight:700, color:T.ink }}>All territories</div>
-                <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Click any row to edit its rule, owner, and rep assignments.</div>
+                <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Click any row to edit its rule, owner, and rep assignments.{unread && ` ${unread}`}</div>
             </div>
-            <div style={{ display:'grid', gridTemplateColumns:'24px 140px 80px 1fr 70px 80px 160px 50px 100px 32px', gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
+            <div style={{ display:'grid', gridTemplateColumns:TERR_COLS, gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
                 {['','TERRITORY','PARENT','RULE','ACCOUNTS','PIPELINE','OWNER','REPS','STATUS',''].map((h,i) => (
                     <div key={i} style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', fontFamily:T.sans }}>{h}</div>
                 ))}
@@ -456,20 +500,20 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
                 const isActive = owner.found || tr.status === 'Active';
                 return (
                 <div key={tr.id}
-                    style={{ display:'grid', gridTemplateColumns:'24px 140px 80px 1fr 70px 80px 160px 50px 100px 32px', gap:8, padding:'10px 16px', borderBottom: i<territories.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
+                    style={{ display:'grid', gridTemplateColumns:TERR_COLS, gap:8, padding:'10px 16px', borderBottom: i<territories.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
                     onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
                     onMouseLeave={e=>e.currentTarget.style.background='transparent'}
                     onClick={() => openModal('edit', tr)}>
                     <span style={{ color:T.border, fontSize:14, cursor:'grab' }} onClick={e=>e.stopPropagation()}>⠿</span>
-                    <div style={{ fontSize:13, fontWeight:700, color:T.ink }}>{tr.name}</div>
-                    <div style={{ fontSize:12, color:T.inkMuted }}>{tr.parent || '—'}</div>
+                    <div style={{ minWidth:0, overflowWrap:'anywhere', fontSize:13, fontWeight:700, color:T.ink }}>{tr.name}</div>
+                    <div style={{ minWidth:0, overflowWrap:'anywhere', fontSize:12, color:T.inkMuted }}>{tr.parent || '—'}</div>
                     <div style={{ overflow:'hidden' }}>
                         {tr.rule
                             ? <span style={{ display:'inline-block', padding:'2px 6px', background:'rgba(58,90,122,0.08)', border:`1px solid rgba(58,90,122,0.15)`, borderRadius:3, fontFamily:'ui-monospace,Menlo,monospace', fontSize:10.5, color:T.info, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', maxWidth:'100%' }}>{tr.rule}</span>
                             : <span style={{ fontSize:11.5, color:T.border, fontStyle:'italic' }}>No rule set</span>}
                     </div>
-                    <div style={{ fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{tr.accounts ?? '—'}</div>
-                    <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{tr.pipeline || '—'}</div>
+                    <div style={{ fontSize:13, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{accountsRead ? figures[i].accounts : '—'}</div>
+                    <div style={{ minWidth:0, overflowWrap:'anywhere', fontSize:13, fontWeight:600, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{dealsRead ? usd(figures[i].openArr) : '—'}</div>
                     <div style={{ display:'flex', alignItems:'center', gap:6, minWidth:0 }}>
                         {owner.found
                             ? <UserAvatar name={owner.name} size={20}/>

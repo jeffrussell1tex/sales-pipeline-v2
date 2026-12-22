@@ -207,6 +207,7 @@ One commit per verified batch; doc patch in the same commit.
   never a team's `managerId` (the Teams page sets that); an Admin's or
   Manager's save sets it, never their own (`?me`), and the server keeps
   its name and id paired (guide §18b102 rule 9).
+- A member is on one team's list, moved by either id on the latest list (`teamsWithMemberOn`, `joinedOnce`, `listToSend`); a territory's accounts and pipeline are counted when drawn, by Reports' rule (`territoryFigures`, src/utils/territoryFigures.js), never stored (§0.408, guide §18b222; THE GUARD, tests/member-page.test.mjs).
 - A joined member's email is the address Clerk signs them in with, never typed; a member's page in Settings tells the leave guard and is read again on open and after each save; the Teams page's figures are `quarterFigures` (§0.407, guide §18b221; THE GUARD, tests/member-page.test.mjs).
 - A member's save writes only what it changes, the profile's keys merged in the write (`memberSet`, `profileWith`); the mobile, texts, signature and pins are the member's own; an address named anew is no other member's in any case (`membersAt`) and no completed erasure's (`addressRefusal`, _memberAddress.mjs) (§0.406, guide §18b220; THE GUARD, tests/member-field-writes.test.mjs, tests/first-sign-in.test.mjs).
 
@@ -255,7 +256,7 @@ One commit per verified batch; doc patch in the same commit.
   screen loads its own copy (rule 12). Every settings screen names its
   tokens. Since §0.265 a list write refused as stale after a press whose
   answer proved nothing first reads whether that press landed — the latest
-  holding what it sent (`listHolds`), the entry gone, the member listed —
+  holding what it sent (`listHolds`), the entry gone, the member listed, their team still on it —
   and then sends the member rows, never "the list changed" (guide §18b134
   rule 14).
 - Persistent data rule: anything that must survive a refresh is saved via

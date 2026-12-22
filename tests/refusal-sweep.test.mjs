@@ -95,7 +95,7 @@ import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { techChanges } from '../src/utils/techChanges.js';   // a technician's edit sends its changes (state §0.325)
 import { T } from '../src/tokens.js';
 import { readRefusal, failureWords, refusalWords, heardRefusal, landedBefore, alreadySaid, maybeSaid, writeRefusal, writeRefusalOf, refusalError, unknownOf, saidError, thrownSaid } from '../src/utils/refusalWords.js';
-import { withIfRevs, staleOf, STALE_ERROR } from '../src/utils/settingsRevs.js';
+import { withIfRevs, staleOf, STALE_ERROR, teamsGoneSaid } from '../src/utils/settingsRevs.js';
 import { refusalOf, NETWORK_ERROR, currentOwnerOf } from '../src/utils/storage.js';
 import { isUnassigned } from '../src/utils/recordOwner.js';   // the Cockpit's unassigned, by owner id (state §0.366)
 import { maybeSettingsError, settingsSaid } from '../src/Tabs/settings/shared/saveSettings.js';
@@ -9832,9 +9832,9 @@ const p12fxIImport = async ({ invites, answers, teamsSave = { ok: true },
     };
     const addToSettingsList = async (key, update) => { did.teams = update(P12FXI_TEAMS).teams; return teamsSave; };
     const run = new Function('requestOrg', 'stillOrg', 'stopped', 'emptyReceipt', 'dbFetch', 'failureWords', 'refusalWords', 'readRefusal', 'setSettings', 'onProgress', 'addToSettingsList',
-        'teamsWithMembers', 'settings', 'TEAMS_CHANGED_TWICE', 'unreadOnRoster', 'heardRefusal', `return async (invites) => {${fn}\n};`)(
+        'teamsWithMembers', 'settings', 'TEAMS_CHANGED_TWICE', 'unreadOnRoster', 'heardRefusal', 'teamsGoneSaid', 'maybeSaid', `return async (invites) => {${fn}\n};`)(
         () => 'org_a', () => true, () => 'stopped', emptyReceipt, dbFetch, failureWords, refusalWords, readRefusal, settingsState.set, (a, b) => did.progress.push([a, b]),
-        addToSettingsList, teamsWithMembers, { teams: P12FXI_TEAMS, revs: {} }, 'twice', unreadOnRoster, heardRefusal);
+        addToSettingsList, teamsWithMembers, { teams: P12FXI_TEAMS, revs: {} }, 'twice', unreadOnRoster, heardRefusal, teamsGoneSaid, maybeSaid);
     const out = await run(invites);
     return { ...out, ...did, users: settingsState.value.users };
 };
@@ -9871,6 +9871,13 @@ test('Part 12 fix I: the invitation import — a 201 whose answer cannot be read
     assert.equal(empty.warning, "1 whose answer could not be read named a team — check on the Teams page that they are on its list.");
     // None named a team: no team sentence. A failed teams save keeps its words, the team sentence after it.
     assert.equal((await p12fxIImport({ invites: p12fxIPeople(3), answers: [p12fxIUnreadable()] })).warning, null);
+    // A team gone from the list (state §0.408): the member on none is named; a list that did not save says only that.
+    const gone = [{ name: 'Pat', email: 'p@x.test' }, { name: '', email: 'l@x.test' }];
+    const run = async (teamsSave) => (await p12fxIImport({ invites: p12fxIPeople(1, 1), answers: [onceOf(201, { invited: [{ id: 'usr_1' }] })], teamsSave })).warning;
+    assert.equal(await run({ ok: true, missing: gone.slice(0, 1) }), "Pat's team is no longer on the team list, so they are on none — assign them on the Teams page.", 'REGRESSION: a clean import, and Pat on no team');
+    assert.equal(await run({ ok: true, missing: gone }), 'Pat and l@x.test name teams no longer on the team list, so they are on none — assign them on the Teams page.');
+    assert.equal(await run({ ok: false, status: 0, error: 'it could not be read.', unknown: false }), 'The invitations went out, but the team list was not updated — it could not be read.');
+    assert.equal(await run({ ok: false, status: 502, error: 'The server returned 502.', unknown: true }), 'The invitations went out. The team list may have been updated — reload the page to see whether it was: The server returned 502.', 'REGRESSION: "was not updated" of an answer that proved nothing');
     const both = await p12fxIImport({ invites: p12fxIPeople(2, 1), answers: [p12fxIUnreadable()], teamsSave: { ok: false, error: 'Forbidden' } });
     assert.equal(both.warning, 'The invitations went out, but the team list was not updated — Forbidden '
         // Moved in §0.249 (review fixes, last pass, F2): the team sentence asks the Admin to check the Teams page — no roster row proves who is on no list.

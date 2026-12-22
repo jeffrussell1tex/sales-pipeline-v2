@@ -546,7 +546,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // Attention is computed per card from the same live data as its chip (the
     // catalogue's attention:true on webhooks and sso were hand-typed, §0.81);
     // the row shows the computed detail, not the row's typed one.
-    // The team, as read (state §0.295): not read, its cards count nothing and its check is not one that passes.
+    // The team, as read (state §0.295): not read, the Users card counts nothing (the Teams card counts the settings' list) and its check is not one that passes.
     const cardSettings = areRead(loads, ['users']) ? settings : { ...settings, users: undefined };
     const checkCounts = failedOf(loads, ['users']).length ? { ...liveCounts, unread: [...(liveCounts.unread || []), 'teams'] } : liveCounts;
     const cardStates = Object.fromEntries(scopeItems.map(i => [i.id, cardStateOf(i, cardSettings, liveCounts)]));

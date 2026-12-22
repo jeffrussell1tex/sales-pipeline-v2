@@ -95,7 +95,7 @@ test('ReportsTab: the History tab reads real columns; PDF export escapes; labels
     assert.equal((src.match(/<h1>\$\{esc\(title\)\}<\/h1>/g) || []).length, 2, 'both PDF writers');
     assert.ok(src.includes('${esc(opp.stage||\'—\')}'), 'the deal PDF escapes the stage');
     // territory template: a deal's own territory column wins; industry from the accounts prop
-    assert.ok(src.includes("const territoriesOf = (o) => { const own = String(o.territory||'').trim(); return own ? [own] : (standsIn.get(ownerIdOf(o)) || []); };"));
+    assert.ok(src.includes('({ terrs: dealTerritories(o, standsIn),'));   // moved in §0.408: the rule is territoryFigures.js's, Settings → Territories' too
     assert.ok(src.includes("const ind = o.vertical || accountOfDeal(o, accounts)?.verticalMarket || 'Other';"), 'its account by its link (state §0.210)');
     assert.match(src, /<SavedReportsTab\s+showConfirm=\{showConfirm\}\s+accounts=\{accounts\}\s+reportData=/, 'SavedReportsTab receives accounts');
     // forecast-vs-actual says quota where it reads quota
