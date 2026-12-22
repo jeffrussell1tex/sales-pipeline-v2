@@ -588,7 +588,7 @@ test("THE MERGE: a merged-away account's deals follow it to the survivor by id, 
     assert.ok(g.includes("{ name: 'opportunities', table: opportunities, column: 'accountId', col: opportunities.accountId },"), 'snapshotted for the undo');
     assert.ok(g.includes('ops.push(db.update(opportunities).set({ accountId: survivorId, account: survName, updatedAt: now }).where(and(eq(opportunities.accountId, archivedId), eq(opportunities.orgId, orgId))));'), "a deal moved by id takes the survivor's name in the same statement (state §0.218 — it kept a text that was not one of the two names)");
     // F3: the deals' NAME rewrite (and its snapshot) only touches the deals of the two accounts merged, or of none
-    assert.ok(g.includes("import { eq, and, or, isNull, inArray, desc, sql, getTableColumns } from 'drizzle-orm';"));
+    assert.ok(g.includes("import { eq, and, or, isNull, inArray, notInArray, desc, sql, getTableColumns } from 'drizzle-orm';"));
     assert.ok(g.includes('const dealsOfMerge = ofMergeBy(opportunities, opportunities.account, [archivedId, survivorId]);'), "a twin's deals are not the merge's: their id names the twin");
     assert.ok(g.includes('? or(inArray(table.accountId, pair), and(isNull(table.accountId), inArray(col, idlessNames)))') && g.includes(': inArray(table.accountId, pair));'), 'a deal with no id by name only where no live account outside the pair has it (Q16, state §0.218)');
     assert.ok(g.includes('const idlessNames = idlessNamesOf(nameOldValues, named, [archivedId, survivorId]);'));

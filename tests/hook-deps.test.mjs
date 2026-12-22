@@ -32,24 +32,34 @@ const RENDER_SAFE = {
     setUndoToast: 'a state setter',
     softDelete: 'its timer clears only the toast it put up (App.jsx, below)',
 };
+// A hook whose deps are this render's own, so what it copies at its top is never a render old (state §0.390).
+const FRESH = {
+    useMerge: 'App hands it an object literal built in this render, after offerUndo — never the shared, ref-backed _deps',
+};
 
 // The deps names each hook reads while it renders: a destructure of deps, or a
-// deps.X read, outside any function the hook defines.
-const renderReads = (file) => {
-    const src = read(file);
+// deps.X read, outside any function the hook defines. deps: the hook's first parameter, defaulted or not, by either name
+// — and an `x || {}` or `x ?? {}` of it, or a plain alias (useMerge's `= deps || {}` went unread: state §0.390).
+const HOOK = (n) => /^use[A-Z]/.test(n?.id?.name || '');
+const renderReads = (file) => readsIn(read(file));
+const readsIn = (src) => {
     const ast = parse(src, { sourceType: 'module', plugins: ['jsx'] });
     const out = [];
     for (const st of ast.program.body) {
         const fn = st.type === 'ExportNamedDeclaration' ? st.declaration : st;
-        if (!fn || fn.type !== 'FunctionDeclaration' || !/^use[A-Z]/.test(fn.id?.name || '')) continue;
-        const param = fn.params[0];
-        if (!param || param.type !== 'Identifier' || param.name !== 'deps') continue;
+        if (!fn || fn.type !== 'FunctionDeclaration' || !HOOK(fn)) continue;
+        const first = fn.params[0];
+        const param = first?.type === 'AssignmentPattern' ? first.left : first;
+        if (param?.type !== 'Identifier' || !/^_?deps$/.test(param.name)) continue;
+        const names = new Set([param.name]);
+        const isDeps = (n) => (n?.type === 'LogicalExpression' ? isDeps(n.left) : n?.type === 'Identifier' && names.has(n.name));
         const visit = (node) => {
             if (!node || typeof node.type !== 'string' || isFn(node)) return;   // a function the hook defines runs later
-            if (node.type === 'VariableDeclarator' && node.init?.type === 'Identifier' && node.init.name === 'deps' && node.id.type === 'ObjectPattern') {
+            if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && isDeps(node.init)) names.add(node.id.name);
+            if (node.type === 'VariableDeclarator' && isDeps(node.init) && node.id.type === 'ObjectPattern') {
                 for (const p of node.id.properties) out.push({ hook: fn.id.name, name: p.key?.name ?? '...rest', line: node.loc.start.line });
             }
-            if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'deps') {
+            if (/^(Optional)?MemberExpression$/.test(node.type) && isDeps(node.object)) {
                 out.push({ hook: fn.id.name, name: node.computed ? '[computed]' : node.property.name, line: node.loc.start.line });
             }
             for (const k of Object.keys(node)) {
@@ -65,6 +75,12 @@ const renderReads = (file) => {
 
 const HOOK_FILES = readdirSync(new URL('src/hooks/', ROOT)).filter((f) => f.endsWith('.js')).map((f) => `src/hooks/${f}`);
 
+test('every hook App hands the shared _deps takes it by a name the scan below reads', () => {
+    const handed = [...read('src/App.jsx').matchAll(/\b(use[A-Z]\w*)\(_deps\)/g)].map((m) => m[1]).sort();
+    assert.deepEqual(handed, ['useAccounts', 'useActivities', 'useContacts', 'useDocuments', 'useOpportunities', 'useQuotes', 'useTasks']);
+    for (const h of handed) assert.match(read(`src/hooks/${h}.js`), new RegExp(`export function ${h}\\(_?deps( = \\{\\})?\\) \\{`), h);
+});
+
 test('the five data hooks take deps — the scan below reaches them', () => {
     for (const h of ['useOpportunities', 'useAccounts', 'useContacts', 'useTasks', 'useActivities']) {
         assert.ok(read(`src/hooks/${h}.js`).includes(`export function ${h}(deps) {`), h);
@@ -72,8 +88,22 @@ test('the five data hooks take deps — the scan below reaches them', () => {
 });
 
 test('THE GUARD — a hook copies from deps at its top only a helper that is the same from any render', () => {
-    const bad = HOOK_FILES.flatMap(renderReads).filter((r) => !(r.name in RENDER_SAFE));
+    const bad = HOOK_FILES.flatMap(renderReads).filter((r) => !(r.name in RENDER_SAFE) && !(r.hook in FRESH));
     assert.deepEqual(bad.map((r) => `${r.hook}:${r.line} ${r.name}`), []);
+});
+
+test('the scan reads every way a hook copies from deps at its top; one read when it runs is no copy', () => {
+    const of = (src) => readsIn(`export function useX(${src}`).map((r) => r.name);
+    for (const src of ['deps) { const { getQuarter } = deps; }', 'deps) { const { getQuarter } = deps || {}; }', 'deps) { const { getQuarter } = deps ?? {}; }', 'deps = {}) { const { getQuarter } = deps; }',
+        '_deps = {}) { const { getQuarter } = _deps; }', 'deps) { const q = (deps || {}).getQuarter; }', 'deps) { const q = deps?.getQuarter; }', 'deps) { const d = deps; const q = d.getQuarter; }']) assert.deepEqual(of(src), ['getQuarter'], src);
+    for (const src of ['deps) { const load = () => deps.getQuarter(); }', 'deps) { const load = () => { const { getQuarter } = deps || {}; }; }', 'org) { const q = org.getQuarter; }']) assert.deepEqual(of(src), [], src);
+});
+
+test('the one hook handed a fresh object is handed one: useMerge, its names read by the scan', () => {
+    const app = read('src/App.jsx');
+    assert.ok(/\buseMerge\(\{ setAccounts, /.test(app) && !/\buseMerge\((?!\{)/.test(app), FRESH.useMerge);
+    assert.deepEqual(renderReads('src/hooks/useMerge.js').map((r) => r.name).filter((n) => !(n in RENDER_SAFE)).sort(),
+        ['currentUser', 'loadAccounts', 'loadActivities', 'loadContacts', 'loadOpportunities', 'loadTasks', 'offerUndo', 'setAccounts', 'setContacts'], 'REGRESSION: the scan reads past useMerge');
 });
 
 test('the deals load reads getQuarter when its answer lands', () => {

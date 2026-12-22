@@ -10,7 +10,9 @@ import AccountPicker from './AccountPicker';
 import HiddenLink from './HiddenLink';
 import { saveDroppingRefused } from '../../utils/linkIds.js';
 import { requestOrg, stillOrg } from '../../utils/storage';
-import { dealText, dealSubline, isMergeArchived, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
+import { dealText, dealSubline, isMergeArchived, keptRecord, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
+import { logContactIds } from '../../utils/accountRecords.js';
+import { contactLogs } from '../../utils/historyFeed.js';
 import { outOfList } from '../../utils/railLinks.js';
 import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel } from '../../utils/taskLinks.js';
 import { leaveOut } from '../../utils/leaveOut.js';
@@ -290,18 +292,21 @@ export default function TaskRail() {
     const ownerShown = task ? ownerShownOf(task, rosterById(settings?.users), 'task') : null;
     const dealOptions = (opportunities || []).filter(o => !!dealText(o));   // each deal its own row, told apart by "<account> · <stage>" (D9)
 
-    // Activities related to this task
+    // Activities related to this task: on its deal, or with anyone it names — each of its contacts, wherever the activity
+    // lists them, one merged into them too (state §0.390; it read the first contact of each alone).
+    const withThem = task ? logContactIds(task).map((id) => contactLogs(id, { contacts })) : [];
     const taskActivities = (activities || []).filter(a => {
         if (!task) return false;
         if (a.opportunityId && task.opportunityId && a.opportunityId === task.opportunityId) return true;
-        if (a.contactId     && task.contactId     && a.contactId     === task.contactId)     return true;
+        if (withThem.some((of) => of(a))) return true;
         return false;
     }).sort((a, b) => new Date(b.date || '2000') - new Date(a.date || '2000'));
 
     // Related records
     const relOpp     = task?.opportunityId ? (opportunities || []).find(o => o.id === task.opportunityId) : null;
-    const relContact = task?.contactId     ? (contacts || []).find(c => c.id === task.contactId)         : null;
-    const relAccount = task?.accountId     ? (accounts || []).find(a => a.id === task.accountId)         : null;
+    // One merged into another since reads as the record kept (§0.390).
+    const relContact = task?.contactId     ? keptRecord(task.contactId, contacts)                        : null;
+    const relAccount = task?.accountId     ? keptRecord(task.accountId, accounts)                        : null;
     // A link the caller's list does not hold — another rep's record, or one since deleted: the
     // view says so (state §0.198, D16: "Say so, allow removing"); Edit offers its ×.
     const dealHidden    = outOfList(task?.opportunityId, opportunities);

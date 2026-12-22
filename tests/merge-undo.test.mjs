@@ -594,9 +594,13 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
         ind(16, '.where(and(inArray(table.id, rw.ids), eq(table.orgId, orgId), eq(table[rw.column], rw.newValue)))'),
         ind(16, 'restores.push({ table: rw.table, ids: [row.id], at: ops.length });'),
         ind(16, 'ops.push(db.update(table).set({ [rw.column]: row.old, updatedAt: now })'),
-        ind(20, '.where(and(eq(table.id, row.id), eq(table.orgId, orgId), sql`${table[rw.column]} = ${JSON.stringify(row.new)}::jsonb`))'));
+        ind(20, '.where(and(eq(table.id, row.id), eq(table.orgId, orgId), sql`${table[rw.column]} = ${JSON.stringify(row.new)}::jsonb`))'),
+        // A task's, an activity's and a deal's people, every column together (state §0.390).
+        ind(16, 'restores.push({ table: rw.table, ids: g.ids, at: ops.length });'),
+        ind(16, 'ops.push(db.update(table).set({ ...g.old, updatedAt: now })'),
+        ind(20, '.where(and(inArray(table.id, g.ids), eq(table.orgId, orgId), ...asLogged(table, g.new)))'));
     // An account merge's three restores — the lift, a contact moved by id with its own company (state §0.218), the rest.
-    for (const [what, s, n] of [['an account merge', ar, 3], ['a contact merge', cr, 2]]) {
+    for (const [what, s, n] of [['an account merge', ar, 3], ['a contact merge', cr, 3]]) {
         assert.equal(count(s, 'ops.push(db.update(table).set('), n, what);
         assert.equal(count(s, 'updatedAt: now })'), n, `${what}: every restore stamped, as the merge stamps the rows it moves`);
         assert.equal(count(s, '.returning({ id: table.id })'), n, `${what}: every restore answers the rows it wrote, which undoKept counts`);

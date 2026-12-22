@@ -4,6 +4,7 @@ import { requestOrg, stillOrg } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
+import { logContactIds } from '../../utils/accountRecords.js';
 import { companyCase, companyResolved, companyOption, ownerCase } from '../../utils/mergeWindow.js';
 import { rosterById } from '../../utils/recordOwner.js';
 import { unreadWords } from '../../utils/listLoads.js';
@@ -75,8 +76,8 @@ export default function ContactMergeReviewModal() {
         return (c) => {
             if (!c) return { opps: 0, activities: 0, tasks: 0, orgChart: 0, total: 0 };
             const opps = (opportunities || []).filter(o => Array.isArray(o.contactIds) && o.contactIds.includes(c.id)).length;
-            const acts = (activities || []).filter(x => x.contactId === c.id).length;
-            const tsk = (tasks || []).filter(t => t.contactId === c.id).length;
+            const acts = (activities || []).filter(x => logContactIds(x).includes(c.id)).length;   // named second too: what the merge moves (§0.390)
+            const tsk = (tasks || []).filter(t => logContactIds(t).includes(c.id)).length;
             const orgChart = liveContacts.filter(other =>
                 other.id !== aId && other.id !== bId && (
                     (Array.isArray(other.managers) && other.managers.some(m => (m?.id ?? m) === c.id)) ||

@@ -52,11 +52,19 @@ export const stillNames = (stored, op) => !!op.name && listedContacts(stored?.co
  * the directory holds whole: "Sam Low, Jr." the text alone names is his one entry, never a piece of it "Sam Low"'s.
  */
 export function applyPeopleOp(stored, op, directory) {
+    // { op: 'named', contactId, gone, label } is the server's own, never a request's (peopleOpOf): that person and the one
+    // merged into them (gone), either on the deal by id, are one from here on — one id, one entry, the label — where the
+    // first of the two stood.
     const ix = contactIndex(directory);
     const people = dealCommittee(stored, ix, [], op.op === 'add' ? ix.list : []);
     const onIt = (id) => people.find((p) => p.id === ix.survivor(id) || p.rawIds.includes(id));
     const unread = (id) => ix.list.some((c) => c.unread && ix.survivor(c.id) === id);
-    if (op.op === 'remove') {
+    if (op.op === 'named') {
+        const theirs = people.filter((p) => [op.contactId, op.gone].includes(p.id)), one = theirs.find((p) => p.rawIds.length);
+        if (!one) return null;
+        for (const p of theirs) if (p !== one) people.splice(people.indexOf(p), 1);
+        Object.assign(one, { rawIds: [op.contactId], label: op.label || NO_NAME });
+    } else if (op.op === 'remove') {
         const p = op.name ? people.find((r) => !r.rawIds.length && r.raws.includes(op.name)) : onIt(op.contactId);
         if (!p || (!op.name && !p.rawIds.length)) return null;
         people.splice(people.indexOf(p), 1);
@@ -78,7 +86,7 @@ export function applyPeopleOp(stored, op, directory) {
         return asStored(p) || !records.some((c) => listedContacts(`${c.firstName || ''} ${c.lastName || ''}`).length)
             || records.some((c) => entryNamesWhole(raw, c));
     };
-    const entry = (p) => p.raws.find((raw) => raw !== NO_NAME && whole(raw, p))
+    const entry = (p) => p.label || p.raws.find((raw) => raw !== NO_NAME && whole(raw, p))
         || (listedContacts(p.name).length && !asStored(p) ? personLabel(p) : NO_NAME);
     return {
         contactIds: linked.map((p) => (p.rawIds.length > 1 ? p.id : p.rawIds[0])),

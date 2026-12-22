@@ -224,11 +224,18 @@ export function dealSubline(o) {
 // record it was merged into. Nothing here writes: an Undo un-archives the record, and each
 // answer below is worked out again from the lists it reloads.
 
+// The record an id names now (state §0.390): the one it was merged into, else itself — merged into one `records` lacks, or
+// into nothing on record, itself too; null where the list holds none.
+export function keptRecord(id, records) {
+    const held = (records || []).find((r) => r.id === id) || null;
+    return survivorOf(held, records) || held;
+}
+
 // The ids a record stands for (state §0.209): its own, and every record of `records` merged
 // into it — directly or through later merges (survivorOf, MERGE_HOPS) — so a screen that finds
 // what names a record also finds what still names one merged into it (a merge moves no
-// activity's contactIds, task's chips, document's link or contact's accountId — OPEN_ITEMS
-// §4.7). A record merged away stands for itself alone (survivorOf answers only a live record,
+// document's link; one before §0.390 left an activity's contactIds and a task's chips, one
+// before §0.218 a contact's accountId — OPEN_ITEMS §4.7). A record merged away stands for itself alone (survivorOf answers only a live record,
 // so no row names one merged away). An Undo un-archives the record merged away: it stands for
 // itself again, not the survivor. A Set of ids; empty for no record.
 export function standsFor(record, records) {

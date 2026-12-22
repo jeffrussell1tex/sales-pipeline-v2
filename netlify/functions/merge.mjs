@@ -3,14 +3,14 @@ import {
     accounts, contacts, tasks, activities, opportunities,
     spiffClaims, dispatchCustomers, dispatchJobs, mergeLog,
 } from '../../db/schema.js';
-import { eq, and, or, isNull, inArray, desc, sql, getTableColumns } from 'drizzle-orm';
+import { eq, and, or, isNull, inArray, notInArray, desc, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
 import { rosterById } from '../../src/utils/recordOwner.js';
 import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
 import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
-import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched } from '../../src/utils/mergeLinks.js';
+import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched, activityMerged, taskMerged, dealMerged, alike } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
 import { rescoreDeals } from './_dealScore.mjs';
@@ -619,8 +619,15 @@ const accountRestores = (log, orgId, now, ops, restores, subs) => {
     }
 };
 
+// The columns still as logged, each: a list by its JSON, none and a JSON null alike.
+const asLogged = (table, values) => Object.entries(values).map(([k, v]) => (table[k].getSQLType() === 'jsonb'
+    ? sql`coalesce(${table[k]}, 'null'::jsonb) = ${JSON.stringify(v ?? null)}::jsonb`
+    : asRead(table[k], v ?? null)));
+
 // A contact merge's links: each id back while it still names the survivor; each list — a deal's contacts, a
-// colleague's managers or reports — back as it was, while it is still the list the merge wrote.
+// colleague's managers or reports — back as it was, while it is still the list the merge wrote. Since §0.390 a task's, an
+// activity's and a deal's people are a 'pair' — every column that names them, back together while all are as the merge
+// wrote them, else all kept; a merge logged before moved an id, or a deal's ids, alone, and only that goes back.
 const contactRestores = (log, orgId, now, ops, restores) => {
     for (const rw of (log.rewrites || [])) {
         const table = TABLE_BY_NAME[rw.table];
@@ -636,6 +643,13 @@ const contactRestores = (log, orgId, now, ops, restores) => {
                 restores.push({ table: rw.table, ids: [row.id], at: ops.length });
                 ops.push(db.update(table).set({ [rw.column]: row.old, updatedAt: now })
                     .where(and(eq(table.id, row.id), eq(table.orgId, orgId), sql`${table[rw.column]} = ${JSON.stringify(row.new)}::jsonb`))
+                    .returning({ id: table.id }));
+            }
+        } else if (rw.kind === 'pair') {
+            for (const g of alike(rw.rows)) {
+                restores.push({ table: rw.table, ids: g.ids, at: ops.length });
+                ops.push(db.update(table).set({ ...g.old, updatedAt: now })
+                    .where(and(inArray(table.id, g.ids), eq(table.orgId, orgId), ...asLogged(table, g.new)))
                     .returning({ id: table.id }));
             }
         }
@@ -756,7 +770,7 @@ export const undoBatch = async (ops, { log, table, orgId, headers }) => {
 // a deal's activities are with is one of the model's inputs — the one thing of a deal's score a merge moves. It has landed
 // by then: a failure is logged, and the night's pass catches up.
 async function rescoreLogged(rewrites, orgId) {
-    const ids = (Array.isArray(rewrites) ? rewrites : []).filter((r) => r?.table === 'activities' && r.column === 'contactId').flatMap((r) => r.ids || []);
+    const ids = (Array.isArray(rewrites) ? rewrites : []).filter((r) => r?.table === 'activities' && ['contactId', 'contactIds'].includes(r.column)).flatMap((r) => r.ids || (r.rows || []).map((x) => x.id));
     if (!ids.length) return;
     try {
         const on = await db.select({ dealId: activities.opportunityId }).from(activities).where(and(eq(activities.orgId, orgId), inArray(activities.id, ids)));
@@ -803,9 +817,24 @@ const reverseContactMerge = (args) => undoMergeLog({ ...args, kind: 'contact' })
 // Contacts have no single name column (firstName/lastName). A contact's account is its accountId with its Company
 // beside it — one pair, the survivor's or the record merged away's (state §0.218; Jeff, 30 Oct: Q17 "Show it to
 // pick"; contactPairOf). The new rewrite wrinkle vs accounts is
-// JSONB references: opportunities.contactIds (array of ids) and every other
+// JSONB references: a deal's contactIds beside its contacts text, an activity's contactIds and a task's chips beside
+// their contactId (state §0.390 — each row's columns move together: mergeLinks.js), and every other
 // contact's managers/directReports ({id,name} arrays). Those are rewritten per
 // affected row, with each row's pre-merge array snapshotted: an undo puts it back while it is still the array written.
+//
+// Each is written only as it was read, and the batch then asks that nothing in the org still names the record merged
+// away (namesContact): a deal, task, activity or colleague saved while the merge was made keeps that save, and where it
+// still names the record the merge writes nothing (409, "changed while the merge was being made"). The lists were written
+// whole over whatever stood, and tasks and activities by value — one linked in between moved with no line in the log.
+const namesContact = (id) => {
+    const chip = sql`${JSON.stringify([{ id }])}::jsonb`, bare = sql`${JSON.stringify([id])}::jsonb`;
+    return {
+        tasks: or(eq(tasks.contactId, id), sql`${tasks.contacts} @> ${chip}`, sql`${tasks.contacts} @> ${bare}`),
+        activities: or(eq(activities.contactId, id), sql`${activities.contactIds} @> ${bare}`),
+        opportunities: sql`${opportunities.contactIds} @> ${bare}`,
+        contacts: or(sql`${contacts.managers} @> ${chip}`, sql`${contacts.directReports} @> ${chip}`),
+    };
+};
 async function mergeContacts({ body, orgId, userId, headers }) {
     const {
         survivorId, archivedId,
@@ -867,35 +896,24 @@ async function mergeContacts({ body, orgId, userId, headers }) {
             .returning({ id: contacts.id })),
     ];
 
-    // 1) scalar id FK rewrites: tasks.contactId, activities.contactId
-    const idTargets = [
-        { name: 'tasks', table: tasks, column: 'contactId', col: tasks.contactId },
-        { name: 'activities', table: activities, column: 'contactId', col: activities.contactId },
-    ];
-    for (const t of idTargets) {
-        const found = await db.select({ id: t.table.id }).from(t.table).where(and(eq(t.col, archivedId), eq(t.table.orgId, orgId)));
-        const ids = found.map(r => r.id);
-        if (ids.length) {
-            rewrites.push({ table: t.name, column: t.column, kind: 'id', ids, oldValue: archivedId, newValue: survivorId });
-            ops.push(db.update(t.table).set({ [t.column]: survivorId, updatedAt: now }).where(and(eq(t.col, archivedId), eq(t.table.orgId, orgId))));
-        }
-    }
+    // 1) Whom each task, activity and deal names (mergeLinks.js): the columns that name them moved together, over the
+    // ones read alone.
+    const names = namesContact(archivedId);
+    const kept = { id: survivorId, firstName: survFirst, lastName: survLast, title: 'title' in resolved ? resolved.title : surv.title };
+    const move = (name, table, column, found, merged) => {
+        const rows = found.map((r) => ({ id: r.id, ...merged(r) })).filter((r) => r.new);
+        if (rows.length) rewrites.push({ table: name, column, kind: 'pair', rows });
+        for (const g of alike(rows)) ops.push(db.update(table).set({ ...g.new, updatedAt: now }).where(and(inArray(table.id, g.ids), eq(table.orgId, orgId), ...asLogged(table, g.old))));
+    };
+    move('tasks', tasks, 'contacts', await db.select({ id: tasks.id, contactId: tasks.contactId, contacts: tasks.contacts }).from(tasks).where(and(eq(tasks.orgId, orgId), names.tasks)), (r) => taskMerged(r, archivedId, kept));
+    move('activities', activities, 'contactIds', await db.select({ id: activities.id, contactId: activities.contactId, contactIds: activities.contactIds }).from(activities).where(and(eq(activities.orgId, orgId), names.activities)), (r) => activityMerged(r, archivedId, kept));
 
-    // 2) opportunities.contactIds (jsonb array of ids) — per-row rewrite + dedupe
-    const allOpps = await db.select().from(opportunities).where(eq(opportunities.orgId, orgId));
-    const oppRows = [];
-    for (const o of allOpps) {
-        const arr = Array.isArray(o.contactIds) ? o.contactIds : [];
-        if (!arr.includes(archivedId)) continue;
-        const next = [];
-        for (const id of arr) { const v = id === archivedId ? survivorId : id; if (!next.includes(v)) next.push(v); }
-        oppRows.push({ id: o.id, old: arr, new: next });
-        ops.push(db.update(opportunities).set({ contactIds: next, updatedAt: now }).where(and(eq(opportunities.id, o.id), eq(opportunities.orgId, orgId))));
-    }
-    if (oppRows.length) rewrites.push({ table: 'opportunities', column: 'contactIds', kind: 'jsonbArray', rows: oppRows });
+    // 2) The deals: those on the record merged away, and — the merge naming the survivor anew — the survivor's own.
+    const allContacts = await db.select().from(contacts).where(eq(contacts.orgId, orgId));
+    const renamed = ['firstName', 'lastName', 'title'].some((k) => (kept[k] || '') !== (surv[k] || ''));
+    move('opportunities', opportunities, 'contactIds', await db.select({ id: opportunities.id, contactIds: opportunities.contactIds, contacts: opportunities.contacts }).from(opportunities).where(and(eq(opportunities.orgId, orgId), renamed ? or(names.opportunities, namesContact(survivorId).opportunities) : names.opportunities)), (d) => dealMerged(d, archivedId, allContacts, kept));
 
     // 3) other contacts' managers/directReports ({id,name} arrays) — per-row rewrite
-    const allContacts = await db.select().from(contacts).where(eq(contacts.orgId, orgId));
     const repointObjArr = (arr, ownerId) => {
         const list = Array.isArray(arr) ? arr : [];
         if (!list.some(x => x && x.id === archivedId)) return null;
@@ -918,9 +936,18 @@ async function mergeContacts({ body, orgId, userId, headers }) {
             const row = { id: c.id, old: c[col] || [], new: next };
             if (entry) entry.rows.push(row);
             else rewrites.push({ table: 'contacts', column: col, kind: 'jsonbObjArray', rows: [row] });
-            ops.push(db.update(contacts).set({ [col]: next, updatedAt: now }).where(and(eq(contacts.id, c.id), eq(contacts.orgId, orgId))));
+            ops.push(db.update(contacts).set({ [col]: next, updatedAt: now }).where(and(eq(contacts.id, c.id), eq(contacts.orgId, orgId), ...asLogged(contacts, { [col]: c[col] }))));
         }
     }
+
+    // Nothing of the org still names the record merged away (1 / 0: 22012 otherwise, the claim's refusal) — but the pair,
+    // whose org charts the survivor's own write joins.
+    const named = or(...[
+        [tasks, names.tasks], [activities, names.activities], [opportunities, names.opportunities],
+        [contacts, and(notInArray(contacts.id, [archivedId, survivorId]), names.contacts)],
+    ].map(([t, naming]) => sql`exists (select 1 from ${t} where ${and(eq(t.orgId, orgId), naming)})`));
+    ops.push(db.select({ ok: sql`1 / (case when ${named} then 0 else 1 end)` })
+        .from(contacts).where(and(eq(contacts.id, survivorId), eq(contacts.orgId, orgId))));
 
     // 4) Survivor: resolved fields + unioned org-chart arrays (archived merged in) — orgChartUnion
     //    (src/utils/mergeUndo.js), which an Undo reads too, to see whether it still holds what this wrote.

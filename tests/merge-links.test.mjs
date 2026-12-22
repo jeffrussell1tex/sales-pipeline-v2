@@ -149,7 +149,7 @@ test('THE SERVER (state §0.218): a contact merge carries the Company and accoun
     const la = between(g, 'async function liveAccountOf(id, orgId) {', '\n}\n');
     assert.ok(la.includes('for (let hop = 0; at && hop <= MERGE_HOPS; hop += 1) {') && la.includes('.from(accounts).where(and(eq(accounts.id, at), eq(accounts.orgId, orgId)));'), 'in this org, the merge followed');
     assert.ok(la.includes('if (row.mergeArchived !== true) return row;') && la.includes('at = row.mergedIntoId;'));
-    const cb = between(g, '    // The claim (Q18), as the account merge\'s', '    // 1) scalar id FK rewrites');
+    const cb = between(g, '    // The claim (Q18), as the account merge\'s', '    // 1) Whom each task, activity and deal names');
     assert.equal((cb.match(/writesItsRow\(/g) || []).length, 2);
     assert.ok(cb.includes(".where(and(eq(contacts.id, archivedId), eq(contacts.orgId, orgId), or(isNull(contacts.mergeArchived), eq(contacts.mergeArchived, false)), asStamped(contacts, archRead)))") && cb.includes("asStamped(contacts, survRead)"));
     assert.ok(!g.includes('ops.push(db.update(contacts).set({ mergeArchived: true, mergedIntoId: survivorId, archivedAt: now, updatedAt: now })'), 'archived once, by the claim');

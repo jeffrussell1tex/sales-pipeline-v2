@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b203** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b204** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b204. A Contact Merge Moves Every Column That Names The Contact, Together, Over What It Read (hard rule)
+
+**Origin (§0.390, 21 Dec 2026 — the batch plan's step 47).** A contact merge moved a row's one contact id and left the lists and the text beside it; it wrote deals and org charts over whatever stood.
+
+1. **A row's people are one thing**: the columns that name them (an activity's `contactIds` and `contactId`; a task's `contacts` and `contactId`; a deal's `contactIds` and `contacts`) are worked out together by one pure rule each (mergeLinks.js) and written in one statement. A new column naming a contact joins its rule, `namesContact` and the tests.
+2. **Written over what was read, logged as `pair`** — `{ id, old, new }`, every column in each — and undone while every column still holds `new`; else all are kept and the row counted once. A list compares by its JSON, none and a JSON null alike (`asLogged`).
+3. **The batch asks last that nothing of the org still names the record merged away** (1 / 0 → the claim's 409). A row linked in between is never left behind and never moved unlogged. What the question matches, the rule must move: a shape one reads and the other does not is a merge refused for good.
+4. **Old logs stand**: the `id`, `jsonbArray` and `jsonbObjArray` branches of the Undo stay. Code before this batch does not know `pair`: rolled back, it would undo such a merge without its people.
+5. **A deal's text is written by `applyPeopleOp` alone**; its `named` operation is the server's — `peopleOpOf` refuses it from a request — and adds nobody.
+6. **A screen that reads whom a row names reads `logContactIds`**, never `contactId` alone, and shows a merged-away one through `keptRecord`.
+
+THE GUARD: tests/contact-merge.test.mjs CM1-CM14, CM5b; tests/integration/merge-undo.itest.mjs I30-I32 (real rows, two orgs, the races); tests/hook-deps.test.mjs.
 
 ## 18b203. A Merged-Away Record Is Never Saved Over, And An Undo Puts Back What Was There (hard rule)
 

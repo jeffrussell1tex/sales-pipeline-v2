@@ -1,6 +1,9 @@
 // mergeLinks.js — what a merge writes by link, decided (state §0.218; batch 3c of OPEN_ITEMS §1 item 1; guide
 // §18b108). Pure: merge.mjs reads the rows and hands them here; tests/merge-links.test.mjs runs every branch.
 // Jeff, 30 Oct: Q15 "Still on survivor", Q16 "Skip if shared", Q17 "Show it to pick", Q12 (29 Oct) "Fold it in".
+import { contactChip, contactLabel } from './taskLinks.js';
+import { applyPeopleOp } from './dealPeople.js';
+import { personLabel } from './dealEngagement.js';
 
 export const PAIR_NOT_OURS = 'The Company must be one of the two contacts being merged.';
 export const companyGone = (company) => `${company ? `“${company}”` : 'That account'} no longer exists — keep the survivor's Company, or link the contact to an account first.`;
@@ -39,6 +42,61 @@ export function claimRenames(claims, deals, { pair, idlessNames, lifted, survNam
         const key = JSON.stringify([c.account, to]);
         if (!out.has(key)) out.set(key, { oldValue: c.account, newValue: to, ids: [] });
         out.get(key).ids.push(c.id);
+    }
+    return [...out.values()];
+}
+
+// ── Whom a record names once a contact is merged into another (state §0.390) ────────────────────────────────────────
+// Each answers { old, new } — the columns that name people, as stored and as written, moved together — or null when the
+// row names the record merged away nowhere. merge.mjs writes new only over old, logs both, and its Undo puts old back
+// only over new.
+// gone: the id merged away. kept: the survivor as the merge leaves it, { id, firstName, lastName, title }.
+const change = (old, now) => (JSON.stringify(old) === JSON.stringify(now) ? null : { old, new: now });
+
+// An activity: its contactIds, each person once, and contactId beside them. contactId alone moved: the list kept the
+// duplicate, so one person was two to the deal's score, and the activity's next save put the duplicate back.
+export function activityMerged(row, gone, kept) {
+    const to = (id) => (id === gone ? kept.id : id);
+    const list = row.contactIds ?? null, contactId = row.contactId ?? null;
+    if (contactId !== gone && !(Array.isArray(list) && list.includes(gone))) return null;
+    return change({ contactId, contactIds: list }, { contactId: to(contactId), contactIds: Array.isArray(list) ? [...new Set(list.map(to))] : list });
+}
+
+// A task: its chips and contactId. The duplicate's chip becomes the survivor's; where both were on the task, one chip —
+// the survivor's as stored — Primary when either was. A chip stored as an id alone stays one.
+export function taskMerged(row, gone, kept) {
+    const idIn = (c) => (c && typeof c === 'object' ? c.id : c);
+    const list = row.contacts ?? null, contactId = row.contactId ?? null;
+    const theirs = Array.isArray(list) ? list.filter((c) => [gone, kept.id].includes(idIn(c))) : [];
+    const dup = theirs.find((c) => idIn(c) === gone);
+    if (contactId !== gone && !dup) return null;
+    const primary = theirs.some((c) => c?.primary === true);
+    const own = theirs.find((c) => c?.id === kept.id);
+    const chip = own ? { ...own, primary } : typeof dup === 'object' ? contactChip(kept, primary) : kept.id;
+    return change({ contactId, contacts: list }, {
+        contactId: contactId === gone ? kept.id : contactId,
+        contacts: dup ? list.flatMap((c) => (!theirs.includes(c) ? [c] : c === theirs[0] ? [chip] : [])) : list,
+    });
+}
+
+// A deal: its contactIds and its contacts text, in line (dealPeople.js). The text kept the duplicate's name, so a viewer
+// who holds neither record read two people, and a stranger of that name read as on the deal. directory: the org's
+// contacts as before the merge, each under the name the text knows them by — read as one person from the start, the
+// duplicate's entry was held against the survivor's name, and with another contact of the duplicate's name in the org it
+// stayed on the deal as somebody else (the review).
+export function dealMerged(deal, gone, directory, kept) {
+    const label = contactLabel(kept) && personLabel({ name: contactLabel(kept), title: kept.title });
+    const now = applyPeopleOp(deal, { op: 'named', contactId: kept.id, gone, label }, directory);
+    return now && change({ contactIds: deal.contactIds ?? null, contacts: deal.contacts ?? null }, now);
+}
+
+// The rows of a 'pair' rewrite, those with the same old and new together: [{ ids, old, new }] — one statement each.
+export function alike(rows) {
+    const out = new Map();
+    for (const r of rows || []) {
+        const key = JSON.stringify([r.old, r.new]);
+        if (!out.has(key)) out.set(key, { ids: [], old: r.old, new: r.new });
+        out.get(key).ids.push(r.id);
     }
     return [...out.values()];
 }

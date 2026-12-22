@@ -15,8 +15,8 @@
 // one activity carries Priya's id. Jeff, 1 Oct: key both on contactIds.
 //
 // AN ACTIVITY names its people by id: contactIds, and contactId — the legacy single id,
-// all a QuickLog row carries until a reload, and the one field a contact merge rewrites
-// (merge.mjs leaves contactIds holding the archived duplicate). Both are read; a merged
+// all a QuickLog row carries until a reload, and the one field a contact merge rewrote before
+// §0.390 (contactIds kept the archived duplicate). Both are read; a merged
 // duplicate reads as the contact it was merged into (mergedIntoId).
 //
 // A DEAL names its people by contactIds, beside its contacts text ("First Last (Title)"

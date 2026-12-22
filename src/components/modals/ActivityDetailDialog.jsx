@@ -14,6 +14,9 @@ import { T } from '../../tokens.js';
 // Who logged it, by id (state §0.369): the member's current name, read off the team by the record-owner rule.
 import { rosterById, ownerLineWords } from '../../utils/recordOwner.js';
 import { unreadWords } from '../../utils/listLoads.js';
+import { logContactIds } from '../../utils/accountRecords.js';
+import { keptRecord } from '../../utils/pickLink.js';
+import { contactName as nameOfContact } from '../../utils/taskLinks.js';
 
 
 const fmtWhen = (v) => {
@@ -101,9 +104,9 @@ export function ActivityDetailDialogHost() {
     } = useApp();
     if (!viewingActivity) return null;
     const a = viewingActivity;
-    const contact = (contacts || []).find(c => c.id === a.contactId);
-    const contactName = contact ? [contact.firstName, contact.lastName].filter(Boolean).join(' ') : '';
-    const accountName = (accounts || []).find(x => x.id === a.accountId)?.name || '';
+    // Everyone it names, not its first contact alone; a record merged into another since as the one kept (state §0.390).
+    const contactName = [...new Set(logContactIds(a).map(id => keptRecord(id, contacts)).filter(Boolean))].map(nameOfContact).join(', ');
+    const accountName = keptRecord(a.accountId, accounts)?.name || '';
     const opp = (opportunities || []).find(o => o.id === a.opportunityId);
     const dealName = opp ? (opp.opportunityName || opp.account || '') : '';
     const canEdit = canEditActivity(a, { userRole, currentUserId });
