@@ -406,7 +406,7 @@ export default function ActivityRail() {
                             it (state §0.198, D16). A row picked, or created, is held by its id. */}
                         {outOfList(companyId, accounts)
                             ? <HiddenLink hidden={HIDDEN_ACCOUNT} title="Remove the account" onRemove={() => setCompanyId('')} />
-                            : <AccountPicker value={companySearch} onChange={setCompanySearch} onSelectAccount={a => setCompanyId(a.id)} onError={setSaveError} placeholder="Type company name…" host="activityRail" />}
+                            : <AccountPicker value={companySearch} onChange={setCompanySearch} onSelectAccount={a => setCompanyId(a.id)} onError={w => (w ? refuse(w) : setSaveError(null))} placeholder="Type company name…" host="activityRail" />}
                     </FieldGroup>
                     <FieldGroup label="Opportunity" wide>
                         {outOfList(oppId, opportunities)

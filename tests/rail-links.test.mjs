@@ -315,7 +315,7 @@ test('Log Activity: the rail opens with activitySeed (taken once), holds each pi
     assert.ok(save.includes("if (!formData.notes?.trim()) { refuse('Notes are required.'); return; }"));
     assert.ok(save.includes('            company:       links.company,\n            accountId:     links.accountId,\n            opportunityId: links.opportunityId,'));
     assert.ok(!save.includes('.find(') && !save.includes('toLowerCase'), 'no name looked up again at Save');
-    assert.ok(a.includes('<AccountPicker value={companySearch} onChange={setCompanySearch} onSelectAccount={a => setCompanyId(a.id)} onError={setSaveError}'), 'a Company pick (or Create) is held by id');
+    assert.ok(a.includes('<AccountPicker value={companySearch} onChange={setCompanySearch} onSelectAccount={a => setCompanyId(a.id)} onError={w => (w ? refuse(w) : setSaveError(null))}'), 'a Company pick (or Create) is held by id');
     assert.ok(a.includes('{outOfList(companyId, accounts)\n                            ? <HiddenLink hidden={HIDDEN_ACCOUNT} title="Remove the account" onRemove={() => setCompanyId(\'\')} />'), "a Company the user can't open: said so, an × (D16)");
     assert.ok(a.includes('<Typeahead value={oppSearch} onChange={setOppSearch} suggestions={dealOptions} textOf={dealText} lineOf={dealSubline} onSelect={pickDeal}'), 'deal rows, the grey line (D9), the deal held by id');
     assert.ok(a.includes('{outOfList(oppId, opportunities)\n                            ? <HiddenLink hidden={HIDDEN_DEAL} title="Remove the deal" onRemove={() => setOppId(\'\')} />'), "a deal the user can't open: said so, an × (D16)");

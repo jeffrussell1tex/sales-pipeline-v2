@@ -159,7 +159,7 @@ test('RECLOG: a caller who cannot see the whole org reads, writes and sweeps onl
 
 test('LEADS: the write controls are the CRM write roles\' alone', () => {
     const s = read('src/Tabs/LeadsTab.jsx');
-    assert.ok(s.includes("import { canEditCrm } from '../utils/roles.js';"));
+    assert.ok(s.includes("import { canEditCrm, crmReadScope } from '../utils/roles.js';"));
     const main = between(s, 'export default function LeadsTab() {', '\n}\n');
     assert.ok(main.includes('const canEdit = canEditCrm(userRole);'));
     assert.ok(main.includes("{canEdit && <div style={{ display:'flex', gap:6, alignItems:'center' }}>\n                    <button onClick={() => setShowLeadImportModal(true)}"), 'Import and + New lead');

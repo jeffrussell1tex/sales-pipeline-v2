@@ -142,6 +142,8 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
     const body     = { padding:'1.25rem', overflowY:'auto', flex:1, minHeight:0 };
     const ftr      = { padding:'0.875rem 1.25rem', borderTop:`1px solid ${T.border}`, display:'flex', justifyContent:'flex-end', gap:'0.625rem', flexShrink:0 };
     const btn      = (bg,color=T.surface) => ({ padding:'0.4rem 1rem', border:'none', borderRadius:'7px', background:bg, color, fontSize:'0.8125rem', fontWeight:'700', cursor:'pointer', fontFamily:'inherit' });
+    const off      = { opacity:0.5, cursor:'default' };   // a button that is off is drawn so (state §0.412)
+    const unmapped = !LEAD_FIELDS.filter(f=>f.required).every(f => fieldMapping[f.key] !== undefined);
     const lblStyle = { fontSize:'0.6875rem', fontWeight:'700', color:T.inkMid, marginBottom:'0.3rem', display:'block' };
     const selStyle = { width:'100%', padding:'0.35rem 0.5rem', border:`1px solid ${T.border}`, borderRadius:'6px', fontSize:'0.8125rem', fontFamily:'inherit', background:T.surface, color:T.ink };
 
@@ -248,8 +250,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                     </div>
                     <div style={ftr}>
                         <button onClick={() => setStep('upload')} style={btn(T.surface2,T.inkMid)}>← Back</button>
-                        <button onClick={goToPreview} style={btn(T.ink)}
-                            disabled={!LEAD_FIELDS.filter(f=>f.required).every(f => fieldMapping[f.key] !== undefined)}>
+                        <button onClick={goToPreview} style={{ ...btn(T.ink), ...(unmapped ? off : null) }} disabled={unmapped}>
                             Preview Import →
                         </button>
                     </div>
@@ -327,7 +328,7 @@ export default function LeadImportModal({ onClose, onImport, existingLeads = [] 
                     </div>
                     <div style={ftr}>
                         <button onClick={() => setStep('mapping')} style={btn(T.surface2,T.inkMid)}>← Back</button>
-                        <button onClick={doImport} disabled={importing || preview.leads.length===0} style={btn(T.ok)}>
+                        <button onClick={doImport} disabled={importing || preview.leads.length===0} style={{ ...btn(T.ok), ...(preview.leads.length===0 ? off : null) }}>
                             {importing ? 'Importing…' : `✓ Import ${preview.leads.length} Lead${preview.leads.length!==1?'s':''}`}
                         </button>
                     </div>

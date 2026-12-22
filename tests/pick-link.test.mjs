@@ -333,7 +333,7 @@ test('the account picker: merge-archived accounts not listed, each parent named 
     assert.ok(p.includes("                            ) : shown.length === 0 ? (   // with a row listed, the row is the answer: no refusal beside it (state §0.378)\n                                <div style={{ padding: '6px 10px', fontSize: 12, color: T.inkMuted, fontFamily: T.sans }}>{linkRefusal({ refusal: 'none', text: value || '' })}</div>\n                            ) : null\n                        )}"),   // repointed §0.378, run in tests/account-names.test.mjs
         "where it offers none, the 'none' wording without Create");
     assert.ok(p.includes("position: 'absolute', [dropUp ? 'bottom' : 'top']: '100%', ") && p.includes('marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0, '), "New Task's Account can open upward, as its old field did");
-    assert.ok(p.includes('                onFocus={() => setOpen(true)}\n                onBlur={() => setTimeout(() => setOpen(false), 200)}\n'),
+    assert.ok(p.includes('                onFocus={() => setOpen(true)} onClick={() => setOpen(true)}\n                onBlur={() => setTimeout(() => setOpen(false), 200)}\n'),
         'the list shuts when the field loses the focus, as New Task\'s Account and the Parent field did before they moved onto the picker');
     // A press on a row, on the list's foot (the count, the line for a name left out, the
     // 'none' line) or on Create keeps the focus in the field, so the blur never shuts the list under a click.

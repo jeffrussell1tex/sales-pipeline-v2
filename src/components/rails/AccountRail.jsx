@@ -213,7 +213,15 @@ export default function AccountRail() {
     const [activeTab,         setActiveTab]         = useState('general');
     const [dupWarning,        setDupWarning]        = useState(null);
     const [dirty,             setDirty]             = useState(false);
-    const [saveError,         setSaveError]         = useState(null);
+    const [saveError,         sayError]         = useState(null);
+    // The words stand at the top of the rail, its Save and its fields below: each refusal, the same words again too, brings them
+    // into view, as the task and activity rails do (state §0.412).
+    const errorRef = useRef(null);
+    const [refusals, setRefusals] = useState(0);
+    const setSaveError = useCallback((words) => { sayError(words); if (words) setRefusals(n => n + 1); }, []);
+    useEffect(() => {
+        if (refusals || accountModalError) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [refusals, accountModalError]);
     // The Owner picked, by app id (§0.368, A2): '' none; the held value a name no member holds. `openedOwner`: the owner the
     // rail opened on, sent as `fromOwnerId` with a pick — a stale refusal adopts who has it now (Q1 "Keep edits, name owner").
     const [ownerPick, setOwnerPick] = useState('');
@@ -697,7 +705,7 @@ export default function AccountRail() {
 
                 {/* Error / save error */}
                 {(accountModalError || saveError) && (
-                    <div style={{ background: `${T.danger}14`, border: `1px solid ${T.danger}`, borderRadius: T.r, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: T.danger, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div ref={errorRef} style={{ background: `${T.danger}14`, border: `1px solid ${T.danger}`, borderRadius: T.r, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: T.danger, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span>{accountModalError || saveError}</span>
                         <button onClick={() => { setAccountModalError?.(null); setSaveError(null); }} style={{ background: 'none', border: 'none', color: T.danger, cursor: 'pointer', fontSize: 14, padding: 0 }}>×</button>
                     </div>
@@ -1147,7 +1155,7 @@ export default function AccountRail() {
                         Discard
                     </button>
                     <button onClick={handleSave} disabled={accountModalSaving || held}
-                        style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: accountModalSaving ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: accountModalSaving ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: accountModalSaving || held ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: held ? 0.5 : accountModalSaving ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {accountModalSaving && <span style={{ width: 12, height: 12, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
                         {accountModalSaving ? 'Saving…' : isNew ? 'Create Account' : 'Save Changes'}
                     </button>

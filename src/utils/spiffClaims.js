@@ -206,6 +206,22 @@ export function claimableSpiffsOf(spiffs, claims, opportunityId, heldPairs) {
     const held = new Set(Array.isArray(heldPairs) ? heldPairs : []);
     return (Array.isArray(spiffs) ? spiffs : []).filter((s) => s && s.active && !claimed.has(s.id) && !held.has(heldPairKey(opportunityId, s.id)));
 }
+// ── Home's card (state §0.412; Jeff, 22 Dec: "two buttons at the bottom that say approved and rejected") ────────────────
+// A member's claims as the card lists them, each list newest filed first (one with no readable date last): approved — a paid
+// claim with them, for it was approved first — rejected, and waiting: every other one, so a status no rule knows is never hidden.
+// By the day filed, all three: a claim stores no time it was rejected.
+const filedAt = (c) => { const t = timeOf(c.claimedAt); return Number.isFinite(t) ? t : -Infinity; };
+export function claimListsOf(claims) {
+    const out = { waiting: [], approved: [], rejected: [] };
+    const rows = (Array.isArray(claims) ? claims : []).filter((c) => c && typeof c === 'object');
+    rows.sort((a, b) => { const x = filedAt(a), y = filedAt(b); return x === y ? 0 : y > x ? 1 : -1; });
+    for (const c of rows) {
+        const s = claimStatusOf(c.status);
+        out[s === 'approved' || s === 'paid' ? 'approved' : s === 'rejected' ? 'rejected' : 'waiting'].push(c);
+    }
+    return out;
+}
+
 // Whether a deal's Closed Won save offers the window (Q5 A, M7): an Admin or a Manager any deal; a Sales Rep only her own, by
 // owner id; any other role none — every press would be refused.
 export function mayOfferClaim(opp, { role, me }) {

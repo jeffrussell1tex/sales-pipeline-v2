@@ -382,10 +382,10 @@ test('MR3 Home\'s SPIFF card: her claims by id; a percent claim with no amount r
     const t = textOfHtml(html);
     const mine = t.slice(t.indexOf('My claims'));
     assert.ok(t.includes('My claims'), `the card draws her claims: ${t.slice(t.indexOf('SPIFFs'), t.indexOf('SPIFFs') + 300)}`);
-    assert.ok(mine.includes(' PCT-NOARR · Deal P — Pending '), `REGRESSION: a percent claim with no amount drawn as $0 (Q4 A: a dash): ${mine.slice(0, 300)}`);
-    assert.ok(mine.includes(' FLAT-500 · Deal F $500 Pending '), mine.slice(0, 300));
-    assert.ok(mine.includes(' MULT-2 · Deal M 2.000× Pending '), mine.slice(0, 300));
-    assert.ok(mine.includes(' MULT-NONE · Deal Z — Pending '), `REGRESSION: a multiplier claim with none drawn as 1× (Sales Manager and the window draw a dash): ${mine.slice(0, 400)}`);
+    assert.ok(mine.includes(' PCT-NOARR · Deal P — Filed Dec 1, 2026 Pending '), `REGRESSION: a percent claim with no amount drawn as $0 (Q4 A: a dash): ${mine.slice(0, 300)}`);
+    assert.ok(mine.includes(' FLAT-500 · Deal F $500 Filed Dec 1, 2026 Pending '), mine.slice(0, 300));
+    assert.ok(mine.includes(' MULT-2 · Deal M 2.000× Filed Dec 1, 2026 Pending '), mine.slice(0, 300));
+    assert.ok(mine.includes(' MULT-NONE · Deal Z — Filed Dec 1, 2026 Pending '), `REGRESSION: a multiplier claim with none drawn as 1× (Sales Manager and the window draw a dash): ${mine.slice(0, 400)}`);
     assert.ok(!mine.includes('NAMESAKE'), 'her namesake\'s claim is not hers');
 });
 

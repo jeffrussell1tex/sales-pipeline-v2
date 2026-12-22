@@ -3,7 +3,7 @@ import { useApp } from '../AppContext';
 import { canEditCrm } from '../utils/roles.js';
 import { useAuth } from '@clerk/clerk-react';
 import { quarterOf, quarterStartDate, currentQuarter, fiscalStartOf } from '../utils/quarters';
-import { isoLocal, daysSince } from '../utils/dateLocal';
+import { isoLocal, daysSince, parseLocalDate } from '../utils/dateLocal';
 import { quarterAttainment } from '../utils/pipelineReport';
 // Which records are the member's (state §0.350, guide §18b179): their owner id, checked against this org.
 import { recordsOf, isMineOrOpen, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
@@ -24,7 +24,7 @@ import ReportChart from '../components/ReportChart.jsx';
 import { contactIndex, dealCommittee } from '../utils/dealEngagement.js';
 import { accountLinks, logAccountName } from '../utils/accountRecords.js';
 import { unreadWords, REPORT_LISTS } from '../utils/listLoads.js';
-import { claimsOfMember } from '../utils/spiffClaims.js';   // a member's SPIFF claims by her id (state §0.367)
+import { claimsOfMember, claimListsOf, claimStatusOf, claimReadOf } from '../utils/spiffClaims.js';   // a member's SPIFF claims by her id (state §0.367)
 
 // ─────────────────────────────────────────────────────────────
 //  Design tokens (V1 — matches variation1.jsx TOKENS exactly)
@@ -99,13 +99,47 @@ const CLAIM_STATUS = {
     paid:     { label: 'Paid',     color: T.info   },
 };
 
-function SpiffPanel({ spiffs, claims, unread }) {
-    const active = (spiffs || []).filter(s => s.active);
-    const mine   = [...(claims || [])].sort(
-        (a, b) => new Date(b.claimedAt || 0) - new Date(a.claimedAt || 0)
+// One claim (state §0.412): its SPIFF and deal in full, never cut to a line; its figure; where it stands; the day it was filed.
+function ClaimRow({ claim: c }) {
+    const status = claimStatusOf(c.status);
+    const st = Object.hasOwn(CLAIM_STATUS, status) ? CLAIM_STATUS[status] : { label: status, color: T.inkMuted };
+    const deal = c.opportunityName || c.account || '';
+    const filed = parseLocalDate(c.claimedAt)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    return (
+        <div style={{ marginBottom: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', color: T.inkMid, fontFamily: T.sans, overflowWrap: 'anywhere' }}>
+                    {c.spiffName || 'SPIFF'}
+                    {deal && <span style={{ color: T.inkMuted }}> · {deal}</span>}
+                </span>
+                <span style={{ fontSize: '0.75rem', fontWeight: '700', color: T.ink, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
+                    {c.spiffType === 'multiplier' ? (c.multiplier == null ? '—' : `${c.multiplier}×`) : c.amount == null ? '—' : `$${Math.round(c.amount).toLocaleString()}`}
+                </span>
+            </div>
+            {/* Under the names, never beside them: the column is 300 px wide. */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '2px' }}>
+                <span style={{ fontSize: '0.6875rem', color: T.inkMuted, fontFamily: T.sans }}>{filed ? `Filed ${filed}` : 'No filing date'}</span>
+                <span style={{ fontSize: '0.5625rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '2px 6px', borderRadius: '999px', background: st.color + '22', color: st.color, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
+                    {st.label}
+                </span>
+            </div>
+        </div>
     );
+}
+
+// The lists the card's two buttons open (Jeff, 22 Dec).
+const CLAIM_LISTS = [
+    { key: 'approved', label: 'Approved', none: 'No approved claims yet.' },
+    { key: 'rejected', label: 'Rejected', none: 'No rejected claims.' },
+];
+
+function SpiffPanel({ spiffs, claims, unread }) {
+    const [openList, setOpenList] = React.useState(null);   // the button whose list is open; a second press shuts it
+    const active = (spiffs || []).filter(s => s.active);
+    const lists  = claimListsOf(claims);
+    const shown  = CLAIM_LISTS.find(l => l.key === openList);
     // Nothing to say — don't take up a slot on the page.
-    if (!active.length && !mine.length) return null;
+    if (!active.length && !(claims || []).length) return null;
 
     return (
         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, padding: '1rem 1.25rem' }}>
@@ -135,26 +169,29 @@ function SpiffPanel({ spiffs, claims, unread }) {
 
             {/* The claims were not read (state §0.295): never a short list of them. */}
             {unread && <div role="status" style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: T.inkMuted, fontFamily: T.sans }}>{unread}</div>}
-            {mine.length > 0 && !unread && (
+            {lists.waiting.length > 0 && !unread && (
                 <div style={{ marginTop: '0.875rem', paddingTop: '0.75rem', borderTop: `1px solid ${T.border}` }}>
                     <div style={{ ...eyebrow(), marginBottom: '0.5rem' }}>My claims</div>
-                    {mine.map(c => {
-                        const st = CLAIM_STATUS[c.status] || { label: c.status || 'Unknown', color: T.inkMuted };
-                        return (
-                            <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.375rem' }}>
-                                <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', color: T.inkMid, fontFamily: T.sans, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {c.spiffName || 'SPIFF'}
-                                    <span style={{ color: T.inkMuted }}> · {c.opportunityName || c.account || ''}</span>
-                                </span>
-                                <span style={{ fontSize: '0.75rem', fontWeight: '700', color: T.ink, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
-                                    {c.spiffType === 'multiplier' ? (c.multiplier == null ? '—' : `${c.multiplier}×`) : c.amount == null ? '—' : `$${Math.round(c.amount).toLocaleString()}`}
-                                </span>
-                                <span style={{ fontSize: '0.5625rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '2px 6px', borderRadius: '999px', background: st.color + '22', color: st.color, fontFamily: T.sans, whiteSpace: 'nowrap' }}>
-                                    {st.label}
-                                </span>
-                            </div>
-                        );
-                    })}
+                    {lists.waiting.map(c => <ClaimRow key={c.id} claim={c} />)}
+                </div>
+            )}
+            {!unread && (
+                <div style={{ marginTop: '0.875rem', paddingTop: '0.75rem', borderTop: `1px solid ${T.border}` }}>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        {CLAIM_LISTS.map(({ key, label }) => (
+                            <button key={key} type="button" onClick={() => setOpenList(o => (o === key ? null : key))} aria-expanded={openList === key} aria-controls={openList === key ? 'spiff-claims-list' : undefined}
+                                style={{ flex: 1, padding: '0.375rem 0.5rem', background: openList === key ? T.ink : T.bg, color: openList === key ? T.surfaceInkFg : T.ink, border: `1px solid ${openList === key ? T.ink : T.border}`, borderRadius: T.r, fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>
+                                {label} ({lists[key].length})
+                            </button>
+                        ))}
+                    </div>
+                    {shown && (
+                        <div id="spiff-claims-list" role="region" aria-label={`${shown.label} claims`} style={{ marginTop: '0.625rem' }}>
+                            {lists[shown.key].length === 0
+                                ? <div style={{ fontSize: '0.75rem', color: T.inkMuted, fontFamily: T.sans }}>{shown.none}</div>
+                                : lists[shown.key].map(c => <ClaimRow key={c.id} claim={c} />)}
+                        </div>
+                    )}
                 </div>
             )}
         </div>
@@ -606,6 +643,16 @@ export default function HomeTab() {
     };
 
     // ─────────────────────────────────────────────────────────
+    // The SPIFFs card — the roles that read claims: in the right column, or on a phone at the foot of its one.
+    const spiffCard = claimReadOf(userRole) !== 'none' && (
+        <SpiffPanel
+            key={activeOrgId}
+            spiffs={settings.spiffs}
+            claims={claimsOfMember(spiffClaims, { id: myIdHere, name: myProfileHere?.name })}   // mine by my member id; one filed before it by my name in this org (state §0.367)
+            unread={unreadWords(loads, ['spiffClaims'])}
+        />
+    );
+
     return (
         <div className="tab-page" style={{ gap: 0, padding: 0, background: T.bg, display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
 
@@ -921,6 +968,9 @@ export default function HomeTab() {
                         </div>
                     )}
 
+                    {/* A phone draws no right column: the card stands last in the one it has, clear of the tab bar (state §0.412). */}
+                    {isMobile && <div style={{ paddingBottom: '1.5rem' }}>{spiffCard}</div>}
+
                 </div>
 
                 {/* ── RIGHT COLUMN ── */}
@@ -948,14 +998,7 @@ export default function HomeTab() {
                             ready={quotaReady}
                         />}
 
-                        {/* SPIFFS — reps and managers only */}
-                        {['User', 'Manager', 'Admin'].includes(userRole) && (
-                            <SpiffPanel
-                                spiffs={settings.spiffs}
-                                claims={claimsOfMember(spiffClaims, { id: myIdHere, name: myProfileHere?.name })}   // mine by my member id; one filed before it by my name in this org (state §0.367)
-                                unread={unreadWords(loads, ['spiffClaims'])}
-                            />
-                        )}
+                        {spiffCard}
 
                         {/* QUICK LOG */}
                         <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, padding: '1rem 1.25rem' }}>

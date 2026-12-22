@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b225** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b226** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b226. A Button That Is Off Looks Off; A Refusal Is Said Where It Is Seen; A Member's Claims By Where They Stand (hard rule)
+
+**Origin (§0.412, 22 Dec 2026; the batch plan's step 65a; Jeff's two buttons, and three flaws seen in his browser check).** A Save that took no press was drawn black with the hand; the words of a refused Create stood under an open list; a count of 0 stood for rows the member may not read.
+
+1. **A member's SPIFF claims are split by one rule**, `claimListsOf` (src/utils/spiffClaims.js): approved (the paid with them), rejected, waiting — every other status, so none is hidden — each newest filed first. No rejected date is stored, so both lists go by the day filed, and each row shows it.
+2. **A button off for a standing reason reads that reason in its style** — every name of it, cursor and opacity or colour. A save that is out may go by its words ("Saving…"). SB6 parses every .jsx under src/.
+3. **A refusal is brought to where it is seen**: a list that would cover it is shut as it is said, for the name it was said of; a rail whose words stand at its top scrolls them into view each time, the same words again too (a count, never the words, is what the effect watches).
+4. **A count is of rows the viewer reads.** Where a role's list is withheld (`crmReadScope` not 'all'), another member's count is not drawn — never 0.
+5. **What stands in Home's right column is not on a phone** unless it is drawn at the foot of the one column too.
+
+THE GUARD: tests/spiff-card.test.mjs.
 
 ## 18b225. A Panel Is Held While It Saves; The Leave Guards Ask About Typed Text And Say How A Save Ended (hard rule)
 

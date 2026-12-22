@@ -78,6 +78,10 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
     const typedNow = React.useRef(''); typedNow.current = (value || '').trim();
     const made = (acc, name) => { if (typedNow.current !== name) return; if (!onCreateAccount) { pick(acc); return; } onCreateAccount(acc); setOpen(false); };
 
+    // A refusal is said by the host — under the field in the deal window, where the open list covers it; in a rail's banner, brought
+    // into view (state §0.412): the list is shut for the name it was said of — not for one typed since. A key, a click on the field or the arrows opens it again.
+    const shutFor = (name) => { if (typedNow.current === name) setOpen(false); };
+
     const createAccount = async () => {
         const name = (value || '').trim();
         if (!name || creating) return;
@@ -102,6 +106,8 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
                 if (res.status === 409 && body?.code === NAME_TAKEN) loadAccounts && loadAccounts();
                 const w = writeRefusal(res, body, `The account "${name}"`, 'created');
                 onError && onError(w.unknown ? w.words : `Couldn't create account "${name}". ${w.words}`);
+                // A taken name whose account the caller may open (the answer names it): the list stays, to offer its row.
+                if (!(body?.code === NAME_TAKEN && body.id)) shutFor(name);
                 return;
             }
             const data = await res.json().catch(() => ({}));
@@ -113,6 +119,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
         } catch (e) {
             if (!stillOrg(askedOrg)) return;
             onError && onError(`The account "${name}" may have been created — reload the page to see whether it was: ${failureWords(e)}`);   // a throw proves nothing (§0.261)
+            shutFor(name);
         } finally {
             setCreating(false);
         }
@@ -123,7 +130,7 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
             <input
                 value={value || ''}
                 onChange={e => { onChange(e.target.value); setOpen(true); }}
-                onFocus={() => setOpen(true)}
+                onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
                 onBlur={() => setTimeout(() => setOpen(false), 200)}
                 placeholder={placeholder}
                 onKeyDown={keys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!keys.listId} aria-controls={keys.listId} aria-activedescendant={keys.activeId}

@@ -11,8 +11,9 @@ Everything still to be tried by hand for the batches not yet pushed (§0.386 to 
 **Passed by Jeff:** B8 and D1 (the stored records read after each: the merged pair, the sub-account, the owner, tier and created date all back). D2's question passed ("Kept — open deals: TEST380 Shell."); its Delete never reached the server, so TEST380 Shell2 still stands and goes in D4.
 **Tried by Claude, signed in as Karen, passed:** C1, C1a (sampled: the row empty, then the nine tabs once), C2 to C11 (Jeff did the Admin halves; Karen's lists were read again by refreshing the Clerk session from the page).
 **D3 passed** (Jeff): the three standing merges undone; the stored records show each pair apart, with its own deals, people and phone, and no merge left standing.
-**Left:** D4. A27 waits for a phone after the push.
-**Found:** the Save a merged-away or withheld account or contact refuses is off, but drawn black, not grey (OPEN_ITEMS "Left by §0.411" (n)); the deal window's refusal of a hidden account's name stands under the open Create list (p).
+**D4 done** (Jeff, 22 Dec: "Dana and all the accounts are deleted", "Pipeline and holiday deleted, both given back to Karen"): the audit log holds 18 deletes (3 deals, 1 task, 4 contacts, 10 accounts), the pipeline and the holiday are gone, and TEST Elsewhere and Tia Linked are Karen's again.
+**Left:** A27, which waits for a phone after the push.
+**Found:** the Save a merged-away or withheld account or contact refuses is off, but drawn black, not grey (OPEN_ITEMS "Left by §0.411" (n)); the deal window's refusal of a hidden account's name stands under the open Create list (p). Both fixed the same day (§0.412).
 
 Press F5 once before you start, so the page has tonight's code.
 

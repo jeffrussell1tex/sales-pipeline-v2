@@ -606,7 +606,7 @@ test('SPIFF claims that were not read: the claim window opens and waits, offerin
     assert.ok(m.includes("                        {!claimsRead ? (\n                            <Unread loads={loads} lists={['spiffClaims']} onRetry={retryLoads}/>\n                        ) : claimableSpiffs.length === 0 ? ("), 'REGRESSION: a SPIFF claimed already is offered over claims that were not read');
     assert.ok(m.includes("if (refused?.code === 'claimed' && refused.spiffClaim) setSpiffClaims(prev => (prev.some(c => c.id === refused.spiffClaim.id) ? prev : [...prev, refused.spiffClaim]));"));
     const home = code('src/Tabs/HomeTab.jsx');
-    assert.ok(home.includes("unread={unreadWords(loads, ['spiffClaims'])}") && home.includes('{unread && <div role="status"') && home.includes('{mine.length > 0 && !unread && ('));
+    assert.ok(home.includes("unread={unreadWords(loads, ['spiffClaims'])}") && home.includes('{unread && <div role="status"') && home.includes('{lists.waiting.length > 0 && !unread && (') && home.includes('            {!unread && (\n'));   // the two lists' buttons too (state §0.412; drawn, tests/spiff-card.test.mjs SB4)
 });
 
 test('the team\'s load as useSettings has it — RUN: its rows to the settings copy, the 500 ms of a switch waited, a failure reported and the roster held left as it is', async () => {

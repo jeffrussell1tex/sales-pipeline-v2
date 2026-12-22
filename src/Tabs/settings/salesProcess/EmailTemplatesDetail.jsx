@@ -135,7 +135,7 @@ export const EmailTemplatesDetail = ({ settings, setSettings, onBack, setSetting
             <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 20 }}>
                 <CSectionCard title={`Templates · ${items.length}`} description="Shared by everyone in the workspace.">
                     <button type="button" onClick={addTemplate} disabled={items.length >= LIMITS.count}
-                        style={{ width: '100%', padding: '8px 12px', marginBottom: 12, background: T.ink, color: '#fbf8f3', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>
+                        style={{ width: '100%', padding: '8px 12px', marginBottom: 12, background: T.ink, color: '#fbf8f3', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 600, cursor: items.length >= LIMITS.count ? 'default' : 'pointer', opacity: items.length >= LIMITS.count ? 0.5 : 1, fontFamily: T.sans }}>
                         + New template
                     </button>
                     {items.length === 0 && (

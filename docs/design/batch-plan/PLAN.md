@@ -80,7 +80,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 63 | 4b-4 Settings lists: links and delete guards — **built 22 Dec (§0.410; harness deferred; not pushed; small questions left for Jeff, "Left by §0.410" (a))** | Claude | L | 5 |
 | 64 | Decisions: settings UI and email templates | Jeff | — | 3 |
 | 65 | Settings panel saves, leave guards and refusal words, with Lead routing's own page — **built 22 Dec (§0.411; harness deferred; not pushed)** | Claude | L | 16 |
-| 65a | Home's SPIFFs card: Approved and Rejected buttons (added 22 Dec) | Claude | S | 1 |
+| 65a | Home's SPIFFs card: Approved and Rejected buttons (added 22 Dec) — **built 22 Dec (§0.412; harness deferred; not pushed)** | Claude | S | 1 |
 | 66 | Sales-process settings panels | Claude | L | 11 |
 | 67 | Connected apps and calendar connect | Claude | L | 10 |
 | 68 | Audit log, server audit rows and Security health | Claude | L | 12 |
@@ -1306,7 +1306,7 @@ Today (`SpiffPanel`, src/Tabs/HomeTab.jsx) "My claims" lists every claim of the 
 
 Built with it: the two buttons at the foot of the card, each with its count, the pressed one marked, a second press shutting its list; an empty list said in words; claims that were not read said as that, never as none; the whole SPIFF and deal name shown; on a phone too.
 
-Open (Jeff): where the pending and the paid claims go. Recommended: "My claims" keeps the pending ones, and a paid claim stands under Approved with its Paid mark, since it was approved first.
+Built on the recommendation (Jeff may change it): where the pending and the paid claims go — "My claims" keeps the pending ones, and a paid claim stands under Approved with its Paid mark, since it was approved first.
 
 - `new/home-spiff-approved-rejected` — Two buttons at the foot of Home's SPIFFs card open the member's approved or rejected claims, newest first *(Jeff, 22 Dec)*
 - `4.2/refused-save-not-grey` — The Save an account's or a contact's rail refuses is off but drawn black *(OPEN_ITEMS "Left by §0.411" (n), seen 22 Dec)*

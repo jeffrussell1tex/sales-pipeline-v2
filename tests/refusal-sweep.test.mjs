@@ -4722,10 +4722,10 @@ const createPicked = async ({ answer, switchOrg = false }) => {
     const did = { said: [], sent: [], picked: [], creating: [], audits: [] };
     const org = { now: 'org_a' };
     const createAccount = p10Fn('src/components/rails/AccountPicker.jsx', '    const createAccount = async () => {', '\n    };', ['value', 'creating', 'setCreating',
-        'onError', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setAccounts', 'made', 'landedBefore', 'writeRefusal', 'loadAccounts', 'madeIds', 'addAudit', 'NAME_TAKEN'], 'createAccount')(
+        'onError', 'requestOrg', 'stillOrg', 'dbFetch', 'readRefusal', 'failureWords', 'setAccounts', 'made', 'landedBefore', 'writeRefusal', 'loadAccounts', 'madeIds', 'addAudit', 'NAME_TAKEN', 'shutFor'], 'createAccount')(
         'Beta Corp', false, (v) => did.creating.push(v), (v) => did.said.push(v), () => 'org_a', (o) => o === org.now, p10Fetch(did, answer, org, switchOrg),
         readRefusal, failureWords, accounts.set, (a) => did.picked.push(a), landedBefore, writeRefusal, () => { did.reloads = (did.reloads || 0) + 1; }, { current: {} },
-        (...a) => did.audits.push(a), 'nameTaken');   // §0.378: the audit row on a create that landed, and the list read again on a taken name
+        (...a) => did.audits.push(a), 'nameTaken', () => {});   // §0.378: the audit row on a create that landed, and the list read again on a taken name
     await createAccount();
     return { ...did, list: accounts.value };
 };

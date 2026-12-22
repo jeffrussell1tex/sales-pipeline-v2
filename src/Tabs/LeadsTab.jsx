@@ -4,7 +4,7 @@ import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { T } from '../tokens.js';
 import { matchSearch } from '../utils/searchMatch.js';
-import { canEditCrm } from '../utils/roles.js';
+import { canEditCrm, crmReadScope } from '../utils/roles.js';
 import { isOwnedBy, isUnassigned, rosterById, ownerShownOf } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
 // The members a lead may be given, by id (state §0.366): the picker Pipeline's rule + you, the round-robin reps and lead
@@ -319,9 +319,10 @@ export const DistributePanel = ({ leads, reps, onSaveLead, canDistribute, onShow
                 <div key={r.id} style={{ display:'flex', alignItems:'center', gap:8, padding:'5px 0' }}>
                     <Av name={r.name} size={22}/>
                     <div style={{ fontSize:11.5, color:T.ink, flex:1, fontWeight:500, fontFamily:T.sans, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{r.name}</div>
-                    <div style={{ width:44, height:4, background:T.surface2, borderRadius:2, overflow:'hidden' }}>
+                    {/* One row has no other load to be scaled to: its count alone (state §0.412). */}
+                    {loadAll.length > 1 && <div style={{ width:44, height:4, background:T.surface2, borderRadius:2, overflow:'hidden' }}>
                         <div style={{ height:'100%', width:(r.count/maxLoad*100)+'%', background:T.goldInk }}/>
-                    </div>
+                    </div>}
                     <div style={{ fontSize:11, color:T.inkMid, fontWeight:600, width:12, textAlign:'right', fontFamily:T.sans }}>{r.count}</div>
                 </div>
             ))}
@@ -1119,7 +1120,10 @@ export default function LeadsTab() {
     // who already own a lead (Q3 "Reps + lead owners") — each active and joined. `reps` above names every member (a
     // request's requester, deactivated since, is still named).
     const ownerReps = useMemo(() => ownerRefsOf(ownerOptionsOf(settings?.users, rawLeads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll })), [settings, rawLeads, myIdHere, activeOrgId, canSeeAll]);
-    const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })), [settings, rawLeads, activeOrgId]);
+    // Whose load the panel may count (state §0.412): a role whose list holds the whole org, every rep; any other the viewer alone —
+    // the others' leads were withheld from this list, and a withheld lead read as a load of 0.
+    const readsAllLeads = crmReadScope(userRole) === 'all';
+    const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })).filter(r => readsAllLeads || r.id === myIdHere), [settings, rawLeads, activeOrgId, readsAllLeads, myIdHere]);
     // What a press on several leads did not land, said once — never a notice a lead (state §0.373).
     const sayBulk = useCallback((answers, title = 'Leads') => {
         const words = bulkRefusedWords(answers.map(a => a && { ...a, name: claimTitleOf(allLeads, a.id) }));

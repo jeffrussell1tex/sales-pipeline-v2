@@ -86,7 +86,7 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
                     <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', color: T.inkMuted }}>To</span>
                     <div style={{ display: 'inline-flex', background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: 2 }}>
                         <button type="button" style={seg(mode === 'people')} onClick={() => setMode('people')}>People</button>
-                        <button type="button" style={seg(mode === 'team')} onClick={() => setMode('team')} disabled={!teams.length} title={teams.length ? '' : 'No teams to address'}>Team</button>
+                        <button type="button" style={{ ...seg(mode === 'team'), ...(teams.length ? null : { opacity: 0.5, cursor: 'default' }) }} onClick={() => setMode('team')} disabled={!teams.length} title={teams.length ? '' : 'No teams to address'}>Team</button>
                     </div>
                     {mode === 'people' && picked.size > 0 && <span style={{ fontSize: 11.5, color: T.goldInk, fontWeight: 600 }}>{picked.size} selected</span>}
                 </div>

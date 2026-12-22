@@ -149,7 +149,7 @@ export const VISIBILITY_OPTS = [
 ];
 export function VisibilityControl({ value = 'team', onChange, disabled }) {
     return (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, opacity: disabled ? 0.55 : 1 }}>
             {VISIBILITY_OPTS.map((o) => {
                 const active = value === o.key;
                 return (

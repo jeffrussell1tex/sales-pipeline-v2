@@ -558,7 +558,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                     <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 12 }}>
                         {importPlan.count > 0 && (
                             <button onClick={runImport} disabled={importing || loading || !importPlan.known}
-                                style={{ ...btnPrimary, opacity: importing || loading ? 0.6 : 1 }}>
+                                style={{ ...btnPrimary, opacity: importing || loading || !importPlan.known ? 0.6 : 1 }}>
                                 {importing ? 'Importing…' : 'Import now'}
                             </button>
                         )}

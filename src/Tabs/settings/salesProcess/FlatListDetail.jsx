@@ -19,6 +19,7 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
     const [newItem, setNewItem] = useState('');
     // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
     useTyped(!!newItem.trim());
+    const cannotAdd = !newItem.trim() || items.includes(newItem.trim());   // nothing typed, or one the list has
     const inputRef = useRef(null);
 
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
@@ -100,8 +101,8 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
                             placeholder={placeholder}
                             style={{ flex:1, padding:'7px 10px', border:`1px solid ${T.border}`, borderRadius:T.r, fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none' }}
                         />
-                        <button type="button" onClick={addItem} disabled={!newItem.trim() || items.includes(newItem.trim())}
-                            style={{ padding:'7px 16px', background: newItem.trim() ? T.ink : T.borderStrong, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:13, fontWeight:600, cursor: newItem.trim()?'pointer':'default', fontFamily:T.sans }}>
+                        <button type="button" onClick={addItem} disabled={cannotAdd}
+                            style={{ padding:'7px 16px', background: cannotAdd ? T.borderStrong : T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:13, fontWeight:600, cursor: cannotAdd ? 'default' : 'pointer', fontFamily:T.sans }}>
                             + Add
                         </button>
                     </div>

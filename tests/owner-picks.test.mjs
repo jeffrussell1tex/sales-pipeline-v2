@@ -246,7 +246,7 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
         'src/components/modals/LeadModal.jsx': ['const pickOpts = useMemo(() => ownerOptionsOf(settings?.users, leads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll }), [settings?.users, leads, myIdHere, activeOrgId, canSeeAll]);',
             'const routeOpts = useMemo(() => leadRouteOptionsOf(settings?.users, leads, { orgId: activeOrgId }), [settings?.users, leads, activeOrgId]);', 'leadRoutingOf(routeOpts,'],
         'src/Tabs/LeadsTab.jsx': ['const ownerReps = useMemo(() => ownerRefsOf(ownerOptionsOf(settings?.users, rawLeads, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll })), [settings, rawLeads, myIdHere, activeOrgId, canSeeAll]);',
-            'const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })), [settings, rawLeads, activeOrgId]);',
+            'const routeReps = useMemo(() => ownerRefsOf(leadRouteOptionsOf(settings?.users, rawLeads, { orgId: activeOrgId })).filter(r => readsAllLeads || r.id === myIdHere), [settings, rawLeads, activeOrgId, readsAllLeads, myIdHere]);',
             'const dealOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: canSeeAll });',
             'const seeded = convertOwnerSeedOf(normalized.raw || normalized, dealOpts, { me: myIdHere, users: settings?.users, wholeOrg: canSeeAll });'],
         'src/components/modals/OpportunityModal.jsx': ['const ownerOpts = ownerOptionsOf(settings?.users, visibleAllPipelines, { me: myIdHere, orgId: activeOrgId, wholeOrg: seesAll, also: addedRepIds });',

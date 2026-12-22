@@ -6156,10 +6156,10 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                 disabled={!selectedOpp || saveReportState === 'saving'}
                                 style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5,
                                     color: oppSaveState==='saved' ? T.ok : oppSaveState==='error' ? T.danger : T.inkMid,
-                                    cursor:'pointer', fontFamily:T.sans, opacity: saveReportState==='saving' ? 0.6 : 1 }}>
+                                    cursor: selectedOpp ? 'pointer' : 'default', fontFamily:T.sans, opacity: !selectedOpp || saveReportState==='saving' ? 0.6 : 1 }}>
                                 {SAVE_REPORT_WORDS[oppSaveState]}
                             </button>
-                            <button disabled={!selectedOpp} onClick={() => selectedOpp && handleOppExportPDF(selectedOpp, shownEvents)} style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Export PDF</button>
+                            <button disabled={!selectedOpp} onClick={() => selectedOpp && handleOppExportPDF(selectedOpp, shownEvents)} style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor: selectedOpp ? 'pointer' : 'default', fontFamily:T.sans, opacity: selectedOpp ? 1 : 0.6 }}>Export PDF</button>
                             {selectedOpp && printBlockedAt === `opportunity\n${selectedOpp.id}` && <SaveRefusalNote words={PRINT_BLOCKED} onClose={() => setPrintBlockedAt(null)}/>}
                             {/* Only an Admin's and a Manager's list of members holds emails (Jeff, 14 Dec, Q6): hidden for anyone else, saying why. */}
                             {!seesMemberEmails(userRole) ? (
@@ -6179,7 +6179,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                                     // "?bcc=" or a comma is one address, never a second recipient.
                                     window.location.href = mailtoHref(owner.to, subject, body);
                                 }}
-                                style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans, opacity: selectedOpp ? 1 : 0.6 }}>
+                                style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor: selectedOpp ? 'pointer' : 'default', fontFamily:T.sans, opacity: selectedOpp ? 1 : 0.6 }}>
                                 Email to owner
                             </button>
                             )}

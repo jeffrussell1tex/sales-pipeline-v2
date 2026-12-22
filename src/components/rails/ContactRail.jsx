@@ -246,7 +246,15 @@ export default function ContactRail() {
     const [checkingDup,     setCheckingDup]     = useState(false);
     const checkingDupRef = useRef(false);
     const [dirty,           setDirty]           = useState(false);
-    const [saveError,       setSaveError]       = useState(null);
+    const [saveError,       sayError]       = useState(null);
+    // The words stand at the top of the rail, its Save and its fields below: each refusal, the same words again too, brings them
+    // into view, as the task and activity rails do (state §0.412).
+    const errorRef = useRef(null);
+    const [refusals, setRefusals] = useState(0);
+    const setSaveError = useCallback((words) => { sayError(words); if (words) setRefusals(n => n + 1); }, []);
+    useEffect(() => {
+        if (refusals || contactModalError) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [refusals, contactModalError]);
     // Snapshot of an in-progress NEW contact, stashed when the user jumps to an
     // existing match via "Open existing" so "← Back" can restore the draft intact.
     const restoreNewRef = useRef(null);
@@ -714,7 +722,7 @@ export default function ContactRail() {
 
                 {/* ── Error banner ─────────────────────────────────────────── */}
                 {(contactModalError || saveError) && (
-                    <div style={{ background: `${T.danger}14`, border: `1px solid ${T.danger}`, borderRadius: T.r, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: T.danger, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div ref={errorRef} style={{ background: `${T.danger}14`, border: `1px solid ${T.danger}`, borderRadius: T.r, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: T.danger, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span>{contactModalError || saveError}</span>
                         <button onClick={() => { setContactModalError?.(null); setSaveError(null); }} style={{ background: 'none', border: 'none', color: T.danger, cursor: 'pointer', fontSize: 14, padding: 0 }}>×</button>
                     </div>
@@ -1147,7 +1155,7 @@ export default function ContactRail() {
                         Discard
                     </button>
                     <button onClick={handleSave} disabled={contactModalSaving || checkingDup || held}
-                        style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: (contactModalSaving || checkingDup) ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: (contactModalSaving || checkingDup) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
+                        style={{ padding: '8px 20px', background: T.ink, color: '#f5f1eb', border: 'none', borderRadius: T.r, fontSize: 13, fontWeight: 700, cursor: (contactModalSaving || checkingDup) || held ? 'not-allowed' : 'pointer', fontFamily: T.sans, opacity: held ? 0.5 : (contactModalSaving || checkingDup) ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: 6 }}>
                         {(contactModalSaving || checkingDup) && <span style={{ width: 12, height: 12, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />}
                         {contactModalSaving ? 'Saving…' : checkingDup ? 'Checking…' : isNew ? 'Create Contact' : 'Save Changes'}
                     </button>
