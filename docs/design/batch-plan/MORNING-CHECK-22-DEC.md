@@ -8,8 +8,10 @@ Everything still to be tried by hand for the batches not yet pushed (§0.386 to 
 
 **Passed by Jeff on 22 December:** A1 to A5, A7, A9 to A15, A17, A19, A21 to A23, A26, A31, A33, A35 and A37. A6 and A8 cannot be tried by hand here; A16 and A18 have nothing in Accelerep QA to try them on (Jeff is an Admin in every workspace; no audit destination).
 **Tried by Claude on 22 December, passed:** A24, A25, A28 to A30, A32, A34, A36, A38, A39 and B1 to B6 (each merge and undo read back from the stored records).
-**Left:** B8, Part C and Part D. A27 waits for a phone after the push.
-**Found:** the Save a merged-away or withheld account or contact refuses is off, but drawn black, not grey (OPEN_ITEMS "Left by §0.411" (n)).
+**Passed by Jeff:** B8 and D1 (the stored records read after each: the merged pair, the sub-account, the owner, tier and created date all back). D2's question passed ("Kept — open deals: TEST380 Shell."); its Delete never reached the server, so TEST380 Shell2 still stands and goes in D4.
+**Tried by Claude, signed in as Karen, passed:** C1, C1a (sampled: the row empty, then the nine tabs once), C2 and C4 to C9.
+**Left:** C3, C10, C11, D3 and D4. A27 waits for a phone after the push.
+**Found:** the Save a merged-away or withheld account or contact refuses is off, but drawn black, not grey (OPEN_ITEMS "Left by §0.411" (n)); the deal window's refusal of a hidden account's name stands under the open Create list (p).
 
 Press F5 once before you start, so the page has tonight's code.
 
@@ -167,10 +169,10 @@ Accounts: Settings → "Find & merge duplicate accounts". Contacts: Settings →
 
 Stay in Chrome as yourself. In the pane, sign out, then sign in as `accelerep@outlook.com`.
 
-**C1. Home.** The quota card shows Actual, Pace and Commit.
+**C1. Home.** The quota card shows Closed and Commit (this step said Pace too: Pace was built on Sales Manager, Reports and the Monday email alone, §0.370).
 **C1a. The tabs at sign-in.** As the page loads, the row of tabs is empty for a moment, then Karen's tabs appear once. No tab appears and then goes away.
 **C2. Deal.** Open "TEST3b Karen Deal". Sales Rep offers only Karen. Change one field and save.
-**C3. Lead request.** Request "Fiona Grant", then cancel the request.
+**C3. Lead request.** (Fiona Grant is Jeff Russell's since the round-robin checks: an Admin unassigns it first — a rep requests only an unassigned lead.) Request "Fiona Grant", then cancel the request.
 **C4. Do Not Contact.** Flag account "TEST 0369 acct karen": its row shows DNC. Do the same for contact "TEST0369 ConKaren". Unflag both.
 **C5. Employees.** Northwind Facilities Group → Total Employees 250 → Save. Its row and card read "250 employees". Clear it again.
 **C6. Sub-accounts.** Open the "2 subs" drawer of "Pane check 206". Both are listed.

@@ -1310,6 +1310,8 @@ Open (Jeff): where the pending and the paid claims go. Recommended: "My claims" 
 
 - `new/home-spiff-approved-rejected` — Two buttons at the foot of Home's SPIFFs card open the member's approved or rejected claims, newest first *(Jeff, 22 Dec)*
 - `4.2/refused-save-not-grey` — The Save an account's or a contact's rail refuses is off but drawn black *(OPEN_ITEMS "Left by §0.411" (n), seen 22 Dec)*
+- `4.2/picker-refusal-under-list` — A refused Create's words stand under the account list, still open *(OPEN_ITEMS "Left by §0.411" (p), seen 22 Dec)*
+- `4.2/distribute-zero-withheld` — A Sales Rep's Distribute leads panel reads 0 for members whose leads are withheld *(OPEN_ITEMS "Left by §0.411" (q), seen 22 Dec)*
 
 ### 66. Sales-process settings panels
 
