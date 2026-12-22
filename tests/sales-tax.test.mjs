@@ -130,7 +130,7 @@ test('products.mjs: Taxable is true, false or none — refused otherwise; a save
     order(put,
         "if ('taxable' in data && taxableOf(data.taxable) === undefined) return { statusCode: 400,",
         'const { id: _id, ...named } = sanitize(data);',
-        'const changes = { ...named, ...pricesOf(data, stored.customPrice), updatedAt: new Date() };',
+        'const changes = { ...named, ...pricesOf(data, stored.customPrice), ...typed.set, updatedAt: new Date() };',
         'db.update(products).set(changes)');
     assert.ok(!/taxable:\s*taxableOf/.test(put), 'the save names taxable only when the body does (sanitize) — never written as none for a body that left it out');
 });

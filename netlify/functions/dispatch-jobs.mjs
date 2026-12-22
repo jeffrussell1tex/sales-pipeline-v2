@@ -19,6 +19,7 @@ import { techMoveRefusal } from '../../src/utils/techMoves.js';   // a technicia
 import { JOB_STATUSES, pressLanded, seenIn, movedWords } from '../../src/utils/jobChanges.js';   // an office save's fromStatus and 'already' (state §0.286), what its screen saw (§0.289)
 import { checkLinks } from './_links.mjs';
 import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a minimum named anew is one of the org's levels (state §0.325)
+import { listLinksDecided } from '../../src/utils/listLinks.js';   // a category, type or skill named anew is one of the org's (state §0.410)
 import { jobDealRefusal } from './_jobDeal.mjs';   // a job for a deal two customers stand for names one of them (state §0.319)
 
 // A job's customer, service location, CRM account and deal: live rows of this org when a write names
@@ -39,6 +40,8 @@ const JOB_LINKS = [
     { key: 'followUpJobId', kind: 'job', notSelf: true },
     { key: 'parentJobId', kind: 'job', notSelf: true },
 ];
+// Its category, type and required skills: entries of the org's lists when a write names them anew (state §0.410).
+const JOB_LISTS = [{ key: 'trade', kind: 'category' }, { key: 'jobType', kind: 'jobType' }, { key: 'needSkills', kind: 'skill', shape: 'many' }];
 
 const headers = {
     'Content-Type': 'application/json',
@@ -437,6 +440,8 @@ export const handler = async (event) => {
             // pick; the levels are the ones the gate read with the org's settings.
             const badLevel = levelRefused(data.minLicense, null, licenseLevelsOf(gate.extra), 'minLicense');
             if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
+            const listed = listLinksDecided(JOB_LISTS, data, null, gate.extra);
+            if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
             // Each link it names is one of this org's (state §0.199).
             const linked = await checkLinks(JOB_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
@@ -616,6 +621,8 @@ export const handler = async (event) => {
             const badLevel = levelRefused(data.minLicense, current.minLicense, licenseLevelsOf(gate.extra), 'minLicense');
             if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
 
+            const listed = listLinksDecided(JOB_LISTS, data, current, gate.extra);
+            if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
             // Each link it names anew is one of this org's; one the job already holds is not asked again
             // (state §0.199).
             const linked = await checkLinks(JOB_LINKS, data, current, orgId);

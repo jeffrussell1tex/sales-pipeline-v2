@@ -42,6 +42,7 @@ import { nextJobNumber, normaliseJob } from './dispatch-jobs.mjs';
 import { nextCustomerNumber } from './dispatch-customers.mjs';
 import { quoteCanBecomeJob, jobFromQuote, quoteLineToJobItem, quoteDiscountJobItems, cleanProductTypes } from '../../src/utils/invoices.js';
 import { customerForDeal, dealCustomerRefusal, JOB_CUSTOMER_RACE } from '../../src/utils/dispatchCustomer.js';
+import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -192,7 +193,7 @@ export const handler = async (event) => {
                 ...(customerCreated ? [db.insert(dispatchCustomers).values({
                     id: customer.id, orgId, customerNumber, name: customer.name,
                     accountId: linkTo,   // the account the deal stands on (state §0.214)
-                    customerType: 'commercial',
+                    customerType: defaultPropertyTypeOf(extra.dispatchPropertyTypes),
                     tags: JSON.stringify([]),
                     createdAt: now, updatedAt: now,
                 })] : []),

@@ -170,7 +170,8 @@ export function shortDayLabel(isoDay, today = todayLocal()) {
     if (diff === 0) return 'Today';
     if (diff === 1) return 'Tomorrow';
     const d = parseLocalDate(isoDay);
-    return d ? d.toLocaleDateString('en-US', { weekday: 'short' }) : '';
+    // A week off or more, its date: a weekday alone names the nearest one (state §0.410).
+    return d ? d.toLocaleDateString('en-US', diff >= 7 ? { month: 'short', day: 'numeric' } : { weekday: 'short' }) : '';
 }
 
 // The deal timeline's bucket for a day (ReportsTab), placed by calendar day against

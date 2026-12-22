@@ -129,9 +129,10 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
 
 const STATUS_COLORS = {
     // `background`, the CSS property the pill spreads (`bg` drew none; §0.366's rider).
-    'Open':       { background: 'rgba(58,90,122,0.1)',  color: '#2a2622' },
-    'In-Process': { background: 'rgba(184,115,51,0.1)', color: '#6b4820' },
-    'Completed':  { background: 'rgba(77,107,61,0.1)',  color: '#2e4a24' },
+    // Light words: the pill stands on the header's ink, where these were dark on dark (state §0.410; Jeff, 22 Dec).
+    'Open':       { background: 'rgba(200,185,154,0.18)', color: '#f0ece4' },
+    'In-Process': { background: 'rgba(184,115,51,0.35)',  color: '#f6dcc0' },
+    'Completed':  { background: 'rgba(77,107,61,0.45)',   color: '#dcebd2' },
 };
 
 const PRIORITY_COLORS = {

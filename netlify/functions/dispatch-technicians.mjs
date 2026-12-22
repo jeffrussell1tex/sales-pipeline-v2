@@ -6,6 +6,7 @@ import { dispatchGate } from './_dispatchGate.mjs';
 import { serverErrorBody, auditAs } from './_lib.mjs';
 import { checkLinks } from './_links.mjs';
 import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';   // a level named anew is one of the org's (state §0.325)
+import { listLinksDecided } from '../../src/utils/listLinks.js';   // a skill or certification named anew is one of the org's (state §0.410)
 import { loginAsked, loginDecided } from '../../src/utils/techLogin.js';
 
 const techName = (t) => [t?.firstName, t?.lastName].filter(Boolean).join(' ') || t?.email || 'Technician';
@@ -13,6 +14,9 @@ import { defaultWorkWeek } from '../../src/utils/workWeek.js';
 
 // A technician's vehicle: a live vehicle of this org when a write names it anew (state §0.201).
 const TECH_LINKS = [{ key: 'assignedVehicleId', kind: 'vehicle' }];
+// Its skills and certifications: entries of the org's lists when a write names them anew (state §0.410). A certification may
+// be an object, one from before the list with no id: it names none.
+const TECH_LISTS = [{ key: 'skills', kind: 'skill', shape: 'many' }, { key: 'certifications', kind: 'certification', shape: 'chips' }];
 
 // The login a write names (state §0.201): { keep } — the row keeps the one it holds — { userId } to store, or
 // a refusal. A member of THIS org, by their app id (the screen's pick) or their Clerk identity; stored as the
@@ -137,6 +141,8 @@ export const handler = async (event) => {
             // levels are the ones the gate read with the org's settings.
             const badLevel = levelRefused(data.licenseLevel, null, licenseLevelsOf(gate.extra), 'licenseLevel');
             if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
+            const listed = listLinksDecided(TECH_LISTS, data, null, gate.extra);
+            if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
             const linked = await checkLinks(TECH_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             const login = await loginOf(orgId, data.id, data, null);
@@ -195,13 +201,16 @@ export const handler = async (event) => {
             const updates = { updatedAt: new Date() };
 
             // Its vehicle and its login, named anew, are this org's; what it holds is held (state §0.201).
-            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel })
+            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel,
+                skills: dispatchTechnicians.skills, certifications: dispatchTechnicians.certifications })
                 .from(dispatchTechnicians).where(and(eq(dispatchTechnicians.id, id), eq(dispatchTechnicians.orgId, orgId)));
             if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
             // A licence level named anew is one of the org's; the one the technician holds is never asked again — a form opened
             // before a rename and sent whole names the old name anew, and is refused (state §0.325).
             const badLevel = levelRefused(data.licenseLevel, current.licenseLevel, licenseLevelsOf(gate.extra), 'licenseLevel');
             if (badLevel) return { statusCode: badLevel.status, headers, body: JSON.stringify({ error: badLevel.error, field: badLevel.field }) };
+            const listed = listLinksDecided(TECH_LISTS, data, current, gate.extra);
+            if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
             const linked = await checkLinks(TECH_LINKS, data, current, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             const login = await loginOf(orgId, id, data, current);

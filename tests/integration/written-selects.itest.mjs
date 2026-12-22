@@ -64,7 +64,7 @@ const A = 'itest_wselects_A', B = 'itest_wselects_B';
 const ORGS = [A, B];
 const ID = (s) => 'itest_ws_' + s;
 const ADMIN = 'clerk_itest_wselects_admin';
-const CATS = [{ id: 'cat_hvac', name: 'HVAC' }, { id: 'cat_pl', name: 'Plumbing' }];
+const CATS = [{ id: 'cat_hvac', name: 'HVAC' }, { id: 'cat_pl', name: 'Plumbing' }, { id: 'cat_free', name: 'Solar' }];   // no type is on Solar
 const TYPES = [{ id: 'jt_held', name: 'Held', categoryId: 'cat_gone' }, { id: 'jt_tune', name: 'Tune-up', categoryId: 'cat_hvac' }];
 const TIERS = [{ id: 't1', label: 'Rep', maxDiscount: 0.1 }, { id: 't2', label: 'VP band', maxDiscount: 1, approverRole: 'VP' }];
 const offField = (n, label) => `Condition ${n}: ${label} is not a field of this trigger — pick another field or remove the condition.`;
@@ -196,22 +196,22 @@ test("an approval tier's role off the approving roles: refused naming the tier, 
 test("a job type's category named anew is one of the categories the save leaves; the one a type holds stands; a drop met in the write", async () => {
     let r = await save({ dispatchTrades: CATS, dispatchJobTypes: [...TYPES, { id: 'jt_new', name: 'New', categoryId: 'cat_gone' }] });
     assert.deepEqual([r.status, r.body], [400, { error: catWords('New'), field: 'dispatchJobTypes' }], 'REGRESSION: the composer kept a removed category and Add stored it');
-    // A new type on a category this save removes: no category. (Tune-up, holding it, is never asked again — a drop that
-    // leaves holders is filed, OPEN_ITEMS "Left by §0.327"; the page nulls them as it removes one.)
+    // A new type on a category this save removes: no category, in its own words — before the drop itself is judged, which
+    // Tune-up, holding it, refuses since §0.410 (list-holds.itest.mjs; the page nulls them as it removes one).
     r = await save({ dispatchTrades: [CATS[1]], dispatchJobTypes: [...TYPES, { id: 'jt_coil', name: 'Coil', categoryId: 'cat_hvac' }] });
     assert.deepEqual([r.status, r.body.error], [400, catWords('Coil')], 'a category this save removes is no category');
     assert.deepEqual([(await extra()).dispatchTrades, (await extra()).dispatchJobTypes], [CATS, TYPES], 'nothing written');
     r = await save({ dispatchJobTypes: [{ ...TYPES[0], name: 'Held renamed' }, TYPES[1], { id: 'jt_pl', name: 'Leak', categoryId: 'cat_pl' }, { id: 'jt_any', name: 'Any', categoryId: null }] });
     assert.equal(r.status, 200, `held stands, listed ones land — ${JSON.stringify(r.body)}`);
     assert.deepEqual((await extra()).dispatchJobTypes.map((t) => [t.id, t.categoryId]), [['jt_held', 'cat_gone'], ['jt_tune', 'cat_hvac'], ['jt_pl', 'cat_pl'], ['jt_any', null]]);
-    // A types-alone save naming Plumbing, while another member drops Plumbing between its read and its write: the write
+    // A types-alone save naming Solar, while another member drops Solar between its read and its write: the write
     // compares the categories' token, and the save, read again, is refused — never a type left on a dropped category.
     const typesNow = (await extra()).dispatchJobTypes;
     let between = 0;
-    putSeam.beforeWrite = async () => { putSeam.beforeWrite = null; const d = await save({ dispatchTrades: [CATS[0]] }); assert.equal(d.status, 200, JSON.stringify(d.body)); between++; };
-    try { r = await save({ dispatchJobTypes: [...typesNow, { id: 'jt_pl2', name: 'Drain', categoryId: 'cat_pl' }] }); } finally { putSeam.beforeWrite = null; }
+    putSeam.beforeWrite = async () => { putSeam.beforeWrite = null; const d = await save({ dispatchTrades: CATS.slice(0, 2) }); assert.equal(d.status, 200, JSON.stringify(d.body)); between++; };
+    try { r = await save({ dispatchJobTypes: [...typesNow, { id: 'jt_pl2', name: 'Panels', categoryId: 'cat_free' }] }); } finally { putSeam.beforeWrite = null; }
     assert.equal(between, 1, 'the drop landed between the read and the write');
-    assert.deepEqual([r.status, r.body.error], [400, catWords('Drain')], `REGRESSION: a type saved on a category dropped meanwhile — ${JSON.stringify(r.body)}`);
+    assert.deepEqual([r.status, r.body.error], [400, catWords('Panels')], `REGRESSION: a type saved on a category dropped meanwhile — ${JSON.stringify(r.body)}`);
     assert.ok(!(await extra()).dispatchJobTypes.some((t) => t.id === 'jt_pl2'), 'not written');
 });
 

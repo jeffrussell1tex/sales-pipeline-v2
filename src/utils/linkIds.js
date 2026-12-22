@@ -40,6 +40,9 @@ export const NOUNS = Object.freeze({
     // A time-off block's (state §0.322): its type — an entry of the org's time-off types, or of the defaults where it saved none
     // (src/utils/blockTypes.js blockTypesOf)
     blockType: 'time-off type',
+    // What a technician, a job, a dispatch customer and a product name of the org's lists (state §0.410): judged by the
+    // settings already read (src/utils/listLinks.js), never by _links.mjs
+    skill: 'skill', certification: 'certification', category: 'job category', propertyType: 'property type', productType: 'product type',
     // A sales record's (state §0.204): a quote line's product, a rule's assignee, a claim's SPIFF — none ever merged away
     product: 'product', member: 'member', spiff: 'SPIFF',
     // A member's (state §0.205): their team — an entry of the org's teams list — and their pinned reports, saved reports
@@ -302,9 +305,11 @@ export const SETTINGS_LINKS = Object.freeze({
     quoteTemplates: Object.freeze([{ field: 'productIds', kind: 'product', shape: 'many' }]),
 });
 // The settings lists whose entries are records with their own id — those above, and those a row names by an entry's
-// id (a claim's SPIFF, a member's team, a plan's visit template and covered job types, since §0.297 a deal's pipeline): each a list of objects, each
-// with its own text id, no id twice.
-export const SETTINGS_LISTS = Object.freeze(['teams', 'territories', 'spiffs', 'dispatchCrews', 'quoteTemplates', 'dispatchJobTemplates', 'dispatchJobTypes', 'pipelines']);
+// id (a claim's SPIFF, a member's team, a plan's visit template and covered job types, since §0.297 a deal's pipeline, since
+// §0.410 the lists of listHolds.js: skills, certifications, job categories, time-off and property types, personas, product
+// types): each a list of objects, each with its own text id, no id twice.
+export const SETTINGS_LISTS = Object.freeze(['teams', 'territories', 'spiffs', 'dispatchCrews', 'quoteTemplates', 'dispatchJobTemplates', 'dispatchJobTypes', 'pipelines',
+    'dispatchSkills', 'dispatchCerts', 'dispatchTrades', 'dispatchBlockTypes', 'dispatchPropertyTypes', 'buyerPersonas', 'productTypes']);
 export const NOT_A_LIST = 'This setting must be a list.';
 export const ENTRY_NEEDS_ID = 'Each entry of this list needs its own id.';
 

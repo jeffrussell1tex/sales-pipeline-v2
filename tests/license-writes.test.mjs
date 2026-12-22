@@ -140,7 +140,7 @@ test("LW4 the writes: a level named anew asked before any link or write, from th
         before(s, ask, REFUSE);
         before(s, REFUSE, first, 'before any link is asked');
     }
-    assert.equal(count(tPut, 'const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel })'), 1, 'the edit reads the level it holds');
+    assert.equal(count(tPut, 'const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel,\n                skills: dispatchTechnicians.skills, certifications: dispatchTechnicians.certifications })'), 1, 'the edit reads the level it holds');
 
     const j = code('netlify/functions/dispatch-jobs.mjs');
     assert.equal(count(j, "import { licenseLevelsOf, levelRefused } from '../../src/utils/licenseRank.js';"), 1);
@@ -231,5 +231,5 @@ test('LW5 the screens: the technician form sends its changes; the three licence 
     assert.equal(count(p, 'licenses[0]'), 0, 'a new template, and the select, start on none — never the first level (Left by §0.323 (b))');
     assert.equal(count(p, "minLicense:'',vehicleType:''"), 1, 'a new template needs no level');
     assert.equal(count(p, 'ok: !selected.minLicense || licenses.includes(selected.minLicense),'), 1, 'the readiness row: none is ready');
-    assert.equal(count(p, "used:0,minLicense:licenses.includes(t.minLicense)?t.minLicense:''};"), 1, 'a copy leaves off a level the list lacks (the review)');
+    assert.equal(count(p, "' (copy)',minLicense:licenses.includes(t.minLicense)?t.minLicense:''};"), 1, 'a copy leaves off a level the list lacks (the review)');
 });

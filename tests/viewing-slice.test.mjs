@@ -117,7 +117,7 @@ test('VS3 the Tasks tab: a rep\'s slice is that rep\'s own open tasks and logs b
         assert.ok(t.includes('Karens Renamed Task'), `${scope} — REGRESSION (§0.354): her open task, hers by id under her old name, hidden`);
         for (const x of notHers) assert.ok(!t.includes(x), `${scope} — not hers: ${x}`);
         // The feed's logs are hers by id too: the closed accordion still counts them.
-        assert.ok(t.includes(' 1 activities logged'), `${scope} — REGRESSION (§0.354): another's or nobody's log counted under her slice`);
+        assert.ok(t.includes(' 1 activity logged'), `${scope} — REGRESSION (§0.354): another's or nobody's log counted under her slice`);
         assert.ok(t.includes("What's on Karen Russell's plate") && !t.includes("What's on your plate"), `${scope} — REGRESSION (§0.354): the rep's list said to be the viewer's plate`);
     }
     const none = draw('TasksTab', ctxOf({ tasks, activities }), MINE);

@@ -236,6 +236,7 @@ One commit per verified batch; doc patch in the same commit.
   A contact's, task's and activity's delete and restore likewise, for any
   role that may delete — each Undo sends `restoreBody` (§0.317, guide §18b150).
 - A settings save's figures and lists are asked by one rule on the screen and the server (src/utils/settingsNumbers.js, `spiffsRefused`, `ruleListsRefused`, `approvalDropRefusal`), a stored row never again; a lead's score is none (stored 50) or a whole number 0-100 (`leadScoreRefused`); a key the PUT stores is sent by a screen or named with why it stays (§0.409, guide §18b223; THE GUARD, tests/settings-numbers.test.mjs, tests/lead-score-value.test.mjs, tests/list-readers.test.mjs, tests/settings-revs.test.mjs R11).
+- A Settings list's entry is not dropped while a record of the org holds it (skills, certifications, job categories and types, job templates, property and time-off types, personas, product types): a 409 `inUse` naming what does (`HELD_LISTS`, src/utils/listHolds.js; netlify/functions/_listHolds.mjs); a value a technician, job, dispatch customer, product or job template names anew is one of the org's list, a held one never asked, an unfilled list asks nothing (`listLinksDecided`, src/utils/listLinks.js) (§0.410, guide §18b224; THE GUARD, tests/list-holds.test.mjs, tests/list-links.test.mjs).
 - Every `settings.extra` key must appear in BOTH the GET response object and
   the PUT's `const extra = {` list in `settings.mjs`, and in `REV_KEYS`
   (`src/utils/settingsRevs.js`; tests/settings-revs.test.mjs R2) — missing

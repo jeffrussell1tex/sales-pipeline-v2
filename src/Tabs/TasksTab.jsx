@@ -254,6 +254,10 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
     );
 }
 
+// ── Coming up: four rows until "See all", and how many of what (state §0.410) ──
+const COMING_SHOWN = 4;
+const comingWords = (range, n) => (range === 'today' ? '' : range === 'all' ? n + ' in all' : (n || 'none') + ' this ' + range);
+
 // ── applyFilters — unchanged logic, new signature ───────────────
 function applyFilters(feed, { source, type, range, account, scope, search, me, orgId }) {
     const now = new Date(); now.setHours(0, 0, 0, 0);
@@ -506,6 +510,7 @@ export default function TasksTab() {
     const setRange = v => { setRangeRaw(v); localStorage.setItem('tab:tasks:range', v); };
     const [search, setSearch] = useState('');
     const [activityOpen, setActivityOpen] = useState(false);
+    const [allComing, setAllComing] = useState(false);
     const searchRef = useRef(null);
 
     // ── Dates ──────────────────────────────────────────────────
@@ -551,8 +556,8 @@ export default function TasksTab() {
     const headerCounts = useMemo(() => ({
         overdue:   allFeedItems.filter(f => f.source === 'task-open' && f.dueDate && f.dueDate < todayStr).length,
         dueToday:  allFeedItems.filter(f => f.source === 'task-open' && f.dueDate === todayStr).length,
-        completed: allFeedItems.filter(f => f.source !== 'task-open').length,
-        logged:    allFeedItems.filter(f => f.source === 'log').length,
+        // This week's, by the This week pill's own rule: it counted every task ever done and every log (state §0.410).
+        completed: applyFilters(allFeedItems.filter(f => f.source === 'task-completed'), { type: 'all', range: 'week' }).length,
     }), [allFeedItems, todayStr]);
 
     // ── Apply filters ──────────────────────────────────────────
@@ -563,6 +568,11 @@ export default function TasksTab() {
 
     // ── Buckets ────────────────────────────────────────────────
     const openItems = filtered.filter(f => f.source === 'task-open');
+
+    // Every task still to come, whatever the range: what "See all" shows (state §0.410).
+    const allUpcoming = useMemo(() => applyFilters(allFeedItems.filter(f => f.source === 'task-open' && f.dueDate && f.dueDate > todayStr), {
+        type: 'all', range: 'all', search, scope: viewingRep ? 'all' : scope, me: myIdHere, orgId: activeOrgId,
+    }).sort((a, b) => ((a.dueDate || '') + (a.dueTime || '')).localeCompare((b.dueDate || '') + (b.dueTime || ''))), [allFeedItems, todayStr, scope, search, viewingRep, myIdHere, activeOrgId]);
 
     const { nowItems, upcomingItems, undatedItems } = useMemo(() => {
         const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 1);
@@ -576,6 +586,8 @@ export default function TasksTab() {
         const undated   = openItems.filter(t => !t.dueDate).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
         return { nowItems: [...overdue, ...todayOpen], upcomingItems: upcoming, undatedItems: undated };
     }, [openItems, today, todayStr]);
+
+    const comingShown = allComing ? allUpcoming : upcomingItems.slice(0, COMING_SHOWN);
 
     // Completed + logged for activity accordion
     const completedItems = filtered.filter(f => f.source === 'task-completed').sort((a, b) => (b.when || '').localeCompare(a.when || ''));
@@ -767,24 +779,27 @@ export default function TasksTab() {
                     </div>
 
                     {/* ── Coming up strip ── */}
-                    {upcomingItems.length > 0 && (
+                    {allUpcoming.length > 0 && (
                         <div>
                             <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '0 4px 8px' }}>
                                 <div style={{ fontSize: 10.5, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.8, fontFamily: T.sans }}>Coming up</div>
-                                <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{upcomingItems.length} this week</div>
+                                <div style={{ fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{comingWords(allComing ? 'all' : range, allComing ? allUpcoming.length : upcomingItems.length)}</div>
                                 <div style={{ flex: 1 }}/>
-                                <button style={{ fontSize: 11, fontWeight: 500, color: T.goldInk, background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: T.sans }}>
-                                    See all →
-                                </button>
+                                {/* Every task to come, past the four drawn and past the range picked (state §0.410): it had no onClick. */}
+                                {allUpcoming.length > Math.min(upcomingItems.length, COMING_SHOWN) && (
+                                    <button onClick={() => setAllComing(v => !v)} style={{ fontSize: 11, fontWeight: 500, color: T.goldInk, background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: T.sans }}>
+                                        {allComing ? 'Show fewer' : `See all ${allUpcoming.length} →`}
+                                    </button>
+                                )}
                             </div>
-                            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
-                                {upcomingItems.slice(0, 4).map((t, i) => {
+                            {comingShown.length > 0 && <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
+                                {comingShown.map((t, i) => {
                                     const meta = getTypeMeta(t.type);
                                     const account = t.accountName || '';
                                     return (
                                         <div key={t.id}
                                             onClick={() => setViewingTask(t)}
-                                            style={{ display: 'grid', gridTemplateColumns: '70px 18px 1fr auto', gap: 12, padding: '9px 14px', borderBottom: i < Math.min(upcomingItems.length, 4) - 1 ? `1px solid ${T.border}` : 'none', alignItems: 'center', fontSize: 12.5, cursor: 'pointer', fontFamily: T.sans }}
+                                            style={{ display: 'grid', gridTemplateColumns: '70px 18px 1fr auto', gap: 12, padding: '9px 14px', borderBottom: i < comingShown.length - 1 ? `1px solid ${T.border}` : 'none', alignItems: 'center', fontSize: 12.5, cursor: 'pointer', fontFamily: T.sans }}
                                             onMouseEnter={e => e.currentTarget.style.background = 'rgba(200,185,154,0.06)'}
                                             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                                             <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>{shortDayLabel(t.dueDate)}</div>
@@ -797,7 +812,7 @@ export default function TasksTab() {
                                         </div>
                                     );
                                 })}
-                            </div>
+                            </div>}
                         </div>
                     )}
 
@@ -847,11 +862,11 @@ export default function TasksTab() {
                             <div style={{ fontSize: 11, color: T.inkMid, display: 'flex', gap: 14, fontFamily: T.sans }}>
                                 <span>
                                     <span style={{ color: T.ok, fontWeight: 600, marginRight: 4 }}>●</span>
-                                    {completedItems.length} tasks completed
+                                    {completedItems.length} task{completedItems.length === 1 ? '' : 's'} completed
                                 </span>
                                 <span>
                                     <span style={{ color: T.gold, fontWeight: 600, marginRight: 4 }}>●</span>
-                                    {loggedItems.length} activities logged
+                                    {loggedItems.length} {loggedItems.length === 1 ? 'activity' : 'activities'} logged
                                 </span>
                             </div>
                         </button>

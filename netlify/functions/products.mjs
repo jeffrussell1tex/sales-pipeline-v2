@@ -1,9 +1,10 @@
 import { db } from '../../db/index.js';
-import { products } from '../../db/schema.js';
-import { eq, asc, and } from 'drizzle-orm';
+import { products, settings } from '../../db/schema.js';
+import { eq, asc, and, sql } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName } from './_lib.mjs';
 import { ownIdTaken } from './_lib.mjs';   // a create's taken id, this org's (state §0.261)
+import { listLinksDecided } from '../../src/utils/listLinks.js';
 
 const headers = {
     'Content-Type': 'application/json',
@@ -66,6 +67,14 @@ function pricesOf(data, storedCustom = false) {
     return out;
 }
 
+// A product's type named anew: one of the org's product types, stored as the list spells it (state §0.410) — { set }, or
+// { status, error, field }. The list alone is read, and only then, in the org; a read that fails throws (guide §18b138).
+async function typeDecided(data, stored, orgId) {
+    if (blank(data.productType) || data.productType === stored?.productType) return { set: {} };
+    const [row] = await db.select({ productTypes: sql`${settings.extra}->'productTypes'` }).from(settings).where(eq(settings.orgId, orgId));
+    return listLinksDecided([{ key: 'productType', kind: 'productType' }], data, stored, { productTypes: row?.productTypes });
+}
+
 export const handler = async (event) => {
     if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers, body: '' };
 
@@ -102,11 +111,17 @@ export const handler = async (event) => {
             if (taxableOf(data.taxable) === undefined) return { statusCode: 400, headers, body: JSON.stringify({ error: TAXABLE_REFUSAL, field: 'taxable' }) };
             const refused = productRefused(data);
             if (refused) return { statusCode: 400, headers, body: JSON.stringify(refused) };
+            const typed = await typeDecided(data, null, orgId);
+            // Refused, but held in this org: an earlier press of this create landed, and its type was removed since — answered
+            // as landed (as the insert's below), never "not saved" over a product that exists (state §0.410).
+            if (typed.error && await ownIdTaken(products, data.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That id is already in use.', code: 'idInUse' }) };
+            if (typed.error) return { statusCode: typed.status, headers, body: JSON.stringify({ error: typed.error, field: typed.field }) };
 
             const payload = {
                 ...sanitize(data),
                 orgId,
                 ...pricesOf(data),
+                ...typed.set,
                 taxable: taxableOf(data.taxable),
                 // Who made it (guide §18b125 rule 2): the server's, never the body's — the caller's name from the roster,
                 // as products.created_by has always held a name (and quotes.mjs stamps a quote's).
@@ -140,12 +155,14 @@ export const handler = async (event) => {
             if ('taxable' in data && taxableOf(data.taxable) === undefined) return { statusCode: 400, headers, body: JSON.stringify({ error: TAXABLE_REFUSAL, field: 'taxable' }) };
             const refused = productRefused(data, stored.customPrice);
             if (refused) return { statusCode: 400, headers, body: JSON.stringify(refused) };
+            const typed = await typeDecided(data, stored, orgId);
+            if (typed.error) return { statusCode: typed.status, headers, body: JSON.stringify({ error: typed.error, field: typed.field }) };
 
             // A save writes only the columns it names (guide §18b125 rule 1): one it leaves out keeps the stored value.
             // Who made the product, and when, are the stored ones. A body naming nothing writes nothing.
             const { id: _id, ...named } = sanitize(data);
             if (!Object.keys(named).length) return { statusCode: 200, headers, body: JSON.stringify({ product: stored }) };
-            const changes = { ...named, ...pricesOf(data, stored.customPrice), updatedAt: new Date() };
+            const changes = { ...named, ...pricesOf(data, stored.customPrice), ...typed.set, updatedAt: new Date() };
             const [updated] = await db.update(products).set(changes)
                 .where(and(eq(products.id, stored.id), eq(products.orgId, orgId)))
                 .returning();

@@ -7,7 +7,7 @@
 //     with no settings row all read the defaults.
 //   - a block's type is an entry of that list, by its id (netlify/functions/_links.mjs, kind 'blockType'): a create
 //     names one, an edit naming one anew names one of the list's; a type the block holds is never asked again (a type
-//     removed from the list since stands — the schedule draws it "Unlisted type", §0.321).
+//     removed from the list since stands — an opened entry draws it "Unlisted type", §0.321).
 //   - an id fits its column: dispatch_schedule_blocks.block_type is varchar(30) (db/schema.ts; read on the shared
 //     database, 2 Dec). A type an Admin adds was given 'bt_' + a whole UUID — 39 characters — and time off on it was
 //     refused by the database. Its id is now 'bt_' and 12 hex digits; a settings save naming a longer id anew is
@@ -17,7 +17,8 @@ import { DEFAULT_SETTINGS } from './settingsDefaults.js';
 export const BLOCK_TYPE_ID_MAX = 30;
 
 // The org's time-off types, as the settings GET answers them: the saved list, else the defaults.
-export const blockTypesOf = (extra) => (extra && typeof extra === 'object' && extra.dispatchBlockTypes) || DEFAULT_SETTINGS.dispatchBlockTypes;
+// A value that is no list, stored before the save asked for one (state §0.410), reads as none saved: the screens .map it.
+export const blockTypesOf = (extra) => (extra && typeof extra === 'object' && Array.isArray(extra.dispatchBlockTypes) && extra.dispatchBlockTypes) || DEFAULT_SETTINGS.dispatchBlockTypes;
 
 // The ids a list of types holds: an entry that is an object whose id is text, not empty.
 const idsOf = (list) => new Set((Array.isArray(list) ? list : []).filter((t) => t && typeof t === 'object' && typeof t.id === 'string' && t.id !== '').map((t) => t.id));

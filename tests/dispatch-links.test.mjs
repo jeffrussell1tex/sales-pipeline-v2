@@ -154,7 +154,7 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     // as one value (the member's app id picked, their Clerk identity stored), and an answer without it reads as another login than the one sent.
     assert.ok(inOrder(t, 'async function heldTechnician(orgId, id) {', '    const memberId = held ? await memberIdOf(orgId, held.userId) : null;', 'technician: normalise({ ...held, memberId })', '\n}'), "the held technician's member");
     // Since §0.325 the row's licence level too: a level it holds is never asked again (tests/license-writes.test.mjs LW4).
-    assert.ok(inOrder(t, "            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel })",
+    assert.ok(inOrder(t, "            const [current] = await db.select({ id: dispatchTechnicians.id, userId: dispatchTechnicians.userId, assignedVehicleId: dispatchTechnicians.assignedVehicleId, licenseLevel: dispatchTechnicians.licenseLevel,", "                skills: dispatchTechnicians.skills, certifications: dispatchTechnicians.certifications })",   // §0.410: its lists too
         "            if (!current) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };",
         '            const linked = await checkLinks(TECH_LINKS, data, current, orgId);', REFUSE,
         '            const login = await loginOf(orgId, id, data, current);',
@@ -208,10 +208,10 @@ test("THE GUARD: every Dispatch write path asks the links it names anew — afte
     assert.ok(inOrder(c, '                const landed = await heldLocation(orgId, data.id);', '                if (landed) return landed;', '                const [ownCust] = await db.select({ id: dispatchCustomers.id }).from(dispatchCustomers)',
         '.where(and(eq(dispatchCustomers.id, data.customerId), eq(dispatchCustomers.orgId, orgId)));', "if (!ownCust) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Customer not found' }) };",
         'await db.insert(dispatchServiceLocations).values(row)', '.onConflictDoNothing({ target: dispatchServiceLocations.id }).returning();'), "a location's create, in order");
-    assert.ok(inOrder(c, '            if (CUSTOMER_LINKS.some((l) => l.key in data)) {',
+    assert.ok(inOrder(c, '            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data)) {',
         '                const [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,',
-        '                    preferredTechId: dispatchCustomers.preferredTechId }).from(dispatchCustomers)'),
-        "an update naming any of its links reads all three it holds");
+        '                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType }).from(dispatchCustomers)'),
+        "an update naming any of its links, or its type (§0.410), reads all four it holds");
 
     const p = fn('dispatch-plan-visits');
     assert.ok(p.includes("const PLAN_VISIT_LINKS = [{ key: 'customerId', kind: 'customer' }, { key: 'planId', kind: 'plan' }];"));

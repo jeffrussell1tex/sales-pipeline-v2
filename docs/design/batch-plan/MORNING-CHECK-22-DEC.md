@@ -1,10 +1,12 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.409).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.410).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
 **Already passed** on 21 December and not repeated: the won reason, a contact made from a deal, the quote accept, the double save, the pipeline move and chips, and the two-tab account and contact edits.
+
+**Passed by Jeff on 22 December:** A1 to A5, A7 and A9 to A13. A6 and A8 cannot be tried by hand here; A16 and A18 have nothing in Accelerep QA to try them on (Jeff is an Admin in every workspace; no audit destination).
 
 Press F5 once before you start, so the page has tonight's code.
 
@@ -31,11 +33,11 @@ Close the deal without saving.
 - Tab 2, without reloading: Edit, change only its title, Save.
 - Press F5. The task has the new title and is still completed.
 
-**A6. A finished task stays on its day.** On the Tasks tab, edit the title of a task completed on an earlier day. It stays under that day, not today.
+**A6. A finished task stays on its day.** Not tried by hand: a completed task has no Edit button, so the step could not be done as written (22 Dec). The tests hold it, and A5 changes a completed task's title from a second tab.
 
-**A7. Snooze.** Snooze a task that is In-Process. Its date moves and it stays In-Process. (It used to go back to Open.)
+**A7. Snooze.** Open a TEST task → Edit → Status **In-Process** → Save. On the Tasks tab, move the mouse over its row and press the small clock (Snooze), then pick a day. Its date moves and it stays In-Process. (It used to go back to Open.)
 
-**A8. Undo an email log.** Delete a logged TEST email, then press Undo. From and To are still there.
+**A8. Undo an email log.** Not tried by hand: Accelerep QA holds no email with a From and To (read 22 Dec; only an email received by the app has them). The tests hold it.
 
 **A9. Link a document.** Documents → any TEST document → Link this document to… Each kind lists eight, with "N more — keep typing" under it. Tick one, then untick it: the row stays where it is. Cancel.
 
@@ -43,7 +45,7 @@ Close the deal without saving.
 
 **A11. Convert a lead.** Leads → All → a "TEST 0343" lead → Convert → Create under Account → Convert. The row reads Converted straight away.
 
-**A12. Lead routing (optional).** Settings → Features → Lead routing shows three choices: Round-robin, Whoever creates it, Unassigned. Change it, press F5, and check it kept your choice. Set it back.
+**A12. Lead routing (optional).** Settings → Data → Features & AI → the Feature flags card → Lead routing shows three choices: Round-robin, Whoever creates it, Unassigned. Change it, press F5, and check it kept your choice. Set it back.
 
 **A13. Dispatch customer.** Dispatch → Customers → a TEST customer → Edit → change only the notes → Save. Its linked account is unchanged.
 
@@ -109,6 +111,16 @@ Close the deal without saving.
 - Settings → **Lead conversion benchmarks**. Raise one Poor above its Average and press **Save benchmarks**: it says which figure to change. Put it back: the words go. Leave without saving.
 
 **A35. Holidays.** Settings → **Company calendar** → **Sync** the holidays. It says how many it synced. (This saves the federal holidays again.)
+
+**A36. A list entry something still uses.** Nothing is saved in this step if it works.
+- Settings → **Buyer personas** → the ⋯ on **Champion**: Delete is off, and says "1 contact still uses this". Leave without saving.
+- Settings → **Property types**: the × on one that says "1 in use" or more is greyed. The × on one with "0 in use" takes it off. Press **Cancel**: it is back.
+- Dispatch → Technicians → a TEST technician → Edit → press **Cancel**: the form opens with their skills and certifications as they were.
+
+**A37. The Tasks page.**
+- Open the task "test": its status under the title can be read. Close it.
+- "N done this week" at the top is the same number as "N tasks completed" on the Recent activity line, with **This week** and **All** picked.
+- Under **Coming up**, press **See all 2 →**: "TEST 0.317c undo keeps the date" joins the list, with its date, Dec 31. **Show fewer** puts it away.
 
 ## Part B. As yourself: merges and undo
 

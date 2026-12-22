@@ -46,6 +46,7 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { assigneeOptions } from '../src/utils/automationEvents.js';
+import { propertyTypesOf } from '../src/utils/propertyTypes.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -73,6 +74,7 @@ const HELD = [
     'src/Tabs/DispatchTab.jsx <option value={draft.accountId} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.customerType} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.servicePlanId} disabled>',
+    'src/Tabs/DispatchTab.jsx <option value={draft.trade} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.preferredTechId} disabled>',
     'src/Tabs/DispatchTab.jsx <option value="__held__" disabled>',
     'src/Tabs/AccountsTab.jsx <option value={owner} disabled>',   // an Owner off the choices: a member who owns none here now, an id no member holds (§0.356)
@@ -99,6 +101,7 @@ const HELD = [
     'src/components/rails/ActivityRail.jsx <option value="" disabled>',   // one logged with no type (§0.397): it showed 'Call' and saved none
     'src/components/layout/QuickLogFab.jsx <option value={quickLogForm.opportunityId} disabled>',   // a kept draft's deal, closed or gone since (§0.397)
     // §0.325: the three licence selects (Left by §0.320 (a)) — a technician's level, a job's and a job template's minimum
+    'src/Tabs/DispatchTab.jsx <option value={draft.jobType} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.licenseLevel} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.minLicense} disabled>',
     'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx <option value={selected.minLicense} disabled>',
@@ -198,9 +201,8 @@ test('§0.320 the customer type: a type removed from settings, still on this cus
         return d.slice(i, d.indexOf(end, i) + end.length - 1);   // the closing brace, not its ';'
     };
     const labelise = new Function(`return (${body('const labelise = (v) => {', '\n};').slice('const labelise = '.length)});`)();
-    const DEFAULTS = [{ id: 'residential', label: 'Residential' }, { id: 'commercial', label: 'Commercial' }, { id: 'industrial', label: 'Industrial' }];
-    const propertyTypesFor = new Function('DEFAULT_PROPERTY_TYPES', 'labelise',
-        `return (${body('const propertyTypesFor = (settings, customers) => {', '\n};').slice('const propertyTypesFor = '.length)});`)(DEFAULTS, labelise);
+    const propertyTypesFor = new Function('propertyTypesOf', 'labelise',
+        `return (${body('const propertyTypesFor = (settings, customers) => {', '\n};').slice('const propertyTypesFor = '.length)});`)(propertyTypesOf, labelise);
     const cond = d.match(/\{([^{}]*?)\s*&&\s*\(\s*<option value=\{draft\.customerType\}/);
     assert.ok(cond, 'the customer type select draws its held value under one condition');
     const drawsHeld = new Function('draft', 'propertyTypes', `return !!(${cond[1]});`);
@@ -217,7 +219,7 @@ test('§0.320 the customer type: a type removed from settings, still on this cus
     assert.equal(drawsHeld({ customerType: '' }, types), false);
 
     const byDefault = propertyTypesFor({}, [{ id: 'c1', customerType: 'farm' }, { id: 'c4' }]);
-    assert.deepEqual(byDefault.map(t => [t.id, !!t.unlisted]), [['residential', false], ['commercial', false], ['industrial', false], ['farm', true]],
+    assert.deepEqual(byDefault.map(t => [t.id, !!t.unlisted]), [['commercial', false], ['residential', false], ['industrial', false], ['government', false], ['farm', true]],
         'an org with no list of its own: the defaults; a customer with no type counts as commercial (listed)');
     assert.equal(drawsHeld({ customerType: 'industrial' }, byDefault), false, 'a default type, the defaults listed: its own option');
     assert.equal(drawsHeld({ customerType: 'farm' }, byDefault), true);

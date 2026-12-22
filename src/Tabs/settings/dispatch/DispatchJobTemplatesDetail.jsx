@@ -10,6 +10,7 @@ import { putSettings } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { licenseLevelsOf } from '../../../utils/licenseRank.js';
+import { propertyTypesOf } from '../../../utils/propertyTypes.js';
 
 // `name` and `ctype` were bound to the SAME field: the "Template name" input and
 // the customer-type select both called updateTemplate('ctype', ...), so a
@@ -125,16 +126,28 @@ const vehicleCheckOf = (vehicleType, fleet, vehicleTypes, fleetError) => ({
 // read it is the class, never "Not in fleet" (§0.247 review fix). Either way the stored value stays selected and saved.
 const heldClassLabel = (vehicleType, fleetError) => (fleetError ? labelise(vehicleType) : `Not in fleet (${vehicleType})`);
 
+// What the template holds that its list has lost since (state §0.410): drawn as itself, taken off by a press, never picked
+// anew — the list's own chips left it out, and it could not be taken off.
+const HeldChips = ({ held, listed, onRemove }) => (Array.isArray(held) ? held : []).filter(v => !listed.includes(v)).map(v => (
+    <span key={`held_${v}`} onClick={() => onRemove(v)} title="No longer in your list — press to take it off"
+        style={{ fontSize:11, padding:'3px 9px', borderRadius:8, cursor:'pointer', background:`${T.warn}14`, border:`1px solid ${T.warn}`, color:T.warn, fontWeight:700, fontFamily:T.sans }}>{String(v)} (not in your list) ×</span>
+));
+
+// The account types an account may carry, by the account rail's own rule: the saved tiers, else the older list — which no
+// screen saves any more, so the row read "No account types configured." for every org (state §0.410).
+const accountTypesOf = (settings) => {
+    const tiers = settings?.customerTypeTiers;
+    if (Array.isArray(tiers) && tiers.length) return [...new Set(tiers.map(t => (t && typeof t === 'object' ? t.tier : t)).filter(Boolean))];
+    return [...new Set((settings?.customerTypes || []).map(t => (t && typeof t === 'object' ? t.name : t)).filter(Boolean))];
+};
+
 export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const saved = settings?.dispatchJobTemplates || [];
     const skills   = settings?.dispatchSkills   || [];
     const licenses = licenseLevelsOf(settings);
-    const custTypes = settings?.customerTypes   || [];
+    const custTypes = accountTypesOf(settings);
     // Premises segments — the same org-configured list Dispatch → Customers uses.
-    const propTypes = (settings?.dispatchPropertyTypes || []).length
-        ? settings.dispatchPropertyTypes
-        : [{ id:'commercial', label:'Commercial' }, { id:'residential', label:'Residential' },
-           { id:'industrial', label:'Industrial' }, { id:'government', label:'Government' }];
+    const propTypes = propertyTypesOf(settings?.dispatchPropertyTypes);
     // Equipment categories come from the dispatch_equipment table — one row per
     // physical unit, grouped by category. The settings blob is retained only to
     // translate legacy template ids into names during migration.
@@ -335,11 +348,11 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
         <CategoryDetailChrome error={saveError || equipError} crumb="Job templates" category="Dispatch" title="Job templates"
             subtitle="When an opportunity moves to Closed Won, Accelerep can auto-create a Job using the template tied to the customer's type. Defaults pre-fill — dispatchers can still edit before scheduling."
             onBack={onBack} dirty={dirty}
-            onCancel={() => { setTemplates(JSON.parse(JSON.stringify(saved)).map(migrateTemplate).map(migrateAxes).map(t => (equipMigrated ? migrateEquipment(t, equipCategories, legacyEquipBlob) : t))); setDirty(false); }}
+            onCancel={() => { setTemplates(JSON.parse(JSON.stringify(saved)).map(migrateTemplate).map(migrateAxes).map(t => (equipMigrated ? migrateEquipment(t, equipCategories, legacyEquipBlob) : t))); setSaveError(''); setDirty(false); }}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
             extraActions={
                 <>
-                    <button onClick={()=>{ const id='tmpl_'+Date.now(); setTemplates(p=>[...p,{id,name:'',ctypes:[],propertyTypes:[],crew:1,hrs:2,skills:[],minLicense:'',vehicleType:'',equipCategories:[],equipUnmatched:[],autojob:true,priority:'normal',used:0}]); setSelectedId(id); setDirty(true); }} style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ New template</button>
+                    <button onClick={()=>{ const id='tmpl_'+Date.now(); setTemplates(p=>[...p,{id,name:'',ctypes:[],propertyTypes:[],crew:1,hrs:2,skills:[],minLicense:'',vehicleType:'',equipCategories:[],equipUnmatched:[],autojob:true,priority:'normal'}]); setSelectedId(id); setDirty(true); }} style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ New template</button>
                 </>
             }>
 
@@ -349,12 +362,12 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                     {/* Templates table */}
                     <CSectionCard title="Templates" desc="One per Customer Type. Reach the Customer Types list at Settings → Sales process → Customer types.">
                         <div style={{ border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 60px 60px 1.2fr 100px 80px 80px 80px 28px', gap: 8, padding: '8px 12px', background: T.surface2, fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontFamily: T.sans }}>
-                                <div>Customer type</div><div>Crew</div><div>Hours</div><div>Required skills</div><div>Min license</div><div>Priority</div><div>Auto-create</div><div>Used 30d</div><div/>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 60px 60px 1.2fr 100px 80px 80px 28px', gap: 8, padding: '8px 12px', background: T.surface2, fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: 0.5, fontFamily: T.sans }}>
+                                <div>Customer type</div><div>Crew</div><div>Hours</div><div>Required skills</div><div>Min license</div><div>Priority</div><div>Auto-create</div><div/>
                             </div>
                             {templates.map((t, i) => (
                                 <div key={t.id} onClick={() => setSelectedId(t.id)}
-                                    style={{ display: 'grid', gridTemplateColumns: '1.5fr 60px 60px 1.2fr 100px 80px 80px 80px 28px', gap: 8, padding: '10px 12px', alignItems: 'center', fontSize: 12, fontFamily: T.sans, cursor: 'pointer',
+                                    style={{ display: 'grid', gridTemplateColumns: '1.5fr 60px 60px 1.2fr 100px 80px 80px 28px', gap: 8, padding: '10px 12px', alignItems: 'center', fontSize: 12, fontFamily: T.sans, cursor: 'pointer',
                                         borderTop: i>0?`1px solid ${T.border}`:'none',
                                         background: selectedId===t.id ? `${T.goldInk}08` : T.surface,
                                         borderLeft: selectedId===t.id ? `3px solid ${T.goldInk}` : '3px solid transparent' }}>
@@ -368,7 +381,6 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:`${T.info}14`, color:T.info, fontWeight:600 }}>{t.minLicense || 'None'}</span></div>
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:`${prioColor(t.priority)}14`, color:prioColor(t.priority), fontWeight:600 }}>{normPrio(t.priority)}</span></div>
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:t.autojob?`${T.ok}14`:`${T.inkMuted}14`, color:t.autojob?T.ok:T.inkMuted, fontWeight:600 }}>{t.autojob?'On':'Off'}</span></div>
-                                    <div style={{ color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{t.used||0}</div>
                                     <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setTmplMenu(tmplMenu?.id===t.id?null:{id:t.id,t,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>
                                 </div>
                             ))}
@@ -395,16 +407,16 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                         Account type {(selected.ctypes||[]).length === 0 && <span style={{ color:T.inkMuted, fontWeight:400 }}>— any</span>}
                                     </div>
                                     <div style={{ display:'flex', flexWrap:'wrap', gap:6, marginBottom:12 }}>
-                                        {custTypes.map((ct,i)=>{
-                                            const val = typeof ct==='string'?ct:ct.name;
+                                        {custTypes.map(val=>{
                                             const on  = (selected.ctypes||[]).includes(val);
                                             return (
-                                                <span key={i} onClick={()=>toggleAxis('ctypes', val)}
+                                                <span key={val} onClick={()=>toggleAxis('ctypes', val)}
                                                     style={{ fontSize:11, padding:'3px 9px', borderRadius:8, cursor:'pointer',
                                                         background:on?`${T.info}20`:T.surface2, border:`1px solid ${on?T.info:T.border}`,
                                                         color:on?T.info:T.inkMuted, fontWeight:on?700:400, fontFamily:T.sans }}>{val}</span>
                                             );
                                         })}
+                                        <HeldChips held={selected.ctypes} listed={custTypes} onRemove={v=>toggleAxis('ctypes', v)}/>
                                         {custTypes.length === 0 && (
                                             <span style={{ fontSize:11.5, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>
                                                 No account types configured.
@@ -425,6 +437,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                                         color:on?T.info:T.inkMuted, fontWeight:on?700:400, fontFamily:T.sans }}>{pt.label}</span>
                                             );
                                         })}
+                                        <HeldChips held={selected.propertyTypes} listed={propTypes.map(p=>p.id)} onRemove={v=>toggleAxis('propertyTypes', v)}/>
                                     </div>
                                 </div>
                                 <div>
@@ -498,6 +511,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                                     color:active?s.color:T.inkMuted, fontWeight:active?700:400, fontFamily:T.sans, transition:'all 100ms' }}>{s.name}</span>
                                             );
                                         })}
+                                        <HeldChips held={selected.skills} listed={skills.map(s=>s.id)} onRemove={toggleSkill}/>
                                     </div>
                                     {skills.length===0 && <div style={{ fontSize:12, color:T.inkMuted, fontStyle:'italic', fontFamily:T.sans }}>No skills configured. Add in Settings → Dispatch → Skills.</div>}
                                 </div>
@@ -618,7 +632,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                 return (
                     <AnchoredMenu anchor={tmplMenu.at} align="right" onClose={()=>setTmplMenu(null)} style={{minWidth:180}}>
                         <button onClick={()=>{setSelectedId(t.id);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans,fontWeight:600}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Edit</button>
-                        <button onClick={()=>{const clone={...t,id:'tmpl_'+Date.now(),name:(t.name||(t.ctypes||[])[0]||'')+' (copy)',used:0,minLicense:licenses.includes(t.minLicense)?t.minLicense:''};setTemplates(p=>[...p,clone]);setSelectedId(clone.id);setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Duplicate</button>
+                        <button onClick={()=>{const clone={...t,id:'tmpl_'+Date.now(),name:(t.name||(t.ctypes||[])[0]||'')+' (copy)',minLicense:licenses.includes(t.minLicense)?t.minLicense:''};setTemplates(p=>[...p,clone]);setSelectedId(clone.id);setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Duplicate</button>
                         <button onClick={()=>{setTemplates(p=>p.map(tm=>tm.id===t.id?{...tm,autojob:!tm.autojob}:tm));setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>{t.autojob?'Disable auto-create':'Enable auto-create'}</button>
                         <button onClick={()=>{setTemplates(p=>p.filter(tm=>tm.id!==t.id));if(selectedId===t.id)setSelectedId(templates.find(tm=>tm.id!==t.id)?.id||null);setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.danger,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>Delete</button>
                     </AnchoredMenu>

@@ -1477,3 +1477,9 @@ Each option is quoted as Jeff picked it.
 - **35, converting a lead already converted** (`4.4/convert-converted-lead`): "Ask first (Recommended)" — "This lead is already converted. Open another deal from it?"
 - **35, the Leads tab's dead controls** (`4.3/dead-leads-see-all`, `4.8/cockpit-search-label`, `4.8/cockpit-dots-button`): "Two work, remove ··· (Recommended)" — "See all" shows that group in the table below, the Cockpit's search works, "···" is removed.
 - **35, and the same rule for Accounts, Contacts and Pipeline in step 38, ticked rows a change of view hides** ("Left by §0.366" (p)): "Only ticked rows you can see (Recommended)".
+
+## Lead routing's own page, 22 Dec 2026
+
+On the browser check Jeff could not find Lead routing among Features & AI's flags (the tenth row, under five "Coming soon"). Offered a card of its own near the top of that page, Jeff chose instead: "I would suggest we make a new section called lead routing and pout it under sales process with the other lead nadling settings group".
+
+- **A page of its own, Settings → Sales process → Lead routing**, beside Lead scoring and Lead & deal visibility; off Features & AI. The three choices, who may change it and what it does stay as §0.388 has them. Built with plan step 65 (settings panel saves), for it takes that step's save and leave rules. This replaces the 21 Dec answer "Features → Lead routing".

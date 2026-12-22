@@ -45,6 +45,9 @@ import { orgStages, stagesRefused, stagesToStore, stageRenames, removedStages, d
 import { stageRenameStatements } from './_stageRename.mjs';
 import { licenseLevelsOf, licensesRefused, licensesToStore, licenseRenames, removedLicenses, holdersByLevel, templateLevelsOf, licensesInUseWords, CLOSED_JOB_STATUSES, LICENSE_RENAME_ALONE, templateLevelsRefused } from '../../src/utils/licenseRank.js';
 import { licenseRenameStatements } from './_licenseRename.mjs';
+// The lists whose entries a record holds (state §0.410): one dropped while a record of the org holds it is refused.
+import { listsDropped, listsJudgedBy, templateListsRefused } from '../../src/utils/listHolds.js';
+import { dropsRefused } from './_listHolds.mjs';
 import { funnelStagesOf, scoreOrgDeals } from './_dealScore.mjs';
 // The org's default tax rate a save names (state §0.242): a percent, checked by the quote money's one rule.
 import { percentRefused } from '../../src/utils/quoteTotals.js';
@@ -462,6 +465,9 @@ const handle = async (event, retry) => {
             // the stored one; none is a pick, and the one a type holds is never asked again (state §0.327).
             const badCategory = 'dispatchJobTypes' in data ? jobTypeCategoriesRefused(data.dispatchJobTypes, existingExtra.dispatchJobTypes, 'dispatchTrades' in data ? data.dispatchTrades : existingExtra.dispatchTrades) : null;
             if (badCategory) return { statusCode: badCategory.status, headers, body: JSON.stringify({ error: badCategory.error, field: badCategory.field }) };
+            // A job template's skills and property types named anew, likewise; one any stored template holds stands (state §0.410).
+            const badTemplateList = templateListsRefused(data, existingExtra);
+            if (badTemplateList) return { statusCode: badTemplateList.status, headers, body: JSON.stringify({ error: badTemplateList.error, field: badTemplateList.field }) };
             if (goneLicenses.length) {
                 const techs = await db.select({ level: dispatchTechnicians.licenseLevel }).from(dispatchTechnicians)
                     .where(and(eq(dispatchTechnicians.orgId, orgId), inArray(dispatchTechnicians.licenseLevel, goneLicenses)));
@@ -475,6 +481,11 @@ const handle = async (event, retry) => {
             // A time-off type named anew whose id its blocks' column cannot hold (state §0.322): refused, nothing written.
             const longTypeId = blockTypeIdsRefused(data, existingExtra);
             if (longTypeId) return { statusCode: longTypeId.status, headers, body: JSON.stringify({ error: longTypeId.error, field: longTypeId.field }) };
+            // A skill, certification, job category, job type, job template, property type, time-off type, persona or product type
+            // this save drops while a record of this org holds it (state §0.410): refused naming what does, nothing written.
+            const droppedLists = listsDropped(data, existingExtra);
+            const heldEntry = await dropsRefused(droppedLists, data, existingExtra, orgId);
+            if (heldEntry) return { statusCode: heldEntry.status, headers, body: JSON.stringify({ error: heldEntry.error, code: heldEntry.code, field: heldEntry.field }) };
             const linked = await checkSettingsLinks(data, existingExtra, orgId);
             if (linked.status) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             // The teams this save renames (state §0.222 — Q7): every member holding one is renamed with it, below.
@@ -647,7 +658,9 @@ const handle = async (event, retry) => {
             // over the one read alone, never over one saved since (state §0.409).
             const readAlso = [...('dispatchJobTemplates' in data && !heldLicenses ? ['dispatchLicenses'] : []), ...(goneLicenses.length && !('dispatchJobTemplates' in data) ? ['dispatchJobTemplates'] : []),
                 ...(aiScrubbed ? ['aiSettings'] : []),
-                ...('dispatchJobTypes' in data && !('dispatchTrades' in data) ? ['dispatchTrades'] : [])];
+                ...('dispatchJobTypes' in data && !('dispatchTrades' in data) ? ['dispatchTrades'] : []),
+                // The lists a dropped entry's holders were counted in, and a template's were judged by (state §0.410).
+                ...listsJudgedBy(data, droppedLists)];
             const compared = [...new Set([...Object.keys(newRevs), ...sentKeys, ...readAlso])];
             const dropped = keysDropped(existingExtra, new Set([...Object.keys(extra), 'revs']));
             const upsert = db.insert(settings).values({ ...dbRow, extra: { ...settingsSeeds(), ...patch, revs: newRevs } }).onConflictDoUpdate({

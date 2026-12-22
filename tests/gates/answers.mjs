@@ -939,6 +939,8 @@ export const ANSWERS = {
             ["a stages list with no open stage", "400 role role role role role role out"],
             ["a licence level renamed, its holders with it", "200 role role role role role role out"],
             ["a licence level dropped while a technician and an open job hold it", "409 role role role role role role out"],
+            ["a job category dropped while an open job is on it", "409 role role role role role role out"],
+            ["a job template with a skill that is not the org's", "404 role role role role role role out"],
         ],
     },
     'netlify/functions/spiff-claims.mjs': {

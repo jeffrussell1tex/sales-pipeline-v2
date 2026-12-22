@@ -187,6 +187,9 @@ const settingsSaves = [
     // A licence level (state §0.324): a rename carries its technicians, jobs and job templates; a drop reads what holds it.
     { what: 'a licence level renamed, its holders with it', method: 'PUT', body: { dispatchLicenses: ['Apprentice', { name: 'Tech', was: 'Journeyman' }, 'Master', 'Lead'] }, rows: levelsHeld },
     { what: 'a licence level dropped while a technician and an open job hold it', method: 'PUT', body: { dispatchLicenses: ['Apprentice', 'Journeyman', 'Lead'] }, rows: levelsHeld },
+    // A list's entry a record holds (state §0.410): a drop reads what holds it, and is refused.
+    { what: 'a job category dropped while an open job is on it', method: 'PUT', body: { dispatchTrades: [] }, rows: { settings: [{ id: 'org_a', orgId: 'org_a', extra: { dispatchTrades: [{ id: 'cat_1', name: 'HVAC' }] } }], dispatch_jobs: [{ id: 'job_1', orgId: 'org_a', trade: 'cat_1', status: 'scheduled' }] } },
+    { what: "a job template with a skill that is not the org's", method: 'PUT', body: { dispatchJobTemplates: [{ id: 'tp1', name: 'Tune', skills: ['sk_x'] }] }, rows: { settings: [{ id: 'org_a', orgId: 'org_a', extra: {} }] } },
 ];
 
 // ── one dispatch customer for one CRM account (state §0.318) ─────────────

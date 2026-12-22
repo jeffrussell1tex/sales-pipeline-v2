@@ -17,6 +17,7 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { readRefusal, failureWords } from '../../../utils/refusalWords.js';
 import { putSettings } from '../shared/saveSettings.js';
+import { propertyTypesOf } from '../../../utils/propertyTypes.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
@@ -26,15 +27,6 @@ import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 export const PROPERTY_ICONS = ['building', 'home', 'factory', 'gov'];
 
 const ICON_LABEL = { building: 'Building', home: 'House', factory: 'Factory', gov: 'Civic' };
-
-// Seeded on first open. Ids match the values already written to
-// dispatch_customers.customer_type by the previous hardcoded list.
-export const DEFAULT_PROPERTY_TYPES = [
-    { id: 'commercial',  label: 'Commercial',  icon: 'building' },
-    { id: 'residential', label: 'Residential', icon: 'home' },
-    { id: 'industrial',  label: 'Industrial',  icon: 'factory' },
-    { id: 'government',  label: 'Government',  icon: 'gov' },
-];
 
 const slugify = (s) => String(s || '').trim().toLowerCase()
     .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30);
@@ -104,8 +96,7 @@ const TypeRow = ({ type, count, onChange, onRemove, canRemove, unread }) => (
 );
 
 export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
-    const saved = settings?.dispatchPropertyTypes;
-    const seeded = (saved && saved.length) ? saved : DEFAULT_PROPERTY_TYPES;
+    const seeded = propertyTypesOf(settings?.dispatchPropertyTypes);
 
     const [types,  setTypes]  = useState(() => JSON.parse(JSON.stringify(seeded)));
     const [dirty,  setDirty]  = useState(false);

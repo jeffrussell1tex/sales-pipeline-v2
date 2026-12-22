@@ -1059,6 +1059,8 @@ test('RULE (0.244): the Coming up label — Today, Tomorrow, else the short week
     assert.equal(shortDayLabel('2026-11-11', today), 'Today', 'today is Today, never Tomorrow');
     assert.equal(shortDayLabel('2026-11-12', today), 'Tomorrow', 'tomorrow is Tomorrow, never its weekday');
     assert.equal(shortDayLabel('2026-11-13', today), 'Fri');
+    assert.equal(shortDayLabel('2026-11-17', today), 'Tue', 'six days off: its weekday');
+    assert.equal(shortDayLabel('2026-11-18', today), 'Nov 18', 'a week off: its date — "Wed" alone read as today\'s (§0.410)');
     assert.equal(shortDayLabel('2026-11-10', today), 'Tue', 'yesterday is its weekday');
     assert.equal(shortDayLabel('2026-12-31', '2026-12-30'), 'Tomorrow', 'across a month');
     assert.equal(shortDayLabel('2027-01-01', '2026-12-31'), 'Tomorrow', 'across a year');

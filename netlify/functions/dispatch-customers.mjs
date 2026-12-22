@@ -8,6 +8,8 @@ import { serverErrorBody, withNumberRetry, auditAs, CUSTOMER_ACCOUNT_INDEX, viol
 import { techScopeOf } from './_techScope.mjs';
 import { checkLinks } from './_links.mjs';
 import { accountInDispatch, accountLinkOf } from '../../src/utils/dispatchCustomer.js';
+import { listLinksDecided } from '../../src/utils/listLinks.js';
+import { defaultPropertyTypeOf } from '../../src/utils/propertyTypes.js';
 
 // One customer for one CRM account (state §0.214; Jeff, 28 Oct: "Refuse it"): a write that names an account
 // anew — one the customer does not already hold — is refused (409, nothing written) while another customer of
@@ -53,6 +55,8 @@ const CUSTOMER_LINKS = [
     { key: 'servicePlanId', kind: 'plan' },
     { key: 'preferredTechId', kind: 'technician' },
 ];
+// Its type: one of the org's property types when a write names it anew (state §0.410).
+const CUSTOMER_LISTS = [{ key: 'customerType', kind: 'propertyType' }];
 
 const headers = {
     'Content-Type': 'application/json',
@@ -290,6 +294,8 @@ export const handler = async (event) => {
             const landed = await heldCustomer(orgId, data.id);
             if (landed) return landed;
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
+            const listed = listLinksDecided(CUSTOMER_LISTS, data, null, gate.extra);
+            if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
             // Its account, plan and preferred technician are this org's (state §0.199, §0.201).
             const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
@@ -311,7 +317,7 @@ export const handler = async (event) => {
                 contactName:        data.contactName        ?? null,
                 contactPhone:       data.contactPhone       ?? null,
                 contactEmail:       data.contactEmail       ?? null,
-                customerType:       data.customerType       ?? 'commercial',
+                customerType:       data.customerType       || defaultPropertyTypeOf(gate.extra.dispatchPropertyTypes),
                 billingAddress:     data.billingAddress     ?? null,
                 billingCity:        data.billingCity        ?? null,
                 billingState:       data.billingState       ?? null,
@@ -366,11 +372,13 @@ export const handler = async (event) => {
             if ('accountId' in data) data.accountId = accountLinkOf(data.accountId);   // a blank account is no link (§0.318)
             // Its account, plan and preferred technician, named anew, are this org's; one the customer already
             // holds is not asked again (state §0.199, §0.201).
-            if (CUSTOMER_LINKS.some((l) => l.key in data)) {
+            if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data)) {
                 const [held] = await db.select({ accountId: dispatchCustomers.accountId, servicePlanId: dispatchCustomers.servicePlanId,
-                    preferredTechId: dispatchCustomers.preferredTechId }).from(dispatchCustomers)
+                    preferredTechId: dispatchCustomers.preferredTechId, customerType: dispatchCustomers.customerType }).from(dispatchCustomers)
                     .where(and(eq(dispatchCustomers.id, id), eq(dispatchCustomers.orgId, orgId)));
                 if (!held) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
+                const listed = listLinksDecided(CUSTOMER_LISTS, data, held, gate.extra);
+                if (listed.error) return { statusCode: listed.status, headers, body: JSON.stringify({ error: listed.error, field: listed.field }) };
                 const linked = await checkLinks(CUSTOMER_LINKS, data, held, orgId);
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
                 Object.assign(data, linked.set);

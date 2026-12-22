@@ -194,13 +194,13 @@ test('SETTINGS: a territory or segment named anew over its column is 400 naming 
     const ind = await call('settings', WHO.admin, 'PUT', { industries: [{ k: LONG('i', 256), subs: [] }] });
     assert.deepEqual([ind.status, ind.body.error, ind.body.field], [400, 'An industry name can be at most 255 characters.', 'industries']);
     const per = await call('settings', WHO.admin, 'PUT', { buyerPersonas: [{ id: ID('p1'), name: LONG('p', 256) }] });
-    assert.deepEqual([per.status, per.body.field], [400, 'buyerPersonas']);
+    assert.deepEqual([per.status, per.body.error, per.body.field], [400, 'A buyer persona name can be at most 255 characters.', 'buyerPersonas']);
     // A team's territory, copied onto its members (the second review).
     const team = await call('settings', WHO.admin, 'PUT', { teams: [{ id: ID('team_1'), name: 'Colfit Team', territory: LONG('y', 256), repIds: [], managerId: '' }] });
     assert.deepEqual([team.status, team.body.error, team.body.field], [400, 'A team\'s territory can be at most 255 characters.', 'teams']);
-    // A territory's new string is the shape check's (each entry its own id); a persona's or a segment's is this rule's.
+    // A territory's new string is the shape check's (each entry its own id), and since §0.410 a persona's; a segment's is this rule's.
     const bare = await call('settings', WHO.admin, 'PUT', { buyerPersonas: [LONG('s', 256)] });
-    assert.deepEqual([bare.status, bare.body.error, bare.body.field], [400, 'A buyer persona name can be at most 255 characters.', 'buyerPersonas']);
+    assert.deepEqual([bare.status, bare.body.error, bare.body.field], [400, 'Each entry of this list needs its own id.', 'buyerPersonas']);
     const bareSeg = await call('settings', WHO.admin, 'PUT', { accountSegmentTiers: [LONG('s', 101)] });
     assert.deepEqual([bareSeg.status, bareSeg.body.error, bareSeg.body.field], [400, 'An account segment name can be at most 100 characters.', 'accountSegmentTiers']);
     assert.equal(await extraText(A), before, 'nothing written');

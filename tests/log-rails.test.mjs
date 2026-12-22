@@ -27,6 +27,7 @@ let built;
 const app = () => (built ??= bundleOf(`export { default as TaskRail } from './src/components/rails/TaskRail.jsx';
     export { default as ActivityRail } from './src/components/rails/ActivityRail.jsx';
     export { default as QuickLogFab } from './src/components/layout/QuickLogFab.jsx';
+    export { default as TasksTab } from './src/Tabs/TasksTab.jsx';
     export { AppProvider } from './src/AppContext.jsx';
     export { setRequestOrg } from './src/utils/storage.js';
     export { useTasks } from './src/hooks/useTasks.js';
@@ -434,4 +435,78 @@ test('the task rail\'s reminder (Q47 A): one half without the other is refused; 
     st.screen.press(st.screen.one((n) => n.props.role === 'option' && st.screen.textOf(n) === '9:15 AM', '9:15 AM'));
     await save(st);
     assert.equal(st.sent.length, 1); assert.deepEqual([st.sent[0].reminderDate, st.sent[0].reminderTime, 'dueDate' in st.sent[0]], ['2099-01-05', '09:15', false]);
+});
+
+// ── The Tasks tab's own words (state §0.410; Jeff, 22 Dec, on the browser check) ──
+const dayFrom = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const tasksTab = ({ tasks = [], activities = [], range = 'all', scope = 'all' } = {}) => {
+    page();
+    localStorage.setItem('tab:tasks:range', range); localStorage.setItem('tab:tasks:subView', 'list'); localStorage.setItem('tab:tasks:scope', scope);
+    const { AppProvider, TasksTab } = app();
+    const value = new Proxy({ tasks, visibleTasks: tasks, activities, accounts: [ACME], contacts: [CARA], opportunities: [DEAL], visibleOpportunities: [DEAL], settings: { users: [ANN], taskTypes: ['Call'] }, loads: READ,
+        activeOrgId: 'org_a', userRole: 'Admin', canSeeAll: true, isMobile: false, currentUser: 'Ann Rep', currentUserId: 'usr_ann', myIdHere: 'usr_ann', myProfile: ANN, viewingRep: null, calendarEvents: [], calendarConnected: false,
+        calendarError: null, calendarLoading: false, calendarRead: true, taskRailId: null, taskRailMode: null },
+    { get(t, k) { if (k in t) return t[k]; if (typeof k === 'string' && /^(set|handle|show|load|add|export|soft|complete|fetch)/.test(k)) return none; return undefined; } });
+    return mount(() => createElement(AppProvider, { value }, createElement(TasksTab)));
+};
+const taskOn = (id, more) => ({ ...TASK, id, title: id, contacts: [], contactId: null, opportunityId: null, accountId: null, ...more });
+const doneOn = (id, day) => taskOn(id, { status: 'Completed', completed: true, completedDate: day });
+
+test('LR30 "done this week" counts the tasks done this week, never every task ever done nor a log — RENDERED', () => {
+    const old = [doneOn('Old one', dayFrom(-30)), doneOn('Older one', dayFrom(-60))];
+    const logs = [{ ...LOG, id: 'l1', date: dayFrom(0) }];
+    const t = tasksTab({ tasks: [...old, doneOn('Done today', dayFrom(0))], activities: logs }).text();
+    assert.ok(t.includes('1 done this week'), `REGRESSION (§0.410): every completed task and every log said to be this week's: ${/\d+ done this week/.exec(t)}`);
+    assert.ok(tasksTab({ tasks: old, activities: logs }).text().includes('0 done this week'), 'none done this week: 0');
+});
+
+test('LR31 "See all" beside Coming up shows every task to come, past the four drawn and past the range picked — PRESSED', () => {
+    const six = [40, 41, 42, 43, 44, 45].map((n) => taskOn(`Far ${n}`, { dueDate: dayFrom(n) }));
+    const all = tasksTab({ tasks: six });
+    assert.ok(all.text().includes('Far 43') && !all.text().includes('Far 44'), 'four rows until it is pressed');
+    all.press(all.button('See all 6 →'));
+    for (const n of [40, 41, 42, 43, 44, 45]) assert.ok(all.text().includes(`Far ${n}`), `REGRESSION (§0.410): "See all" did nothing: Far ${n} not drawn`);
+    all.press(all.button('Show fewer'));
+    assert.ok(!all.text().includes('Far 44'), 'and four again');
+    // Outside the range: none is drawn under This week, and the button is still there to reach them.
+    const week = tasksTab({ tasks: six, range: 'week' });
+    assert.ok(week.text().includes('none this week') && !week.text().includes('Far 40'), 'none of them is this week\'s');
+    week.press(week.button('See all 6 →'));
+    assert.ok(week.text().includes('6 in all') && week.text().includes('Far 45'), 'REGRESSION (§0.410): tasks past the range cannot be reached from Coming up');
+    // A day more than a week off is said by its date: a weekday alone names the nearest one.
+    const far = new Date(dayFrom(40) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    assert.ok(week.text().includes(far), `${far} — a task 40 days off read as a weekday alone`);
+    // In order of their days however they were read, and only what Mine and the search let through.
+    const mixed = [taskOn('Later', { dueDate: dayFrom(50) }), taskOn('Sooner', { dueDate: dayFrom(41) }), taskOn('Bobs', { dueDate: dayFrom(42), ownerId: 'usr_bob', assignedTo: 'Bob' })];
+    const mine = tasksTab({ tasks: mixed, range: 'week', scope: 'mine' });
+    mine.press(mine.button('See all 2 →'));
+    assert.ok(!mine.text().includes('Bobs') && mine.text().indexOf('Sooner') > 0 && mine.text().indexOf('Sooner') < mine.text().indexOf('Later'), 'Mine: hers alone, the soonest first');
+    const found = tasksTab({ tasks: mixed, range: 'week' });
+    found.type(found.one((n) => n.type === 'input' && n.props.placeholder?.startsWith('Account, contact'), 'search'), 'Sooner');
+    found.press(found.button('See all 1 →'));
+    assert.ok(found.text().includes('Sooner') && !found.text().includes('Later'), 'and the search holds');
+    // Nothing more to show: no button that does nothing.
+    const one = tasksTab({ tasks: [taskOn('Only one', { dueDate: dayFrom(40) })] });
+    assert.ok(one.text().includes('Only one') && !one.text().includes('See all'), 'no "See all" where all are drawn');
+});
+
+test('LR32 one task and one activity are said as one — RENDERED', () => {
+    const one = tasksTab({ tasks: [doneOn('Done today', dayFrom(0))], activities: [{ ...LOG, id: 'l1', date: dayFrom(0) }] }).text();
+    assert.ok(one.includes('1 task completed') && one.includes('1 activity logged'), 'REGRESSION (§0.410): "1 activities logged"');
+    const two = tasksTab({ tasks: [doneOn('A', dayFrom(0)), doneOn('B', dayFrom(0))], activities: [{ ...LOG, id: 'l1', date: dayFrom(0) }, { ...LOG, id: 'l2', date: dayFrom(0) }] }).text();
+    assert.ok(two.includes('2 tasks completed') && two.includes('2 activities logged'), 'and two as two');
+});
+
+test('LR33 the task panel\'s status can be read on its dark header: every status at 4.5 to 1 or more — MEASURED as drawn', () => {
+    const INK = [42, 38, 34];
+    const rgb = (c) => (c.startsWith('#') ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.match(/[\d.]+/g).map(Number));
+    const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const ratio = (fg, bg) => { const [r, g, b, a = 1] = rgb(bg); const under = [r, g, b].map((v, i) => v * a + INK[i] * (1 - a)); const [x, y] = [lum(rgb(fg)), lum(under)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    for (const status of ['Open', 'In-Process', 'Completed']) {
+        const st = over('TaskRail', { mode: 'view', tasks: [{ ...TASK, status, completed: status === 'Completed' }] });
+        const pill = st.screen.all((n) => n.type === 'span' && st.screen.textOf(n) === status && n.props.style?.borderRadius === 999)[0];
+        assert.ok(pill, `${status}: the panel says its status`);
+        const got = ratio(pill.props.style.color, pill.props.style.background);
+        assert.ok(got >= 4.5, `REGRESSION (§0.410): ${status} is dark on dark (${got.toFixed(2)} to 1)`);
+    }
 });

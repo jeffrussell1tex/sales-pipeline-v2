@@ -64,8 +64,8 @@ test('the words name the kind, in the deals endpoint\'s; only accounts and conta
     assert.equal(notInOrg('customer'), 'That customer is not in your organization — pick one from the list.');
     assert.equal(notInOrg('location'), 'That service location is not in your organization — pick one from the list.');
     assert.equal(NOT_AN_ID, 'A link must name a record by its id.');
-    assert.deepEqual(Object.keys(NOUNS), ['account', 'contact', 'deal', 'lead', 'customer', 'location', 'technician', 'vehicle', 'equipment', 'plan', 'job', 'jobTemplate', 'jobType', 'pipeline', 'blockType', 'product', 'member', 'spiff', 'team', 'report'],
-        "batch 4's six, then Dispatch's five (§0.201 — tests/dispatch-links.test.mjs) and a service plan's two (§0.223 — tests/plan-links.test.mjs), a deal's pipeline (§0.297 — tests/pipelines.test.mjs), a time-off block's type (§0.322 — tests/block-types.test.mjs), then a sales record's three (§0.204 — tests/sales-links.test.mjs), then a member's two (§0.205 — tests/member-links.test.mjs)");
+    assert.deepEqual(Object.keys(NOUNS), ['account', 'contact', 'deal', 'lead', 'customer', 'location', 'technician', 'vehicle', 'equipment', 'plan', 'job', 'jobTemplate', 'jobType', 'pipeline', 'blockType', 'skill', 'certification', 'category', 'propertyType', 'productType', 'product', 'member', 'spiff', 'team', 'report'],
+        "batch 4's six, then Dispatch's five (§0.201 — tests/dispatch-links.test.mjs) and a service plan's two (§0.223 — tests/plan-links.test.mjs), a deal's pipeline (§0.297 — tests/pipelines.test.mjs), a time-off block's type (§0.322 — tests/block-types.test.mjs), the org's lists' five (§0.410 — tests/list-links.test.mjs), then a sales record's three (§0.204 — tests/sales-links.test.mjs), then a member's two (§0.205 — tests/member-links.test.mjs)");
     assert.equal(notInOrg('jobTemplate'), 'That job template is not in your organization — pick one from the list.');
     assert.equal(notInOrg('jobType'), 'That job type is not in your organization — pick one from the list.');
     assert.equal(notInOrg('blockType'), 'That time-off type is not in your organization — pick one from the list.');
@@ -337,7 +337,7 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
     assert.ok(fn('opportunities').includes('const named = { ...data, ...people.set };'), "a new deal's contacts, the survivor of one merged away");
     assert.ok(fn('activities').includes('const clean = sanitize({ ...base, ...data, ...linked.set });'), 'an activity update stores the survivor, contactId with its list');
     const dc = fn('dispatch-customers');
-    assert.ok(dc.includes('if (CUSTOMER_LINKS.some((l) => l.key in data)) {'), "a customer update naming its account is asked — or another of its links (§0.201)");
+    assert.ok(dc.includes('if ([...CUSTOMER_LINKS, ...CUSTOMER_LISTS].some((l) => l.key in data)) {'), "a customer update naming its account is asked — or another of its links (§0.201), or its type (§0.410)");
     // Reversed in §0.290: the create reads no customer it would write over; every account it names is asked whether another
     // customer holds it, as checkLinks decided it — and its number is always a fresh one.
     assert.ok(inOrder(dc, 'const linked = await checkLinks(CUSTOMER_LINKS, data, null, orgId);', 'Object.assign(data, linked.set);', '            if (data.accountId) {\n                const other = await accountTaken(orgId, data.accountId, data.id);\n                if (other) return takenReply(other);',

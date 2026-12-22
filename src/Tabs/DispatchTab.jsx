@@ -19,6 +19,8 @@ import { to12h } from '../utils/customerNotifications.js';
 // The week board's drop planner — the crew after a drop, the gates, the partial PUT (state §0.134).
 import { planWeekDrop } from '../utils/weekDrop.js';
 import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
+import { entryIdOf, notListed } from '../utils/listLinks.js';   // what a row holds that the org's list lacks now (state §0.410)
+import { propertyTypesOf } from '../utils/propertyTypes.js';
 import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
@@ -533,6 +535,24 @@ const ScoreBadge = ({ score }) => {
     );
 };
 
+// What a row holds of a list that the org's list lacks now — an id removed since, a certification from before the list —
+// drawn as itself, for a press to take it off (state §0.410); an untouched Save keeps it.
+const HeldChips = ({ held, list, listName, onRemove }) => {
+    const strays = notListed(held, list);
+    return strays.length === 0 ? null : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
+            {strays.map((x, i) => (
+                <span key={i} onClick={() => onRemove(x)}
+                    style={{ padding: '4px 9px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', borderRadius: 999,
+                        border: `1px dashed ${T.inkMuted}`, color: T.inkMid, fontFamily: T.sans }}
+                    role="checkbox" aria-checked={true} title="Click to remove">
+                    ✓ {typeof x === 'object' ? x.name || x.id || 'Unnamed' : String(x)} (not in your {listName})
+                </span>
+            ))}
+        </div>
+    );
+};
+
 // ── Skill pill ────────────────────────────────────────────────────────────────
 const SkillPill = ({ skill }) => (
     <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 8,
@@ -585,7 +605,7 @@ const scoreTech = (tech, job, allJobs, skills, avail = {}) => {
         if (jobSkillIds.length > 0) why.push(`All skills${tech.license ? ` · ${tech.license}` : ''}`);
     } else {
         const missing = jobSkillIds.filter(s => !techSkillIds.has(s))
-            .map(s => skills.find(sk => sk.id === s)?.name || s);
+            .map(s => skills.find(sk => sk.id === s)?.name || `${s} (not in your skills)`);
         blockers.push(`Missing skill · ${missing.join(', ')}`);
         score += (covered.length / jobSkillIds.length) * 20;
     }
@@ -2086,23 +2106,13 @@ const MonthBoardView = ({ jobs, techs, anchor, onJobClick, onPickDay }) => {
 //
 // Deliberately no delete: a customer with jobs would orphan dispatch_jobs.customerId
 // (an FK with no cascade). Use "Do not service" to retire a customer instead.
-// Property types are org-configurable (Settings → Dispatch → Property types).
-// These four are the seed, and their IDS are load-bearing: every existing
-// dispatch_customers.customer_type row holds one of them.
-const DEFAULT_PROPERTY_TYPES = [
-    { id: 'commercial',  label: 'Commercial',  icon: 'building' },
-    { id: 'residential', label: 'Residential', icon: 'home' },
-    { id: 'industrial',  label: 'Industrial',  icon: 'factory' },
-    { id: 'government',  label: 'Government',  icon: 'gov' },
-];
-
+// Property types are org-configurable (Settings → Dispatch → Property types),
+// the four defaults while the org saved none (src/utils/propertyTypes.js).
 // Configured list, plus any value still written on a customer record but no
 // longer configured — an unlisted type stays visible and filterable rather than
 // silently vanishing from the rail and taking its customers with it.
 const propertyTypesFor = (settings, customers) => {
-    const configured = (settings?.dispatchPropertyTypes || []).length
-        ? settings.dispatchPropertyTypes
-        : DEFAULT_PROPERTY_TYPES;
+    const configured = propertyTypesOf(settings?.dispatchPropertyTypes);
     const known = new Set(configured.map(t => t.id));
     const orphans = [...new Set((customers || []).map(c => c.customerType || 'commercial'))]
         .filter(id => !known.has(id))
@@ -3907,6 +3917,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                                     })}
                                 </div>
                             )}
+                            <HeldChips held={draft.skills} list={skills} listName="skills" onRemove={x => set('skills', draft.skills.filter(y => y !== x))}/>
                         </CustFieldRow>
 
                         <CustFieldRow label="Certifications">
@@ -3917,12 +3928,15 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                             ) : (
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                                     {(certs || []).map(c => {
-                                        const on = (draft.certifications || []).includes(c.id);
+                                        const on = (draft.certifications || []).some(x => entryIdOf(x) === c.id);   // an older row holds an object
+                                        // Turned on again, it is the entry they were opened with: its expiry is what crew scoring reads.
+                                        // A new technician's form opened with none — the ref still holds whoever was picked before.
+                                        const was = opened.current?.id !== draft.id ? [] : (opened.current.certifications || []).filter(x => entryIdOf(x) === c.id);
                                         return (
                                             <span key={c.id}
                                                 onClick={() => set('certifications', on
-                                                    ? (draft.certifications || []).filter(x => x !== c.id)
-                                                    : [...(draft.certifications || []), c.id])}
+                                                    ? (draft.certifications || []).filter(x => entryIdOf(x) !== c.id)
+                                                    : [...(draft.certifications || []), ...(was.length ? was : [c.id])])}
                                                 style={{ padding: '4px 9px', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', borderRadius: 999,
                                                     border: `1px solid ${on ? T.ink : T.border}`, background: on ? T.ink : 'transparent',
                                                     color: on ? T.surface : T.inkMid, fontFamily: T.sans }}>
@@ -3932,6 +3946,7 @@ const TechniciansView = ({ techsRaw, users, vehicles, skills, certs, licenseLeve
                                     })}
                                 </div>
                             )}
+                            <HeldChips held={draft.certifications} list={certs} listName="certifications" onRemove={x => set('certifications', draft.certifications.filter(y => y !== x))}/>
                         </CustFieldRow>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
@@ -3990,6 +4005,12 @@ const JOB_STATUSES = ['unscheduled', 'scheduled', 'en_route', 'on_site', 'paused
 // under every category, so partially-categorised lists still work.
 const typesForCategory = (allTypes, categoryId) =>
     (allTypes || []).filter(t => !t.categoryId || t.categoryId === categoryId);
+// A type a job holds that its category does not offer: another category's, or one the org no longer has.
+const heldJobTypeLabel = (allTypes, id, categoryId) => {
+    const type = (allTypes || []).find(t => t.id === id);
+    if (!type) return `${id} (not in your job types)`;
+    return `${type.name} (${categoryId ? 'not in this job category' : 'pick its job category first'})`;
+};
 
 // ── Invoice on a job (state §0.149) ───────────────────────────────────────────
 // The job's live invoice — draft → issued → paid, or void — raised from the
@@ -4609,12 +4630,19 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                     }}
                                     style={custInput}>
                                     <option value="">— None —</option>
+                                    {/* One its lists lack is drawn as itself, disabled; an untouched Save keeps it (state §0.320, §0.410). */}
+                                    {draft.trade && !(categories || []).some(c => c.id === draft.trade) && (
+                                        <option value={draft.trade} disabled>{draft.trade} (not in your job categories)</option>
+                                    )}
                                     {(categories || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                                 </select>
                             </CustFieldRow>
                             <CustFieldRow label="Job type">
                                 <select value={draft.jobType || ''} onChange={e => set('jobType', e.target.value)} style={custInput}>
                                     <option value="">— None —</option>
+                                    {draft.jobType && !typesForCategory(jobTypes, draft.trade).some(t => t.id === draft.jobType) && (
+                                        <option value={draft.jobType} disabled>{heldJobTypeLabel(jobTypes, draft.jobType, draft.trade)}</option>
+                                    )}
                                     {typesForCategory(jobTypes, draft.trade).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                                 </select>
                                 {(categories || []).length === 0 && (
@@ -4702,6 +4730,7 @@ const JobsView = ({ jobsRaw, customers, techs, skills, licenseLevels, categories
                                     })}
                                 </div>
                             )}
+                            <HeldChips held={draft.needSkills} list={skills} listName="skills" onRemove={x => set('needSkills', draft.needSkills.filter(y => y !== x))}/>
                         </CustFieldRow>
 
                         {/* Required equipment (§0.116). The requirement is a list of equipment
@@ -5272,7 +5301,7 @@ const ScheduleView = ({ techsRaw, jobs, blocks, blockTypes, anchor, onPrev, onNe
                                                     background: `${col}1e`, borderLeft: `3px solid ${col}` }}>
                                                 <div style={{ fontSize: 10.5, fontWeight: 600, color: col, fontFamily: T.sans,
                                                     whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                    {bt?.name || b.blockType}
+                                                    {bt?.name || 'Unlisted type'}
                                                 </div>
                                                 {!b.allDay && b.startTime && (
                                                     <div style={{ fontSize: 9.5, color: T.inkMuted, fontFamily: T.mono }}>
@@ -6123,7 +6152,7 @@ export default function DispatchTab() {
         }
         setNewJobForm(form);
         setAppliedTemplate(note);
-        setNewJobError(tmpl ? '' : 'This plan has no visit template, so crew, duration and skills are unset.');
+        setNewJobError(tmpl ? '' : `${row.plan.visitTemplateId ? "This plan's visit template was deleted" : 'This plan has no visit template'}, so crew, duration and skills are unset.`);
         setShowNewJobForm(true);
     };
 

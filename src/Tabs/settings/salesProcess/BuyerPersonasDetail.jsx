@@ -148,7 +148,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
     React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
-    const handleCancel = () => { setPersonas(JSON.parse(JSON.stringify(saved))); setDirty(false); };
+    const handleCancel = () => { setPersonas(JSON.parse(JSON.stringify(saved))); setSaveError(''); setDirty(false); };
 
     const mutate = (fn) => { setPersonas(prev => { const next = fn([...prev]); return next; }); setDirty(true); };
 
@@ -268,7 +268,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
                                                     { icon: '⊕', label: 'Duplicate',        sub: 'Clone with a new name', fn: () => handleDuplicate(p) },
                                                     null,
                                                     { icon: '◑', label: isArchived ? 'Unarchive' : 'Archive', sub: isArchived ? 'Show in type-ahead' : 'Hide from type-ahead', fn: () => handleArchive(p.id) },
-                                                    { icon: '🗑', label: 'Delete', danger: true, disabled: count > 0, sub: count > 0 ? `${count} contact${count !== 1 ? 's' : ''} still use this` : 'No contacts use this persona', fn: () => handleDelete(p.id, count) },
+                                                    { icon: '🗑', label: 'Delete', danger: true, disabled: count > 0, sub: count > 0 ? `${count} contact${count !== 1 ? 's still use' : ' still uses'} this` : 'No contacts use this persona', fn: () => handleDelete(p.id, count) },
                                                 ].map((item, idx) => item === null ? (
                                                     <div key={idx} style={{ height: 1, background: T.border, margin: '3px 8px' }}/>
                                                 ) : (

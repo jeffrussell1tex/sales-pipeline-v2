@@ -26,6 +26,8 @@ import { coveredJobTypesOf, coveredToStore } from '../src/utils/planLinks.js';
 import { percentRefused } from '../src/utils/quoteTotals.js';
 import { blockTypeTooLong, blockTypeUnstorable } from '../src/utils/blockTypes.js';
 import { licenseLevelsOf, levelRefused } from '../src/utils/licenseRank.js';   // a level a create names, asked after its held look (state §0.325)
+import { listLinksDecided } from '../src/utils/listLinks.js';   // the org's lists a create names (state §0.410): none saved here, none asked
+import { defaultPropertyTypeOf } from '../src/utils/propertyTypes.js';
 import { accountLinkOf } from '../src/utils/dispatchCustomer.js';   // the customer create's blank account (state §0.318)
 
 const ROOT = new URL('../', import.meta.url);
@@ -897,6 +899,7 @@ const runPost = async (c, { body, heldReads = [], madeRows, linksAnswer = { set:
         ...Object.fromEntries(CREATES.filter((x) => x.list).map((x) => [x.list, x.list])),
         loginAsked, loginDecided, coveredJobTypesOf, coveredToStore, percentRefused, defaultWorkWeek, blockTypeTooLong, blockTypeUnstorable,
         licenseLevelsOf, levelRefused, gate: { extra: {} },   // the org's settings as the gate read them: no list saved, the defaults (state §0.325)
+        listLinksDecided, defaultPropertyTypeOf, TECH_LISTS: [], JOB_LISTS: [], CUSTOMER_LISTS: [],
         // Moved (§0.335): a location's name is cut to its column at the create. This file's tables are names, not columns,
         // so the cut passes the value through here; the cut itself is held by tests/column-fit.test.mjs (SITES, LOCATIONS).
         fitColumn: (column, value) => value,

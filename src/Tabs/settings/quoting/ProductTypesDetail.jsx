@@ -139,7 +139,8 @@ export const ProductTypesDetail = ({ settings, setSettings, onBack, setSettingsD
                 <div style={{ marginTop: 10, fontSize: 11, color: T.inkMuted, fontFamily: T.sans, lineHeight: 1.5 }}>
                     Each product in Quotes → Price Book carries one of these types. When a quote is accepted and becomes a job, every line takes its
                     type's kind. Recurring, One-time and Service are built in — a recurring product's monthly price is annualised on the quote — and
-                    stay; their kinds are yours to change. Removing a type leaves existing products as they are; their lines become parts until retyped.
+                    stay; their kinds are yours to change. A type can’t be removed while an active product carries it; an inactive one keeps it, and its lines
+                    become parts until retyped.
                 </div>
 
                 {dirty && (
