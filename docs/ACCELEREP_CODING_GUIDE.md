@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b208** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b209** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,20 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b209. Two Writes Of The Account Tree (hard rule)
+
+**Origin (§0.395, 22 Dec 2026; the batch plan's step 50).** Each write that places an account decided on the tree as read, and two at once could together break the parent rule.
+
+1. **A write that places an account, or removes one, opens its batch with `treeLock(orgId)`** (_links.mjs) — before a name's lock and any row's claim, so two of them queue and never deadlock.
+2. **One that decided on the tree asks the tree again in that batch**: `placeStill(orgId, placeRests(tree, …))` for a move, a restore, a create under a parent and an import; the two records' own parent and tier for a merge. It aborts by 1/0 (`batchLost` reads that, a conflict and a deadlock alike).
+3. **A lost race is judged again once, on the rows as they stand** (`event.placeAgain`): the member gets the real refusal, or the save lands; a second loss is a 409 `stale` in words. Never a 500, never a loop.
+4. **A PUT writes the keys its body names and what was decided of them**, never the rest of the row as read (rule of §18b125, now the accounts and contacts PUTs too).
+5. **A delete asks for an open deal by id in its own batch, after the claim that holds the row** (`noOpenDealOn`, `noOpenDealNaming`, _openDeals.mjs), the stage rule `isOpenDeal`'s; and that claim holds the row's stamp as read (`stampStill`), since a merge hands over deals that name it with no id.
+6. **An account merged away holds no deal by its name**, in either direction (`sitesMade`); a deal taken up is named in the write's own SQL (`nameNow`), never from the read.
+7. **A bulk Overwrite's cells a row does not name stand as stored**: `stands: cellsStanding(rows, …)` on accounts and contacts, the owner's name and id together (deals: `standing`, _stage.mjs).
+
+THE GUARD: tests/tree-races.test.mjs, tests/integration/tree-races.itest.mjs.
 
 ## 18b208. A Merge And The Invoices (hard rule)
 

@@ -103,7 +103,7 @@ test('§0.275 THE GUARD: each single PUT writes its row only while still the cal
         if (f === 'accounts') {
             // Its batch's claim is the guard: it holds the row, locked, until the batch ends — so its upsert's setWhere
             // could decide nothing (the proof's one survivor of 20 Nov, an equivalent mutant), and names the org alone.
-            assert.ok(src.includes('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n'), 'accounts: the batch opens with the claim — behind a name asked anew (repointed §0.378: its lock and check first)');
+            assert.ok(src.includes('wrote = await db.batch([\n                    ...placeHeld,\n                    ...nameHeld,\n                    ...claim,\n'), 'accounts: the batch opens with the claim — behind a place asked anew (§0.395) and a name asked anew (repointed §0.378: its lock and check first)');
         } else if (f === 'contacts') {
             assert.ok(src.includes('db.update(contacts).set({ ...updateData, updatedAt: new Date() })\n                .where(and(eq(contacts.id, data.id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))'), "contacts: the PUT's WHERE names the org, the owner filter, and not merged away (§0.389)");
         } else {
@@ -153,10 +153,10 @@ test("§0.275 THE GUARD: a deal's team note writes only while the deal is still 
 test("§0.275 THE GUARD: the accounts PUT's batch opens with the owner claim — reassigned or deleted since the check, nothing of it lands; its refusal read as missedWrite", () => {
     const src = read('netlify/functions/accounts.mjs');
     const put = between(src, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
-    assert.ok(put.includes("const claim = ownerClaim(accounts, data.id, orgId, and(mine, marked ? eq(accounts.orgId, orgId) : notMerged(accounts)));"), "every role's since §0.389: the row there, not merged away (a delete's Undo aside), and a rep's still theirs");
-    assert.ok(put.includes('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), 'the claim first (behind a name asked anew, §0.378), then the account, its deal lifts and tier writes');
-    assert.ok(put.includes('                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, mine === undefined ? mergedAway : missedPut);\n                return await missedPut();\n'), 'the claim\'s refusal answered as a missed write — a batch holding a name asked again whole (§0.378); anything else thrown');
-    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);'));
+    assert.ok(put.includes("const holds = and(mine, marked ? eq(accounts.orgId, orgId) : notMerged(accounts));\n            const claim = ownerClaim(accounts, data.id, orgId, holds);"), "every role's since §0.389: the row there, not merged away (a delete's Undo aside), and a rep's still theirs");
+    assert.ok(put.includes('wrote = await db.batch([\n                    ...placeHeld,\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), 'the claim first (behind a name asked anew, §0.378), then the account, its deal lifts and tier writes');
+    assert.ok(put.includes('                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, raced ? placeLost : mine === undefined ? mergedAway : missedPut);\n                if (!raced) return await missedPut();\n'), 'the claim\'s refusal answered as a missed write — a batch holding a name asked again whole (§0.378); anything else thrown');
+    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(placeHeld.length + nameHeld.length + claim.length);'));
     const lib = read('netlify/functions/_lib.mjs');
     assert.ok(lib.includes("export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? [] : [db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${filter} for update) select 1 / count(*) from c`)]);"), 'the claim: the row in this org, still the caller\'s or nobody\'s, locked for the batch — else 1 / 0');
     assert.ok(lib.includes("export const claimRefused = (e) => String(e?.cause?.code || e?.code || '') === '22012';"));

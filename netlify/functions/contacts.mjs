@@ -9,14 +9,14 @@ import {
     serverErrorBody, writeAudit, getCallerId, bulkUpsert, bulkInsert, assertOwnership,
     rekeyBulkOwners, ambiguousOwnerResponse,
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
-    ownIdTaken, ownerWriteFilter, missedWrite,
+    ownIdTaken, ownerWriteFilter, missedWrite, ownerClaim, batchLost, stampAsRead, stampStill,
 } from './_lib.mjs';
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
-import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal } from './_openDeals.mjs';
+import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal, noOpenDealNaming } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282), nor saved over (§0.389)
 import { renameOnDeals, renameFromFile } from './_contactNames.mjs';   // a new name on the deals they are on (state §0.391)
-import { partialRows } from './_sanitize.mjs';
+import { partialRows, cellsStanding } from './_sanitize.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { checkLinks, checkBulkLinks, clearStrayLinks } from './_links.mjs';
 import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
@@ -28,6 +28,8 @@ const CONTACT_LINKS = [
     { key: 'managers', kind: 'contact', shape: 'chips' },
     { key: 'directReports', kind: 'contact', shape: 'chips' },
 ];
+
+const ON_OPEN_DEAL = 'This contact is on an open deal. Take them off the deal, or close it, before deleting.';
 
 export const handler = async (event) => {
     const headers = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
@@ -234,6 +236,7 @@ export const handler = async (event) => {
                     callerId,
                     canSeeAll: canSeeAll(userRole),
                     only: notMerged(contacts),   // one merged away since the read above (state §0.389)
+                    stands: cellsStanding(linked.rows, { ownerName: 'assignedRep', ownerId: 'ownerId' }),   // a cell a row does not name, as stored (state §0.395)
                 });
                 // A name or title the file fills, on their deals too (state §0.391).
                 const refilled = new Set(data.filter(d => ['firstName', 'lastName', 'title'].some(k => k in d)).map(d => d.id));
@@ -272,13 +275,15 @@ export const handler = async (event) => {
             if (refusal) return refusal;
             const clean = sanitize({ ...target, ...data });
             if (owner.write) Object.assign(clean, owner.write);
-            const { id, ...updateData } = clean;
             // Each link it names anew is one of this org's; one the contact already holds is not asked
             // again (state §0.199).
             const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);
             if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field }) };
             Object.assign(clean, linked.set);
-            Object.assign(updateData, linked.set);
+            // Only the keys the body names (a link decided is one of them) and the owner decided are written (state §0.395; guide §18b125): the rest of the row as
+            // read put a contact back on the account another member had just merged away, or under their old name.
+            const written = new Set([...Object.keys(data), ...Object.keys(owner.write || {})]);
+            const updateData = Object.fromEntries(Object.entries(clean).filter(([k]) => k !== 'id' && written.has(k)));
             const mine = await ownerWriteFilter({ table: contacts, entity: 'contact', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
             // An update, never an upsert (state §0.389): a contact deleted since the read is a 404, not written again.
             const [upserted] = await db.update(contacts).set({ ...updateData, updatedAt: new Date() })
@@ -327,19 +332,33 @@ export const handler = async (event) => {
             // A contact on an open deal is kept (state §0.178; Jeff: "Block it") — the deal
             // would name a contact that is gone. Asked here as well as on the screen: a rep's
             // screen holds only the deals the rep may see, so the refusal names no deal.
-            const [target] = await db.select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName })
+            const [target] = await db.select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, stamp: stampAsRead(contacts) })
                 .from(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId)));
             if (target && await openDealNamingContact(orgId, target)) {
-                return openDealRefusal(headers, 'This contact is on an open deal. Take them off the deal, or close it, before deleting.');
+                return openDealRefusal(headers, ON_OPEN_DEAL);
             }
             // .returning() rather than a bare delete: a hard delete destroys the
             // audit trail's subject, so the row has to be captured in the same
             // statement that removes it. An id alone cannot be resolved back to a
             // name once the record is gone.
             const mine = await ownerWriteFilter({ table: contacts, entity: 'contact', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const [deletedRow] = await db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))
+            // One batch (state §0.395): the contact held as read — a merge into them that landed since the check handed them that one's
+            // deals — still the caller's to delete and not merged away; then no open deal naming them by id since; then the delete.
+            const held = [...ownerClaim(contacts, id, orgId, and(mine, notMerged(contacts), stampStill(contacts, target?.stamp))), noOpenDealNaming(orgId, id)];
+            const erase = db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))
                 // the row as stored, its created date as text too — the Undo puts that back (state §0.317)
                 .returning({ ...getTableColumns(contacts), createdAtText: createdAtTextOf(contacts) });
+            let deletedRow = null;
+            try {
+                [deletedRow] = (await db.batch([...held, erase])).at(-1);
+            } catch (e) {
+                if (!batchLost(e)) throw e;
+                const [now] = await db.select().from(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)));
+                if (now) {   // still the caller's to delete: the deal a merge handed them, else in words; not, the answers below
+                    if (await openDealNamingContact(orgId, now)) return openDealRefusal(headers, ON_OPEN_DEAL);
+                    return { statusCode: 409, headers, body: JSON.stringify({ error: 'This contact changed while this delete was made — nothing was deleted. Try again.', code: 'stale' }) };
+                }
+            }
             // An unknown id used to return success:true. It deleted nothing. Nor, since §0.275, a row reassigned since the
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return (await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable })) || await missedWrite({ table: contacts, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // merged since the check (state §0.282): refused as merged   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)

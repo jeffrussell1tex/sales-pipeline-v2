@@ -49,7 +49,7 @@ test('THE GUARD: the contacts DELETE refuses a merged-away contact — after the
         'if (mergedAway) return mergedAway;',
         'if (target && await openDealNamingContact(orgId, target)) {',
         // moved in §0.317: the delete answers its columns and the created date as text, on its next line
-        'const [deletedRow] = await db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))',
+        'const erase = db.delete(contacts).where(and(eq(contacts.id, id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))',
         "if (!deletedRow) return (await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable })) || await missedWrite({ table: contacts, id, orgId, headers,",
         "await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId }));");
 });
@@ -61,14 +61,15 @@ test('THE GUARD: the accounts DELETE refuses a merged-away account — after the
         "const mergedAway = await mergedDeleteRefusal({ kind: 'account', id, orgId, headers });",
         'if (mergedAway) return mergedAway;',
         'const { deal: holding = null, ties = [] } = target ? await openDealOfAccount(orgId, target) : {};',   // moved in §0.383: the ties beside it
-        'const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));',
-        'batched = await db.batch([...held, ...claim,',   // moved in §0.383: a twin a deal was let go by held first
+        'const claim = ownerClaim(accounts, id, orgId, and(notMerged(accounts), stampStill(accounts, target.stamp)));',
+        'const opening = [treeLock(orgId), ...held, ...claim, noOpenDealOn(orgId, id)];',   // §0.395: the org's tree lock first, and no open deal by id last
+        'batched = await db.batch([...opening,',
         // moved in §0.316, §0.383: the delete answers its columns and the created date as text
         'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), parentTier: parentTierOf(orgId), createdAtText: createdAtTextOf(accounts) }),',   // its parent's tier too since §0.389
         '} catch (e) {',
-        'if (!claimRefused(e)) throw e;',
+        'if (!batchLost(e)) throw e;',
         "return (await mergedDeleteRefusal({ kind: 'account', id, orgId, headers })) || { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };",
-        'const [gone, ...written] = batched.slice(held.length + claim.length);');   // moved in §0.383: the lift answers the sub-accounts
+        'const [gone, ...written] = batched.slice(opening.length);');   // moved in §0.383: the lift answers the sub-accounts
 });
 
 test('THE GUARD: dbWrite hands on the refusal\'s code; each delete hook reads its list again on a merged refusal and never puts the stale row back', () => {

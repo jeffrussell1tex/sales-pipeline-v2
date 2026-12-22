@@ -764,6 +764,8 @@ export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? 
 // A row as read, by its last edit as text (state §0.277; as a merge's claim — merge.mjs stamped): a batch's first
 // statement when what it writes was decided on a read — the row, in this org, unchanged since, locked for the batch —
 // else the whole batch aborts (1 / 0: 22012). `stamp` is the read's `${table.updatedAt}::text`.
+export const stampAsRead = (table) => sql`${table.updatedAt}::text`;   // the column a read names it by
+export const stampStill = (table, stamp) => sql`${table.updatedAt}::text is not distinct from ${stamp ?? null}`;   // …as one condition of a claim (state §0.395)
 export const rowAsRead = (table, id, orgId, stamp) => db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${table.updatedAt}::text = ${stamp} for update) select 1 / count(*) from c`);
 
 // A row locked for the rest of the batch, and nothing asked of it (state §0.295): of two batches that open with it the
@@ -772,6 +774,10 @@ export const rowLock = (table, id, orgId) => db.execute(sql`select ${table.id} f
 
 // Whether a batch was refused by its claim (ownerClaim) — the code the abort carries, on the error or its cause.
 export const claimRefused = (e) => String(e?.cause?.code || e?.code || '') === '22012';
+
+// …or lost to a write racing it: a stricter isolation level's conflict (40001) or a deadlock (40P01). Nothing landed either
+// way, as a merge's batch reads them (merge.mjs mergeBatch) — an account's save and its delete answered a 500 (state §0.395).
+export const batchLost = (e) => claimRefused(e) || ['40001', '40P01'].includes(String(e?.cause?.code || e?.code || ''));
 
 // ── First sign-in provisioning (state §0.108) ────────────────────────────────
 //

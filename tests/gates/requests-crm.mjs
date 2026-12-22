@@ -94,6 +94,16 @@ const twins = [
         execute: (op) => { if (/\bl\.id = /.test(op.sql().text)) throw Object.assign(new Error('division by zero'), { code: '22012' }); return []; } },
 ];
 
+// A place judged on the org's accounts, asked again in the batch (state §0.395; _links.mjs placeStill): changed twice, a move, a
+// create under a parent and an import are refused in words. And a contact a merge hands an open deal is kept.
+const lost = (re) => (op) => { if (re.test(op.sql().text)) throw Object.assign(new Error('division by zero'), { code: '22012' }); return []; };
+const places = [
+    { what: 'a move whose accounts changed meanwhile (§0.395)', method: 'PUT', body: { id: 'x1', parentAccountId: 'x2' } },
+    { what: 'a create under an account that changed meanwhile (§0.395)', method: 'POST', body: { id: 'n1', name: 'New Site', parentAccountId: 'x2' } },
+    { what: 'an import under an account that changed meanwhile (§0.395)', method: 'POST', body: [{ id: 'n1', name: 'New Site', parentAccountId: 'x2' }] },
+].map((r) => ({ ...r, rows: { users, accounts: [own(account), { ...own(account), id: 'x2', name: 'Shell' }] }, userId, execute: lost(/^with r as /) }));
+const handed = [{ what: 'a delete of a contact a merge handed an open deal meanwhile (§0.395)', method: 'DELETE', qs: { id: 'x1' }, rows: (op) => ({ users, contacts: [own(contact)] }[op.table] || []), userId, execute: lost(/"contact_ids" @> /) }];
+
 // A record merged away is never saved over (state §0.389): a stale tab's save refused 409 merged — nothing written — its
 // import's Overwrite leaving it out; one whose survivor is hidden from a rep unnamed; one merged since the check refused by the
 // write's own claim; and a delete's Undo puts one back merged away, the mark asked of this org's merge log in the insert.
@@ -114,7 +124,7 @@ export const REQUESTS = {
     // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
     // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
     accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account),
-        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...twins, ...mergedAway('accounts', account)],
+        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...twins, ...mergedAway('accounts', account), ...places],
     activities: [...requests('activities', activity, { notes: 'Left a message' }), ...authors],
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
@@ -122,7 +132,7 @@ export const REQUESTS = {
         // A new name on the deals they are on (state §0.391): the single save's, and an Overwrite's.
         ...[{ id: 'x1', lastName: 'Leigh' }, [{ id: 'x1', lastName: 'Leigh' }]].map((body) => ({ what: `${Array.isArray(body) ? 'an Overwrite' : 'a save'} that gives a contact another name (§0.391)`, method: 'PUT', body, userId,
             rows: (op) => ({ users, opportunities: [{ id: 'o1', contactIds: ['x1'], contacts: 'Ann Lee' }], contacts: [op.kind !== 'select' || globalThis.__gates.ops.some((o) => o.kind === 'insert' && o.table === 'contacts') ? { ...own(contact), lastName: 'Leigh' } : own(contact)] }[op.table] || []) })),
-        ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...mergedAway('contacts', contact)],
+        ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...mergedAway('contacts', contact), ...handed],
     tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }), ...picks('tasks', task),
         // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.
         { what: "a delete's Undo of a task whose owner is deactivated", method: 'POST', body: { id: 'n1', title: 'Call', restore: true, ownerId: 'usr_dee', assignedTo: 'Dee Crm1' },

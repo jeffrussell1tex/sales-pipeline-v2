@@ -35,7 +35,7 @@
 //   deeper down (liftedBelow: legacy rows alone) is not put back, nor a row's created date, its
 //   merge mark or its last-edited time.
 // - A move that makes an account a site (sitesMade) hands the deals on it — by id; by name only
-//   where no other account has the name — up to the account it then stands under, Site Name
+//   where no other live account has the name — up to the account it then stands under, Site Name
 //   the site (D22: "Move them up") — accounts.mjs.
 // - A walk up a chain stops at a loop already in the data, and after PARENT_WALK steps — but
 //   a restore's loop check, which walks the whole chain; a walk down a branch visits each
@@ -299,6 +299,23 @@ export function placeAccount(rows, { selfId = null, selfName = '', parentId = nu
     return { tiers: moved.tiers };
 }
 
+// The accounts a placement rests on (state §0.395): the parent and every account above it — and, for an account the
+// list holds (a move, a restore over its own sub-accounts), itself and every account under it — each as read. The write
+// it decided lands only while they stand so (placeStill, _links.mjs): two members' moves in one second, or a move and a
+// merge's Undo, put an account under a site or closed a loop neither had seen. parentIds: a create's or a move's one, or an
+// import's many. { rows: [{ id, parent, tier, merged }], branch: [ids] } — branch, the ids nothing else may stand under.
+export function placeRests(accounts, { selfId = null, parentIds = [] } = {}) {
+    const list = rowsOf(accounts);
+    const byId = new Map(list.map((a) => [a.id, a]));
+    const branch = selfId && byId.has(selfId) ? branchOf(selfId, childrenOf(list), new Set([selfId])).map((n) => n.id) : [];
+    const ids = new Set(branch);
+    for (const p of parentIds) {
+        const seen = new Set();   // a loop already in the data ends the walk
+        for (let row = byId.get(p); row && !seen.has(row.id); row = byId.get(row.parentAccountId)) { seen.add(row.id); ids.add(row.id); }
+    }
+    return { rows: [...ids].map((id) => byId.get(id)).map((a) => ({ id: a.id, parent: a.parentAccountId ?? null, tier: a.accountTier ?? null, merged: isMergeArchived(a) })), branch };
+}
+
 // A bulk create's rows placed by the single save's rule (state §0.215 — batch 3a; guide §18b105): each new row's
 // parent checked by placeAccount over the org's accounts AND the batch's own new rows as they will stand, parents
 // first (parentsFirst), so a row may stand under another row of the batch at any depth — never under a site, never
@@ -530,24 +547,23 @@ export function movedSinceDelete(selfName) {
 // D22 (Jeff, 11 Oct: "Move them up"): the accounts a move makes sites — the moved account, or
 // one under it, whose stored tier was not 'site' and whose tier in `tiers` is — each with the
 // account it then stands under. accounts.mjs moves up the deals a move would leave on such a
-// site — by id; by name only where no other account has the name (alone, below) — to that
-// account, under its name, Site Name the site, in the same write. selfId,
-// selfName, parentId: the account moved, its name as saved, its new parent (the others keep
-// theirs). [{ id, name, storedName, alone, parentId, parentName }] in the list's order: name,
-// the site's as saved; storedName, the one a deal saved by name alone carries; alone, no other
-// row of the list has that stored name — a deal with no id is the site's by name only then
-// (UKG's "Shell - Port Allen" twins: neither's by name).
-export function sitesMade(accounts, tiers, { selfId = null, selfName = '', parentId = null } = {}) {
+// site — by id; by name only where no other live account has the name (alone, below) — to that
+// account, under its name, Site Name the site, both read in the write itself (accounts.mjs
+// dealLifts, state §0.395). selfId, parentId: the account moved, its new parent (the others keep
+// theirs). [{ id, storedName, alone, parentId }] in the list's order: storedName, the one a deal
+// saved by name alone carries; alone, the site is
+// live and no other live row of the list has that stored name — a deal with no id is the site's by
+// name only then (UKG's "Shell - Port Allen" twins: neither's by name). One merged away before keeps
+// its name and holds no deal by it: the app reads such a deal as the live one's (state §0.395).
+export function sitesMade(accounts, tiers, { selfId = null, parentId = null } = {}) {
     if (!tiers) return [];
     const list = rowsOf(accounts);
-    const byId = new Map(list.map((a) => [a.id, a]));
-    const nameOf = (id) => (id === selfId && selfName ? selfName : byId.get(id)?.name || '');
     return list
         .filter((a) => tiers.get(a.id) === 'site' && a.accountTier !== 'site')
         .map((a) => {
             const up = (a.id === selfId ? parentId : a.parentAccountId) || null;
             const storedName = a.name || '';
-            return { id: a.id, name: nameOf(a.id), storedName, alone: !list.some((b) => b.id !== a.id && (b.name || '') === storedName), parentId: up, parentName: up ? nameOf(up) : '' };
+            return { id: a.id, storedName, alone: !isMergeArchived(a) && !list.some((b) => b.id !== a.id && !isMergeArchived(b) && (b.name || '') === storedName), parentId: up };
         })
         .filter((s) => s.parentId);
 }

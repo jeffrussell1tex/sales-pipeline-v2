@@ -223,8 +223,8 @@ test('server: contacts.mjs refuses a contact on an open deal — after its gates
     const del = between(src, "if (event.httpMethod === 'DELETE') {", "return { statusCode: 405");
     const check = del.indexOf('if (target && await openDealNamingContact(orgId, target)) {');
     assert.ok(del.includes('if (forbiddenDel) return forbiddenDel;') && check > del.indexOf('if (forbiddenDel) return forbiddenDel;'), 'after the ownership check');
-    assert.ok(check < del.indexOf('const [deletedRow] = await db.delete(contacts)'), 'before the delete');
-    assert.ok(del.includes("return openDealRefusal(headers, 'This contact is on an open deal. Take them off the deal, or close it, before deleting.');"), 'names no deal — a rep may not see it');
+    assert.ok(del.includes('const erase = db.delete(contacts)') && check < del.indexOf('const erase = db.delete(contacts)'), 'before the delete');
+    assert.ok(src.includes("const ON_OPEN_DEAL = 'This contact is on an open deal. Take them off the deal, or close it, before deleting.';") && del.includes('return openDealRefusal(headers, ON_OPEN_DEAL);'), 'names no deal — a rep may not see it');
     const clear = del.indexOf('if (await openDealNamingAnyContact(orgId, everyone)) {');
     assert.ok(del.includes("const forbidden = requireRole(auth, ['Admin'], headers);") && clear > del.indexOf("const forbidden = requireRole(auth, ['Admin'], headers);") && clear < del.indexOf('const deleted = await db.delete(contacts).where(eq(contacts.orgId, orgId))'), 'the clear too');
 });

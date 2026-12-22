@@ -237,8 +237,8 @@ test('THE GUARD: accounts.mjs places a bulk create by placeBulkRows before anyth
     assert.ok(post.includes('const repeated = [...new Set(batchIds.filter((id, k) => batchIds.indexOf(id) !== k))];'));
     assert.ok(post.indexOf("if (repeated.length) return { statusCode: 400, headers, body: JSON.stringify({ error: 'A row id is sent twice in one batch.', field: 'id', ids: repeated }) };") >= 0 && post.includes('if (repeated.length) return') && post.indexOf('if (repeated.length) return') < post.indexOf('const parents = await checkBulkLinks('), 'an id twice refuses the batch before anything is read (the review of 3a)');
     const at = (t) => { const i = post.indexOf(t); assert.ok(i >= 0, `missing: ${t.slice(0, 70)}`); return i; };
-    assert.ok(at('const placed = placeBulkRows(data.some(d => d.parentAccountId) ? await orgTreeOf(orgId) : [], data, newIds);') > at('if (parents.error) return'), 'after the parents are known to be live rows of this org');
-    assert.ok(at("if (placed.error) return { statusCode: placed.status, headers, body: JSON.stringify({ error: placed.error, field: 'parentAccountId', ids: placed.ids }) };") < at('const result = await bulkInsert('), 'refused whole, naming its rows, before the insert');
+    assert.ok(at('const tree = data.some(d => d.parentAccountId) ? await orgTreeOf(orgId) : [];\n                const placed = placeBulkRows(tree, data, newIds);') > at('if (parents.error) return'), 'after the parents are known to be live rows of this org');
+    assert.ok(at("if (placed.error) return { statusCode: placed.status, headers, body: JSON.stringify({ error: placed.error, field: 'parentAccountId', ids: placed.ids }) };") < at('result = await bulkInsert('), 'refused whole, naming its rows, before the insert');
     assert.ok(post.includes('const clean = { ...sanitize(d), ...(placed.tiers.has(d.id) ? { accountTier: placed.tiers.get(d.id) } : {}) };'), "the rule's tier, never sanitize's business unit");
     const putAt = s.indexOf('// Bulk update — body is an array.');
     const put = s.slice(putAt, s.indexOf("if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };", putAt));
@@ -532,7 +532,7 @@ test("THE GUARD (state §0.216, §0.217, §0.369): the four bulk creates decide 
         const answer = 'const ownerRefusal = ownerAnswer(owners, headers);\n                if (ownerRefusal) return ownerRefusal;';
         assert.ok(post.includes(ask), `${file}: every row asked, the RAW rows, its gate`);
         assert.ok(post.includes(answer) && post.indexOf(ask) < post.indexOf(answer) && post.includes(check) && post.indexOf(answer) < post.indexOf(check), `${file}: refused whole before the check answers`);
-        assert.ok(post.includes('const result = await bulkInsert(') && post.indexOf(check) < post.indexOf('const result = await bulkInsert('), `${file}: before anything is written`);
+        assert.ok(post.includes('result = await bulkInsert(') && post.indexOf(check) < post.indexOf('result = await bulkInsert('), `${file}: before anything is written`);
         assert.ok(post.includes('...owners.decided.get(d.id).write'), `${file}: each row written with its own decision`);
     }
     assert.ok(read('netlify/functions/opportunities.mjs').includes("const keyed = rowsWithOwners(partialRows(staged.rows, sanitize, priors), owners.decided, priors, 'opportunity');"));   // moved in §0.365: the owners as the rule decided

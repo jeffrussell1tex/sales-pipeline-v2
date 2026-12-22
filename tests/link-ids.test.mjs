@@ -272,7 +272,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     assert.ok(c.includes('const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };'), 'E2: the survivor is what is stored');
     assert.ok(at(c, 'if (forbiddenPut) return forbiddenPut;', 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);'));
     assert.ok(at(c, 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);', 'const [upserted] = await db.update(contacts)'));
-    assert.ok(c.includes('Object.assign(clean, linked.set);\n            Object.assign(updateData, linked.set);'));
+    assert.ok(c.includes('Object.assign(clean, linked.set);\n'));
     const a = fn('activities');
     assert.ok(a.includes('const linked = await checkLinks(ACTIVITY_LINKS, data, null, orgId);'));
     assert.ok(at(a, 'if (forbiddenPut) return forbiddenPut;', 'const linked = await checkLinks(ACTIVITY_LINKS, data, target, orgId);'));
@@ -365,7 +365,7 @@ test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anyt
     assert.ok(ac.includes('const taken = new Set((await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.orgId, orgId), inArray(accounts.id, batchIds)))).map(r => r.id));'));
     assert.ok(ac.includes('const newIds = new Set(batchIds.filter(id => !taken.has(id)));'));
     assert.ok(ac.includes("const parents = await checkBulkLinks(PARENT_LINK, data, orgId, { also: { kind: 'account', ids: newIds } });"), "a create's parent may be one of the batch's own new rows");
-    assert.ok(inOrder(ac, 'const result = await bulkInsert({ table: accounts, rows, orgId });', 'if (result.failed.length) {',   // repointed §0.369: the rows carry their decided owners
+    assert.ok(inOrder(ac, 'result = await bulkInsert({ table: accounts, rows, orgId, ', 'if (result.failed.length) {',   // repointed §0.369: the rows carry their decided owners
         'const swept = await clearStrayLinks(orgId, new Map([[accounts, result.insertedIds]]));', 'result.linksCleared = swept.cleared;',
         'if (swept.failed.length) result.linksNotChecked = swept.failed;'),
         'a parent row that did not land leaves no link to it, and the answer says so');

@@ -522,6 +522,7 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
     const undoOps = between(g, 'export function undoOps(', 'export const undoBatch = ');
     assert.equal(between(undoOps, ind(4, 'const ops = [\n'), ind(4, '];\n')), [
         ind(4, 'const ops = ['),
+        ind(8, "...(kind === 'account' ? [treeLock(orgId)] : []),   // state §0.395"),
         ind(8, "writesItsRow(db.update(mergeLog).set({ status: 'reversed', reversedAt: now })"),
         ind(12, ".where(and(eq(mergeLog.id, log.id), eq(mergeLog.orgId, orgId), eq(mergeLog.status, 'merged')))"),
         ind(12, '.returning({ id: mergeLog.id })),'),

@@ -123,6 +123,20 @@ export const stagesStill = (orgId, asRead) => (asRead === undefined ? [] : asRea
     ? [stagesLock(orgId), db.execute(sql`select 1 / (case when exists (select 1 from ${settings} where ${settings.orgId} = ${orgId}) then 0 else 1 end)`)]
     : [db.execute(sql`with s as (select ${settings.id} from ${settings} where ${settings.orgId} = ${orgId} and ${STAGES_TEXT} = ${asRead} for share) select 1 / count(*) from s`)]);
 
+// Where the org's accounts stand (state §0.395; the batch plan's step 50). A merge, its Undo, a delete, a move and a create
+// under a parent each decide on the org's accounts as read, then write: two at once could each be right and together leave an
+// account under a site, or a loop. Their batches open with one lock of the org's — before a name's lock and any claim, so two
+// of them queue, never deadlock — and a move, a restore or a create then asks, in a statement of its own, that every account it was
+// judged on (accountParent.js placeRests) still stands as read, and that nothing else came to stand under the branch it moves:
+// else the batch aborts (1 / 0: 22012, claimRefused) and nothing lands.
+export const treeLock = (orgId) => db.execute(sql`select pg_advisory_xact_lock(hashtext(${`accountTree:${orgId}`}))`);
+export const placeStill = (orgId, { rows, branch }) => {
+    const read = JSON.stringify(rows);
+    return [treeLock(orgId), db.execute(sql`with r as (select * from jsonb_to_recordset(${read}::jsonb) as r(id text, parent text, tier text, merged boolean)) select 1 / (case when (select count(*) from ${accounts}, r where ${accounts.orgId} = ${orgId} and ${accounts.id} = r.id and ${accounts.parentAccountId} is not distinct from r.parent and ${accounts.accountTier} is not distinct from r.tier and (${accounts.mergeArchived} is true) = r.merged) = ${rows.length}${branch.length
+        ? sql` and not exists (select 1 from ${accounts} where ${accounts.orgId} = ${orgId} and ${inArray(accounts.parentAccountId, branch)} and ${accounts.id} not in (select r.id from r))`
+        : sql``} then 1 else 0 end)`)];
+};
+
 // One account of a name (state §0.378; Jeff, 15 Dec, Q22: "A"; guide §18b192). A create or a rename to a name another live
 // account of the org has is refused: `accountNameTwin` reads it first (a decision read — a failure throws, never "none",
 // §0.292), and the write's batch opens with `accountNameStill`: the name's lock, then the check again — two creates of one

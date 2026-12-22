@@ -529,20 +529,25 @@ test("a delete's Undo re-sends what the server answered, never the screen's copi
 test('D22: the accounts a move makes sites, each with the account it then stands under — the moved one or one under it; a site that stays a site, a clear, a create are none; a name another account shares is no one\'s by name', () => {
     // Dow under Shell: Dow a unit, Dow's unit a site — its deals go up to Dow
     const dow = placeAccount(UKG, { selfId: 'd', selfName: 'Dow', parentId: 'k', branch: true });
-    assert.deepEqual(sitesMade(UKG, dow.tiers, { selfId: 'd', selfName: 'Dow', parentId: 'k' }), [{ id: 'db', name: 'Dow Olefins', storedName: 'Dow Olefins', alone: true, parentId: 'd', parentName: 'Dow' }]);
-    assert.deepEqual(sitesMade(UKG, dow.tiers, { selfId: 'd', selfName: 'Dow Chemical', parentId: 'k' })[0].parentName, 'Dow Chemical', 'the account above as this save names it');
+    assert.deepEqual(sitesMade(UKG, dow.tiers, { selfId: 'd', parentId: 'k' }), [{ id: 'db', storedName: 'Dow Olefins', alone: true, parentId: 'd' }]);
     // the moved account itself made a site: under UKG's unit twin, renamed in the same save
     const lg = placeAccount(UKG, { selfId: 'lg', selfName: 'Shell Legacy Co', parentId: 'u', branch: true });
     assert.equal(lg.tiers.get('lg'), 'site');
-    assert.deepEqual(sitesMade(UKG, lg.tiers, { selfId: 'lg', selfName: 'Shell Legacy Plant', parentId: 'u' }), [{ id: 'lg', name: 'Shell Legacy Plant', storedName: 'Shell Legacy Co', alone: true, parentId: 'u', parentName: 'Shell - Port Allen' }], 'Site Name the name it is saved under; a deal saved by name alone carries the stored one');
+    assert.deepEqual(sitesMade(UKG, lg.tiers, { selfId: 'lg', parentId: 'u' }), [{ id: 'lg', storedName: 'Shell Legacy Co', alone: true, parentId: 'u' }], 'a deal saved by name alone carries the stored one');
     // a unit sharing UKG's twins' name made a site: no deal is its by name
     const twin = { id: 'u3', name: 'Shell - Port Allen', accountTier: 'business_unit', parentAccountId: 'd' };
     const withTwin = [...UKG, twin];
     const moved = placeAccount(withTwin, { selfId: 'u3', selfName: 'Shell - Port Allen', parentId: 'u', branch: true });
-    assert.deepEqual(sitesMade(withTwin, moved.tiers, { selfId: 'u3', selfName: 'Shell - Port Allen', parentId: 'u' }).map((s) => [s.id, s.alone]), [['u3', false]]);
+    assert.deepEqual(sitesMade(withTwin, moved.tiers, { selfId: 'u3', parentId: 'u' }).map((s) => [s.id, s.alone]), [['u3', false]]);
+    // A namesake merged away before holds no deal by the name: the live one's deals with no id go up too. And a merged-away
+    // account under the one moved, made a site itself, claims none — the app reads such a deal as the live one's (§0.395).
+    const oldTwin = withTwin.map((a) => (a.id !== 'u3' && a.name === 'Shell - Port Allen' ? { ...a, mergeArchived: true, mergedIntoId: 'u3' } : a));
+    assert.deepEqual(sitesMade(oldTwin, moved.tiers, { selfId: 'u3', parentId: 'u' }).map((s) => [s.id, s.alone]), [['u3', true]], 'REGRESSION: a deal with no link stays named after the site, when only a merged-away account shares the name');
+    const goneKid = UKG.map((a) => (a.id === 'db' ? { ...a, mergeArchived: true, mergedIntoId: 'k' } : a));
+    assert.deepEqual(sitesMade(goneKid, dow.tiers, { selfId: 'd', parentId: 'k' }).map((s) => [s.id, s.alone]), [['db', false]], 'REGRESSION: a merged-away account takes the live one\'s deals up to its own old parent');
     // none: a site moved between accounts stays a site; a clear makes an account; no tiers
     const siteMoved = placeAccount(UKG, { selfId: 's', selfName: 'Shell - Port Allen', parentId: 'd', branch: true });
-    assert.deepEqual(sitesMade(UKG, siteMoved.tiers, { selfId: 's', selfName: 'Shell - Port Allen', parentId: 'd' }), [], 'a site already: nothing made');
+    assert.deepEqual(sitesMade(UKG, siteMoved.tiers, { selfId: 's', parentId: 'd' }), [], 'a site already: nothing made');
     assert.deepEqual(sitesMade(UKG, placeAccount(UKG, { selfId: 'u', parentId: null, branch: true }).tiers, { selfId: 'u', parentId: null }), []);
     assert.deepEqual(sitesMade(UKG, null), []);
     assert.deepEqual(sitesMade(undefined, dow.tiers), []);
@@ -667,7 +672,7 @@ test('useAccounts: a new account under a parent takes the lowest tier above it; 
 test("accounts.mjs: a parent is checked against THIS org's rows when a create names one and when a save moves it — after the ownership check, before the write; the tiers fit, written to this org's rows only and handed back; a save that leaves the parent keeps the stored tier", () => {
     const src = read('netlify/functions/accounts.mjs');
     assert.ok(src.includes("import { eq, asc, and, or, isNull, inArray, sql, getTableColumns } from 'drizzle-orm';"));   // moved in §0.316: the created date as text
-    assert.ok(src.includes("import { placeAccount, placeBulkRows, restorePlace, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';"));
+    assert.ok(src.includes("import { placeAccount, placeBulkRows, restorePlace, placeRests, liftedBelow, tierChanges, sitesMade, movedSinceDelete } from '../../src/utils/accountParent.js';"));
     assert.ok(src.includes('    rekeyBulkOwners, ambiguousOwnerResponse,\n    ownerDecided, ownersDecided, ownerAnswer,'),   // repointed §0.369: stampOwnerIds gone, the import's rows by the rule
         "J6: a restore's owner is read in this org's roster (the owner rule, §0.365)");
     const rule = between(src, "// ── An account's parent and tier", 'export const handler');
@@ -679,7 +684,7 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(!write.includes('await '), 'never written on their own');
     // D22: the deals of an account a move makes a site, up to the account above, in this org
     const lifts = between(src, 'const dealLifts = (orgId, made) => made.map((s) => db.update(opportunities)', '.returning({');
-    assert.ok(lifts.includes('.set({ accountId: s.parentId, account: s.parentName, site: s.name, updatedAt: new Date() })'), 'the account above, its name, Site Name the site');
+    assert.ok(lifts.includes('.set({ accountId: s.parentId, account: nameNow(orgId, s.parentId), site: nameNow(orgId, s.id), updatedAt: new Date() })'), 'the account above, its name, Site Name the site');
     assert.ok(lifts.includes('.where(and(eq(opportunities.orgId, orgId), s.alone'), "this org's deals only");
     assert.ok(lifts.includes('? or(eq(opportunities.accountId, s.id), and(isNull(opportunities.accountId), eq(opportunities.account, s.storedName)))'), 'by its id, or by its name where a deal has none');
     assert.ok(lifts.includes(': eq(opportunities.accountId, s.id)))'), 'a name another account shares: by id only');
@@ -688,8 +693,8 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(src.includes('    if (forbidden) return forbidden;\n') && src.indexOf("const mayRestore = userRole === 'Admin';") > src.indexOf('    if (forbidden) return forbidden;\n'), 'beside the write gate');
     const post = between(src, '// Single insert', "if (event.httpMethod === 'PUT') {");
     assert.ok(post.includes('const placed = data.restore === true && mayRestore\n'), "a delete's Undo posts the stored row back marked a restore — an Admin's; anyone else's marked POST is placed as any create");
-    assert.ok(post.includes('? restorePlace(await orgTreeOf(orgId), { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: asked.accountTier, parentTierThen: data.parentTier })'), "restored: the parent and tier as stored, checked for the org, loops and a site over accounts — the org's rows read whatever the parent (J1)");
-    assert.ok(post.includes(': placeAccount(asked.parentAccountId ? await orgTreeOf(orgId) : [], { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: data.accountTier });'), 'a create: the tier the body asks for, kept where it fits');
+    assert.ok(post.includes('? restorePlace(tree, { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: asked.accountTier, parentTierThen: data.parentTier })'), "restored: the parent and tier as stored, checked for the org, loops and a site over accounts — the org's rows read whatever the parent (J1)");
+    assert.ok(post.includes(': placeAccount(tree, { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: data.accountTier });'), 'a create: the tier the body asks for, kept where it fits');
     assert.ok(post.includes('            if (placed.error) return refusedPlace(placed, headers);\n            const territoryAssign = data.restore === true && mayRestore ? null : await resolveTerritory(orgId, sanitize(data));'), 'refused before anything is written; a restore meets no territory rule (J6)');
     // Moved in §0.316: the restore row carries the created date its delete answered, as text, held to now.
     // Moved in §0.365: the owner by the one rule — a restore's by id as stored (any status), a create's an active member.
@@ -697,16 +702,16 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(post.includes('{ ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}), ...owner.write }'), "the rule's tier, never the body's unchecked");
     const put = between(src, 'const clean = sanitize({ ...prior, ...data });', "if (event.httpMethod === 'DELETE') {");
     const owned = put.indexOf('if (forbiddenPut) return forbiddenPut;');
-    const move = put.indexOf('if ((clean.parentAccountId || null) !== (prior.parentAccountId || null)) {');
+    const move = put.indexOf('} else if (moving) {');   // repointed §0.395: one ask, a restore's or a move's
     assert.ok(owned > 0 && move > owned, 'after the ownership check: a caller who may not save learns nothing of the parent');
     const marked = put.indexOf('            const marked = data.restore === true && mayRestore && data.parentAccountId;\n');
-    const refusedMoved = put.indexOf("            if (marked && prior.parentAccountId) return refusedPlace({ status: 409, error: movedSinceDelete(clean.name) }, headers);\n");
+    const refusedMoved = put.indexOf("            if (marked && (prior.parentAccountId || tree.find((a) => a.id === clean.id)?.parentAccountId)) return refusedPlace({ status: 409, error: movedSinceDelete(clean.name) }, headers);\n");
     const restore = put.indexOf('            const restored = marked\n                ? restorePlace(');
-    assert.ok(marked > owned && refusedMoved > marked && restore > refusedMoved && restore < move, "a restore — an Admin's mark, the body naming a parent (J1) — after the ownership check too, before a move is asked; one for a row that has a parent now, moved by another session since the delete, refused 409 before the org's rows are read or anything is written (L2: the Undo never runs as a move)");
-    assert.ok(put.includes('                ? restorePlace(await orgTreeOf(orgId), { selfId: clean.id, selfName: clean.name, parentId: clean.parentAccountId, tier: clean.accountTier })\n                : null;\n'), "the parent and tier as sent, checked for the org, loops and a site over accounts; nothing re-fitted, no deal moved");
-    assert.ok(put.includes("                : null;\n            if (restored) {\n                if (restored.error) return refusedPlace(restored, headers);\n            } else if ((clean.parentAccountId"), 'a refused restore answers; one taken is written as sent — nothing re-fitted, and no deal moved: K1, a site put back keeps its deals, whenever they came onto it');
+    assert.ok(marked > owned && refusedMoved > marked && restore > refusedMoved && restore < move, "a restore — an Admin's mark, the body naming a parent (J1) — after the ownership check too, before a move is asked; one for a row that has a parent now, moved by another session since the delete, refused 409 before anything is written (L2: the Undo never runs as a move)");
+    assert.ok(put.includes('                ? restorePlace(tree, { selfId: clean.id, selfName: clean.name, parentId: clean.parentAccountId, tier: clean.accountTier })\n                : null;\n'), "the parent and tier as sent, checked for the org, loops and a site over accounts; nothing re-fitted, no deal moved");
+    assert.ok(put.includes("                : null;\n            if (restored) {\n                if (restored.error) return refusedPlace(restored, headers);\n            } else if (moving) {"), 'a refused restore answers; one taken is written as sent — nothing re-fitted, and no deal moved: K1, a site put back keeps its deals, whenever they came onto it');
     assert.ok(!put.includes('openDealOfAccount(') && !src.includes('heldOpen'), 'K1: a save reads no open deal — the restore moves none (the delete alone reads them, to keep an account an open deal holds)');
-    assert.ok(put.includes('made = sitesMade(tree, placed.tiers, { selfId: clean.id, selfName: clean.name, parentId: clean.parentAccountId });'), 'a move: the accounts it makes sites (D22)');
+    assert.ok(put.includes('made = sitesMade(tree, placed.tiers, { selfId: clean.id, parentId: clean.parentAccountId });'), 'a move: the accounts it makes sites (D22)');
     assert.ok(put.includes('const territoryAssignPut = restored ? null : await resolveTerritory(orgId, clean);'), 'J6: a restore taken meets no territory rule — the row comes back as stored; any other save meets them as before');
     assert.ok(move < put.indexOf('const mergedPut = { ...clean, ...(territoryAssignPut || {}) };'), 'before the row is built');
     assert.ok(put.includes('const placed = placeAccount(tree, { selfId: clean.id, selfName: clean.name, parentId: clean.parentAccountId, tier: data.accountTier, branch: true });'), "the body's tier first, then the stored one (D21)");
@@ -714,28 +719,28 @@ test("accounts.mjs: a parent is checked against THIS org's rows when a create na
     assert.ok(put.includes('            } else {\n                clean.accountTier = sanitize(prior).accountTier;\n            }'), "the parent as stored: the tier as stored, whatever the body says (a screen loaded before another session's move)");
     // Moved pin (§0.275): a rep's batch opens with its owner claim, the account's write after it.
     const batch = between(put, 'wrote = await db.batch([', ']);');
-    assert.ok(batch.startsWith('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), "the owner claim first (state §0.275): a rep's account reassigned since the check aborts the whole batch");   // repointed §0.378: a name asked anew first
+    assert.ok(batch.startsWith('wrote = await db.batch([\n                    ...placeHeld,\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), "the owner claim first (state §0.275): a rep's account reassigned since the check aborts the whole batch");   // repointed §0.378: a name asked anew first
     assert.ok(batch.includes('db.insert(accounts).values({ ...mergedPut, orgId })'), 'one write: the account,');
     assert.ok(batch.includes('...dealLifts(orgId, made),\n'), 'the deals moved up (D22),');
     assert.ok(batch.includes('...tierWrites(orgId, retiered),\n'), 'and the tiers re-fitted under it — all or nothing');
-    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);'), 'the claim\'s answer set aside (§0.275), and a name\'s (§0.378)');
+    assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(placeHeld.length + nameHeld.length + claim.length);'), 'the claim\'s answer set aside (§0.275), a name\'s (§0.378) and a place\'s (§0.395)');
     assert.ok(put.includes('const liftedDeals = lifts.slice(0, made.length).flat().filter((d) => seen?.deal(d))'));   // repointed §0.384: the caller's to read (tests/move-answer.test.mjs)
     assert.ok(put.includes('JSON.stringify({ account: upserted, renamed, retiered: retiered.filter((r) => seen?.account(r)), liftedDeals })'), 'and handed back for the screen — what the caller may read (repointed §0.384)');
     const del = between(src, "if (event.httpMethod === 'DELETE') {", 'return { statusCode: 405');
     // Moved pin (§0.273): its 404 says `gone` — none of this id in this org.
     const unknown = del.indexOf("if (!target) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };");
     const read1 = del.indexOf('const tree = await orgTreeOf(orgId);');
-    const delWrite = del.indexOf('batched = await db.batch([...held, ...claim,');   // moved in §0.282: the batch opens with its claim
+    const delWrite = del.indexOf('batched = await db.batch([...opening,');   // moved in §0.282: the batch opens with its claim
     assert.ok(del.includes('const { deal: holding = null, ties = [] } = target ? await openDealOfAccount(orgId, target) : {};') && unknown > del.indexOf('const { deal: holding = null, ties = [] } = target ? await openDealOfAccount(orgId, target) : {};') && unknown < read1, 'an unknown id: 404 before anything is read or written');
     assert.ok(read1 > 0 && read1 < delWrite, 'what a lift re-fits below the lifted accounts is worked out before the write');
     assert.ok(del.includes('const below = liftedBelow(tree, id);'), 'J3: only the rows below a lifted account whose tier changes, each with the chain it stands on');
     assert.ok(!del.includes('tierWrites('), 'J3: no tier written by an id read before the write');
     // Moved in §0.282: the batch opens with its claim (the account still not merged away), the delete carries the same
     // condition, every statement one step in (inside its try); the order is the same.
-    const one = between(del, 'batched = await db.batch([...held, ...claim,', '                ]);');
-    assert.ok(del.includes('const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));'));
+    const one = between(del, 'batched = await db.batch([...opening,', '                ]);');
+    assert.ok(del.includes('const claim = ownerClaim(accounts, id, orgId, and(notMerged(accounts), stampStill(accounts, target.stamp)));'));
     // Moved in §0.383: no read of the sub-accounts ahead of the delete — the lift answers what it lifted; the created date by createdAtTextOf.
-    assert.ok(one.startsWith('batched = await db.batch([...held, ...claim,\n                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316, §0.383) — and its\n                    // parent\'s tier as it stood, which the Undo is held to (state §0.389)\n                    db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), parentTier: parentTierOf(orgId), createdAtText: createdAtTextOf(accounts) }),\n'), "J3: the delete first, answering the row and its created date as text (moved in §0.316, §0.383)");
+    assert.ok(one.startsWith('batched = await db.batch([...opening,\n                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316, §0.383) — and its\n                    // parent\'s tier as it stood, which the Undo is held to (state §0.389)\n                    db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), parentTier: parentTierOf(orgId), createdAtText: createdAtTextOf(accounts) }),\n'), "J3: the delete first, answering the row and its created date as text (moved in §0.316, §0.383)");
     assert.ok(!one.includes('db.select('), 'J3: no separate read of the sub-accounts in the batch (§0.383)');
     assert.ok(one.includes('                    ...below.map((b) => db.update(accounts).set({ accountTier: b.accountTier })\n                        .where(and(eq(accounts.orgId, orgId), eq(accounts.id, b.id), standsOn(orgId, b.chain)))\n                        .returning({ id: accounts.id, accountTier: accounts.accountTier })),\n'), 'J3: each account below re-fitted in this org, only while it stands on its chain');
     assert.ok(one.endsWith("                    db.update(accounts)\n                        .set({ parentAccountId: null, accountTier: 'account' })\n                        .from(stood)\n                        .where(and(eq(stood.id, accounts.id), eq(stood.orgId, orgId), eq(accounts.parentAccountId, id), eq(accounts.orgId, orgId)))   // both rows this org's in their own SQL (THE GUARD, tests/row-matrix.test.mjs)\n                        .returning({ id: accounts.id, parentAccountId: stood.parentAccountId, accountTier: stood.accountTier }),\n"), 'J3: the lift last — one update of what still names the deleted account, each an account (D18), answering each row as it stood, this org\'s alone (§0.383); after a delete that took nothing it lifts nothing');

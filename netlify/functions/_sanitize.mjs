@@ -104,6 +104,20 @@ export function partialRows(rows, sanitize, stored = null) {
 }
 
 /**
+ * The cells a bulk write's rows do not name: { column: the ids of the rows that leave it out }, for bulkUpsert's `stands`
+ * (state §0.376, §0.395). partialRows fills such a cell from the row as READ; the stored value, changed since — an account's
+ * contacts moved by a merge — stands in the write itself. The owner's two columns stand together: a row naming no owner name
+ * keeps both. rows: as sent.
+ */
+export function cellsStanding(rows, { ownerName, ownerId }) {
+    const sent = new Set(rows.flatMap((r) => Object.keys(r)));
+    const out = {};
+    for (const k of sent) if (k !== 'id') out[k] = rows.filter((r) => !Object.hasOwn(r, k)).map((r) => r.id);
+    if (out[ownerName]) out[ownerId] = out[ownerName];
+    return out;
+}
+
+/**
  * Single-record form, for the non-array PUT paths.
  */
 export function partialRow(row, sanitize) {

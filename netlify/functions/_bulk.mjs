@@ -81,12 +81,12 @@ export const BULK_INSERT_BUDGET_MS = 7500;   // Netlify hard-kills at 10s; leave
 
 // `claim` (state §0.376): the statements each write's batch opens with — what the rows were decided by, still so. Refused
 // (1 / 0: 22012), nothing of that batch lands: thrown while none has landed, for the caller to decide again; else said on
-// the rows left.
+// the rows left, in `claimWords` (the stages' unless the caller hands its own — the accounts import, state §0.395).
 const CLAIM_REFUSED = 'Your stages were changed while this was saving — import these rows again.';
 const claimLost = (claim, err) => !!claim && String(err?.cause?.code || err?.code || '') === '22012';
 const landing = async (client, claim, statement) => (claim ? (await client.batch([...claim(), statement])).at(-1) : statement);
 
-export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BUDGET_MS, client, claim = null }) {
+export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BUDGET_MS, client, claim = null, claimWords = CLAIM_REFUSED }) {
     if (!Array.isArray(rows) || rows.length === 0) {
         return { inserted: 0, insertedIds: [], failed: [], timedOut: false };
     }
@@ -113,7 +113,7 @@ export async function bulkInsert({ table, rows, orgId, budgetMs = BULK_INSERT_BU
         } catch (err) {
             if (claimLost(claim, err)) {
                 if (!insertedIds.length) throw err;
-                for (const r of slice) failed.push({ id: r.id ?? null, error: CLAIM_REFUSED });
+                for (const r of slice) failed.push({ id: r.id ?? null, error: claimWords });
                 return;
             }
             if (slice.length === 1) {

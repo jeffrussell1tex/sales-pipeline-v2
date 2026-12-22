@@ -171,7 +171,7 @@ test('THE SERVER (state §0.219): the merge reads its place before anything is b
     assert.ok(!/'accountTier'/.test(between(g, 'const ACCOUNT_FIELDS = [', '];')), 'REGRESSION: a tier sent written unchecked');
     assert.ok(g.includes('const survTier = surv.accountTier;'));
     assert.ok(g.includes('const byName = idlessNames.includes(archName);'), "D22's namesakes: live accounts only (REGRESSION: one merged away before held the deals on the site)");
-    const batch = between(g, '        const ops = [\n            writesItsRow(db.update(accounts)', "        // Contacts on the record merged away, by the ids read");
+    const batch = between(g, '        const ops = [\n            treeLock(orgId),\n            writesItsRow(db.update(accounts)', "        // Contacts on the record merged away, by the ids read");
     assert.ok(batch.includes('const liveKids = kids.filter((k) => k.mergeArchived !== true);'));
     assert.ok(batch.includes('const liveKids = kids.filter((k) => k.mergeArchived !== true);\n        ops.push(db.select({ ok: sql`1 / (case when exists'), 'pushed every time, straight after the live ones are taken (the harness: the whole assert skipped survived)');
     assert.ok(batch.includes('ops.push(db.select({ ok: sql`1 / (case when exists (select 1 from ${accounts} where ${accounts.parentAccountId} = ${archivedId} and ${accounts.orgId} = ${orgId} and ${accounts.mergeArchived} is not true${liveKids.length ? sql` and not (${or(...liveKids.map((k) => and(eq(accounts.id, k.id), asRead(accounts.accountTier, k.accountTier ?? null))))})` : sql``}) then 0 else 1 end)` }).from(accounts).where(and(eq(accounts.id, survivorId), eq(accounts.orgId, orgId))));'),

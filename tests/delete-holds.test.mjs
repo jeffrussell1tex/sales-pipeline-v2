@@ -159,7 +159,7 @@ test('RUN 4: a delete an open deal lets go because a twin stands holds the twin 
     assert.match(tie.text, /^with l as \(select "accounts"\."id" as id, "accounts"\."name" as name from "accounts" where "accounts"\."org_id" = \$1 and "accounts"\."merge_archived" is not true and "accounts"\."id" in \(\$2, \$3\) order by "accounts"\."id" for update\) select 1 \/ \(case when exists \(select 1 from l where \(l\.id = \$4 and l\.name = \$5\)\) then 1 else 0 end\)$/, tie.text);
     assert.deepEqual(tie.params, ['org_a', 'acc_t1', 'acc_t2', 'acc_t2', TWIN_2.name], "this org's rows; the twin as read");
     const batch = ok.ops.find((o) => o.kind === 'batch' && o.list);
-    assert.ok(/\bl\.id = /.test(batch.list[0]?.sql().text) && /for update\) select 1 \/ count/.test(batch.list[1]?.sql().text), 'the batch\'s first statement, before the account\'s own claim');
+    assert.ok(/\bl\.id = /.test(batch.list[1]?.sql().text) && /for update\) select 1 \/ count/.test(batch.list[2]?.sql().text), 'behind the org\'s tree lock (§0.395), before the account\'s own claim');
     held.length = 0;
     const gone = await run((op) => (/\bl\.id = /.test(op.sql().text) ? 'refuse' : null), TWIN_1, [TWIN_1]);
     assert.equal(gone.status, 409, JSON.stringify(gone.body));

@@ -135,6 +135,10 @@ export const ANSWERS = {
             ["an Overwrite naming a record merged away (§0.389)", "200 200 200 disp tech ro unk out"],
             ["an Overwrite's row the write itself skipped, read again (§0.389)", "200 200 200 disp tech ro unk out"],
             ["a delete's Undo of a record merged away (§0.389)", "201 409 409 disp tech ro unk out"],
+            // A place judged on accounts that changed twice meanwhile (§0.395): refused in words, whoever sent it.
+            ['a move whose accounts changed meanwhile (§0.395)', "409 409 409 disp tech ro unk out"],
+            ['a create under an account that changed meanwhile (§0.395)', "409 409 409 disp tech ro unk out"],
+            ['an import under an account that changed meanwhile (§0.395)', "409 409 409 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -364,6 +368,8 @@ export const ANSWERS = {
             ["an Overwrite naming a record merged away (§0.389)", "200 200 200 disp tech ro unk out"],
             ["an Overwrite's row the write itself skipped, read again (§0.389)", "200 200 200 disp tech ro unk out"],
             ["a delete's Undo of a record merged away (§0.389)", "201 201 201 disp tech ro unk out"],
+            // An open deal a merge hands a contact as they are deleted (§0.395): whoever may delete them is refused.
+            ['a delete of a contact a merge handed an open deal meanwhile (§0.395)', "409 409 409 disp tech ro unk out"],
         ],
         also: {
             "DELETE ?clear=true": ". role role disp tech ro unk out",

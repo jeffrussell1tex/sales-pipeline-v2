@@ -64,7 +64,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390), part 2 built 21 Dec (§0.391); harness deferred; not pushed; Dispatch's half built 22 Dec (§0.392)** | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) — **documents built 22 Dec (§0.393; harness deferred; not pushed); draft invoices built 22 Dec (§0.394); the index, the owner's id and the R2 sweep wait for Jeff** | Claude | L | 11 |
-| 50 | Merge Undo races and D22 edges | Claude | L | 7 |
+| 50 | Merge Undo races and D22 edges — **built 22 Dec (§0.395; harness deferred; not pushed)** | Claude | L | 7 |
 | 51 | Tasks and activities: QuickLog, rail, endpoints and Undo | Claude | L | 18 |
 | 52 | Typed lists cut and ranked, and search field keys | Claude | L | 4 |
 | 53 | Scoped run and dev push 5 (after Typed lists) | Jeff | — | 1 |
@@ -984,12 +984,12 @@ After: Documents and what a merge moves (with the document_links index).
 From Jeff: Prove or accept the races.
 
 - `4.7/merge-read-then-batch-gap` — Merge's read-then-batch gap: rows linked or unlinked between the read and the batch are moved-not-logged or logged-not-moved *(§4.7 line 4848)* — **done in §0.390 and §0.391**
-- `4.7/delete-racing-undo` — An account delete racing a merge Undo deletes the record live with the restored links (DELETE's own read-then-write gap) *(§4.7 line 4863)*
-- `4.7/undo-unasked-races` — Races the merge Undo does not re-check (parent moved, account added under survivor, deal linked after noDealOn, PUT moving record under survivor) *(§4.7 line 4872)*
-- `4.7/d22-alone-live-namesakes` — D22's 'no other account has the name' counts merged-away accounts in accountParent.js sitesMade's alone (accounts.mjs half) *(§4.7 line 4413)*
+- `4.7/delete-racing-undo` — An account delete racing a merge Undo deletes the record live with the restored links (DELETE's own read-then-write gap) *(§4.7 line 4863)* — **done in §0.395**
+- `4.7/undo-unasked-races` — Races the merge Undo does not re-check (parent moved, account added under survivor, deal linked after noDealOn, PUT moving record under survivor) *(§4.7 line 4872)* — the account ones **done in §0.395**, proved by itests; the deal ones accepted
+- `4.7/d22-alone-live-namesakes` — D22's 'no other account has the name' counts merged-away accounts in accountParent.js sitesMade's alone (accounts.mjs half) *(§4.7 line 4413)* — **done in §0.395**
 - `4.2/d22-merge-undo-by-name` — D22 edge: a merge's Undo can leave a deal with no account id on a site by its name, uncounted, with no age limit *(§4.2 line 2204-2218 (in "D22's edges", line 2159))* Decided 15 Dec: ANSWERS-2.md Q27 A (the same case as `4.7/undo-name-only-deal-second-shape`: accepted, nothing to build).
 - `4.2/d22-merge-undo-site-by-name` — A merge's Undo can still leave an id-less deal on a site by its name (uncounted, no age limit) *(§4.2 line 2204)* Decided 15 Dec: ANSWERS-2.md Q27 A (the same case as `4.7/undo-name-only-deal-second-shape`: accepted, nothing to build).
-- `4.2/merge-race-survivor-chain` — A move up the survivor's chain while a merge runs can close a loop the placement never saw *(§4.2 line 2292)*
+- `4.2/merge-race-survivor-chain` — A move up the survivor's chain while a merge runs can close a loop the placement never saw *(§4.2 line 2292)* — **done in §0.395**
 
 ### 51. Tasks and activities: QuickLog, rail, endpoints and Undo
 

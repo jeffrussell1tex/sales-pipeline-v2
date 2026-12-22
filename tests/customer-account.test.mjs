@@ -281,7 +281,7 @@ test('§0.318 the source: the index in the schema; the create and the edit say i
     assert.ok(m.includes("        if (violatesIndex(e, CUSTOMER_ACCOUNT_INDEX)) return { refused: { statusCode: 409, headers, body: JSON.stringify({ error: MERGE_CUSTOMER_CHANGED }) } };\n"), 'the merge batch');
     assert.ok(m.includes("        if (violatesIndex(e, CUSTOMER_ACCOUNT_INDEX)) return { refused: { statusCode: 409, headers, body: JSON.stringify({ error: undoCustomerRefusal(log.archivedName) }) } };\n"), 'the Undo batch');
     const pre = m.indexOf('const customerRefusal = mergeCustomerRefusal(archName, survName, pairCustomers);');
-    assert.ok(m.includes('const customerRefusal = mergeCustomerRefusal(archName, survName, pairCustomers);') && pre < m.indexOf('const ops = [\n            writesItsRow('), 'refused before the batch is built');
+    assert.ok(m.includes('const customerRefusal = mergeCustomerRefusal(archName, survName, pairCustomers);') && pre < m.indexOf('const ops = [\n            treeLock(orgId),\n            writesItsRow(') && m.includes('const ops = [\n            treeLock(orgId),\n'), 'refused before the batch is built');
     const b = read('netlify/functions/backup.mjs');
     assert.ok(b.includes('const linked = restoredCustomerLinks(rows, held, orgAccountIds);'), 'the restore claims only this org\'s accounts');
     const said = b.indexOf('if (n) notes.push(restoredUnlinkedWords(n));');

@@ -8,7 +8,9 @@
 // before they delete, and refuse with 409.
 import { db } from '../../db/index.js';
 import { opportunities, accounts } from '../../db/schema.js';
-import { and, eq, or, ilike, isNull, sql } from 'drizzle-orm';
+import { and, eq, or, ilike, isNull, notInArray, sql } from 'drizzle-orm';
+import { CLOSED_STAGES } from '../../src/utils/stageOrder.js';
+import { notMerged } from './_mergedDelete.mjs';
 import { isOpenDeal, dealNamesContact } from '../../src/utils/contactDeals.js';
 import { openDealHolding, openDealOfEvery, tiesOf } from '../../src/utils/dealHolds.js';   // the account a deal with no id holds: the screen's rule (state §0.383)
 
@@ -68,16 +70,25 @@ export async function openDealOfAccount(orgId, account) {
 const otherStill = (r) => (r.name === null ? sql`l.id = ${r.id}` : sql`(l.id = ${r.id} and l.name = ${r.name})`);
 export const tiesStill = (orgId, id, ties) => (!ties?.length ? [] : [db.execute(sql`with l as (select ${accounts.id} as id, ${accounts.name} as name from ${accounts} where ${accounts.orgId} = ${orgId} and ${accounts.mergeArchived} is not true and ${accounts.id} in (${sql.join([id, ...new Set(ties.flatMap((t) => t.others.map((r) => r.id)))].map((x) => sql`${x}`), sql`, `)}) order by ${accounts.id} for update) select 1 / (case when ${sql.join(ties.map((t) => sql`exists (select 1 from l where ${sql.join(t.others.map(otherStill), sql` or `)})`), sql` and `)} then 1 else 0 end)`)]);
 
-/** After a refused claim in a delete whose batch held ties: the account still standing, live, in this org, asked again —
- *  the deal keeps it now (its twin went), the open-deal refusal; else said in words, nothing deleted. null where the
- *  account is gone or merged away (the delete's own answers). */
+// An open deal linked to the record by its id, asked in the delete's own batch after the claim that holds its row (state
+// §0.395; the batch plan's step 50): one linked between the check and the write. (A merge into the record that landed since hands
+// it deals by name too: the claim holds the record's stamp, which a merge moves — stampStill.) 1/0 aborts the batch, nothing deleted. A deal is
+// open by the one rule (isOpenDeal: any stage but the two closes; a stored deal always has one).
+const openNow = () => notInArray(opportunities.stage, CLOSED_STAGES);
+const noOpenDeal = (orgId, on) => db.execute(sql`select 1 / (case when exists (select 1 from ${opportunities} where ${and(eq(opportunities.orgId, orgId), on, openNow())}) then 0 else 1 end)`);
+export const noOpenDealOn = (orgId, accountId) => noOpenDeal(orgId, eq(opportunities.accountId, accountId));
+export const noOpenDealNaming = (orgId, contactId) => noOpenDeal(orgId, sql`${opportunities.contactIds} @> ${JSON.stringify([contactId])}::jsonb`);
+
+/** After a refused delete batch: the account still standing, live, in this org, asked again — a deal keeps it now (its twin
+ *  went, or a merge handed it one), the open-deal refusal; else said in words, nothing deleted. null where the
+ *  account is gone or merged away into one that stands (the delete's own answers). */
 export async function tieRefusal(orgId, id, headers) {
     const [still] = await db.select({ id: accounts.id, name: accounts.name }).from(accounts)
-        .where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), sql`${accounts.mergeArchived} is not true`));
+        .where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)));
     if (!still) return null;
     const { deal } = await openDealOfAccount(orgId, still);
     if (deal) return openDealRefusal(headers, `This account has an open deal ("${dealLabel(deal)}"). Close the deal, or move it to another account, before deleting.`);
-    return { statusCode: 409, headers, body: JSON.stringify({ error: 'Another account of this name changed while this delete was made — nothing was deleted. Try again.', code: 'stale' }) };
+    return { statusCode: 409, headers, body: JSON.stringify({ error: 'This account, or another of its name, changed while this delete was made — nothing was deleted. Try again.', code: 'stale' }) };
 }
 
 /** The first open deal in the org linked to any of these accounts, or with no id naming any of them as a name is read —

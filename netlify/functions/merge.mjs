@@ -4,6 +4,7 @@ import {
     spiffClaims, dispatchCustomers, dispatchJobs, invoices, mergeLog,
 } from '../../db/schema.js';
 import { eq, ne, and, or, isNull, inArray, notInArray, desc, sql, getTableColumns } from 'drizzle-orm';
+import { treeLock } from './_links.mjs';   // the org's accounts, one tree write at a time (state §0.395)
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
 import { rosterById } from '../../src/utils/recordOwner.js';
@@ -325,12 +326,16 @@ export const handler = async (event) => {
         // row's lock from then on, as an Undo's claim does. Two merges of one record sent together: the second waits on
         // the first, then writes nothing (409). They both committed, the second's archive overwriting the first's
         // survivor (OPEN_ITEMS §4.7).
+        // The org's tree lock first (state §0.395; _links.mjs treeLock), and each record where the placement above read it: a move or a
+        // delete of the account above one changes its tier or its parent and not its stamp.
+        const placedAs = (row) => and(asRead(accounts.parentAccountId, row.parentAccountId ?? null), asRead(accounts.accountTier, row.accountTier ?? null));
         const ops = [
+            treeLock(orgId),
             writesItsRow(db.update(accounts).set({ mergeArchived: true, mergedIntoId: survivorId, archivedAt: now, updatedAt: now })
-                .where(and(eq(accounts.id, archivedId), eq(accounts.orgId, orgId), or(isNull(accounts.mergeArchived), eq(accounts.mergeArchived, false)), asStamped(accounts, archRead)))
+                .where(and(eq(accounts.id, archivedId), eq(accounts.orgId, orgId), or(isNull(accounts.mergeArchived), eq(accounts.mergeArchived, false)), asStamped(accounts, archRead), placedAs(archRead)))
                 .returning({ id: accounts.id })),
             writesItsRow(db.update(accounts).set({ updatedAt: now })
-                .where(and(eq(accounts.id, survivorId), eq(accounts.orgId, orgId), or(isNull(accounts.mergeArchived), eq(accounts.mergeArchived, false)), asStamped(accounts, survRead)))
+                .where(and(eq(accounts.id, survivorId), eq(accounts.orgId, orgId), or(isNull(accounts.mergeArchived), eq(accounts.mergeArchived, false)), asStamped(accounts, survRead), placedAs(survRead)))
                 .returning({ id: accounts.id })),
         ];
 
@@ -361,7 +366,7 @@ export const handler = async (event) => {
         ops.push(db.update(contacts).set({ company: survName, updatedAt: now }).where(and(inArray(contacts.id, renamedIds('contacts')), inArray(contacts.company, nameOldValues), eq(contacts.orgId, orgId), contactsOfMerge())));
         // D22: the merged-away account's deals, on a site now, moved up — after the id and name
         // rewrites above, so this is what they hold — one moved elsewhere since stays there.
-        if (lifted.length) ops.push(db.update(opportunities).set({ accountId: up.id, account: up.name, site: survName, updatedAt: now }).where(and(inArray(opportunities.id, lifted.map((d) => d.id)), eq(opportunities.orgId, orgId), or(eq(opportunities.accountId, survivorId), and(isNull(opportunities.accountId), eq(opportunities.account, survName))))));
+        if (lifted.length) ops.push(db.update(opportunities).set({ accountId: up.id, account: nameNow(up.id, orgId), site: survName, updatedAt: now }).where(and(inArray(opportunities.id, lifted.map((d) => d.id)), eq(opportunities.orgId, orgId), or(eq(opportunities.accountId, survivorId), and(isNull(opportunities.accountId), eq(opportunities.account, survName))))));
         // Nothing of the org is still on the record merged away, or under a name the merge took from the pair (1 / 0: 22012
         // otherwise, the claim's refusal; state §0.391): a row linked while the merge was made keeps its save, and the merge is asked again.
         const oldNames = nameOldValues.filter((n) => n != null && n !== survName);
@@ -452,8 +457,9 @@ export const handler = async (event) => {
 // merged away while that is a site — by its id, by its lift, or (a deal with no account id) by its name (notASite;
 // the re-check, 18 Oct) — each stays where it stands, counted.
 //
-// One batch — one transaction, all or nothing (drizzle neon-http's batch is the driver's transaction). Its first two
-// statements write and assert at once: the claim (the log, from merged to undone) and the un-archive (the record
+// One batch — one transaction, all or nothing (drizzle neon-http's batch is the driver's transaction). An account merge's
+// opens with the org's tree lock (state §0.395), so a move, a create under a parent or a delete under way is waited for, and one after
+// it is judged again (placeStill). Its first two writes and assert at once: the claim (the log, from merged to undone) and the un-archive (the record
 // merged away, live again, only while it is merged into this survivor) each abort the whole batch unless they wrote
 // their row, and hold that row's lock from then on. So two Undos of one merge sent together: the second waits on the
 // first's claim, then writes nothing (409). A delete of the record merged away that lands before this batch reaches
@@ -464,7 +470,9 @@ export const handler = async (event) => {
 // while the batch ran, its name is none). The parent rule is met on the org's accounts as read before the batch, as a
 // delete's Undo meets it (restorePlace); in the batch, the record merged away must stand where that read found it
 // (asserted after the un-archive, which holds its row), and nothing may stand under the survivor that would not rank
-// below a tier it gets back. An account above the record merged away moved while the batch runs is not asked again.
+// below a tier it gets back. An account above the record merged away moved since is seen by the
+// record's own parent and tier, asserted while anything goes back under it. A deal linked to the survivor in the instant of
+// the batch, after its asks, stands where its save put it: accepted (the batch plan's step 50).
 
 // The two records of a log as they stand now in this org — the survivor with its last-edited time as text, which
 // its restore compares (never a Date: the driver reads it in the function's own time zone) — and the record the
@@ -698,6 +706,7 @@ const contactRestores = (log, orgId, now, ops, restores, people, kept) => {
 export function undoOps(kind, log, rows, orgId, now) {
     const records = kind === 'contact' ? contacts : accounts;
     const ops = [
+        ...(kind === 'account' ? [treeLock(orgId)] : []),   // state §0.395
         // The claim: the log, from merged to undone — only while it reads merged. A second Undo of this merge waits on
         // it, then writes nothing; so does an Undo sent from a list read before this merge was undone and made again.
         writesItsRow(db.update(mergeLog).set({ status: 'reversed', reversedAt: now })
