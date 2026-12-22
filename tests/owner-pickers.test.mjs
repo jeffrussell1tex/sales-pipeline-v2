@@ -141,20 +141,20 @@ test('DRIVEN (A3): a seeded task\'s create sends its Assigned To blank beside th
 
 test('DRIVEN (§0.368, A1; CRITIQUE F-1): a new task opened on a seed — the slice\'s, a deal\'s "+ Task", the 1:1 — sends the picker\'s owner alone: the seed\'s owner keys never ride the form — RUN as the rail writes it', async () => {
     const { seedOwnerOf } = await import('../src/utils/ownerPicks.js');
-    const { statusMove } = await import('../src/utils/taskStatus.js');
+    const { taskSaveOf, untouchedTaskFields } = await import('../src/utils/taskForm.js');
     const rail = code('src/components/rails/TaskRail.jsx');
     const EMPTY_TASK = new Function(`${between(rail, 'const EMPTY_TASK = ', ';\n')};\nreturn EMPTY_TASK;`)();
     const seedSrc = between(rail, '        const seeded = isNew ? seedOwnerOf(', '        setFormData(src);');
     const startSrc = between(rail, '        const startNew = ', '\n');
-    const saveSrc = between(rail, '        const own = ownerSaveOf({ picked: ownerPick', '        const editingTaskForSave');
+    const saveSrc = between(rail, '        const again = (k) =>', '        const editingTaskForSave');
     const opts = [{ value: 'usr_karen', label: 'Karen Russell' }, { value: 'usr_adm', label: 'Ada Admin' }];
     // The rail's open, then its Save, as written: the form seeded, the picker set, the body built.
     const press = (editingTask, pick) => {
         const opened = new Function('isNew', 'editingTask', 'task', 'EMPTY_TASK', 'seedOwnerOf', 'opts', 'myIdHere', `${seedSrc}\n${startSrc}\nreturn { src, startNew };`)(
             true, editingTask, null, EMPTY_TASK, seedOwnerOf, opts, 'usr_adm');
         const links = { opportunityId: '', contacts: [], contactId: '', accountId: '', untouched: {} };
-        const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'task', 'newTaskId', 'links', 'ownerSaveOf', 'leaveOut', 'statusMove', 'todayLocal', `${saveSrc}\nreturn saveData;`)(
-            { ...opened.src, title: 'Call back' }, pick === undefined ? opened.startNew : pick, { current: null }, true, null, 'id_t', links, ownerSaveOf, leaveOut, statusMove, () => '2026-12-18');
+        const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'task', 'newTaskId', 'links', 'ownerSaveOf', 'leaveOut', 'taskSaveOf', 'untouchedTaskFields', 'openedForm', 'wentOut', 'todayLocal', `${saveSrc}\nreturn saveData;`)(
+            { ...opened.src, title: 'Call back' }, pick === undefined ? opened.startNew : pick, { current: null }, true, null, 'id_t', links, ownerSaveOf, leaveOut, taskSaveOf, untouchedTaskFields, { current: null }, { current: new Set() }, () => '2026-12-18');
         return { startNew: opened.startNew, body: sentBody(body) };
     };
     const seed = { ownerId: 'usr_karen', assignedTo: 'Karen Smith', fromOwnerId: 'usr_old', ownerNote: 'words', title: '', opportunityId: 'd1' };

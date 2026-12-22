@@ -1368,7 +1368,7 @@ loadMyProfile(organization?.id || null);
             notes: [ev.summary || '', ev.description || ''].filter(Boolean).join('\n'),
             opportunityId: opportunityId || '',
         };
-        await handleSaveActivity(activityData, { editingActivity, currentUser, opportunities, setShowActivityModal, setFollowUpPrompt, setQuickLogOpen, setQuickLogForm, setQuickLogContactResults });
+        await handleSaveActivity(activityData, { editingActivity, currentUser, opportunities, setShowActivityModal, setFollowUpPrompt });
         if (!stillOrg(askedOrg)) return;
         setLoggedCalendarIds(prev => new Set([...prev, ev.id]));
         setLogFromCalOppMap(prev => ({ ...prev, [ev.id]: opportunityId || '' }));

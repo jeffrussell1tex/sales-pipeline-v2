@@ -57,8 +57,8 @@ test('sameList: the same values in the same order', () => {
 const HOOKS = [
     // An unreadable landed edit: the row as listed, what was sent over it (§0.381; tests/contact-rail.test.mjs CR1e).
     ['src/hooks/useContacts.js', 'contacts', 'payload', 'setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || { ...c, ...sentBody(payload) }) : c));'],
-    ['src/hooks/useTasks.js', 'tasks', 'payload', 'setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || shownRow(payload)) : t));'],
-    ['src/hooks/useActivities.js', 'activities', 'payload', 'setActivities(prev => prev.map(a => a.id === editingActivity.id ? (data.activity || shownRow(payload)) : a));'],
+    ['src/hooks/useTasks.js', 'tasks', 'payload', 'setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || { ...t, ...sentBody(payload) }) : t));'],   // unread: the row as listed (§0.397)
+    ['src/hooks/useActivities.js', 'activities', 'payload', 'setActivities(prev => prev.map(a => a.id === editingActivity.id ? (data.activity || { ...a, ...sentBody(payload) }) : a));'],
     ['src/hooks/useOpportunities.js', 'opportunities', 'updatedOpp', 'setOpportunities(prev => prev.map(opp => opp.id === editingOpp.id ? (data.opportunity || shownRow(updatedOpp)) : opp));'],
 ];
 
@@ -104,26 +104,28 @@ test('Log Activity: an edit leaves out each untouched link — Company, Opportun
     assert.ok(r.includes('    const contactsSeedRef = useRef([]);'));
     assert.ok(r.includes('        setSelectedContactIds(seedContactIds);\n        contactsSeedRef.current = seedContactIds;\n'), 'taken with the seed, once, when the rail opens');
     assert.ok(r.includes(
-        "        }, editingActivity ? [\n" +
-        "            ...(links.untouched.company ? ['accountId', 'company'] : []),\n" +
-        "            ...(links.untouched.deal ? ['opportunityId'] : []),\n" +
-        "            ...(sameList(selectedContactIds, contactsSeedRef.current) ? ['contactIds', 'contactId'] : []),\n" +
+        "        const left = editingActivity ? [\n" +
+        "            ...(links.untouched.company && !again('accountId') ? ['accountId', 'company'] : []),\n" +
+        "            ...(links.untouched.deal && !again('opportunityId') ? ['opportunityId'] : []),\n" +
+        "            ...(sameList(contactIds, contactsSeedRef.current) && !again('contactIds') ? ['contactIds', 'contactId'] : []),\n" +
         "            'author', 'ownerId',\n" +
-        "        ] : []);\n"));   // repointed §0.369
-    assert.ok(r.includes('await handleSaveActivity(saveData, {'));
+        "            ...untouchedActivityFields(openedForm.current, formData).filter((k) => !again(k)),\n" +
+        "        ] : [];\n"));   // repointed §0.369, §0.397 (every field as it opened; RUN in tests/log-rails.test.mjs)
+    assert.ok(r.includes('        }, left);\n') && r.includes('await handleSaveActivity(saveData, {'));
 });
 
 test('the task rail: an edit leaves out each untouched link — Account, Opportunity, the chips', () => {
     const r = code(read('src/components/rails/TaskRail.jsx'));
     assert.ok(r.includes("import { leaveOut } from '../../utils/leaveOut.js';"));
     assert.ok(r.includes(
-        "        }, isNew ? [] : [\n" +
+        "        const left = isNew ? [] : [\n" +
         "            ...own.leave,\n" +   // the owner, unless a member was picked (§0.366)
-        "            ...(links.untouched.account ? ['accountId'] : []),\n" +
-        "            ...(links.untouched.deal ? ['opportunityId'] : []),\n" +
-        "            ...(links.untouched.contacts ? ['contacts', 'contactId'] : []),\n" +
-        "        ]);\n"));
-    assert.ok(r.includes('await handleSaveTask(saveData, {'));
+        "            ...(links.untouched.account && !again('accountId') ? ['accountId'] : []),\n" +
+        "            ...(links.untouched.deal && !again('opportunityId') ? ['opportunityId'] : []),\n" +
+        "            ...(links.untouched.contacts && !again('contacts') ? ['contacts', 'contactId'] : []),\n" +
+        "            ...untouchedTaskFields(openedForm.current, body).filter((k) => !again(k)),\n" +
+        "        ];\n"));   // every field as it opened (§0.397; RUN in tests/log-rails.test.mjs)
+    assert.ok(r.includes('        }, left);\n') && r.includes('await handleSaveTask(saveData, {'));
 });
 
 test('the deal window: an edit leaves out an untouched Account (and its Site Name when that is as it opened) and untouched Contacts', () => {

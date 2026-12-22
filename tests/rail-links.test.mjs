@@ -299,7 +299,7 @@ test('two deals of one name are told apart in the list: "<account> · <stage>" (
 
 test('Log Activity: the rail opens with activitySeed (taken once), holds each pick by id, and saves through activityLinks', () => {
     const a = read('src/components/rails/ActivityRail.jsx');
-    assert.ok(a.includes("import { dealText, dealSubline, isMergeArchived, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';"));
+    assert.ok(a.includes("import { dealText, dealSubline, isMergeArchived, linkRefusal, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';"));
     assert.ok(a.includes("import { NO_SEED, activitySeed, activityLinks, companyAfterDealPick, outOfList } from '../../utils/railLinks.js';"));
     assert.ok(a.includes("import HiddenLink from './HiddenLink';"));
     assert.ok(a.includes('    const seedRef = useRef(NO_SEED);'), 'the seed is a ref');

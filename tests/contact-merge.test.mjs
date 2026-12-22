@@ -18,7 +18,7 @@ import { primaryContactId } from '../src/utils/taskLinks.js';
 import { applyPeopleOp, peopleOpOf } from '../src/utils/dealPeople.js';
 import { activeDealsOf } from '../src/utils/contactDeals.js';
 import { contactLogs } from '../src/utils/historyFeed.js';
-import { logContactIds } from '../src/utils/accountRecords.js';
+import { logContactIds, contactsNamed } from '../src/utils/accountRecords.js';
 import { keptRecord } from '../src/utils/pickLink.js';
 import { contactName } from '../src/utils/taskLinks.js';
 
@@ -279,12 +279,18 @@ test('CM12 a task\'s Activity History holds an activity with anyone the task nam
 
 test('CM13 a task\'s and an activity\'s records read as the ones kept; the activity\'s dialog names everyone on it', () => {
     const rail = read('src/components/rails/TaskRail.jsx');
-    const from = rail.indexOf('    // One merged into another since'), to = rail.indexOf('    // A link the caller', from);
-    const related = new Function('task', 'contacts', 'accounts', 'keptRecord', `${rail.slice(from, to)}; return [relContact?.id ?? null, relAccount?.id ?? null];`);
+    // Moved in §0.397: the view names everyone on the task, each once.
+    const from = rail.indexOf('    // Everyone it names, each once'), to = rail.indexOf('    // A link the caller', from);
+    assert.ok(from > 0 && to > from);
+    const draws = new Function('task', 'contacts', 'accounts', 'keptRecord', 'contactsNamed', `${rail.slice(from, to)}; return [relContacts, relAccount?.id ?? null];`);
+    const related = (t, c, a, k) => draws(t, c, a, k, contactsNamed);
+    assert.equal(contactsNamed({ contactId: 'bill' }, [{ id: 'bill', firstName: 'Bill', mergeArchived: true, mergedIntoId: 'will' }, { id: 'will', firstName: 'William', lastName: 'Stone' }]), 'William Stone');
     const ACC = [{ id: 'new', name: 'New' }, { id: 'old', name: 'Old', mergeArchived: true, mergedIntoId: 'new' }, { id: 'lost', name: 'Lost', mergeArchived: true, mergedIntoId: 'nowhere' }];
-    assert.deepEqual(related({ contactId: 'bill', accountId: 'old' }, ORG, ACC, keptRecord), ['will', 'new']);
-    assert.deepEqual(related({ contactId: 'ann', accountId: 'lost' }, ORG, ACC, keptRecord), ['ann', 'lost'], 'one whose survivor the list lacks as itself');
-    assert.deepEqual(related({}, ORG, ACC, keptRecord), [null, null]);
+    assert.deepEqual(related({ contactId: 'bill', accountId: 'old' }, ORG, ACC, keptRecord), ['William Stone', 'new']);
+    assert.deepEqual(related({ contactId: 'ann', accountId: 'lost' }, ORG, ACC, keptRecord), ['Ann Lee', 'lost'], 'one whose survivor the list lacks as itself');
+    assert.deepEqual(related({ contactId: 'bill', contacts: [{ id: 'bill', name: 'Bill S', primary: true }, { id: 'ann', name: 'Annie' }, { id: 'will', name: 'Will' }, { id: 'gone', name: 'Pat Gone' }, { id: 'lost2' }] }, ORG, ACC, keptRecord)[0],
+        'William Stone, Ann Lee, Pat Gone, Contact not in your list', 'REGRESSION (§0.397): the view named the first contact alone; each once, by name now, one not listed said');
+    assert.deepEqual(related({}, ORG, ACC, keptRecord), ['', null]);
     assert.deepEqual([keptRecord('bill', ORG)?.id, keptRecord('gone', ORG), keptRecord(null, undefined)], ['will', null, null]);
     const dlg = read('src/components/modals/ActivityDetailDialog.jsx');
     const at = dlg.indexOf('    const contactName = '), end = dlg.indexOf('    const opp = ', at);

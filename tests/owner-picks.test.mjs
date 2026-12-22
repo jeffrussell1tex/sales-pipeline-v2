@@ -278,7 +278,7 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
     // account's (§0.379) and the contact's (§0.381), as the deal's, send a pick again after an answer that proved nothing.
     for (const [f, entity] of [['src/components/modals/OpportunityModal.jsx', 'opportunity'], ['src/components/rails/TaskRail.jsx', 'task'], ['src/components/rails/ContactRail.jsx', 'contact'], ['src/components/rails/AccountRail.jsx', 'account']]) {
         const s = read(f);
-        assert.ok(s.includes(`ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: `) && s.includes(['opportunity', 'account', 'contact'].includes(entity) ? `entity: '${entity}', again: wentOut.current.has('ownerId') })` : `entity: '${entity}' })`), `${f}: the save's owner keys`);
+        assert.ok(s.includes(`ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: `) && s.includes(entity === 'task' ? `entity: 'task', again: again('ownerId') })` : `entity: '${entity}', again: wentOut.current.has('ownerId') })`), `${f}: the save's owner keys`);
         assert.ok(s.includes('<OwnerSelect options={ownerOpts} value={ownerPick} held={heldOwner}'), `${f}: one select, by id`);
         assert.ok(s.includes('openedOwner.current = adoptedOwnerOf('), `${f}: a stale refusal's owner adopted (Q1)`);
     }

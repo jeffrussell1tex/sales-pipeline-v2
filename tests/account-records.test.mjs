@@ -258,8 +258,8 @@ test('statusMove: a task\'s Status, its completed flag and the day it was done m
     assert.equal(statusOf({ status: 'Open', completed: true }), 'Open', 'the Status first');
     // the screens: the rail's Save, and the hook's Complete and toggle
     const rail = read('src/components/rails/TaskRail.jsx');
-    once(rail, "            ...statusMove(isNew ? null : task, formData.status || 'Open', todayLocal()),");
-    assert.ok(rail.indexOf('            ...formData,') < rail.indexOf("            ...statusMove(isNew ? null : task") && rail.includes('            ...formData,'), 'after the form, so it decides');
+    // Moved in §0.397: judged from the task the rail opened on, by taskForm.js (RUN in tests/log-rails.test.mjs).
+    once(rail, "        const body = taskSaveOf(isNew ? null : openedForm.current, formData, todayLocal());");
     const hook = read('src/hooks/useTasks.js');
     // Moved in §0.366 (CRITIQUE G7): one move for the toggle and a named status, sent alone with the id.
     once(hook, "        const move = statusMove(current, newStatus !== undefined ? newStatus : (wasCompleted ? 'Open' : 'Completed'), today);");
@@ -424,13 +424,13 @@ test("Quick Log stores the account its deal stands on, else its contact's — on
         '                                const held = (id) => (id && links.nameOf(id) ? id : null);',
         '                                const dealAccount = links.dealAccountOf(quickLogForm.opportunityId);',
     ];
-    const ACC = '                                    accountId: dealAccount ? held(dealAccount) : held(links.contactAccountOf(quickLogForm.contactId)),';
+    const ACC = '                                    accountId: dealAccount ? held(dealAccount) : held(links.contactAccountOf(ready.contactId)),';
     for (const l of [...LINES, ACC]) once(fab, l);
-    const accountOf = (form) => new Function('accountLinks', 'accounts', 'opportunities', 'contacts', 'quickLogForm',
+    const accountOf = (form) => new Function('accountLinks', 'accounts', 'opportunities', 'contacts', 'quickLogForm', 'ready',
         `${LINES.join('\n')}\nreturn ({ ${ACC.trim().replace(/,$/, '')} }).accountId;`)(accountLinks,
         [{ id: 'acc_live', name: 'Live' }, { id: 'acc_c', name: 'Contact Co' }],
         [{ id: 'd_live', accountId: 'acc_live' }, { id: 'd_gone', accountId: 'acc_deleted' }],
-        [{ id: 'c_gone', accountId: 'acc_deleted' }, { id: 'c_live', accountId: 'acc_c' }], form);
+        [{ id: 'c_gone', accountId: 'acc_deleted' }, { id: 'c_live', accountId: 'acc_c' }], form, { contactId: form.contactId });
     assert.equal(accountOf({ opportunityId: 'd_live', contactId: 'c_live' }), 'acc_live', "the deal's account first");
     assert.equal(accountOf({ opportunityId: '', contactId: 'c_live' }), 'acc_c', "no deal: the contact's");
     assert.equal(accountOf({ opportunityId: '', contactId: 'c_gone' }), null, "REGRESSION: a deleted account's id sent — the log refused whole");

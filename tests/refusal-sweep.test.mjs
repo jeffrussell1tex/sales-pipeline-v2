@@ -107,7 +107,7 @@ import { updateFieldsRefused } from '../src/utils/automationEvents.js';   // an 
 import { mailTosRefused } from '../src/utils/automationEvents.js';   // a To with a merge field, or not one address, refused before a save (state §0.343)
 import { webhookUrlsRefused } from '../src/utils/automationEvents.js';   // one webhook per rule, its address the one rule's, refused before a save (state §0.346)
 import { taskWriteAnswer } from '../src/utils/taskWrite.js';
-import { statusMove } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
+import { statusMove, statusOf } from '../src/utils/taskStatus.js';   // a task's Status, flag and day together (state §0.339)
 import { sentBody, shownRow, leaveOut, LEFT_OUT } from '../src/utils/leaveOut.js';
 import { withTiers } from '../src/utils/accountParent.js';
 import { dealBody } from '../src/utils/dealNotes.js';
@@ -676,7 +676,7 @@ const qRowHandlers = () => builtRow || (builtRow = (() => {
     const say = between(t, '    const sayRefused = (task, words) =>', '\n');
     return {
         row: new Function('task', 'canEdit', 'completing', 'setCompleting', 'handleCompleteTask', 'onRefused', 'setSnoozeOpen', 'setTasks',
-            'requestOrg', 'stillOrg', 'dbFetch', 'taskWriteAnswer', 'maybeSaid', 'statusMove', 'isoLocal', `${fn}\nreturn { handleComplete, handleSnooze };`),
+            'requestOrg', 'stillOrg', 'dbFetch', 'taskWriteAnswer', 'maybeSaid', 'statusMove', 'isoLocal', 'statusOf', `${fn}\nreturn { handleComplete, handleSnooze };`),
         say: new Function('setPressNotices', 'pressNoticeOf', `${say}\nreturn sayRefused;`),
     };
 })());
@@ -692,7 +692,7 @@ const rowPress = ({ task = FEED_ITEM, canEdit = true, done, answer, list = [TASK
         async (...a) => { did.asked.push(a); if (switchOrg) org = 'org_b'; return done; }, sayRefused, (v) => did.snoozeOpen.push(v), tasks.set,
         () => 'org_a', (o) => o === org,
         (url, opts) => { did.sent.push([url, opts.method, JSON.parse(opts.body)]); return answered.then((a) => { if (a instanceof Error) throw a; return a; }); },
-        taskWriteAnswer, maybeSaid, statusMove, () => '2026-11-10');
+        taskWriteAnswer, maybeSaid, statusMove, () => '2026-11-10', statusOf);
     return {
         tick: async () => { await handlers.handleComplete({ stopPropagation: () => { did.stopped += 1; } }); return { notices: notices.value, ...did }; },
         snooze: async (newDate) => {
@@ -745,7 +745,8 @@ test('Part 2c: a refused or unsent Snooze is put back — the row without the fe
         const [url, method, body] = r.sent[0];
         assert.deepEqual([url, method], ['/.netlify/functions/tasks', 'PUT']);
         // Moved in §0.366 (CRITIQUE G7): the move alone — the whole row sent the list copy's owner and links back.
-        assert.deepEqual(body, { id: TASK.id, dueDate: '2026-11-12', ...statusMove(TASK, 'Open', '2026-11-10') }, 'the move alone: the feed\'s source and when, and the row\'s owner, never sent');
+        // Moved in §0.397: a task already open sends its new date alone — a Status on this copy put back a teammate's Complete.
+        assert.deepEqual(body, { id: TASK.id, dueDate: '2026-11-12' }, 'the date alone: the feed\'s source and when, the row\'s owner and its Status never sent');
         assert.equal(r.shown[0].dueDate, '2026-11-12', 'shown at once');
         // Moved in §0.261 (the unknown-save rule — Jeff's Q1, Q2): only a 4xx in the server's words wrote nothing; any other answer
     // may have saved — said so, the change kept.
@@ -778,6 +779,8 @@ test('Part 2c: Snooze puts back by identity; a landed Snooze takes the task as s
         assert.equal(away.list, away.shown, 'REGRESSION: the last org\'s answer written into the list on screen');
         assert.deepEqual(away.notices, [], 'REGRESSION: the last org\'s refusal said in the org switched to');
     }
+    const begun = await rowPress({ task: { ...FEED_ITEM, status: 'In-Process' }, answer: answerOf(200, {}) }).snooze('2026-11-12');
+    assert.deepEqual(begun.sent[0][2], { id: TASK.id, dueDate: '2026-11-12' }, 'one In-Process stays it: a Status sent with the date put back a teammate\'s Complete (moved in §0.397)');
     const viewer = await rowPress({ canEdit: false, answer: answerOf(200, {}) }).snooze('2026-11-12');
     assert.deepEqual([viewer.sent, viewer.notices, viewer.snoozeOpen], [[], [], [false]]);
 });
@@ -4564,12 +4567,12 @@ test('Part 10: the contact, task and activity windows — an answer after an org
 test('Part 10: the activity save answers a refusal with its words and the field it names — the task rail\'s notes drop a refused link (saveDroppingRefused) — RUN', async () => {
     for (const create of [false, true]) {
         const r = await saveRecord('activity', { answer: answerOf(404, { error: 'That contact no longer exists', field: 'contactId', requestId: 'r4' }), create });
-        assert.deepEqual(r.answered, { ok: false, status: 404, error: 'That contact no longer exists (ref r4)', field: 'contactId', unknown: false },
+        assert.deepEqual(r.answered, { ok: false, status: 404, error: 'That contact no longer exists (ref r4)', why: 'That contact no longer exists (ref r4)', field: 'contactId', unknown: false },
             `${create ? 'create' : 'edit'}: REGRESSION — the refusal's field lost, or its words`);
         // Moved in §0.261: a page and a request that never left may have saved — answered unknown, said as maybe.
         const page = await saveRecord('activity', { answer: PAGE_502(), create });
-        assert.deepEqual(page.answered, { ok: false, status: 502, error: maybeSaid('The activity', 'saved', 'The server returned 502.'), field: undefined, unknown: true });
-        assert.deepEqual((await saveRecord('activity', { answer: UNSENT(), create })).answered, { ok: false, error: maybeSaid('The activity', 'saved', 'The server could not be reached.'), unknown: true }, 'unsent: answered as maybe, the error shown');
+        assert.deepEqual(page.answered, { ok: false, status: 502, error: maybeSaid('The activity', 'saved', 'The server returned 502.'), why: 'The server returned 502.', field: undefined, unknown: true });   // why: the bare cause, for a caller's own sentence (§0.397)
+        assert.deepEqual((await saveRecord('activity', { answer: UNSENT(), create })).answered, { ok: false, error: maybeSaid('The activity', 'saved', 'The server could not be reached.'), why: 'The server could not be reached.', unknown: true }, 'unsent: answered as maybe, the error shown');
         assert.deepEqual((await saveRecord('activity', { answer: answerOf(200, P10_HOOKS.activity.landed), create })).answered, { ok: true });
     }
 });

@@ -30,8 +30,9 @@
 //
 // An account's row counts its own records and every live sub-account's beneath it (business units and sites, walked
 // by their parent link, each once — a loop stops). The rail and the timeline read the account alone.
-import { accountForDeal, isMergeArchived, survivorOf } from './pickLink.js';
+import { accountForDeal, isMergeArchived, keptRecord, survivorOf } from './pickLink.js';
 import { linkedAccount } from './railLinks.js';
+import { chipLabel } from './taskLinks.js';
 import { taskDay } from './historyFeed.js';
 import { dayOf } from './reportPeriod.js';
 import { daysSince as daysSinceDay, todayLocal } from './dateLocal.js';
@@ -125,6 +126,19 @@ export function logContactIds(row) {
     const chips = Array.isArray(row?.contacts) ? row.contacts.map((c) => (c && typeof c === 'object' ? c.id : c)) : [];
     const ids = Array.isArray(row?.contactIds) ? row.contactIds : [];
     return [...new Set([row?.contactId, ...ids, ...chips].map(idOf).filter(Boolean))];
+}
+
+// Everyone a task or an activity names, as a line: each contact by its name now, one merged away as the one kept, once each;
+// one the caller's list does not hold said, by the name its chip stored when it has one (state §0.397).
+export function contactsNamed(row, contacts) {
+    const chips = Array.isArray(row?.contacts) ? row.contacts : [];
+    const seen = new Set();
+    return logContactIds(row).map((id) => {
+        const key = keptRecord(id, contacts)?.id || id;
+        if (seen.has(key)) return null;
+        seen.add(key);
+        return chipLabel(chips.find((c) => c?.id === id) || { id }, contacts);
+    }).filter(Boolean).join(', ');
 }
 
 // The live accounts a log belongs to (THE RULE, above): a Set of ids.

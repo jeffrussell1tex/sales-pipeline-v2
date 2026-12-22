@@ -65,7 +65,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) — **documents built 22 Dec (§0.393; harness deferred; not pushed); draft invoices built 22 Dec (§0.394); the index, the owner's id and the R2 sweep wait for Jeff** | Claude | L | 11 |
 | 50 | Merge Undo races and D22 edges — **built 22 Dec (§0.395; harness deferred; not pushed)** | Claude | L | 7 |
-| 51 | Tasks and activities: QuickLog, rail, endpoints and Undo — **the endpoints and Undo built 22 Dec (§0.396; harness deferred; not pushed)** | Claude | L | 18 |
+| 51 | Tasks and activities: QuickLog, rail, endpoints and Undo — **built 22 Dec (§0.396, §0.397; harness deferred; not pushed)** | Claude | L | 18 |
 | 52 | Typed lists cut and ranked, and search field keys | Claude | L | 4 |
 | 53 | Scoped run and dev push 5 (after Typed lists) | Jeff | — | 1 |
 | 54 | Decisions: owners, managers and pipeline scope | Jeff | — | 5 |
@@ -999,23 +999,23 @@ QuickLog, the activity rail and tasks.mjs/activities.mjs in one pass. Takes task
 
 After: Merge Undo races and D22 edges.
 
-- `4.1/quicklog-editable-while-out` — Quick Log's fields stay editable while a log is out; a correction typed meanwhile is cleared unsaid *(§4.1 line 1815)*
-- `4.2/stale-task-complete-snooze` — Tasks tab's Complete sends next and Snooze a whole row; a partial body needs ownerIdForUpdate read first *(§4.2 line 1942)*
+- `4.1/quicklog-editable-while-out` — Quick Log's fields stay editable while a log is out; a correction typed meanwhile is cleared unsaid *(§4.1 line 1815)* — **done in §0.397**
+- `4.2/stale-task-complete-snooze` — Tasks tab's Complete sends next and Snooze a whole row; a partial body needs ownerIdForUpdate read first *(§4.2 line 1942)* — **done in §0.366**
 - `4.2/empty-chips-sanitize` — An empty value on a task's chips or an activity's list: read '' as an empty list in both sanitizes *(§4.2 line 1947)* — **done in §0.396**
-- `4.2/activity-before-accounts-loaded` — An activity opened before the accounts list holds its account shows an empty Company; a deal picked then fills the deal's account *(§4.2 line 1987)*
-- `4.2/single-contact-logs` — QuickLog and a task completion log one contact; ActivityDetailDialog shows the first *(§4.2 line 2022)*
+- `4.2/activity-before-accounts-loaded` — An activity opened before the accounts list holds its account shows an empty Company; a deal picked then fills the deal's account *(§4.2 line 1987)* — **done in §0.294, §0.296**
+- `4.2/single-contact-logs` — QuickLog and a task completion log one contact; ActivityDetailDialog shows the first *(§4.2 line 2022)* — **done in §0.390, §0.397**; Quick log stays one contact
 - `4.2/0.317-b-undo-owner-stamp` — A task's and activity's Undo stamps the owner as a create does (unassigned comes back the presser's; renamed assignee comes back unassigned) *(§4.2 line 2145 (b))* — **done** (a task's Undo keeps its stored owner by id since §0.365, an activity's since §0.369 — `activityOwnerOf`)
 - `4.2/0.317-c-undo-email-envelope` — An activity's Undo drops its email envelope (emailFrom, emailTo, emailCc, emailMessageId not in sanitize) *(§4.2 line 2145 (c))* — **done in §0.396**
 - `4.2/0.317-d-undo-screen-copy` — A task's and activity's Undo keeps the screen's copy, not the row the POST answers (restored created date shows only after reload) *(§4.2 line 2145 (d))* — **done in §0.396**
 - `4.8/activity-task-undo-restamp` — The activity and task Undo re-POST resets the created time and stamps the owner again *(§4.8 line 5085)* — the owner half **done** (a task's since §0.365, an activity's since §0.369); the created time put back since §0.317 (`restoreBody`, guide §18b150)
-- `4.8/activity-unknown-contact-chip` — An activity's chip for a contact outside the caller's list reads 'Unknown contact' *(§4.8 line 5211)*
-- `4.8/quicklog-draft-hidden-deal` — QuickLog's kept draft can save a deal its Opportunity list no longer shows, after a pipeline or view change *(§4.8 line 5216)*
-- `4.2/activity-rail-resets-quicklog` — A save from the activity rail closes QuickLog and empties its draft *(§4.2 line 2349)*
+- `4.8/activity-unknown-contact-chip` — An activity's chip for a contact outside the caller's list reads 'Unknown contact' *(§4.8 line 5211)* — **done in §0.397**
+- `4.8/quicklog-draft-hidden-deal` — QuickLog's kept draft can save a deal its Opportunity list no longer shows, after a pipeline or view change *(§4.8 line 5216)* — **done in §0.397**
+- `4.2/activity-rail-resets-quicklog` — A save from the activity rail closes QuickLog and empties its draft *(§4.2 line 2349)* — **done in §0.397**
 - `4.2/task-create-no-status-500` — A task create with no status answers 500 (sanitize writes null into a NOT NULL column) *(§4.2 line 2471)* — **done in §0.396**
-- `4.2/task-complete-addaudit-throw` — An addAudit throw after a landed task completion is unhandled *(§4.2 line 2505)*
-- `4.2/quiet-activity-save-thrown` — A quiet activity save's thrown failure answers nothing (TaskRail falls back to "could not be reached") *(§4.2 line 2514)*
-- `4.2/s0294e-complete-snooze-whole-row` — Complete and Snooze send the whole task row (over a failed reload a merge's Undo can be sent back) *(§4.2 line 2557)*
-- `4.4/typeless-activity-call` — An activity stored with no type shows as 'Call' in ActivityRail *(§4.4 line 3225 (Left by §0.321 (d)))*
+- `4.2/task-complete-addaudit-throw` — An addAudit throw after a landed task completion is unhandled *(§4.2 line 2505)* — **closed, not a bug**
+- `4.2/quiet-activity-save-thrown` — A quiet activity save's thrown failure answers nothing (TaskRail falls back to "could not be reached") *(§4.2 line 2514)* — **done in §0.261, §0.397**
+- `4.2/s0294e-complete-snooze-whole-row` — Complete and Snooze send the whole task row (over a failed reload a merge's Undo can be sent back) *(§4.2 line 2557)* — **done in §0.366**
+- `4.4/typeless-activity-call` — An activity stored with no type shows as 'Call' in ActivityRail *(§4.4 line 3225 (Left by §0.321 (d)))* — **done in §0.397**
 - `4.4/task-completed-refire-stale` — Doc cleanup: Left by §0.343 (o) (task.completed re-fire) looks closed by §0.339's taskCompleted *(§4.4 line 3306 (Left by §0.343 (o)))* — it was not closed; **done in §0.396**
 
 ### 52. Typed lists cut and ranked, and search field keys

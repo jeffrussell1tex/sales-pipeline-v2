@@ -249,7 +249,7 @@ test("D9: each deal row reads its name, and under it '<account> · <stage>'", ()
 
 test('the task rail: the seed taken once, each link field held by its id, and the Save through taskLinks', () => {
     const r = read('src/components/rails/TaskRail.jsx');
-    assert.ok(r.includes("import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel } from '../../utils/taskLinks.js';"));
+    assert.ok(r.includes("import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel, contactName } from '../../utils/taskLinks.js';"));
     assert.ok(r.includes('    const seedRef = useRef(NO_TASK_SEED);'));
     const seeding = between(r, '        const src = isNew ?', '    }, [taskRailId, taskRailMode]);');
     assert.ok(seeding.includes('        const opened = taskSeed(src, { editing: !isNew, accounts, opportunities, contacts });\n        seedRef.current = opened.seed;\n'), 'taken once, when the rail opens');
@@ -319,7 +319,7 @@ test("the task rail's fields: Account is the shared picker with no Create (D6); 
 test("the task rail's view: a link the caller's list does not hold is said so (D16)", () => {
     const r = read('src/components/rails/TaskRail.jsx');
     assert.ok(r.includes('    const dealHidden    = outOfList(task?.opportunityId, opportunities);\n    const accountHidden = outOfList(task?.accountId, accounts);'));
-    assert.ok(r.includes('{(relOpp || relContact || relAccount || dealHidden || accountHidden) && ('));
+    assert.ok(r.includes('{(relOpp || relContacts || relAccount || dealHidden || accountHidden) && ('));
     assert.ok(r.includes('{dealHidden && <ReadRow label="Opportunity" value={<span style={{ color: T.inkMuted }}>{HIDDEN_DEAL}</span>} wide />}'));
     assert.ok(r.includes('{accountHidden && <ReadRow label="Account" value={<span style={{ color: T.inkMuted }}>{HIDDEN_ACCOUNT}</span>} />}'));
 });
@@ -370,11 +370,14 @@ test("REGRESSION (the pre-ship audit): a task from before chips, its contact out
 
 test("a stored chip with no name is named from the caller's list; a chip reads its name, the listed contact's email or 'Unknown contact', and 'Contact not in your list' only when the list does not hold it", () => {
     const o = open({ contacts: [{ id: 'c3', name: '', title: '', primary: true }], contactId: 'c3' });
-    assert.deepEqual(o.chips, [{ id: 'c3', name: 'Lee Ng', title: '', primary: true }], 'named from the list: the chip an earlier Save stored without one');
-    assert.deepEqual(o.seed.chips, [{ id: 'c3', name: 'Lee Ng', title: '', primary: true }], 'the seed holds them as named');
+    // Moved in §0.397: the title too, and a stored name gives way to the contact's own now.
+    assert.deepEqual(o.chips, [{ id: 'c3', name: 'Lee Ng', title: lee.title || '', primary: true }], 'named from the list: the chip an earlier Save stored without one');
+    assert.deepEqual(o.seed.chips, o.chips, 'the seed holds them as named');
     assert.deepEqual(open({ contacts: [{ id: 'c9', name: '', title: '', primary: true }], contactId: 'c9' }).chips, [{ id: 'c9', name: '', title: '', primary: true }], 'not in the list: as stored');
-    assert.deepEqual(open({ contacts: [{ id: 'c3', name: 'Lee N.', title: 'EHS', primary: true }] }).chips[0].name, 'Lee N.', 'a chip with a name keeps it');
-    assert.equal(chipLabel({ id: 'c3', name: 'Lee Ng' }, CONTACTS), 'Lee Ng');
+    assert.deepEqual(open({ contacts: [{ id: 'c3', name: 'Lee N.', title: 'EHS', primary: true }] }).chips[0].name, 'Lee Ng', 'REGRESSION (§0.397): a contact renamed since read by the name stored when picked');
+    assert.deepEqual(open({ contacts: [{ id: 'c9', name: 'Pat Gone', title: 'EHS', primary: true }] }).chips[0], { id: 'c9', name: 'Pat Gone', title: 'EHS', primary: true }, 'one the list does not hold: as stored');
+    assert.equal(chipLabel({ id: 'c3', name: 'Lee N.' }, CONTACTS), 'Lee Ng');
+    assert.equal(chipLabel({ id: 'c9', name: 'Pat Gone' }, CONTACTS), 'Pat Gone');
     assert.equal(chipLabel({ id: 'c9', name: '' }, CONTACTS), UNLISTED_CONTACT);
     assert.equal(UNLISTED_CONTACT, 'Contact not in your list');
     const mail = { id: 'm1', firstName: '', lastName: '', email: 'ops@acme.test' };

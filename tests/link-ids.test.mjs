@@ -482,18 +482,18 @@ test('THE GUARD: a screen that copies a link onto a new record leaves off one th
     assert.ok(inOrder(t, "const done = await handleCompleteTask(task.id, 'Completed');", '        }\n        if (!stillOrg(askedOrg)) return;\n        if (completionNotes.trim()) {\n',
         'const { answer, sent } = await saveDroppingRefused((body) => (stillOrg(askedOrg) ? handleSaveActivity(body, {'),
         'an org switch stops it before the notes are sent, and before each send again: never saved in the org switched to (the fix review, screens F1)');
-    assert.ok(t.includes("}) : undefined), activityData, ['opportunityId', 'contactId', 'accountId']);"), "the task's links, each dropped once if refused");
-    assert.ok(inOrder(t, "}) : undefined), activityData, ['opportunityId', 'contactId', 'accountId']);\n                if (!stillOrg(askedOrg)) return;\n",
+    assert.ok(t.includes("}) : undefined), activityData, ['opportunityId', 'contactIds', 'contactId', 'accountId']);"), "the task's links, each dropped once if refused");
+    assert.ok(inOrder(t, "}) : undefined), activityData, ['opportunityId', 'contactIds', 'contactId', 'accountId']);\n                if (!stillOrg(askedOrg)) return;\n",
         // Moved in §0.261: notes or a completion whose answer proved nothing are said as maybe; such notes are offered no
         // second log from the notice (the prompt's own press sends the same activity, its id kept).
         '                if (!answer?.ok) {\n',
         '                    const notesWords = answer?.unknown\n' +
-        '                        ? `Its notes may have been saved — reload the page to see whether they were: ${said(answer?.error)}.`\n' +
+        '                        ? `Its notes may have been saved — reload the page to see whether they were: ${said(answer?.why || answer?.error)}.`\n' +
         '                        : `Its notes were not saved: ${said(answer?.error)}.`;\n' +
         '                    say(notDone !== null\n' +
         '                        ? `${doneWords(doneUnknown, notDone)} ${notesWords}`\n' +
         '                        : `The task is completed — ${notesWords.charAt(0).toLowerCase()}${notesWords.slice(1)}`,\n' +
-        "                        answer?.unknown ? null : { type: sent.type, notes: sent.notes, opportunityId: sent.opportunityId || '', contactId: sent.contactId || '', accountId: sent.accountId || '' });\n" +
+        "                        answer?.unknown ? null : { type: sent.type, notes: sent.notes, opportunityId: sent.opportunityId || '', contactIds: sent.contactIds || [], contactId: sent.contactId || '', accountId: sent.accountId || '' });\n" +
         '                    return;\n                }\n                notesSaved = true;\n',
         '        if (notDone !== null) {\n', "            if (notesSaved && here()) { setCompletionNotes(''); notesIdRef.current = null; }\n",
         '            say(notesSaved\n                ? (doneUnknown ? `Its notes were saved. ${doneWords(true, notDone)}` : `Its notes were saved, but the task was not completed: ${said(notDone)}.`)\n' +
@@ -507,7 +507,8 @@ test('THE GUARD: a screen that copies a link onto a new record leaves off one th
         "a press speaks on the rail it began on, or in a notice of its own once the rail has moved on — never the shared toast, which a later toast replaced, a delete's Undo with it (the fifth re-check, code C1)");
     assert.ok(t.includes('                    setFollowUpPrompt: (prompt) => { if (notDone === null && here()) setFollowUpPrompt(prompt); },\n'),
         'a follow-up is offered for a task completed, on its own rail — never over a prompt that stays for another press (the third re-check, code C2)');
-    assert.ok(t.includes('                    setQuickLogOpen: () => {},\n                    setQuickLogForm: () => {},\n                    setQuickLogContactResults: () => {},\n                    quiet: true,\n'),
+    // Moved in §0.397: no save but Quick log's own touches its draft.
+    assert.ok(t.includes('                    quiet: true,\n                }) : undefined), activityData,') && !code(read('src/hooks/useActivities.js')).includes('setQuickLog'),
         "the notes save is quiet: the Activity rail's wait and banner, and QuickLog's draft, are not its own (the fifth re-check, code D1)");
     assert.ok(t.includes("{completionError && completionNotes.trim() ? 'Discard notes' : 'Cancel'}") && t.includes("{completing ? 'Saving…' : completionError && task?.completed ? 'Save notes' : '✓ Mark Complete'}"),
         'and what each button does then — Discard notes while unsaved notes stand, Save notes once the task is completed, Mark Complete again while it is not (the re-check, code R2)');
@@ -545,11 +546,11 @@ test('THE GUARD: a screen that copies a link onto a new record leaves off one th
     // (refusalWords: the server's with their ref, else the status) and its field.
     // Moved in §0.261 (the unknown-save rule): the server's own 4xx in its words, any other answer said as maybe — and whether
     // it proved nothing answered beside the field.
-    assert.equal(count(h, "if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, field: body?.field, unknown: !heard }; }"), 1,
+    assert.equal(count(h, "if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, why: refusalWords(res, body), field: body?.field, unknown: !heard }; }"), 1,
         "the update answers the server's refusal — its field too");
-    assert.equal(count(h, "else { const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, field: body?.field, unknown: !heard }; }"), 1,
+    assert.equal(count(h, "else { const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, why: refusalWords(res, body), field: body?.field, unknown: !heard }; }"), 1,
         "and the create — after an answer saying it is already stored (an earlier press landed)");
-    assert.ok(h.includes('        setQuickLogContactResults([]);\n        return { ok: true };\n'), 'and that it saved');
+    assert.ok(h.includes('        return { ok: true };\n    };\n'), 'and that it saved');
     const d = code(read('src/Tabs/DispatchTab.jsx'));
     assert.ok(d.includes("}, payload, newJobForm.opportunityCopied ? ['accountId', 'opportunityId'] : ['accountId']);"),
         "a job's CRM account copied from its customer, and a won deal's placeholder's deal, dropped once if refused — never a deal the dispatcher picked, its customer or its location (the fix review, screens F3; the re-check, code R3)");

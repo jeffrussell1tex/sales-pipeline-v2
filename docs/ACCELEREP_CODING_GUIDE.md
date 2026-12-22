@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b210** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b211** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b211. The Task And Activity Panels, And Quick Log (hard rule)
+
+**Origin (§0.397, 22 Dec 2026; the batch plan's step 51; Jeff, 15 Dec, Q9 A: send only what changed).** The panels' half of §18b210.
+
+1. **An edit sends the fields that no longer hold what the panel opened with** (`untouchedTaskFields`, `untouchedActivityFields`, src/utils/taskForm.js, over leaveOut.js's `untouchedKeys`), and again those that went out on an answer that proved nothing — the rule of §18b193 and §18b195.
+2. **The Status, the completed flag and the day are one**: all sent or none, judged from the task as opened (`taskSaveOf`), never from the list's copy of now.
+3. **A record gone from the member's list is said and never sent**: a PUT with no row to edit is no create.
+4. **Notes logged for a task name everyone on it** (`logContactIds`); a contact is drawn by their name now, a chip's stored name only where the list lacks them (`chipLabel`, `contactsNamed`).
+5. **A contact typed and not picked is the one contact of that text or a refusal**, on every panel that logs or edits (`contactTyped`). **Quick log sends what its panel shows** (src/utils/quickLog.js): notes, the contact typed as the one record of the name or a refusal, a held deal drawn as itself; every control held while a log is out; its draft is its own — no other save touches it.
+6. **A done task stands on the day it was done** (`doneWhen`, src/utils/taskStatus.js), at the clock of its last save only on that same day; a move of its date (Snooze) sends the date alone.
+
+THE GUARD: tests/log-rails.test.mjs.
 
 ## 18b210. A Task's And An Activity's Save (hard rule)
 

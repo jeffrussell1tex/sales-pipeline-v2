@@ -96,6 +96,8 @@ const HELD = [
     // §0.321's review: two more that wrote it — a task QuickLogFab opens as 'Follow-up', an activity a lead's Schedule opens
     'src/components/rails/TaskRail.jsx <option value={formData.type} disabled>',
     'src/components/rails/ActivityRail.jsx <option value={formData.type} disabled>',
+    'src/components/rails/ActivityRail.jsx <option value="" disabled>',   // one logged with no type (§0.397): it showed 'Call' and saved none
+    'src/components/layout/QuickLogFab.jsx <option value={quickLogForm.opportunityId} disabled>',   // a kept draft's deal, closed or gone since (§0.397)
     // §0.325: the three licence selects (Left by §0.320 (a)) — a technician's level, a job's and a job template's minimum
     'src/Tabs/DispatchTab.jsx <option value={draft.licenseLevel} disabled>',
     'src/Tabs/DispatchTab.jsx <option value={draft.minLicense} disabled>',
@@ -394,7 +396,7 @@ test('§0.321 (its review) the task form\'s and the activity rail\'s Type: a typ
     assert.ok(read('src/components/layout/QuickLogFab.jsx').includes("type: 'Follow-up', dueDate:"), 'the opener this answers');
 
     const act = read('src/components/rails/ActivityRail.jsx');
-    const asel = selectOf(act, "<select value={formData.type || 'Call'} onChange={e => hc('type', e.target.value)}");
+    const asel = selectOf(act, "<select value={formData.type || ''} onChange={e => hc('type', e.target.value)}");
     const aDraws = heldCondOf(asel, '<option value={formData.type} disabled>', 'formData', 'taskTypes');
     assert.equal(aDraws({ type: 'Schedule' }, types), true, "REGRESSION: a lead card's Schedule opened under 'Call' and Save wrote 'Schedule'");
     assert.equal(aDraws({ type: 'Email' }, types), false);

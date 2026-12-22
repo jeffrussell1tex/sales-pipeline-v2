@@ -7,6 +7,8 @@ import { isoLocal } from '../../utils/dateLocal';
 import { T } from '../../tokens.js';
 import { rankMatches, capMatches, searchKey } from '../../utils/searchMatch.js';
 import { unarchived } from '../../utils/pickLink.js';
+import { contactName } from '../../utils/taskLinks.js';
+import { heldDealWords, quickLogReady } from '../../utils/quickLog.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { pipelineReader, pipelinesOf } from '../../utils/pipelines.js';
 
@@ -45,6 +47,9 @@ export default function QuickLogFab() {
     const loggingRef = React.useRef(false);
     // The draft's activity id (state §0.261, Part 6): given at its first press, kept until it logs or is cancelled.
     const draftIdRef = React.useRef(null);
+    // Why Log sent nothing (state §0.397), beside its button until the draft changes.
+    const [refused, setRefused] = React.useState('');
+    React.useEffect(() => { setRefused(''); }, [quickLogForm, quickLogOpen]);
     // Escape closes the panel as its backdrop does, the draft kept, and the follow-up as
     // its × does (state §0.186) — each while no layer above it is open; the panel never mid-send.
     useEscapeLayer(quickLogOpen, () => { if (!loggingRef.current) setQuickLogOpen(false); }, escapeBlocked('quickLog'));
@@ -71,6 +76,8 @@ export default function QuickLogFab() {
     };
     // The contact search's matches, best first (state §0.194): six drawn, the rest announced.
     const { shown: quickLogShown, more: quickLogMore } = capMatches(quickLogContactResults, 6);
+    const openDeals = (visibleAllPipelines || []).filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
+    const heldDeal = heldDealWords(quickLogForm.opportunityId, openDeals, opportunities, dealLabel);
 
     return (
         <>
@@ -93,7 +100,7 @@ export default function QuickLogFab() {
                             <label style={labelStyle}>Activity Type</label>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
                                 {['Call','Email','Meeting','Demo','Follow-up','Note'].map(t => (
-                                    <button key={t} onClick={() => setQuickLogForm(f => ({ ...f, type: t }))}
+                                    <button key={t} disabled={logging} onClick={() => setQuickLogForm(f => ({ ...f, type: t }))}
                                         style={{
                                             padding: '0.45rem 0.25rem', borderRadius: '8px', cursor: 'pointer',
                                             fontFamily: 'inherit', fontSize: '0.8125rem', fontWeight: '600', transition: 'all 0.15s',
@@ -112,7 +119,7 @@ export default function QuickLogFab() {
                             <label style={labelStyle}>Contact</label>
                             <div style={{ position: 'relative' }}>
                                 <input
-                                    value={quickLogForm.contactSearch}
+                                    value={quickLogForm.contactSearch} readOnly={logging}
                                     onChange={e => {
                                         const q = e.target.value;
                                         setQuickLogForm(f => ({ ...f, contactSearch: q, contactId: '' }));
@@ -124,15 +131,15 @@ export default function QuickLogFab() {
                                     placeholder="Type contact name…"
                                     style={{ ...inputStyle, paddingRight: '2rem' }}
                                 />
-                                {quickLogForm.contactSearch.length > 0 && (
+                                {quickLogForm.contactSearch.length > 0 && !logging && (
                                     <button onClick={() => { setQuickLogForm(f => ({ ...f, contactId: '', contactSearch: '' })); setQuickLogContactResults([]); }}
                                         style={{ position: 'absolute', right: '0.5rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: T.inkMuted, fontSize: '1rem', lineHeight: 1, padding: 0 }}>×</button>
                                 )}
                             </div>
-                            {quickLogContactResults.length > 0 && !quickLogForm.contactId && (
+                            {quickLogContactResults.length > 0 && !quickLogForm.contactId && !logging && (
                                 <div style={{ position: 'absolute', top: 'calc(100% + 2px)', left: 0, right: 0, background: '#fff', border: '1px solid #e5e2db', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.1)', zIndex: 10, overflow: 'hidden' }}>
                                     {quickLogShown.map((c, idx) => {
-                                        const fullName = [c.firstName, c.lastName].filter(Boolean).join(' ');
+                                        const fullName = contactName(c);   // one with no name by its email (§0.397): it was drawn —, and picked with an empty box
                                         const sub = [c.title, c.company].filter(Boolean).join(' · ');
                                         return (
                                             <div key={c.id} onClick={() => { setQuickLogForm(f => ({ ...f, contactId: c.id, contactSearch: fullName })); setQuickLogContactResults([]); }}
@@ -152,10 +159,11 @@ export default function QuickLogFab() {
                         {/* Opportunity */}
                         <div>
                             <label style={labelStyle}>Opportunity</label>
-                            <select value={quickLogForm.opportunityId} onChange={e => setQuickLogForm(f => ({ ...f, opportunityId: e.target.value }))}
+                            <select value={quickLogForm.opportunityId} disabled={logging} onChange={e => setQuickLogForm(f => ({ ...f, opportunityId: e.target.value }))}
                                 style={inputStyle}>
                                 <option value="">Type opportunity or account name…</option>
-                                {(visibleAllPipelines || []).filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost').map(o => (
+                                {heldDeal && <option value={quickLogForm.opportunityId} disabled>{heldDeal}</option>}
+                                {openDeals.map(o => (
                                     <option key={o.id} value={o.id}>{dealLabel(o)}</option>
                                 ))}
                             </select>
@@ -165,7 +173,7 @@ export default function QuickLogFab() {
                         <div>
                             <label style={labelStyle}>Notes *</label>
                             <div style={{ border: inputStyle.border, borderRadius: inputStyle.borderRadius, overflow: 'hidden', background: inputStyle.background }}>
-                            <textarea value={quickLogForm.notes} onChange={e => setQuickLogForm(f => ({ ...f, notes: e.target.value }))}
+                            <textarea value={quickLogForm.notes} readOnly={logging} onChange={e => setQuickLogForm(f => ({ ...f, notes: e.target.value }))}
                                 placeholder="What was discussed? Next steps? Important details…" rows={3}
                                 style={{ ...inputStyle, border: 'none', borderRadius: 0, display: 'block', resize: 'vertical', lineHeight: 1.5 }} />
                             </div>
@@ -175,6 +183,8 @@ export default function QuickLogFab() {
                             the submit never asked for — no flag was sent and no calendar was called. A real calendar event
                             is §3.6's meetings. */}
 
+                        {refused && <div role="alert" style={{ fontSize: '0.8125rem', color: T.danger }}>{refused}</div>}
+
                         {/* Actions */}
                         <div style={{ display: 'flex', gap: '0.625rem', paddingTop: '0.25rem' }}>
                             <button disabled={logging} onClick={() => { if (loggingRef.current) return; draftIdRef.current = null; setQuickLogOpen(false); setQuickLogForm({ type: 'Call', notes: '', opportunityId: '', contactId: '', contactSearch: '' }); setQuickLogContactResults([]); }}
@@ -183,7 +193,9 @@ export default function QuickLogFab() {
                             </button>
                             <button disabled={logging} onClick={async () => {
                                 if (loggingRef.current) return;
-                                loggingRef.current = true; setLogging(true);
+                                const ready = quickLogReady(quickLogForm, contacts);
+                                if (ready.error) { setRefused(ready.error); return; }
+                                loggingRef.current = true; setLogging(true); setRefused('');
                                 try {
                                 const linkedOpp = quickLogForm.opportunityId ? (opportunities || []).find(o => o.id === quickLogForm.opportunityId) : null;
                                 const today = [new Date().getFullYear(), String(new Date().getMonth()+1).padStart(2,'0'), String(new Date().getDate()).padStart(2,'0')].join('-');
@@ -208,11 +220,12 @@ export default function QuickLogFab() {
                                     notes: quickLogForm.notes,
                                     date: today,
                                     opportunityId: quickLogForm.opportunityId || null,
-                                    accountId: dealAccount ? held(dealAccount) : held(links.contactAccountOf(quickLogForm.contactId)),
-                                    contactId: quickLogForm.contactId || null,
+                                    accountId: dealAccount ? held(dealAccount) : held(links.contactAccountOf(ready.contactId)),
+                                    contactId: ready.contactId || null,
                                     createdAt: new Date().toISOString(),
                                 };
-                                setActivities(prev => [newActivity, ...(prev || [])]);
+                                // The row an earlier press left, its answer proving nothing, goes: one activity, one row (state §0.397).
+                                setActivities(prev => [newActivity, ...(prev || []).filter(a => a.id !== newActivity.id)]);
                                 const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
                                 // The FAB closes straight after this, so a failure was
                                 // invisible: the activity showed in the list and was

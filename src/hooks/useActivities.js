@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { readList } from '../utils/listLoads.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg, stopped } from '../utils/storage';
-import { sentBody, shownRow } from '../utils/leaveOut.js';
+import { sentBody } from '../utils/leaveOut.js';
 import { refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
 import { restoreBody } from '../utils/restoredCreated.js';
@@ -110,16 +110,15 @@ export function useActivities(deps) {
     // and a failure went to the console alone. It is gone with the box; a real calendar event is §3.6's meetings.
 
     // Answers { ok: true } once saved, or the server's refusal — { ok: false, status, error, field } — for a
-    // caller that acts on it (the task rail's completion notes, state §0.199); nothing when it left early (the
-    // connection failed — the error is shown — or the org changed).
+    // caller that acts on it (the task rail's completion notes, state §0.199); `unknown` when the answer proved nothing or none
+    // came, its bare cause in `why` for a caller with a sentence of its own (state §0.397); nothing when the org changed.
     // `quiet` (the task rail's completion notes) keeps the save off the Activity rail's banner and wait.
     const handleSaveActivity = async (activityData, ctx) => saveActivity(activityData, ctx,
         ctx?.quiet ? QUIET_RAIL : { setActivityModalError, setActivityModalSaving });
     const saveActivity = async (
         activityData,
         { editingActivity, currentUser, opportunities,
-          setShowActivityModal, setFollowUpPrompt,
-          setQuickLogOpen, setQuickLogForm, setQuickLogContactResults },
+          setShowActivityModal, setFollowUpPrompt },
         { setActivityModalError, setActivityModalSaving },
     ) => {
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
@@ -133,10 +132,10 @@ export function useActivities(deps) {
                 // The ok check first, the house words (state §0.248, docs/design/refusal-sweep Part 10; Jeff's Q3); the
                 // refusal's body read once, for its words and the field a link refused names (saveDroppingRefused).
                 // Only a 4xx in the server's words wrote nothing; any other refused answer may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
-                if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, field: body?.field, unknown: !heard }; }
+                if (!res.ok) { const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return; const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, why: refusalWords(res, body), field: body?.field, unknown: !heard }; }
                 const data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
                 if (!stillOrg(askedOrg)) return;
-                setActivities(prev => prev.map(a => a.id === editingActivity.id ? (data.activity || shownRow(payload)) : a));
+                setActivities(prev => prev.map(a => a.id === editingActivity.id ? (data.activity || { ...a, ...sentBody(payload) }) : a));   // unread: the row as listed, what was sent over it (state §0.397)
                 adoptScores(data);
                 setShowActivityModal(false); setActivityModalError(null);
             } catch (err) {
@@ -144,7 +143,7 @@ export function useActivities(deps) {
                 console.error('Failed to update activity:', err);
                 const error = maybeSaid('The activity', 'saved', failureWords(err));   // a throw proves nothing (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)
                 setActivityModalError(error);
-                return { ok: false, error, unknown: true };   // not known: no follow-up, and QuickLog keeps its draft (state §0.176)
+                return { ok: false, error, why: failureWords(err), unknown: true };   // not known: no follow-up
             } finally { setActivityModalSaving(false); }
         } else {
             // The id its form gave it (state §0.261, Part 6): a second press after an answer that proved nothing is the same
@@ -160,7 +159,7 @@ export function useActivities(deps) {
                 if (!res.ok) {
                     const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
                     if (landedBefore(res.status, body)) { loadActivities(); data = null; }
-                    else { const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, field: body?.field, unknown: !heard }; }
+                    else { const heard = heardRefusal(res.status, body); const error = heard ? refusalWords(res, body) : maybeSaid('The activity', 'saved', refusalWords(res, body)); setActivityModalError(error); setActivityModalSaving(false); return { ok: false, status: res.status, error, why: refusalWords(res, body), field: body?.field, unknown: !heard }; }
                 } else data = await res.json().catch(() => ({}));
                 if (!stillOrg(askedOrg)) return;
                 if (data) setActivities(prev => [...prev, data.activity || newActivity]);
@@ -171,7 +170,7 @@ export function useActivities(deps) {
                 console.error('Failed to save activity:', err);
                 const error = maybeSaid('The activity', 'saved', failureWords(err));   // a throw proves nothing (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)
                 setActivityModalError(error);
-                return { ok: false, error, unknown: true };   // not known: no follow-up, and QuickLog keeps its draft (state §0.176)
+                return { ok: false, error, why: failureWords(err), unknown: true };   // not known: no follow-up
             } finally { setActivityModalSaving(false); }
         }
         if (!stillOrg(askedOrg)) return;
@@ -184,9 +183,7 @@ export function useActivities(deps) {
             });
         }
 
-        setQuickLogOpen(false);
-        setQuickLogForm({ type: 'Call', notes: '', opportunityId: '', contactId: '', contactSearch: '' });
-        setQuickLogContactResults([]);
+        // Quick log's draft is its own (state §0.397): a save here emptied it, unsaid.
         return { ok: true };
     };
 

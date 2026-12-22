@@ -400,7 +400,7 @@ test('GUARDS: no screen sends who logged an activity — the create strips it, Q
     assert.ok(hook.includes('const { author: _author, ownerId: _ownerId, ...logged } = activityData;') && hook.includes('const newActivity = { ...logged, id: newId, createdAt: new Date().toISOString() };'), 'REGRESSION (§0.369): a create sent the author');
     assert.ok(!/\bauthor\s*:/.test(noComments(src('src/components/layout/QuickLogFab.jsx'))), 'REGRESSION (§0.369): Quick log sent a name as the author');
     assert.ok(!noComments(src('src/components/layout/ModalLayer.jsx')).includes('author: currentUser'), 'REGRESSION (§0.369): the deal History sent a name as the author');
-    assert.ok(noComments(src('src/components/rails/ActivityRail.jsx')).includes("            'author', 'ownerId',\n        ] : []);"), 'the edit leaves both out');
+    assert.ok(noComments(src('src/components/rails/ActivityRail.jsx')).includes("            'author', 'ownerId',\n            ...untouchedActivityFields("), 'the edit leaves both out');
     const dlg = noComments(src('src/components/modals/ActivityDetailDialog.jsx'));
     assert.ok(dlg.includes("const authorWords = ownerLineWords(a, rosterById(settings?.users), 'activity', unreadWords(loads, ['users']));") && dlg.includes('authorWords={authorWords}') && !/activity\.author\b/.test(dlg), 'drawn by id, never the stored label alone');
 });

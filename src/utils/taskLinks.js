@@ -23,7 +23,7 @@
 // Primary one, else the first; none when every chip is removed. A name typed in the contact
 // box and not picked is added when one contact has it, and refused when two or none do (D1,
 // by analogy). Pure: the rail asks it, and tests/task-links.test.mjs runs it on UKG's twins.
-import { resolveLink, linkRefusal, isMergeArchived, survivorOf, dealText } from './pickLink.js';
+import { resolveLink, linkRefusal, isMergeArchived, keptRecord, survivorOf, dealText } from './pickLink.js';
 
 // A field's link: the text that names it, and the id ('' for none).
 const NO_LINK = Object.freeze({ text: '', id: '' });
@@ -47,15 +47,18 @@ export function contactLabel(c) {
 // A contact by one name wherever it is listed, drawn, printed or saved (state §0.363): its name, else its email.
 export const contactName = (c) => contactLabel(c) || c?.email || 'Unknown contact';
 
-// What a chip reads: its name; one stored with none, the contact's email or "Unknown contact"
-// when the caller's list holds it (the activity rail's words), and "Contact not in your
-// list" only when it does not — a contact with no first or last name read as not listed.
+// What a chip reads: the contact's name now when the caller's list holds it (state §0.397: a contact renamed since read by
+// the name stored when it was picked), one merged into another as the one kept; else the name stored; one stored with none,
+// the contact's email or "Unknown contact" when listed, and "Contact not in your list" only when it is not.
 export const UNLISTED_CONTACT = 'Contact not in your list';
 export function chipLabel(chip, contacts) {
-    if (chip?.name) return chip.name;
-    const listed = find(contacts, chip?.id);
-    return listed ? contactName(listed) : UNLISTED_CONTACT;
+    const listed = keptRecord(chip?.id, contacts);
+    return contactLabel(listed) || chip?.name || (listed ? contactName(listed) : UNLISTED_CONTACT);
 }
+
+// The contact a box of typed text names, not picked (state §0.397; pickLink.js resolveLink): the one live contact its row
+// draws by that text — the name, or the email of one with no name — else a refusal; never "Unknown contact", which names no one.
+export const contactTyped = (text, contacts) => resolveLink({ text, records: contacts, eligible: anyRecord, labelOf: (c) => contactLabel(c) || c?.email || '' });
 
 // A contact as a chip — the shape task.contacts[] stores.
 export function contactChip(c, primary) {
@@ -78,8 +81,8 @@ export function primaryContactId(chips) {
 //            the same, but an account merged away is prefilled as the account it was merged
 //            into, by id, when the list holds that live (D12, survivorOf); else nothing — a
 //            task holds no account name of its own, and the merged-away name is never shown.
-// The contacts: the chips stored — one stored with no name named from the caller's list when
-// it holds that contact; a task from before chips, its one contactId as the Primary chip —
+// The contacts: the chips stored — each by the name and title the caller's list holds for that
+// contact now; a task from before chips, its one contactId as the Primary chip —
 // with no name when the list does not hold it (chipLabel) — and the chips as they opened in
 // the seed: an edit's Save with them untouched leaves the contacts out, so the stored ones
 // stand (a chip with no name was stored, the pre-ship audit, 12 Oct); its × removes it.
@@ -95,9 +98,11 @@ export function taskSeed(src, { editing = false, accounts = [], opportunities = 
     const account = merged ? (live ? { text: live.name || '', id: live.id } : NO_LINK)
         : { text: acc ? acc.name || '' : '', id: accountId };
     const legacy = s.contactId ? find(contacts, s.contactId) : null;
+    // A chip by the contact's name and title now, so a save that touches the contacts stores those (state §0.397); one the list
+    // does not hold, or holds with no name, as stored.
     const named = (c) => {
-        const listed = c && !c.name ? find(contacts, c.id) : null;
-        return listed ? { ...c, name: contactLabel(listed) } : c;
+        const listed = c ? find(contacts, c.id) : null;
+        return contactLabel(listed) ? { ...c, name: contactLabel(listed), title: listed.title || '' } : c;
     };
     const chips = Array.isArray(s.contacts) && s.contacts.length > 0 ? s.contacts.map(named)
         : s.contactId ? [legacy ? contactChip(legacy, true) : { id: s.contactId, name: '', title: '', primary: true }]
@@ -122,7 +127,7 @@ export function taskLinks({ account = NO_LINK, deal: dealField = NO_LINK, seed =
     const dealLink = resolveLink({ text: dealField.text, heldId: dealField.id, storedId: opened.deal.id, seededText: opened.deal.text,
         records: opportunities, eligible: anyRecord, labelOf: dealText });
     if (dealLink.refusal) return { error: linkRefusal(dealLink, DEAL) };
-    const typed = resolveLink({ text: contactText, records: contacts, eligible: anyRecord, labelOf: contactLabel });
+    const typed = contactTyped(contactText, contacts);
     if (typed.refusal) return { error: linkRefusal(typed, CONTACT) };
     const acc = resolveLink({ text: account.text, heldId: account.id, storedId: opened.account.id, seededText: opened.account.text,
         records: accounts, eligible: anyRecord });

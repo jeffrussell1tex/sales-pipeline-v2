@@ -3,7 +3,7 @@ import { readList } from '../utils/listLoads.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg, currentOwnerOf } from '../utils/storage';
 import { sentBody, shownRow } from '../utils/leaveOut.js';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
-import { failureWords, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
+import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
 import { restoreBody } from '../utils/restoredCreated.js';
 import { statusMove } from '../utils/taskStatus.js';
@@ -115,11 +115,12 @@ export function useTasks(deps) {
                     const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
                     setTaskModalError(writeRefusal(res, body, `"${taskData.title || 'The task'}"`).words); setTaskModalSaving(false);
                     const current = currentOwnerOf(res.status, body);   // who has it now (state §0.366, Q1): the rail adopts it
-                    return current ? { current } : undefined;
+                    return current ? { current } : heardRefusal(res.status, body) ? undefined : { unproven: true };   // unproven: the rail sends those fields again (state §0.397)
                 }
                 const data = await res.json().catch(() => ({}));   // a landed answer that cannot be read: saved, the copy sent shown
                 if (!stillOrg(askedOrg)) return;
-                setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || shownRow(payload)) : t));
+                // A landed edit that cannot be read: the row as listed, what was sent over it — never the rail's whole copy (state §0.397).
+                setTasks(prev => prev.map(t => t.id === editingTask.id ? (data.task || { ...t, ...sentBody(payload) }) : t));
                 const landed = data.task || shownRow(payload);   // the task as stored: whose it is now (§0.366)
                 addAudit('update', 'task', editingTask.id, taskData.title || editingTask.id, taskData.type || '');
                 // SMS: task reassigned to a different person — by id (state §0.366, CRITIQUE G8): a save that sent the owner,
@@ -132,6 +133,7 @@ export function useTasks(deps) {
                 if (!stillOrg(askedOrg)) return;
                 console.error('Failed to update task:', err);
                 setTaskModalError(maybeSaid(`"${taskData.title || 'The task'}"`, 'saved', failureWords(err)));   // a throw proves nothing (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe)
+                return { unproven: true };
             } finally { setTaskModalSaving(false); }
         } else {
             // Honor a client-provided id (TaskRail pre-generates one so documents can be
@@ -152,6 +154,9 @@ export function useTasks(deps) {
                 // An answer that proved nothing keeps the copy sent — in the org it was sent to (the server writes the caller's), so
                 // the rule's org check (isMineOrOpen, the Viewing slice — §0.354) does not drop the member's own new task.
                 if (data) setTasks(prev => [...prev, data.task || { ...newTask, orgId: askedOrg }]);
+                // Stored by an earlier press: the copy sent stands until the list is read again (state §0.397) — the rail said the task
+                // just made was deleted.
+                else setTasks(prev => (prev.some(t => t.id === newId) ? prev : [...prev, { ...newTask, orgId: askedOrg }]));
                 addAudit('create', 'task', newId, taskData.title || newId, taskData.type || '');
                 // SMS: task assigned to someone on creation — the owner it landed with, by id (§0.366)
                 if ((data?.task || newTask).ownerId) {

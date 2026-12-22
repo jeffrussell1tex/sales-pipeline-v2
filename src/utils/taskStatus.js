@@ -14,11 +14,22 @@
 // statusMove(stored, next, today): what a save writes for a task moved to `next` — the Status; completed while it is
 // Completed; the day it was done: today when it moves into Completed (a new task saved as Completed too), the day it
 // holds when it was done already — today if it holds none (a row the rail's old Status select left Completed with no
-// flag and no day: its Mark Complete, or any save of it, takes today) — and, moved out of Completed, the day it holds
+// flag and no day: its Mark Complete takes today; since §0.397 a save whose Status nobody changed moves nothing, taskForm.js) — and, moved out of Completed, the day it holds
 // (a reopened task keeps the day it was done, as the toggle always did).
 //
 // The task.completed webhook and rules run once, when a task is first done (tasks.mjs taskCompleted): an edit's first
 // flip of the flag, or a create that lands done — never a delete's Undo, marked a restore (Jeff, 7 Dec: "Add it to 4c").
+
+import { dayOf } from './reportPeriod.js';
+
+// When a done task stands on the Tasks tab (state §0.397): the moment of its last save while that is the day it was done, else
+// that day at noon — a title fixed, or a contact merged, a week later moved it to today. One that holds no such day: its last
+// save, else its due day.
+export function doneWhen(t) {
+    const day = t?.completedDate || '';
+    if (t?.updatedAt && (!day || dayOf(t.updatedAt) === day)) return t.updatedAt;
+    return day || t?.dueDate ? `${day || t.dueDate}T12:00:00` : new Date().toISOString();
+}
 
 export const statusOf = (t) => t?.status || (t?.completed ? 'Completed' : 'Open');
 

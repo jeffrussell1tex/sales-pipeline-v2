@@ -11,12 +11,12 @@ import HiddenLink from './HiddenLink';
 import { saveDroppingRefused } from '../../utils/linkIds.js';
 import { requestOrg, stillOrg } from '../../utils/storage';
 import { dealText, dealSubline, isMergeArchived, keptRecord, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
-import { logContactIds } from '../../utils/accountRecords.js';
+import { logContactIds, contactsNamed } from '../../utils/accountRecords.js';
 import { contactLogs } from '../../utils/historyFeed.js';
 import { outOfList } from '../../utils/railLinks.js';
-import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel } from '../../utils/taskLinks.js';
+import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel, contactName } from '../../utils/taskLinks.js';
+import { taskSaveOf, untouchedTaskFields, TASK_GONE_SAVE_WORDS, TASK_GONE_WORDS } from '../../utils/taskForm.js';   // send only what changed (§0.397)
 import { leaveOut } from '../../utils/leaveOut.js';
-import { statusMove } from '../../utils/taskStatus.js';
 import { todayLocal } from '../../utils/dateLocal.js';
 // Assigned To by id (state §0.366; Q17 A): every member who may own a task, the held one drawn as itself; a save sends the
 // member's id and the owner the rail opened on, never a name.
@@ -32,8 +32,7 @@ import OwnerSelect from '../ui/OwnerSelect.jsx';
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // A refusal's words to end a sentence with: the server's own, or the connection when nothing answered — the
-// full stop the sentence's (state §0.199). Nothing answered is the activity save's catch (useActivities: quiet, it
-// answers nothing over a request that never left) — the house words (§0.249, docs/design/refusal-sweep Q4), never
+// full stop the sentence's (state §0.199). Nothing answered — the house words (§0.249, docs/design/refusal-sweep Q4), never
 // "check your connection and try again".
 const said = (words) => { const s = String(words || 'The server could not be reached.'); return s.endsWith('.') ? s.slice(0, -1) : s; };
 // The completion's words: refused, not completed; an answer that proved nothing, maybe — the task left ticked (state §0.261).
@@ -158,7 +157,7 @@ export default function TaskRail() {
         handleCompleteTask,
         handleSaveActivity,
         setShowActivityModal, setEditingActivity, setActivityInitialContext, setViewingActivity,
-        setFollowUpPrompt, setQuickLogOpen, setQuickLogForm, setQuickLogContactResults, setPressNotices,
+        setFollowUpPrompt, setPressNotices,
         taskModalError, setTaskModalError,
         taskModalSaving,
         userRole,
@@ -169,6 +168,7 @@ export default function TaskRail() {
     const isNew     = taskRailId === 'new';
     const task      = isNew ? (editingTask || null) : (tasks || []).find(t => t.id === taskRailId) || null;
     const isOpen    = !!taskRailId;
+    const gone      = isOpen && !isNew && !task;   // a task the member's list does not hold (§0.397): said, never sent as a new one
     const isEditing = taskRailMode === 'edit' || taskRailMode === 'new';
 
     // ── Form state ────────────────────────────────────────────────────────────
@@ -188,6 +188,10 @@ export default function TaskRail() {
     // the rail opened on, sent as `fromOwnerId` with a pick — a stale refusal adopts who has it now (Q1).
     const [ownerPick, setOwnerPick] = useState('');
     const openedOwner = useRef(null);
+    // The task as the rail opened on it (§0.397): each field still holding it is left out of an edit. `wentOut`: the fields sent on
+    // an answer that proved nothing — they go again on the next Save.
+    const openedForm = useRef(null);
+    const wentOut = useRef(new Set());
     // Why a new task's seed member is not who it opens on (§0.368 — a slice's rep the rail does not offer), until a pick.
     const [ownerNote, setOwnerNote] = useState(null);
     const [dirty,         setDirty]         = useState(false);
@@ -221,6 +225,8 @@ export default function TaskRail() {
         const seeded = isNew ? seedOwnerOf(editingTask, 'task') : null;
         const src = isNew ? { ...EMPTY_TASK, ...seeded.form } : { ...EMPTY_TASK, ...(task || {}) };
         setFormData(src);
+        openedForm.current = src;
+        wentOut.current = new Set();
         // The links the rail opens with, taken once (state §0.198): a saved task's stored ids,
         // or a new task's prefilled ones — an account's own rail (D10), a contact's (D19), a
         // deal. A field left as it opened keeps its link exactly, even one the user can't open
@@ -304,8 +310,9 @@ export default function TaskRail() {
 
     // Related records
     const relOpp     = task?.opportunityId ? (opportunities || []).find(o => o.id === task.opportunityId) : null;
-    // One merged into another since reads as the record kept (§0.390).
-    const relContact = task?.contactId     ? keptRecord(task.contactId, contacts)                        : null;
+    // Everyone it names, each once by name now (§0.397: the view named the first alone); one merged into another since reads
+    // as the record kept (§0.390).
+    const relContacts = task ? contactsNamed(task, contacts) : '';
     const relAccount = task?.accountId     ? keptRecord(task.accountId, accounts)                        : null;
     // A link the caller's list does not hold — another rep's record, or one since deleted: the
     // view says so (state §0.198, D16: "Say so, allow removing"); Edit offers its ×.
@@ -321,6 +328,7 @@ export default function TaskRail() {
     const handleSave = async () => {
         setSaveError(null);
         setTaskModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
+        if (gone) { refuse(TASK_GONE_SAVE_WORDS); return; }
         if (!formData.title?.trim()) { refuse('Task title is required.'); return; }
 
         // A pick is saved as the record picked (state §0.198). Each link field saves what it
@@ -340,24 +348,29 @@ export default function TaskRail() {
         });
         if (links.error) { refuse(links.error); return; }
 
-        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'task' });
+        const again = (k) => wentOut.current.has(k);
+        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current, create: isNew, entity: 'task', again: again('ownerId') });
+        // The Status select moves the completed flag and the day it was done with it (taskStatus.js, state §0.339):
+        // it wrote the Status alone — no task.completed rule ran, and the account read the due day as the touch.
+        const body = taskSaveOf(isNew ? null : openedForm.current, formData, todayLocal());
+        // Only what changed (§0.397): a field holding what the rail opened with is left out, unless it went out on an answer
+        // that proved nothing — then it goes again.
+        const left = isNew ? [] : [
+            ...own.leave,
+            ...(links.untouched.account && !again('accountId') ? ['accountId'] : []),
+            ...(links.untouched.deal && !again('opportunityId') ? ['opportunityId'] : []),
+            ...(links.untouched.contacts && !again('contacts') ? ['contacts', 'contactId'] : []),
+            ...untouchedTaskFields(openedForm.current, body).filter((k) => !again(k)),
+        ];
         const saveData = leaveOut({
-            ...formData,
-            // The Status select moves the completed flag and the day it was done with it (taskStatus.js, state §0.339):
-            // it wrote the Status alone — no task.completed rule ran, and the account read the due day as the touch.
-            ...statusMove(isNew ? null : task, formData.status || 'Open', todayLocal()),
+            ...body,
             id:            isNew ? newTaskId : formData.id,
             ...own.set,   // the owner by id (§0.366): a pick and the owner it opened on; a create's name blank (A3)
             opportunityId: links.opportunityId,
             contacts:      links.contacts,
             contactId:     links.contactId,
             accountId:     links.accountId,
-        }, isNew ? [] : [
-            ...own.leave,
-            ...(links.untouched.account ? ['accountId'] : []),
-            ...(links.untouched.deal ? ['opportunityId'] : []),
-            ...(links.untouched.contacts ? ['contacts', 'contactId'] : []),
-        ]);
+        }, left);
 
         const editingTaskForSave = isNew ? null : task;
 
@@ -382,6 +395,8 @@ export default function TaskRail() {
         // Changed by someone else after the rail opened (Q1 "Keep edits, name owner"): the rail stays in edit with every edit
         // and the pick, the words kept, and the owner it opened on is now theirs — a second Save gives it to the pick.
         if (answered && answered.current) openedOwner.current = adoptedOwnerOf(answered.current);
+        // An answer that proved nothing (§0.397): what was sent goes again on the next Save.
+        if (answered && answered.unproven) Object.keys(saveData).filter((k) => !left.includes(k)).forEach((k) => wentOut.current.add(k));
     };
 
     // Nothing while the save is out (state §0.252; guide §18b80 rule 4): a Discard then closed a new record's rail, or
@@ -474,6 +489,7 @@ export default function TaskRail() {
                 date:          dateStr,
                 notes:         completionNotes.trim(),
                 opportunityId: task.opportunityId || '',
+                contactIds:    logContactIds(task),        // everyone it names, the Primary one first (state §0.397): the notes named that one alone
                 contactId:     task.contactId     || '',
                 accountId:     task.accountId     || '',   // by id: activities keep no company name (activities.mjs sanitize), so the name sent here was dropped and the activity logged no account
             };
@@ -490,13 +506,9 @@ export default function TaskRail() {
                     // A follow-up is offered for a task completed, on the rail it was completed on: one not
                     // completed has no next step yet, and its prompt stays up for another press.
                     setFollowUpPrompt: (prompt) => { if (notDone === null && here()) setFollowUpPrompt(prompt); },
-                    // Not this save's: QuickLog's draft stays (the save's tail emptied it), and the Activity rail's
-                    // wait and banner are that rail's own — quiet (state §0.199's fifth re-check).
-                    setQuickLogOpen: () => {},
-                    setQuickLogForm: () => {},
-                    setQuickLogContactResults: () => {},
+                    // The Activity rail's wait and banner are that rail's own — quiet (state §0.199's fifth re-check).
                     quiet: true,
-                }) : undefined), activityData, ['opportunityId', 'contactId', 'accountId']);
+                }) : undefined), activityData, ['opportunityId', 'contactIds', 'contactId', 'accountId']);
                 if (!stillOrg(askedOrg)) return;
                 if (!answer?.ok) {
                     // On the rail it began on, the prompt keeps the notes for another press; on one moved on since,
@@ -504,12 +516,12 @@ export default function TaskRail() {
                     // "Show them in the toast"). Notes whose answer proved nothing may be in (state §0.261): said so,
                     // and the notice offers no second log of them — the prompt's own press sends the same activity.
                     const notesWords = answer?.unknown
-                        ? `Its notes may have been saved — reload the page to see whether they were: ${said(answer?.error)}.`
+                        ? `Its notes may have been saved — reload the page to see whether they were: ${said(answer?.why || answer?.error)}.`
                         : `Its notes were not saved: ${said(answer?.error)}.`;
                     say(notDone !== null
                         ? `${doneWords(doneUnknown, notDone)} ${notesWords}`
                         : `The task is completed — ${notesWords.charAt(0).toLowerCase()}${notesWords.slice(1)}`,
-                        answer?.unknown ? null : { type: sent.type, notes: sent.notes, opportunityId: sent.opportunityId || '', contactId: sent.contactId || '', accountId: sent.accountId || '' });
+                        answer?.unknown ? null : { type: sent.type, notes: sent.notes, opportunityId: sent.opportunityId || '', contactIds: sent.contactIds || [], contactId: sent.contactId || '', accountId: sent.accountId || '' });
                     return;
                 }
                 notesSaved = true;
@@ -599,7 +611,7 @@ export default function TaskRail() {
                     <div style={{ fontSize: 15, fontWeight: 700, color: '#f5f1eb', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {isNew ? 'New Task' : (task?.title || '—')}
                     </div>
-                    {!isNew && !isEditing && (
+                    {!isNew && !isEditing && !gone && (
                         <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                             <span style={{ ...sc, padding: '2px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700 }}>{status}</span>
                             {task?.type && <span style={{ background: 'rgba(58,90,122,0.2)', color: '#c8d8e8', padding: '2px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700 }}>{task.type}</span>}
@@ -691,6 +703,11 @@ export default function TaskRail() {
                     </div>
                 )}
 
+                {gone && (
+                    <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12, fontSize: 12, color: T.inkMid }}>
+                        {isEditing ? TASK_GONE_SAVE_WORDS : TASK_GONE_WORDS}
+                    </div>
+                )}
                 {isEditing ? (
                     // ── EDIT / NEW mode ───────────────────────────────────────
                     <div>
@@ -768,7 +785,7 @@ export default function TaskRail() {
                                                     <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: T.warn, background: 'rgba(184,115,51,0.12)', padding: '1px 4px', borderRadius: 2, flexShrink: 0 }}>Primary</span>
                                                 )}
                                                 <span>{chipLabel(c, contacts)}</span>
-                                                <button type="button"
+                                                <button type="button" aria-label={'Remove ' + chipLabel(c, contacts)}
                                                     onClick={() => {
                                                         const next = selectedContacts.filter((_, j) => j !== i);
                                                         const hasPrimary = next.some(x => x.primary);
@@ -813,7 +830,7 @@ export default function TaskRail() {
                                                         style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}` }}
                                                         onMouseEnter={e => e.currentTarget.style.background = T.bg}
                                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                                                        <div style={{ fontWeight: 600, color: T.ink }}>{c.firstName} {c.lastName}</div>
+                                                        <div style={{ fontWeight: 600, color: T.ink }}>{contactName(c)}</div>
                                                         {(c.title || c.company) && <div style={{ fontSize: 11, color: T.inkMuted }}>{[c.title, c.company].filter(Boolean).join(' · ')}</div>}
                                                     </div>
                                                 ))}
@@ -839,7 +856,7 @@ export default function TaskRail() {
                             </FieldGroup>
                         </div>
                     </div>
-                ) : (
+                ) : gone ? null : (
                     // ── VIEW mode ─────────────────────────────────────────────
                     <div>
                         <SectionHeading label="Task Details" />
@@ -862,13 +879,13 @@ export default function TaskRail() {
                             <ReadRow label="Assigned To" value={ownerShown && ownerShown.kind !== 'none' ? ownerWords(ownerShown) : undefined} />
                         </div>
 
-                        {(relOpp || relContact || relAccount || dealHidden || accountHidden) && (
+                        {(relOpp || relContacts || relAccount || dealHidden || accountHidden) && (
                             <>
                                 <SectionHeading label="Related To" />
                                 <div style={grid2}>
                                     {relOpp && <ReadRow label="Opportunity" value={relOpp.opportunityName || relOpp.account} wide />}
                                     {dealHidden && <ReadRow label="Opportunity" value={<span style={{ color: T.inkMuted }}>{HIDDEN_DEAL}</span>} wide />}
-                                    {relContact && <ReadRow label="Contact" value={`${relContact.firstName || ''} ${relContact.lastName || ''}`.trim()} />}
+                                    {relContacts && <ReadRow label="Contact" value={relContacts} />}
                                     {relAccount && <ReadRow label="Account" value={relAccount.name} />}
                                     {accountHidden && <ReadRow label="Account" value={<span style={{ color: T.inkMuted }}>{HIDDEN_ACCOUNT}</span>} />}
                                 </div>
@@ -902,7 +919,7 @@ export default function TaskRail() {
 
                 {/* Documents — attach files related to this task. An existing task links
                     immediately; a brand-new task has no id yet, so it can attach once saved. */}
-                <div style={{ marginTop: 14 }}>
+                {!gone && <div style={{ marginTop: 14 }}>
                     <SectionHeading label="Documents" />
                     {!isNew && task ? (
                         <AttachmentsStrip recordType="task" recordId={task.id} recordName={task.title} recordSub={task.dueDate ? `Due ${task.dueDate}` : ''} />
@@ -913,7 +930,7 @@ export default function TaskRail() {
                             You can attach related documents once the task is created.
                         </div>
                     )}
-                </div>
+                </div>}
             </div>
 
             {/* ── Footer: Delete (view mode) — the task's one delete path (state §0.178) ──

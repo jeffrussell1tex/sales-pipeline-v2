@@ -6,9 +6,11 @@ import HiddenLink from './HiddenLink';
 import { dbFetch } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { matchSearch, searchKey } from '../../utils/searchMatch.js';
-import { dealText, dealSubline, isMergeArchived, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
+import { dealText, dealSubline, isMergeArchived, linkRefusal, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
 import { NO_SEED, activitySeed, activityLinks, companyAfterDealPick, outOfList } from '../../utils/railLinks.js';
 import { leaveOut, sameList } from '../../utils/leaveOut.js';
+import { contactName, contactTyped, UNLISTED_CONTACT } from '../../utils/taskLinks.js';
+import { untouchedActivityFields } from '../../utils/taskForm.js';   // send only what changed (§0.397)
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -67,12 +69,12 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
 }
 
 // Multi-select contacts: removable chips inside the field + typeahead (Option A).
-// Module scope (never an inline sub-component) so React keeps the input mounted.
-function ContactMultiSelect({ contacts, value, onChange, placeholder }) {
-    const [query, setQuery] = useState('');
+// Module scope (never an inline sub-component) so React keeps the input mounted. What is typed and not picked is the rail's
+// (state §0.397): its Save reads it.
+function ContactMultiSelect({ contacts, value, onChange, placeholder, query, setQuery }) {
     const [open, setOpen]   = useState(false);
     const selected = value || [];
-    const nameOf = (c) => ((c?.firstName || '') + ' ' + (c?.lastName || '')).trim() || (c?.email || 'Unknown contact');
+    const nameOf = contactName;
     // A contact merged into another is not offered (state §0.198, D12: "Yes, hide them"); a
     // chip already on the activity still names it, from the full list.
     const { shown: suggestions, more } = open ? matchSearch((contacts || []).filter(c => !selected.includes(c.id) && !isMergeArchived(c)), query, { text: nameOf, also: c => [c.company] }) : { shown: [], more: 0 };   // ranked while the list is open, the cut announced (state §0.194)
@@ -83,10 +85,11 @@ function ContactMultiSelect({ contacts, value, onChange, placeholder }) {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center', border: `1px solid ${T.border}`, borderRadius: T.r, background: T.surface, padding: '5px 6px', minHeight: 34, boxSizing: 'border-box' }}>
                 {selected.map(id => {
                     const c = (contacts || []).find(x => x.id === id);
+                    const label = c ? nameOf(c) : UNLISTED_CONTACT;   // as the task rail says it (§0.397)
                     return (
                         <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: T.bg, border: `1px solid ${T.border}`, borderRadius: 999, padding: '2px 4px 2px 9px', fontSize: 12, color: T.inkMid }}>
-                            {nameOf(c)}
-                            <button type="button" aria-label={'Remove ' + nameOf(c)} onMouseDown={e => e.preventDefault()} onClick={() => remove(id)}
+                            {label}
+                            <button type="button" aria-label={'Remove ' + label} onMouseDown={e => e.preventDefault()} onClick={() => remove(id)}
                                 style={{ border: 'none', background: 'none', color: T.inkMuted, cursor: 'pointer', fontSize: 14, lineHeight: 1, padding: '0 2px' }}>×</button>
                         </span>
                     );
@@ -141,7 +144,6 @@ export default function ActivityRail() {
         activityModalSaving,
         handleSaveActivity,
         setFollowUpPrompt,
-        setQuickLogOpen, setQuickLogForm, setQuickLogContactResults,
         setContacts, setAccounts,
         contactRailId, setContactRailId,
         contactRailMode, setContactRailMode,
@@ -157,6 +159,7 @@ export default function ActivityRail() {
     const [formData,     setFormData]     = useState({ ...EMPTY_ACTIVITY, date: today() });
     const [oppSearch,    setOppSearch]    = useState('');
     const [selectedContactIds, setSelectedContactIds] = useState([]);
+    const [contactText, setContactText] = useState('');   // typed in Contacts and not picked
     const [companySearch,setCompanySearch]= useState('');
     // The id each link field holds — the row picked, or the link it opened with — and the
     // links it opened with, taken once when the rail opens (state §0.198).
@@ -166,6 +169,10 @@ export default function ActivityRail() {
     // The contacts it opened with, taken with the seed: an edit's Save with them as they were
     // leaves them out (the pre-ship round; utils/leaveOut.js).
     const contactsSeedRef = useRef([]);
+    // The form as the rail opened (§0.397): each field still holding it is left out of an edit. `wentOut`: the fields sent on
+    // an answer that proved nothing — they go again on the next Save.
+    const openedForm = useRef(null);
+    const wentOut = useRef(new Set());
     const [saveError,    setSaveError]    = useState(null);
     // A refused Save says why in the banner at the top of the body, out of sight once the rail
     // is scrolled down to Company and Opportunity: each refusal, and the server's, scrolls it
@@ -182,6 +189,8 @@ export default function ActivityRail() {
         const src = editingActivity ? { ...EMPTY_ACTIVITY, ...editingActivity } : { ...EMPTY_ACTIVITY, date: today(), id: 'id_' + crypto.randomUUID(), ...ctx };
 
         setFormData(src);
+        openedForm.current = src;
+        wentOut.current = new Set();
 
         // Seed selected contacts from the array (source of truth), falling back to the
         // legacy singular contactId so existing activities and Email/Call prefills work.
@@ -190,6 +199,7 @@ export default function ActivityRail() {
             : (src.contactId ? [src.contactId] : []);
         setSelectedContactIds(seedContactIds);
         contactsSeedRef.current = seedContactIds;
+        setContactText('');
 
         // The links the rail opens with, taken once (state §0.198): an edit's stored ids, or a
         // new activity's prefilled ones — an account's own rail (D10), a contact's (D19), a
@@ -242,6 +252,8 @@ export default function ActivityRail() {
         setSaveError(null);
         setActivityModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
         if (!formData.notes?.trim()) { refuse('Notes are required.'); return; }
+        // The day shown is the day saved (§0.397): one cleared showed today and saved none. An older one that has none keeps none.
+        if (!formData.date && !(editingActivity && !openedForm.current?.date)) { refuse('Pick a date.'); return; }
 
         // A pick is saved as the record picked (state §0.198). Each field saves what it shows:
         // the link it opened with when nobody touched it — exactly, even one the user can't
@@ -254,32 +266,38 @@ export default function ActivityRail() {
         // them (a merge or another session may have moved them since; the pre-ship round).
         const links = activityLinks({ company: { text: companySearch, id: companyId }, deal: { text: oppSearch, id: oppId }, seed: seedRef.current, accounts, opportunities });
         if (links.error) { refuse(links.error); return; }
+        // A contact typed and not picked is the one contact of that name, or refused (state §0.397): it was dropped, unsaid.
+        const typed = contactTyped(contactText, contacts);
+        if (typed.refusal) { refuse(linkRefusal(typed, { noun: 'contact' })); return; }
+        const contactIds = typed.id && !selectedContactIds.includes(typed.id) ? [...selectedContactIds, typed.id] : selectedContactIds;
 
+        const again = (k) => wentOut.current.has(k);
+        const left = editingActivity ? [
+            ...(links.untouched.company && !again('accountId') ? ['accountId', 'company'] : []),
+            ...(links.untouched.deal && !again('opportunityId') ? ['opportunityId'] : []),
+            ...(sameList(contactIds, contactsSeedRef.current) && !again('contactIds') ? ['contactIds', 'contactId'] : []),
+            // Who logged it never changes and is the server's (state §0.369): neither sent from an edit.
+            'author', 'ownerId',
+            // Every other field as it opened (§0.397).
+            ...untouchedActivityFields(openedForm.current, formData).filter((k) => !again(k)),
+        ] : [];
         const saveData = leaveOut({
             ...formData,
             company:       links.company,
             accountId:     links.accountId,
             opportunityId: links.opportunityId,
-            contactIds:    selectedContactIds,
-            contactId:     selectedContactIds[0] || '',
-        }, editingActivity ? [
-            ...(links.untouched.company ? ['accountId', 'company'] : []),
-            ...(links.untouched.deal ? ['opportunityId'] : []),
-            ...(sameList(selectedContactIds, contactsSeedRef.current) ? ['contactIds', 'contactId'] : []),
-            // Who logged it never changes and is the server's (state §0.369): neither sent from an edit.
-            'author', 'ownerId',
-        ] : []);
+            contactIds,
+            contactId:     contactIds[0] || '',
+        }, left);
 
-        await handleSaveActivity(saveData, {
+        const answered = await handleSaveActivity(saveData, {
             editingActivity,
             currentUser,
             opportunities,
             setShowActivityModal: (open) => { if (!open) closeRail(); },
             setFollowUpPrompt,
-            setQuickLogOpen,
-            setQuickLogForm,
-            setQuickLogContactResults,
         });
+        if (editingActivity && answered?.unknown) Object.keys(saveData).filter((k) => !left.includes(k)).forEach((k) => wentOut.current.add(k));
     };
 
     // ESC to close — the rail's Escape while no layer above it is open (state §0.189): the
@@ -347,10 +365,12 @@ export default function ActivityRail() {
                 <SectionHeading label="Activity Details" />
                 <div style={grid2}>
                     <FieldGroup label="Activity Type">
-                        <select value={formData.type || 'Call'} onChange={e => hc('type', e.target.value)}
+                        <select value={formData.type || ''} onChange={e => hc('type', e.target.value)}
                             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans }}>
                             {/* A type the activity holds that the org's list lacks — a lead card's Schedule opens one as
                                 'Schedule': drawn as itself, disabled (state §0.321) — it showed 'Call' while Save wrote the type. */}
+                            {/* One logged with no type (§0.397): it showed 'Call' while Save kept none. */}
+                            {!formData.type && <option value="" disabled>— No type —</option>}
                             {formData.type && !taskTypes.includes(formData.type) && (
                                 <option value={formData.type} disabled>{formData.type} (not in your task types)</option>
                             )}
@@ -358,7 +378,7 @@ export default function ActivityRail() {
                         </select>
                     </FieldGroup>
                     <FieldGroup label="Date *">
-                        <input type="date" value={formData.date || today()} onChange={e => hc('date', e.target.value)}
+                        <input type="date" value={formData.date || ''} onChange={e => hc('date', e.target.value)}
                             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box' }} />
                     </FieldGroup>
                     <FieldGroup label="Notes *" wide>
@@ -372,7 +392,7 @@ export default function ActivityRail() {
                 <SectionHeading label="Related To" />
                 <div style={grid2}>
                     <FieldGroup label="Contacts" wide>
-                        <ContactMultiSelect contacts={contacts} value={selectedContactIds} onChange={setSelectedContactIds} placeholder="Type to search contacts…" />
+                        <ContactMultiSelect contacts={contacts} value={selectedContactIds} onChange={setSelectedContactIds} query={contactText} setQuery={setContactText} placeholder="Type to search contacts…" />
                     </FieldGroup>
                     <FieldGroup label="Company" wide>
                         {/* A link the user can't open: said so, and an × removes it; untouched, a Save keeps

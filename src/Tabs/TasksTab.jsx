@@ -5,7 +5,8 @@ import { useTabScope } from '../hooks/useTabScope.js';
 import { canEditCrm } from '../utils/roles.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { taskWriteAnswer } from '../utils/taskWrite.js';
-import { statusMove } from '../utils/taskStatus.js';
+import { doneWhen } from '../utils/taskStatus.js';
+import { dayOf } from '../utils/reportPeriod.js';
 import { maybeSaid } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { isoLocal, shortDayLabel } from '../utils/dateLocal';
@@ -35,6 +36,8 @@ const fmtTime = hhmm => {
     return h12 + (m && m !== '00' ? ':' + m : '') + ampm;
 };
 
+// A done row's clock: its last save's, only while that was the day it was done (taskStatus.js doneWhen) — never another day's.
+const doneClock = ({ when, updatedAt }) => (updatedAt && dayOf(updatedAt) === dayOf(when) ? fmtClock(updatedAt) : '');
 const fmtClock = iso => {
     if (!iso) return '';
     const d = new Date(iso);
@@ -149,7 +152,7 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
     const account = task.accountName || '';
     const meta    = getTypeMeta(task.type);
     const timeStr = isCompleted
-        ? fmtClock(task.completedAt || task.updatedAt || task.when)
+        ? doneClock(task)
         : fmtTime(task.dueTime);
 
     // A ✓ or Snooze that did not land is said (state §0.245, docs/design/refusal-sweep 2c; Jeff's Q1): in a press
@@ -174,7 +177,8 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
         if (!canEdit) return;
         const { source, when, ...row } = task;   // the feed's keys stay out of the body and out of the rollback
         // The move alone is sent (state §0.366, CRITIQUE G7): the whole row sent the list copy's owner and links back.
-        const move = { dueDate: newDate, ...statusMove(task, 'Open', isoLocal(new Date())) };
+        // The new date alone (state §0.397): Snooze is drawn on a task not done, and a Status sent with it put back a teammate's Complete.
+        const move = { dueDate: newDate };
         const updated = { ...row, ...move };
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
         setTasks(prev => prev.map(t => t.id === task.id ? updated : t));
@@ -546,7 +550,7 @@ export default function TasksTab() {
         const openTasks = tabTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) !== 'Completed');
         openTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-open', when: t.dueDate ? t.dueDate + 'T' + (t.dueTime || '12:00') + ':00' : new Date().toISOString() }));
         const completedTasks = tabTasks.filter(t => (t.status || (t.completed ? 'Completed' : 'Open')) === 'Completed');
-        completedTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-completed', when: t.completedAt || t.updatedAt || (t.dueDate ? t.dueDate + 'T12:00:00' : new Date().toISOString()) }));
+        completedTasks.forEach(t => items.push({ ...t, accountName: named(t), source: 'task-completed', when: doneWhen(t) }));
         // No client-side author filter: the server scopes activities per role
         // (own + unassigned for a rep) since the 28 Aug GET-scoping batch, and
         // a name-based filter here could only HIDE rows the server granted

@@ -26,6 +26,8 @@ import { lostReasonsOf, wonReasonsOf, heldReason, movesIntoWon } from '../../uti
 import { pipelineIdOf } from '../../utils/pipelines.js';
 import { mayChangeNote } from '../../utils/dealNotes.js';
 import { closeDateMovesOf } from '../../utils/dealHistory.js';
+import { taskDay } from '../../utils/historyFeed.js';
+import { statusOf } from '../../utils/taskStatus.js';
 import { quarterOf, fiscalStartOf } from '../../utils/quarters.js';
 import { painPointGroups } from '../../utils/painPoints.js';
 // The Sales Rep by id (state §0.366): the members Pipeline offers + you, those who may own a deal named anew; the held one drawn
@@ -360,8 +362,8 @@ function DealHistoryTab({ opportunity, oppActivities, oppTasks = [], stages, set
         ...oppTasks.map(t => ({
             id: t.id, kind: 'task',
             icon: '✓',
-            label: t.completed ? 'Task · done' : 'Task',
-            date: t.dueDate || t.completedDate || t.createdAt || '',
+            label: statusOf(t) === 'Completed' ? 'Task · done' : 'Task',
+            date: taskDay(t),   // the day it was done, as the Tasks tab, Reports and the account read it (state §0.397)
             notes: t.title || t.description || '',
             onDelete: null,
         })),
