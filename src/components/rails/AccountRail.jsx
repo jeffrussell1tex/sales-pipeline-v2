@@ -111,6 +111,8 @@ function TextInput({ value, onChange, placeholder, type = 'text' }) {
     );
 }
 
+const DUPS_SHOWN = 3;   // the near names a new account's warning lists, nearest first; the rest are counted
+
 function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp, maxLength }) {
     const [open, setOpen] = useState(false);
     const safeVal = value || '';
@@ -722,14 +724,17 @@ export default function AccountRail() {
                 {dupWarning && (
                     <div style={{ background: `${T.warn}18`, border: `1px solid ${T.warn}40`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12 }}>
                         <div style={{ fontWeight: 700, color: T.warn, fontSize: 12, marginBottom: 4 }}>{dupWarning.some((d) => d.taken) ? `⚠ ${nameTakenWords({ name: dupWarning[0].name, canOpen: true })}` : `⚠ Similar account${dupWarning.length > 1 ? 's' : ''} found`}</div>
-                        {dupWarning.slice(0, 3).map(d => (
-                            <div key={d.id} style={{ fontSize: 12, color: T.warn, marginBottom: 2 }}><strong>{d.name}</strong>{d.mergedName ? ` — “${d.mergedName}” was merged into it` : ''}{d.verticalMarket ? ` · ${d.verticalMarket}` : ''}</div>
+                        {dupWarning.slice(0, DUPS_SHOWN).map(d => (
+                            <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: T.warn, marginBottom: 4 }}>
+                                <span style={{ flex: 1, minWidth: 0 }}><strong>{d.name}</strong>{d.mergedName ? ` — “${d.mergedName}” was merged into it` : ''}{d.verticalMarket ? ` · ${d.verticalMarket}` : ''}</span>
+                                <button aria-label={`Open existing: ${d.name}`} onClick={() => { restoreNewRef.current = { formData, ownerPick, verticalSearch, repSearch, territorySearch, parentSearch, customerTypeInput, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'account', id: accountRailId, mode: accountRailMode }]); setAccountRailId(d.id); setAccountRailMode('view'); }}
+                                    style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans, flexShrink: 0 }}>
+                                    Open existing
+                                </button>
+                            </div>
                         ))}
+                        {dupWarning.length > DUPS_SHOWN && <div style={{ fontSize: 12, color: T.warn }}>{dupWarning.length - DUPS_SHOWN} more like it, not shown</div>}
                         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                            <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, ownerPick, verticalSearch, repSearch, territorySearch, parentSearch, customerTypeInput, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'account', id: accountRailId, mode: accountRailMode }]); setAccountRailId(d.id); setAccountRailMode('view'); }}
-                                style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
-                                Open existing
-                            </button>
                             {!dupWarning.some((d) => d.taken) && <button onClick={() => { setDupWarning(null); handleSave(); }}
                                 style={{ padding: '4px 10px', background: T.warn, color: '#fff', border: 'none', borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Create anyway

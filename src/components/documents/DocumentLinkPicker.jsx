@@ -16,6 +16,8 @@ import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { T, fmtDate, EntityGlyph, ENTITY_META } from './atoms';
 import { unarchived, survivorOf, isMergeArchived } from '../../utils/pickLink.js';
 import { CANT_OPEN } from '../../utils/documentLinks.js';
+import { rankMatches, capMatches, SEARCH_LIMIT } from '../../utils/searchMatch.js';
+import { useTicked } from '../../hooks/useTicked';
 
 const ORDER = ['account', 'opportunity', 'contact', 'task', 'activity'];
 const money = (v) => (Number(v) ? `$${Number(v).toLocaleString()}` : null);
@@ -54,6 +56,19 @@ const LinkRow = ({ c, on, onToggle }) => (
     </div>
 );
 
+// One kind of record: its best matches, the ones ticked past the cut too, and how many more there are.
+const GROUP_LIMIT = 8;   // a group's rows while every kind is listed; a kind pressed alone lists fifty
+const LinkGroup = ({ type, rows, limit, selected, kept, onToggle: toggle }) => {
+    const { shown, more } = capMatches(rows, limit, (c) => kept.has(c.key));
+    return (
+        <div>
+            <div style={groupHead}>{ENTITY_META[type].label}s</div>
+            {shown.map((c) => <LinkRow key={c.key} c={c} on={!!selected[c.key]} onToggle={toggle} />)}
+            {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 18px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
+        </div>
+    );
+};
+
 export default function DocumentLinkPicker() {
     const {
         showDocLinkPicker, setShowDocLinkPicker,
@@ -67,6 +82,7 @@ export default function DocumentLinkPicker() {
     const [selected, setSelected] = useState({}); // key -> link object
     const [search, setSearch] = useState('');
     const [typeFilter, setTypeFilter] = useState('all');
+    const { kept, restart } = useTicked(Object.keys(selected));
 
     // Seed selection from the caller's current links each time the picker opens.
     useEffect(() => {
@@ -75,6 +91,7 @@ export default function DocumentLinkPicker() {
         (ctx.currentLinks || []).forEach((l) => {
             seed[`${l.type}:${l.recordId}`] = { type: l.type, recordId: l.recordId, name: l.name, sub: l.sub, id: l.id };
         });
+        restart();
         setSelected(seed);
         setSearch('');
         setTypeFilter('all');
@@ -114,20 +131,9 @@ export default function DocumentLinkPicker() {
             });
     }, [docLinkPickerContext, candidates, allAccounts, allContacts]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const filtered = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        return candidates.filter((c) => {
-            if (typeFilter !== 'all' && c.type !== typeFilter) return false;
-            if (q && !(`${c.name} ${c.sub}`.toLowerCase().includes(q))) return false;
-            return true;
-        });
-    }, [candidates, search, typeFilter]);
-
-    const grouped = useMemo(() => {
-        const g = {};
-        filtered.forEach((c) => { (g[c.type] = g[c.type] || []).push(c); });
-        return ORDER.filter((t) => g[t] && g[t].length).map((t) => [t, g[t]]);
-    }, [filtered]);
+    const grouped = useMemo(() => ORDER.filter((t) => typeFilter === 'all' || t === typeFilter)
+        .map((t) => [t, rankMatches(candidates.filter((c) => c.type === t), search, (c) => c.name, (c) => [c.sub])])
+        .filter(([, rows]) => rows.length > 0), [candidates, search, typeFilter]);
 
     // A Done being sent (state §0.252; guide §18b80 rule 4): nothing closes the picker while its link and unlink writes
     // are out — its ×, backdrop and Escape closed it, the choice kept for a retry with it — and a second Done sends
@@ -230,10 +236,7 @@ export default function DocumentLinkPicker() {
                     {grouped.length === 0 ? (
                         <div style={{ padding: '32px 18px', textAlign: 'center', fontSize: 13, color: T.inkMuted }}>No matching records.</div>
                     ) : grouped.map(([type, rows]) => (
-                        <div key={type}>
-                            <div style={groupHead}>{ENTITY_META[type].label}s</div>
-                            {rows.map((c) => <LinkRow key={c.key} c={c} on={!!selected[c.key]} onToggle={toggle} />)}
-                        </div>
+                        <LinkGroup key={type} type={type} rows={rows} limit={typeFilter === 'all' ? GROUP_LIMIT : SEARCH_LIMIT} selected={selected} kept={kept} onToggle={toggle} />
                     ))}
                 </div>
 

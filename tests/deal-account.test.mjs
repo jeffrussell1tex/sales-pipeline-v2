@@ -432,7 +432,7 @@ test('THE WINDOW, D16 and D12: a hidden link shows its name, the words and an ×
     assert.ok(field.includes('{accountSearch ? <>{accountSearch} <span style={{ color: T.inkMuted }}>{HIDDEN_ACCOUNT_WORDS}</span></> : <span style={{ color: T.inkMuted }}>{HIDDEN_ACCOUNT}</span>}'), 'the name the deal stores, then the words');
     assert.ok(field.includes("onClick={() => { setAccountSearch(''); setFormData(prev => ({ ...prev, account: '', accountId: '' })); }}"), 'the × removes the link; the field then asks for an account');
     assert.equal(count(m, '<AccountPicker'), 1);
-    assert.ok(m.includes('{unarchived(contacts).filter(c => {'), "the form's contact list: none merged away");
+    assert.ok(m.includes('matchSearch(unarchived(contacts).filter((c) => !formOnDeal(c)), contactSearch, { text: personName })'), "the form's contact list: none merged away");
     assert.equal(count(m, '{(contacts || []).filter(c => {'), 0);
     const bc = read('src/utils/buyingCommittee.js');
     assert.ok(bc.includes("import { isMergeArchived } from './pickLink.js';") && bc.includes('if (isMergeArchived(c)) return false;'), "and the Contacts tab's (contactsToAdd)");

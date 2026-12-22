@@ -10,6 +10,7 @@ import { quotePdfOf } from '../utils/quotePdfAnswer.js';
 import { readRefusal, refusalWords, failureWords, heardRefusal, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { T } from '../tokens.js';
+import { rankMatches } from '../utils/searchMatch.js';
 import { todayLocal, calendarDays } from '../utils/dateLocal';
 import { quoteReader } from '../utils/stages.js';
 import { probabilityText, countedProbability } from '../utils/dealProbability.js';
@@ -633,13 +634,9 @@ const LineItemEditor = ({ quote, products, onSave, onClose, saving }) => {
     // Catalog — grouped by category, filtered
     const catalogGroups = useMemo(() => {
         const groups = {};
-        [...(products || [])].filter(p => p.active !== false)
-            .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+        const active = (products || []).filter(p => p.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        rankMatches(active, catalogSearch, p => p.name, p => [p.category, p.sku])
             .forEach(p => {
-                if (catalogSearch.trim()) {
-                    const q = catalogSearch.toLowerCase();
-                    if (!(p.name || '').toLowerCase().includes(q) && !(p.category || '').toLowerCase().includes(q)) return;
-                }
                 const cat = p.category || 'Other';
                 if (!groups[cat]) groups[cat] = [];
                 groups[cat].push(p);

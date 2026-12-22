@@ -268,7 +268,7 @@ const accountRailOf = async () => {
     const rail = code('src/components/rails/AccountRail.jsx');
     const EMPTY_ACCOUNT = new Function(`${between(rail, 'const EMPTY_ACCOUNT = ', ';\n')};\nreturn EMPTY_ACCOUNT;`)();
     const openSrc = between(rail, '        if (!isOpen) return;\n', '    }, [accountRailId, accountRailMode]);');
-    const pressSrc = between(rail, '{ const d = dupWarning[0];', ' }}\n').slice(1);
+    const pressSrc = between(rail, '{ restoreNewRef.current = { formData, ownerPick', ' }}\n').slice(1);
     const saveSrc = between(rail, '        const own = ownerSaveOf({ picked: ownerPick, opened: openedOwner.current', '\n\n        if (!saveData.name?.trim())');
     const sentSrc = between(rail, 'const answered = await handleSaveAccount(', ', {\n').slice('const answered = await handleSaveAccount('.length);
     const leftSrc = between(rail, '        const left = isNew', ';\n');   // what an edit leaves out (§0.379)
@@ -283,7 +283,7 @@ const accountRailOf = async () => {
     const open = new Function('isOpen', 'accountRailId', 'account', 'accounts', 'restoreNewRef', 'openedOwner', 'seededParentRef', 'EMPTY_ACCOUNT', 'crypto', 'openedOwnerOf', 'ownerIdOf', 'myIdHere',
         'setFormData', 'setOwnerPick', 'setVerticalSearch', 'setRepSearch', 'setTerritorySearch', 'setParentSearch', 'setCustomerTypeInput', 'setActiveTab', 'setDupWarning', 'setDirty', 'setSaveError', 'setAccountModalError',
         'accountSeedOf', 'accountSaveOf', 'openedSave', 'wentOut', openSrc);
-    const press = new Function('dupWarning', 'restoreNewRef', 'formData', 'ownerPick', 'verticalSearch', 'repSearch', 'territorySearch', 'parentSearch', 'customerTypeInput', 'activeTab',
+    const press = new Function('d', 'restoreNewRef', 'formData', 'ownerPick', 'verticalSearch', 'repSearch', 'territorySearch', 'parentSearch', 'customerTypeInput', 'activeTab',
         'setDupWarning', 'setRailStack', 'accountRailId', 'accountRailMode', 'setAccountRailId', 'setAccountRailMode', pressSrc);
     const body = new Function('formData', 'ownerPick', 'openedOwner', 'isNew', 'verticalSearch', 'repSearch', 'territorySearch', 'ownerSaveOf', 'leaveOut', 'accountSaveOf', 'untouchedAccountFields', 'openedSave', 'wentOut',
         `${saveSrc}\n${leftSrc};\nreturn ${sentSrc};`);
@@ -294,7 +294,7 @@ const accountRailOf = async () => {
             set('formData'), set('ownerPick'), set('verticalSearch'), set('repSearch'), set('territorySearch'), set('parentSearch'), set('customerTypeInput'), set('activeTab'), set('dupWarning'), none, none, none,
             accountSeedOf, accountSaveOf, openedSave, wentOut); },
         // "Open existing" on the duplicate warning, as written: the rail moves to the account found.
-        openExisting: (dup) => press([dup], restoreNewRef, st.formData, st.ownerPick, st.verticalSearch, st.repSearch, st.territorySearch, st.parentSearch, st.customerTypeInput, st.activeTab,
+        openExisting: (dup) => press(dup, restoreNewRef, st.formData, st.ownerPick, st.verticalSearch, st.repSearch, st.territorySearch, st.parentSearch, st.customerTypeInput, st.activeTab,
             set('dupWarning'), set('stack'), st.railId, st.mode, set('railId'), set('mode')),
         // The Save's body as handleSave builds it and hands it to the hook.
         sent: () => sentBody(body(st.formData, st.ownerPick, openedOwner, st.railId === 'new', st.verticalSearch, st.repSearch, st.territorySearch, saveOf, leaveOut, accountSaveOf, untouchedAccountFields, openedSave, wentOut)),

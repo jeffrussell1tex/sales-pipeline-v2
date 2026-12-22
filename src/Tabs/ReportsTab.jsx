@@ -32,6 +32,7 @@ import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { readRefusal, refusalWords, failureWords, heardRefusal, landedBefore, maybeSaid, PRINT_BLOCKED } from '../utils/refusalWords.js';
 import { T } from '../tokens.js';
 import { matchSearch } from '../utils/searchMatch.js';
+import { useTicked } from '../hooks/useTicked';
 import { unarchived, standsFor, accountOfDeal } from '../utils/pickLink.js';
 import { employeesShown } from '../utils/accountFacts.js';   // its own column (§0.377)
 import { contactName, UNLISTED_CONTACT } from '../utils/taskLinks.js';
@@ -4976,15 +4977,10 @@ function AddContactToOppPanel({ onDeal, allContacts, onSave, onCancel, saving })
 
     const available = (allContacts || []).filter(c => {
         if (onDeal(c)) return false;
-        if (!search.trim()) return true;
-        const tokens = search.toLowerCase().split(/\s+/).filter(Boolean);
-        const hay = [
-            (c.firstName||''), (c.lastName||''),
-            ((c.firstName||'')+' '+(c.lastName||'')),
-            (c.company||''), (c.email||''), (c.title||''),
-        ].join(' ').toLowerCase();
-        return tokens.every(t => hay.includes(t));
+        return true;
     });
+    const { kept } = useTicked(selected);
+    const { shown, more } = matchSearch(available, search, { text: c => ((c.firstName||'')+' '+(c.lastName||'')).trim() || c.name || '', also: c => [c.company, c.email, c.title], keep: c => kept.has(c.id) });
 
     const toggle = (id) => setSelected(prev => {
         const next = new Set(prev);
@@ -5010,19 +5006,19 @@ function AddContactToOppPanel({ onDeal, allContacts, onSave, onCancel, saving })
             {/* Contact list */}
             <div style={{ maxHeight:220, overflowY:'auto', border:`1px solid ${T.border}`, borderRadius:4,
                 background:T.surface, marginBottom:12 }}>
-                {available.length === 0 ? (
+                {shown.length === 0 ? (
                     <div style={{ padding:'16px', fontSize:12.5, color:T.inkMuted, fontStyle:'italic',
                         textAlign:'center', fontFamily:T.sans }}>
                         {search.trim() ? 'No contacts match that search.' : 'All contacts are already on this deal.'}
                     </div>
-                ) : available.map((c, i) => {
+                ) : shown.map((c, i) => {
                     const fullName = ((c.firstName||'')+' '+(c.lastName||'')).trim() || c.name || '—';
                     const initials = fullName.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
                     const checked = selected.has(c.id);
                     return (
                         <div key={c.id} onClick={() => toggle(c.id)}
                             style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 14px',
-                                cursor:'pointer', borderBottom: i < available.length-1 ? `1px solid ${T.border}` : 'none',
+                                cursor:'pointer', borderBottom: i < shown.length-1 ? `1px solid ${T.border}` : 'none',
                                 background: checked ? `${T.goldInk}10` : 'transparent',
                                 transition:'background 100ms' }}
                             onMouseEnter={e => { if (!checked) e.currentTarget.style.background = T.surface2; }}
@@ -5043,6 +5039,7 @@ function AddContactToOppPanel({ onDeal, allContacts, onSave, onCancel, saving })
                         </div>
                     );
                 })}
+                {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position:'sticky', bottom:0, background:T.surface, padding:'6px 14px', fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{more} more — keep typing</div>}
             </div>
             {/* Footer */}
             <div style={{ display:'flex', alignItems:'center', gap:10 }}>
@@ -5278,7 +5275,9 @@ function DealPeoplePanel({ deal, contacts, logs, buyerPersonas, canEdit, saves }
 // behaviour-neutral and both scopes now resolve the same T. check-tdz's
 // shouty-constant escape had been skipping the name outright; see 18b0.
 
-const EntitySelector = ({ label, selected, filtered, search, setSearch, open, setOpen, onSelect, refEl, nameOf, subs = new Map() }) => (
+const EntitySelector = ({ label, selected, rows, also, search, setSearch, open, setOpen, onSelect, refEl, nameOf, subs = new Map() }) => {
+    const { shown, more } = matchSearch(open ? rows : [], search, { text: nameOf, also });
+    return (
     <div ref={refEl} style={{ position:'relative', minWidth:260 }}>
         <div onClick={() => setOpen(o=>!o)} style={{ display:'flex', alignItems:'center', gap:8, padding:'7px 12px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, cursor:'pointer', fontSize:13, color:T.ink, fontFamily:T.sans }}>
             <span style={{ flex:1, fontWeight: selected ? 500 : 400, color: selected ? T.ink : T.inkMuted }}>{selected ? nameOf(selected) : `Type to search ${label}s…`}{selected && subs.has(selected.id) && <span style={{ color:T.inkMuted, fontWeight:400 }}> · {subs.get(selected.id)}</span>}</span>
@@ -5290,9 +5289,9 @@ const EntitySelector = ({ label, selected, filtered, search, setSearch, open, se
                     <input autoFocus value={search} onChange={e=>setSearch(e.target.value)} placeholder={`Search ${label}s…`} style={{ width:'100%', border:'none', outline:'none', fontSize:12, color:T.ink, background:'transparent', fontFamily:T.sans }} />
                 </div>
                 <div style={{ overflowY:'auto', flex:1 }}>
-                    {filtered.length === 0 ? (
+                    {shown.length === 0 ? (
                         <div style={{ padding:'12px', fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>No results.</div>
-                    ) : filtered.map(item => (
+                    ) : shown.map(item => (
                         <div key={item.id} onClick={() => { onSelect(item.id); setOpen(false); setSearch(''); }}
                             style={{ padding:'8px 12px', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans, background: item.id === (selected?.id) ? T.surface2 : 'transparent', fontWeight: item.id === (selected?.id) ? 600 : 400 }}
                             onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
@@ -5300,11 +5299,13 @@ const EntitySelector = ({ label, selected, filtered, search, setSearch, open, se
                             {nameOf(item)}{subs.has(item.id) && <span style={{ display:'block', fontSize:11, fontWeight:400, color:T.inkMuted }}>{subs.get(item.id)}</span>}
                         </div>
                     ))}
+                    {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position:'sticky', bottom:0, background:T.surface, padding:'6px 12px', fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{more} more — keep typing</div>}
                 </div>
             </div>
         )}
     </div>
-);
+    );
+};
 
 // The history a "Save as report" is for — the record's id (state §0.363: two of one name are two): its held id and its button's words are kept under it (state §0.362).
 const SAVE_REPORT_WORDS = { idle: 'Save as report', saving: 'Saving…', saved: '✓ Saved', error: 'Error — retry' };
@@ -5598,19 +5599,6 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
     const selectedAccount = visibleAccounts.find(a => a.id === selectedAccountId) || null;
     const selectedContact = visibleContacts.find(c => c.id === selectedContactId) || null;
     const selectedContactName = selectedContact ? contactName(selectedContact) : '';
-
-    // ── Filtered account/contact lists for search ──────────────
-    const filteredAccounts = React.useMemo(() => {
-        if (!accSearch.trim()) return visibleAccounts;
-        const q = accSearch.toLowerCase();
-        return visibleAccounts.filter(a => (a.name||'').toLowerCase().includes(q));
-    }, [visibleAccounts, accSearch]);
-
-    const filteredContacts = React.useMemo(() => {
-        if (!conSearch.trim()) return visibleContacts;
-        const q = conSearch.toLowerCase();
-        return visibleContacts.filter(c => `${contactName(c)} ${c.company||''} ${c.email||''}`.toLowerCase().includes(q));
-    }, [visibleContacts, conSearch]);
 
     // ── Build event feed for selected account ─────────────────
     // What belongs to an account is accountRecords.js's one rule (state §0.339; Jeff, 7 Dec: "Account, deals,
@@ -5919,7 +5907,7 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                         <EntitySelector
                             label="account"
                             selected={selectedAccount}
-                            filtered={filteredAccounts}
+                            rows={visibleAccounts}
                             search={accSearch}
                             setSearch={setAccSearch}
                             open={accOpen}
@@ -5982,7 +5970,8 @@ function ActivityHistoryTab({ accounts, contacts, activities, opportunities, lin
                         <EntitySelector
                             label="contact"
                             selected={selectedContact}
-                            filtered={filteredContacts}
+                            rows={visibleContacts}
+                            also={c => [c.company, c.email]}
                             search={conSearch}
                             setSearch={setConSearch}
                             open={conOpen}

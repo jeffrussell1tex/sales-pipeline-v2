@@ -134,15 +134,17 @@ export function rankMatches(items, query, text = (x) => x, also = null) {
     return hits.map((h) => h.item);
 }
 
-// The first `limit` of a list, and how many more.
-export function capMatches(list, limit = SEARCH_LIMIT) {
+// The first `limit` of a list, and how many more. `keep`: a list whose rows are ticked draws every ticked one past the
+// cut too, so each can be unticked where it was ticked.
+export function capMatches(list, limit = SEARCH_LIMIT, keep = null) {
     const all = Array.isArray(list) ? list : [];
-    return { shown: all.slice(0, limit), more: Math.max(0, all.length - limit) };
+    const shown = keep ? all.filter((x, i) => i < limit || keep(x)) : all.slice(0, limit);
+    return { shown, more: all.length - shown.length };
 }
 
 // What a search list draws: the best `limit` matches, and how many more.
-export function matchSearch(items, query, { text, also, limit } = {}) {
-    return capMatches(rankMatches(items, query, text, also), limit);
+export function matchSearch(items, query, { text, also, limit, keep } = {}) {
+    return capMatches(rankMatches(items, query, text, also), limit, keep);
 }
 
 // The parent a record leads to in a picker that leaves the record out: the deal window

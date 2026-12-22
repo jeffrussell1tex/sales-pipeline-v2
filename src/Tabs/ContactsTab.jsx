@@ -14,6 +14,7 @@ import { daysSince, todayLocal } from '../utils/dateLocal';
 import { accountLinks, accountStandings, contactsLastTouch } from '../utils/accountRecords.js';
 import { flaggedDoNotContact, employeesShown } from '../utils/accountFacts.js';   // its own columns (§0.377)
 import { T } from '../tokens.js';
+import { rankMatches } from '../utils/searchMatch.js';
 import { mailtoHref } from '../utils/linkHrefs.js';
 
 // ── Design tokens ─────────────────────────────────────────────
@@ -360,11 +361,7 @@ function CompanyTwoPane({
         return () => document.removeEventListener('mousedown', close);
     }, [openRowMenu]);
 
-    const filteredCompanies = useMemo(() => {
-        if (!coSearch.trim()) return companyList;
-        const q = coSearch.toLowerCase();
-        return companyList.filter(c => c.name.toLowerCase().includes(q));
-    }, [companyList, coSearch]);
+    const filteredCompanies = useMemo(() => rankMatches(companyList, coSearch, c => c.name), [companyList, coSearch]);   // every one: the view's own list
 
     // A company is picked by its key (an account's id, else its contacts' text — state §0.339): two accounts of one
     // name are two companies here, each its own card.

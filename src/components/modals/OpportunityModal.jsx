@@ -11,7 +11,7 @@ import { useDraggable, useResizable } from '../../hooks/useDraggable';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
 import ResizeHandles from '../../hooks/ResizeHandles';
 import { T } from '../../tokens.js';
-import { capMatches } from '../../utils/searchMatch.js';
+import { capMatches, matchSearch, searchKey } from '../../utils/searchMatch.js';
 import { contactsToAdd } from '../../utils/buyingCommittee.js';
 import { storedScore, signalKind, isExplanation, earlierScoresOf, movedWords } from '../../utils/aiScore.js';
 // Who may ask Claude, and the model a score names (state §0.238).
@@ -611,6 +611,7 @@ function ContactEngagementTab({ opportunity, oppActivities, contacts, onClose, o
                 // contact already on the deal is not offered again (§0.154).
                 const onDeal = onDealOf(committee, contacts);
                 const filtered = contactsToAdd(contacts, ctSearch, selectedContacts).filter((c) => !onDeal(c));
+                const { shown, more } = capMatches(filtered);
                 return (
                     <div style={{ marginBottom: 16 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: T.inkMid, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 8, fontFamily: T.sans }}>Add to buying committee</div>
@@ -621,7 +622,8 @@ function ContactEngagementTab({ opportunity, oppActivities, contacts, onClose, o
                             style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, outline: 'none', boxSizing: 'border-box', marginBottom: 6 }}/>
                         {filtered.length > 0 && (
                             <div style={{ border: `1px solid ${T.border}`, borderRadius: T.r, overflow: 'hidden' }}>
-                                {filtered.map((contact, i) => (
+                              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                                {shown.map((contact, i) => (
                                     <div key={contact.id}
                                         onClick={() => {
                                             const display = `${personName(contact)}${contact.title ? ` (${contact.title})` : ''}`;
@@ -650,6 +652,8 @@ function ContactEngagementTab({ opportunity, oppActivities, contacts, onClose, o
                                         <div style={{ fontSize: 11, color: T.info, fontWeight: 600, fontFamily: T.sans }}>+ Add</div>
                                     </div>
                                 ))}
+                                {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface, padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
+                              </div>
                             </div>
                         )}
                         {ctSearch.trim() && filtered.length === 0 && (
@@ -1979,7 +1983,7 @@ export default function OpportunityModal({
                                                 style={inputStyle(false)}/>
                                             {showSiteSuggestions && (() => {
                                                 const available = getSitesForAccount(heldAccountId(accountSearch, formData));
-                                                const filtered = available.filter(s => !siteSearch || s.name.toLowerCase().includes(siteSearch.toLowerCase()));
+                                                const { shown: filtered, more } = matchSearch(available, siteSearch, { text: s => s.name });
                                                 if (filtered.length === 0) return null;
                                                 return (
                                                     <div style={suggestionDropStyle}>
@@ -1992,6 +1996,7 @@ export default function OpportunityModal({
                                                                 {s.name}
                                                             </div>
                                                         ))}
+                                                        {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface, padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
                                                     </div>
                                                 );
                                             })()}
@@ -2131,20 +2136,19 @@ export default function OpportunityModal({
                                             </div>
                                         )}
                                         <input type="text" value={contactSearch}
-                                            onChange={e => { setContactSearch(e.target.value); setShowContactSuggestions(e.target.value.length > 0); }}
-                                            onFocus={() => setShowContactSuggestions(contactSearch.length > 0)}
+                                            onChange={e => { setContactSearch(e.target.value); setShowContactSuggestions(!!searchKey(e.target.value)); }}
+                                            onFocus={() => setShowContactSuggestions(!!searchKey(contactSearch))}
                                             onBlur={() => setTimeout(() => setShowContactSuggestions(false), 200)}
                                             placeholder="Search contacts to link…"
                                             autoComplete="off"
                                             style={inputStyle(false)}/>
-                                        {showContactSuggestions && (
+                                        {showContactSuggestions && (() => {
+                                            // Not one already on the deal — by id (state §0.192); it hid any
+                                            // name another linked name began with ("Dana Whit" / "Dana Whitaker").
+                                            const { shown, more } = matchSearch(unarchived(contacts).filter((c) => !formOnDeal(c)), contactSearch, { text: personName });
+                                            return (
                                             <div style={{ ...suggestionDropStyle, top: 'auto', bottom: '100%', marginTop: 0, marginBottom: 3 }}>
-                                                {unarchived(contacts).filter(c => {
-                                                    const fullName = personName(c);
-                                                    // Not one already on the deal — by id (state §0.192); it hid any
-                                                    // name another linked name began with ("Dana Whit" / "Dana Whitaker").
-                                                    return fullName.toLowerCase().includes(contactSearch.toLowerCase()) && !formOnDeal(c);
-                                                }).map(contact => (
+                                                {shown.map(contact => (
                                                     <div key={contact.id}
                                                         onMouseDown={e => e.preventDefault()}
                                                         onClick={() => {
@@ -2159,6 +2163,8 @@ export default function OpportunityModal({
                                                         {contact.title && <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 400 }}>{contact.title}</div>}
                                                     </div>
                                                 ))}
+                                                <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface }}>
+                                                {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
                                                 <div onMouseDown={e => e.preventDefault()}
                                                     onClick={(e) => { e.stopPropagation(); setShowContactSuggestions(false); const [firstName, ...rest] = contactSearch.trim().split(/\s+/); onNewContact?.({ firstName, lastName: rest.join(' '), forDeal: formData.id }); setContactSearch(''); }}
                                                     style={{ padding: '8px 10px', cursor: 'pointer', color: T.info, fontWeight: 600, fontSize: 13, fontFamily: T.sans }}
@@ -2166,8 +2172,10 @@ export default function OpportunityModal({
                                                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                                                     + New Contact
                                                 </div>
+                                                </div>
                                             </div>
-                                        )}
+                                            );
+                                        })()}
                                     </div>
 
                                     {/* ── Pain points ── */}

@@ -433,20 +433,28 @@ function nearName(a, b) {
     }
     return dp[b.length] <= 2;
 }
+// Nearest first: the same letters, then two letters or fewer between them, then one that starts with the other, then one
+// inside the other; within each the closest length.
+const nearRank = (a, b) => (a === b ? 0 : Math.abs(a.length - b.length) <= 2 ? 1 : a.startsWith(b) || b.startsWith(a) ? 2 : 3);
+const nearer = (a, b, key) => nearRank(a, key) - nearRank(b, key) || Math.abs(a.length - key.length) - Math.abs(b.length - key.length);
 export function nearNameAccounts(name, accounts, selfId = null) {
     const key = nearKey(name);
     if (!key) return null;
     const list = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
     const out = new Map();
     for (const a of list) {
-        if (!nearName(nearKey(a.name), key)) continue;
+        const k = nearKey(a.name);
+        if (!nearName(k, key)) continue;
         const live = survivorOf(a, list);
         if (!live || (selfId && idOf(live.id) === idOf(selfId))) continue;
-        const liveKey = idOf(live.id);
-        if (live === a) out.set(liveKey, live);   // near by its own name: itself
-        else if (!out.has(liveKey)) out.set(liveKey, { ...live, mergedName: String(a.name ?? '') });   // near only by a name merged into it: said
+        // Placed by the nearest name that stands for it, its own or one merged into it; near by its own name, it is said plainly;
+        // near only by a name merged into it, the nearest such name is said.
+        const held = out.get(idOf(live.id)), closer = !held || nearer(k, held.k, key) < 0;
+        const row = live === a ? live : held && (held.row === live || !closer) ? held.row : { ...live, mergedName: String(a.name ?? '') };
+        out.set(idOf(live.id), { row, k: closer ? k : held.k });
     }
-    return out.size ? [...out.values()] : null;
+    const az = (x) => searchKey(x.row.name);
+    return out.size ? [...out.values()].sort((x, y) => nearer(x.k, y.k, key) || (az(x) < az(y) ? -1 : az(x) > az(y) ? 1 : 0)).map((x) => x.row) : null;
 }
 
 // The contact an email address names, for the lead window's duplicate line (state §0.382): a live contact of the address first;

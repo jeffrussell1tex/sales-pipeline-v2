@@ -652,13 +652,8 @@ const SRC = (() => {
 // What G1 finds and is right, each with its reason. A key is the file and the cut.
 // None since D8 (11 Oct 2026) deleted ContactModal, whose contact search was the one cut named here.
 const G1_ALLOWED = [];
-// What G1 cannot see (a list held in React state), named so its sight is not overstated:
-// the duplicate warnings cut a typed name's near matches at three, unranked and silent —
-// recorded in OPEN_ITEMS §4.8, not held by this file.
-const G1_BLIND = [
-    ['src/components/rails/AccountRail.jsx', 'dupWarning.slice(0, 3)'],
-    ['src/components/rails/ContactRail.jsx', 'dupWarning.slice(0, 3)'],
-];
+// What G1 cannot see is a list held in React state: the rails' duplicate warnings, whose cut at three draws its count —
+// mounted in tests/typed-lists.test.mjs (state §0.398).
 
 test('G1: no list of typed-text matches under src is cut without its count — but what is named here, with its reason', () => {
     assert.ok(SRC.length > 241, `the walk reached the tree (${SRC.length})`);
@@ -667,14 +662,6 @@ test('G1: no list of typed-text matches under src is cut without its count — b
     const unexplained = hits.filter((h) => !G1_ALLOWED.some(([file, text]) => h.file === file && h.text === text));
     assert.deepEqual(unexplained.map((h) => `${h.file}:${h.line} ${h.text}`), [], 'draw the matcher\'s { shown, more } and its "N more — keep typing" line');
     for (const [file, text] of G1_ALLOWED) assert.ok(hits.some((h) => h.file === file && h.text === text), `stale allowance: ${file} ${text}`);
-});
-
-test('G1 cannot follow a list held in state: the duplicate warnings are there, unseen, and recorded', () => {
-    for (const [file, text] of G1_BLIND) {
-        const src = read(file);
-        assert.ok(src.includes(text), `${file}: ${text} is gone — drop it here and from OPEN_ITEMS §4.8`);
-        assert.ok(!silentCuts(src).some((h) => h.text === text), `${file}: G1 sees ${text} now — fix it, or name it in G1_ALLOWED`);
-    }
 });
 
 test('G1 finds the cuts as they were (HEAD before §0.194), and leaves a cut of anything else alone', () => {
@@ -729,8 +716,34 @@ test('G2: every caller of the matcher — and of a function that hands its answe
     const callers = files.filter(([, src]) => callsAny(src, counted));
     assert.deepEqual(callers.flatMap(([f, src]) => unannounced(src, counted).map((x) => `${f}:${x}`)), []);
     const direct = callers.filter(([, src]) => callsAny(src, COUNTED)).map(([f]) => f);
-    assert.ok(direct.length >= 11, `the guard read the eleven files that ask the matcher (${direct.length}); the contact picker of the Tasks tab went with its task view (D20)`);
+    assert.ok(direct.length >= 16, `the guard read the sixteen files that ask the matcher (${direct.length}); the contact picker of the Tasks tab went with its task view (D20)`);
     assert.ok(callers.some(([f]) => f === 'src/components/documents/atoms.jsx'), 'and the share picker, through peopleMatching');
+});
+
+// G3 (state §0.398): every list under src filtered by typed text asks the matcher — or is here, with its reason. A text test
+// on a folded text inside a filter: as G1 reads one, or on a name the folded text was put in.
+const viaName = (fn, names) => { let hit = false; visit(fn, (n) => { if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && TEXT_TEST.has(n.callee.property.name) && n.callee.object.type === 'Identifier' && names.has(n.callee.object.name)) hit = true; }); return hit; };
+const typedFilters = (src) => {
+    const t = tree(src), names = new Set(), out = [];
+    visit(t, (n) => { if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init && !FN.has(n.init.type) && folds(n.init)) names.add(n.id.name); });
+    visit(t, (n) => { if (isMethod(n, 'filter') && n.arguments[0] && (testsTyped(n.arguments[0]) || viaName(n.arguments[0], names))) out.push(n.loc.start.line); });
+    return out;
+};
+const TABLE = "a table's own search: it narrows the rows the screen draws, every match shown";
+const G3_NAMED = {
+    'src/Tabs/AccountsTab.jsx': [1, TABLE], 'src/Tabs/ContactsTab.jsx': [1, TABLE], 'src/Tabs/DispatchTab.jsx': [2, TABLE], 'src/Tabs/DocumentsTab.jsx': [1, TABLE], 'src/Tabs/QuotesTab.jsx': [1, TABLE], 'src/Tabs/TasksTab.jsx': [1, TABLE],
+    'src/Tabs/settings/audit/AuditDetail.jsx': [1, TABLE], 'src/Tabs/settings/people/UsersDetail.jsx': [1, TABLE], 'src/Tabs/settings/salesProcess/CustomFieldsDetail.jsx': [1, TABLE], 'src/Tabs/settings/salesProcess/PainPointsDetail.jsx': [1, TABLE],
+    'src/Tabs/AdminView.jsx': [1, "the settings pages, a short list of the app's own"], 'src/Tabs/LeadsTab.jsx': [1, 'the lead statuses, a short fixed list'],
+    'src/components/modals/OpportunityModal.jsx': [1, "the @mention: the start of a name (Jeff's Q39, decided)"],
+    'src/Tabs/ReportsTab.jsx': [3, 'no typed text: a stored word read'], 'src/Tabs/settings/people/TeamsDetail.jsx': [2, 'no typed text: a role word read'], 'src/utils/buyingCommittee.js': [1, 'no typed text: whom the deal already names'],
+};
+test('G3: every list under src filtered by typed text asks the matcher — or is named here, its count and its reason', () => {
+    const found = {};
+    for (const f of SRC) { const src = f === 'src/utils/searchMatch.js' ? '' : read(f); if (/toLowerCase|toLocaleLowerCase|searchKey/.test(src)) { const n = typedFilters(src).length; if (n) found[f] = n; } }
+    assert.deepEqual(found, Object.fromEntries(Object.entries(G3_NAMED).map(([f, [n]]) => [f, n])), 'a list typed into is the matcher\'s (searchMatch.js): ranked, its words in any order, its cut counted');
+    assert.equal(typedFilters("const X = ({ xs, q }) => xs.filter((x) => x.name.toLowerCase().includes(q));").length, 1);
+    assert.equal(typedFilters("const X = ({ xs, q }) => xs.filter((x) => { const n = x.name.toLowerCase(); return n.startsWith(q); });").length, 1, 'folded into a name first');
+    assert.equal(typedFilters('const X = ({ xs, ids }) => xs.filter((x) => ids.includes(x.id));').length, 0);
 });
 
 test('G2 finds a count dropped, not kept, drawn elsewhere, handed back by a nameless function, or a line that takes the focus', () => {

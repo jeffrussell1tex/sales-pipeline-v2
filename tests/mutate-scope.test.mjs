@@ -5,7 +5,7 @@
 // scripts/_scope.mjs's rules, run on made-up trees, and scripts/mutate-scope.mjs pinned where it grades.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { parseHarness, literalsOf, importsOf, normal, filesOf, scopeOf, matchesOf, entryKey } from '../scripts/_scope.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -103,4 +103,10 @@ test('the suites: this file is graded by the harness', () => {
     // The SUITES value itself, never the whole harness (§0.204 review P1).
     const suites = read('scripts/mutate-import.mjs').match(/^const SUITES = '([^'\n]*)';$/m)?.[1].split(' ') ?? [];
     assert.ok(suites.includes('tests/mutate-scope.test.mjs'), 'SUITES runs this file');
+    // Every unit test is one of them (state §0.398): three files made in §0.395-§0.397 were not, so a run would have called each
+    // break only they catch a survivor. Six older ones stay out, as they were found: no entry was seen to need them.
+    const OUT = ['bulk-insert', 'conflict-paging', 'csv-automap', 'quarters', 'scanners', 'test-waits'].map((n) => `tests/${n}.test.mjs`);
+    const all = readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.test.mjs')).map((f) => `tests/${f}`);
+    assert.deepEqual(all.filter((f) => !suites.includes(f)).sort(), OUT, 'a new test file goes in SUITES, scripts/mutate-import.mjs');
+    assert.equal(new Set(suites).size, suites.length, 'each once');
 });

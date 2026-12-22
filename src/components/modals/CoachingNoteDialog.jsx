@@ -4,11 +4,13 @@
 //
 // Replaces the "Rep name: note" text prompt (§0.79): the audience is picked,
 // never typed, so a note always reaches a real roster row or a real team.
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useRef } from 'react';
+import { useTicked } from '../../hooks/useTicked';
 import { useApp } from '../../AppContext';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { newNotePayload, newNoteId } from '../../utils/coachingNotes';
 import { sellersOf, canCoach } from '../../utils/sellers.js';
+import { matchSearch } from '../../utils/searchMatch.js';
 import { T } from '../../tokens.js';
 
 
@@ -49,8 +51,8 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
     const app = useApp();
     useEscapeLayer(true, () => { if (!saving) onClose(); }, app && app.escapeBlocked ? app.escapeBlocked('coachingNote') : false);
 
-    const q = query.trim().toLowerCase();
-    const shown = useMemo(() => (q ? reps.filter(r => (r.name || '').toLowerCase().includes(q)) : reps), [reps, q]);
+    const { kept } = useTicked(picked);
+    const { shown, more } = matchSearch(reps, query, { text: r => r.name, also: r => [r.team], keep: r => kept.has(r.id) });   // one ticked past the cut stays drawn
     const toggle = (id) => setPicked(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
     const ready = text.trim() && (mode === 'team' ? !!teamId : picked.size > 0);
 
@@ -108,6 +110,7 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
                                     {r.team && <span style={{ fontSize: 10.5, color: T.inkMuted, marginLeft: 'auto' }}>{r.team}</span>}
                                 </label>
                             ))}
+                            {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.bg, padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
                         </div>
                     </div>
                 ) : (

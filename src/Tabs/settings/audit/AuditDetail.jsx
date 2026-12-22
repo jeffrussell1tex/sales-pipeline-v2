@@ -22,6 +22,7 @@
 // from a hardcoded array instead of the loaded rows.
 import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import { matchSearch } from '../../../utils/searchMatch.js';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalWords.js';
 import { todayLocal } from '../../../utils/dateLocal';
@@ -58,7 +59,7 @@ const AuditCategoryDropdown = ({ value, onChange }) => (
 const AuditActorDropdown = ({ value, onChange, events = [] }) => {
     const actors = ['All actors', ...new Set(events.map(e => e.actor).filter(Boolean))];
     const [q, setQ] = React.useState('');
-    const filtered = q ? actors.filter(a => a.toLowerCase().includes(q.toLowerCase())) : actors;
+    const { shown, more } = matchSearch(actors, q);
     return (
         <DropdownPanel width={300}>
             <div style={{ padding:'6px 8px 8px' }}>
@@ -66,7 +67,8 @@ const AuditActorDropdown = ({ value, onChange, events = [] }) => {
                     style={{ width:'100%', padding:'6px 8px', background:T.surface2, border:`1px solid ${T.border}`, borderRadius:3, fontSize:11.5, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', boxSizing:'border-box' }}/>
             </div>
             <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Actors in the loaded events</div>
-            {filtered.map(a => <DropdownOption key={a} label={a} selected={value===a} onClick={() => onChange(a)}/>)}
+            {shown.map(a => <DropdownOption key={a} label={a} selected={value===a} onClick={() => onChange(a)}/>)}
+            {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
         </DropdownPanel>
     );
 };

@@ -5,6 +5,7 @@ import { useApp } from '../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
 import { popoverPlacement } from '../utils/popoverPlacement.js';
 import { T } from '../tokens.js';
+import { matchSearch } from '../utils/searchMatch.js';
 import { canEditCrm } from '../utils/roles.js';
 import { isOwnedBy, isUnassigned, rosterById, ownerShownOf } from '../utils/recordOwner.js';
 import { mineNoteOf } from '../utils/accountOwner.js';
@@ -309,8 +310,7 @@ const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
     // the Escape unmarked, and App acted on the same keypress.
     useLocalLayer(!!anchor, { onClose });
     if (!anchor) return null;
-    const q = query.trim().toLowerCase();
-    const shown = q ? reps.filter(r => (r.name || '').toLowerCase().includes(q)) : reps;
+    const { shown, more } = matchSearch(reps, query, { text: r => r.name });
     const W = 224, MAXH = 288;
     const left = Math.max(12, Math.min(anchor.left, window.innerWidth - W - 12));
     const top  = Math.max(12, Math.min(anchor.bottom + 6, window.innerHeight - MAXH - 12));
@@ -334,14 +334,17 @@ const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
                     <span style={{ fontSize:12.5, color:T.ink, fontWeight:500 }}>{r.name}</span>
                 </div>
             ))}
-            {onClear && (
-                <div onClick={onClear}
-                    style={{ padding:'7px 10px', fontSize:12, color:T.goldInk, fontWeight:500, cursor:'pointer', borderTop:`1px solid ${T.border}`, position:'sticky', bottom:0, background:T.surface }}
-                    onMouseEnter={e => e.currentTarget.style.background=T.surface2}
-                    onMouseLeave={e => e.currentTarget.style.background=T.surface}>
-                    ◌ Unassign — return to pool
-                </div>
-            )}
+            <div style={{ position:'sticky', bottom:0, background:T.surface }}>
+                {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
+                {onClear && (
+                    <div onClick={onClear}
+                        style={{ padding:'7px 10px', fontSize:12, color:T.goldInk, fontWeight:500, cursor:'pointer', borderTop:`1px solid ${T.border}`, background:T.surface }}
+                        onMouseEnter={e => e.currentTarget.style.background=T.surface2}
+                        onMouseLeave={e => e.currentTarget.style.background=T.surface}>
+                        ◌ Unassign — return to pool
+                    </div>
+                )}
+            </div>
         </div>
     );
 };

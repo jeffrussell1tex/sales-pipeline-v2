@@ -93,6 +93,8 @@ function TextInput({ value, onChange, placeholder, type = 'text' }) {
     );
 }
 
+const DUPS_SHOWN = 3;   // the possible duplicates a new contact's warning lists, the server's best first; the rest are counted
+
 function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp, maxLength }) {
     const [open, setOpen] = useState(false);
     const safeVal = value || '';
@@ -735,16 +737,17 @@ export default function ContactRail() {
                 {dupWarning && (
                     <div style={{ background: `${T.warn}18`, border: `1px solid ${T.warn}40`, borderRadius: T.r, padding: '10px 12px', marginBottom: 12 }}>
                         <div style={{ fontWeight: 700, color: T.warn, fontSize: 12, marginBottom: 4 }}>⚠ Possible duplicate{dupWarning.length > 1 ? 's' : ''} found</div>
-                        {dupWarning.slice(0, 3).map(d => (
-                            <div key={d.id} style={{ fontSize: 12, color: T.warn, marginBottom: 2 }}>
-                                <strong>{[d.firstName, d.lastName].filter(Boolean).join(' ') || d.name || d.email}</strong>{d.company ? ` · ${d.company}` : ''}{d.email ? ` · ${d.email}` : ''}
+                        {dupWarning.slice(0, DUPS_SHOWN).map(d => (
+                            <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: T.warn, marginBottom: 4 }}>
+                                <span style={{ flex: 1, minWidth: 0 }}><strong>{[d.firstName, d.lastName].filter(Boolean).join(' ') || d.name || d.email}</strong>{d.company ? ` · ${d.company}` : ''}{d.email ? ` · ${d.email}` : ''}{d.reasons?.length ? ` · ${d.reasons.join(', ')}` : ''}</span>
+                                <button aria-label={`Open existing: ${[d.firstName, d.lastName].filter(Boolean).join(' ') || d.name || d.email}`} onClick={() => { restoreNewRef.current = { formData, companySearch, ownerPick, personaSearch, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'contact', id: contactRailId, mode: contactRailMode }]); setContactRailId(d.id); setContactRailMode('view'); }}
+                                    style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans, flexShrink: 0 }}>
+                                    Open existing
+                                </button>
                             </div>
                         ))}
+                        {dupWarning.length > DUPS_SHOWN && <div style={{ fontSize: 12, color: T.warn }}>{dupWarning.length - DUPS_SHOWN} more, not shown</div>}
                         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                            <button onClick={() => { const d = dupWarning[0]; if (!d) return; restoreNewRef.current = { formData, companySearch, ownerPick, personaSearch, activeTab }; setDupWarning(null); setRailStack(prev => [...prev, { type: 'contact', id: contactRailId, mode: contactRailMode }]); setContactRailId(d.id); setContactRailMode('view'); }}
-                                style={{ padding: '4px 10px', background: '#fff', color: T.warn, border: `1px solid ${T.warn}40`, borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
-                                Open existing
-                            </button>
                             <button onClick={() => { setDupWarning(null); handleSave(); }}
                                 style={{ padding: '4px 10px', background: T.warn, color: '#fff', border: 'none', borderRadius: T.r, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: T.sans }}>
                                 Create anyway

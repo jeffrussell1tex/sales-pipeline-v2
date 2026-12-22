@@ -66,7 +66,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 49 | Documents and what a merge moves (with the document_links index) — **documents built 22 Dec (§0.393; harness deferred; not pushed); draft invoices built 22 Dec (§0.394); the index, the owner's id and the R2 sweep wait for Jeff** | Claude | L | 11 |
 | 50 | Merge Undo races and D22 edges — **built 22 Dec (§0.395; harness deferred; not pushed)** | Claude | L | 7 |
 | 51 | Tasks and activities: QuickLog, rail, endpoints and Undo — **built 22 Dec (§0.396, §0.397; harness deferred; not pushed)** | Claude | L | 18 |
-| 52 | Typed lists cut and ranked, and search field keys | Claude | L | 4 |
+| 52 | Typed lists cut and ranked, and search field keys — **the lists built 22 Dec (§0.398; harness deferred; not pushed)** | Claude | L | 4 |
 | 53 | Scoped run and dev push 5 (after Typed lists) | Jeff | — | 1 |
 | 54 | Decisions: owners, managers and pipeline scope | Jeff | — | 5 |
 | 55 | Decisions: members and profiles | Jeff | — | 6 |
@@ -1028,9 +1028,9 @@ After: Tasks and activities: QuickLog, rail, endpoints and Undo.
 
 From Jeff: @mention match. Decided 15 Dec: ANSWERS-2.md Q39 A (start-of-name kept).
 
-- `4.8/typed-lists-uncut` — Typed lists still drawn whole, with no cut and no ranking (deal window Contacts ~1,500 rows in UKG, buying committee, Site Name, Sales Rep, DocumentLinkPicker, EntitySelector, and others) *(§4.8 line 5238)*
+- `4.8/typed-lists-uncut` — Typed lists still drawn whole, with no cut and no ranking (deal window Contacts ~1,500 rows in UKG, buying committee, Site Name, Sales Rep, DocumentLinkPicker, EntitySelector, and others) *(§4.8 line 5238)* — **done in §0.398**
 - `4.8/search-field-keys` — Search fields take no arrow, Enter or Escape keys; Enter in the deal window's Account submits; Escape closes the activity rail; four rail Typeahead copies *(§4.8 line 5254)*
-- `4.8/dup-warnings-cut-three` — The duplicate warnings cut at three, unranked and silent; 'Open existing' opens the first *(§4.8 line 5261)*
+- `4.8/dup-warnings-cut-three` — The duplicate warnings cut at three, unranked and silent; 'Open existing' opens the first *(§4.8 line 5261)* — **done in §0.398**
 - `4.8/mention-match` — The deal notes' @mention matches the start of a name only; looser any-word ranked match is Jeff's to decide *(§4.8 line 5265)* Decided 15 Dec: ANSWERS-2.md Q39 A (start-of-name kept).
 
 ### 53. Scoped run and dev push 5 (after Typed lists) (Jeff)

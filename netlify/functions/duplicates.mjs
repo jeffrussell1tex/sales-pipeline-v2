@@ -187,6 +187,9 @@ const slimContact = (c) => ({
     city: c.city, state: c.state, createdAt: c.createdAt, updatedAt: c.updatedAt,
 });
 
+// The likeliest first; of one score, by name and then id, so the warning's three are the same three on every press.
+const bestFirst = (x, y) => y.score - x.score || String(x.name).localeCompare(String(y.name)) || (x.id < y.id ? -1 : 1);
+
 export const handler = async (event) => {
     const headers = {
         'Content-Type': 'application/json',
@@ -240,8 +243,8 @@ export const handler = async (event) => {
                     if (!m) continue;
                     (m.tier === 'duplicate' ? duplicates : related).push({ ...slimContact(c), score: m.score, reasons: m.reasons, relationship: m.relationship });
                 }
-                duplicates.sort((x, y) => y.score - x.score);
-                related.sort((x, y) => y.score - x.score);
+                duplicates.sort(bestFirst);
+                related.sort(bestFirst);
                 return { statusCode: 200, headers, body: JSON.stringify({ duplicates, related }) };
             }
 

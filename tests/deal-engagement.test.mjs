@@ -284,7 +284,7 @@ test('the deal window reads the one rule: the History tile, the log form\'s "Wit
     assert.equal(count(m, 'key={c.key}'), 2);
     assert.ok(m.includes('useState(() => listedContacts(opportunity?.contacts).map((t) => t.raw));'), 'a comma title is one chip');
     assert.ok(m.includes("const formCommittee = dealCommittee({ contactIds: selectedContactIds, contacts: selectedContacts.join(', ') }, contacts, []);"));
-    assert.ok(m.includes('const formOnDeal = onDealOf(formCommittee, contacts);') && m.includes('&& !formOnDeal(c);'), 'the form picker by id, not a name prefix');
+    assert.ok(m.includes('const formOnDeal = onDealOf(formCommittee, contacts);') && m.includes('matchSearch(unarchived(contacts).filter((c) => !formOnDeal(c)), contactSearch, { text: personName })'), 'the form picker by id, not a name prefix');
     assert.ok(m.includes('{formCommittee.length > 0 && (') && m.includes('{formCommittee.map(p => (') && m.includes('{p.name ? personLabel(p) : UNLISTED_CONTACT}'));
     const x = between(m, 'const next = withoutPerson(selectedContacts, selectedContactIds, p);', '}} style=');
     for (const w of ['setSelectedContacts(next.contacts);', 'setSelectedContactIds(next.contactIds);', "handleChange('contacts', next.contacts.join(', '));"]) assert.ok(x.includes(w), `the × writes ${w}`);

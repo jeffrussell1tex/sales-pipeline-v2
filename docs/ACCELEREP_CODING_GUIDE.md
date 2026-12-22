@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b211** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b212** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b212. The Lists A Member Types Into (hard rule)
+
+**Origin (§0.398, 22 Dec 2026; the batch plan's step 52).** The matcher's rule (src/utils/searchMatch.js) held for the lists that cut; the lists that never cut drew a book of business on one letter.
+
+1. **Every list filtered by typed text asks the matcher** — `matchSearch` where it cuts, `rankMatches` where the list is the view itself (a drawer, a catalogue) — or is named in G3 (tests/search-match.test.mjs) with its reason. A tab's own table search stays the table's.
+2. **A cut is counted where it is made**: "N more — keep typing", or "N more like it, not shown" where nothing is typed to narrow it.
+3. **In a list of ticks a ticked row is never cut away** (`keep`), and one ticked since the list opened stays while it is open, unticked too (`useTicked`): a row that leaves under the pointer is pressed as another.
+4. **A foot kept in view is one box** (`position: 'sticky', bottom: 0`): two sticky feet draw over each other.
+5. **A warning that lists records opens the one pressed**, each by a button naming it; never one button for the first.
+6. **A new unit test file goes in SUITES** (scripts/mutate-import.mjs) in the batch that adds it, or the harness calls what only it catches a survivor; tests/mutate-scope.test.mjs holds it.
+
+THE GUARD: tests/typed-lists.test.mjs, tests/search-match.test.mjs.
 
 ## 18b211. The Task And Activity Panels, And Quick Log (hard rule)
 

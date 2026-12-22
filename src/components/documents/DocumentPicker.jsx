@@ -8,6 +8,8 @@ import { createPortal } from 'react-dom';
 import { useApp } from '../../AppContext';
 import { unreadWords } from '../../utils/listLoads.js';
 import { useLocalLayer } from '../../hooks/useLocalLayer';
+import { rankMatches, capMatches, SEARCH_LIMIT } from '../../utils/searchMatch.js';
+import { useTicked } from '../../hooks/useTicked';
 import { T, fmtSize, fmtDate, FileTypeBadge, CategoryPill } from './atoms';
 
 export default function DocumentPicker({ open, excludeIds = [], onConfirm, onClose }) {
@@ -15,14 +17,13 @@ export default function DocumentPicker({ open, excludeIds = [], onConfirm, onClo
     const docsUnread = unreadWords(loads, ['documents']);
     const [search, setSearch] = useState('');
     const [selected, setSelected] = useState({}); // id -> doc
+    const { kept, restart } = useTicked(Object.keys(selected));
 
-    useEffect(() => { if (open) { setSearch(''); setSelected({}); } }, [open]);
+    useEffect(() => { if (open) { restart(); setSearch(''); setSelected({}); } }, [open]);
 
     const exclude = useMemo(() => new Set(excludeIds), [excludeIds]);
-    const rows = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        return documents.filter((d) => !exclude.has(d.id) && (!q || (d.name || '').toLowerCase().includes(q)));
-    }, [documents, exclude, search]);
+    const rows = useMemo(() => rankMatches(documents.filter((d) => !exclude.has(d.id)), search, (d) => d.name), [documents, exclude, search]);
+    const { shown, more } = capMatches(rows, SEARCH_LIMIT, (d) => kept.has(String(d.id)));   // one ticked past the cut stays drawn
 
     // Escape closes the picker as its backdrop does (state §0.180), in the one order (state §0.233): its place,
     // `docPicker` at 11104, above the rails and windows — it held by a list of its own (the app's confirm and prompt),
@@ -53,9 +54,11 @@ export default function DocumentPicker({ open, excludeIds = [], onConfirm, onClo
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, borderTop: `1px solid ${T.border}` }}>
                     {docsUnread && rows.length > 0 && <div role="status" style={{ padding: '8px 18px', fontSize: 12, color: T.warn }}>{docsUnread}</div>}
-                    {rows.length === 0 ? (
+                    {rows.length === 0 && search.trim() && !docsUnread ? (
+                        <div style={{ padding: '32px 18px', textAlign: 'center', fontSize: 13, color: T.inkMuted }}>No documents match that.</div>
+                    ) : rows.length === 0 ? (
                         <div style={{ padding: '32px 18px', textAlign: 'center', fontSize: 13, color: T.inkMuted }}>{docsUnread || 'No other documents available.'}</div>
-                    ) : rows.map((doc) => {
+                    ) : shown.map((doc) => {
                         const on = !!selected[doc.id];
                         return (
                             <div key={doc.id} onClick={() => toggle(doc)}
@@ -74,6 +77,7 @@ export default function DocumentPicker({ open, excludeIds = [], onConfirm, onClo
                             </div>
                         );
                     })}
+                    {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface, padding: '6px 18px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, padding: '12px 18px', borderTop: `1px solid ${T.border}`, background: T.surface2, flexShrink: 0 }}>
                     <button onClick={onClose} style={{ background: 'none', border: `1px solid ${T.border}`, color: T.inkMid, borderRadius: T.r, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>Cancel</button>

@@ -17,16 +17,18 @@
 // A contact merged into another is never offered (state §0.198, D12: "Yes, hide
 // them"); one already on the deal keeps its chip.
 import { isMergeArchived } from './pickLink.js';
+import { rankMatches, searchKey } from './searchMatch.js';
+
+const nameOf = (c) => `${c?.firstName || ''} ${c?.lastName || ''}`.trim();
 
 export function contactsToAdd(contacts, search, linked) {
-    const q = String(search ?? '').trim().toLowerCase();
-    if (!q) return [];
+    if (!searchKey(search)) return [];
     const taken = (Array.isArray(linked) ? linked : []).map(s => String(s).split(' (')[0].trim().toLowerCase());
-    return (Array.isArray(contacts) ? contacts : []).filter(c => {
-        const name = `${c?.firstName || ''} ${c?.lastName || ''}`.trim();
+    const offered = (Array.isArray(contacts) ? contacts : []).filter(c => {
+        const name = nameOf(c);
         if (!name) return false;
         if (isMergeArchived(c)) return false;
-        const hit = name.toLowerCase().includes(q) || String(c?.company || '').toLowerCase().includes(q);
-        return hit && !taken.includes(name.toLowerCase());
+        return !taken.includes(name.toLowerCase());
     });
+    return rankMatches(offered, search, nameOf, (c) => [c.company]);
 }

@@ -5,6 +5,7 @@ import { useTabScope } from '../hooks/useTabScope.js';
 import { tickedIds, hiddenTicksWords, allTicked, toggleAllShown } from '../utils/tickedRows.js';
 import { canEditCrm, crmReadScope } from '../utils/roles.js';
 import { T } from '../tokens.js';
+import { rankMatches } from '../utils/searchMatch.js';
 import { unarchived } from '../utils/pickLink.js';
 // Imported under another name: a standing's own `daysSince` (its key) reads beside it.
 import { daysSince as daysSinceDay, todayLocal } from '../utils/dateLocal';
@@ -158,9 +159,7 @@ function SubAccountDrawer({ parentAccount, subAccounts, contactCounts, onClose, 
     // undo toast — on the same keypress.
     useLocalLayer(true, { onClose });
 
-    const filtered = subAccounts.filter(s =>
-        !q.trim() || (s.name||'').toLowerCase().includes(q.toLowerCase())
-    );
+    const filtered = rankMatches(subAccounts, q, s => s.name);   // every one: the drawer is their list
 
     const totalContacts = subAccounts.reduce((sum, s) => sum + (contactCounts.get(s.id) || 0), 0);
 
