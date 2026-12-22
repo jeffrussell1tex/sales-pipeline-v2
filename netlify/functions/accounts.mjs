@@ -14,7 +14,7 @@ import {
 import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
 import { openDealOfAccount, openDealOfAnyAccount, openDealRefusal, dealLabel, tiesStill, tieRefusal } from './_openDeals.mjs';
-import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282)
+import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away account is never deleted (state §0.282), nor saved over (§0.389)
 import { partialRows } from './_sanitize.mjs';
 import { checkOf, checkPassedOf, checkNotListOf, checkOwnersOnlyOf } from '../../src/utils/importCheck.js';   // the import's owner check (state §0.369)
 import { checkBulkLinks, clearStrayLinks, accountNameTwin, accountNameStill } from './_links.mjs';
@@ -176,6 +176,11 @@ const dealLifts = (orgId, made) => made.map((s) => db.update(opportunities)
         : eq(opportunities.accountId, s.id)))
     .returning({ id: opportunities.id, accountId: opportunities.accountId, account: opportunities.account, site: opportunities.site, ownerId: opportunities.ownerId, salesRep: opportunities.salesRep }));   // whose: the answer is the caller's to read (state §0.384)
 
+// The tier the deleted account's own parent has as the delete runs, beside the row it answers (state §0.389): its Undo is held
+// to it (accountParent.js restorePlace). The deleted row's column named by its table — a RETURNING prints a bare one, which
+// inside the subquery would be the parent's own.
+const parentTierOf = (orgId) => sql`(select p.account_tier from ${accounts} p where p.id = "accounts"."parent_account_id" and p.org_id = ${orgId})`;
+
 // A parent placeAccount refused: the rail shows the error (useAccounts reads data.error).
 const refusedPlace = (placed, headers) => ({ statusCode: placed.status, headers, body: JSON.stringify({ error: placed.error }) });
 
@@ -202,12 +207,12 @@ export const handler = async (event) => {
     const mayRestore = userRole === 'Admin';
     // A write whose batch aborted with a name asked (accountNameStill): the account that took the name meanwhile, refused in
     // its words; none found (it went again, or the abort was a rep's claim riding the same batch), the request once more —
-    // its ownership check first — then the claim's own answer where one rode (`orElse`), else refused in words.
+    // its ownership check first — then the claim's own answer where it has one (`orElse`), else refused in words.
     const nameLost = async (name, selfId, orElse = null) => {
         const twin = await accountNameTwin(orgId, name, selfId);
         if (twin) return nameTakenAnswer(twin, { userId, orgId, userRole, headers });
         if (!event.nameAgain) return handler({ ...event, nameAgain: true });
-        return orElse ? await orElse() : { statusCode: 409, headers, body: JSON.stringify({ error: NAME_RACE, code: NAME_TAKEN, field: 'name' }) };
+        return (orElse && await orElse()) || { statusCode: 409, headers, body: JSON.stringify({ error: NAME_RACE, code: NAME_TAKEN, field: 'name' }) };
     };
 
     const sanitize = (d) => ({
@@ -367,7 +372,7 @@ export const handler = async (event) => {
             // (OPEN_ITEMS §4.2).
             const asked = sanitize(data);
             const placed = data.restore === true && mayRestore
-                ? restorePlace(await orgTreeOf(orgId), { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: asked.accountTier })
+                ? restorePlace(await orgTreeOf(orgId), { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: asked.accountTier, parentTierThen: data.parentTier })   // the parent's tier as the delete answered it (state §0.389)
                 : placeAccount(asked.parentAccountId ? await orgTreeOf(orgId) : [], { selfId: asked.id, selfName: asked.name, parentId: asked.parentAccountId, tier: data.accountTier });
             if (placed.error) return refusedPlace(placed, headers);
             const territoryAssign = data.restore === true && mayRestore ? null : await resolveTerritory(orgId, sanitize(data));
@@ -389,7 +394,8 @@ export const handler = async (event) => {
             const nameHeld = nameAsked ? accountNameStill(orgId, asked.name, asked.id) : [];
             const newRow = data.restore === true && mayRestore
                 ? { ...sanitize(data), accountTier: placed.tiers.get(asked.id),
-                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write }
+                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write,
+                    ...mergeMarkBack('account', data, orgId) }   // one merged away comes back merged away, while that merge stands (state §0.389)
                 : { ...sanitize(data), accountTier: placed.tiers.get(asked.id), ...(territoryAssign || {}), ...owner.write };
             // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
             // A name asked rides the write's batch behind its lock and check (accountNameStill): one taken meanwhile aborts it.
@@ -447,7 +453,11 @@ export const handler = async (event) => {
                 // from its stored row by partialRows, never written empty.
                 const stored = await db.select()
                     .from(accounts).where(and(eq(accounts.orgId, orgId), inArray(accounts.id, data.map(d => d.id))));
-                const storedName = new Map(stored.filter(r => mayMutate({ ownerId: r.ownerId, callerId, canSeeAll: canSeeAll(userRole) })).map(r => [r.id, r.name || '']));
+                const may = (r) => mayMutate({ ownerId: r.ownerId, callerId, canSeeAll: canSeeAll(userRole) });
+                const storedName = new Map(stored.filter(may).map(r => [r.id, r.name || '']));
+                // One merged away since the importer's list was read is not written — onto a row no list shows (state §0.389):
+                // answered apart, `merged`; one the caller may not save stays `forbidden`, by bulkUpsert.
+                const merged = await mergedAwayIds('account', stored.filter(r => storedName.has(r.id)), orgId);
                 const renaming = data.filter(d => 'name' in d && storedName.has(d.id) && searchKey(d.name) !== searchKey(storedName.get(d.id))).map(d => d.id);
                 if (renaming.length) return { statusCode: 400, headers, body: JSON.stringify({ error: BULK_RENAME, field: 'name', ids: renaming }) };
                 // A LinkedIn address that is no web address (state §0.334), asked as the name is — of a row the caller
@@ -458,7 +468,7 @@ export const handler = async (event) => {
                 // Once any row sends a name, every row the caller may save carries its own: partialRows writes the union of
                 // the keys sent, and a row without one would be stored 'Unnamed Account' (the review of 3a).
                 const anyName = data.some(d => 'name' in d);
-                const asSent = data.map(({ accountTier: _tier, ...d }) => (anyName && storedName.has(d.id) ? { ...d, name: storedName.get(d.id) } : d));
+                const asSent = data.filter(d => !merged.includes(d.id)).map(({ accountTier: _tier, ...d }) => (anyName && storedName.has(d.id) ? { ...d, name: storedName.get(d.id) } : d));
                 const keyed = await rekeyBulkOwners(partialRows(asSent, sanitize, new Map(stored.map(r => [r.id, r]))), 'account', { table: accounts, orgId });
                 const result = await bulkUpsert({
                     table: accounts,
@@ -472,8 +482,9 @@ export const handler = async (event) => {
                     ownerColumn: ownerColumnOf(accounts, 'account'),
                     callerId,
                     canSeeAll: canSeeAll(userRole),
+                    only: notMerged(accounts),   // one merged away since the read above (state §0.389)
                 });
-                return { statusCode: 200, headers, body: JSON.stringify({ ...result, ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
+                return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('account', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // Read the stored row first: a rename is detected and cascaded below, and
@@ -496,6 +507,15 @@ export const handler = async (event) => {
                 table: accounts, entity: 'account', id: clean.id, orgId, userId, userRole, headers, row: prior,
             });
             if (forbiddenPut) return forbiddenPut;
+            // One merged away is never saved over (state §0.389; the batch plan's step 46): a tab loaded before the merge wrote
+            // onto a row no list shows, and its rename carried onto the records merged away with it. Refused 409 'merged' in
+            // words naming the account it lives on in, where the caller may read that one; the batch below opens with a claim
+            // on it not merged. A delete's Undo (`marked`) is let through: the delete lifts a merged-away sub-account with the
+            // rest, and its Undo puts that one's parent back too.
+            const marked = data.restore === true && mayRestore && data.parentAccountId;
+            const mergedAway = async () => (marked ? null : mergedPutRefusal({ kind: 'account', id: data.id, orgId, headers, nameable: await survivorSeenBy(auth) }));
+            const mergedNow = prior.mergeArchived === true ? await mergedAway() : null;
+            if (mergedNow) return mergedNow;
             // A LinkedIn address that is no web address (state §0.334), after the ownership check: one the row holds is
             // never asked again.
             if (linkedInRefused(data, prior)) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl' }) };
@@ -531,7 +551,6 @@ export const handler = async (event) => {
             let retiered = [];
             let made = [];
             let seen = null;   // what the caller may read of what the move writes beside the account (state §0.384)
-            const marked = data.restore === true && mayRestore && data.parentAccountId;
             if (marked && prior.parentAccountId) return refusedPlace({ status: 409, error: movedSinceDelete(clean.name) }, headers);
             const restored = marked
                 ? restorePlace(await orgTreeOf(orgId), { selfId: clean.id, selfName: clean.name, parentId: clean.parentAccountId, tier: clean.accountTier })
@@ -569,11 +588,12 @@ export const handler = async (event) => {
             const { id: _putId, ...updateDataMerged } = mergedPut;
             // One write: the account; the deals of any account the move made a site, moved up
             // (D22); the accounts under a moved one, with the tiers the move gave them (D17, D21).
-            // Only while still the caller's or nobody's (state §0.275): a rep's batch opens with its claim on the account —
-            // reassigned (or deleted) since the check, the whole batch aborts: no deal lifted, no tier moved, nothing saved.
+            // Only while still the caller's or nobody's (state §0.275), and not merged away (state §0.389): every role's batch
+            // opens with its claim on the account — reassigned, merged away or deleted since the check, the whole batch
+            // aborts: no deal lifted, no tier moved, nothing saved, no deleted account written again.
             const mine = await ownerWriteFilter({ table: accounts, entity: 'account', orgId, userId, userRole });
-            const claim = ownerClaim(accounts, data.id, orgId, mine);
-            const missedPut = () => missedWrite({ table: accounts, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Account not found' }) } });
+            const claim = ownerClaim(accounts, data.id, orgId, and(mine, marked ? eq(accounts.orgId, orgId) : notMerged(accounts)));
+            const missedPut = async () => (await mergedAway()) || await missedWrite({ table: accounts, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Account not found' }) } });
             let wrote;
             try {
                 wrote = await db.batch([
@@ -587,7 +607,9 @@ export const handler = async (event) => {
                 ]);
             } catch (e) {
                 if (!claimRefused(e)) throw e;
-                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, claim.length ? missedPut : null);   // the name's guard, or the claim
+                // The name's guard, or the claim. A row still there is another member's now for a rep alone (missedPut): an Admin's
+                // or a Manager's is asked only whether it was merged away, else the name's words.
+                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, mine === undefined ? mergedAway : missedPut);
                 return await missedPut();
             }
             const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);
@@ -714,9 +736,10 @@ export const handler = async (event) => {
             let batched;
             try {
                 batched = await db.batch([...held, ...claim,
-                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316, §0.383)
+                    // the row as stored, its created date as text too — the Undo puts that back (state §0.316, §0.383) — and its
+                    // parent's tier as it stood, which the Undo is held to (state §0.389)
                     db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))
-                        .returning({ ...getTableColumns(accounts), createdAtText: createdAtTextOf(accounts) }),
+                        .returning({ ...getTableColumns(accounts), parentTier: parentTierOf(orgId), createdAtText: createdAtTextOf(accounts) }),
                     ...below.map((b) => db.update(accounts).set({ accountTier: b.accountTier })
                         .where(and(eq(accounts.orgId, orgId), eq(accounts.id, b.id), standsOn(orgId, b.chain)))
                         .returning({ id: accounts.id, accountTier: accounts.accountTier })),

@@ -356,7 +356,11 @@ export const UNKNOWN_TIER = 'That is not an account tier — an account, a busin
 // Nothing under it is re-fitted. accounts.mjs asks it for an Admin's marked write alone (only an
 // Admin deletes). { tiers: Map(id → tier) } — placeAccount's answer — or { status, error } in
 // parentRefusal's words.
-export function restorePlace(rows, { selfId = null, selfName = '', parentId = null, tier = null } = {}) {
+//
+// parentTierThen: the tier the parent had when the delete ran, as the delete answered it (state §0.389). A parent whose tier
+// changed since, so that the tier put back would no longer rank below it, refuses (retieredRefusal) — an Undo put a business
+// unit back under a business unit. One whose tier has not changed keeps every legacy shape above; none named, none asked.
+export function restorePlace(rows, { selfId = null, selfName = '', parentId = null, tier = null, parentTierThen = null } = {}) {
     if (rankOf(tier) === null) return { status: 400, error: UNKNOWN_TIER };
     if (parentId) {
         const byId = new Map(rowsOf(rows).map((a) => [a.id, a]));
@@ -366,6 +370,8 @@ export function restorePlace(rows, { selfId = null, selfName = '', parentId = nu
         if (selfId && standsUnder(parent.id, selfId, byId)) return { status: 400, error: parentRefusal('descendant', parent.name, selfName) };
         if (parent.accountTier === 'site') return { status: 400, error: parentRefusal('site', parent.name) };
         if (isMergeArchived(parent)) return { status: 400, error: parentRefusal('archived', parent.name) };
+        const then = rankOf(parentTierThen), now = parentRankOf(parent);
+        if (then !== null && then !== now && rankOf(tier) <= now) return { status: 400, error: retieredRefusal(parent.name, TIERS[now], selfName, tier) };
     }
     if (selfId && rowsOf(rows).some((a) => a.parentAccountId === selfId && a.id !== selfId && (rankOf(a.accountTier) ?? 0) <= rankOf(tier))) return { status: 400, error: overRefusal(tier, selfName) };
     return { tiers: new Map([[selfId, tier]]) };
@@ -378,6 +384,11 @@ const TIER_WORDS = { account: 'an account', business_unit: 'a business unit', si
 function overRefusal(tier, selfName) {
     if (tier === 'site') return parentRefusal('below-site', null, selfName);
     return `${quoted(selfName) || 'This account'} has an account under it that can't stand under ${TIER_WORDS[tier]} — it can't be put back as one.`;
+}
+
+// What a restore says when its parent's tier changed since the delete, so it would no longer rank below it (state §0.389).
+function retieredRefusal(parentName, parentTier, selfName, tier) {
+    return `${quoted(parentName) || 'Its parent'} is ${TIER_WORDS[parentTier]} now — ${quoted(selfName) || 'this account'} can't be put back under it as ${TIER_WORDS[tier]}.`;
 }
 
 // A merge's place in the hierarchy (state §0.219 — batch 3d of OPEN_ITEMS §1 item 1; docs/design/links-batch-3; guide
@@ -575,7 +586,8 @@ export function withRows(accounts, rows) {
 // The accounts with each one's parent before it, where the list holds the parent: the order a
 // delete's Undo posts several back in, since accounts.mjs now checks that a parent exists —
 // the Accounts tab deletes in name order, a sub-account named before its parent among them.
-// A loop already in the data is cut where it closes; every account is kept, once.
+// A loop already in the data is cut where it closes; every account is kept, once. One merged away comes after the record it was
+// merged into too (state §0.389): its merge mark is put back only while that one stands. The contacts' Undo reads it for that.
 export function parentsFirst(accounts) {
     const list = rowsOf(accounts);
     const byId = new Map(list.map((a) => [a.id, a]));
@@ -586,6 +598,8 @@ export function parentsFirst(accounts) {
         path.add(a.id);
         const parent = a.parentAccountId ? byId.get(a.parentAccountId) : null;
         if (parent) visit(parent, path);
+        const into = a.mergedIntoId ? byId.get(a.mergedIntoId) : null;
+        if (into) visit(into, path);
         placed.add(a.id);
         out.push(a);
     };
@@ -610,7 +624,10 @@ export function undoOfDeletes(answers) {
             if (c && c.id && !before.has(c.id)) before.set(c.id, { id: c.id, parentId: c.parentAccountId || null, tier: c.accountTier || null });
         }
     }
-    const deleted = gone.map((row) => (before.has(row.id) ? { ...row, parentAccountId: before.get(row.id).parentId, accountTier: before.get(row.id).tier || row.accountTier } : row));
+    // The parent's tier the server is asked to hold it to (parentTier, state §0.389) is the one from before this go: none for a row
+    // this go lifted (its parent is posted back with it), the lifted parent's own for a row under one.
+    const parentTierBefore = (row) => (before.has(row.id) ? { parentTier: null } : before.has(row.parentAccountId) ? { parentTier: before.get(row.parentAccountId).tier } : {});
+    const deleted = gone.map((row) => (before.has(row.id) ? { ...row, parentAccountId: before.get(row.id).parentId, accountTier: before.get(row.id).tier || row.accountTier, ...parentTierBefore(row) } : { ...row, ...parentTierBefore(row) }));
     const ids = new Set(deleted.map((a) => a.id));
     return { deleted, promoted: [...before.values()].filter((c) => !ids.has(c.id)) };
 }

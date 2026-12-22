@@ -8,7 +8,8 @@
 // `and` — never of an `or`, inside a function, after a `not`, or made a value of (`(…) is not true`, a case) — and a part of
 // an inner join's `on`; a left join's holds its own right side alone. A statement inside another (a subquery, a with) is read by
 // itself: it holds nothing outside it; an equality with an outer table's org holds it while that table is held. An insert
-// is held by the org it stores (its caller reads the rows given); its update half as an update. An update's set, or an
+// is held by the org it stores (its caller reads the rows given); its update half as an update — the row it updates standing
+// outside what that half's own subqueries read, held where the update is (state §0.389). An update's set, or an
 // upsert's, that writes org_id writes the caller's, or the inserted row's ('… (moved)'). What it cannot follow — a verb,
 // something after a from's tables, a join in parentheses, a schema's name — is a gap of its own: '(not read)'.
 
@@ -170,15 +171,17 @@ export function orgGaps(text, params, tenants, org) {
         const table = kids.find((k, i) => i > 0 && (k.t === 'name' || (k.t === 'word' && k.v !== 'into')))?.v;
         const conflict = kids.findIndex((k, i) => is(k, 'on') && is(kids[i + 1], 'conflict'));
         const at = kids.findIndex((k, i) => is(k, 'do') && is(kids[i + 1], 'update'));
+        let target = [];   // the row an upsert updates, as its own subqueries see it
         if (at > 0) {
             const w = kids.findIndex((k, i) => i > at && is(k, 'where'));
             const end = kids.findIndex((k, i) => i > at && is(k, 'returning'));
             const held = w > 0 && mustMeet(kids.slice(w + 1, end < 0 ? undefined : end)).some((p) => { const c = orgCondition(p); return c && c.param !== undefined && (c.table === table || c.table === null) && params[c.param - 1] === org; });
             if (tenants.has(table) && !held) gaps.push(`${table} (update)`);
+            target = [{ name: table, table, held }];
             if (tenants.has(table) && moves(kids.slice(at + 3, w > 0 ? w : end < 0 ? undefined : end), params, org)) gaps.push(`${table} (moved)`);
         }
         const sel = kids.findIndex((k) => is(k, 'select') || is(k, 'with'));   // insert … select
-        if (sel > 0) { statement(kids.slice(sel, conflict < 0 ? undefined : conflict), outer, ctes); inside(conflict < 0 ? [] : kids.slice(conflict), outer, ctes); } else inside(kids, outer, ctes);
+        if (sel > 0) { statement(kids.slice(sel, conflict < 0 ? undefined : conflict), outer, ctes); inside(conflict < 0 ? [] : kids.slice(conflict), [...target, ...outer], ctes); } else { inside(at > 0 ? kids.slice(0, at) : kids, outer, ctes); if (at > 0) inside(kids.slice(at), [...target, ...outer], ctes); }
     }
     const root = treeOf(tokensOf(text));
     statement(root.kids, [], new Set());

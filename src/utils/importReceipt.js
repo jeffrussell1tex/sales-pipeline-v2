@@ -51,6 +51,7 @@ export const emptyReceipt = () => ({
     onRoster:    0,      // of unread: on the roster read again — invited by this import or before it (reason; §0.249 round 4)
     notFound:    0,      // overwrite target no longer exists (reason)
     forbidden:   0,      // owned by another rep (reason)
+    merged:      0,      // overwrite target merged into another record since the list was read (reason; state §0.389)
     discrepancy: 0,      // server's own count disagreed with its own id lists (reason)
     skipped:     0,      // user chose skip at the conflicts step — never sent
     dropped:     0,      // mapper discarded before the request — never sent
@@ -118,7 +119,7 @@ export const receiptFromInsert = ({ attempted = 0, landed = [], error = null, un
 // counts here because the receipt is a reporting value, not a work list. The ids
 // stay in the transport result for the caller that needs them (state application).
 export const receiptFromUpdate = ({
-    attempted = 0, updated = 0, notFound = [], forbidden = [], discrepancy = 0, error = null, unsure = 0,
+    attempted = 0, updated = 0, notFound = [], forbidden = [], merged = [], discrepancy = 0, error = null, unsure = 0,
     ambiguousOwners = [], unmatchedOwners = [],
 } = {}) => ({
     ...emptyReceipt(),
@@ -127,6 +128,7 @@ export const receiptFromUpdate = ({
     failed: Math.max(0, attempted - updated - Math.min(unsure || 0, Math.max(0, attempted - updated))),
     notFound: notFound.length,
     forbidden: forbidden.length,
+    merged: merged.length,
     discrepancy,
     attempted,
     error: error || null,
@@ -234,6 +236,7 @@ export const describeReceipt = (r, noun = 'record', words = {}) => {
     const reasons = [];
     if (r.notFound)    reasons.push(`${r.notFound} no longer exist`);
     if (r.forbidden)   reasons.push(`${r.forbidden} owned by another rep`);
+    if (r.merged)      reasons.push(`${r.merged} merged into another record since`);
     if (r.discrepancy) reasons.push(`${r.discrepancy} the server reported inconsistently`);
 
     const tail = [];

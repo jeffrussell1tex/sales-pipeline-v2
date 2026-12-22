@@ -20,7 +20,7 @@ import { undoOfDeletes, withTiers, withRows, parentsFirst } from '../src/utils/a
 import { isOpenDeal, activeDealsOf } from '../src/utils/contactDeals.js';
 import { keptInOrder } from '../src/utils/dealHolds.js';   // the accounts delete's guard since §0.383
 import { isMergeArchived } from '../src/utils/pickLink.js';
-import { restoreBody } from '../src/utils/restoredCreated.js';   // each Undo's body since §0.317
+import { restoreBody, mergeMarkOf } from '../src/utils/restoredCreated.js';   // each Undo's body since §0.317
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -59,7 +59,7 @@ const screen = (answers) => {
             const a = hit ? await hit[2] : [200, {}];
             return answerOf(a[0], a[1]);
         },
-        maybeSaid, isRestoring, undoWhileOut, stillRestoringWords, restoreBody, deps: {}, showBlockedDelete: () => { did.blocked = true; },
+        maybeSaid, isRestoring, undoWhileOut, stillRestoringWords, restoreBody, mergeMarkOf, deps: {}, showBlockedDelete: () => { did.blocked = true; },
         isOpenDeal, keptInOrder, activeDealsOf, isMergeArchived, undoOfDeletes, withTiers, withRows, parentsFirst,
         adoptScores: () => {}, loadAccounts: () => { did.reread = (did.reread || 0) + 1; },
         loadContacts: () => { did.recontacts = (did.recontacts || 0) + 1; },   // since §0.282: a merged refusal reads the list again
@@ -191,7 +191,7 @@ test('§0.273 RUN deals: one gone is off and unsaid; one refused with no code pu
 });
 
 // ── contacts ──
-const CONTACT_NAMES = ['contacts', 'deps', 'activeDealsOf', 'showBlockedDelete', 'showConfirm', 'requestOrg', 'stillOrg', 'setContacts', 'dbWrite', 'setUndoToast', 'maybeSaid', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords', 'loadContacts', 'restoreBody'];   // loadContacts since §0.282; restoreBody since §0.317
+const CONTACT_NAMES = ['contacts', 'deps', 'activeDealsOf', 'showBlockedDelete', 'showConfirm', 'requestOrg', 'stillOrg', 'setContacts', 'dbWrite', 'setUndoToast', 'maybeSaid', 'softDelete', 'isRestoring', 'undoWhileOut', 'stillRestoringWords', 'loadContacts', 'restoreBody', 'mergeMarkOf', 'parentsFirst', 'withRows'];   // loadContacts since §0.282; restoreBody since §0.317; the last three since §0.389
 const contactDelete = build('src/hooks/useContacts.js', 'const handleDeleteContacts = (ids, opts = {}) => {', '\n    const handleSaveContact = async', CONTACT_NAMES);
 const runContacts = (answers) => {
     const s = screen(answers);
@@ -441,6 +441,25 @@ test('§0.317 RUN: a task\'s, an activity\'s and each contact\'s Undo re-posts t
         ['/.netlify/functions/contacts', { id: 'c1', firstName: 'Ann', restore: true, createdAtText: STORED }],
         ['/.netlify/functions/contacts', { id: 'c2', firstName: 'Bob', restore: true, createdAtText: '2024-02-29 23:59:59' }],
     ], 'each its own date; the one gone already not re-posted');
+});
+
+test('§0.389 RUN contacts: a contact deleted with the one it was merged into goes back marked merged away, after that one — each row shown as the server wrote it', async () => {
+    // c1 merged into c2 in another tab: this screen's c1 carries no mark. Pressed first, refused, sent again once c2 is gone.
+    const c = runContacts([]), drawn = [];
+    const next = seq([409, MERGED[1]], [200, { success: true, mergeArchived: true, mergedIntoId: 'c2' }]);
+    c.env.dbWrite = async (url, opts = {}) => {
+        const body = opts.body ? JSON.parse(opts.body) : undefined;
+        c.did.sent.push([opts.method, url, body]);
+        if (opts.method === 'POST') return answerOf(201, { contact: { id: body.id, firstName: 'As stored', mergeArchived: body.mergeArchived === true } });
+        return /id=c1$/.test(url) ? answerOf(...next()) : answerOf(200, { success: true, mergeArchived: false, mergedIntoId: null });
+    };
+    const del = contactDelete({ ...c.env, deps: { opportunities: [] }, contacts: c.contacts.v, setContacts: (f) => { c.contacts.set(f); drawn.push(c.contacts.v.find((r) => r.id === 'c1')); } });
+    del(['c1', 'c2']); await c.did.pending;
+    drawn.length = 0;
+    await c.did.undo.restore();
+    assert.deepEqual(c.did.sent.filter(([m]) => m === 'POST').map(([, , b]) => [b.id, b.mergeArchived, b.mergedIntoId]), [['c2', undefined, undefined], ['c1', true, 'c2']], 'REGRESSION: back live, or before the contact it was merged into');
+    assert.ok(drawn.length > 1 && drawn.every((r) => r?.mergeArchived === true), 'never drawn as live while the Undo runs');
+    assert.deepEqual(c.contacts.v.filter((r) => ['c1', 'c2'].includes(r.id)).map((r) => [r.id, r.firstName, r.mergeArchived]).sort(), [['c1', 'As stored', true], ['c2', 'As stored', false]]);
 });
 
 test('§0.317 RUN contacts: one refused as merged into a contact the same press deleted, sent again and deleted — its Undo names the created date its SECOND delete answered, each row its own', async () => {

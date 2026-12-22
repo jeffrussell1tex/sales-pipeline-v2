@@ -11,10 +11,10 @@ import {
     ownerDecided, ownersDecided, ownerAnswer,   // the owner a save names, one rule (state §0.365; an import's rows §0.369)
     ownIdTaken, ownerWriteFilter, missedWrite,
 } from './_lib.mjs';
-import { ownerColumnOf } from './_ownership.mjs';
+import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
 import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal } from './_openDeals.mjs';
-import { notMerged, mergedDeleteRefusal } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282)
+import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282), nor saved over (§0.389)
 import { partialRows } from './_sanitize.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { checkLinks, checkBulkLinks, clearStrayLinks } from './_links.mjs';
@@ -173,8 +173,9 @@ export const handler = async (event) => {
             const refusal = ownerAnswer(owner, headers);
             if (refusal) return refusal;
             const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };
-            // An id another org holds writes nothing — answered, not crashed on the key (state §0.199).
-            const [inserted] = await db.insert(contacts).values({ ...newRow, orgId, ...createdAtWrite(created) }).onConflictDoNothing({ target: contacts.id }).returning();
+            // An id another org holds writes nothing — answered, not crashed on the key (state §0.199). A restore of one merged
+            // away comes back merged away while that merge stands (mergeMarkBack, state §0.389) — a mark no merge made is not written.
+            const [inserted] = await db.insert(contacts).values({ ...newRow, orgId, ...createdAtWrite(created), ...(data.restore === true ? mergeMarkBack('contact', data, orgId) : {}) }).onConflictDoNothing({ target: contacts.id }).returning();
             // Held in THIS org: an earlier press of this create landed (state §0.261, the unknown-save rule's Part 6) — said
             // with code 'idInUse', which the screen reads as landed. Another org's id: the words alone, below.
             if (!inserted && await ownIdTaken(contacts, newRow.id, orgId)) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That contact id is already in use.', code: 'idInUse' }) };
@@ -211,7 +212,11 @@ export const handler = async (event) => {
                 const stored = await db.select()
                     .from(contacts).where(and(eq(contacts.orgId, orgId), inArray(contacts.id, data.map(d => d.id))));
                 const storedById = new Map(stored.map(r => [r.id, r]));
-                const linked = await checkBulkLinks(CONTACT_LINKS, data, orgId, { held: storedById });
+                // One merged away since the importer's list was read is not written — onto a row no list shows (state §0.389):
+                // answered apart, `merged`; one the caller may not save stays `forbidden`, below.
+                const may = (r) => mayMutate({ ownerId: r.ownerId, callerId, canSeeAll: canSeeAll(userRole) });
+                const merged = await mergedAwayIds('contact', stored.filter(may), orgId);
+                const linked = await checkBulkLinks(CONTACT_LINKS, data.filter(d => !merged.includes(d.id)), orgId, { held: storedById });
                 if (linked.error) return { statusCode: linked.status, headers, body: JSON.stringify({ error: linked.error, field: linked.field, ids: linked.ids }) };
                 const keyed = await rekeyBulkOwners(partialRows(linked.rows, sanitize, storedById), 'contact', { table: contacts, orgId });
                 const result = await bulkUpsert({
@@ -227,8 +232,9 @@ export const handler = async (event) => {
                     ownerColumn: ownerColumnOf(contacts, 'contact'),
                     callerId,
                     canSeeAll: canSeeAll(userRole),
+                    only: notMerged(contacts),   // one merged away since the read above (state §0.389)
                 });
-                return { statusCode: 200, headers, body: JSON.stringify({ ...result, ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
+                return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('contact', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
             // PUT is strictly an update: unknown ids 404 instead of silently creating.
@@ -249,6 +255,12 @@ export const handler = async (event) => {
                 table: contacts, entity: 'contact', id: data.id, orgId, userId, userRole, headers, row: target,
             });
             if (forbiddenPut) return forbiddenPut;
+            // One merged away is never saved over (state §0.389; the batch plan's step 46): a tab loaded before the merge wrote
+            // onto a row no list shows. Refused 409 'merged' in words naming the contact it lives on in, where the caller may
+            // read that one; asked again in the write's own SQL (notMerged) and on a miss.
+            const mergedAway = async () => mergedPutRefusal({ kind: 'contact', id: data.id, orgId, headers, nameable: await survivorSeenBy(auth) });
+            const mergedNow = target.mergeArchived === true ? await mergedAway() : null;
+            if (mergedNow) return mergedNow;
             // Reassigning a contact re-keys its ownership by the one owner rule (state §0.365); a PUT that never
             // mentioned the rep leaves it alone (18b13).
             const owner = await ownerDecided({ entity: 'contact', sent: data, stored: target, orgId, clerkUserId: userId, canSeeAll: canSeeAll(userRole) });
@@ -264,10 +276,11 @@ export const handler = async (event) => {
             Object.assign(clean, linked.set);
             Object.assign(updateData, linked.set);
             const mine = await ownerWriteFilter({ table: contacts, entity: 'contact', orgId, userId, userRole });   // only while still the caller's or nobody's (state §0.275)
-            const [upserted] = await db.insert(contacts).values({ ...clean, orgId })
-                .onConflictDoUpdate({ target: contacts.id, setWhere: and(eq(contacts.orgId, orgId), mine), set: { ...updateData, updatedAt: new Date() } })
+            // An update, never an upsert (state §0.389): a contact deleted since the read is a 404, not written again.
+            const [upserted] = await db.update(contacts).set({ ...updateData, updatedAt: new Date() })
+                .where(and(eq(contacts.id, data.id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))
                 .returning();
-            if (!upserted) return await missedWrite({ table: contacts, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Contact not found' }) } });
+            if (!upserted) return (await mergedAway()) || await missedWrite({ table: contacts, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Contact not found' }) } });
             return { statusCode: 200, headers, body: JSON.stringify({ contact: upserted }) };
         }
         if (event.httpMethod === 'DELETE') {
@@ -302,8 +315,7 @@ export const handler = async (event) => {
             // loaded before the merge still lists it, and deleting it ended the merge's Undo for good. Refused 409 'merged' in
             // words naming the contact it lives on in; asked again in the delete's own SQL (notMerged) and on a miss.
             // A rep is told the contact it lives on in only where they may read it — theirs or nobody's (the review).
-            const delCaller = canSeeAll(userRole) ? null : await getCallerId(userId, orgId);
-            const nameable = canSeeAll(userRole) ? undefined : (r) => !r.ownerId || (!!delCaller && r.ownerId === delCaller);
+            const nameable = await survivorSeenBy(auth);
             const mergedAway = await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable });
             if (mergedAway) return mergedAway;
             // A contact on an open deal is kept (state §0.178; Jeff: "Block it") — the deal
@@ -326,7 +338,7 @@ export const handler = async (event) => {
             // check: still here, the ownership refusal (missedWrite); gone, the 404.
             if (!deletedRow) return (await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable })) || await missedWrite({ table: contacts, id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) } });   // merged since the check (state §0.282): refused as merged   // none of this id in this org: a Delete pressed after one that landed reads it as done (state §0.273)
             await writeAudit(orgId, deletionAudit('contact', deletedRow, { userId }));
-            return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText }) };   // the Undo re-sends it (state §0.317)
+            return { statusCode: 200, headers, body: JSON.stringify({ success: true, createdAtText: deletedRow.createdAtText, mergeArchived: deletedRow.mergeArchived, mergedIntoId: deletedRow.mergedIntoId }) };   // the Undo re-sends them (state §0.317, §0.389)
         }
         return { statusCode: 405, headers, body: JSON.stringify({ error: 'Method not allowed' }) };
     } catch (err) {

@@ -128,6 +128,13 @@ export const ANSWERS = {
             // The twin a delete was let go by (§0.383): an Admin's delete alone, as every account delete.
             ["a delete an open deal lets go because a twin of its name stands holds the twin in its batch (§0.383)", "200 role role disp tech ro unk out"],
             ["a delete whose twin changed meanwhile is refused in words, nothing deleted (§0.383)", "409 role role disp tech ro unk out"],
+            // A record merged away (§0.389): its save refused to every role that may write, its Overwrite leaves it out; its Undo an Admin's —
+            // anyone else's marked POST a plain create, here of a taken name.
+            ["a stale tab's save of a record merged away (§0.389)", "409 409 409 disp tech ro unk out"],
+            ["a stale tab's save of a record merged into another rep's (§0.389)", "409 409 409 disp tech ro unk out"],
+            ["an Overwrite naming a record merged away (§0.389)", "200 200 200 disp tech ro unk out"],
+            ["an Overwrite's row the write itself skipped, read again (§0.389)", "200 200 200 disp tech ro unk out"],
+            ["a delete's Undo of a record merged away (§0.389)", "201 409 409 disp tech ro unk out"],
         ],
         also: {
             "DELETE no query": ". . . disp tech ro unk out",
@@ -348,6 +355,12 @@ export const ANSWERS = {
             // a null owner id beside a blank owner — an Admin's or a Manager's alone, its check answering alike.
             ["a bulk create with Unassigned for its blank owner (§0.369)", "201 201 cnone disp tech ro unk out"],
             ["a check of a bulk create's owners with Unassigned for its blank owner (§0.369)", "200 200 cnone disp tech ro unk out"],
+            // A record merged away (§0.389): its save refused to every role that may write, its Overwrite leaves it out; its Undo any that may delete.
+            ["a stale tab's save of a record merged away (§0.389)", "409 409 409 disp tech ro unk out"],
+            ["a stale tab's save of a record merged into another rep's (§0.389)", "409 409 409 disp tech ro unk out"],
+            ["an Overwrite naming a record merged away (§0.389)", "200 200 200 disp tech ro unk out"],
+            ["an Overwrite's row the write itself skipped, read again (§0.389)", "200 200 200 disp tech ro unk out"],
+            ["a delete's Undo of a record merged away (§0.389)", "201 201 201 disp tech ro unk out"],
         ],
         also: {
             "DELETE ?clear=true": ". role role disp tech ro unk out",

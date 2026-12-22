@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b202** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b203** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b203. A Merged-Away Record Is Never Saved Over, And An Undo Puts Back What Was There (hard rule)
+
+**Origin (§0.389, 21 Dec 2026 — the batch plan's step 46; OPEN_ITEMS §4.8 "Found in §0.282" (a), (b); §4.2's re-tiered parent).** A stale tab's save landed on a record merged away, which no list shows; an Undo put a merged-away record back live; an Undo put a business unit under a business unit.
+
+1. **A PUT of a merged-away account or contact is refused** while its survivor stands in the org: 409 `merged`, nothing written, the survivor named only to a caller who may read it (`mergedPutRefusal`, `survivorSeenBy`, _mergedDelete.mjs). The one PUT let through is an Admin's marked restore naming a parent — a delete's Undo putting a lifted sub-account back.
+2. **The check is held in the write**: `notMerged` in the contact's UPDATE, in the account's claim (every role's), and in a bulk write through bulkUpsert's `only`. A check by a read alone loses to a merge that lands after it.
+3. **A bulk write says which rows it left out for a merge** (`merged`), apart from `forbidden`, only for rows the caller may save; one the write itself skipped is read again to say which it was (`mergedApart`). The screen reads its list again when it hears either.
+4. **A restore's merge mark is the answer's, and the server proves it**: the client re-sends the mark the DELETE answered, the survivor posted first; the server writes it only while merge_log and the survivor bear it out in this org, in the insert's own SQL. A mark that is not borne out is not written: live, never hidden with nothing to lead to it.
+5. **A restore under a parent re-tiered since is refused only when the tier changed**: the DELETE answers the parent's tier; an unchanged legacy shape (UKG's 13) goes back as stored. Within one press, a parent the press itself lifted is no change.
+6. **A single PUT is an UPDATE by id and org** (contacts, since this batch; products and quotes before): an upsert re-creates what was deleted while it was out.
+
+THE GUARD: tests/merged-puts.test.mjs MP1-MP17; tests/stale-deletes.test.mjs (the screen's Undo); tests/integration/merged-delete.itest.mjs (the races, the Undo and the merge still undone, two orgs); tests/integration/owner-race.itest.mjs (a contact deleted since).
 
 ## 18b202. A New Lead Goes Where The Org's Lead Routing Says (hard rule)
 

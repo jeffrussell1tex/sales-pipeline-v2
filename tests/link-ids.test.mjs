@@ -271,7 +271,7 @@ test('THE GUARD: every single write asks checkLinks — a create with nothing he
     // is the sanitized survivor either way.
     assert.ok(c.includes('const newRow = { ...sanitize({ ...data, ...linked.set }), ...owner.write };'), 'E2: the survivor is what is stored');
     assert.ok(at(c, 'if (forbiddenPut) return forbiddenPut;', 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);'));
-    assert.ok(at(c, 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);', 'const [upserted] = await db.insert(contacts)'));
+    assert.ok(at(c, 'const linked = await checkLinks(CONTACT_LINKS, data, target, orgId);', 'const [upserted] = await db.update(contacts)'));
     assert.ok(c.includes('Object.assign(clean, linked.set);\n            Object.assign(updateData, linked.set);'));
     const a = fn('activities');
     assert.ok(a.includes('const linked = await checkLinks(ACTIVITY_LINKS, data, null, orgId);'));
@@ -353,7 +353,7 @@ test('THE GUARD: every bulk write asks checkBulkLinks for the batch, before anyt
         'if (swept.failed.length) result.linksNotChecked = swept.failed;'),
         'a row that did not land leaves no link to it (the review, server S2), and the answer says how many it cleared and a field it could not check (the fix review, server F3; the re-check, proof R2)');
     assert.ok(c.includes('const stored = await db.select()\n                    .from(contacts).where(and(eq(contacts.orgId, orgId), inArray(contacts.id, data.map(d => d.id))));'), 'every link the overwrite holds is read (the review, tests S4) — the stored rows whole, in this org (state §0.216)');
-    assert.ok(c.includes('const storedById = new Map(stored.map(r => [r.id, r]));') && c.includes('const linked = await checkBulkLinks(CONTACT_LINKS, data, orgId, { held: storedById });'));
+    assert.ok(c.includes('const storedById = new Map(stored.map(r => [r.id, r]));') && c.includes('const linked = await checkBulkLinks(CONTACT_LINKS, data.filter(d => !merged.includes(d.id)), orgId, { held: storedById });'));
     assert.ok(c.includes("const keyed = await rekeyBulkOwners(partialRows(linked.rows, sanitize, storedById), 'contact', { table: contacts, orgId });"), 'a key one row leaves out is its stored value (Q14)');
     const o = fn('opportunities');
     assert.ok(o.includes('const people = await checkBulkLinks(DEAL_LINKS, linked.rows, orgId);'), "a create's contacts asked of the rows as linked (state §0.216)");

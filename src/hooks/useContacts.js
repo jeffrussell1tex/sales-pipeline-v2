@@ -6,7 +6,8 @@ import { activeDealsOf } from '../utils/contactDeals.js';
 import { sentBody } from '../utils/leaveOut.js';
 import { failureWords, heardRefusal, landedBefore, maybeSaid, writeRefusal } from '../utils/refusalWords.js';
 import { isRestoring, undoWhileOut, stillRestoringWords } from '../utils/restoring.js';
-import { restoreBody } from '../utils/restoredCreated.js';
+import { restoreBody, mergeMarkOf } from '../utils/restoredCreated.js';
+import { parentsFirst, withRows } from '../utils/accountParent.js';   // a contact merged away put back after the one it was merged into (§0.389)
 
 export function useContacts(deps) {
     const { addAudit, showConfirm, softDelete, setUndoToast, showBlockedDelete } = deps;
@@ -121,7 +122,9 @@ export function useContacts(deps) {
                 setUndoToast({ error: failNote });
                 if (failed.length === going.length) return;   // nothing deleted, nothing to undo
             }
-            const deleted = going.filter(c => !failed.some(f => f.c.id === c.id) && !goneIds.includes(c.id));
+            // One merged away, the record it was merged into deleted with it, carries the mark its delete answered (§0.389):
+            // back on no list, as before, and restored after the contact it was merged into.
+            const deleted = parentsFirst(going.filter(c => !failed.some(f => f.c.id === c.id) && !goneIds.includes(c.id)).map(c => ({ ...c, ...mergeMarkOf(answered.get(c.id)) })));
             if (!deleted.length) return;   // each one gone already (§0.273): nothing this press deleted, nothing to undo
             softDelete(
                 deleted.length === 1 ? `Contact "${nameOf(deleted[0])}"` : `${deleted.length} contacts`,
@@ -137,6 +140,7 @@ export function useContacts(deps) {
                     // answered, as text (restoreBody, state §0.317). A refused restore takes it off the screen again and
                     // says so.
                     const notRestored = [];
+                    const back = [];   // each contact put back, as the server wrote it (its merge mark, §0.389)
                     for (const c of deleted) {
                         if (!stillOrg(askedOrg)) return;   // the next POST would carry the new org's token
                         const rr = await dbWrite('/.netlify/functions/contacts', {
@@ -144,10 +148,12 @@ export function useContacts(deps) {
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(restoreBody(c, answered.get(c.id))),
                         });
+                        if (rr.data?.contact) back.push(rr.data.contact);
                         // Already stored (a 409 'idInUse') is back (§0.261).
                         if (!rr.ok && !rr.landed) notRestored.push({ c, error: rr.error, unknown: rr.unknown });
                     }
                     if (!stillOrg(askedOrg)) return;
+                    setContacts(prev => withRows(prev, back));
                     if (mergedReload) loadContacts();   // overtakes the press's own read (above)
                     if (notRestored.length) {
                         // One whose answer proves nothing may be back (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe): kept, said as maybe.
@@ -179,6 +185,7 @@ export function useContacts(deps) {
                 // Only a 4xx in the server's words wrote nothing; any other refused answer may have saved (state §0.261, the unknown-save rule — Jeff's Q2: an answer that proves nothing keeps the change, said as maybe).
                 if (!res.ok) {
                     const body = await res.json().catch(() => null); if (!stillOrg(askedOrg)) return;
+                    if (res.status === 409 && body?.code === 'merged') loadContacts();   // merged away since (§0.389): read again, so the rail says so
                     setContactModalError(writeRefusal(res, body, `"${fullName || 'The contact'}"`).words); setContactModalSaving(false);
                     const current = currentOwnerOf(res.status, body);   // who has it now (state §0.366, Q1): the rail adopts it
                     // A refusal in the server's own words wrote nothing; any other may have saved, so the rail sends it again (§0.381).

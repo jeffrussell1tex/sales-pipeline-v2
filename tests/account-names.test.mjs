@@ -123,7 +123,7 @@ test('AN6 a rename to a name another live account has is refused, nothing writte
     assert.deepEqual([taken.status, taken.body.code, batches(taken).length], [409, NAME_TAKEN, 0]);
     for (const body of [{ id: 'x1', name: 'ACME' }, { id: 'x1', city: 'Dallas' }]) {
         const r = await run('PUT', body);
-        assert.deepEqual([r.status, twinReads(r), batches(r)[0].list[0].kind], [200, 0, 'insert'], JSON.stringify(body));
+        assert.deepEqual([r.status, twinReads(r), batches(r)[0].list.map((op) => op.kind)], [200, 0, ['execute', 'insert']], `${JSON.stringify(body)}: the claim (state §0.389), then the account — no name's guard`);
     }
     for (const name of ['', null]) {
         const blank = await run('PUT', { id: 'x1', name }, { twins: [{ ...INEOS, name: 'Unnamed Account' }] });
@@ -132,7 +132,7 @@ test('AN6 a rename to a name another live account has is refused, nothing writte
     const beta = await run('PUT', { id: 'x1', name: 'Beta' }, { twins: [] });
     assert.equal(beta.status, 200);
     const [b] = batches(beta);
-    assert.deepEqual(b.list.map((op) => op.kind), ['execute', 'execute', 'insert']);
+    assert.deepEqual(b.list.map((op) => op.kind), ['execute', 'execute', 'execute', 'insert'], "the name's lock and check, the claim (every role's since §0.389), the account");
     assert.match(b.list[1].sql().text, /"merge_archived" is not true/);
     assert.deepEqual([b.list[0].sql().params, b.list[1].sql().params], [['accountName:org_a:', 'Beta'], ['org_a', 'x1', 'Beta']], 'the new name, and the row\'s own id set aside');
     const rep = await run('PUT', { id: 'x1', name: 'Beta' }, { auth: REP, twins: [], prior: [{ ...ACME, ownerId: 'usr_olive' }] });

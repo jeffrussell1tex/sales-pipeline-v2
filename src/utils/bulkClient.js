@@ -176,6 +176,7 @@ export function makeBulkClient(fetchFn) {
         const appliedIds = [];
         const notFound = [];
         const forbidden = [];
+        const merged = [];   // merged away since the list was read — never written (state §0.389)
         const owners = ownerNames();
         let updated = 0, discrepancy = 0, error = null, done = 0, unsure = 0;   // unsure: as postNew's (§0.261)
 
@@ -191,13 +192,15 @@ export function makeBulkClient(fetchFn) {
 
             const chunkNotFound  = Array.isArray(body?.notFound)  ? body.notFound  : [];
             const chunkForbidden = Array.isArray(body?.forbidden) ? body.forbidden : [];
+            const chunkMerged    = Array.isArray(body?.merged)    ? body.merged    : [];
             const chunkUpdated   = body?.updated || 0;
 
-            const rejected = new Set([...chunkNotFound, ...chunkForbidden]);
+            const rejected = new Set([...chunkNotFound, ...chunkForbidden, ...chunkMerged]);
             const applied  = chunk.map(row => row.id).filter(id => !rejected.has(id));
 
             notFound.push(...chunkNotFound);
             forbidden.push(...chunkForbidden);
+            merged.push(...chunkMerged);
             updated += chunkUpdated;
 
             if (applied.length === chunkUpdated) {
@@ -209,7 +212,7 @@ export function makeBulkClient(fetchFn) {
             done += chunk.length;
             report(onProgress, progressOffset, done, progressTotal);
         }
-        return { appliedIds, updated, notFound, forbidden, discrepancy, error, attempted: items.length, unsure, ...ownersOut(owners) };
+        return { appliedIds, updated, notFound, forbidden, merged, discrepancy, error, attempted: items.length, unsure, ...ownersOut(owners) };
     };
 
     // ── The dry run: every part asked, nothing written (state §0.366) ─────────

@@ -15,3 +15,14 @@ export function mergedDeleteWords(kind, name, intoName, { chained = false } = {}
     if (!what || what === into) return `This ${noun} was merged into another ${noun} also named “${into}” — nothing was deleted. It is part of that ${noun} now; to remove it, ${undo}.`;
     return `“${what}” was merged into “${into}” — nothing was deleted. It is part of “${into}” now; to remove it, ${undo}.`;
 }
+
+// What a save of a merged-away record is refused in (state §0.389): as a Delete's, told apart where both share a name, the
+// record it lives on in left out where the caller may not read it. What to do next is that record's to say: edit it there.
+export function mergedPutWords(kind, name, intoName) {
+    const noun = kind === 'contact' ? 'contact' : 'account';
+    const what = String(name || '').trim();
+    const into = String(intoName || '').trim();
+    if (!into) return `This ${noun} was merged into another ${noun} — nothing was saved.`;
+    if (!what || what === into) return `This ${noun} was merged into another ${noun} also named “${into}” — nothing was saved. It is part of that ${noun} now.`;
+    return `“${what}” was merged into “${into}” — nothing was saved. It is part of “${into}” now.`;
+}

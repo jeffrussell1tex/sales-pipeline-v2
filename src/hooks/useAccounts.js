@@ -288,7 +288,9 @@ export function useAccounts(deps) {
                     return;
                 }
                 const why = refusalWords(res, body);
-                if (res.status === 409 && body?.code === NAME_TAKEN) loadAccounts();   // a twin the list lacked: read again, so the rail's own check knows it (§0.378)
+                // Read again (§0.378): a twin the list lacked, so the rail's own check knows it; one merged away since (§0.389), so the
+                // rail says so and leads to the account it was merged into.
+                if (res.status === 409 && [NAME_TAKEN, 'merged'].includes(body?.code)) loadAccounts();
                 setAccountModalError(heardRefusal(res.status, body) ? why : maybeSaid(`"${auditName}"`, 'saved', why)); setAccountModalSaving(false);
                 const current = currentOwnerOf(res.status, body);   // who has it now (§0.368, as a contact's, Q1): the rail adopts it
                 // An answer that proved nothing (§0.379): the rail sends what it sent again, even typed back.

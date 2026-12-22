@@ -34,8 +34,8 @@ test('THE GUARD: _mergedDelete reads one record by id in the org and refuses onl
         'const [into] = row.mergedIntoId ? await rowOf(kind, row.mergedIntoId, orgId) : [];',
         'if (!into) return null;',   // the review: its survivor gone, it deletes as before
         'const shown = nameable(into);',
-        "error: mergedDeleteWords(kind, nameOf(kind, row), shown ? nameOf(kind, into) : '', { chained: into.mergeArchived === true }), code: 'merged', mergedIntoId: shown ? row.mergedIntoId : null");
-    assert.ok(src.includes('export async function mergedDeleteRefusal({ kind, id, orgId, headers, nameable = () => true }) {'));
+        "error: words(kind, nameOf(kind, row), shown ? nameOf(kind, into) : '', { chained: into.mergeArchived === true }), code: 'merged', mergedIntoId: shown ? row.mergedIntoId : null");
+    assert.ok(src.includes('export async function mergedDeleteRefusal({ kind, id, orgId, headers, nameable = () => true, words = mergedDeleteWords }) {'));
 });
 
 test('THE GUARD: the contacts DELETE refuses a merged-away contact — after the ownership check, before the open-deal check and the write; the write\'s own SQL says not merged; a miss is asked as merged first', () => {
@@ -44,8 +44,7 @@ test('THE GUARD: the contacts DELETE refuses a merged-away contact — after the
     order(byId,
         'if (forbiddenDel) return forbiddenDel;',
         // The review: a rep is told the contact it lives on in only where they may read it.
-        'const delCaller = canSeeAll(userRole) ? null : await getCallerId(userId, orgId);',
-        'const nameable = canSeeAll(userRole) ? undefined : (r) => !r.ownerId || (!!delCaller && r.ownerId === delCaller);',
+        'const nameable = await survivorSeenBy(auth);',   // the reads' own rule, one place since §0.389 (run in tests/merged-puts.test.mjs)
         "const mergedAway = await mergedDeleteRefusal({ kind: 'contact', id, orgId, headers, nameable });",
         'if (mergedAway) return mergedAway;',
         'if (target && await openDealNamingContact(orgId, target)) {',
@@ -65,7 +64,7 @@ test('THE GUARD: the accounts DELETE refuses a merged-away account — after the
         'const claim = ownerClaim(accounts, id, orgId, notMerged(accounts));',
         'batched = await db.batch([...held, ...claim,',   // moved in §0.383: a twin a deal was let go by held first
         // moved in §0.316, §0.383: the delete answers its columns and the created date as text
-        'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), createdAtText: createdAtTextOf(accounts) }),',
+        'db.delete(accounts).where(and(eq(accounts.id, id), eq(accounts.orgId, orgId), notMerged(accounts)))\n                        .returning({ ...getTableColumns(accounts), parentTier: parentTierOf(orgId), createdAtText: createdAtTextOf(accounts) }),',   // its parent's tier too since §0.389
         '} catch (e) {',
         'if (!claimRefused(e)) throw e;',
         "return (await mergedDeleteRefusal({ kind: 'account', id, orgId, headers })) || { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found', code: 'gone' }) };",

@@ -636,8 +636,9 @@ export default function ModalLayer() {
                             const ow = await bulk.putBulk('/.netlify/functions/contacts', overwritesWithIds, { onProgress, progressOffset: contactsWithIds.length, progressTotal: totalProgress, stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
                             applyOverwrites(setContacts, overwritesWithIds, ow.appliedIds);
-                            // The server moved owner ids with the rep names (state §0.193); the app's copy reads them back.
-                            if (ow.appliedIds.length && overwritesWithIds.some(r => 'assignedRep' in r)) loadContacts();
+                            // The server moved owner ids with the rep names (state §0.193); the app's copy reads them back — and reads
+                            // again what it still lists as live, merged away since: the next import matches the survivor (§0.389).
+                            if (ow.merged.length || (ow.appliedIds.length && overwritesWithIds.some(r => 'assignedRep' in r))) loadContacts();
                             phases.push(receiptFromUpdate(ow));
                         }
                         // The app's copy holds the id it sent, not the name the server stamped with it: read them back.
@@ -724,8 +725,9 @@ export default function ModalLayer() {
                             const ow = await bulk.putBulk('/.netlify/functions/accounts', overwritesWithIds, { onProgress, progressOffset: allWithIds.length, progressTotal: totalProgress, stillOrg: still });
                             if (!stillOrg(askedOrg)) return stopped();
                             applyOverwrites(setAccounts, overwritesWithIds, ow.appliedIds);
-                            // The server moved owner ids with the owner names (state §0.193); the app's copy reads them back.
-                            if (ow.appliedIds.length && overwritesWithIds.some(r => 'accountOwner' in r)) loadAccounts();
+                            // The server moved owner ids with the owner names (state §0.193); the app's copy reads them back — and one
+                            // merged away since that it still lists as live (§0.389).
+                            if (ow.merged.length || (ow.appliedIds.length && overwritesWithIds.some(r => 'accountOwner' in r))) loadAccounts();
                             phases.push(receiptFromUpdate(ow));
                         }
                         if (created) loadAccounts();

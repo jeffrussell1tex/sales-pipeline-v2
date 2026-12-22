@@ -94,16 +94,32 @@ const twins = [
         execute: (op) => { if (/\bl\.id = /.test(op.sql().text)) throw Object.assign(new Error('division by zero'), { code: '22012' }); return []; } },
 ];
 
+// A record merged away is never saved over (state §0.389): a stale tab's save refused 409 merged — nothing written — its
+// import's Overwrite leaving it out; one whose survivor is hidden from a rep unnamed; one merged since the check refused by the
+// write's own claim; and a delete's Undo puts one back merged away, the mark asked of this org's merge log in the insert.
+const mergedAway = (table, row) => {
+    const gone = { ...own(row), mergeArchived: true, mergedIntoId: 'x2' }, kept = { ...own(row), id: 'x2' };
+    const by = (rows) => (op) => (op.table === 'users' ? users : op.table !== table ? [] : op.kind !== 'select' ? (op.kind === 'insert' ? [own(row)] : [])
+        : rows.filter((r) => { const q = op.sql?.(); return !q || !/"id" (=|in) /.test(q.text) || q.params.includes(r.id); }));
+    return [
+        { what: "a stale tab's save of a record merged away (§0.389)", method: 'PUT', body: { id: 'x1', city: 'Dallas' }, rows: by([gone, kept]), userId },
+        { what: "a stale tab's save of a record merged into another rep's (§0.389)", method: 'PUT', body: { id: 'x1', city: 'Dallas' }, rows: by([gone, { ...kept, ownerId: 'usr_other' }]), userId },
+        { what: 'an Overwrite naming a record merged away (§0.389)', method: 'PUT', body: [{ id: 'x1', city: 'Dallas' }], rows: by([gone, kept]), userId },
+        { what: "an Overwrite's row the write itself skipped, read again (§0.389)", method: 'PUT', body: [{ id: 'x1', city: 'Dallas' }], rows: (op) => (op.kind === 'insert' ? [] : by([own(row)])(op)), userId },
+        { what: "a delete's Undo of a record merged away (§0.389)", method: 'POST', body: { ...gone, restore: true }, rows: by([kept]), userId },
+    ];
+};
+
 export const REQUESTS = {
     // The accounts PUT asks the same step 5b (the review of §0.366): no screen sends an account's from today (the account
     // rail's Assign Rep is a label), but the endpoint answers it — a rep is never told who has another's account.
     accounts: [...requests('accounts', account, { city: 'Dallas' }), ...owners('accounts', account, 'accountOwner', { id: 'n1', name: 'New Co' }), ...picks('accounts', account),
-        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...twins],
+        ...imports('accounts', 'accountOwner', { id: 'n1', name: 'New Co' }), ...names, ...twins, ...mergedAway('accounts', account)],
     activities: [...requests('activities', activity, { notes: 'Left a message' }), ...authors],
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
         { what: "a rep naming a name two members hold on another rep's contact", method: 'PUT', body: { id: 'x1', assignedRep: 'Twin Crm1' }, rows: { users: roster365, contacts: [other(contact)] }, userId },
-        ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' })],
+        ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...mergedAway('contacts', contact)],
     tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }), ...picks('tasks', task),
         // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.
         { what: "a delete's Undo of a task whose owner is deactivated", method: 'POST', body: { id: 'n1', title: 'Call', restore: true, ownerId: 'usr_dee', assignedTo: 'Dee Crm1' },

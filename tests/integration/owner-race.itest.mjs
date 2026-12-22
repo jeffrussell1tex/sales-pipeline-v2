@@ -197,8 +197,15 @@ test("§0.275 a rep's account save reassigned after the check passed aborts its 
     assert.equal(await rowOf(schema.accounts, gone), undefined, 'the claim refused it: no insert made it again');
 });
 
-test("§0.275 as before §0.275 (OPEN_ITEMS §4.8, §0.273's found (3)): a single PUT on a row deleted after the check passed writes it again — an upsert's insert arm meets no conflict; only the accounts claim refuses it", async () => {
-    for (const ent of ['contact', 'activity', 'task', 'lead', 'opportunity']) {
+test("§0.275 as before §0.275 (OPEN_ITEMS §4.8, §0.273's found (3)): a single PUT on a row deleted after the check passed writes it again — an upsert's insert arm meets no conflict; the accounts claim and the contacts update (§0.389) refuse it", async () => {
+    // A contact's save is an update since §0.389: gone since the check, it is a 404 and nothing is written.
+    const cid = await seed('contact', 'putgone', USR.rep);
+    armed = remove;
+    const cres = await FN.contacts(ev('User', CLERK.rep, 'PUT', { id: cid, lastName: 'Edited' }));
+    assert.equal(armed, null, 'contact: the race ran');
+    assert.equal(cres.statusCode, 404, cres.body);
+    assert.equal(await rowOf(schema.contacts, cid), undefined, 'contact: not written again');
+    for (const ent of ['activity', 'task', 'lead', 'opportunity']) {
         const [fn, table, , [field, value]] = ENTITIES[ent];
         const id = await seed(ent, 'putgone', USR.rep);
         armed = remove;

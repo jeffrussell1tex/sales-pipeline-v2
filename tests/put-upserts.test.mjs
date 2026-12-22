@@ -104,8 +104,6 @@ const PUT_WRITES = {
     'accounts.mjs PUT onConflictDoUpdate': [1, MERGED],
     'activities.mjs PUT insert': [1, MERGED],
     'activities.mjs PUT onConflictDoUpdate': [1, MERGED],
-    'contacts.mjs PUT insert': [1, MERGED],
-    'contacts.mjs PUT onConflictDoUpdate': [1, MERGED],
     'leads.mjs PUT insert': [1, MERGED],
     'leads.mjs PUT onConflictDoUpdate': [1, MERGED],
     'opportunities.mjs PUT insert': [1, MERGED],

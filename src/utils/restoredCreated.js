@@ -32,8 +32,12 @@ export function restoredCreated(value) {
 // restore, naming the created date its delete answered — as text, the delete's own; none when the answer named none
 // (a server before §0.317, or no answer read), the row then dated the Undo. A date the screen's row holds is never
 // sent as one: its `createdAt` came through the driver's Date, and the server reads no `createdAt` from a body.
+// A merge mark likewise (state §0.389): the one the delete answered, never the screen's.
 export function restoreBody(row, answer) {
-    const { createdAtText: _held, ...rest } = row || {};
+    const { createdAtText: _held, mergeArchived: _merged, mergedIntoId: _into, ...rest } = row || {};
     const text = typeof answer?.createdAtText === 'string' ? answer.createdAtText : null;
-    return { ...rest, restore: true, ...(text ? { createdAtText: text } : {}) };
+    return { ...rest, restore: true, ...(text ? { createdAtText: text } : {}), ...mergeMarkOf(answer) };
 }
+
+// The merge mark a delete answered — the record was merged away, into which — or none ({}).
+export const mergeMarkOf = (answer) => (answer?.mergeArchived === true && answer.mergedIntoId ? { mergeArchived: true, mergedIntoId: answer.mergedIntoId } : {});

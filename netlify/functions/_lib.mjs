@@ -747,7 +747,7 @@ export async function ownerWriteFilter({ table, entity, orgId, userId, userRole 
 
 // A gated write that touched no row (state §0.275): the row as it stands now decides. Still in this org — another's
 // since the check: the ownership refusal, as assertOwnership gives it. Gone: `gone`, the caller's own not-found answer
-// (a delete's 404 `code: 'gone'`). A single PUT is an upsert: a row deleted since its read has no conflict, so its
+// (a delete's 404 `code: 'gone'`). A single PUT is an upsert (but the contacts one, an update since state §0.389): a row deleted since its read has no conflict, so its
 // insert arm writes it again (OPEN_ITEMS §4.8, §0.273's found (3)) and its `gone` fires only for an id another org
 // holds — the accounts PUT alone refuses that, by its claim.
 export async function missedWrite({ table, id, orgId, headers, gone }) {

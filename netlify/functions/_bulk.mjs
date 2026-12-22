@@ -202,7 +202,7 @@ const requiredColumns = (table) =>
 // the other direction is silent and unbounded.
 // Whether the row a batch writes is one of these, in its SET clause.
 export const amongRows = (ids) => sql`jsonb_exists(${JSON.stringify(ids)}::jsonb, excluded.id)`;
-export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null, stands = null, claim = null }) {
+export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, callerId = null, canSeeAll = false, client, extraSet = null, stands = null, claim = null, only = null }) {
     const db = client;
     if (!Array.isArray(rows) || rows.length === 0) return { updated: 0, notFound: [], forbidden: [] };
 
@@ -291,11 +291,12 @@ export async function bulkUpsert({ table, rows, orgId, ownerColumn = null, calle
 
     // A rep's rows are written only while still theirs or nobody's (state §0.275): the read above is the check, and
     // a row reassigned since is touched by nothing — counted forbidden, as the read would have found it.
+    // `only`: the endpoint's own condition on the stored row, held in the same place (a record merged away since — state §0.389).
     const mine = (ownerColumn && !canSeeAll) ? ownerMayWrite(ownerColumn, callerId) : undefined;
     let updated = 0;
     const written = new Set();
     const statementOf = (chunk) => db.insert(table).values(chunk)
-        .onConflictDoUpdate({ target: table.id, setWhere: and(eq(table.orgId, orgId), mine), set })
+        .onConflictDoUpdate({ target: table.id, setWhere: and(eq(table.orgId, orgId), mine, only ?? undefined), set })
         .returning({ id: table.id });
     const chunks = [];
     for (let i = 0; i < eligible.length; i += BULK_CHUNK) chunks.push(eligible.slice(i, i + BULK_CHUNK).map(backfill));

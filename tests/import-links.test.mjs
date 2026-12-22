@@ -246,12 +246,12 @@ test('THE GUARD: accounts.mjs places a bulk create by placeBulkRows before anyth
     const p = (t) => { const i = put.indexOf(t); assert.ok(i >= 0, `missing: ${t.slice(0, 70)}`); return i; };
     assert.ok(p("if (moving.length) return { statusCode: 400, headers, body: JSON.stringify({ error: BULK_MOVE, field: 'parentAccountId', ids: moving }) };") > 0);
     assert.ok(put.includes("const renaming = data.filter(d => 'name' in d && storedName.has(d.id) && searchKey(d.name) !== searchKey(storedName.get(d.id))).map(d => d.id);"));
-    assert.ok(put.includes("const storedName = new Map(stored.filter(r => mayMutate({ ownerId: r.ownerId, callerId, canSeeAll: canSeeAll(userRole) })).map(r => [r.id, r.name || '']));"), "only a row the caller may save is asked its name — a refusal never tells a rep the name of an account she can't open (the review of 3a)");
+    assert.ok(put.includes("const storedName = new Map(stored.filter(may).map(r => [r.id, r.name || '']));"), "only a row the caller may save is asked its name — a refusal never tells a rep the name of an account she can't open (the review of 3a)");
     assert.ok(p('const storedName = new Map(') > p('const callerId = await getCallerId(userId, orgId);'));
     assert.ok(put.includes('const stored = await db.select()\n                    .from(accounts).where(and(eq(accounts.orgId, orgId), inArray(accounts.id, data.map(d => d.id))));'), "the stored rows read in this org only — another org's account is not found, never asked its name (the review of 3a); whole, for partialRows' fill (state §0.216)");
     assert.ok(p("if (renaming.length) return { statusCode: 400, headers, body: JSON.stringify({ error: BULK_RENAME, field: 'name', ids: renaming }) };") < p('const result = await bulkUpsert({'));
     assert.ok(put.includes("const anyName = data.some(d => 'name' in d);"));
-    assert.ok(put.includes('const asSent = data.map(({ accountTier: _tier, ...d }) => (anyName && storedName.has(d.id) ? { ...d, name: storedName.get(d.id) } : d));'), "no tier stored; once any row sends a name, every row its own — never 'Unnamed Account' by the union (the review of 3a)");
+    assert.ok(put.includes('const asSent = data.filter(d => !merged.includes(d.id)).map(({ accountTier: _tier, ...d }) => (anyName && storedName.has(d.id) ? { ...d, name: storedName.get(d.id) } : d));'), "no tier stored; once any row sends a name, every row its own — never 'Unnamed Account' by the union (the review of 3a)");
     assert.ok(put.includes("const keyed = await rekeyBulkOwners(partialRows(asSent, sanitize, new Map(stored.map(r => [r.id, r]))), 'account', { table: accounts, orgId });"), 'a key one row leaves out is its stored value (Q14, state §0.216)');
     assert.ok(s.includes("const BULK_MOVE = 'An overwrite never moves an account — move each one on its own page.';"));
     assert.ok(s.includes("const BULK_RENAME = 'An overwrite never renames an account — rename each one on its own page.';"));

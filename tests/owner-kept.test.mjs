@@ -239,8 +239,8 @@ test('DEAL WINDOW: a new rep is put in once, by id — not in every deal window 
 
 test('IMPORT: an overwrite that named owners reads the moved owner ids back', () => {
     const l = read('src/components/layout/ModalLayer.jsx');
-    assert.ok(l.includes("if (ow.appliedIds.length && overwritesWithIds.some(r => 'assignedRep' in r)) loadContacts();"));
-    assert.ok(l.includes("if (ow.appliedIds.length && overwritesWithIds.some(r => 'accountOwner' in r)) loadAccounts();"));
+    assert.ok(l.includes("if (ow.merged.length || (ow.appliedIds.length && overwritesWithIds.some(r => 'assignedRep' in r))) loadContacts();"));
+    assert.ok(l.includes("if (ow.merged.length || (ow.appliedIds.length && overwritesWithIds.some(r => 'accountOwner' in r))) loadAccounts();"));
     assert.ok(l.includes("if (ow.appliedIds.length && overwritesBuilt.some(r => 'salesRep' in r)) loadOpportunities();"));
 });
 

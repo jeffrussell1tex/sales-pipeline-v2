@@ -95,11 +95,11 @@ test('a PUT naming a record another org holds answers 404 — spiff claims and p
         assert.ok(fn(file).includes(file === 'spiff-claims' ? "if (!existing) return said(404, { error: 'Claim not found in your organization' });" : `if (!${v}) return { statusCode: 404, headers, body: JSON.stringify({ error: '${noun} not found in your organization' }) };`),
             `REGRESSION: ${file}'s PUT crashes on another org's record — ${crash}: a 500 that says it exists`);
     }
-    // These look the record up in the org before their upsert ("PUT is strictly
+    // These look the record up in the org before their upsert (a contact's an update since §0.389; "PUT is strictly
     // an update"), so another org's id never reaches it.
     for (const [file, noun] of [['accounts', 'Account'], ['contacts', 'Contact'], ['tasks', 'Task'], ['opportunities', 'Opportunity']]) {
         const s = fn(file);
         const early = s.indexOf(`return { statusCode: 404, headers, body: JSON.stringify({ error: '${noun} not found' }) };`);
-        assert.ok(early > 0 && early < s.indexOf('onConflictDoUpdate'), `${file}'s PUT looks the record up in the org before its upsert`);
+        assert.ok(early > 0 && early < s.indexOf(file === 'contacts' ? 'db.update(contacts)' : 'onConflictDoUpdate'), `${file}'s PUT looks the record up in the org before its upsert`);
     }
 });

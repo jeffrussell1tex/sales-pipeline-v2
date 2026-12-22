@@ -55,7 +55,9 @@ test("§0.316 the DELETE answers the row as stored and its created date as text,
     const del = r.ops.find((o) => o.kind === 'delete' && o.table === 'accounts').sql();
     assert.match(del.text, /^delete from "accounts" where \("accounts"\."id" = \$1 and "accounts"\."org_id" = \$2 and /, "this org's row, by id");
     // Moved in §0.383: the text is to_char's, read alike under every DateStyle; a date it cannot print, none (CREATED_TEXT, below).
-    assert.ok(del.text.endsWith(', "created_at", "org_id", "updated_at", ' + CREATED_TEXT), `every column, then the created date as text: ${del.text.slice(-120)}`);
+    // Moved in §0.389: its parent's tier as it stood before it (tests/merged-puts.test.mjs).
+    assert.match(del.text, /, "created_at", "org_id", "updated_at", \(select p\.account_tier from "accounts" p where p\.id = "accounts"\."parent_account_id" and p\.org_id = \$\d+\), /);
+    assert.ok(del.text.endsWith(', ' + CREATED_TEXT), `every column, then the created date as text: ${del.text.slice(-120)}`);
 });
 
 test("§0.316 an Admin's marked restore writes the text back as text, held to now; a restore naming none is dated by the column's default (the Undo) — RUN", async () => {
@@ -103,11 +105,11 @@ test('§0.316 the source: the date read off a body in one place — after the id
     assert.ok(post.includes(ID) && post.indexOf(ID) < post.indexOf(CHECK), 'read after the id check');
     assert.ok(post.includes(CHECK) && post.indexOf(CHECK) < post.indexOf(REFUSE), 'refused at once, naming the field');
     assert.ok(post.includes(REFUSE) && post.indexOf(REFUSE) < post.indexOf(PLACED), 'before the org is read');
-    assert.ok(post.includes("                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write }\n                : { ...sanitize(data), accountTier"), 'written in the restore row alone, as text, held to now');   // moved in §0.365: the owner rule's write after it
+    assert.ok(post.includes("                    ...(created ? { createdAt: sql`least(${created.text}::timestamp, localtimestamp)` } : {}), ...owner.write,\n                    ...mergeMarkBack('account', data, orgId) }   // one merged away comes back merged away, while that merge stands (state §0.389)\n                : { ...sanitize(data), accountTier"), 'written in the restore row alone, as text, held to now');   // moved in §0.365: the owner rule's write after it
     assert.equal(src.split('data.createdAtText').length - 1, 1, 'read off a body once');
     assert.equal(src.split('createdAt:').length - 1, 1, 'written once');
     assert.ok(!/data\.createdAt\b|new Date\(data\.|storedDate/.test(src), 'no Date made of a body, no round trip');
-    assert.ok(src.includes("                        .returning({ ...getTableColumns(accounts), createdAtText: createdAtTextOf(accounts) }),\n"), 'the delete answers it as text — the one rule, _restoredAt.mjs (moved in §0.383)');
+    assert.ok(src.includes("                        .returning({ ...getTableColumns(accounts), parentTier: parentTierOf(orgId), createdAtText: createdAtTextOf(accounts) }),\n"), 'the delete answers it as text — the one rule, _restoredAt.mjs (moved in §0.383)');
     assert.ok(src.includes("import { createdAtTextOf } from './_restoredAt.mjs';"), 'accounts reads the four tables\' one rule');
     assert.equal(src.split('::text`').length - 1, 0, 'no read of the column as text of its own (§0.383)');
 });
@@ -196,7 +198,7 @@ test('§0.317 the source: each of the three reads the date off a restore once �
         assert.ok(post.includes(ID) && post.lastIndexOf(ID) < post.indexOf(CHECK), `${name}: read after the single create's id check`);
         assert.ok(post.includes(CHECK) && post.indexOf(CHECK) < post.indexOf(REFUSE), `${name}: refused at once, naming the field`);
         assert.ok(post.includes(REFUSE) && post.indexOf(REFUSE) < post.indexOf('const linked = await checkLinks('), `${name}: before any read`);
-        assert.ok(post.includes(`await db.insert(${name}).values({ ...newRow, orgId, ...createdAtWrite(created) })`), `${name}: written in the insert`);
+        assert.ok(post.includes(`await db.insert(${name}).values({ ...newRow, orgId, ...createdAtWrite(created)${name === 'contacts' ? ", ...(data.restore === true ? mergeMarkBack('contact', data, orgId) : {})" : ''} })`), `${name}: written in the insert`);
         assert.equal(src.split('data.createdAtText').length - 1, 1, `${name}: read off a body once`);
         assert.equal(src.split('createdAtWrite(').length - 1, 1, `${name}: written once`);
         assert.ok(!/data\.createdAt\b|new Date\(data\./.test(src), `${name}: no Date made of a body`);

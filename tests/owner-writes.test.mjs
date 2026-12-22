@@ -98,11 +98,14 @@ test('§0.275 THE GUARD: each single PUT writes its row only while still the cal
         const src = read(`netlify/functions/${f}.mjs`);
         const T = TABLE[f];
         assert.equal(src.split('assertOwnership({').length - 1, CHECKS[f], `${f}: ${CHECKS[f]} ownership checks — a new one gates a new write: give the write the owner filter and name it here`);
-        assert.equal(src.split('onConflictDoUpdate(').length - 1, 1, `${f}: one upsert that updates — the single PUT's`);
+        // The contacts PUT is an update since §0.389 (a contact deleted since the read is a 404, never written again).
+        assert.equal(src.split('onConflictDoUpdate(').length - 1, f === 'contacts' ? 0 : 1, `${f}: one upsert that updates — the single PUT's`);
         if (f === 'accounts') {
             // Its batch's claim is the guard: it holds the row, locked, until the batch ends — so its upsert's setWhere
             // could decide nothing (the proof's one survivor of 20 Nov, an equivalent mutant), and names the org alone.
             assert.ok(src.includes('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n'), 'accounts: the batch opens with the claim — behind a name asked anew (repointed §0.378: its lock and check first)');
+        } else if (f === 'contacts') {
+            assert.ok(src.includes('db.update(contacts).set({ ...updateData, updatedAt: new Date() })\n                .where(and(eq(contacts.id, data.id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))'), "contacts: the PUT's WHERE names the org, the owner filter, and not merged away (§0.389)");
         } else {
             assert.ok(new RegExp(`setWhere: and\\(eq\\(${T}\\.orgId, orgId\\), mine\\)`).test(src), `${f}: the PUT's setWhere names the org and the owner filter`);
             assert.ok(!new RegExp(`setWhere: eq\\(${T}\\.orgId, orgId\\)`).test(src), `${f}: no setWhere by the org alone`);
@@ -111,7 +114,7 @@ test('§0.275 THE GUARD: each single PUT writes its row only while still the cal
         const mine = put.lastIndexOf(`ownerWriteFilter({ table: ${T}, entity: '${ENTITY[f]}', orgId, userId, userRole })`);
         assert.ok((put.includes('assertOwnership({') && mine > put.lastIndexOf('assertOwnership({')) || f === 'opportunities', `${f}: the filter read after the check`);
         // Moved in §0.278 (the review): every missed write's answer awaited — THE GUARD's scan below.
-        assert.ok(put.includes(`if (!upserted) return await missed`), `${f}: a PUT that touched no row answers by missedWrite (403 still there, 404 gone)`);
+        assert.ok(put.includes(f === 'contacts' ? 'if (!upserted) return (await mergedAway()) || await missedWrite(' : `if (!upserted) return await missed`), `${f}: a PUT that touched no row answers by missedWrite (403 still there, 404 gone)`);
     }
 });
 
@@ -150,9 +153,9 @@ test("§0.275 THE GUARD: a deal's team note writes only while the deal is still 
 test("§0.275 THE GUARD: the accounts PUT's batch opens with the owner claim — reassigned or deleted since the check, nothing of it lands; its refusal read as missedWrite", () => {
     const src = read('netlify/functions/accounts.mjs');
     const put = between(src, "if (event.httpMethod === 'PUT') {", "if (event.httpMethod === 'DELETE') {");
-    assert.ok(put.includes("const claim = ownerClaim(accounts, data.id, orgId, mine);"));
+    assert.ok(put.includes("const claim = ownerClaim(accounts, data.id, orgId, and(mine, marked ? eq(accounts.orgId, orgId) : notMerged(accounts)));"), "every role's since §0.389: the row there, not merged away (a delete's Undo aside), and a rep's still theirs");
     assert.ok(put.includes('wrote = await db.batch([\n                    ...nameHeld,\n                    ...claim,\n                    db.insert(accounts)'), 'the claim first (behind a name asked anew, §0.378), then the account, its deal lifts and tier writes');
-    assert.ok(put.includes('                if (!claimRefused(e)) throw e;\n                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, claim.length ? missedPut : null);   // the name\'s guard, or the claim\n                return await missedPut();\n'), 'the claim\'s refusal answered as a missed write — a batch holding a name asked again whole (§0.378); anything else thrown');
+    assert.ok(put.includes('                if (nameHeld.length) return await nameLost(mergedPut.name, prior.id, mine === undefined ? mergedAway : missedPut);\n                return await missedPut();\n'), 'the claim\'s refusal answered as a missed write — a batch holding a name asked again whole (§0.378); anything else thrown');
     assert.ok(put.includes('const [[upserted], ...lifts] = wrote.slice(nameHeld.length + claim.length);'));
     const lib = read('netlify/functions/_lib.mjs');
     assert.ok(lib.includes("export const ownerClaim = (table, id, orgId, filter) => (filter === undefined ? [] : [db.execute(sql`with c as (select ${table.id} from ${table} where ${table.id} = ${id} and ${table.orgId} = ${orgId} and ${filter} for update) select 1 / count(*) from c`)]);"), 'the claim: the row in this org, still the caller\'s or nobody\'s, locked for the batch — else 1 / 0');
@@ -331,7 +334,7 @@ test('§0.275 _lib: the filter is no filter for an Admin or Manager, the caller\
     assert.ok(missed.includes('return row ? { statusCode: 403, headers, body: JSON.stringify({ error: OWNERSHIP_FORBIDDEN }) } : gone;'));
     const bulk = read('netlify/functions/_bulk.mjs');
     assert.ok(bulk.includes('const mine = (ownerColumn && !canSeeAll) ? ownerMayWrite(ownerColumn, callerId) : undefined;'));
-    assert.ok(bulk.includes('.onConflictDoUpdate({ target: table.id, setWhere: and(eq(table.orgId, orgId), mine), set })'));
+    assert.ok(bulk.includes('.onConflictDoUpdate({ target: table.id, setWhere: and(eq(table.orgId, orgId), mine, only ?? undefined), set })'));
     assert.ok(bulk.includes('for (const row of eligible) if (!written.has(row.id)) forbidden.push(row.id);'));
 });
 

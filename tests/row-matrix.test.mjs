@@ -285,6 +285,9 @@ test('orgGaps on made-up statements: each way a statement loses its org found; e
         'select "id" from "deals" where ("deals"."org_id" = $2 and case when "deals"."name" = $1 and "deals"."id" = $1 then true else false end)',
         'with "deals" as (select "id" from "accounts" where "accounts"."org_id" = $2) select "id" from "deals"',
         'insert into "deals" ("id") select "id" from "accounts" where "accounts"."org_id" = $2 on conflict ("id") do nothing',
+        // §0.389: an upsert's update half reads other rows by the org of the row it updates — held while that row is.
+        'insert into "deals" ("id") values ($1) on conflict ("id") do update set "name" = $1 where "deals"."org_id" = $2 and not exists (select 1 from "deals" s where s."id" = "deals"."into_id" and s."org_id" = "deals"."org_id")',
+        'insert into "deals" ("id") select "id" from "accounts" where "accounts"."org_id" = $2 on conflict ("id") do update set "name" = $1 where "deals"."org_id" = $2 and not exists (select 1 from "deals" s where s."id" = "deals"."into_id" and s."org_id" = "deals"."org_id")',
     ];
     for (const s of HELD) assert.deepEqual(gaps(s), [], s);
     const LOOSE = [
@@ -344,6 +347,9 @@ test('orgGaps on made-up statements: each way a statement loses its org found; e
         ['select "id" from "deals" where "deals"."org_id" = $2 and left("deals"."name", 1) = $1 or "deals"."name" is null', ['deals']],
         ['insert into "deals" ("id") select "id" from "accounts" where "accounts"."id" = $1 on conflict ("id") do update set "name" = $1 where "deals"."org_id" = $2', ['accounts']],
         ['insert into "deals" ("id") values ($1) on conflict ("id") do update set "org_id" = $1 where "deals"."org_id" = $2', ['deals (moved)']],
+        // §0.389: that row held by no org holds nothing it is compared with; and no value given is read beside it.
+        ['insert into "deals" ("id") values ($1) on conflict ("id") do update set "name" = $1 where "deals"."id" = $1 and not exists (select 1 from "deals" s where s."id" = "deals"."into_id" and s."org_id" = "deals"."org_id")', ['deals (update)', 'deals']],
+        ['insert into "deals" ("id") values ((select s."id" from "accounts" s where s."org_id" = "deals"."org_id")) on conflict ("id") do update set "name" = $1 where "deals"."org_id" = $2', ['accounts']],
         ['update "deals" set "name" = $1, "org_id" = $1 where "deals"."org_id" = $2', ['deals (moved)']],
         ['select "id" from "deals" inner join "other" on "other"."org_id" = "deals"."org_id"', ['deals']],
         ['select (select count(*) from "deals" where "deals"."account_id" = "accounts"."id") from "accounts" where "accounts"."org_id" = $2', ['deals']],
