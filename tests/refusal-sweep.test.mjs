@@ -5276,10 +5276,10 @@ const custSave = async ({ answer, switchAt = -1, isNew = false, over = {}, unpro
     const fetch = p11Fetch(did, () => { did.outRef.push(savingRef.current); if (whileOut) draftNow.set((d) => ({ ...d, ...whileOut })); return answer; }, org, { switchAt });
     const save = p10Edited(DISPATCH, "    const save = async () => {\n        if (!draft || !(draft.name || '').trim())", '\n    };', edit,
         ['draft', 'setStatus', 'setSaving', 'requestOrg', 'dbFetch', 'stillOrg', 'readRefusal', 'onSaved', 'setDraft', 'setSelectedId', 'setEditing', 'failureWords', ...U4_NAMES,
-            'savingRef', 'heldCreate', 'overStored', 'alreadySaid', 'unproven', 'shownRef', 'adopting', 'onSaid', 'keptSaid'], 'save')(   // since §0.291 keptSaid — the words in one place
+            'savingRef', 'heldCreate', 'overStored', 'alreadySaid', 'unproven', 'shownRef', 'adopting', 'onSaid', 'keptSaid', 'techChanges', 'opened', 'unsure'], 'save')(   // since §0.291 keptSaid — the words in one place; since §0.392 an edit sends its changes
         draft, (v) => did.statuses.push(v), (v) => did.saving.push(v), () => 'org_a', fetch, (o) => o === org.now, readRefusal,
         (c) => did.saved.push(c), (u) => { draftNow.set(u); did.drafts.push(draftNow.value); }, (v) => did.selected.push(v), (v) => did.editing.push(v), failureWords, ...U4,
-        savingRef, heldCreate, overStored, alreadySaid, unproven, { current: shown }, adopting, (t) => did.said.push(t), keptSaid);
+        savingRef, heldCreate, overStored, alreadySaid, unproven, { current: shown }, adopting, (t) => did.said.push(t), keptSaid, techChanges, { current: null }, { current: {} });
     await save();
     return { ...did, unproven, held: savingRef.current, adopting: adopting.current };
 };

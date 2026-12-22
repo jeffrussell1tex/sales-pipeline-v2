@@ -61,7 +61,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; pushed to dev 21 Dec; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
 | 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred; pushed to dev 21 Dec) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
 | 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred; pushed to dev 21 Dec); part 2: the move answer built 20 Dec (§0.384; harness deferred; pushed to dev 21 Dec); part 3 built 21 Dec (§0.389; harness deferred; not pushed); two items wait for Jeff** | Claude | L | 9 |
-| 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390), part 2 built 21 Dec (§0.391); harness deferred; not pushed; Dispatch's half next (§0.392)** | Claude | L | 10 |
+| 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390), part 2 built 21 Dec (§0.391); harness deferred; not pushed; Dispatch's half built 22 Dec (§0.392)** | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) | Claude | L | 11 |
 | 50 | Merge Undo races and D22 edges | Claude | L | 7 |
@@ -934,7 +934,7 @@ After: Account deletes and Undo.
 - `4.7/hook-deps-deps-or-empty` — tests/hook-deps.test.mjs does not see `deps || {}` (useMerge.js), only `= deps` *(§4.7 line 4892)* — **done in §0.390**
 - `4.7/contact-merge-activity-contactids` — A contact merge leaves activities' contactIds and tasks' chips (tasks.contacts) on the merged-away contact *(§4.7 line 4678)* — **done in §0.390**
 - `4.7/account-merge-contacts-accountid` — An account merge leaves contacts' accountId on the merged-away account *(§4.7 line 4687)* — **done in §0.218**
-- `4.2/merge-reread-spiff-dispatch` — After a merge or its Undo, re-read SPIFF claims and Dispatch's lists *(§4.2 line 1955)*
+- `4.2/merge-reread-spiff-dispatch` — After a merge or its Undo, re-read SPIFF claims and Dispatch's lists *(§4.2 line 1955)* — **done**: the claims in §0.218; Dispatch in §0.392 (an edit sends only what was changed)
 - `4.2/merge-contact-lists` — merge.mjs does not rewrite activities.contactIds, tasks.contacts or the deal's contact text *(§4.2 line 2005)* — **done in §0.390**
 - `4.2/contact-rename-deal-text` — A contact rename does not reach a deal's contact text (an account rename does) *(§4.2 line 2008)* — **done in §0.391**
 - `4.2/contactid-only-readers` — TaskRail's related activities and ContactMergeReviewModal's counts read contactId only (not contactIds) *(§4.2 line 2021)* — **done in §0.390**
@@ -1934,7 +1934,7 @@ After: New Job in one transaction and dispatch customers.
 - `4.6/job-delete-status-history` — A job delete leaves its status history *(§4.6 line 4280)*
 - `4.8/dispatch-oldlist-dup-ids` — Two old-list entries with one id, the first already in the tables, say nothing was missing *(§4.8 line 5085)*
 - `4.8/dispatch-create-audit-gap` — A Dispatch create cut off between its insert and its audit leaves no audit row *(§4.8 line 5085)*
-- `4.8/dispatch-whole-draft-writes` — A customer edit sends its whole draft and the Jobs editor sends its address on every Save, so a stale form writes another member's edit back *(§4.8 line 5085)*
+- `4.8/dispatch-whole-draft-writes` — A customer edit sends its whole draft and the Jobs editor sends its address on every Save, so a stale form writes another member's edit back *(§4.8 line 5085)* — the customer edit **done in §0.392**; the Jobs editor's address left
 - `4.8/job-create-invoice-fields` — A job create takes invoiceAmount, invoiceStatus and invoicePaidAt from the request body *(§4.8 line 5085)*
 - `4.8/customer-overstored` — The customer form's overStored judges field by field, so another member's half of an address can show beside the member's own *(§4.8 line 5085)*
 - `4.8/jobs-editor-typed-time` — Jobs editor, refused over another time: doesn't say a time typed while its Save was out was dropped, and says 'choose yours again' when the typed time is already the stored one *(§4.8 line 5085)*

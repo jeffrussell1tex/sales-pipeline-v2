@@ -74,6 +74,7 @@ test('MO3 two members of one name are told apart in the question; any other owne
     assert.deepEqual([other.kind, other.svShown, other.avShown], ['conflict', 'Sam Hill', 'Sue Ray']);
     const typed = ownerCase(own('Old Name', null), own('Sam Hill', null), 'account', TEAM);
     assert.deepEqual([typed.kind, typed.svShown, typed.avShown], ['conflict', 'Old Name (not a member)', 'Sam Hill (not a member)'], 'two names, neither a member: asked');
+    assert.equal(ownerCase(own('Old Name', null), own('old name ', null), 'account', TEAM).kind, null, 'one name, neither a member: no question');
     assert.equal(ownerCase(own(null, null), own('Old Name', null), 'account', TEAM).kind, 'fill', 'a name alone fills a record with none');
     // Both removed since, or a team not read: no roster tells them apart — each by the name stored and its place.
     const of = (s, a, roster, o) => { const r = ownerCase(s, a, 'account', roster, o); return [r.kind, r.svShown, r.avShown]; };
@@ -303,6 +304,8 @@ test('MO11 an import\'s Overwrite that renames two of a deal\'s people names bot
     const r = await ask('contacts', 'PUT', [{ id: 'bo', lastName: 'Cheng' }, { id: 'ann', firstName: 'Anne', title: 'CEO' }], saved(after));
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(writes(r, 'opportunities').map((o) => o.given.contacts), ['Anne Lee (CEO), Bo Cheng (Buyer)', 'Bo Cheng (Buyer)', 'Bo Chen, Bo Cheng (Buyer)']);
+    const asked = r.ops.find((o) => o.table === 'opportunities' && o.kind === 'select').sql().text;
+    assert.match(asked, /contact_ids" @> .*? or .*?contact_ids" @> /, `REGRESSION: only a deal both are on is read: ${asked}`);
     for (const part of [{ firstName: 'Robert' }, { title: 'VP' }]) {
         const alone = await ask('contacts', 'PUT', [{ id: 'bo', ...part }], saved({ bo: { ...PEOPLE[0], ...part } }));
         assert.equal(writes(alone, 'opportunities').length, 3, `REGRESSION: a file naming ${Object.keys(part)} alone leaves the deals`);

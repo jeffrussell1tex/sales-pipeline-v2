@@ -6,7 +6,7 @@
 // the licence level a rename had moved (§0.324; OPEN_ITEMS "Left by §0.324" (a)), a working week set from the week view, a
 // zone list the form does not show. Now the edit sends the keys whose value differs from the technician as the form took
 // them — the Jobs editor's way since §0.286 (src/utils/jobChanges.js) — and the server keeps every other as stored. Pure:
-// tests/license-writes.test.mjs runs it.
+// tests/license-writes.test.mjs runs it. A customer's edit too (state §0.392; guide §18b206).
 
 const NONE = (v) => v == null || v === '';
 // The rates are decimals: the server answers '45.00' for a form's '45'.

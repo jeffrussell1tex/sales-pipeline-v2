@@ -17,7 +17,7 @@ import { to12h } from '../utils/customerNotifications.js';
 // The week board's drop planner — the crew after a drop, the gates, the partial PUT (state §0.134).
 import { planWeekDrop } from '../utils/weekDrop.js';
 import { licenseLevelsOf, licenseFit } from '../utils/licenseRank.js';
-import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325)
+import { techChanges } from '../utils/techChanges.js';   // a technician's edit sends only what was changed (state §0.325), a customer's too (§0.392)
 // An office save names only what it changed, a status move where it moved from (state §0.286).
 import { jobChanges, scheduleFields, heldCrewFields, unassignFields, editorFields, rebaseDraft, appointmentDropped, jobHolds, jobAnswerOf, sentOf, seenOf, listOf, JOB_STATUSES as KNOWN_STATUSES } from '../utils/jobChanges.js';
 // Quote → job → invoice (state §0.149): the vocabulary, the arithmetic and the transitions.
@@ -3122,6 +3122,10 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
 
     const selected = (customers || []).find(c => c.id === selectedId) || null;
 
+    // An edit sends what its form changed, over the customer as the form took them, and again each field an edit whose answer
+    // proved nothing sent (state §0.392): the whole form wrote back what somebody else had changed since.
+    const opened = React.useRef(null);
+    const unsure = React.useRef({});
     const adopting = React.useRef(null);   // a new customer's form become an edit of the one stored (save, state §0.290): its draft is set there
     React.useEffect(() => {
         if (adopting.current && adopting.current === selectedId) { adopting.current = null; return; }
@@ -3131,6 +3135,8 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
         if (draft && draft._isNew) return;
         const c = (customers || []).find(x => x.id === selectedId);
         setDraft(c ? { ...c } : null);
+        opened.current = c || null;
+        if (c) delete unsure.current[c.id];
         setStatus(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [editing, selectedId]);
@@ -3177,7 +3183,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
     const save = async () => {
         if (!draft || !(draft.name || '').trim()) { setStatus({ kind: 'err', msg: 'Name is required.' }); return; }
         setSaving(true); savingRef.current = true; setStatus(null);
-        let sentNew = null;
+        let sentNew = null, sentEdit = null;
         try {
             const body = { ...draft, name: draft.name.trim(), accountId: draft.accountId || null,
                 preferredTechId: draft.preferredTechId || null,
@@ -3185,12 +3191,14 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                 planStartDate:   draft.planStartDate   || null };
             const isNew = body._isNew; delete body._isNew;
             if (isNew) sentNew = body;
+            const sent = isNew ? body : techChanges(body, opened.current, unsure.current[draft.id]);
+            if (!isNew) sentEdit = sent;
             const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
             const res = await dbFetch('/.netlify/functions/dispatch-customers'
                 + (isNew ? '' : '?id=' + encodeURIComponent(draft.id)), {
                 method: isNew ? 'POST' : 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
+                body: JSON.stringify(sent),
             });
             // The ok check first, the house words; a 403 the role's sentence (state §0.248, Q13) — it said "HTTP N".
             let held = null;
@@ -3212,6 +3220,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
                 if (shown.mine.length) {
                     onSaved(held);
                     adopting.current = held.id;
+                    opened.current = held;
                     setSelectedId(held.id);
                     setDraft(d => (d && d.id === held.id ? overStored({ ...d, name: (d.name || '').trim() }, held, bodies).draft : d));
                     setStatus({ kind: 'err', msg: keptSaid('The customer') });
@@ -3223,6 +3232,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
             if (!stillOrg(askedOrg)) return;
             const saved = data.customer || held || body;
             delete unproven.current[saved.id];
+            delete unsure.current[saved.id];
             onSaved(saved);
             // Clear the draft so `creating` goes false again — otherwise the
             // auto-select guard above stays disabled for the rest of the session.
@@ -3234,6 +3244,7 @@ const CustomersView = ({ customers, accounts, techs, jobs, plans, planVisits, pr
             // An answer that proves nothing may have saved it (state §0.263): said so, the form kept with its id — a press
             // again sends the same create, answered with the customer it made (state §0.290).
             if (sentNew && unknownOf(err)) (unproven.current[sentNew.id] = unproven.current[sentNew.id] || []).push(sentNew);
+            if (sentEdit && unknownOf(err)) unsure.current[sentEdit.id] = Object.keys(sentEdit);   // with each still unsure from before: it was sent again
             setStatus({ kind: 'err', msg: thrownSaid(err, 'The customer', 'saved') });
         } finally {
             setSaving(false); savingRef.current = false;

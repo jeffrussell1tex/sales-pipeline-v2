@@ -5,7 +5,7 @@
 // takes that row (src/utils/createResend.js). §0.291: the five other Dispatch creates too — technicians, vehicles, equipment
 // units, schedule blocks, service plans.
 //   C1-C10  heldCreate, overStored and keptSaid, every shape (C8 decimals, C9 lists and objects, C10 the form's words);
-//   V1-V11  the customer form (CustomersView) — its state, its effects, its guarded and its save, as they stand in the
+//   V1-V12  the customer form (CustomersView) — its state, its effects, its guarded and its save, as they stand in the
 //           source, run over a few lines of hooks with the real helpers and the parent's real list code;
 //   G1-G5   THE GUARD over netlify/functions: each held read by id and org, asked before any link and again after an
 //           insert that wrote nothing; the insert on its id alone; the eight creates' own blocks, RUN; what each of §0.291's
@@ -19,6 +19,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { heldCreate, overStored, keptSaid } from '../src/utils/createResend.js';
 import { writeRefusalOf, refusalError, alreadySaid, unknownOf, thrownSaid, maybeSaid } from '../src/utils/refusalWords.js';
+import { techChanges } from '../src/utils/techChanges.js';   // a customer's edit sends what was changed (state §0.392)
 import { defaultWorkWeek } from '../src/utils/workWeek.js';
 import { loginAsked, loginDecided } from '../src/utils/techLogin.js';
 import { coveredJobTypesOf, coveredToStore } from '../src/utils/planLinks.js';
@@ -233,7 +234,7 @@ const VIEW_FN = (() => {
     const at = body.findIndex((n) => n.type === 'VariableDeclaration' && n.declarations[0].id.name === 'save');
     assert.ok(at > 0, 'the view holds its save');
     return `return (${textOf(VIEW.params[0])}) => {\n${DISPATCH.slice(body[0].start, body[at].end)}\n`
-        + 'return { query, selectedId, draft, editing, saving, status, list, selected, creating, set, guarded, startNew, save, setQuery, setSelectedId, setDraft, setEditing, adopting, unproven, savingRef, shownRef };\n};';
+        + 'return { query, selectedId, draft, editing, saving, status, list, selected, creating, set, guarded, startNew, save, setQuery, setSelectedId, setDraft, setEditing, adopting, unproven, unsure, savingRef, shownRef };\n};';
 })();
 const literalOf = (name) => { const n = constOf(DISPATCH_AST, name); assert.equal(n.type, 'StringLiteral'); return n.value; };
 const UNSAVED = literalOf('UNSAVED_MSG');
@@ -283,6 +284,7 @@ const mountView = ({ customers = [], confirms = true } = {}) => {
         draftIsDirty, UNSAVED_MSG: UNSAVED,
         dbFetch: (url, init) => { did.sent.push([init.method, url, JSON.parse(init.body)]); return new Promise((res, rej) => { waiting = { res, rej }; }); },
         requestOrg: () => org.now, stillOrg: (asked) => asked === org.now,
+        techChanges,
         writeRefusalOf, refusalError, alreadySaid, unknownOf, thrownSaid, heldCreate, overStored, keptSaid,   // Moved in §0.291: the form's words are keptSaid's
     };
     const component = new Function(...Object.keys(env), VIEW_FN)(...Object.values(env));
@@ -458,7 +460,8 @@ test('V6 — held, typed since: the form is an edit of the customer as stored wi
     await m.press();
     const [method, url, put] = m.did.sent[2];
     assert.deepEqual([method, url], ['PUT', '/.netlify/functions/dispatch-customers?id=' + encodeURIComponent(id)]);
-    assert.deepEqual([put.notes, put.contactName, put.serviceCity, put.doNotService, put.customerNumber], ['two', 'Ann', 'Reno', true, 'CUST-0007']);
+    // Moved in §0.392: what was typed since alone — it sent the whole form, another member's city with it.
+    assert.deepEqual(put, { id, contactName: 'Ann', notes: 'two' });
     const after = { ...stored, notes: 'two', contactName: 'Ann' };
     await m.answer(answerOf(200, { customer: after }));
     assert.deepEqual([m.props.customers, m.v.draft, m.v.editing, m.v.status], [[other, after], null, false, { kind: 'ok', msg: 'Saved.' }], 'the one row, never a second');
@@ -589,6 +592,67 @@ test('V10 — the effects: the form taken over keeps what it holds; a filter nev
     t.v.setSelectedId(stored.id);
     await t.settle();
     assert.deepEqual(t.v.draft, stored, 'as stored: what was typed was discarded with the move');
+});
+
+test('V12 — an edit sends what its form changed, never the account, plan or city it took: a merge undone, or another member\'s save, since the list was read stands (state §0.392) — RUN', async () => {
+    const ROW = { id: 'c1', name: 'Dock', accountId: 'acc_kept', servicePlanId: 'plan_1', planStartDate: '2026-01-05', preferredTechId: null, serviceCity: 'Reno', notes: null, tags: ['vip'], doNotService: false, updatedAt: '2026-12-01T00:00:00.000Z' };
+    const open = async (row = ROW) => {
+        const m = mountView({ customers: [row] });
+        await m.settle();
+        m.v.setEditing(true);
+        await m.settle();
+        return m;
+    };
+    const m = await open();
+    await m.type('notes', 'gate 4');
+    await m.press();
+    assert.deepEqual(m.did.sent[0], ['PUT', '/.netlify/functions/dispatch-customers?id=c1', { id: 'c1', notes: 'gate 4' }], 'REGRESSION: the list\'s own account link sent back over the one stored');
+    // Refused, nothing written: the same again; landed: the list shows the customer as stored.
+    await m.answer(answerOf(400, { error: 'No.' }));
+    await m.press();
+    assert.deepEqual(m.did.sent[1][2], { id: 'c1', notes: 'gate 4' });
+    const stored = { ...ROW, accountId: 'acc_own', notes: 'gate 4', updatedAt: '2026-12-22T00:00:00.000Z' };
+    await m.answer(answerOf(200, { customer: stored }));
+    assert.deepEqual([m.props.customers, m.v.draft, m.v.editing], [[stored], null, false]);
+    // Opened again, it is the customer as stored: a field cleared, a link taken off and one picked are each sent.
+    m.v.setEditing(true);
+    await m.settle();
+    for (const [k, v] of [['accountId', ''], ['servicePlanId', 'plan_2'], ['notes', ''], ['name', ' Dock 9 ']]) await m.type(k, v);
+    await m.press();
+    assert.deepEqual(m.did.sent[2][2], { id: 'c1', accountId: null, servicePlanId: 'plan_2', notes: '', name: 'Dock 9' });
+    // An answer that proves nothing: each field it sent goes again, typed back or not — it may be what is stored.
+    const u = await open();
+    await u.type('notes', 'gate 4');
+    await u.press();
+    await u.answer(FAILED());
+    await u.type('notes', null);
+    await u.type('serviceCity', 'Elko');
+    await u.press();
+    assert.deepEqual(u.did.sent[1][2], { id: 'c1', notes: null, serviceCity: 'Elko' }, 'REGRESSION: a note typed back is left as the lost save wrote it');
+    await u.answer(FAILED());
+    await u.type('serviceCity', 'Reno');
+    await u.press();
+    assert.deepEqual(u.did.sent[2][2], { id: 'c1', notes: null, serviceCity: 'Reno' });
+    await u.answer(answerOf(200, { customer: ROW }));
+    assert.deepEqual(u.v.unsure.current, {});
+    // A form that takes its customer again holds nothing sent before.
+    const f = await open();
+    await f.type('notes', 'x');
+    await f.press();
+    await f.answer(FAILED());
+    f.v.setEditing(false); f.v.setDraft(null);
+    await f.settle();
+    f.v.setEditing(true);
+    await f.settle();
+    await f.type('serviceCity', 'Elko');
+    await f.press();
+    assert.deepEqual(f.did.sent[1][2], { id: 'c1', serviceCity: 'Elko' });
+    // The server's own refusal wrote nothing: no field of it is unsure.
+    const r = await open();
+    await r.type('notes', 'x');
+    await r.press();
+    await r.answer(answerOf(400, { error: 'No.' }));
+    assert.deepEqual(r.v.unsure.current, {});
 });
 
 test('V11 — nothing leaves the form while its Save is out: guarded is held, and a discard answered late does nothing — RUN', async () => {
