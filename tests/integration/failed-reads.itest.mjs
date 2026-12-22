@@ -50,7 +50,7 @@ let signsIn = { id: '', email: '' };
 mock.module('@clerk/backend', {
     namedExports: {
         verifyToken: async () => ({}),
-        createClerkClient: () => ({ users: { getUser: async (id) => ({ id, firstName: 'Itest', lastName: 'Failed New', emailAddresses: [{ emailAddress: signsIn.email }] }) } }),
+        createClerkClient: () => ({ users: { getUser: async (id) => ({ id, firstName: 'Itest', lastName: 'Failed New', emailAddresses: [{ emailAddress: signsIn.email, verification: { status: 'verified' } }] }) } }),
     },
 });
 

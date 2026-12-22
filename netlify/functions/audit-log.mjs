@@ -25,7 +25,10 @@ export const handler = async (event) => {
             // Reading the org's activity trail is a privileged view.
             const denied = requireRole(auth, ['Admin', 'Manager'], headers);
             if (denied) return denied;
-            const entries = await db.select().from(auditLog).where(eq(auditLog.orgId, orgId)).orderBy(desc(auditLog.timestamp)).limit(500);
+            // One record's own last entries (state §0.407 — a member's page): asked of the trail, never looked for in the newest 500.
+            const entityId = event.queryStringParameters?.entityId;
+            const entries = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), entityId ? eq(auditLog.entityId, String(entityId)) : undefined))
+                .orderBy(desc(auditLog.timestamp)).limit(entityId ? 5 : 500);
             // A note's words an entry kept until §0.298 are an Admin's: a note to people is not every Manager's (§0.82).
             const shown = userRole === 'Admin' ? entries : entries.map((e) => (e.entityType === 'coaching_note' ? { ...e, detail: null } : e));
             return { statusCode: 200, headers, body: JSON.stringify({ entries: shown }) };

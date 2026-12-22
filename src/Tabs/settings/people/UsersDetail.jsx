@@ -24,6 +24,9 @@ import { HELD_TEAM, teamOptions, teamPicked, heldTeam, managerOptions, managerPi
 import { peopleMatching } from '../../../utils/documentPeople.js';
 import { searchKey } from '../../../utils/searchMatch.js';
 import { popoverPlacement } from '../../../utils/popoverPlacement.js';
+import { quarterFigures, usd, attainWords } from '../../../utils/quarterFigures.js';
+import { areRead, unreadWords } from '../../../utils/listLoads.js';
+import { useRegisterSave } from '../shared/useRegisterSave.js';
 // THE ROLE VALUES come from the one list the server checks (src/utils/roles.js,
 // re-exported by auth.mjs as APP_ROLES). This file carried its own copy of five,
 // which is how a role added on the server went missing here; the server refuses
@@ -621,22 +624,23 @@ const UsersPendingPage = ({ settings, onBack, onUsers }) => {
     };
     const doRevoke = (e) => {
         if (busyEmail) return;
-        showConfirm(`Revoke the invitation to ${e.email}? Its link stops working${e.row ? ' and their row is removed' : ''}. You can invite them again later.`, async () => {
-            setBusyEmail(e.email); setActionError('');
+        const who = e.email || e.row.name;
+        showConfirm(revokeAsks(e.email, who, !!e.row), async () => {
+            setBusyEmail(who); setActionError('');
             const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.222)
             try {
-                const r = await revokeInvite(e.email);
+                const r = await revokeInvite({ email: e.email, id: e.row?.id });
                 if (!stillOrg(askedOrg)) return;
                 // Only a list that was read loses the row: an unread one (false) stays unread, never "read, and empty".
                 setClerkInvites(prev => Array.isArray(prev) ? prev.filter(inv => inv.email !== e.email) : prev);
                 // A revoke that landed with an answer that cannot be read: its row and lists are the server's.
-                if (!r) { setActionError(REVOKED_UNREAD); return; }
+                if (!r) { setActionError(e.email ? REVOKED_UNREAD : REMOVED_UNREAD); return; }
                 setSettings(prev => settingsAfterRemoval(prev, r.removedRowId, r));   // the Pending page's revoke
                 const note = removalNote(r);
                 if (note) setActionError(note);
             } catch (err) {
                 if (!stillOrg(askedOrg)) return;
-                setActionError(actionSaid(err, `Could not revoke the invitation to ${e.email}: `, `The invitation to ${e.email}`, 'revoked'));   // maybe (state §0.264)
+                setActionError(revokeSaid(err, e.email, who));   // maybe (state §0.264)
             }
             finally { setBusyEmail(null); }
         }, false);
@@ -656,7 +660,10 @@ const UsersPendingPage = ({ settings, onBack, onUsers }) => {
                 <div style={{ marginBottom:12, padding:'9px 12px', background:`${T.warn}12`, border:`1px solid ${T.warn}55`, borderRadius:T.r, fontSize:12.5, color:T.warn }}>{loadError}</div>
             )}
             {actionError && (
-                <div style={{ marginBottom:12, padding:'9px 12px', background:`${T.danger}12`, border:`1px solid ${T.danger}55`, borderRadius:T.r, fontSize:12.5, color:T.danger }}>{actionError}</div>
+                <div style={{ display:'flex', alignItems:'flex-start', gap:10, marginBottom:12, padding:'9px 12px', background:`${T.danger}12`, border:`1px solid ${T.danger}55`, borderRadius:T.r, fontSize:12.5, color:T.danger }}>
+                    <span style={{ flex:1 }}>{actionError}</span>
+                    <button onClick={() => setActionError('')} aria-label="Close" style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:13, padding:0, fontFamily:T.sans }}>✕</button>
+                </div>
             )}
             <SectionCard title="Invitations" description="Sent and expiry dates are Clerk's.">
                 {entries.length === 0 ? (
@@ -666,20 +673,20 @@ const UsersPendingPage = ({ settings, onBack, onUsers }) => {
                 ) : entries.map((e, i) => {
                     const expired = isExpired(e.invite);
                     return (
-                        <div key={e.email} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 0', borderBottom: i < entries.length-1 ? `1px solid ${T.border}` : 'none' }}>
+                        <div key={e.email || e.row.id} style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 0', borderBottom: i < entries.length-1 ? `1px solid ${T.border}` : 'none' }}>
                             <UserAvatar name={e.row?.name || e.email} size={32}/>
                             <div style={{ flex:1, minWidth:0 }}>
                                 <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{e.row?.name || e.email}</div>
-                                <div style={{ fontSize:11, color:T.inkMuted }}>{e.email}</div>
+                                <div style={{ fontSize:11, color:T.inkMuted }}>{e.email || 'No email address, so no invitation can reach them. Remove them, then invite them again with one.'}</div>
                             </div>
                             {e.row ? <RolePill role={e.row.role || 'User'}/> : <span style={{ fontSize:11, color:T.inkMuted }}>Not in the roster</span>}
                             <div style={{ fontSize:11, color:T.inkMuted, minWidth:90 }}>Sent {fmtDate(e.invite?.createdAt)}</div>
-                            <div style={{ fontSize:11, fontWeight:600, minWidth:110, color: !e.invite && invitesUnread ? T.inkMuted : !e.invite || expired ? T.warn : T.inkMid }}>
-                                {!e.invite ? (clerkInvites === null ? '…' : invitesUnread ? 'Link not read' : 'No live link') : expired ? `Expired ${fmtDate(e.invite.expiresAt)}` : `Expires ${fmtDate(e.invite.expiresAt)}`}
+                            <div style={{ fontSize:11, fontWeight:600, minWidth:110, color: !e.email || (!e.invite && invitesUnread) ? T.inkMuted : !e.invite || expired ? T.warn : T.inkMid }}>
+                                {!e.email ? 'No invitation' : !e.invite ? (clerkInvites === null ? '…' : invitesUnread ? 'Link not read' : 'No live link') : expired ? `Expired ${fmtDate(e.invite.expiresAt)}` : `Expires ${fmtDate(e.invite.expiresAt)}`}
                             </div>
                             <div style={{ display:'flex', gap:6, alignItems:'center' }}>
-                                {e.row && <PeopleSecBtn onClick={() => doResend(e)} disabled={heldResends.has(e.email)}>{busyEmail === e.email ? 'Working…' : 'Resend'}</PeopleSecBtn>}
-                                <PeopleSecBtn onClick={() => doRevoke(e)}>Revoke</PeopleSecBtn>
+                                {e.row && e.email && <PeopleSecBtn onClick={() => doResend(e)} disabled={heldResends.has(e.email)}>{busyEmail === e.email ? 'Working…' : 'Resend'}</PeopleSecBtn>}
+                                <PeopleSecBtn onClick={() => doRevoke(e)}>{e.email ? 'Revoke' : 'Remove'}</PeopleSecBtn>
                             </div>
                         </div>
                     );
@@ -1006,11 +1013,18 @@ const setMemberActive = async (id, active) => {
 // the email and removes its row — the old Revoke only hid the row on screen, and
 // Delete user left the invitation live. Resend is the invite again: the server
 // revokes the old invitation and Clerk sends a fresh link.
-const revokeInvite = async (email) => {
-    const res = await dbFetch('/.netlify/functions/users', {
+// A row with no email address has no invitation in Clerk (state §0.407): it is removed by its id.
+const revokeAsks = (email, name, row = true) => (email
+    ? `Revoke the invitation to ${email}? Its link stops working${row ? ' and their row is removed' : ''}. You can invite them again later.`
+    : `Remove ${name}? They have no email address, so no invitation can reach them. You can invite them again with one.`);
+const revokeSaid = (err, email, name) => (email
+    ? actionSaid(err, `Could not revoke the invitation to ${email}: `, `The invitation to ${email}`, 'revoked')
+    : actionSaid(err, `Could not remove ${name}: `, name, 'removed'));
+const revokeInvite = async ({ email, id }) => {
+    const res = await (email ? dbFetch('/.netlify/functions/users', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({ action:'revoke-invite', email }),
-    });
+    }) : dbFetch(`/.netlify/functions/users?id=${encodeURIComponent(id)}`, { method:'DELETE' }));
     if (!res.ok) {
         const r = await writeRefusalOf(res);
         // Nothing pending (state §0.271): an earlier Revoke landed, its answer lost — revoked, its answer unread (null).
@@ -1018,7 +1032,8 @@ const revokeInvite = async (email) => {
         throw refusalError(r.words, r.heard);   // may have landed (state §0.264)
     }
     // Landed: its answer (the row taken off, the lists as written), or null when it cannot be read — said by the caller.
-    return res.json().catch(() => null);
+    const answer = await res.json().catch(() => null);
+    return answer && !email ? { ...answer, removedRowId: id } : answer;
 };
 // A revoked invitation's row is gone (state §0.165), and since §0.222 the server takes its id off the org's team and
 // territory lists in the same request and answers them (users.mjs); each screen applies the answer
@@ -1079,11 +1094,15 @@ const MemberTypeahead = ({ options, chosenName, held, onPick, inputStyle, placeh
     const fieldRef = React.useRef(null);
     const listRef = React.useRef(null);
     const { shown, more } = peopleMatching(options, query);
-    const show = (q) => {
-        const r = searchKey(q) && fieldRef.current ? fieldRef.current.getBoundingClientRect() : null;
-        if (r) setPos({ ...popoverPlacement(r, { width: r.width, height: 220 }), width: r.width });
-        setOpen(!!r);
-    };
+    const show = (q) => setOpen(!!searchKey(q));
+    // Placed from the field at every drawing while it is open (state §0.407): a banner that comes or goes above moves the
+    // field, and no scroll or resize says so.
+    React.useLayoutEffect(() => {
+        const r = open && fieldRef.current ? fieldRef.current.getBoundingClientRect() : null;
+        if (!r) return;
+        const next = { ...popoverPlacement(r, { width: r.width, height: 220 }), width: r.width };
+        setPos(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    });
     const pick = (id) => { onPick(id); setQuery(''); setOpen(false); setRefocusChip(true); };
     React.useEffect(() => {
         if (refocusChip && chipRef.current) { chipRef.current.focus(); setRefocusChip(false); }
@@ -1101,10 +1120,15 @@ const MemberTypeahead = ({ options, chosenName, held, onPick, inputStyle, placeh
     // A popover in the one Escape order (state §0.232): portaled at its place's 12000 (it was 1000) and nested in the page,
     // it takes the Escape first; the field's own Escape is gone.
     useLocalLayer(open && !!pos, { onClose: () => setOpen(false), place: 'tabPopover' });
+    // A held name the box does offer (not linked) is searched for as it is taken off, so Enter links it (state §0.407).
+    const takeOff = () => {
+        setRefocus(true); onPick('');
+        if (held && options.some(o => o.name === chosenName)) { setQuery(chosenName); setOpen(true); }
+    };
     if (chosenName || held) return (
         <div style={{ ...inputStyle, display:'flex', alignItems:'center', justifyContent:'space-between', gap:6, cursor:'default' }}>
             <span style={{ color: held ? T.inkMuted : T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{held || chosenName}</span>
-            <button ref={chipRef} type="button" onClick={() => { setRefocus(true); onPick(''); }} title={`Remove ${chosenName || 'the manager'}`}
+            <button ref={chipRef} type="button" onClick={takeOff} title={`Remove ${chosenName || 'the manager'}`}
                 style={{ background:'none', border:'none', cursor:'pointer', color:T.inkMuted, fontSize:14, lineHeight:1, padding:0 }}>×</button>
         </div>
     );
@@ -1160,7 +1184,62 @@ const usersEmptyWords = (filter, search, mfaUnread) => {
     return search ? `No ${who} matches the search.` : none;
 };
 
-const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed }) => {
+// The rail's cards on the member's page (state §0.407). What they sell: the deals they own by id and the quarter, beside its
+// Pace; a deals list not read says so, never $0.
+const MemberSales = ({ user, settings }) => {
+    const { opportunities, activeOrgId, loads } = useApp();
+    const f = areRead(loads, ['opportunities']) ? quarterFigures([user], opportunities, { orgId: activeOrgId, settings }) : null;
+    const rows = f && [['Open opportunities', f.open], ['Pipeline', usd(f.openArr)], [`Quota · ${f.label}`, f.quota > 0 ? usd(f.quota) : '—'], ['Attainment', attainWords(f)]];
+    return (
+        <SectionCard title="Activity" description="Their open deals, and this quarter against quota.">
+            {rows ? rows.map(([label, value], i) => (
+                <div key={label} style={{ display:'flex', justifyContent:'space-between', gap:8, padding:'7px 0', borderTop: i>0?`1px solid ${T.border}`:'none' }}>
+                    <span style={{ fontSize:12.5, color:T.inkMid }}>{label}</span>
+                    <span style={{ fontSize:13, fontWeight:700, color:T.ink, textAlign:'right' }}>{value}</span>
+                </div>
+            )) : <div style={{ color:T.inkMuted, fontSize:12 }}>{unreadWords(loads, ['opportunities']) || 'Not a Sales Rep, and owns no deals.'}</div>}
+        </SectionCard>
+    );
+};
+// Their last five entries of the audit log, asked for by their app id and again after each save; a read that failed is said,
+// never "none".
+const MemberChanges = ({ userId, asked }) => {
+    const [list, setList] = useState(null);
+    const [failed, setFailed] = useState('');
+    React.useEffect(() => {
+        let over = false;
+        (async () => {
+            try {
+                const res = await dbFetch(`/.netlify/functions/audit-log?entityId=${encodeURIComponent(userId)}`);
+                if (!res.ok) throw new Error(await readRefusal(res));
+                const d = await res.json();
+                if (!Array.isArray(d?.entries)) throw new Error('Its answer could not be read.');
+                if (!over) { setList(d.entries); setFailed(''); }
+            } catch (err) { if (!over) { setList(null); setFailed(failureWords(err)); } }
+        })();
+        return () => { over = true; };
+    }, [userId, asked]);
+    return (
+        <SectionCard title="Audit log" description="Last 5 changes to this user.">
+            {(list || []).map(e => (
+                <div key={e.id} style={{ padding:'8px 0', borderBottom: `1px solid ${T.border}` }}>
+                    <div style={{ fontSize:11, color:T.inkMuted }}>{new Date(e.timestamp).toLocaleDateString()} · {e.userName || 'System'}</div>
+                    <div style={{ fontSize:12, color:T.ink, marginTop:1 }}>{String(e.action).replace(/[._]/g, ' ')}{e.detail ? ` — ${e.detail}` : ''}</div>
+                </div>
+            ))}
+            {!list?.length && <div style={{ color:T.inkMuted, fontSize:12, fontStyle:'italic' }}>{failed ? `The audit log could not be read — ${failed}` : list ? 'No changes recorded yet.' : 'Loading…'}</div>}
+        </SectionCard>
+    );
+};
+
+// Who can change a member's address (state §0.407): one with no login here is told by what they are now — a member a restore
+// brought back may have signed in for years.
+const emailHint = (user, status) => (user.clerkUserId ? (user.email ? 'The address they sign in with. Only they can change it, in their own profile.' : 'Their sign-in has no email address. Only they can add one, in their own profile.')
+    : !user.email ? 'No email address, so no sign-in can reach them. Remove them, then invite them with one.'
+    : status === 'Invited' ? 'To change it, revoke their invitation and invite the right address.'
+    : status === 'Deactivated' ? 'The address they will sign in with if they are reactivated.'
+    : 'No sign-in is linked yet. This is the address they will sign in with.');
+const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed, setSettingsDirty, settingsSaveRef }) => {
     const { setSettings, showConfirm, setMyProfile } = useApp();
     // The member as this page holds them (state §0.211): the roster's row it opened on, then the row as stored after
     // each save — what the title band, the crumb and "Save changes" read (OPEN_ITEMS §4.3, "after a save").
@@ -1172,7 +1251,38 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
     const [error,  setError]  = useState('');
     // A team saved on the member whose list move did not land: { teamId } — the next Save tries it again (§0.211).
     const [listOwed, setListOwed] = useState(null);
-    const dirty = Object.keys(memberChanges(user, form)).length > 0 || roleChanged(user, form) || !!listOwed;
+    const dirty = Object.keys(memberChanges(user, form)).length > 0 || roleChanged(user, form) || !!listOwed || saving;
+    React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
+
+    // The member as they are now (state §0.407): the app's roster is the one read at sign-in, so it is read again as the page
+    // opens and after each write here. What was typed meanwhile stays (formAfterSave); an answer that lands while a save is out is
+    // dropped, that save's end asks again; a read that failed is said and the page stays.
+    const now = React.useRef(null);
+    now.current = { user, form, listOwed, settings };
+    const saveOut = React.useRef(null);
+    const here = React.useRef(true);   // an answer that lands once this page has closed moves no other page
+    React.useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+    const [asked, setAsked] = useState(0);
+    const [unread, setUnread] = useState('');
+    React.useEffect(() => {
+        let over = false;
+        const askedOrg = requestOrg();
+        (async () => {
+            try {
+                const res = await dbFetch('/.netlify/functions/users');
+                if (!res.ok) throw new Error(await readRefusal(res));
+                const d = await res.json();
+                if (!Array.isArray(d?.users)) throw new Error('Its answer could not be read.');
+                if (!stillOrg(askedOrg)) return;
+                if (over || saveOut.current) return;
+                const fresh = d.users.find(u => u.id === opened.id), was = now.current.user;
+                setSettings(prev => ({ ...prev, users: d.users }));
+                if (fresh) { setUser(fresh); setForm(prev => formAfterSave(prev, was, fresh, false)); setListOwed(o => o && { teamId: o.teamId }); }
+                setUnread(fresh ? '' : `${was.name || 'This member'} is no longer on the member list. They may have been removed.`);
+            } catch (err) { if (!over && !saveOut.current && stillOrg(askedOrg)) setUnread(`The latest details could not be read — ${clause(failureWords(err))}. What shows here may be out of date.`); }
+        })();
+        return () => { over = true; };
+    }, [asked]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const teamOpts = teamOptions(settings.teams);
     const teamHeld = heldTeam(form, teamOpts);
@@ -1190,22 +1300,26 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
     // A manager is picked as the member, by their id with their name; none clears both (§0.212, memberPickers.js).
     const pickManager = (id) => setForm(prev => ({ ...prev, ...managerPicked(mgrOpts, id) }));
 
-    const handleSave = async () => {
-        if (!String(form.name ?? '').trim()) { setError('A member needs a name.'); return; }
+    // A save answers the member as it left them, and throws what did not land — the leave guard stays on it (guide §18a10).
+    const sendSave = async ({ user, form, listOwed, settings }) => {
+        if (!String(form.name ?? '').trim()) { setError('A member needs a name.'); throw new Error('A member needs a name.'); }
         // Only what changed (state §0.211 — Jeff, 15 Oct: "Send only what changed"; 16 Oct: "File it, own batch
         // next"): the fields this page edits that differ from the member as it holds them — a Full name with First
         // and Last cleared ("Yes, Full name wins"), a team by its id with its name (memberSave.js). The server keeps
         // every key it stores that a save leaves out (users.mjs mergeForUpdate): what the member, a forecast call or
         // the Teams page changed since the page opened stays. Never access, the status, the login or the pins.
         const changes = memberChanges(user, form);
+        // A team of a save with no answer, not read again since: the row may hold it, whatever this page shows, so the pick is sent.
+        if (listOwed?.unsure && !('teamId' in changes)) Object.assign(changes, { team: form.team ?? null, teamId: form.teamId ?? null });
         const roleNew = roleChanged(user, form);
         if (!Object.keys(changes).length && !roleNew && !listOwed) return;
         setSaving(true); setError('');
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
         let row = null;                  // the member as stored, once a request here has landed
-        let move = listOwed;             // the teams' lists to move: one owed from an earlier save, or this save's team
+        let move = listOwed ? { teamId: user.teamId || null } : null;   // the teams' lists to move: one owed from an earlier save, to the team the row names now, or this save's team
         let roleLanded = false, teamsNow = null, teamsRevs = null, owedNext = listOwed;
         const missed = [];               // what did not land, in the server's words
+        let refused = null, unsure = false;   // the pick the server refused; whether what was sent may have landed all the same
         // What a failure whose answer proves nothing may have saved (state §0.264, the unknown-save rule, Part 5).
         let subject = user.name ? `${user.name}'s profile` : 'The profile', verb = 'saved';
         try {
@@ -1216,7 +1330,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                 // The ok check before the body (docs/design/refusal-sweep Part 12): a refusal in the server's words with
                 // their ref, else "The server returned N." — never "Save failed" over a 502's page. Thrown with whether it
                 // may have landed (state §0.264): the form keeps what was typed either way, Save changes sends it again.
-                if (!resp.ok) { const r = await writeRefusalOf(resp); if (!stillOrg(askedOrg)) return; throw refusalError(r.words, r.heard); }
+                if (!resp.ok) { const r = await writeRefusalOf(resp); if (!stillOrg(askedOrg)) return; refused = r.heard ? r.body?.field : null; throw refusalError(r.words, r.heard); }
                 const stored = await resp.json().catch(() => null);
                 if (!stillOrg(askedOrg)) return;
                 // The row as stored (state §0.196): the name trimmed or rebuilt, every key this save left out as kept.
@@ -1286,7 +1400,10 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
             // A failure whose answer proves nothing may have saved what it sent (state §0.264): said so about that step —
             // after a part landed, the one step that can throw is the role's request.
             const why = failureWords(err);
-            if (!(row || teamsNow)) missed.push(unknownOf(err) ? maybeSaid(subject, verb, why) : why);
+            unsure = unknownOf(err) && !(row || teamsNow);
+            // A team that may have been saved owes its list move (state §0.407): the row, read again, may already name it.
+            if (unsure && 'teamId' in changes) { owedNext = { teamId: changes.teamId || null, unsure: true }; missed.push(`${subject} may have been saved — ${clause(why)}. Save changes tries again.`); }
+            else if (!(row || teamsNow)) missed.push(unknownOf(err) ? maybeSaid(subject, verb, why) : why);
             else if (unknownOf(err)) missed.push(`Saved, but ${maybeSaid('the role', 'changed', clause(why))}. ${owedNext ? 'Save changes tries again.' : ''}`.trim());
             else missed.push(`Saved, but not everything \u2014 ${clause(why)}. ${owedNext ? 'Save changes tries again.' : 'Reload to see what was saved.'}`);
         } finally { setSaving(false); }
@@ -1307,9 +1424,25 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
         // An Admin's own row: the header's name follows at once, the profile panel when next opened (OPEN_ITEMS §4.3).
         if (row) setMyProfile(prev => (prev && prev.id === row.id ? { ...prev, ...row } : prev));
         setListOwed(owedNext);
-        if (missed.length) setError(missed.join(' '));
-        else { setSaved(true); setTimeout(() => setSaved(false), 2500); }
+        // A team or a manager the server refused goes back to the one stored (state §0.407), so what else was typed can be
+        // saved; the lists they were picked from are read again.
+        const named = { managerId: 'manager', teamId: 'team' }[refused];   // one picked since stays
+        if (named) setForm(prev => (prev[refused] === form[refused] ? { ...prev, [refused]: user[refused], [named]: user[named] } : prev));
+        if (refused === 'teamId') takeLatestSettings(setSettings);
+        if (missed.length) { setError(missed.join(' ')); throw Object.assign(refusalError(missed.join(' '), !unsure), { partial: !!(row || teamsNow) }); }
+        setSaved(true); setTimeout(() => setSaved(false), 2500);
+        return { user: row || user, form: row ? formAfterSave(now.current.form, form, row, false) : now.current.form, listOwed: owedNext,
+            settings: teamsNow ? { ...settings, teams: teamsNow, revs: revsAfter(settings.revs, teamsRevs) } : settings };
     };
+    // One save at a time (state §0.407): the leave guard's press while one is out waits for it, then sends what was typed since.
+    const handleSave = () => {
+        const askedOrg = requestOrg();
+        const run = saveOut.current ? saveOut.current.then(left => { if (!stillOrg(askedOrg)) return undefined; return left && sendSave(left); }) : sendSave(now.current);
+        const out = run.finally(() => { if (saveOut.current === out) { saveOut.current = null; setAsked(n => n + 1); } });
+        saveOut.current = out;
+        return out;
+    };
+    useRegisterSave(settingsSaveRef, dirty, handleSave);
 
     // This was labelled "Deactivate" but permanently deleted the row, and it never
     // checked res.ok — a failed request still removed the user from the screen,
@@ -1325,8 +1458,9 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
             try {
                 const row = await setMemberActive(user.id, false);
                 if (!stillOrg(askedOrg)) return;
+                setUser(prev => ({ ...prev, active: false })); setAsked(n => n + 1);   // kept on the page by the leave guard; a read asked for before this is dropped
                 setSettings(prev => ({ ...prev, users: (prev.users||[]).map(u => u.id === user.id ? { ...u, ...row } : u) }));
-                onUsers();
+                if (here.current) onUsers();
             } catch(err) { if (stillOrg(askedOrg)) setError(actionSaid(err, 'Could not deactivate: ', `${user.name || 'The member'}'s account`, 'deactivated')); }   // maybe (state §0.264)
         }, false);
     };
@@ -1337,8 +1471,9 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
             try {
                 const row = await setMemberActive(user.id, true);
                 if (!stillOrg(askedOrg)) return;
+                setUser(prev => ({ ...prev, active: true })); setAsked(n => n + 1);
                 setSettings(prev => ({ ...prev, users: (prev.users||[]).map(u => u.id === user.id ? { ...u, ...row } : u) }));
-                onUsers();
+                if (here.current) onUsers();
             } catch(err) { if (stillOrg(askedOrg)) setError(actionSaid(err, 'Could not reactivate: ', `${user.name || 'The member'}'s account`, 'reactivated')); }   // maybe (state §0.264)
         }, false);
     };
@@ -1357,7 +1492,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                 const deleted = res.ok ? await res.json().catch(() => null) : null;
                 if (!stillOrg(askedOrg)) return;
                 setSettings(prev => settingsAfterRemoval(prev, user.id, deleted));   // the profile page's delete
-                onRemoved(deleted ? removalNote(deleted) : REMOVED_UNREAD);   // back to the list — the member is gone — saying so if the lists were left
+                onRemoved(deleted ? removalNote(deleted) : REMOVED_UNREAD, here.current);   // back to the list — the member is gone — saying so if the lists were left
             } catch(err) { if (stillOrg(askedOrg)) setError(actionSaid(err, 'Could not delete: ', user.name || 'The member', 'deleted')); }   // maybe (state §0.264)
         });
     };
@@ -1365,15 +1500,15 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
     // An invitation not yet accepted is revoked, not deleted (state §0.165):
     // deleting the row left the Clerk invitation live.
     const handleRevokeInvite = () => {
-        showConfirm(`Revoke the invitation to ${user.email || user.name}? Its link stops working and their row is removed. You can invite them again later.`, async () => {
+        showConfirm(revokeAsks(user.email, user.name), async () => {
             const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
             try {
-                const r = await revokeInvite(user.email);
+                const r = await revokeInvite(user);
                 if (!stillOrg(askedOrg)) return;
-                if (!r) { onRemoved(REVOKED_UNREAD); return; }   // landed, its answer unread: back to the list, said
+                if (!r) { onRemoved(user.email ? REVOKED_UNREAD : REMOVED_UNREAD, here.current); return; }   // landed, its answer unread: back to the list, said
                 setSettings(prev => settingsAfterRemoval(prev, r.removedRowId, r));   // the profile page's revoke
-                onRemoved(removalNote(r));   // back to the list — the row is gone — saying so if the lists were left
-            } catch(err) { if (stillOrg(askedOrg)) setError(actionSaid(err, 'Could not revoke the invitation: ', `The invitation to ${user.email || user.name}`, 'revoked')); }   // maybe (state §0.264)
+                onRemoved(removalNote(r), here.current);   // back to the list — the row is gone — saying so if the lists were left
+            } catch(err) { if (stillOrg(askedOrg)) setError(revokeSaid(err, user.email, user.name)); }   // maybe (state §0.264)
         }, false);
     };
 
@@ -1442,17 +1577,18 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                     )}
                     {/* An invitation not yet accepted is revoked, not deleted (state §0.165). */}
                     {status === 'Invited' ? (
-                        <PeopleSecBtn onClick={handleRevokeInvite}>Revoke invite</PeopleSecBtn>
+                        <PeopleSecBtn onClick={handleRevokeInvite}>{user.email ? 'Revoke invite' : 'Remove'}</PeopleSecBtn>
                     ) : (
                         <button onClick={handleDeleteUser} style={{ padding:'7px 14px', background:T.danger, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>
                             Delete user
                         </button>
                     )}
-                    {dirty && <PeoplePriBtn onClick={handleSave} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}
+                    {dirty && <PeoplePriBtn onClick={() => handleSave().catch(() => {})} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}
                 </div>
             </div>
 
             {error && <div style={{ marginBottom:14, padding:'10px 14px', background:'rgba(156,58,46,0.10)', border:`1px solid rgba(156,58,46,0.25)`, borderRadius:T.r, fontSize:12.5, color:T.danger }}>{error}</div>}
+            {unread && <div style={{ marginBottom:14, fontSize:12.5, color:T.warn }}>{unread}</div>}
             {saved && <div style={{ marginBottom:14, padding:'10px 14px', background:'rgba(77,107,61,0.10)', border:`1px solid rgba(77,107,61,0.25)`, borderRadius:T.r, fontSize:12.5, color:T.ok }}>✓ Changes saved successfully.</div>}
 
             <div style={{ display:'grid', gridTemplateColumns:'1fr 280px', gap:18, alignItems:'start' }}>
@@ -1466,8 +1602,8 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                             </div>
                             <div>
                                 <label style={lbl}>Email</label>
-                                <input style={{ ...inp, color:T.inkMuted }} value={form.email||''} readOnly title="Email is managed via Clerk SSO"/>
-                                <div style={{ fontSize:10.5, color:T.inkMuted, marginTop:3 }}>Managed via Clerk — contact admin to change.</div>
+                                <input style={{ ...inp, color:T.inkMuted }} value={form.email||''} readOnly/>
+                                <div style={{ fontSize:10.5, color:T.inkMuted, marginTop:3 }}>{emailHint(user, status)}</div>
                             </div>
                             <div>
                                 <label style={lbl}>Job title</label>
@@ -1475,7 +1611,8 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                             </div>
                             <div>
                                 <label style={lbl}>Phone</label>
-                                <input style={inp} value={form.phone||form.mobile||''} onChange={e=>handleChange('phone',e.target.value)} placeholder="+1 (415) 555-0100"/>
+                                <input style={inp} value={form.phone||''} onChange={e=>handleChange('phone',e.target.value)} placeholder="+1 (415) 555-0100"/>
+                                {form.mobile && <div style={{ fontSize:10.5, color:T.inkMuted, marginTop:3 }}>Mobile: {form.mobile}</div>}
                             </div>
                         </div>
                     </SectionCard>
@@ -1564,34 +1701,8 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
 
                 {/* Right rail */}
                 <div style={{ position:'sticky', top:0 }}>
-                    <SectionCard title="Activity" description="Workspace footprint.">
-                        {[
-                            { label:'Owned opportunities', value: '—' },
-                            { label:'Pipeline',            value: '—' },
-                            { label:'Quota attainment',    value: '—' },
-                        ].map((r,i) => (
-                            <div key={i} style={{ display:'flex', justifyContent:'space-between', padding:'7px 0', borderTop: i>0?`1px solid ${T.border}`:'none' }}>
-                                <span style={{ fontSize:12.5, color:T.inkMid }}>{r.label}</span>
-                                <span style={{ fontSize:13, fontWeight:700, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{r.value}</span>
-                            </div>
-                        ))}
-                    </SectionCard>
-
-                    <SectionCard title="Audit log" description="Last 5 changes to this user.">
-                        {(settings.auditLog || [])
-                            .filter(e => e.entityId === user.id || e.label === user.name)
-                            .slice(-5).reverse()
-                            .map((e,i) => (
-                                <div key={i} style={{ padding:'8px 0', borderBottom: `1px solid ${T.border}` }}>
-                                    <div style={{ fontSize:11, color:T.inkMuted }}>{new Date(e.timestamp).toLocaleDateString()} · {e.author}</div>
-                                    <div style={{ fontSize:12, color:T.ink, marginTop:1 }}>{e.action} {e.entity}</div>
-                                </div>
-                            ))
-                        }
-                        {(settings.auditLog || []).filter(e => e.entityId === user.id || e.label === user.name).length === 0 && (
-                            <div style={{ color:T.inkMuted, fontSize:12, fontStyle:'italic' }}>No changes recorded yet.</div>
-                        )}
-                    </SectionCard>
+                    <MemberSales user={user} settings={settings}/>
+                    <MemberChanges userId={user.id} asked={asked}/>
 
                     {/* Dispatch technician — pointer only.
                         The previous card wrote skills, certs, licence, vehicle, hours cap and
@@ -1620,7 +1731,10 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
     );
 };
 
-export const UsersDetail = ({ settings, onBack }) => {
+// The table's columns, its header's and every row's (state §0.407). The rail goes under the table where the two do not
+// fit side by side: beside it, on a laptop's width, the names had no room at all.
+const USER_COLS = '32px minmax(0, 1fr) 120px minmax(0, 110px) minmax(0, 110px) 40px 80px 32px';
+export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSettingsDirty, settingsSaveRef }) => {
     const [filter, setFilter]   = useState('All'); // All|Active|Invited|Deactivated|MFA off
     const [search, setSearch]   = useState('');
     const [selected, setSelected] = useState(new Set());
@@ -1813,7 +1927,8 @@ export const UsersDetail = ({ settings, onBack }) => {
     if (peopleView === 'seats')    return <UsersSeatPage     settings={settings} onBack={onBack} onUsers={onUsers} seats={seats} seatsFailed={seatsFailed}/>;
     if (peopleView === 'security') return <UsersSecurityPage settings={settings} onBack={onBack} onUsers={onUsers} mfaData={mfaData} mfaFailed={mfaFailed}/>;
     // A removal leaves the member's page for the list, with what it has to say there (state §0.222: the lists left).
-    if (peopleView === 'profile' && viewingUser) return <UserProfilePage user={viewingUser} settings={settings} onBack={onBack} onUsers={onUsers} onRemoved={(note) => { setUserActionError(note || ''); onUsers(); }} mfaByEmail={mfaByEmail} clerkById={clerkById} mfaFailed={mfaFailed}/>;
+    if (peopleView === 'profile' && viewingUser) return <UserProfilePage user={viewingUser} settings={settings} onBack={onBack} onUsers={() => askLeave(onUsers)} onRemoved={(note, here) => { setUserActionError(note || ''); if (here) onUsers(); }}
+        setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef} mfaByEmail={mfaByEmail} clerkById={clerkById} mfaFailed={mfaFailed}/>;
 
     // Map settings.users into the table display format
     const realUsers = (settings.users || []).filter(u => u.name && !u.id?.startsWith('pending_')).map(u => {
@@ -1907,10 +2022,11 @@ export const UsersDetail = ({ settings, onBack }) => {
                 </div>
             </div>
             {userActionError && (
-                <div style={{ margin:'0 0 12px', padding:'9px 12px', background:`${T.danger}12`,
+                <div style={{ display:'flex', alignItems:'flex-start', gap:10, margin:'0 0 12px', padding:'9px 12px', background:`${T.danger}12`,
                     border:`1px solid ${T.danger}55`, borderRadius:T.r, fontSize:12.5,
                     color:T.danger, fontWeight:600, fontFamily:T.sans }}>
-                    {userActionError}
+                    <span style={{ flex:1 }}>{userActionError}</span>
+                    <button onClick={() => setUserActionError('')} aria-label="Close" style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:13, padding:0, fontFamily:T.sans }}>✕</button>
                 </div>
             )}
             {!syncMsg && drift && (
@@ -1939,11 +2055,11 @@ export const UsersDetail = ({ settings, onBack }) => {
                 </div>
             )}
 
-            {/* Body: 1fr + 320px right rail */}
-            <div style={{ display:'grid', gridTemplateColumns:'1fr 320px', gap:18, alignItems:'start' }}>
+            {/* Body: the table, and the rail beside it where both fit */}
+            <div style={{ display:'flex', flexWrap:'wrap', gap:18, alignItems:'flex-start' }}>
 
                 {/* Left: filter tabs + table */}
-                <div>
+                <div style={{ flex:'999 1 760px', minWidth:0 }}>
                     {/* Filter strip */}
                     <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14 }}>
                         <div style={{ display:'flex', gap:0, background:T.bg, border:`1px solid ${T.border}`, borderRadius:T.r+2, padding:3, overflow:'hidden' }}>
@@ -1969,7 +2085,7 @@ export const UsersDetail = ({ settings, onBack }) => {
                         </div>
                         {/* Table header */}
                         {/* No Last active (state §0.337; Jeff, 7 Dec: "Take it off"): nothing in this org's data holds it. */}
-                        <div style={{ display:'grid', gridTemplateColumns:'32px 1fr 120px 110px 110px 40px 80px 32px', gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
+                        <div style={{ display:'grid', gridTemplateColumns:USER_COLS, gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
                             {['','NAME','ROLE','TEAM','MANAGER','MFA','STATUS',''].map((h,i) => (
                                 <div key={i} style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', fontFamily:T.sans }}>{h}</div>
                             ))}
@@ -1981,7 +2097,7 @@ export const UsersDetail = ({ settings, onBack }) => {
                         )}
                         {visible.map((u, i) => (
                             <div key={u.id}
-                                style={{ display:'grid', gridTemplateColumns:'32px 1fr 120px 110px 110px 40px 80px 32px', gap:8, padding:'10px 16px', borderBottom: i<visible.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
+                                style={{ display:'grid', gridTemplateColumns:USER_COLS, gap:8, padding:'10px 16px', borderBottom: i<visible.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
                                 onClick={() => { setViewingUser(u._raw || u); setPeopleView('profile'); }}
                                 onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
                                 onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
@@ -2072,18 +2188,18 @@ export const UsersDetail = ({ settings, onBack }) => {
                                                 }},
                                                 // An invitation not yet accepted is revoked, not deleted (state
                                                 // §0.165): deleting its row left the Clerk invitation live.
-                                                u.status === 'Invited' && { label:'Revoke invite', action: () => {
+                                                u.status === 'Invited' && { label: u.email ? 'Revoke invite' : 'Remove', action: () => {
                                                     setOpenUserKebab(null);
-                                                    showConfirm(`Revoke the invitation to ${u.email || u.name}? Its link stops working and their row is removed. You can invite them again later.`, async () => {
+                                                    showConfirm(revokeAsks(u.email, u.name), async () => {
                                                         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.222)
                                                         try {
-                                                            const r = await revokeInvite(u.email);
+                                                            const r = await revokeInvite(u);
                                                             if (!stillOrg(askedOrg)) return;
-                                                            if (!r) { setUserActionError(REVOKED_UNREAD); return; }   // landed, its answer unread
+                                                            if (!r) { setUserActionError(u.email ? REVOKED_UNREAD : REMOVED_UNREAD); return; }   // landed, its answer unread
                                                             _setSettings(prev => settingsAfterRemoval(prev, r.removedRowId, r));   // the row menu's revoke
                                                             const note = removalNote(r);
                                                             if (note) setUserActionError(note);
-                                                        } catch(err) { if (stillOrg(askedOrg)) setUserActionError(actionSaid(err, `Could not revoke the invitation to ${u.email || u.name}: `, `The invitation to ${u.email || u.name}`, 'revoked')); }   // maybe (state §0.264)
+                                                        } catch(err) { if (stillOrg(askedOrg)) setUserActionError(revokeSaid(err, u.email, u.name)); }   // maybe (state §0.264)
                                                     }, false);
                                                 }},
                                                 // Delete = permanent. This previously sent the id in the BODY while
@@ -2147,7 +2263,7 @@ export const UsersDetail = ({ settings, onBack }) => {
                     const mfaOff = displayUsers.filter(u => u.status==='Active' && u.mfa === false).length;
 
                     return (
-                        <div style={{ display:'flex', flexDirection:'column', gap:14, position:'sticky', top:0 }}>
+                        <div style={{ display:'flex', flexDirection:'column', gap:14, position:'sticky', top:0, flex:'1 1 320px', minWidth:0 }}>
                             {/* Pending invites */}
                             <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, padding:16 }}>
                                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:6 }}>

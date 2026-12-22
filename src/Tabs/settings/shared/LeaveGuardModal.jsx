@@ -13,6 +13,8 @@
 // same save landed (JB3-5). The dialog says so; with nothing left to save it drops
 // "Save them, or discard" — there is nothing to discard — and its last button only
 // continues. Save stays offered while something is still unsaved (canSave).
+// Since §0.407 any failed save that leaves nothing to save reads so (a pick put back; one found landed), and 'partial' is
+// a save of which a part landed.
 //
 // Module scope — a component defined inside its parent would be a new type on
 // every render and remount mid-save.
@@ -33,23 +35,26 @@ export function LeaveGuardModal({ saving, canSave, failed, onStay, onSave, onDis
     // opened over it drew above it while the guard still took the next Escape. Escape is Stay, never while a save is out.
     useLocalLayer(inTab, { onClose: onStay, busy: saving, place: 'leaveGuard' });
     const stale = failed === 'stale' || failed === 'stale-partial';
+    const nothing = !canSave && !saving;   // nothing left to save, so nothing to discard: put back, found landed, or saved while this stood open
     const node = (
     <div style={{ position:'fixed', inset:0, zIndex:99999, display:'flex', alignItems:'center', justifyContent:'center',
         background:'rgba(42,38,34,0.55)' }} onClick={saving ? undefined : onStay}>
         <div onClick={e => e.stopPropagation()}
             style={{ background:T.surface, borderRadius:8, boxShadow:'0 24px 64px rgba(42,38,34,0.22)',
                 width:420, maxWidth:'92vw', padding:'26px 30px', fontFamily:T.sans }}>
-            <div style={{ fontSize:17, fontWeight:700, color:T.ink, marginBottom:8 }}>Unsaved changes</div>
+            <div style={{ fontSize:17, fontWeight:700, color:T.ink, marginBottom:8 }}>{nothing && !failed ? 'Your changes were saved' : 'Unsaved changes'}</div>
             {failed && (
                 <div style={{ fontSize:12.5, fontWeight:600, color:T.danger, marginBottom:10, fontFamily:T.sans }}>
                     {failed === 'stale-partial' ? LEAVE_STALE_PART
                         : stale ? LEAVE_STALE
                         // A save whose answer proves nothing may have landed (state §0.264, the unknown-save rule).
-                        : failed === 'unknown' ? 'The save may have gone through — reload the page to see whether it did. Your changes are still here.'
-                        : 'The save did not go through — the page behind this dialog shows why. Your changes are still here.'}
+                        : failed === 'partial' ? 'Part of the save went through — the page behind this dialog shows what may not have.'
+                        : failed === 'unknown' ? 'The save may have gone through — the page behind this dialog says what to do.'
+                        : 'The save did not go through — the page behind this dialog shows why.'}
+                    {canSave && !stale && (failed === 'partial' ? ' What is not saved is still here.' : ' Your changes are still here.')}
                 </div>
             )}
-            {!(stale && !canSave) && (
+            {!nothing && (
                 <div style={{ fontSize:13.5, color:T.inkMid, lineHeight:1.55, marginBottom:22 }}>
                     {message}
                 </div>
@@ -71,10 +76,10 @@ export function LeaveGuardModal({ saving, canSave, failed, onStay, onSave, onDis
                     Stay here
                 </button>
                 <button onClick={onDiscard} disabled={saving}
-                    style={{ padding:'10px 16px', background:'transparent', color:stale && !canSave ? T.inkMid : T.danger,
-                        border:`1px solid ${stale && !canSave ? T.borderStrong : T.border}`, borderRadius:4, fontSize:13.5, fontWeight:500,
+                    style={{ padding:'10px 16px', background:'transparent', color:nothing ? T.inkMid : T.danger,
+                        border:`1px solid ${nothing ? T.borderStrong : T.border}`, borderRadius:4, fontSize:13.5, fontWeight:500,
                         cursor:saving?'default':'pointer', textAlign:'left', fontFamily:T.sans }}>
-                    {stale && !canSave ? 'Continue' : 'Discard changes and continue'}
+                    {nothing ? 'Continue' : 'Discard changes and continue'}
                 </button>
             </div>
         </div>

@@ -9,7 +9,7 @@ import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { bundleOf, mount, page } from './helpers/mounted.mjs';
+import { bundleOf, mount, page, CLERK } from './helpers/mounted.mjs';
 page();
 globalThis.window.__getClerkToken = async () => 't';
 const B = bundleOf(`export { default as AppHeader } from './src/components/layout/AppHeader.jsx';
@@ -22,13 +22,13 @@ const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const KAREN = { id: 'usr_k', name: 'Karen Lee', firstName: 'Karen', lastName: 'Lee', email: 'k@x.invalid', phone: '1', mobile: '2', title: 'Rep', emailSignature: 'Best,\nKaren', timezone: TZ, digestTime: '08:15', role: 'Admin' };
 const READ = { profile: { read: true } };
 const json = (status, b) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => b, text: async () => JSON.stringify(b), clone() { return this; } });
-const open = ({ me = KAREN, loads = READ, answer = null, isMobile = false, noop = () => {} } = {}) => {
-    const did = { puts: [], org: 'org_a', me, loads, retried: [] };
+const open = ({ me = KAREN, loads = READ, answer = null, isMobile = false, noop = () => {}, signIn = 'K@x.invalid' } = {}) => {
+    const did = { puts: [], org: 'org_a', signIn, me, loads, retried: [] };
     globalThis.fetch = async (url, init) => { if (init?.method !== 'PUT') return json(200, {}); const b = JSON.parse(init.body); did.puts.push(b); return answer ? answer(b) : json(200, { user: { ...did.now, ...b, name: `${b.firstName ?? did.now.firstName ?? ''} ${b.lastName ?? did.now.lastName ?? ''}`.trim() || did.now.name } }); };
     const App = () => {
-        const [prof, setProf] = B.useState(did.me), [show, setShow] = B.useState(false), [form, setForm] = B.useState({}), [settings, setSettings] = B.useState({ users: [{ id: 'usr_k', name: 'Karen Lee' }] }), [ld, setLd] = B.useState(did.loads), [org, setOrg] = B.useState('org_a');
-        Object.assign(did, { setProf, setLd, setOrg, now: prof, form });
-        const ctx = { settings, setSettings, currentUser: prof?.name || 'Karen Clerk', userRole: prof?.role || 'User', clerkUser: { emailAddresses: [{ emailAddress: 'c@x.invalid' }] }, isMobile, accounts: [], contacts: [], opportunities: [], tasks: [],
+        const [prof, setProf] = B.useState(did.me), [show, setShow] = B.useState(false), [form, setForm] = B.useState({}), [settings, setSettings] = B.useState({ users: [{ id: 'usr_k', name: 'Karen Lee' }] }), [ld, setLd] = B.useState(did.loads), [org, setOrg] = B.useState('org_a'), [at, setAt] = B.useState(did.signIn);
+        Object.assign(did, { setProf, setLd, setOrg, setAt, now: prof, form });
+        const ctx = { settings, setSettings, currentUser: prof?.name || 'Karen Clerk', userRole: prof?.role || 'User', clerkUser: { emailAddresses: [{ emailAddress: 'first@x.invalid' }, { emailAddress: at }], primaryEmailAddress: at && { emailAddress: at } }, isMobile, accounts: [], contacts: [], opportunities: [], tasks: [],
             loads: ld, retryLoads: (n) => did.retried.push(n), myProfileHere: prof, activeTab: 'home', setActiveTab: noop, setQuickLogOpen: noop, calendarEvents: [], fetchCalendarEvents: noop, setCalConnectResult: noop, setProfileTabAsk: noop, activeOrgId: org, escapeBlocked: () => false, anyLayerOpen: () => false };
         return createElement(B.AppProvider, { value: ctx }, createElement(B.AppHeader, { showProfilePanel: show, setShowProfilePanel: setShow, profileForm: form, setProfileForm: setForm, myProfile: prof, setMyProfile: setProf, notifications: [], setGlobalSearch: noop, setShowSearchResults: noop, setShowNotifications: noop, globalSearch: '' }));
     };
@@ -98,8 +98,8 @@ test('PP4 the digest time by the house TimeDropdown, on the hour; a minute store
     assert.deepEqual(did.puts, [{ id: 'usr_k', digestTime: '07:00', timezone: TZ }]);
 });
 test('PP5 a row with a name and no First or Last (a first sign-in): nothing to save until typed; a Title goes alone, a Last with its First', async () => {
-    const { s, did } = open({ me: { ...KAREN, firstName: null, lastName: null, email: '', phone: null } });
-    assert.deepEqual([value(s, 'First Name'), value(s, 'Last Name'), value(s, 'Work Email'), value(s, 'Phone')], ['Karen', 'Lee', 'c@x.invalid', ''], 'never null in a field');
+    const { s, did } = open({ me: { ...KAREN, firstName: null, lastName: null, phone: null } });
+    assert.deepEqual([value(s, 'First Name'), value(s, 'Last Name'), value(s, 'Phone')], ['Karen', 'Lee', ''], 'never null in a field');
     assert.ok(s.all((n) => n.type === 'input' && n.props.type === 'tel').some((n) => n.props.value === '2'), 'the mobile as stored');
     assert.equal(save(s).props.disabled, true);
     s.type(s.field('Title'), 'Lead'); s.press(save(s)); await s.turns(12);
@@ -195,4 +195,41 @@ test('PP the maintenance agreement\'s switch stands under a heading of its own, 
     const { s } = open(); s.press(s.button('🔔 Notifications'));
     const t = s.text(), at = (w) => { assert.ok(t.includes(w), w); return t.indexOf(w); };
     assert.ok(at('Quote alerts') < at('Quote waiting for my approval') && at('Quote waiting for my approval') < at('Dispatch alerts') && at('Dispatch alerts') < at('Maintenance agreement expiring'));
+});
+test('PP12 (§0.407) the email is the sign-in\'s: shown and never typed in, no part of Save Profile, changed in Clerk\'s own screen — whose primary address stands in where the row has none, never the first of the list', async () => {
+    const clerk = CLERK.useClerk; let opened = 0;
+    CLERK.useClerk = () => ({ openUserProfile() { opened++; } });
+    try {
+        const { s, did, avatar } = open();
+        const box = s.field('Work Email');
+        assert.deepEqual([box.props.value, box.props.readOnly, box.props.onChange], ['k@x.invalid', true, undefined], 'REGRESSION: a member types over the address they sign in with');
+        assert.ok(s.text().includes('K@x.invalid') && !s.text().includes('first@x.invalid'), 'the panel names the primary address');
+        ['Change sign-in email →', 'Change password →'].forEach((words, i) => {
+            if (i) s.press(avatar());
+            s.press(s.button(words));
+            assert.deepEqual([opened, s.text().includes('Save Profile')], [i + 1, false], `${words}: the panel closes, so nothing stands over Clerk's screen`);
+        });
+        assert.deepEqual(did.puts, [], 'the same address, its capitals aside: nothing asked');
+        for (const email of ['', 'user_k@no-email.invalid']) assert.equal(value(open({ me: { ...KAREN, email }, answer: () => json(500, {}) }).s, 'Work Email'), 'K@x.invalid');
+    } finally { CLERK.useClerk = clerk; }
+});
+test('PP13 (§0.407) the row follows an address changed in Clerk: asked quietly, once a page load for an org; refused, the row keeps its own, and the panel never calls that one the sign-in\'s', async () => {
+    const { s, did, avatar } = open(); await s.turns(12);
+    did.setAt('New@x.invalid'); s.settle(); await s.turns(12);
+    assert.deepEqual(did.puts, [{ id: 'usr_k', email: 'new@x.invalid' }], 'REGRESSION: the row waits for an Admin\'s Sync');
+    assert.equal(value(s, 'Work Email'), 'new@x.invalid');
+    assert.ok(s.text().includes('This is the address you sign in with.'));
+    const no = open({ signIn: 'taken@x.invalid', answer: () => json(409, { error: 'A user with that email address already exists.', field: 'email' }) });
+    await no.s.turns(12);
+    for (let i = 0; i < 2; i++) { no.s.press(no.avatar()); await no.s.turns(12); }
+    assert.deepEqual(no.did.puts, [{ id: 'usr_k', email: 'taken@x.invalid' }], 'REGRESSION: asked at every open');
+    assert.deepEqual([value(no.s, 'Work Email'), no.s.text().includes('Not saved')], ['k@x.invalid', false]);
+    assert.ok(no.s.text().includes('You sign in with taken@x.invalid, but this organization still has the address above.') && !no.s.text().includes('This is the address you sign in with.'), 'REGRESSION: the old address drawn as the sign-in\'s');
+    no.did.setOrg('org_b'); no.did.setProf({ ...KAREN, id: 'usr_kb' }); await no.s.turns(12); await no.s.turns(12);
+    assert.deepEqual(no.did.puts[1], { id: 'usr_kb', email: 'taken@x.invalid' }, 'their row in another organization follows too');
+    no.did.setOrg('org_a'); no.did.setProf(KAREN); await no.s.turns(12); await no.s.turns(12);
+    assert.equal(no.did.puts.length, 2, 'REGRESSION: a refused address asked again at each switch back');
+    const none = open({ signIn: null }); await none.s.turns(12);
+    assert.deepEqual(none.did.puts, []);
+    assert.ok(none.s.text().includes('Your sign-in has no email address.') && !none.s.text().includes('This is the address you sign in with.'), 'REGRESSION: a sign-in with no address told the row\'s is theirs');
 });

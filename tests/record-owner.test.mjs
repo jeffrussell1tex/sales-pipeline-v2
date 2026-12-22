@@ -1040,7 +1040,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 45, sites: 51 };   // B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
+const CEILING = { entries: 44, sites: 49 };   // §0.407: the member's audit card asks by app id; B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1065,7 +1065,6 @@ const HELD = new Map([
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D1 u.territory === oldName', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D4 u.territory !== allUsers[i].territory', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
     ['src/Tabs/settings/people/TerritoriesDetail.jsx D4 u.territory === tr.name', { n: 1, until: 'kept', why: 'a member\'s territory is held by name: the rename and delete carry it — not a record\'s owner; kept' }],
-    ['src/Tabs/settings/people/UsersDetail.jsx D4 e.label === user.name', { n: 2, until: 'kept', why: 'the member\'s audit card also lists entries labelled with their name — history, not a record\'s owner; kept' }],
     ['src/Tabs/settings/people/UsersDetail.jsx D4 u.team===t', { n: 1, until: 'kept', why: 'Settings\' team counts by the member\'s team name — not a record\'s owner; kept' }],
     ['src/utils/backupRestore.js D8 .has(r.ownerId)', { n: 1, until: 'kept', why: 'a restore counts owner ids no member holds — a census of ids, not a member\'s records; kept' }],
     ['src/utils/dealNotes.js D1 note.author === me.name', { n: 1, until: 'kept', why: 'a note written before §0.236 has no authorId — its author\'s name decides who may change it; kept' }],

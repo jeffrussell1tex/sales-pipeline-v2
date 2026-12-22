@@ -25,7 +25,7 @@ const code = (src) => src.split(/\r?\n/).filter(l => !l.trim().startsWith('//'))
 // Every administrative key sanitize() builds, plus the identity columns. None
 // may ever be self-editable; a mutant that adds one to the list fails here.
 const ADMIN_ONLY = [
-    'id', 'orgId', 'clerkUserId', 'name',
+    'id', 'orgId', 'clerkUserId', 'name', 'email',   // the email is the sign-in's (state §0.407)
     'role', 'userType', 'active', 'status',
     'team', 'teamId', 'territory', 'vertical', 'manager', 'managerId', 'teamJoinedAt',
     'quota', 'annualQuota', 'q1Quota', 'q2Quota', 'q3Quota', 'q4Quota', 'quotaType',
@@ -34,7 +34,7 @@ const ADMIN_ONLY = [
 
 test('the allowlist is frozen, carries the personal fields, and none of the administrative ones', () => {
     assert.ok(Object.isFrozen(SELF_EDITABLE_KEYS));
-    for (const k of ['firstName', 'lastName', 'email', 'phone', 'mobile', 'title', 'emailSignature',
+    for (const k of ['firstName', 'lastName', 'phone', 'mobile', 'title', 'emailSignature',
                      'notificationPrefs', 'digestTime', 'smsNotifications', 'timezone']) {
         assert.ok(SELF_EDITABLE_KEYS.includes(k), `${k} must be self-editable — the profile panel sends it`);
     }
@@ -96,9 +96,9 @@ const saveProfileKeys = (src) => {
 };
 
 test('every key the profile panel sends through saveProfile is self-editable — nothing it saves is dropped on the server', () => {
-    // The Profile tab's own seven are named in profileForm.js since §0.401; the rest where they are sent.
+    // The Profile tab's own six are named in profileForm.js since §0.401; the rest where they are sent.
     const keys = new Set([...saveProfileKeys(read('src/components/layout/AppHeader.jsx')), ...PROFILE_FIELDS]);
-    assert.ok(keys.size >= 11, `expected the panel's saves to be found — got ${[...keys].join(', ')}`);
+    assert.ok(keys.size >= 10, `expected the panel's saves to be found — got ${[...keys].join(', ')}`);
     for (const k of keys) {
         assert.ok(SELF_EDITABLE_KEYS.includes(k), `AppHeader saves "${k}" but the server would drop it`);
     }

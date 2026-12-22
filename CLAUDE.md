@@ -207,6 +207,7 @@ One commit per verified batch; doc patch in the same commit.
   never a team's `managerId` (the Teams page sets that); an Admin's or
   Manager's save sets it, never their own (`?me`), and the server keeps
   its name and id paired (guide §18b102 rule 9).
+- A joined member's email is the address Clerk signs them in with, never typed; a member's page in Settings tells the leave guard and is read again on open and after each save; the Teams page's figures are `quarterFigures` (§0.407, guide §18b221; THE GUARD, tests/member-page.test.mjs).
 - A member's save writes only what it changes, the profile's keys merged in the write (`memberSet`, `profileWith`); the mobile, texts, signature and pins are the member's own; an address named anew is no other member's in any case (`membersAt`) and no completed erasure's (`addressRefusal`, _memberAddress.mjs) (§0.406, guide §18b220; THE GUARD, tests/member-field-writes.test.mjs, tests/first-sign-in.test.mjs).
 
 ## Endpoint and data invariants

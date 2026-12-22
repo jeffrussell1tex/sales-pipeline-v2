@@ -12,13 +12,14 @@
 // This is an ALLOWLIST, not a denylist of the fields we have thought of:
 // a column added to sanitize() later is administrative until someone puts it
 // here on purpose — as a member's manager (state §0.212, `managerId`) is not: who
-// a member reports to is an Admin's or a Manager's to set. Pure — no imports —
+// a member reports to is an Admin's or a Manager's to set; nor is their email (state §0.407): it is their sign-in's, which
+// the PUT asks Clerk for. Pure — no imports —
 // so the unit suite loads it directly.
 export const SELF_EDITABLE_KEYS = Object.freeze([
     // Who I am
     'prefix', 'firstName', 'middleName', 'lastName', 'suffix', 'nickName', 'title',
     // Where I work and how to reach me
-    'company', 'department', 'workLocation', 'personalEmail', 'email', 'phone', 'mobile',
+    'company', 'department', 'workLocation', 'personalEmail', 'phone', 'mobile',
     'address', 'city', 'state', 'zip', 'country', 'notes',
     // What I send
     'emailSignature',

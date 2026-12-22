@@ -761,7 +761,10 @@ export const AuditDetail = ({ onBack }) => {
                     <div style={{ padding:'9px 16px', background:'rgba(156,58,46,0.08)', borderBottom:`1px solid ${T.border}`, color:T.danger, fontSize:12, fontWeight:600 }}>{destsUnread || 'The destinations could not be read — reload the page to see every destination.'}</div>
                 )}
                 {destError && (
-                    <div style={{ padding:'9px 16px', background:'rgba(156,58,46,0.08)', borderBottom:`1px solid ${T.border}`, color:T.danger, fontSize:12, fontWeight:600 }}>{destError}</div>
+                    <div style={{ display:'flex', alignItems:'flex-start', gap:10, padding:'9px 16px', background:'rgba(156,58,46,0.08)', borderBottom:`1px solid ${T.border}`, color:T.danger, fontSize:12, fontWeight:600 }}>
+                        <span style={{ flex:1 }}>{destError}</span>
+                        <button onClick={() => setDestError('')} aria-label="Close" style={{ background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:13, padding:0, fontFamily:T.sans }}>✕</button>
+                    </div>
                 )}
                 <table style={{ width:'100%', borderCollapse:'collapse', fontFamily:T.sans }}>
                     <thead>

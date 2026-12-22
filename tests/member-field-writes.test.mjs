@@ -202,6 +202,8 @@ test('MF6 a Deactivate writes the access and its status alone; a team is its id,
     assert.ok(!('teamJoinedAt' in writesOf(await put({ id: 'usr_rae', title: 'AE' }))[0].given), 'the team unchanged: its first day stands');
     await put({ id: 'usr_rae', team: '', teamId: '' });
     assert.deepEqual([row('usr_rae').team, row('usr_rae').profile.teamId, row('usr_rae').teamJoinedAt], [null, null, null]);
+    // Moved in §0.407: an Admin names a new address only for one who has not joined.
+    seed({ clerkUserId: null });
     assert.equal((await put({ id: 'usr_rae', email: ' Rae@New.Example.COM ' })).body.user.email, 'rae@new.example.com');
     // One stored in capitals before the rule: named in lowercase it is stored so; a save that does not name it, or names it
     // as stored, writes none — so it is never refused as taken.
@@ -267,7 +269,7 @@ test('MF10 a Delete of an id no member here holds — another org\'s, or one alr
 });
 
 test('MF13 a first sign-in links the row as it was decided on: a role or a Deactivate saved meanwhile stands, and the next load goes by it — RUN', async () => {
-    const signIn = async () => { G.clerkUser = { id: 'user_rae', emailAddresses: [{ emailAddress: 'rae@example.com' }] }; try { return await send(users, 'users', { method: 'GET', qs: { me: 'true' }, userId: 'user_rae' }, 'User'); } finally { delete G.clerkUser; } };
+    const signIn = async () => { G.clerkUser = { id: 'user_rae', emailAddresses: [{ emailAddress: 'rae@example.com', verification: { status: 'verified' } }] }; try { return await send(users, 'users', { method: 'GET', qs: { me: 'true' }, userId: 'user_rae' }, 'User'); } finally { delete G.clerkUser; } };
     const invited = { clerkUserId: null, active: false, profile: { status: 'Invited' } }, unlinked = { clerkUserId: null };
     for (const [rae, land, next] of [
         [invited, { role: 'Dispatcher' }, [200, 'user_rae', 'Dispatcher', true]],
@@ -286,4 +288,56 @@ test('MF11 the Admin clear removes the members it read: one created since keeps 
     landing = () => { roster.push(member('usr_new')); };
     const r = await del({ clear: 'true' });
     assert.deepEqual([r.status, r.body.count, roster.map((u) => u.id)], [200, 2, ['usr_far', 'usr_new']], 'REGRESSION: the clear takes a member it never read, and leaves their id on the lists');
+});
+
+test('MF14 (§0.407, Q52) a joined member\'s email is the one Clerk signs them in with: their own save stores that one alone, as Clerk gives it; any other, and any an Admin or a Manager names, is refused in words, nothing written — RUN', async () => {
+    const signedInAt = async (address, body) => {
+        G.clerkUser = { id: 'user_rae', primaryEmailAddressId: 'e2', emailAddresses: [{ id: 'e1', emailAddress: 'other@example.com', verification: { status: 'verified' } }, { id: 'e2', emailAddress: address }] };
+        try { return await putMe(body); } finally { delete G.clerkUser; }
+    };
+    seed();
+    const followed = await signedInAt('Rae@New.com', { email: 'RAE@new.com' });
+    assert.deepEqual([followed.status, followed.body.user.email, row('usr_rae').email], [200, 'rae@new.com', 'rae@new.com'], 'REGRESSION: the row does not follow the sign-in');
+    assert.deepEqual(Object.keys(writesOf(followed)[0].given).sort(), ['email', 'updatedAt']);
+    for (const email of ['ceo@example.com', 'other@example.com', '', null]) {   // any other: a second verified address of theirs too
+        seed();
+        const r = await signedInAt('rae@new.com', { email, title: 'AE' });
+        assert.deepEqual([r.status, r.body.field, writesOf(r).length, row('usr_rae').email], [409, 'email', 0, 'rae@example.com'], `REGRESSION: a member stores ${email}`);
+        assert.match(r.body.error, /the one you sign in with/);
+    }
+    seed();
+    G.clerkUser = { id: 'user_rae', primaryEmailAddressId: null, emailAddresses: [{ id: 'e1', emailAddress: 'ceo@example.com', verification: { status: 'unverified' } }] };
+    try { assert.equal((await putMe({ email: 'ceo@example.com' })).status, 409, 'REGRESSION: an address typed in Clerk and never verified stored as theirs'); } finally { delete G.clerkUser; }
+    // Held again, its capitals aside: taken, and Clerk is not asked.
+    const held = await putMe({ email: 'Rae@Example.com', title: 'AE' });
+    assert.deepEqual([held.status, held.body.user.title, held.body.user.email, held.ops.some((o) => o.kind === 'clerk-read')], [200, 'AE', 'rae@example.com', false]);
+    for (const role of ['Admin', 'Manager']) {
+        const r = await put({ id: 'usr_rae', email: 'x@example.com', title: 'Lead' }, role);
+        assert.deepEqual([r.status, r.body.field, writesOf(r).length], [409, 'email', 0], role);
+        assert.match(r.body.error, /only they can change it/);
+    }
+});
+
+test('MF15 (§0.407, Q53) a manager picked who is no member here is refused by name of what is missing, on a save and on a create — never the words for the member being saved — RUN', async () => {
+    seed();
+    for (const r of [await put({ id: 'usr_rae', managerId: 'usr_far', manager: 'Far Away' }), await send(users, 'users', { method: 'POST', body: { firstName: 'New', lastName: 'Rep', email: 'n@example.com', managerId: 'usr_far' } })]) {
+        assert.deepEqual([r.status, r.body, writesOf(r).length], [404, { error: 'That manager is no longer in your organization — pick another.', field: 'managerId' }, 0]);
+    }
+    assert.equal((await put({ id: 'usr_rae', managerId: 'usr_rae' })).body.error, 'A member cannot name itself.');
+});
+
+test('MF16 (§0.407) an invited member with no email address has no invitation to revoke: a Delete removes the row; one with an address is still revoked instead — RUN', async () => {
+    const invited = { clerkUserId: null, active: false, profile: { status: 'Invited' } };
+    for (const email of ['usr_rae@placeholder.local', 'user_rae@no-email.invalid', '']) {   // each reads as none on the screen
+        seed({ ...invited, email });
+        const gone = await del({ id: 'usr_rae' });
+        assert.deepEqual([gone.status, row('usr_rae'), audits(gone).length], [200, undefined, 1], 'REGRESSION: a row nobody can remove');
+    }
+    // One who signed in with no address in Clerk: no screen is handed the stand-in, and a save leaves it as stored.
+    seed({ email: 'user_rae@no-email.invalid' });
+    const saved = await put({ id: 'usr_rae', title: 'Lead' });
+    assert.deepEqual([saved.status, saved.body.user.email, row('usr_rae').email], [200, '', 'user_rae@no-email.invalid'], 'REGRESSION: a stand-in address drawn as the one they sign in with');
+    seed(invited);
+    const kept = await del({ id: 'usr_rae' });
+    assert.deepEqual([kept.status, kept.body.code, !!row('usr_rae')], [409, 'invitation', true]);
 });

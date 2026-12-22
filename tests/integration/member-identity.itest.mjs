@@ -43,7 +43,7 @@ const ORGS = [ORG_A, ORG_B];
 const people = new Map();
 const invitations = [];   // every org invitation created
 const person = (id, email, first, last) => people.set(id, {
-    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email }], publicMetadata: {},
+    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email, verification: { status: 'verified' } }], publicMetadata: {},
 });
 const clerkClient = {
     users: {
@@ -319,7 +319,16 @@ test('another org\'s member is no member of this org, whatever its role or name:
     assert.equal(named.status, 404, 'REGRESSION: another org\'s id with a name this org holds answered NAME_TAKEN: ' + JSON.stringify(named.body));
 });
 
-test('a member\'s own save with an address another member holds is the 409 every save gives, not a 500', async () => {
+test('a member\'s own save with an address another member holds is the 409 every save gives, not a 500; one Clerk does not sign them in with is refused; the one it does is stored, in this org alone (§0.407)', async () => {
+    const save = async (email) => parse(await usersHandler(ev(tokenFor(REP_A, ORG_A), 'PUT', { id: 'usr_itest_mident_rep_a', email }, { me: 'true' })));
+    person(REP_A, 'Rae-New@itest-mident.local', 'Rae', 'Rep');
+    const other = await save('ceo@itest-mident.local');
+    assert.deepEqual([other.status, other.body.field, (await rowOf('usr_itest_mident_rep_a', ORG_A)).email], [409, 'email', 'rep-a@itest-mident.local']);
+    const followed = await save('rae-new@itest-mident.local');
+    assert.deepEqual([followed.status, (await rowOf('usr_itest_mident_rep_a', ORG_A)).email], [200, 'rae-new@itest-mident.local'], JSON.stringify(followed.body));
+    person(REP_A, 'rep-a@itest-mident.local', 'Rae', 'Rep');
+    assert.equal((await save('rep-a@itest-mident.local')).status, 200);
+    person(REP_A, 'mgr-a@itest-mident.local', 'Rae', 'Rep');   // Clerk names an address another member's row still holds
     const r = parse(await usersHandler(ev(tokenFor(REP_A, ORG_A), 'PUT', { id: 'usr_itest_mident_rep_a', email: 'mgr-a@itest-mident.local' }, { me: 'true' })));
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.equal(r.body.field, 'email');
@@ -401,10 +410,13 @@ test('a Manager\'s invitation of an address only another org holds is a new invi
 });
 
 test('an address another member holds is the 409, field email, from the Admin\'s save and the create — read off the real driver\'s error', async () => {
-    const put = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'PUT', { id: 'usr_itest_mident_rep_a', email: 'mgr-a@itest-mident.local' })));
+    // Moved in §0.407: an Admin names an address only for one who has not joined; a joined member's is refused as theirs.
+    const joined = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'PUT', { id: 'usr_itest_mident_rep_a', email: 'free@itest-mident.local' })));
+    assert.deepEqual([joined.status, joined.body.field], [409, 'email']);
+    const put = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'PUT', { id: 'usr_itest_mident_inv_mgr', email: 'mgr-a@itest-mident.local' })));
     assert.equal(put.status, 409, JSON.stringify(put.body));
     assert.equal(put.body.field, 'email');
-    assert.equal((await rowOf('usr_itest_mident_rep_a', ORG_A)).email, 'rep-a@itest-mident.local');
+    assert.equal((await rowOf('usr_itest_mident_inv_mgr', ORG_A)).email, 'inv-mgr@itest-mident.local');
     const create = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'POST', { name: 'Dup Email', email: 'mgr-a@itest-mident.local' })));
     assert.equal(create.status, 409, JSON.stringify(create.body));
     assert.equal(create.body.field, 'email');

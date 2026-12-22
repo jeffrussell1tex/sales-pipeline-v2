@@ -181,7 +181,7 @@ test("Email to owner writes to the deal's owner by id, by the name they have now
     assert.ok(written.includes('Hi Ana New,'), 'their name now');
     assert.ok(written.includes('Where Open one stands:') && !written.includes('attached'), 'REGRESSION: a report said attached — a mail link attaches nothing');
     assert.ok(mail({}, 'Manager').href, "a Manager's");
-    for (const [o, why] of [[own('usr_pat', 'Pat Blank'), 'No email on file for Pat Blank. They can add their Work Email in their own Profile, or an Admin can press “Sync from Clerk” in Settings → People & Teams → Users'], [own('usr_gus', 'Gus Gone'), 'Gus Gone is no longer an active member'], [own(null, ''), 'This deal has no owner to email.'], [own('usr_left', 'Lou Left'), 'reads “Lou Left (former member)”, so there is nobody here to email']]) {
+    for (const [o, why] of [[own('usr_pat', 'Pat Blank'), 'No email on file for Pat Blank. An Admin can press “Sync from Clerk” in Settings → People & Teams → Users'], [own('usr_gus', 'Gus Gone'), 'Gus Gone is no longer an active member'], [own(null, ''), 'This deal has no owner to email.'], [own('usr_left', 'Lou Left'), 'reads “Lou Left (former member)”, so there is nobody here to email']]) {
         const m = mail(o);
         assert.equal(m.href, null);
         has(m.then, why);

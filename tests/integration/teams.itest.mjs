@@ -471,8 +471,8 @@ test('REMOVE (the seam): a teams save landing between the removal\'s read and wr
 // ── SYNC ──────────────────────────────────────────────────────────────────────
 
 test('SYNC: the Clerk sync writes no team (J2) — a new row from Clerk takes none, a blank team is not filled', async () => {
-    people.set('clerk_itest_teams_new', { id: 'clerk_itest_teams_new', firstName: 'Nova', lastName: 'Teams', emailAddresses: [{ emailAddress: E('nova') }], publicMetadata: { team: 'From Clerk', territory: 'T1' } });
-    people.set('clerk_itest_teams_n', { id: 'clerk_itest_teams_n', firstName: 'Nia', lastName: 'Teams', emailAddresses: [{ emailAddress: E('n') }], publicMetadata: { team: 'From Clerk' } });
+    people.set('clerk_itest_teams_new', { id: 'clerk_itest_teams_new', firstName: 'Nova', lastName: 'Teams', emailAddresses: [{ emailAddress: E('nova'), verification: { status: 'verified' } }], publicMetadata: { team: 'From Clerk', territory: 'T1' } });
+    people.set('clerk_itest_teams_n', { id: 'clerk_itest_teams_n', firstName: 'Nia', lastName: 'Teams', emailAddresses: [{ emailAddress: E('n'), verification: { status: 'verified' } }], publicMetadata: { team: 'From Clerk' } });
     membersOf.set(A, ['clerk_itest_teams_new', 'clerk_itest_teams_n']);
     const r = await call('users-sync', WHO.admin, 'POST', {});
     assert.equal(r.status, 200, JSON.stringify(r.body));

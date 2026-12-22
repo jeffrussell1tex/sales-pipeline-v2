@@ -146,7 +146,7 @@ function App() {
     // self-heals id/name drift, and is already loaded into myProfile. Clerk is
     // reached for only when there is no roster row at all.
     const clerkName = clerkUser
-        ? (((clerkUser.firstName || '') + ' ' + (clerkUser.lastName || '')).trim() || clerkUser.emailAddresses?.[0]?.emailAddress || 'User')
+        ? (((clerkUser.firstName || '') + ' ' + (clerkUser.lastName || '')).trim() || clerkUser.primaryEmailAddress?.emailAddress || 'User')
         : '';
     // ── State hooks ──
     const modalState = useModalState();
@@ -1734,7 +1734,7 @@ loadMyProfile(organization?.id || null);
             await save();
         } catch (e) {
             setNavGuardSaving(false);
-            setNavGuardFailed(e?.tookLatest ? (e.partial ? 'stale-partial' : 'stale') : e?.unknown === true ? 'unknown' : true);
+            setNavGuardFailed(e?.tookLatest ? (e.partial ? 'stale-partial' : 'stale') : e?.partial ? 'partial' : e?.unknown === true ? 'unknown' : true);
             return;
         }
         setNavGuardSaving(false);

@@ -30,13 +30,15 @@ export function activeMembersByRole(users = []) {
 // accepted and this org's pending Clerk invitations, one entry per email — a
 // row with no live invitation (expired, or revoked in Clerk) still shows, to be
 // resent or revoked; an invitation with no row (made in Clerk's dashboard) shows
-// too. The newest invitation wins when Clerk holds two for one address.
+// too. The newest invitation wins when Clerk holds two for one address. A row with no address, which no invitation can
+// reach, is an entry of its own (state §0.407).
 export function invitationEntries(users, invites) {
-    const byEmail = new Map();
+    const byEmail = new Map(), bare = [];
     for (const u of users) {
+        if (memberStatus(u) !== 'Invited') continue;
         const email = (u.email || '').toLowerCase();
-        if (!email || memberStatus(u) !== 'Invited') continue;
-        byEmail.set(email, { email, row: u, invite: null });
+        if (!email) bare.push({ email, row: u, invite: null });
+        else byEmail.set(email, { email, row: u, invite: null });
     }
     for (const inv of invites) {
         const email = (inv.email || '').toLowerCase();
@@ -45,5 +47,6 @@ export function invitationEntries(users, invites) {
         if (!entry.invite || (inv.createdAt || 0) > (entry.invite.createdAt || 0)) entry.invite = inv;
         byEmail.set(email, entry);
     }
-    return [...byEmail.values()].sort((a, b) => a.email.localeCompare(b.email));
+    const by = (e) => e.email || String(e.row.name || '').toLowerCase();
+    return [...byEmail.values(), ...bare].sort((a, b) => by(a).localeCompare(by(b)));
 }

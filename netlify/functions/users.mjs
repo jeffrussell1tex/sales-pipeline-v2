@@ -4,7 +4,7 @@ import { eq, asc, and, sql, inArray, isNull } from 'drizzle-orm';
 import { verifyAuth, requireRole, isAppRole, APP_ROLES } from './auth.mjs';
 import { auditLog } from '../../db/schema.js';
 import { serverErrorBody, resolveCaller, invalidateRoster, getCallerName, ensureRosterRow, isOpenInvitationRow, memberNamesOf, membersAt, clerkAddressesOf, keepQuotaPlans, profileWith } from './_lib.mjs';
-import { EMAIL_TAKEN, erasedAddresses, addressRefusal } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
+import { EMAIL_TAKEN, EMAIL_IS_SIGN_IN, EMAIL_IS_THEIRS, namesNewEmail, erasedAddresses, addressRefusal } from './_memberAddress.mjs';   // the address a member may hold (state §0.406)
 import { erasedMemberWords, ERASED_SIGN_IN_WORDS } from '../../src/utils/dsrRules.js';
 import { pickSelfEditable } from './_selfProfile.mjs';
 import { randomUUID } from 'crypto';
@@ -33,6 +33,7 @@ import { teamPaired } from '../../src/utils/teamMembership.js';
 import { fitColumn, memberNameDecided } from '../../src/utils/columnFit.js';
 import { notInOrg, NOT_AN_ID } from '../../src/utils/linkIds.js';
 import { pinsDecided } from '../../src/utils/linkIds.js';
+import { isPlaceholderEmail } from '../../src/utils/orgIdentity.js';
 // A manager's name and id, '' and none one value (state §0.212): the PUT keeps the two paired.
 import { sameValue } from '../../src/utils/memberSave.js';
 
@@ -48,6 +49,7 @@ const PIN_LINKS = [{ key: 'pinnedReports', kind: 'report', shape: 'many' }];
 // by id (guide §18b102 rule 9): any of its members, deactivated or invited too (the profile page offers fewer), never
 // the member themselves. An Admin's or a Manager's save sets it; the member's own (?me) never does (_selfProfile.mjs).
 const MANAGER_LINK = [{ key: 'managerId', kind: 'member', notSelf: true }];
+const MANAGER_GONE = 'That manager is no longer in your organization — pick another.';   // never the words for the member being saved (state §0.407)
 
 // What the member's own save alone changes (state §0.205, the pins; §0.406, the rest — Jeff, 14 Dec, Q7): another's save
 // keeps them as stored. Of these a create sets the mobile and the texts alone; the phone is an office field.
@@ -302,7 +304,7 @@ export const handler = async (event) => {
         clerkUserId:   row.clerkUserId || null,
         name:          row.name,
         // Don't expose placeholder emails to the frontend
-        email:         (row.email && row.email.endsWith('@placeholder.local')) ? '' : (row.email || ''),
+        email:         isPlaceholderEmail(row.email) ? '' : (row.email || ''),
         userType:      row.role,
         role:          row.role,
         team:          row.team,
@@ -404,7 +406,7 @@ export const handler = async (event) => {
                 // stopped, and told why, on the page a deactivated member gets.
                 const stopped = (error, code) => ({ statusCode: 403, headers, body: JSON.stringify({ error, code }) });
                 if (row && row.clerkUserId && row.clerkUserId !== userId) {
-                    return stopped('Your email address belongs to another sign-in in this organization. Ask an Admin of the organization to change it there.', 'addressTaken');
+                    return stopped('Your email address belongs to another sign-in in this organization. Ask an Admin of the organization to press “Sync from Clerk” on the Users page or, if that member has left, to remove them.', 'addressTaken');
                 }
                 // Nor is anyone added or turned on by signing in at an address a completed erasure covers (state §0.406): an
                 // invitation sent before it was completed, or made in Clerk. A row already on is a member's: never asked again.
@@ -509,6 +511,13 @@ export const handler = async (event) => {
             const removed = { statusCode: 404, headers, body: JSON.stringify({ error: 'You are no longer a member of this organization\'s roster. Reload the page.' }) };
             const [mine] = await db.select().from(users).where(and(eq(users.id, data.id), eq(users.orgId, orgId)));
             if (!mine) return removed;
+            // Their address follows the one Clerk signs them in with (state §0.407): any other they name is refused. What is
+            // stored is Clerk's answer, never the body's.
+            if (namesNewEmail(data, flatten(mine).email)) {
+                const [address] = clerkAddressesOf(await (await clerkClient()).users.getUser(userId));
+                if (!address || namesNewEmail(data, address)) return { statusCode: 409, headers, body: JSON.stringify({ error: EMAIL_IS_SIGN_IN, field: 'email' }) };
+                own.email = address;
+            }
             const held  = asRead(mine, own);
             const clean = sanitize(mergeForUpdate(own, mine, { own: true }));
             // A pin names a saved report of this org (state §0.205 — "Any of this org's, refuse"; any of them, a
@@ -1041,7 +1050,7 @@ export const handler = async (event) => {
                 // A new member's manager is a member of this org (state §0.212): another org's, or an id no member holds, is
                 // 404 naming the field. The row's own id is the one minted for it — the body's, if it names one, never is.
                 const managed = await checkLinks(MANAGER_LINK, data, { id: clean.id, managerId: null }, orgId);
-                if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.error, field: managed.field }) };
+                if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.status === 404 ? MANAGER_GONE : managed.error, field: managed.field }) };
                 const result = await upsertUser(clean);
                 if (!result) {
                     return { statusCode: 500, headers, body: JSON.stringify({ error: 'Insert returned no row' }) };
@@ -1257,6 +1266,10 @@ export const handler = async (event) => {
             if (userRole !== 'Admin' && before.role !== 'User') {
                 return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an Admin can change a member who is not a Sales Rep.' }) };
             }
+            // One who has joined signs in with theirs; one who has not may still be given the right one (state §0.407).
+            if (before.clerkUserId && namesNewEmail(data, flatten(before).email)) {
+                return { statusCode: 409, headers, body: JSON.stringify({ error: EMAIL_IS_THEIRS, field: 'email' }) };
+            }
             try {
                 // The member as stored, and as this save leaves them: what differs is all it writes (memberSet, state §0.406).
                 // The role is never taken from the body: user-role.mjs is the one path that changes it (state §0.163).
@@ -1298,7 +1311,7 @@ export const handler = async (event) => {
                 // The member's manager is a member of this org, never themselves (state §0.212): asked only when the save names
                 // one anew — the one the row holds is never asked again, one removed since too.
                 const managed = await checkLinks(MANAGER_LINK, data, { id: data.id, managerId: before?.profile?.managerId ?? null }, orgId);
-                if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.error, field: managed.field }) };
+                if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.status === 404 ? MANAGER_GONE : managed.error, field: managed.field }) };
                 // One manager, their name and their id (state §0.212): a save that changes one and names not the other leaves
                 // no stale other — the name alone unlinks the id (a page loaded before §0.212 sends the name alone), the id
                 // alone drops the old name (the readers name the id's member).
@@ -1394,8 +1407,8 @@ export const handler = async (event) => {
             }
             // An invitation not yet accepted is REVOKED, not deleted: deleting the
             // row left the Clerk invitation live, and accepting it signed the
-            // person in to a new rep row.
-            if (isOpenInvitationRow(deletedRow)) {
+            // person in to a new rep row. One with no address has none in Clerk to revoke (state §0.407).
+            if (isOpenInvitationRow(deletedRow) && flatten(deletedRow).email) {
                 return { statusCode: 409, headers, body: JSON.stringify({ error: 'They have not joined yet. Revoke the invitation instead.', code: 'invitation' }) };
             }
             // The member goes, and their ids — app and Clerk ((a): a member who rejoins gets a new row with the same Clerk

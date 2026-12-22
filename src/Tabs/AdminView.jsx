@@ -139,6 +139,11 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }
         go();
     };
+    // The way out of a page inside a panel — a member's page back to Users (state §0.407).
+    const askLeave = (go) => {
+        if (!settingsDirtyRef?.current) { go(); return; }
+        setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } });
+    };
     const openItem = (it) => {
         if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(it); } }); return; }
         setPanelNote(null);
@@ -159,7 +164,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
             await save();
         } catch (e) {
             setGuardSaving(false);
-            setGuardFailed(e?.tookLatest ? (e.partial ? 'stale-partial' : 'stale') : e?.unknown === true ? 'unknown' : true);
+            setGuardFailed(e?.tookLatest ? (e.partial ? 'stale-partial' : 'stale') : e?.partial ? 'partial' : e?.unknown === true ? 'unknown' : true);
             return;                  // guard stays open — see below
         }
 
@@ -440,7 +445,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (id === 'automations') return <PanelGate id="automations" onBack={onBack}><AutomationsDetail  onBack={onBack}/></PanelGate>;
 
         // People & Teams detail pages
-        if (id === 'users')       return <PanelGate id="users" onBack={onBack}><UsersDetail       settings={settings} onBack={onBack}/></PanelGate>;
+        if (id === 'users')       return <PanelGate id="users" onBack={onBack}><UsersDetail       settings={settings} onBack={onBack} askLeave={askLeave} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/></PanelGate>;
         if (id === 'teams')       return <PanelGate id="teams" onBack={onBack}><TeamsDetail        settings={settings} setSettings={setSettings} onBack={onBack}/></PanelGate>;
         if (id === 'territories') return <PanelGate id="territories" onBack={onBack}><TerritoriesDetail settings={settings} setSettings={setSettings} onBack={onBack}/></PanelGate>;
         if (id === 'roles')       return <PanelGate id="roles" onBack={onBack}><RolesDetail       settings={settings} onBack={onBack}/></PanelGate>;

@@ -55,6 +55,11 @@ export const ROWS = {
         ], {
             'entries': 'action detail entityId entityName entityType id orgId timestamp userId userName',
         }],
+        ['GET ?entityId=true', [
+            'Admin: entries=mine,theirs,none,note ; from audit_log where (org_id = \'org_a\' and entity_id = \'true\') order by timestamp desc limit 5',
+            'Manager: entries=mine,theirs,none,note ; from audit_log where (org_id = \'org_a\' and entity_id = \'true\') order by timestamp desc limit 5 ; less than an Admin: entries.detail changed',
+            'User Dispatcher Technician ReadOnly Nonsense: 403',
+        ]],
     ],
     'audit-stream': [
         ['GET no query', [

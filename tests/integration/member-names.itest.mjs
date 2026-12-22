@@ -46,7 +46,7 @@ const ORGS = [ORG_A, ORG_B];
 // ── The Clerk stand-in ──────────────────────────────────────────────────────
 const people = new Map();
 const person = (id, email, first, last) => people.set(id, {
-    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email }], publicMetadata: {},
+    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email, verification: { status: 'verified' } }], publicMetadata: {},
 });
 const membersOf = new Map();     // org id → the clerk ids the sync lists
 const invitations = [];          // every invitation Clerk was asked to send, each in ONE org
@@ -280,7 +280,7 @@ test('FIRST SIGN-IN: a member whose Clerk name a member here has gets it numbere
     const fresh = parse(await usersHandler(ev(as(FRESH), 'GET', undefined, { me: 'true' })));
     assert.equal(fresh.body.user.name, 'Fresh Face', 'org B\'s "Fresh Face" does not count here');
 
-    const plain = await ensureRosterRow({ clerkUserId: 'user_itest_names_plain', orgId: ORG_A, clerkUser: { emailAddresses: [{ emailAddress: E('plain') }] } });
+    const plain = await ensureRosterRow({ clerkUserId: 'user_itest_names_plain', orgId: ORG_A, clerkUser: { emailAddresses: [{ emailAddress: E('plain'), verification: { status: 'verified' } }] } });
     assert.equal(plain.name, E('plain').split('@')[0], 'no name in Clerk: the address\'s front part (§0.406)');
 });
 

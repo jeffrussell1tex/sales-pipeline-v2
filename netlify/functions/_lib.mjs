@@ -803,8 +803,9 @@ export const batchLost = (e) => claimRefused(e) || ['40001', '40P01'].includes(S
 // order — then the others they have verified, one of which an invitation may have gone to.
 export const clerkAddressesOf = (cu) => {
     const all = cu?.emailAddresses || [];
-    const primary = all.find((e) => e.id && e.id === cu.primaryEmailAddressId) || all[0];
-    const rest = all.filter((e) => e !== primary && e.verification?.status === 'verified');
+    const verified = (e) => e.verification?.status === 'verified';   // one typed and never verified is nobody's word (state §0.407)
+    const primary = all.find((e) => e.id && e.id === cu.primaryEmailAddressId) || all.find(verified);
+    const rest = all.filter((e) => e !== primary && verified(e));
     return [...new Set([primary, ...rest].map((e) => String(e?.emailAddress || '').trim().toLowerCase()).filter(Boolean))];
 };
 
@@ -855,7 +856,7 @@ export async function ensureRosterRow({ clerkUserId, orgId, clerkUser, orgRole }
             // link. One already linked is ANOTHER identity's — the address moved to
             // a new Clerk user — and is never handed to this one (state §0.173): no
             // row, and no new one either (the address is that member's in this org
-            // until an Admin changes it; the insert would collide on it anyway).
+            // until their row follows Clerk or is removed; the insert would collide on it anyway).
             if (byEmail) return byEmail.clerkUserId ? null : byEmail;
         }
         let role = 'User';

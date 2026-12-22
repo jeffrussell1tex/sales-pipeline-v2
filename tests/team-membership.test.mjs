@@ -171,7 +171,7 @@ test('THE CLASS — every removal applies the server\'s lists inside its own han
         assert.match(after, /\b(setActionError|setUserActionError|onRemoved|console\.error)\(/, `the note goes somewhere it is read — ${file}`);
     }
     assert.ok(!s.includes('dropRevokedRow') && !s.includes('teamsWithout'), 'REGRESSION: a revoke writes the team list of its own');
-    assert.ok(s.includes("onRemoved={(note) => { setUserActionError(note || ''); onUsers(); }}"), 'the profile page leaves a removed member\'s page for the list, saying the note there');
+    assert.ok(s.includes("onRemoved={(note, here) => { setUserActionError(note || ''); if (here) onUsers(); }}"), 'the profile page leaves a removed member\'s page for the list, saying the note there');
     assert.equal((s.match(/= await revokeInvite\(/g) || []).length, 3, 'three revokes');
 });
 
@@ -534,7 +534,8 @@ test('C4 the Teams page reads a list through the matcher — the window\'s ticks
     assert.ok(t.includes('const selected   = holdsMember(repIds, u);'));
     assert.ok(t.includes('const otherTeam  = (settings.teams||[]).find(t => t.id !== team?.id && holdsMember(t.repIds, u));'));
     assert.ok(t.includes('<select value={managers.find(u => namesMember(managerId, u))?.id ?? managerId} onChange={e=>setManagerId(e.target.value)} style={sel}>'));
-    assert.ok(t.includes('const activeReps = activeUsers.filter(u => holdsMember(team.repIds, u)).length;'));
+    // Moved in §0.407: a manager on the list too is one member (run in tests/member-page.test.mjs UP9).
+    assert.ok(t.includes('activeUsers.filter(u => holdsMember(team.repIds, u) || namesMember(team.managerId, u)).length;'));
     assert.equal((t.match(/allUsers\.find\(u => namesMember\(team\.managerId, u\) && u\.active !== false\)/g) || []).length, 2, 'the org chart and the table');
     assert.ok(!/repIds\.includes\(u\.id\)|\(t\.repIds\|\|\[\]\)\.includes\(u\.id\)|\(team\.repIds\|\|\[\]\)\.includes\(u\.id\)/.test(t), 'REGRESSION: a list read by app id alone');
 });

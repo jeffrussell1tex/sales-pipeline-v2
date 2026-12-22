@@ -1,6 +1,6 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.406).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.407).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
@@ -87,6 +87,15 @@ Close the deal without saving.
 **A27. On your phone (after the push to dev; not now).** In the lead import's preview, swipe sideways over the table: it moves.
 
 **A28. Two people saving one member.** Open Settings → Users → Karen in two tabs. Tab 1: Edit, change the Title, Save. Tab 2, without reloading: Edit, change the Territory, Save. Reload: both changes are there, and Karen's role and status are as they were. Put both back.
+
+**A29. A member's page.** Settings → People & Teams → Users → Karen.
+- On the right, Activity shows her open deals, this quarter's quota and attainment, and Audit log lists her last five changes.
+- Type in Job title, then press **Users** in the line at the top. "Unsaved changes" asks first. Press **Stay here**: your words are still there. Press Users again, then **Discard changes and continue**: the list opens and nothing was saved.
+- Email cannot be typed in.
+
+**A30. The Teams page.** Settings → People & Teams → Teams & managers. Every row lines up with its headings, and UKG Shiftboard shows a pipeline, a quota and an attainment.
+
+**A31. Your sign-in email.** Click your initials at the top right. Work Email cannot be typed in. Press **Change sign-in email →**: Clerk's own screen opens. Tell me whether it lets you add an email address there. Close it without changing anything.
 
 ## Part B. As yourself: merges and undo
 

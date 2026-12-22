@@ -318,12 +318,14 @@ test('THE GUARD: every check answers its refusal and stores what it decided — 
         ['quotes', 'lined', 2, 0], ['automations', 'assigned', 2, 0],
         // a member's (§0.205): the create's and the PUT's team, the member's own pins; since §0.212 the create's and the
         // PUT's manager
-        ['users', 'teamed', 2, 0], ['users', 'pinned', 1, 0], ['users', 'managed', 2, 0],
+        ['users', 'teamed', 2, 0], ['users', 'pinned', 1, 0],
     ]) {
         const s = fn(name);
         assert.equal(count(s, ONE(v)), single, `${name}: each single write's refusal is answered`);
         assert.equal(count(s, BULK(v)), bulkN, `${name}: each bulk write's refusal is answered, naming the ids`);
     }
+    // A manager gone has words of their own (§0.407, Q53; tests/member-field-writes.test.mjs MF15 runs both).
+    assert.equal(count(fn('users'), ONE('managed').replace('error: managed.error', 'error: managed.status === 404 ? MANAGER_GONE : managed.error')), 2, 'users: each single write\'s manager refusal is answered');
     // A claim's (moved pin, §0.367; Q6 A): its create alone asks — its deal, its SPIFF and an Admin's or a Manager's member —
     // and stores what was decided; a save names no link (a fixed field sent anew is refused).
     assert.equal(count(fn('spiff-claims'), 'if (linked.error) return said(linked.status, { error: linked.error, field: linked.field });'), 1, 'spiff-claims: the create\'s refusal is answered');

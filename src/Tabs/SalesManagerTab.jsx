@@ -9,7 +9,7 @@ import { cleanQuotaPeriods, quotaPlanOf, quotaDraftRow, editQuotaDraft, checkQuo
 import { fiscalRange } from '../utils/reportPeriod';
 import { closeDayInRange, quarterAttainment } from '../utils/pipelineReport';
 import { withForecastCall, commitOf, openCommitArr, bestCaseOf } from '../utils/forecastCall';
-import { paceOf, pacePctOf, paceWords, earlyWords } from '../utils/quotaPace.js';   // Actual and Pace (state §0.370)
+import { paceOf, pacePctOf, paceWords, paceTone, earlyWords } from '../utils/quotaPace.js';   // Actual and Pace (state §0.370)
 import { repHealth, HEALTH_WORDS, STUCK_DAYS } from '../utils/repHealth.js';   // the health score, the Monday digest's too
 import { laneReader } from '../utils/stages.js';
 import { figureToSave } from '../utils/forecastCall.js';   // a blur that changed nothing saves nothing (state §0.315)
@@ -59,7 +59,7 @@ const HEALTH = {
     risk:    { label: 'AT RISK ↓',     color: T.danger },
 };
 // A pace's colour: none while nothing is due, quiet in the early days, when it counts against no one.
-const paceColor = p => p.pacePct === null ? T.inkMuted : p.early ? T.inkMid : p.pacePct >= 100 ? T.ok : p.pacePct >= 75 ? T.ink : p.pacePct >= 50 ? T.warn : T.danger;
+const paceColor = p => T[paceTone(p)];
 
 // ── Per-rep stats computation ─────────────────────────────────
 // `period` is the current fiscal quarter from currentQuarter(): { q, fiscalYear, from, to }.
@@ -1790,7 +1790,7 @@ export default function SalesManagerTab() {
             if (tiersDraft !== null) { await saveCommission(); landedOne = true; }
             if (!stillOrg(askedOrg)) return;   // the SPIFF board would go with the new org's token
             if (spiffsDraft !== null) await saveSpiffBoard();
-        } catch (e) { if (e.tookLatest && landedOne) e.partial = true; throw e; }
+        } catch (e) { if (landedOne) e.partial = true; throw e; }
     };
     // The page's unsaved state and its save, for the leave guard (App).
     const adminDirty = Object.keys(quotaDrafts).length > 0 || tiersDraft !== null || spiffsDraft !== null;

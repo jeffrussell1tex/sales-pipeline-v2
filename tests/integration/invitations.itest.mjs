@@ -40,7 +40,7 @@ const ORGS = [ORG_A, ORG_B, ORG_C];
 // ── The Clerk stand-in ──────────────────────────────────────────────────────
 const people = new Map();
 const person = (id, email, first, last) => people.set(id, {
-    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email }], publicMetadata: {},
+    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email, verification: { status: 'verified' } }], publicMetadata: {},
 });
 const membersOf = new Map();     // org id → the clerk ids the sync lists
 const invitations = [];          // Clerk's invitations, each in ONE org

@@ -67,6 +67,9 @@ export function paceOf(member, closedArr, period, day, opts) {
     return { state, due, pacePct: pacePctOf(closedArr, due), early: daysGone(period, day).gone <= EARLY_DAYS };
 }
 
+/** The house colour a pace is drawn in, by its token's name: quiet with nothing due or in the early days (state §0.407). */
+export const paceTone = (p) => (p.pacePct === null ? 'inkMuted' : p.early ? 'inkMid' : p.pacePct >= 100 ? 'ok' : p.pacePct >= 75 ? 'ink' : p.pacePct >= BEHIND_PACE ? 'warn' : 'danger');
+
 /** Far behind, once the early days are over. */
 export const isBehindPace = (pace) => !pace.early && pace.pacePct !== null && pace.pacePct < BEHIND_PACE;
 

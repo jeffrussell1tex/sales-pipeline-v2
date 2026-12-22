@@ -4,6 +4,7 @@ import { useListKeys } from '../../hooks/useListKeys';
 import { useApp } from '../../AppContext';
 import { unreadWords, areRead, ORG_LOADS } from '../../utils/listLoads.js';
 import { rosterById } from '../../utils/recordOwner.js';
+import { emailOrNull } from '../../utils/orgIdentity.js';
 import { accountOwnerLineOf } from '../../utils/accountOwner.js';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusal, landedBefore } from '../../utils/refusalWords.js';
@@ -304,11 +305,8 @@ export default function AppHeader({
         saveProfile({ notificationPrefs: { ...prefs, [alertType]: { ...(prefs[alertType] || DEFAULT_PREFS[alertType]), [field]: value } } });
     };
 
-    // The browser's time zone, kept with the member's row as the panel opens (the digest's hour is theirs) — a save they
-    // never made, so nothing is said of it: until it lands the Notifications tab names the zone stored, and it is asked
-    // once a page load for an org and a zone, never again at each open.
-    const zoneAskedRef = useRef('');
-    const saveZone = async (me, timezone) => {
+    // A save the member never made, so nothing is said of it.
+    const saveQuietly = async (me, change) => {
         const askedOrg = requestOrg();   // an answer for an org switched away from changes nothing
         const over = await takeTurn();
         try {
@@ -316,23 +314,39 @@ export default function AppHeader({
             const res = await dbFetch('/.netlify/functions/users?me=true', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: me.id, timezone }),
+                body: JSON.stringify({ id: me.id, ...change }),
             });
             if (!res.ok) throw new Error(await readRefusal(res));
             if (!stillOrg(askedOrg)) return;
-            setMyProfile(prev => (prev && prev.id === me.id ? { ...prev, timezone } : prev));
-        } catch (err) { console.error('The time zone was not saved:', failureWords(err)); } finally { over(); }
+            setMyProfile(prev => (prev && prev.id === me.id ? { ...prev, ...change } : prev));
+        } catch (err) { console.error(`Your ${Object.keys(change)} was not saved:`, failureWords(err)); } finally { over(); }
     };
+    // The browser's time zone, kept with the member's row as the panel opens (the digest's hour is theirs): until it lands the
+    // Notifications tab names the zone stored, and it is asked once a page load for an org and a zone, never again at each open.
+    const zoneAskedRef = useRef('');
     useEffect(() => {
         if (!showProfilePanel || !myProfileHere?.id || !browserZone || myProfileHere.timezone === browserZone) return;
         const ask = `${activeOrgId} ${browserZone}`;
         if (zoneAskedRef.current === ask) return;
         zoneAskedRef.current = ask;
-        saveZone(myProfileHere, browserZone);
+        saveQuietly(myProfileHere, { timezone: browserZone });
     }, [showProfilePanel, myProfileHere?.id, activeOrgId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+    // The address they sign in with is changed in Clerk (state §0.407; Jeff, 15 Dec, Q52: "A"), and their row here follows it:
+    // named once a page load for an org and an address — the server asks Clerk itself before it takes it (users.mjs PUT ?me).
+    const signInEmail = clerkUser?.primaryEmailAddress?.emailAddress || '';
+    const followAskedRef = useRef(new Set());
+    useEffect(() => {
+        const email = signInEmail.toLowerCase(), ask = `${activeOrgId} ${email}`;
+        if (!email || !myProfileHere?.id || String(myProfileHere.email || '').toLowerCase() === email || followAskedRef.current.has(ask)) return;
+        followAskedRef.current.add(ask);
+        saveQuietly(myProfileHere, { email });
+    }, [signInEmail, myProfileHere?.id, myProfileHere?.email, activeOrgId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+    const workEmail = emailOrNull(myProfileHere?.email) || signInEmail;   // the row's; the sign-in's where it has none
+
     // The Profile tab's form: the row as stored under what is typed (profileForm.js); typed work goes with the panel.
-    const shown  = profileShown(myProfileHere, profileForm, clerkUser?.emailAddresses?.[0]?.emailAddress);
+    const shown  = profileShown(myProfileHere, profileForm);
     const toSave = profileSaveOf(profileForm, shown);
     const nothingToSave = Object.keys(toSave).length === 0;
     const unprovenRef = useRef({});   // what went out and is not known to have landed or been refused
@@ -732,7 +746,7 @@ export default function AppHeader({
                                 <div style={{ width: 44, height: 44, borderRadius: '50%', background: _avatarBg(currentUser), color: '#fef4e6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, fontWeight: 700, flexShrink: 0 }}>{userInitials}</div>
                                 <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                                     <div style={{ color: T.surfaceInkFg, fontWeight: 700, fontSize: 15, fontFamily: T.sans }}>{currentUser}</div>
-                                    <div style={{ color: T.inkMuted, fontSize: 12, marginTop: 2, fontFamily: T.sans }}>{clerkUser?.emailAddresses?.[0]?.emailAddress}</div>
+                                    <div style={{ color: T.inkMuted, fontSize: 12, marginTop: 2, fontFamily: T.sans }}>{signInEmail}</div>
                                     <div style={{ marginTop: 4 }}>
                                         {myProfileHere && <span style={{ background: 'rgba(200,185,154,0.18)', color: T.gold, fontSize: 9.5, fontWeight: 700, padding: '2px 8px', borderRadius: T.r, textTransform: 'uppercase', letterSpacing: '0.05em', fontFamily: T.sans, border: '1px solid rgba(200,185,154,0.3)' }}>
                                             {userRole === 'User' ? 'Sales Rep' : userRole}
@@ -776,7 +790,18 @@ export default function AppHeader({
                                             <div><label style={panelLabel}>First Name</label><input style={panelInput} value={shown.firstName} onChange={e => setProfileForm(p => ({ ...p, firstName: e.target.value }))}/></div>
                                             <div><label style={panelLabel}>Last Name</label><input style={panelInput} value={shown.lastName} onChange={e => setProfileForm(p => ({ ...p, lastName: e.target.value }))}/></div>
                                         </div>
-                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Work Email</label><input style={panelInput} type="email" value={shown.email} onChange={e => setProfileForm(p => ({ ...p, email: e.target.value }))}/></div>
+                                        <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Work Email</label><input style={{ ...panelInput, color: T.inkMid }} type="email" readOnly value={workEmail}/>
+                                            <div style={{ fontSize: '0.6875rem', color: T.inkMuted, marginTop: 4, lineHeight: 1.5, fontFamily: T.sans }}>
+                                                {!signInEmail ? 'Your sign-in has no email address.'
+                                                    : workEmail.toLowerCase() !== signInEmail.toLowerCase()
+                                                    ? `You sign in with ${signInEmail}, but this organization still has the address above. If it stays so, ask an Admin.`
+                                                    : 'This is the address you sign in with.'}{' '}
+                                                <button type="button" onClick={() => { setShowProfilePanel(false); openUserProfile(); }}
+                                                    style={{ background: 'none', border: 'none', padding: 0, color: T.goldInk, cursor: 'pointer', font: 'inherit', textDecoration: 'underline' }}>
+                                                    Change sign-in email →
+                                                </button>
+                                            </div>
+                                        </div>
                                         <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Phone</label><input style={panelInput} type="tel" value={shown.phone} onChange={e => setProfileForm(p => ({ ...p, phone: e.target.value }))}/></div>
                                         <div style={{ marginBottom: '0.875rem' }}><label style={panelLabel}>Mobile <span style={{ fontWeight: 400, color: T.inkMuted }}>(SMS notifications)</span></label><input style={panelInput} type="tel" placeholder="+1 (555) 000-0000" value={shown.mobile} onChange={e => setProfileForm(p => ({ ...p, mobile: e.target.value }))}/></div>
                                         <div style={{ marginBottom: '1.25rem' }}><label style={panelLabel}>Title</label><input style={panelInput} value={shown.title} onChange={e => setProfileForm(p => ({ ...p, title: e.target.value }))}/></div>

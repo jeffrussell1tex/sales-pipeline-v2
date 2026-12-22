@@ -7979,9 +7979,9 @@ const usersActionSaid = () => new Function('unknownOf', 'maybeSaid', 'failureWor
 
 test('Part 12a: Users\' Deactivate / Reactivate, Revoke and Resend helpers — each refusal thrown in the house words, never "HTTP N"; landed unread, landed — RUN', async () => {
     const ACTIVE = ['const setMemberActive = async (id, active) => {', 'setMemberActive'];
-    const REVOKE = ['const revokeInvite = async (email) => {', 'revokeInvite'];
+    const REVOKE = ['const revokeInvite = async ({ email, id }) => {', 'revokeInvite'];
     const RESEND = ['const resendInvite = async (row) => {', 'resendInvite'];
-    for (const [which, args] of [[ACTIVE, ['usr_1', false]], [REVOKE, ['a@x.test']], [RESEND, [{ email: 'a@x.test', role: 'User' }]]]) {
+    for (const [which, args] of [[ACTIVE, ['usr_1', false]], [REVOKE, [{ email: 'a@x.test' }]], [RESEND, [{ email: 'a@x.test', role: 'User' }]]]) {
         for (const [answer, words, heard] of P12A_REFUSED()) {   // a fresh answer each: a body reads once
             const r = await usersCall(...which, answer, ...args);
             assert.equal(r.thrown, words, `${which[1]}: REGRESSION — ${words}`);
@@ -7993,9 +7993,9 @@ test('Part 12a: Users\' Deactivate / Reactivate, Revoke and Resend helpers — e
     assert.deepEqual([stored.value, stored.sent[0][2]], [{ id: 'usr_1', active: false, status: 'Deactivated' }, { id: 'usr_1', active: false }]);
     const unread = await usersCall(...ACTIVE, P11_UNREADABLE(), 'usr_1', true);
     assert.deepEqual([unread.value, unread.thrown], [{ id: 'usr_1', active: true }, null], 'landed: the row as sent, never "not saved"');
-    const revoked = await usersCall(...REVOKE, onceOf(200, { revoked: 1, removedRowId: 'usr_9', lists: {} }), 'a@x.test');
+    const revoked = await usersCall(...REVOKE, onceOf(200, { revoked: 1, removedRowId: 'usr_9', lists: {} }), { email: 'a@x.test' });
     assert.deepEqual(revoked.value, { revoked: 1, removedRowId: 'usr_9', lists: {} });
-    assert.deepEqual((await usersCall(...REVOKE, P11_UNREADABLE(), 'a@x.test')).value, null, 'landed, its answer unread: null — the caller says so');
+    assert.deepEqual((await usersCall(...REVOKE, P11_UNREADABLE(), { email: 'a@x.test' })).value, null, 'landed, its answer unread: null — the caller says so');
     const perInvite = await usersCall(...RESEND, onceOf(400, { invited: [], errors: [{ email: 'a@x.test', error: 'Clerk refused it' }] }), { email: 'a@x.test' });
     assert.equal(perInvite.thrown, 'Clerk refused it', 'the per-invite refusal\'s words');
     // Moved in §0.264: a per-row refusal has no top-level `error` — it cannot tell a row Clerk refused from one Clerk invited
@@ -8106,6 +8106,8 @@ test('Part 12a: Users\' Pending invites read — a refusal in the house words, n
         'REGRESSION: "0 with a live link" over a read that failed');
 });
 
+// revokeSaid (state §0.407): one with no address has no invitation to name.
+const usersRevokeSaid = () => new Function('actionSaid', `${between(code(read(P12A_USERS)), 'const revokeSaid = ', '\nconst revokeInvite = ')}\nreturn revokeSaid;`)(usersActionSaid());
 // The profile page's Delete and Revoke: each inside its confirm.
 const profileRemoval = async (which, { answer, switchAt = -1 }) => {
     const { settingsAfterRemoval, removalNote } = await import('../src/utils/teamMembership.js');
@@ -8116,25 +8118,25 @@ const profileRemoval = async (which, { answer, switchAt = -1 }) => {
     const org = { now: 'org_a' };
     const settings = stateOf(P12A_SETTINGS());
     const fetch = p11Fetch(did, answer, org, { switchAt });
-    const revokeInvite = usersHelper('const revokeInvite = async (email) => {', 'revokeInvite')(fetch, readRefusal, refusalWords, ...U4);
+    const revokeInvite = usersHelper('const revokeInvite = async ({ email, id }) => {', 'revokeInvite')(fetch, readRefusal, refusalWords, ...U4);
     const start = which === 'delete'
         ? 'Permanently delete ${user.name}? This cannot be undone. Their record is removed, not their sign-in: if they sign in again they come back as a new Sales Rep. ${status === \'Deactivated\' ? \'To keep them out, leave them deactivated.\' : \'To take away their access, deactivate them instead.\'}`, '
-        : 'Revoke the invitation to ${user.email || user.name}? Its link stops working and their row is removed. You can invite them again later.`, ';
+        : 'showConfirm(revokeAsks(user.email, user.name), ';
     // The confirm's callback: the source after the confirm's words, to the confirm's close.
     const callback = between(src, start, which === 'delete' ? '\n        });' : '\n        }, false);').slice(start.length);
     // Moved in §0.264 (the unknown-save rule, Part 5): the callbacks read the screen's actionSaid and the unknown-save
     // helpers — the real ones.
     const h = new Function('requestOrg', 'stillOrg', 'dbFetch', 'revokeInvite', 'user', 'readRefusal', 'failureWords', 'setSettings', 'settingsAfterRemoval', 'removalNote',
-        'onRemoved', 'setError', 'REMOVED_UNREAD', 'REVOKED_UNREAD', 'actionSaid', 'landedBefore', ...U4_NAMES, `return (${callback}\n        });`)(
+        'onRemoved', 'setError', 'REMOVED_UNREAD', 'REVOKED_UNREAD', 'actionSaid', 'landedBefore', 'here', 'revokeSaid', ...U4_NAMES, `return (${callback}\n        });`)(
         () => 'org_a', (o) => o === org.now, fetch, revokeInvite, { id: 'usr_2', name: 'Bo', email: 'bo@x.test' }, readRefusal, failureWords, settings.set,
-        settingsAfterRemoval, removalNote, (n) => did.removed.push(n), (v) => did.errors.push(v), REMOVED_UNREAD, REVOKED_UNREAD, usersActionSaid(), landedBefore, ...U4);
+        settingsAfterRemoval, removalNote, (n, here) => did.removed.push(here === true ? n : 'left'), (v) => did.errors.push(v), REMOVED_UNREAD, REVOKED_UNREAD, usersActionSaid(), landedBefore, { current: true }, usersRevokeSaid(), ...U4);
     await h();
     return { ...did, users: settings.value.users.map((u) => u.id), REMOVED_UNREAD, REVOKED_UNREAD };
 };
 
 test('Part 12a: Users\' profile Delete and Revoke — a refusal in the house words, never "HTTP N"; landed unread, back to the list saying so; after a switch nothing — RUN', async () => {
     for (const which of ['delete', 'revoke']) {
-        const label = which === 'delete' ? 'Could not delete: ' : 'Could not revoke the invitation: ';
+        const label = which === 'delete' ? 'Could not delete: ' : 'Could not revoke the invitation to bo@x.test: ';
         // Moved in §0.264 (the unknown-save rule, Part 5): "Could not …" only for the server's own refusal; any other answer
         // may have removed them — said so (nothing taken off the roster until an answer lands).
         const maybe = (words) => (which === 'delete' ? maybeSaid('Bo', 'deleted', words) : maybeSaid('The invitation to bo@x.test', 'revoked', words));
@@ -8258,29 +8260,32 @@ test('Part 12a: WIRING — Users: no "HTTP N", no raw e.message; each removal an
     // The member save: the ok check first, the role refusal read once after its check, every catch failureWords. Moved in
     // §0.264: each refusal thrown with whether it may have landed; the catch says maybe for an answer that proved nothing.
     const save = between(s, 'const UserProfilePage = ', '    const handleDeactivate = ');
-    order(save, 'body:JSON.stringify(toSave) });', 'if (!resp.ok) { const r = await writeRefusalOf(resp); if (!stillOrg(askedOrg)) return; throw refusalError(r.words, r.heard); }',
+    order(save, 'body:JSON.stringify(toSave) });', 'if (!resp.ok) { const r = await writeRefusalOf(resp); if (!stillOrg(askedOrg)) return; refused = r.heard ? r.body?.field : null; throw refusalError(r.words, r.heard); }',
         'const stored = await resp.json().catch(() => null);', 'row = stored?.user || { ...user, ...toSave };');
     order(save, 'if (rr.ok) {', '} else {', 'const r = await writeRefusalOf(rr);', 'if (!row && !teamsNow) throw refusalError(r.words, r.heard);',
         "missed.push(r.heard ? `Saved, but the role was not changed \\u2014 ${r.words}` : `Saved, but ${maybeSaid('the role', 'changed', r.words)}`);");
-    order(save, '} catch (err) {', 'const why = failureWords(err);', 'if (!(row || teamsNow)) missed.push(unknownOf(err) ? maybeSaid(subject, verb, why) : why);',
+    order(save, '} catch (err) {', 'const why = failureWords(err);', 'else if (!(row || teamsNow)) missed.push(unknownOf(err) ? maybeSaid(subject, verb, why) : why);',
         "else if (unknownOf(err)) missed.push(`Saved, but ${maybeSaid('the role', 'changed', clause(why))}. ${owedNext ? 'Save changes tries again.' : ''}`.trim());",
         "else missed.push(`Saved, but not everything \\u2014 ${clause(why)}. ${owedNext ? 'Save changes tries again.' : 'Reload to see what was saved.'}`);");
     // The row menu: each action's org checked, its words the house words — since §0.264 through actionSaid.
     for (const words of ["actionSaid(err, `Could not deactivate ${u.name}: `, `${u.name}'s account`, 'deactivated')",
         "actionSaid(err, `Could not reactivate ${u.name}: `, `${u.name}'s account`, 'reactivated')",
-        "actionSaid(err, `Could not revoke the invitation to ${u.email || u.name}: `, `The invitation to ${u.email || u.name}`, 'revoked')",
+        'revokeSaid(err, u.email, u.name)',
         "actionSaid(err, `Could not delete ${u.name}: `, u.name, 'deleted')"]) {
         assert.ok(s.includes(`} catch(err) { if (stillOrg(askedOrg)) setUserActionError(${words}); }`), words);
     }
     // actionSaid itself, run: "Could not …" for the server's own refusal, else maybe.
     const said = usersActionSaid();
     assert.equal(said(refusalError('Forbidden', true), 'Could not delete Bo: ', 'Bo', 'deleted'), 'Could not delete Bo: Forbidden');
+    const unread = refusalError('The server returned 502.', false);
+    assert.equal(usersRevokeSaid()(unread, '', 'Bo'), maybeSaid('Bo', 'removed', 'The server returned 502.'), 'REGRESSION: an invitation named to one who has none');
+    assert.equal(usersRevokeSaid()(unread, 'bo@x.test', 'Bo'), maybeSaid('The invitation to bo@x.test', 'revoked', 'The server returned 502.'));
     assert.equal(said(refusalError('The server returned 502.', false), 'Could not delete Bo: ', 'Bo', 'deleted'), maybeSaid('Bo', 'deleted', 'The server returned 502.'));
     assert.equal(said(new TypeError('Failed to fetch'), 'Could not delete Bo: ', 'Bo', 'deleted'), maybeSaid('Bo', 'deleted', 'The server could not be reached.'));
-    assert.ok(s.includes('const left = gone ? removalNote(gone) : REMOVED_UNREAD;') && s.includes('if (!r) { setUserActionError(REVOKED_UNREAD); return; }'));
+    assert.ok(s.includes('const left = gone ? removalNote(gone) : REMOVED_UNREAD;') && s.includes('if (!r) { setUserActionError(u.email ? REVOKED_UNREAD : REMOVED_UNREAD); return; }'));
     // The Pending page: its Revoke's failure after an org switch says nothing; its Resend says failureWords.
     // Moved in §0.264 (the unknown-save rule, Part 5): through actionSaid; a Resend that proved nothing holds its row.
-    assert.ok(s.includes('            } catch (err) {\n                if (!stillOrg(askedOrg)) return;\n                setActionError(actionSaid(err, `Could not revoke the invitation to ${e.email}: `, `The invitation to ${e.email}`, \'revoked\'));'),
+    assert.ok(s.includes('            } catch (err) {\n                if (!stillOrg(askedOrg)) return;\n                setActionError(revokeSaid(err, e.email, who));'),
         'REGRESSION: a revoke that failed after an org switch said on the new org\'s screen');
     assert.ok(s.includes('            if (unknownOf(err)) setHeldResends(prev => new Set(prev).add(e.email));\n            setActionError(actionSaid(err, `Could not resend to ${e.email}: `, `A fresh link to ${e.email}`, \'sent\'));'));
     assert.ok(s.includes("{events === null ? (eventsError ? `The audit log could not be read — ${eventsError}` : 'Loading…') :"), 'REGRESSION: "Loading…" for good over a failed read');
@@ -9500,9 +9505,9 @@ test('Part 12 fixes (U): WIRING — Pending invites over a failed Clerk read: "L
     assert.ok(page.includes('const invitesUnread = clerkInvites === false;'));
     assert.ok(page.includes('            setClerkInvites(false);   // unread'), 'REGRESSION: a failed read set as [] — every row "No live link"');
     assert.equal(count(page, 'setClerkInvites([])'), 0);
-    assert.ok(page.includes("{!e.invite ? (clerkInvites === null ? '…' : invitesUnread ? 'Link not read' : 'No live link') :"),
+    assert.ok(page.includes("{!e.email ? 'No invitation' : !e.invite ? (clerkInvites === null ? '…' : invitesUnread ? 'Link not read' : 'No live link') :"),
         'REGRESSION: "No live link" on a row whose link was never read');
-    assert.ok(page.includes('color: !e.invite && invitesUnread ? T.inkMuted : !e.invite || expired ? T.warn : T.inkMid'),
+    assert.ok(page.includes('color: !e.email || (!e.invite && invitesUnread) ? T.inkMuted : !e.invite || expired ? T.warn : T.inkMid'),
         'REGRESSION: an unread link coloured as a dead one');
     assert.ok(page.includes(`{clerkInvites === null ? 'Reading invitations…' : invitesUnread ? "No invited member in the roster. Clerk's invitations could not be read, so any made there are not listed." : 'No invitations pending.'}`),
         'REGRESSION: "No invitations pending." over a Clerk list never read');
@@ -11659,7 +11664,7 @@ test('Part 12 fixes (U3): WIRING — Settings → Users reads clerk-mfa-status t
         '&& Array.isArray(d.enrolledUsers) && d.enrolledUsers.every(isMfaMember);');
     // The server: every field the rule asks for, always sent, each a string or a number (a parity pin on the function file).
     const fn = code(read('netlify/functions/clerk-mfa-status.mjs'));
-    for (const line of ["const email   = user.emailAddresses?.[0]?.emailAddress || '';", "const role    = roleIn.get(user.id) || 'User';",
+    for (const line of ["const email   = clerkAddressesOf(user)[0] || '';", "const role    = roleIn.get(user.id) || 'User';",
         'const userId  = user.id;', "const name    = [user.firstName, user.lastName].filter(Boolean).join(' ') || email;",
         'if (!roleMap[u.role]) roleMap[u.role] = { role: u.role, enrolled: 0, total: 0 };',
         'enrolled:     enrolledCount,', 'notEnrolled:  notEnrolled.map(u => ({ userId: u.userId, email: u.email, name: u.name, role: u.role, joinedAt: u.joinedAt })),',
@@ -12558,7 +12563,7 @@ test('Part 12 fixes (U4): the profile\'s Security card and the list\'s MFA dot n
 test('Part 12 fixes (U4): WIRING — one module-scope rule for an unknown MFA mark\'s words; the profile is handed mfaFailed as a prop; the chip draws its title; the load keeps the failure\'s words', () => {
     const s = p12fxU4Src();
     // Module scope: defined at column 0, before UserProfilePage — never inside a component.
-    order(s, '\nconst mfaUnreadWords = (mfaByEmail, mfaFailed) => mfaByEmail ? ', '\nconst UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed }) => {');
+    order(s, '\nconst mfaUnreadWords = (mfaByEmail, mfaFailed) => mfaByEmail ? ', '\nconst UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed, setSettingsDirty, settingsSaveRef }) => {');
     assert.equal(count(s, 'const mfaUnreadWords = '), 1);
     assert.equal(count(s, 'mfaUnreadWords(mfaByEmail, mfaFailed)'), 4, 'the chip\'s title, the empty line, the dot and the profile read the one rule');
     const profile = between(s, 'const UserProfilePage = ', 'export const UsersDetail = ');
@@ -13738,7 +13743,7 @@ const P12FXG5_FLOORS = [
     ['tests/rounded-scrollers.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/sales-links.test.mjs', 'assert.ok(pins.length >= ', [57], 'the suites\' 57 "graded by the harness" pins'],   // 33 -> 57, §0.406 (Q118 A)
     ['tests/search-match.test.mjs', 'assert.ok(SRC.length > ', [241], 'the 242 sources under src/'],
-    ['tests/self-profile.test.mjs', 'assert.ok(keys.size >= ', [11], 'the profile panel\'s 11 saved keys'],
+    ['tests/self-profile.test.mjs', 'assert.ok(keys.size >= ', [10], 'the profile panel\'s 10 saved keys'],   // lowered from 11 in §0.407: the email is saved by no form of the panel
     ['tests/settings-hygiene.test.mjs', 'assert.ok(resolved.length >= ', [7], 'users.mjs\'s 7 caller-name reads'],
     ['tests/settings-leave-guard.test.mjs', 'assert.ok(panels.length >= ', [26], 'the 26 Settings panels with a save slot'],
     ['tests/single-token-file.test.mjs', 'assert.ok(readers.length >= ', [113], 'the 113 files that read T'],
@@ -14125,10 +14130,10 @@ test('§0.271 a Delete, a Revoke or a Disconnect pressed again after one that la
     const notFound = await webhookPress({ press: 'handleDelete', answer: answerOf(404, { error: 'Webhook not found.' }) });
     assert.deepEqual([notFound.list.map((w) => w.id), notFound.said.filter(Boolean)], [['wh_1', 'wh_2'], ['Webhook not found.']], 'no code: the server\'s own refusal, as before');
     // The invitation's Revoke: revoked, its answer unread (null) — its callers say so and send the roster to be read again.
-    const REVOKE = ['const revokeInvite = async (email) => {', 'revokeInvite'];
-    const revoked = await usersCall(...REVOKE, answerOf(404, { error: 'No pending invitation for that email in this organization.', code: 'gone' }), 'bo@x.test');
+    const REVOKE = ['const revokeInvite = async ({ email, id }) => {', 'revokeInvite'];
+    const revoked = await usersCall(...REVOKE, answerOf(404, { error: 'No pending invitation for that email in this organization.', code: 'gone' }), { email: 'bo@x.test' });
     assert.deepEqual([revoked.value, revoked.thrown], [null, null], 'REGRESSION: a revoke whose invitation an earlier press revoked said as refused');
-    const refused = await usersCall(...REVOKE, answerOf(404, { error: 'No pending invitation for that email in this organization.' }), 'bo@x.test');
+    const refused = await usersCall(...REVOKE, answerOf(404, { error: 'No pending invitation for that email in this organization.' }), { email: 'bo@x.test' });
     assert.deepEqual([refused.thrown, refused.unknown], ['No pending invitation for that email in this organization.', false]);
     // The header's calendar Disconnect: done as one that answered — not connected, its events gone, said nowhere.
     const disc = await p12bHeaderDisconnect({ answer: answerOf(404, { error: 'Connection not found', code: 'gone' }) });

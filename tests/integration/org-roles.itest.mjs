@@ -40,7 +40,7 @@ const ORGS = [ORG_A, ORG_B, ORG_C, ORG_D];
 // deliberately 'Admin' for the multi-org person, to prove nothing reads it).
 const people = new Map();
 const person = (id, email, first, last, meta = {}) => people.set(id, {
-    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email }], publicMetadata: meta,
+    id, firstName: first, lastName: last, emailAddresses: [{ emailAddress: email, verification: { status: 'verified' } }], publicMetadata: meta,
 });
 // orgsOf: clerk id → the org ids they are a member of.
 const orgsOf = new Map();
@@ -264,6 +264,7 @@ test('an address in any case is one member\'s, and a completed erasure\'s is no 
     const CAP = 'user_itest_orgrole_cap', GONE = 'user_itest_orgrole_erased', at = 'erased@itest-orgrole.local';
     await db.insert(users).values([
         { id: 'usr_itest_orgrole_cap', orgId: ORG_A, clerkUserId: null, name: 'Cap Ital', email: 'Cap@Itest-OrgRole.local', role: 'User', active: false, profile: { status: 'Invited' } },
+        { id: 'usr_itest_orgrole_wait', orgId: ORG_A, clerkUserId: null, name: 'Wai Ting', email: 'wait@itest-orgrole.local', role: 'User', active: false, profile: { status: 'Invited' } },
         { id: 'usr_itest_orgrole_cap_b', orgId: ORG_B, clerkUserId: null, name: 'Cap Ital', email: 'cap@itest-orgrole.local', role: 'Admin', active: false, profile: { status: 'Invited' } },
     ]);
     await db.insert(dsrQueue).values({ id: 'dsr_itest_orgrole', orgId: ORG_A, subject: 'Er Ased <Erased@itest-orgrole.local>', type: 'erasure', status: 'completed', slaDeadline: new Date() });
@@ -278,7 +279,10 @@ test('an address in any case is one member\'s, and a completed erasure\'s is no 
     const before = invitations.length;
     const inv = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'POST', { action: 'invite', invites: [{ email: at, role: 'User' }] })));
     assert.deepEqual([inv.status, inv.body.errors[0].maybeSent, invitations.length], [400, false, before], 'refused before Clerk is asked');
-    assert.equal(parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'PUT', { id: 'usr_itest_orgrole_cap', email: at }))).status, 409);
+    // Moved in §0.407: asked of a member who has not joined — a joined one's address is refused before the erasures are read.
+    const saved = parse(await usersHandler(ev(tokenFor(ADMIN_A, ORG_A), 'PUT', { id: 'usr_itest_orgrole_wait', email: at })));
+    assert.equal(saved.status, 409);
+    assert.match(saved.body.error, /completed erasure request/);
 });
 
 test('FIRST ADMIN: a fresh org\'s Clerk admin is its first Admin, once; Clerk\'s user-level Admin is not', async () => {

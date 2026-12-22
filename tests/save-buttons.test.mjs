@@ -221,7 +221,7 @@ test('every way out of a tab asks first on a page with unsaved edits — the gua
     const save = between(app, 'const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
     // Moved in §0.264 (the unknown-save rule, Part 5): a save whose answer proved nothing (`unknown: true`) keeps the
     // dialog too, marked 'unknown' — LeaveGuardModal says it may have gone through.
-    assert.ok(/try \{\s*await save\(\);\s*\} catch \(e\) \{\s*setNavGuardSaving\(false\);\s*setNavGuardFailed\(e\?\.tookLatest \? \(e\.partial \? 'stale-partial' : 'stale'\) : e\?\.unknown === true \? 'unknown' : true\);\s*return;/.test(save),
+    assert.ok(/try \{\s*await save\(\);\s*\} catch \(e\) \{\s*setNavGuardSaving\(false\);\s*setNavGuardFailed\(e\?\.tookLatest \? \(e\.partial \? 'stale-partial' : 'stale'\) : e\?\.partial \? 'partial' : e\?\.unknown === true \? 'unknown' : true\);\s*return;/.test(save),
         'a save that throws keeps the dialog — one refused as stale, the latest taken, says so (state §0.226 — J-B11); one whose answer proved nothing says it may have saved (state §0.264)');
 });
 

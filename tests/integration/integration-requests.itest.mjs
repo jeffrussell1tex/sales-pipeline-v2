@@ -224,7 +224,7 @@ test('a note is plain, short text', async () => {
 
 test('first sign-in provisioning (§0.108): a member with no roster row gets one from Clerk, idempotently; a rep — never Clerk\'s user-level role — but for a fresh org\'s first Admin (§0.163); an invited row by email is returned, not duplicated; and a request from that member carries their name', async () => {
     const { ensureRosterRow } = await import('../../netlify/functions/_lib.mjs');
-    const cu = { firstName: 'Bea', lastName: 'New', emailAddresses: [{ emailAddress: 'Bea@Beta.test' }], publicMetadata: { role: 'Admin' } };
+    const cu = { firstName: 'Bea', lastName: 'New', emailAddresses: [{ emailAddress: 'Bea@Beta.test', verification: { status: 'verified' } }], publicMetadata: { role: 'Admin' } };
     const made = await ensureRosterRow({ clerkUserId: 'clerk_bea_new', orgId: ORG_B, clerkUser: cu });
     assert.ok(made && made.id.startsWith('usr_'), 'our id');
     assert.equal(made.clerkUserId, 'clerk_bea_new');
@@ -235,21 +235,21 @@ test('first sign-in provisioning (§0.108): a member with no roster row gets one
     assert.deepEqual(made.profile, { status: 'Active', userType: 'User' }, 'the sync\'s shape');
     const again = await ensureRosterRow({ clerkUserId: 'clerk_bea_new', orgId: ORG_B, clerkUser: cu });
     assert.equal(again.id, made.id, 'idempotent by Clerk id');
-    const odd = await ensureRosterRow({ clerkUserId: 'clerk_odd', orgId: ORG_B, clerkUser: { firstName: 'Odd', lastName: 'Role', emailAddresses: [{ emailAddress: 'odd@beta.test' }], publicMetadata: { role: 'superuser' } } });
+    const odd = await ensureRosterRow({ clerkUserId: 'clerk_odd', orgId: ORG_B, clerkUser: { firstName: 'Odd', lastName: 'Role', emailAddresses: [{ emailAddress: 'odd@beta.test', verification: { status: 'verified' } }], publicMetadata: { role: 'superuser' } } });
     assert.equal(odd.role, 'User', 'a value Clerk holds is never copied, ours or not');
-    const plain = await ensureRosterRow({ clerkUserId: 'clerk_plain', orgId: ORG_B, clerkUser: { emailAddresses: [{ emailAddress: 'plain@beta.test' }] } });
+    const plain = await ensureRosterRow({ clerkUserId: 'clerk_plain', orgId: ORG_B, clerkUser: { emailAddresses: [{ emailAddress: 'plain@beta.test', verification: { status: 'verified' } }] } });
     assert.equal(plain.role, 'User'); assert.equal(plain.name, 'plain', 'no name in Clerk: the address\'s front part (§0.406)');
     await db.insert(users).values({ id: 'usr_intreq_pending', orgId: ORG_B, name: 'Pending Person', email: 'pending@beta.test', role: 'User' });
-    const pend = await ensureRosterRow({ clerkUserId: 'clerk_pending', orgId: ORG_B, clerkUser: { firstName: 'P', lastName: 'P', emailAddresses: [{ emailAddress: 'Pending@beta.test' }] } });
+    const pend = await ensureRosterRow({ clerkUserId: 'clerk_pending', orgId: ORG_B, clerkUser: { firstName: 'P', lastName: 'P', emailAddresses: [{ emailAddress: 'Pending@beta.test', verification: { status: 'verified' } }] } });
     assert.equal(pend.id, 'usr_intreq_pending', 'the invited row is returned, not duplicated');
     assert.equal(pend.clerkUserId, null, 'and not linked here — that is users.mjs\'s job');
     // The one bootstrap (§0.163): ORG_B has no Admin row, so its Clerk admin —
     // named by the verified token's org role — is its first Admin; once.
-    const boot = await ensureRosterRow({ clerkUserId: 'clerk_boot', orgId: ORG_B, orgRole: 'org:admin', clerkUser: { firstName: 'Boot', lastName: 'Strap', emailAddresses: [{ emailAddress: 'boot@beta.test' }] } });
+    const boot = await ensureRosterRow({ clerkUserId: 'clerk_boot', orgId: ORG_B, orgRole: 'org:admin', clerkUser: { firstName: 'Boot', lastName: 'Strap', emailAddresses: [{ emailAddress: 'boot@beta.test', verification: { status: 'verified' } }] } });
     assert.equal(boot.role, 'Admin', 'an org with no Admin: its Clerk org admin becomes the first');
-    const boot2 = await ensureRosterRow({ clerkUserId: 'clerk_boot2', orgId: ORG_B, orgRole: 'org:admin', clerkUser: { firstName: 'Boot', lastName: 'Two', emailAddresses: [{ emailAddress: 'boot2@beta.test' }] } });
+    const boot2 = await ensureRosterRow({ clerkUserId: 'clerk_boot2', orgId: ORG_B, orgRole: 'org:admin', clerkUser: { firstName: 'Boot', lastName: 'Two', emailAddresses: [{ emailAddress: 'boot2@beta.test', verification: { status: 'verified' } }] } });
     assert.equal(boot2.role, 'User', 'REGRESSION: once — the next Clerk org admin of an org that has an Admin is a rep');
-    const member = await ensureRosterRow({ clerkUserId: 'clerk_member', orgId: ORG_B, orgRole: 'org:member', clerkUser: { firstName: 'Mem', lastName: 'Ber', emailAddresses: [{ emailAddress: 'member@beta.test' }] } });
+    const member = await ensureRosterRow({ clerkUserId: 'clerk_member', orgId: ORG_B, orgRole: 'org:member', clerkUser: { firstName: 'Mem', lastName: 'Ber', emailAddresses: [{ emailAddress: 'member@beta.test', verification: { status: 'verified' } }] } });
     assert.equal(member.role, 'User');
     assert.equal((await db.select().from(users).where(eq(users.orgId, ORG_B))).length, 7, 'six provisioned, one pending, no duplicates');
     assert.equal(await ensureRosterRow({ clerkUserId: '', orgId: ORG_B }), null, 'nothing to provision without an identity');

@@ -14,7 +14,7 @@
 
 import { createClerkClient } from '@clerk/backend';
 import { verifyAuth, APP_ROLES } from './auth.mjs';
-import { serverErrorBody } from './_lib.mjs';
+import { serverErrorBody, clerkAddressesOf } from './_lib.mjs';
 import { db } from '../../db/index.js';
 import { users } from '../../db/schema.js';
 import { eq } from 'drizzle-orm';
@@ -91,7 +91,7 @@ export const handler = async (event) => {
             // Clerk exposes MFA state via user.twoFactorEnabled (boolean)
             // and user.totpEnabled for TOTP specifically.
             const hasMfa  = user.twoFactorEnabled === true || user.totpEnabled === true;
-            const email   = user.emailAddresses?.[0]?.emailAddress || '';
+            const email   = clerkAddressesOf(user)[0] || '';
             // This org's role, never Clerk's user-level one (one value for every
             // org) and never the org membership role (org:admin / org:member —
             // who administers the Clerk organization, a different thing).

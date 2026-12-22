@@ -82,6 +82,6 @@ export function ownerMailOf(deal, byId) {
     const member = byId.get(memberIdOf(ownerIdOf(deal)));
     if (reachable(member)) return { to: member.email.trim(), name: shown.name };
     if (member.active === false) return { why: `${shown.name} is no longer an active member, so there is nobody to email.` };
-    // The two ways an address gets there (state §0.363): the member's profile page in Settings shows it and cannot change it.
-    return { why: `No email on file for ${shown.name}. They can add their Work Email in their own Profile, or an Admin can press “Sync from Clerk” in Settings → People & Teams → Users, which fills in the address they sign in with.` };
+    // How an address gets there: it is the one they sign in with (state §0.407), and no screen of the app changes it.
+    return { why: `No email on file for ${shown.name}. An Admin can press “Sync from Clerk” in Settings → People & Teams → Users, which fills in the address they sign in with.` };
 }

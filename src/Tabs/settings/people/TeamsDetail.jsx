@@ -16,10 +16,13 @@ import { UserAvatar } from '../shared/ui.jsx';
 // changes, and no new team takes a name another has.
 import { holdsMember, namesMember, withoutMember, teamNameRefused, teamSaveMembers, rosterAfterTeamSave } from '../../../utils/teamMembership.js';
 // Assign lists a member once, by app id, on the team picked and on no other (state §0.225 — JB2-8).
-import { teamsWithMemberOn } from '../../../utils/teamMembership.js';
+import { teamsWithMemberOn, teamMemberIds } from '../../../utils/teamMembership.js';
+import { quarterFigures, usd } from '../../../utils/quarterFigures.js';
+import { paceWords, paceTone } from '../../../utils/quotaPace.js';
+import { areRead, unreadWords } from '../../../utils/listLoads.js';
 
-const AttainBar = ({ pct }) => {
-    const color = pct >= 100 ? T.ok : pct >= 60 ? T.warn : T.danger;
+// Drawn in its pace's colour, as Sales Manager's (guide §18b184 rule 3): by the percent alone every team reads red for half a quarter.
+const AttainBar = ({ pct, color }) => {
     return (
         <div style={{ display:'flex', alignItems:'center', gap:6 }}>
             <div style={{ width:60, height:5, background:T.border, borderRadius:3, overflow:'hidden', flexShrink:0 }}>
@@ -393,8 +396,11 @@ const OrgChartView = ({ teams, allUsers }) => {
     );
 };
 
+// The table's columns, its header's and every row's (state §0.407): each row is a grid of its own, so the column that
+// gives way starts from 0 — from its words, a long name moves its row out of line with the header.
+const TEAM_COLS = '24px minmax(0, 1fr) minmax(0, 140px) 66px 96px 84px 112px minmax(0, 88px) 28px';
 export const TeamsDetail = ({ settings, setSettings, onBack }) => {
-    const { showConfirm } = useApp();
+    const { showConfirm, opportunities, activeOrgId, loads } = useApp();
 
     const allUsers = (settings.users || []).filter(u => u.name);
     const teams    = settings.teams || [];
@@ -434,10 +440,13 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
 
     // Member count from repIds — the active members the list holds, by app or Clerk id (state §0.222), and its manager
     const activeUsers = allUsers.filter(u => u.active !== false);
-    const memberCount = (team) => {
-        const activeReps = activeUsers.filter(u => holdsMember(team.repIds, u)).length;
-        const hasActiveManager = activeUsers.some(u => namesMember(team.managerId, u));
-        return activeReps + (hasActiveManager ? 1 : 0);
+    // — a manager who is on the list too is one member (state §0.407).
+    const memberCount = (team) => activeUsers.filter(u => holdsMember(team.repIds, u) || namesMember(team.managerId, u)).length;
+    // A team's figures are its members' by team id, as Sales Manager and the Monday digest list them; none until the deals were read.
+    const dealsRead = areRead(loads, ['opportunities']);
+    const figuresOf = (team) => {
+        const ids = teamMemberIds(team.id, allUsers, teams);
+        return dealsRead ? quarterFigures(allUsers.filter(u => ids.has(u.id)), opportunities, { orgId: activeOrgId, settings }) : null;
     };
 
     const handleTeamSaved = (updatedTeams) => { /* setSettings already called inside TeamModal */ };
@@ -662,9 +671,9 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
         <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, marginBottom:14 }}>
             <div style={{ padding:'12px 16px 8px', borderBottom:`1px solid ${T.border}` }}>
                 <div style={{ fontSize:13.5, fontWeight:700, color:T.ink }}>All teams</div>
-                <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Click any team to edit its members, manager, and quotas.</div>
+                <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2 }}>Click any team to edit its members and manager.{dealsRead ? '' : ` ${unreadWords(loads, ['opportunities'])}`}</div>
             </div>
-            <div style={{ display:'grid', gridTemplateColumns:'24px 1fr 200px 80px 130px 90px 120px 80px 32px', gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
+            <div style={{ display:'grid', gridTemplateColumns:TEAM_COLS, gap:8, padding:'8px 16px', background:T.surface2, borderBottom:`1px solid ${T.border}` }}>
                 {['','TEAM','MANAGER','MEMBERS','PIPELINE','QUOTA Q','ATTAIN','REGION',''].map((h,i) => (
                     <div key={i} style={{ fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.6, textTransform:'uppercase', fontFamily:T.sans }}>{h}</div>
                 ))}
@@ -676,17 +685,17 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
             ) : teams.map((team, i) => {
                 const manager = allUsers.find(u => namesMember(team.managerId, u) && u.active !== false);
                 const count   = memberCount(team);
+                const f       = figuresOf(team);
                 return (
                 <div key={team.id}
-                    style={{ display:'grid', gridTemplateColumns:'24px 1fr 200px 80px 130px 90px 120px 80px 32px', gap:8, padding:'11px 16px', borderBottom: i<teams.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
+                    style={{ display:'grid', gridTemplateColumns:TEAM_COLS, gap:8, padding:'11px 16px', borderBottom: i<teams.length-1 ? `1px solid ${T.border}` : 'none', alignItems:'center', cursor:'pointer', transition:'background 80ms' }}
                     onMouseEnter={e=>e.currentTarget.style.background=T.surface2}
                     onMouseLeave={e=>e.currentTarget.style.background='transparent'}
                     onClick={() => openTeam(team)}>
                     <span style={{ color:T.border, fontSize:14, cursor:'grab' }} onClick={e=>e.stopPropagation()}>⠿</span>
                     <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                         <span style={{ width:4, height:16, borderRadius:2, background:team.color||T.inkMuted, flexShrink:0 }}/>
-                        <span style={{ fontSize:13.5, fontWeight:700, color:T.ink }}>{team.name}</span>
-                        {team.territory && <span style={{ fontSize:11, color:T.inkMuted }}>· {team.territory}</span>}
+                        <span style={{ minWidth:0, overflowWrap:'anywhere', fontSize:13.5, fontWeight:700, color:T.ink }}>{team.name}</span>
                     </div>
                     <div style={{ display:'flex', alignItems:'center', gap:6 }}>
                         {manager
@@ -694,9 +703,9 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
                             : <span style={{ fontSize:12, color:T.border }}>—</span>}
                     </div>
                     <div style={{ fontSize:13, color:T.ink }}>{count}</div>
-                    <div style={{ fontSize:12, color:T.inkMid }}>{team.pipeline || '—'}</div>
-                    <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{team.quotaQ || '—'}</div>
-                    <div>{team.attainPct != null ? <AttainBar pct={team.attainPct}/> : <span style={{ color:T.border }}>—</span>}</div>
+                    <div style={{ fontSize:12, color:T.inkMid }}>{f ? usd(f.openArr) : '—'}</div>
+                    <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:'ui-monospace,Menlo,monospace' }}>{f?.quota > 0 ? usd(f.quota) : '—'}</div>
+                    <div>{f && f.attainPct !== null ? <><AttainBar pct={f.attainPct} color={T[paceTone(f)]}/>{f.pacePct !== null && <div style={{ fontSize:10.5, color:T.inkMuted }}>{paceWords(f.pacePct)} of pace</div>}</> : <span style={{ color:T.border }}>—</span>}</div>
                     <div style={{ fontSize:11.5, color:T.inkMuted }}>{team.territory || '—'}</div>
                     <div style={{ position:'relative' }} onClick={e=>e.stopPropagation()}>
                         <button onClick={e => { e.stopPropagation(); setOpenKebab(openKebab === team.id ? null : team.id); }}

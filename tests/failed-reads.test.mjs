@@ -696,7 +696,7 @@ test("a first sign-in: a link that does not land is a 500 — unless the identit
     const THEIRS = { ...INVITED, id: 'usr_sync', clerkUserId: 'user_me' };
     const signIn = async (after, link) => {
         let selects = 0, res;
-        G.clerkUser = { id: 'user_me', emailAddresses: [{ emailAddress: 'new@test.local' }] };
+        G.clerkUser = { id: 'user_me', emailAddresses: [{ emailAddress: 'new@test.local', verification: { status: 'verified' } }] };
         const rows = (op) => {
             if (op.kind === 'update') return link();
             if (op.table !== 'users') return [];
@@ -715,12 +715,12 @@ test("a first sign-in: a link that does not land is a 500 — unless the identit
     assert.equal((await signIn(down, down)).status, 500, 'and not known');
     // Nothing matched: the row is made; a roster read that fails on the way is a 500, never a profile of none.
     let n = 0;
-    G.clerkUser = { id: 'user_me', emailAddresses: [{ emailAddress: 'none@test.local' }] };
+    G.clerkUser = { id: 'user_me', emailAddresses: [{ emailAddress: 'none@test.local', verification: { status: 'verified' } }] };
     try { assert.equal((await run(users, 'users', r, 'User', (op) => op.kind === 'select' && op.table === 'users' && ++n > 2, {})).status, 500); } finally { delete G.clerkUser; }
     assert.ok(n > 2);
     // Each of the provisioning's own reads, one at a time: the row by Clerk id, by email, the names, and the row a racing
     // request made when the insert gave way. None is taken for "no such row".
-    const clerkUser = { emailAddresses: [{ emailAddress: 'none@test.local' }] };
+    const clerkUser = { emailAddresses: [{ emailAddress: 'none@test.local', verification: { status: 'verified' } }] };
     const provision = async (failAt, clerk = clerkUser) => { let k = 0; G.ops = []; G.rows = (op) => { if (op.kind !== 'select' || op.table !== 'users') return []; if (++k === failAt) down(); return []; }; const out = await ensureRosterRow({ clerkUserId: 'user_me', orgId: 'org_a', clerkUser: clerk }).then((v) => v, (e) => e.message); return [out, written(), k]; };
     assert.deepEqual(await provision(0), [null, 'insert users', 4], 'four reads, the insert having given way');
     for (const [k, wrote] of [[1, ''], [2, ''], [3, ''], [4, 'insert users']]) assert.deepEqual((await provision(k)).slice(0, 2), ['TEST lookup down', wrote], `read ${k}`);

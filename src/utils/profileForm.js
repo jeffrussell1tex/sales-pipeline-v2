@@ -1,14 +1,15 @@
 // src/utils/profileForm.js
 // The profile panel's form (AppHeader): the member's row as stored, with what they typed over it. `typed` holds only
-// the fields typed in, so a profile read again while the panel is open never writes over them.
-export const PROFILE_FIELDS = Object.freeze(['firstName', 'lastName', 'email', 'phone', 'mobile', 'title', 'emailSignature']);
+// the fields typed in, so a profile read again while the panel is open never writes over them. The email is no field of it: it
+// is the address they sign in with, changed in Clerk (state §0.407).
+export const PROFILE_FIELDS = Object.freeze(['firstName', 'lastName', 'phone', 'mobile', 'title', 'emailSignature']);
 
 // What the boxes show. A row with neither a First nor a Last (a first sign-in makes one, _lib.mjs ensureRosterRow; an
-// Admin's Full name clears both) shows its name's words, and one with no address the sign-in's.
-export const profileShown = (profile, typed, signInEmail = '') => {
+// Admin's Full name clears both) shows its name's words.
+export const profileShown = (profile, typed) => {
     const words = String(profile?.name || '').trim().split(/\s+/);
     const bare = !profile?.firstName && !profile?.lastName;
-    const under = { firstName: bare ? words[0] : '', lastName: bare ? words.slice(1).join(' ') : '', email: signInEmail };
+    const under = { firstName: bare ? words[0] : '', lastName: bare ? words.slice(1).join(' ') : '' };
     return Object.fromEntries(PROFILE_FIELDS.map((k) => [k, typed[k] ?? (profile?.[k] || under[k] || '')]));
 };
 

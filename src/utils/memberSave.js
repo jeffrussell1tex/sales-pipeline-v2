@@ -38,10 +38,13 @@ export const roleChanged = (first, form) => !!form?.role && form.role !== (first
 export const clause = (words) => String(words ?? '').trim().replace(/\.+$/, '');
 
 // The form once a save landed: the member as stored, but for a field typed while the save was out (it differs from
-// what was sent) and the role when it did not land (keepRole) — those still wait for Save.
+// what was sent) and the role when it did not land (keepRole) — those still wait for Save. A team or a manager typed is
+// kept whole, its id with its name (state §0.407): taken off a row linked since, half of it came back.
+const PAIR = { team: 'teamId', teamId: 'team', manager: 'managerId', managerId: 'manager' };
 export function formAfterSave(current, sent, stored, keepRole) {
     const next = { ...stored };
-    for (const k of PAGE_FIELDS) if (!sameValue(current?.[k], sent?.[k])) next[k] = current[k];
+    const typed = (k) => !sameValue(current?.[k], sent?.[k]);
+    for (const k of PAGE_FIELDS) if (typed(k) || typed(PAIR[k])) next[k] = current[k];
     if (keepRole || !sameValue(current?.role, sent?.role)) next.role = current?.role;
     return next;
 }

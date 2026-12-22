@@ -74,7 +74,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 57 | Layers, Escape, popovers and draggable windows — **built 22 Dec (§0.403, §0.404; harness deferred; not pushed)** | Claude | L | 18 |
 | 58 | Bell, badges and the Notifications tab — **built 22 Dec (§0.405; harness deferred; not pushed; three questions left for Jeff, "Left by §0.403-§0.405" (a))** | Claude | M | 9 |
 | 59 | Members server: users.mjs saves, emails and Clerk sync — **built 22 Dec (§0.406; harness deferred; not pushed; one question left for Jeff, "Left by §0.406" (a))** | Claude | L | 19 |
-| 60 | Settings Users profile page | Claude | L | 15 |
+| 60 | Settings Users profile page — **built 22 Dec (§0.407; harness deferred; not pushed; one question left for Jeff, "Left by §0.407" (a))** | Claude | L | 15 |
 | 61 | Settings Teams and Territories pages | Claude | L | 14 |
 | 62 | settings.mjs keys, checks and percents | Claude | L | 9 |
 | 63 | 4b-4 Settings lists: links and delete guards | Claude | L | 5 |

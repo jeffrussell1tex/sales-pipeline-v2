@@ -177,6 +177,7 @@ const PIPELINES = 'src/Tabs/settings/salesProcess/PipelinesDetail.jsx';
 const CALENDAR = 'src/Tabs/settings/company/CompanyCalendarDetail.jsx';
 const EDIT_BRAND = 'src/Tabs/settings/quoting/EditBrandModal.jsx';
 const SALES_MANAGER = 'src/Tabs/SalesManagerTab.jsx';
+const MEMBER_PAGE = 'src/Tabs/settings/people/UsersDetail.jsx';
 // B-3c's (state §0.229): Connected apps — drawn from the app's copy, its three saves (Slack's Save and Disconnect, the
 // web form) naming the tokens it opened with; no leave guard (its saves are clicks, each button held while one is out).
 const CONNECTED_APPS = 'src/Tabs/settings/integrations/ConnectedAppsDetail.jsx';
@@ -937,7 +938,9 @@ test('S4 — every stale refusal takes the latest through the one helper, or the
     const guarded = SITE_FILES.filter((f) => has(astOf(read(f)).program, callsNamed('useRegisterSave')));
     // The Sales Manager registers with App's guard too (state §0.228); its send is writeSettings, which the first-line
     // rule (a putSettings' catch) does not read — its stale branch is B-3b's S4 test's.
-    assert.deepEqual(guarded, [...B3A_FILES, SALES_MANAGER], 'every B-3a panel is registered with the leave guard — the first-line rule reads each');
+    // The member's page registers too (state §0.407): its list move is writeSettings, its one save at a time its own flight, run in
+    // tests/member-page.test.mjs UP3.
+    assert.deepEqual(guarded, [MEMBER_PAGE, ...B3A_FILES, SALES_MANAGER], 'every B-3a panel is registered with the leave guard — the first-line rule reads each');
     const sender = withoutComments(read(SENDER));
     const fnText = (name) => {
         let out = null;
@@ -2457,7 +2460,7 @@ test('S10 — the Sales Manager\'s saveExtra, run as written (JB3-5): the tokens
     assert.deepEqual([early.out, early.sends, early.states], [false, [], [{ status: 'error', msg: 'Not saved — this organization\'s settings have not loaded. Reload the page and try again.' }]]);
 });
 
-test('S10 — the Sales Manager\'s saveAdminDrafts, run as written (JB3-5): a part refused as stale after an earlier part landed is partial — the guard says those stay saved; refused first, or refused otherwise, it is not', async () => {
+test('S10 — the Sales Manager\'s saveAdminDrafts, run as written (JB3-5): a part refused as stale after an earlier part landed is partial — the guard says those stay saved; and so is any other refusal after one (§0.407); refused first, it is not', async () => {
     // switchAfter: the org on screen changes once that part has answered (state §0.283).
     const run = async ({ quotas = false, tiers = false, spiffs = false, fail = null, switchAfter = null }) => {
         const order = [];
@@ -2480,7 +2483,7 @@ test('S10 — the Sales Manager\'s saveAdminDrafts, run as written (JB3-5): a pa
     assert.equal((await run({ quotas: true, spiffs: true, fail: ['spiffs', STALE] })).thrown?.partial, true);
     assert.equal((await run({ tiers: true, spiffs: true, fail: ['spiffs', STALE] })).thrown?.partial, true);
     assert.equal((await run({ tiers: true, spiffs: true, fail: ['tiers', STALE] })).thrown?.partial, undefined, 'refused first: nothing landed before it');
-    assert.equal((await run({ quotas: true, tiers: true, fail: ['tiers', {}] })).thrown?.partial, undefined, 'a refusal that took no latest: the guard\'s own words');
+    assert.equal((await run({ quotas: true, tiers: true, fail: ['tiers', {}] })).thrown?.partial, true, 'REGRESSION (§0.407): the quotas are stored, and the guard says the save did not go through');
     const clean = await run({ quotas: true, tiers: true, spiffs: true });
     assert.deepEqual([clean.order, clean.thrown], [['quotas', 'tiers', 'spiffs'], null]);
     // An org switch while a part is out (state §0.283): no later part is sent — putSettings would carry the new org's token.
@@ -3157,19 +3160,22 @@ test('S12 — the pins: the dialog\'s words (J-B11, JB3-2), still saving (JB3-8)
     assert.ok(modal.includes("const stale = failed === 'stale' || failed === 'stale-partial';"));
     // Moved in §0.264 (the unknown-save rule, Part 5): a fourth state — a save whose answer proved nothing ('unknown') may
     // have gone through.
-    assert.match(modal, /\{failed === 'stale-partial' \? LEAVE_STALE_PART\s*: stale \? LEAVE_STALE\s*: failed === 'unknown' \? 'The save may have gone through — reload the page to see whether it did\. Your changes are still here\.'\s*: 'The save did not go through — the page behind this dialog shows why\. Your changes are still here\.'\}/, 'the four states');
+    // Since §0.407 a fifth, 'partial', and "still here" said beside them only while something is left to save (tests/member-page.test.mjs UP17 mounts them).
+    assert.match(modal, /\{failed === 'stale-partial' \? LEAVE_STALE_PART\s*: stale \? LEAVE_STALE\s*: failed === 'partial' \? 'Part of the save went through — the page behind this dialog shows what may not have\.'\s*: failed === 'unknown' \? 'The save may have gone through — the page behind this dialog says what to do\.'\s*: 'The save did not go through — the page behind this dialog shows why\.'\}/, 'the five states');
     // …and RUN (§0.264): the expression as written, for each value the two guards set.
     const words = (() => {
         const at = modal.indexOf("{failed === 'stale-partial' ? LEAVE_STALE_PART");
-        const expr = modal.slice(at + 1, modal.indexOf("Your changes are still here.'}", at) + "Your changes are still here.'".length);
+        const expr = modal.slice(at + 1, modal.indexOf("shows why.'}", at) + "shows why.'".length);
         return (failed) => new Function('failed', 'stale', 'LEAVE_STALE', 'LEAVE_STALE_PART', `return (${expr});`)(failed, failed === 'stale' || failed === 'stale-partial', LEAVE_STALE, LEAVE_STALE_PART);
     })();
-    assert.equal(words('unknown'), 'The save may have gone through — reload the page to see whether it did. Your changes are still here.');
-    assert.equal(words(true), 'The save did not go through — the page behind this dialog shows why. Your changes are still here.');
+    assert.equal(words('unknown'), 'The save may have gone through — the page behind this dialog says what to do.');
+    assert.equal(words('partial'), 'Part of the save went through — the page behind this dialog shows what may not have.');
+    assert.equal(words(true), 'The save did not go through — the page behind this dialog shows why.');
     assert.equal(words('stale'), LEAVE_STALE);
     assert.equal(words('stale-partial'), LEAVE_STALE_PART);
-    assert.match(modal, /\{!\(stale && !canSave\) && \(\s*<div style=\{\{[^}]*\}\}>\s*\{message\}\s*<\/div>\s*\)\}/, 'REGRESSION (critic A6): "Save them, or discard" said — or its box drawn empty — with nothing left to save');
-    assert.ok(modal.includes("{stale && !canSave ? 'Continue' : 'Discard changes and continue'}"), 'JB3-2: nothing to discard — it continues');
+    assert.ok(modal.includes('const nothing = !canSave && !saving;'));
+    assert.match(modal, /\{!nothing && \(\s*<div style=\{\{[^}]*\}\}>\s*\{message\}\s*<\/div>\s*\)\}/, 'REGRESSION (critic A6): "Save them, or discard" said — or its box drawn empty — with nothing left to save');
+    assert.ok(modal.includes("{nothing ? 'Continue' : 'Discard changes and continue'}"), 'JB3-2: nothing to discard — it continues');
     assert.match(modal, /\{canSave && \(\s*<button onClick=\{onSave\}/, 'Save offered on canSave alone (critic A4)');
 
     // reopen: in the effect that re-seeds the draft from the prop — Features' only while it is clean.
@@ -3197,6 +3203,7 @@ test('S12 — the pins: the dialog\'s words (J-B11, JB3-2), still saving (JB3-8)
             if (!callsNamed('useRegisterSave')(n)) return;
             guarded += 1;
             const h = n.arguments[2];
+            if (f === MEMBER_PAGE) return;   // it waits for the save out, then sends what was typed since (member-page UP3)
             if (f === SALES_MANAGER) {
                 assert.equal(h?.name, 'saveAdminDrafts', `${f}: the guard runs the page's drafts' save`);
                 const b = bindingOf(h.name, anc);
@@ -3219,7 +3226,7 @@ test('S12 — the pins: the dialog\'s words (J-B11, JB3-2), still saving (JB3-8)
             assert.equal(hookFault('once', anc), null, `${f}: once is the panel's own — its flight held across renders`);
         });
     }
-    assert.equal(guarded, B3A_FILES.length + 1, "every guarded file read — B-3a's panels and the Sales Manager");
+    assert.equal(guarded, B3A_FILES.length + 2, "every guarded file read — B-3a's panels, the member's page and the Sales Manager");
     let deps = null;
     walk(astOf(read(PROPERTY_TYPES)).program, (n) => {
         if (n.type === 'VariableDeclarator' && n.id.name === 'handleSave' && isCall(n.init) && calleeName(n.init) === 'useCallback') deps = n.init.arguments[1];

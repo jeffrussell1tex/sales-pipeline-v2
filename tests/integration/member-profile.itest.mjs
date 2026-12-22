@@ -86,7 +86,7 @@ const { assertTestSchema } = await import('./_schema-guard.mjs');
 // The words, written out: what the screen shows is part of the rule.
 const NOT_IN_ORG_TEAM = 'That team is not in your organization — pick one from the list.';
 const NOT_A_MEMBER = 'That member is not in your organization — they may have been removed. Reload and try again.';
-const NOT_IN_ORG_MEMBER = 'That member is not in your organization — pick one from the list.';
+const NOT_IN_ORG_MEMBER = 'That manager is no longer in your organization — pick another.';   // the manager's own words since §0.407
 const NAMES_ITSELF = 'A member cannot name itself.';
 const NOT_AN_ID = 'A link must name a record by its id.';
 

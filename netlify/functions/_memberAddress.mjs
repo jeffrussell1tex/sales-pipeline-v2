@@ -11,6 +11,11 @@ import { erasedEmailsOf, activeAddressesOf } from '../../src/utils/backupRestore
 import { erasedMemberWords } from '../../src/utils/dsrRules.js';
 
 export const EMAIL_TAKEN = 'A user with that email address already exists in this organization. Please use a different email.';
+// A joined member's address is the one they sign in with, changed in Clerk alone (state §0.407; Jeff, 15 Dec, Q52: "A").
+export const EMAIL_IS_SIGN_IN = 'Your email address is the one you sign in with, so it is not changed here. Reload the page, then press “Change sign-in email” in your profile.';
+export const EMAIL_IS_THEIRS = 'This member signs in with their email address, so only they can change it: in their profile, with “Change sign-in email”.';
+// Whether a save names an address other than the one the row holds, its capitals aside.
+export const namesNewEmail = (data, held) => 'email' in data && String(data.email ?? '').trim().toLowerCase() !== String(held ?? '').trim().toLowerCase();
 
 export const erasedAddresses = async (orgId) => erasedEmailsOf(await db
     .select({ type: dsrQueue.type, status: dsrQueue.status, subject: dsrQueue.subject }).from(dsrQueue)

@@ -143,7 +143,8 @@ test('the member profile page (Settings → Users) sends what it edits — never
     const s = code(read('src/Tabs/settings/people/UsersDetail.jsx'));
     const profile = between(s, 'const UserProfilePage = ', 'export const UsersDetail = ');
     // Only what changed (state §0.211): the body is the page's changed fields (memberSave.js), never the form.
-    order(between(profile, '    const handleSave = async () => {', '\n    };'),
+    // Moved in §0.407: the save's body is sendSave; handleSave runs one of them at a time.
+    order(between(profile, '    const sendSave = async ({ user, form, listOwed, settings }) => {', '\n    };'),
         'const changes = memberChanges(user, form);',
         'const toSave = { id: user.id, ...changes };',
         "body:JSON.stringify(toSave) });");

@@ -416,7 +416,7 @@ test('the screens: the profile panel sends what changed, shows a refusal and tak
     assert.ok(profile.includes('    const handleChange = (field, val) => setForm(prev => ({ ...prev, [field]: val }));'));
     assert.ok(code(read('src/utils/memberSave.js')).includes("    if ('name' in out) { out.firstName = null; out.lastName = null; }"),
         'REGRESSION (Jeff: "Yes, Full name wins"): an edited Full name loses to the stored First/Last');
-    assert.ok(profile.includes("        if (!String(form.name ?? '').trim()) { setError('A member needs a name.'); return; }"));
+    assert.ok(profile.includes("        if (!String(form.name ?? '').trim()) { setError('A member needs a name.'); throw new Error('A member needs a name.'); }"));   // moved in §0.407: thrown, so the leave guard stays
     // The page holds the member as stored, and the roster on screen takes the stored row — the name as trimmed.
     order(profile,
         'body:JSON.stringify(toSave) });',
@@ -424,7 +424,7 @@ test('the screens: the profile panel sends what changed, shows a refusal and tak
         // The ok check before the body, a refusal in the server's words (docs/design/refusal-sweep Part 12).
         // Moved in §0.264 (the unknown-save rule, Part 5): thrown with whether it is the server's own refusal — the catch
         // says any other answer may have saved the profile.
-        'if (!resp.ok) { const r = await writeRefusalOf(resp); if (!stillOrg(askedOrg)) return; throw refusalError(r.words, r.heard); }',
+        'if (!resp.ok) { const r = await writeRefusalOf(resp); if (!stillOrg(askedOrg)) return; refused = r.heard ? r.body?.field : null; throw refusalError(r.words, r.heard); }',
         'const stored = await resp.json().catch(() => null);',
         'if (!stillOrg(askedOrg)) return;',
         'row = stored?.user || { ...user, ...toSave };',

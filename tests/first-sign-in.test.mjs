@@ -14,7 +14,7 @@ const G = globalThis.__gates;
 const lib = await import(new URL('netlify/functions/_lib.mjs', ROOT).href);
 const ROW = { id: 'usr_me', clerkUserId: 'user_me', orgId: 'org_a', name: 'New Member', email: 'new@test.local', role: 'User', active: true, profile: { status: 'Active' } };
 const INVITED = { ...ROW, clerkUserId: null, active: false, profile: { status: 'Invited' } };
-const CLERK = { id: 'user_me', firstName: 'New', lastName: 'Member', emailAddresses: [{ emailAddress: 'new@test.local' }] };
+const CLERK = { id: 'user_me', firstName: 'New', lastName: 'Member', emailAddresses: [{ emailAddress: 'new@test.local', verification: { status: 'verified' } }] };
 
 // users?me=true, the users table's selects answered in turn (the last for every one after), its writes as given.
 const signIn = async (selects, writes = () => [ROW]) => {
@@ -51,7 +51,8 @@ test('no row, no joining: another sign-in holds the address, or the row is turne
     const none = await signIn([[], THEIRS, [], THEIRS], () => []);   // by Clerk id, by address; then again as a row would be made
     // Stopped and told why since §0.406 (Jeff, 15 Dec, Q49: "A") — they were answered no profile, and used the app as a rep of nobody.
     assert.deepEqual([none.status, none.body.code, 'joined' in none.body], [403, 'addressTaken', false], 'another identity holds the address');
-    assert.match(none.body.error, /belongs to another sign-in in this organization\. Ask an Admin/);
+    // Moved in §0.407: no Admin changes a joined member's address; a Sync or removing them frees it.
+    assert.match(none.body.error, /belongs to another sign-in in this organization\. Ask an Admin of the organization to press “Sync from Clerk”/);
     const off = await signIn([[], [{ ...INVITED, profile: { status: 'Deactivated' } }]], () => [{ ...ROW, active: false, profile: { status: 'Deactivated' } }]);
     assert.deepEqual([off.status, off.body.code, 'joined' in off.body], [403, 'deactivated', false]);
 });
@@ -96,7 +97,7 @@ const onRoster = async (f, r, { roster = [], erasures = [], clerk = () => ({ dat
     try { await ask(async (e, c) => (res = await handler(e, c)), f, { ...r, rows }, role); } finally { delete G.sql; delete G.clerkCall; }
     return { status: res.statusCode, body: JSON.parse(res.body), wrote, linkedId, calls: calls.map(([n]) => n), asked: calls };
 };
-const signsIn = (email, more = {}) => (name) => (name === 'getUser' ? { id: 'user_me', emailAddresses: [{ emailAddress: email }], ...more } : { data: [] });
+const signsIn = (email, more = {}) => (name) => (name === 'getUser' ? { id: 'user_me', emailAddresses: [{ emailAddress: email, verification: { status: 'verified' } }], ...more } : { data: [] });
 const ME_GET = { method: 'GET', qs: { me: 'true' } };
 const invite = (...invites) => ({ method: 'POST', qs: {}, body: { action: 'invite', invites } });
 const save = (body, qs = {}) => ({ method: 'PUT', qs, body });
@@ -118,13 +119,14 @@ test('an address is one member\'s whatever its capitals: the sign-in links their
     assert.equal(both.linkedId, 'usr_low', 'two unlinked: the exact spelling first');
     G.sql = true;   // and a row provisioned elsewhere (ensureRosterRow) reads any case too
     G.rows = (op) => { assert.notEqual(op.kind, 'insert', 'REGRESSION: a second row for the person'); return op.table === 'users' && !/"clerk_user_id" = /.test(op.sql().text) ? [PAT] : []; };
-    try { assert.equal((await lib.ensureRosterRow({ clerkUserId: 'user_me', orgId: 'org_a', clerkUser: { id: 'user_me', emailAddresses: [{ emailAddress: 'pat@x.test' }] } })).id, 'usr_pat'); } finally { delete G.sql; delete G.rows; }
+    try { assert.equal((await lib.ensureRosterRow({ clerkUserId: 'user_me', orgId: 'org_a', clerkUser: { id: 'user_me', emailAddresses: [{ emailAddress: 'pat@x.test', verification: { status: 'verified' } }] } })).id, 'usr_pat'); } finally { delete G.sql; delete G.rows; }
     const again = await onRoster('users', { method: 'POST', qs: {}, body: { name: 'P', email: 'pat@x.test' } }, { roster: [PAT] });
     assert.deepEqual([again.status, again.body.field, again.wrote], [409, 'email', []]);
     // A save names another member's address, in any case: refused; their own again is not, though a second row has it.
-    const SAM = joined('usr_sam', 'sam@x.test'), taken = { roster: [PAT, SAM] };
-    for (const x of [await onRoster('users', save({ id: 'usr_sam', email: 'pat@x.test' }), taken), await onRoster('users', save({ id: 'usr_sam', email: 'PAT@x.test' }, { me: 'true' }), { roster: [{ ...SAM, clerkUserId: 'user_me' }, PAT] }, 'User')]) {
-        assert.deepEqual([x.status, x.body.field, x.wrote], [409, 'email', []], 'REGRESSION: a save makes two members of one address');
+    // Moved in §0.407: an Admin names an address only for one who has not joined, a member the one Clerk signs them in with.
+    const SAM = person('usr_sam', 'sam@x.test'), MINE = { roster: [{ ...SAM, clerkUserId: 'user_me' }, PAT], clerk: signsIn('Pat@x.test') };
+    for (const x of [await onRoster('users', save({ id: 'usr_sam', email: 'pat@x.test' }), { roster: [PAT, SAM] }), await onRoster('users', save({ id: 'usr_sam', email: 'PAT@x.test' }, { me: 'true' }), MINE, 'User')]) {
+        assert.deepEqual([x.status, x.body.field, /already exists/.test(x.body.error), x.wrote], [409, 'email', true, []], 'REGRESSION: a save makes two members of one address');
     }
     assert.equal((await onRoster('users', save({ id: 'usr_pat', email: 'pat@x.test', title: 'Rep' }), { roster: [PAT, joined('usr_old', 'PAT@x.test')] })).status, 200);
     // Revoke reads the open invitation, never the joined member the same address names.
@@ -136,19 +138,19 @@ test('an address is one member\'s whatever its capitals: the sign-in links their
 
 test('no member at a completed erasure\'s address (Q48): added, invited, turned on, re-addressed or signing in — refused in words, nothing written or sent; a held address never asked', async () => {
     const erasures = [ERASURE], words = /^jane@example\.com is covered by a completed erasure request/;
-    const refused = async (what, r, roster = [], field = 'email', role = 'Admin') => {
-        const x = await onRoster('users', r, { roster, erasures }, role);
+    const refused = async (what, r, roster = [], field = 'email', role = 'Admin', clerk = undefined) => {
+        const x = await onRoster('users', r, { roster, erasures, ...(clerk ? { clerk } : {}) }, role);
         assert.deepEqual([x.status, x.body.field, x.wrote], [409, field, []], what);
         assert.match(x.body.error, words, what);
-        assert.notEqual((await onRoster('users', r, { roster }, role)).status, 409, `${what}: with no erasure it is taken`);
+        assert.notEqual((await onRoster('users', r, { roster, ...(clerk ? { clerk } : {}) }, role)).status, 409, `${what}: with no erasure it is taken`);
     };
     const ANN = joined('usr_ann', 'ann@x.test'), OFF = joined('usr_jane', 'jane@example.com', { active: false, profile: { status: 'Deactivated' } });
     await refused('a create', { method: 'POST', qs: {}, body: { name: 'Jane', email: 'JANE@example.com' } });
-    await refused('a new email', save({ id: 'usr_ann', email: 'jane@example.com' }), [ANN]);
+    await refused('a new email', save({ id: 'usr_ann', email: 'jane@example.com' }), [person('usr_ann', 'ann@x.test')]);   // one not joined: a joined member's is Clerk's (§0.407)
     await refused('a new personal email', save({ id: 'usr_ann', personalEmail: 'jane@example.com' }), [ANN], 'personalEmail');
     await refused('a Reactivate', save({ id: 'usr_jane', active: true }), [OFF]);
     await refused('a Reactivate, by the personal email', save({ id: 'usr_ann', active: true }), [{ ...ANN, active: false, profile: { status: 'Deactivated', personalEmail: 'jane@example.com' } }]);
-    await refused('their own save', save({ id: 'usr_ann', email: 'jane@example.com' }, { me: 'true' }), [{ ...ANN, clerkUserId: 'user_me' }], 'email', 'User');
+    await refused('their own save', save({ id: 'usr_ann', email: 'jane@example.com' }, { me: 'true' }), [{ ...ANN, clerkUserId: 'user_me' }], 'email', 'User', signsIn('Jane@example.com'));
     for (const [r, access] of [[OFF, false], [joined('usr_jane', 'jane@example.com'), true]]) {   // `active` beside another field turns no one on
         const x = await onRoster('users', save({ id: 'usr_jane', active: true, title: 'Rep' }), { roster: [r], erasures });
         assert.deepEqual([x.status, 'active' in (x.wrote[0] || {}), x.body.user?.active], [200, false, access], 'REGRESSION: a save refused as the Reactivate it is not');
@@ -157,7 +159,7 @@ test('no member at a completed erasure\'s address (Q48): added, invited, turned 
     for (const body of [{ id: 'usr_jane', title: 'Rep' }, { id: 'usr_jane', email: 'jane@example.com', active: true, title: 'Rep' }, { id: 'usr_jane', active: false }]) {
         assert.equal((await onRoster('users', save(body), { roster: [OFF], erasures })).status, 200, JSON.stringify(body));
     }
-    assert.equal((await onRoster('users', save({ id: 'usr_ann', email: 'jane@example.com' }), { roster: [ANN], erasures: [{ ...ERASURE, status: 'in-progress' }] })).status, 200);
+    assert.equal((await onRoster('users', save({ id: 'usr_ann', email: 'jane@example.com' }), { roster: [person('usr_ann', 'ann@x.test')], erasures: [{ ...ERASURE, status: 'in-progress' }] })).status, 200);
     // An invitation, a resend too: refused before Clerk is asked; the other rows go.
     const sent = await onRoster('users', invite({ email: 'Jane@example.com' }, { email: 'new@x.test' }), { roster: [ANN], erasures });
     assert.deepEqual([sent.status, sent.body.errors.map((e) => [e.email, e.maybeSent]), sent.asked.filter(([n]) => n === 'createOrganizationInvitation').map(([, a]) => a.emailAddress)],
@@ -173,7 +175,7 @@ test('no member at a completed erasure\'s address (Q48): added, invited, turned 
     const added = await onRoster('users', ME_GET, { roster: [person('usr_jane', 'jane@example.com', { active: true, profile: {} })], erasures, clerk: signsIn('jane@example.com') }, 'User');
     assert.deepEqual([added.status, added.wrote.map((w) => w.clerkUserId)], [200, ['user_me']]);
     // Not read: nothing is written.
-    const down = await onRoster('users', save({ id: 'usr_ann', email: 'other@x.test' }), { roster: [ANN], fails: (op) => op.table === 'dsr_queue' });
+    const down = await onRoster('users', save({ id: 'usr_ann', email: 'other@x.test' }), { roster: [person('usr_ann', 'ann@x.test')], fails: (op) => op.table === 'dsr_queue' });
     assert.deepEqual([down.status, down.wrote], [500, []]);
 });
 
@@ -217,7 +219,7 @@ test('users-sync: a numbered name is no drift, Clerk\'s metadata fills no territ
     const clerk = (name, a) => {
         if (name === 'getOrganizationMembershipList') return { data: Object.keys(people).map((userId) => ({ id: `m_${userId}`, publicUserData: { userId } })) };
         const [firstName, lastName, email] = people[a];
-        return { id: a, firstName, lastName, emailAddresses: [{ emailAddress: email }], publicMetadata: { territory: 'Another org\'s', team: 'East' } };
+        return { id: a, firstName, lastName, emailAddresses: [{ emailAddress: email, verification: { status: 'verified' } }], publicMetadata: { territory: 'Another org\'s', team: 'East' } };
     };
     const roster = [joined('usr_a', 'a@x.test', { clerkUserId: 'user_a', name: 'Pat Smith' }), joined('usr_b', 'b@x.test', { clerkUserId: 'user_b', name: 'Pat Smith (2)' }), joined('usr_c', 'C@x.test', { clerkUserId: 'user_c', name: 'Cyrus New' })];
     const x = await onRoster('users-sync', { method: 'POST', qs: {} }, { roster, erasures: [ERASURE], clerk });
@@ -252,6 +254,8 @@ test('a person\'s address is the primary Clerk names, or another they have verif
     assert.deepEqual([covered.status, covered.body.code, covered.wrote], [403, 'erased', []], 'the address the invitation went to is the one asked');
     const unproven = await onRoster('users', ME_GET, { roster: [INV], clerk: at('e1', 'unverified') }, 'User');
     assert.ok(!unproven.wrote.some((w) => w.kind === 'update'), 'REGRESSION: an address nobody proved takes the invitation made to it');
+    const only = await onRoster('users', ME_GET, { roster: [INV], clerk: (name) => (name === 'getUser' ? { id: 'user_me', primaryEmailAddressId: null, emailAddresses: [{ id: 'e1', emailAddress: 'jane@new.test', verification: { status: 'unverified' } }] } : { data: [] }) }, 'User');
+    assert.ok(!only.wrote.some((w) => w.kind === 'update'), 'REGRESSION: the only address in the list, never verified, takes it');
     const sync = (roster) => onRoster('users-sync', { method: 'POST', qs: {} }, { roster, clerk: (name) => (name === 'getOrganizationMembershipList' ? { data: [{ id: 'm', publicUserData: { userId: 'user_me' } }] } : at('e2')('getUser')) });
     assert.deepEqual((await sync([])).wrote.map((w) => w.email), ['jane@new.test']);
     assert.deepEqual((await sync([person('usr_j', 'jane@example.com', { active: true, profile: {} })])).wrote.map((w) => [w.kind, w.clerkUserId]), [['update', 'user_me']], 'an unlinked row at another address of theirs is theirs');

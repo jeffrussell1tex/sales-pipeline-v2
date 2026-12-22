@@ -348,12 +348,12 @@ const freeNames = (fnSrc) => {
     return [...used].filter((n) => !declared.has(n) && !BUILTINS.has(n)).sort();
 };
 
-const SAVE = handlerOf(read(UD), 'UserProfilePage', 'handleSave');
+const SAVE = handlerOf(read(UD), 'UserProfilePage', 'sendSave');   // the save's body since §0.407: handleSave runs one at a time
 // Moved in §0.264 (the unknown-save rule, Part 5): readRefusal gone; the rule's helpers (maybeSaid, refusalError, unknownOf,
 // writeRefusalOf) read — handed in as the real ones.
-const SAVE_NAMES = ['TEAM_MOVE_CHANGED', 'TEAM_MOVE_CHANGED_UNREAD', 'clause', 'dbFetch', 'failureWords', 'form', 'formAfterSave', 'listOwed', 'maybeSaid', 'memberChanges',
+const SAVE_NAMES = ['TEAM_MOVE_CHANGED', 'TEAM_MOVE_CHANGED_UNREAD', 'clause', 'dbFetch', 'failureWords', 'formAfterSave', 'maybeSaid', 'memberChanges', 'now',
     'refusalError', 'requestOrg', 'revsAfter', 'roleChanged', 'setError', 'setForm', 'setListOwed', 'setMyProfile', 'setRoleNote', 'setSaved', 'setSaving',
-    'setSettings', 'setTimeout', 'setUser', 'settings', 'stillOrg', 'takeLatestSettings', 'teamsWithMemberOn', 'unknownOf', 'user', 'writeRefusalOf', 'writeSettings'];
+    'setSettings', 'setTimeout', 'setUser', 'stillOrg', 'takeLatestSettings', 'teamsWithMemberOn', 'unknownOf', 'writeRefusalOf', 'writeSettings'];
 
 // The server's answer to a member PUT, made up the way it builds one: the body laid over the stored row, the name
 // built from First and Last first (S2), the profile's userType the column's role.
@@ -411,11 +411,15 @@ const runSave = async ({ fn = SAVE, user, form, listOwed = null, teams = TEAMS, 
         setRoleNote: set('setRoleNote', 'roleNote'), setUser: set('setUser', 'user'), setForm: set('setForm', 'form'),
         setSettings: set('setSettings', 'settings'), setMyProfile: set('setMyProfile', 'me'), setListOwed: set('setListOwed', 'listOwed'),
         setTimeout: (_f, ms) => { timers.push(ms); },
+        now: { current: { user, form, listOwed, settings } },
     };
     const names = freeNames(fn);
     for (const n of names) assert.ok(n in scope, `the run hands in every name the function reads: ${n}`);
-    await new Function(...names, `return (${fn});`)(...names.map((n) => scope[n]))();
+    // Since §0.407 it is handed the member, and throws what did not land for the leave guard (member-page UP2).
+    let threw = null;
+    await new Function(...names, `return (${fn});`)(...names.map((n) => scope[n]))({ user, form, listOwed, settings }).catch((e) => { threw = e; });
     const named = (n) => sets.filter(([k]) => k === n).map(([, v]) => v);
+    if (fn === SAVE) assert.equal(!!threw, !!state.error, `it throws exactly when it says something did not land: ${threw?.message}`);
     return { calls, sets, state, timers, named, to: calls.map((c) => c.to) };
 };
 const SAID = (r) => r.named('setError').filter(Boolean);
@@ -820,11 +824,12 @@ test('S11 (P3, P5, P8, P12, P13) the page holds the member as stored, counts "Sa
     const page = between(code(read(UD)), 'const UserProfilePage = ', 'export const UsersDetail = ');
     // Since §0.222 the page is handed onRemoved too: a removal goes back to the list, saying what it has to say there.
     // Moved (§0.249, review fixes round 4 — U4): handed mfaFailed too, so its Security card names a read that failed.
-    once(page, ind(0, 'const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed }) => {'));
+    // Moved in §0.407: handed App's two slots for the leave guard.
+    once(page, ind(0, 'const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed, setSettingsDirty, settingsSaveRef }) => {'));
     once(page, ind(4, 'const { setSettings, showConfirm, setMyProfile } = useApp();'));
     once(page, ind(4, 'const [user, setUser]     = useState(opened);'));
     once(page, ind(4, 'const [listOwed, setListOwed] = useState(null);'));
-    const DIRTY = ind(4, 'const dirty = Object.keys(memberChanges(user, form)).length > 0 || roleChanged(user, form) || !!listOwed;');
+    const DIRTY = ind(4, 'const dirty = Object.keys(memberChanges(user, form)).length > 0 || roleChanged(user, form) || !!listOwed || saving;');   // a save out counts (§0.407)
     once(page, DIRTY);
     once(page, ind(4, 'const pickTeam = (id) => setForm(prev => ({ ...prev, ...teamPicked(teamOpts, id) }));'));
     once(page, ind(4, 'const teamOpts = teamOptions(settings.teams);'));
@@ -841,16 +846,16 @@ test('S11 (P3, P5, P8, P12, P13) the page holds the member as stored, counts "Sa
     once(page, ind(36, 'onPick={pickManager} inputStyle={inp} placeholder="Search Admins and Managers…" />'));
     assert.ok(!page.includes('value={form.manager'), 'REGRESSION (§0.212): the Manager box a list of names again');
     once(page, ind(36, '{terrHeld && <option value={form.territory} disabled>{terrHeld}</option>}'));
-    once(page, ind(20, "{dirty && <PeoplePriBtn onClick={handleSave} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}"));
+    once(page, ind(20, "{dirty && <PeoplePriBtn onClick={() => handleSave().catch(() => {})} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}"));
     assert.ok(!page.includes("'✓ Saved'"), 'the button leaves once nothing waits');
     // What landed, set once after the requests (guide §18b102 rule 5).
     once(page, ind(16, '...(row ? { users: (prev.users||[]).map(u => u.id === row.id ? { ...u, ...row } : u) } : {}),'));
     once(page, ind(8, 'if (row) setMyProfile(prev => (prev && prev.id === row.id ? { ...prev, ...row } : prev));'));
     once(page, ind(8, 'if (!stillOrg(askedOrg)) return;   // a request that failed after an org switch changes nothing here'));
-    const save = between(page, '    const handleSave = async () => {', '\n    };');
+    const save = between(page, '    const sendSave = async ({ user, form, listOwed, settings }) => {', '\n    };');
     // Moved in §0.264 (the unknown-save rule, Part 5): the catch says, by whether anything landed and whether its answer
     // proved nothing, the server's words, the may-have sentence about the step sent, or "not everything".
-    order(save, ind(8, '} catch (err) {'), ind(12, 'if (!(row || teamsNow)) missed.push(unknownOf(err) ? maybeSaid(subject, verb, why) : why);'),
+    order(save, ind(8, '} catch (err) {'), ind(12, 'else if (!(row || teamsNow)) missed.push(unknownOf(err) ? maybeSaid(subject, verb, why) : why);'),
         'else if (unknownOf(err)) missed.push(`Saved, but ${maybeSaid(\'the role\', \'changed\', clause(why))}. ',
         'else missed.push(`Saved, but not everything ', ind(8, '} finally { setSaving(false); }'),
         ind(8, 'if (!stillOrg(askedOrg)) return;'), ind(12, 'setUser(row);'));
@@ -861,7 +866,7 @@ test('S11 (P3, P5, P8, P12, P13) the page holds the member as stored, counts "Sa
     }
     // "Save changes", run: nothing waits after a save that landed; the role still waits after it was refused; a
     // list still owed waits too.
-    const dirty = new Function('user', 'form', 'listOwed', 'memberChanges', 'roleChanged', `return (${DIRTY.trim().slice('const dirty = '.length, -1)});`);
+    const dirty = new Function('user', 'form', 'listOwed', 'memberChanges', 'roleChanged', `const saving = false; return (${DIRTY.trim().slice('const dirty = '.length, -1)});`);
     const at = (r) => dirty(r.state.user, r.state.form, r.state.listOwed, memberChanges, roleChanged);
     assert.equal(at(await R1()), false, 'REGRESSION: Save changes counts the form against the member as opened');
     assert.equal(at(await R5()), true, 'the refused role waits');
@@ -885,7 +890,7 @@ const MANAGED_PUT = ind(16, 'const managed = await checkLinks(MANAGER_LINK, data
 const MANAGED_NEW = ind(16, 'const managed = await checkLinks(MANAGER_LINK, data, { id: clean.id, managerId: null }, orgId);');
 const PAIR_NAME = ind(16, "if ('manager' in data && !('managerId' in data) && !sameValue(data.manager, before?.profile?.manager)) clean.profile = { ...clean.profile, managerId: null };");
 const PAIR_ID = ind(16, "if ('managerId' in data && !('manager' in data) && !sameValue(data.managerId, before?.profile?.managerId)) clean.profile = { ...clean.profile, manager: null };");
-const MANAGED_REFUSED = ind(16, 'if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.error, field: managed.field }) };');
+const MANAGED_REFUSED = ind(16, 'if (managed.error) return { statusCode: managed.status, headers, body: JSON.stringify({ error: managed.status === 404 ? MANAGER_GONE : managed.error, field: managed.field }) };');
 
 test('S13 (P14) a member\'s manager is a link: a member of this org by id, never themselves, asked only where a write names one anew — the PUT and the create ask it after the team, and sanitize stores it', () => {
     const s = code(read(USERS_MJS));
@@ -993,7 +998,7 @@ test('S16 (P14, D15) the Manager box is a type-ahead of one pick at module scope
     once(box, ind(4, 'const { shown, more } = peopleMatching(options, query);'), 'the shared matcher (the search guard holds its "N more" line)');
     // Placed from the field, closed by a scroll or a resize but not by its own scrollbar or its field's own scroll, a press
     // in it keeping the focus.
-    once(box, ind(8, 'if (r) setPos({ ...popoverPlacement(r, { width: r.width, height: 220 }), width: r.width });'), 'placed from the field\'s rect');
+    once(box, ind(8, 'const next = { ...popoverPlacement(r, { width: r.width, height: 220 }), width: r.width };'), 'placed from the field\'s rect — at every drawing since §0.407 (member-page UP7)');
     once(box, ind(8, "window.addEventListener('scroll', close, true);"), 'REGRESSION: a scroll leaves the list where the field was');
     once(box, ind(8, "window.addEventListener('resize', close);"));
     once(box, ind(8, 'const close = (e) => { if (e && e.target instanceof Node && (e.target === fieldRef.current || (listRef.current && listRef.current.contains(e.target)))) return; setOpen(false); };'),
@@ -1009,7 +1014,7 @@ test('S16 (P14, D15) the Manager box is a type-ahead of one pick at module scope
     once(box, ind(20, "if (e.key === 'Enter' && open && shown[0]) { e.preventDefault(); pick(shown[0].id); }"));
     once(box, ind(12, '{open && pos && createPortal('), 'the list portaled — no ancestor clips or traps it');
     assert.ok(box.includes("position:'fixed'"), 'and fixed, from the field');
-    once(box, ind(12, "<button ref={chipRef} type=\"button\" onClick={() => { setRefocus(true); onPick(''); }} title={`Remove ${chosenName || 'the manager'}`}"),
+    once(box, ind(12, "<button ref={chipRef} type=\"button\" onClick={takeOff} title={`Remove ${chosenName || 'the manager'}`}"),
         "REGRESSION: the chip's × clears nothing");
     once(box, ind(4, 'if (chosenName || held) return ('), 'a chosen or held manager shows as a chip');
     once(box, ind(12, "<span style={{ color: held ? T.inkMuted : T.ink, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{held || chosenName}</span>"),
