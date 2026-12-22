@@ -8,11 +8,11 @@ import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
-import { StatusChip } from '../shared/ui.jsx';
 import { SPDrag } from './shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
 import { unarchived } from '../../../utils/pickLink.js';
+import { plural } from '../../../utils/plural.js';
 // A copy's name fits the account's segment column (state §0.335): the Settings save refuses a longer one named anew.
 import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 import { asHeld } from '../../../utils/columnFit.js';   // an account holds a longer tier's name cut (state §0.408)
@@ -23,14 +23,6 @@ const DEFAULT_ACCT_SEGMENTS = [
     { tier:'Enterprise', hex:'#7a5a3c', range:'$250M–$1B',    sla:'2h',  owner:'Enterprise',  count:42  },
     { tier:'Strategic',  hex:'#4d6b3d', range:'$1B+',         sla:'30m', owner:'Strategic',   count:11  },
     { tier:'Partner',    hex:'#3a5a7a', range:'n/a',          sla:'4h',  owner:'Channel',     count:18  },
-];
-
-const AUTO_CLASS_RULES = [
-    { when:'Annual revenue < $10M',      then:'SMB' },
-    { when:'Annual revenue $10M–$250M',  then:'Mid-Market' },
-    { when:'Annual revenue $250M–$1B',   then:'Enterprise' },
-    { when:'Annual revenue ≥ $1B',       then:'Strategic' },
-    { when:'Account type = Partner',     then:'Partner' },
 ];
 
 const BLANK_TIER = { tier:'', hex:'#7a6a48', range:'', sla:'', owner:'', count:0 };
@@ -144,7 +136,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
         <CategoryDetailChrome error={saveError}
             crumb="Account segments" title="Account segments"
             subtitle="Account segment tiers (SMB, Mid-market, Enterprise…)"
-            statusDetail={`${tiers.length} tiers`}
+            statusDetail={plural(tiers.length, 'tier')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
@@ -187,7 +179,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
                         </div>
                     )}
 
-                    <CSectionCard title="Tiers" description="Drag to reorder. Classification drives auto-assignment rules, SLA, and dashboard grouping.">
+                    <CSectionCard title="Tiers" description="The segments offered on an account. Revenue, SLA and Owning team are notes for your team: nothing in the app reads them.">
                         <div style={{ border:`1px solid ${T.border}`, borderRadius:T.r+2, overflow:'visible' }}>
                             {/* Header */}
                             <div style={{ display:'grid', gridTemplateColumns:'28px 1.3fr 140px 90px 70px 130px 28px', padding:'9px 14px', borderBottom:`1px solid ${T.border}`, background:T.surface2, gap:10, borderRadius:`${T.r+2}px ${T.r+2}px 0 0` }}>
@@ -253,12 +245,11 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
                                                     <div onClick={e => e.stopPropagation()}
                                                         style={{ position:'absolute', right:0, bottom:'100%', marginBottom:4, zIndex:400, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+2, boxShadow:'0 4px 16px rgba(42,38,34,0.12)', minWidth:200 }}>
                                                         {[
-                                                            { label:'Edit tier', action: () => { setEditingTierIdx(i); setEditingTierVal({}); setOpenTierKebab(null); } },
+                                                            { label:'Edit tier', note:'Accounts keep the name they hold', action: () => { setEditingTierIdx(i); setEditingTierVal({}); setOpenTierKebab(null); } },
                                                             { label:'Duplicate',  action: () => handleDuplicateTier(i) },
                                                             // It opened nothing since 85cc230 (7 May): no screen reads the deep filter (state §0.210; Jeff, 18 Oct:
                                                             // "Grey it out"). Making it work is filed as its own feature (OPEN_ITEMS §4.3).
                                                             { label:'View accounts', note:'Not available yet', disabled:true, action: () => setOpenTierKebab(null) },
-                                                            { label:'Where this is used', note: AUTO_CLASS_RULES.filter(r => r.then === t.tier).length > 0 ? `${AUTO_CLASS_RULES.filter(r => r.then === t.tier).length} auto-classification rule${AUTO_CLASS_RULES.filter(r => r.then === t.tier).length!==1?'s':''}` : 'No rules reference this tier', action: () => setOpenTierKebab(null) },
                                                             { label:'Delete', danger:true, action: () => handleDeleteTier(i) },
                                                         ].map((item, mi) => (
                                                             <button key={mi} onClick={item.action} disabled={item.disabled}
@@ -277,20 +268,6 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
                                 </div>
                             ))}
                         </div>
-                    </CSectionCard>
-
-                    <CSectionCard title="Auto-classification" description="Rules that assign a tier when an account is created or revenue changes.">
-                        {AUTO_CLASS_RULES.map((r,i) => (
-                            <div key={i} style={{ padding:'10px 0', borderBottom: i<AUTO_CLASS_RULES.length-1 ? `1px solid ${T.border}` : 'none', display:'flex', gap:14, alignItems:'center' }}>
-                                <div style={{ flex:1, fontSize:12.5, color:T.ink, fontFamily:T.sans }}>
-                                    <span style={{ color:T.inkMuted }}>When</span> <b>{r.when}</b>
-                                    <span style={{ color:T.inkMuted }}> → tag as </span>
-                                    <b style={{ color:T.goldInk }}>{r.then}</b>
-                                </div>
-                                <StatusChip status="ok" detail="Active" small/>
-                                <span style={{ fontSize:11, color:T.goldInk, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>Edit</span>
-                            </div>
-                        ))}
                     </CSectionCard>
                 </div>
 
@@ -313,7 +290,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
                                 </div>
                             ))}
                             <div style={{ marginTop:10, paddingTop:8, borderTop:`1px solid ${T.border}`, fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>
-                                {categorized} of {topLevelCount} accounts assigned a segment
+                                {categorized} of {plural(topLevelCount, 'account')} assigned a segment
                             </div>
                         </CSectionCard>
                     </div>

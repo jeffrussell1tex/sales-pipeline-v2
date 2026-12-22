@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { painPointGroups, painPointCount, LOOSE_PAIN_POINTS } from '../src/utils/painPoints.js';
+import { painPointGroups, painPointCount, painPointLibrary, painPointReader, painPointUse, LOOSE_PAIN_POINTS } from '../src/utils/painPoints.js';
 import { DEFAULT_SETTINGS } from '../src/utils/settingsDefaults.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -80,14 +80,14 @@ const walk = (dir, rel = 'src') => readdirSync(dir).flatMap((n) => {
     return /\.(jsx?|mjs)$/.test(n) ? [r] : [];
 });
 const READS = /settings\s*\??\.\s*painPoints\b/g;
-const THROUGH = /\b(painPointGroups|painPointCount)\(\s*settings\s*\??\.\s*painPoints\s*\)/g;
+const THROUGH = /\b(painPointGroups|painPointCount|painPointLibrary)\(\s*settings\s*\??\.\s*painPoints\s*\)/g;
 // Reads the dotted pattern cannot see: the key taken by name in brackets, or destructured out of the settings.
 const OTHER_READS = [/\[\s*['"`]painPoints['"`]\s*\]/g, /\{[^{}]*\bpainPoints\b[^{}]*\}\s*=\s*[^;\n]*\bsettings\b/g];
 // A source's reads of `settings.painPoints` that do not go through the one rule.
 const unguarded = (src) => (code(src).match(READS) || []).length - (code(src).match(THROUGH) || []).length
     + OTHER_READS.reduce((n, re) => n + (code(src).match(re) || []).length, 0);
 
-test('THE GUARD: no screen reads settings.painPoints but through painPointGroups or painPointCount', () => {
+test('THE GUARD: no screen reads settings.painPoints but through painPointGroups, painPointCount or painPointLibrary', () => {
     const readers = {};
     for (const f of walk(SRC)) {
         const s = read(f);
@@ -107,6 +107,7 @@ test('THE GUARD sees what it is for, on made-up sources', () => {
     assert.equal(unguarded('const saved = settings?.painPoints?.length ? settings.painPoints : D;'), 2);
     assert.equal(unguarded('const g = painPointGroups(settings?.painPoints);'), 0);
     assert.equal(unguarded('const n = painPointCount( settings.painPoints );'), 0);
+    assert.equal(unguarded('const g = painPointLibrary(settings?.painPoints);'), 0);
     assert.equal(unguarded('const raw = settings?.painPoints; const g = painPointGroups(raw);'), 1);
     assert.equal(unguarded('// settings.painPoints is grouped\nconst g = painPointGroups(settings?.painPoints);'), 0, 'a comment is not a read');
     assert.equal(unguarded('setSettings(prev => ({ ...prev, painPoints: groups }));'), 0, 'a write is not a read');
@@ -116,20 +117,34 @@ test('THE GUARD sees what it is for, on made-up sources', () => {
     assert.equal(unguarded("const { painPoints } = formData; const x = deal['stage'];"), 0, "a deal's own field is not the library");
 });
 
-test('the readers, each as it reads: the panel falls back to its own categories only when the library holds none', () => {
-    const panel = code(read('src/Tabs/settings/salesProcess/PainPointsDetail.jsx'));
-    assert.equal(count(panel, 'const stored   = painPointGroups(settings?.painPoints);'), 1);
-    assert.equal(count(panel, 'const saved    = stored.length ? stored : DEFAULT_PAIN_POINTS;'), 1, 'REGRESSION: the panel reads around what the library holds');
-    const cards = code(read('src/utils/settingsCards.js'));
-    assert.equal(count(cards, "statusDetail = countOrNull(painPointCount(settings?.painPoints), 'pain point');"), 1, 'REGRESSION: the card counts categories, not pain points');
-    const modal = code(read('src/components/modals/OpportunityModal.jsx'));
-    assert.equal(count(modal, 'const configured = painPointGroups(settings?.painPoints);'), 1);
-    const I = ' '.repeat(44);
-    assert.equal(count(modal, [
-        'const groups = configured.length',
-        I + '    ? configured',
-        I + "    : [{ cat: 'Pain Points', items: ['High Turnover', 'Scheduling Complexity', 'Compliance Issues', 'Manual Processes', 'Poor Visibility'] }];",
-    ].join('\n')), 1, 'REGRESSION: the deal window offers its own list though the library holds names, or offers none');
+// What each screen draws of it: tests/settings-words.test.mjs SW3-SW6, SW12.
+test('the panel and the deal window draw one library: the org\'s own, else the app\'s seven', () => {
+    const app = [{ cat: LOOSE_PAIN_POINTS, items: DEFAULT_SETTINGS.painPoints }];
+    for (const none of [undefined, null, [], {}, 'x', [''], [null, 7]]) assert.deepEqual(painPointLibrary(none), app, JSON.stringify(none));
+    assert.deepEqual(painPointLibrary([{ cat: 'Cost', items: [] }]), [{ cat: 'Cost', items: [] }], 'a category with none left is the org\'s own library, never the app\'s back');
+    assert.deepEqual(painPointLibrary(['A']), [{ cat: LOOSE_PAIN_POINTS, items: ['A'] }]);
+    painPointLibrary([])[0].items.push('Edited');
+    assert.ok(!DEFAULT_SETTINGS.painPoints.includes('Edited'), 'a copy: a draft never edits the default');
+});
+
+test('a deal\'s text read back into its names: a library name holding a comma whole, the longest first; anything else ends at the next', () => {
+    const readBy = painPointReader([{ cat: 'Cost', items: ['Slow, late', 'Slow, late, wrong', 'Price', 'No,space'] }]);
+    for (const [text, names] of [
+        ['Price', ['Price']], ['Slow, late, Price', ['Slow, late', 'Price']], ['Slow, late, wrong, Price', ['Slow, late, wrong', 'Price']], ['Price, SLOW, LATE', ['Price', 'SLOW, LATE']],
+        ['Slow, later', ['Slow', 'later']], ['Very Slow, late', ['Very Slow', 'late']], ['No,space, x', ['No,space', 'x']], ['Old name, Price', ['Old name', 'Price']], [', Price, ', ['Price']], ['', []], [null, []], [7, []],
+    ]) assert.deepEqual(readBy(text), names, String(text));
+    assert.deepEqual(painPointReader([])('A, B'), ['A', 'B']);
+});
+
+test('the count is of this org\'s open deals, each name once a deal in any case, the most named first; a name the library lost is counted in the deal\'s words', () => {
+    const library = [{ cat: 'Cost', items: ['Price', 'Fees '] }];
+    const deal = (painPoints, more = {}) => ({ orgId: 'org_a', stage: 'Proposal', painPoints, ...more });
+    const use = (deals) => painPointUse(deals, { orgId: 'org_a', library });
+    assert.deepEqual(use([deal('price, PRICE, Gone'), deal('Price, fees', { pipelineId: 'p2' }), deal('gone'), deal('Zed'), deal('Price', { stage: 'Closed Lost' }), deal('Price', { stage: 'Closed Won' }), deal('Price', { orgId: 'org_b' }), deal(null)]),
+        [{ name: 'Gone', deals: 2 }, { name: 'Price', deals: 2 }, { name: 'Fees', deals: 1 }, { name: 'Zed', deals: 1 }]);
+    assert.deepEqual(use([deal('constructor, __proto__')]).map((x) => [x.name, x.deals]), [['__proto__', 1], ['constructor', 1]]);
+    for (const none of [null, undefined, []]) assert.deepEqual(use(none), []);
+    assert.deepEqual(painPointUse([deal('Price', { orgId: undefined })], { orgId: undefined, library }), [], 'no org, no deals');
 });
 
 test('the suites: this file is graded by the harness', () => {

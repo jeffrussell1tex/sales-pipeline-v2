@@ -12,6 +12,7 @@ import { CSectionCard } from '../shared/form.jsx';
 import { SPDrag } from './shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
+import { plural } from '../../../utils/plural.js';
 import { unarchived } from '../../../utils/pickLink.js';
 import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 
@@ -197,7 +198,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
         <CategoryDetailChrome error={saveError}
             crumb="Industries" title="Industries"
             subtitle="Primary and sub-industry taxonomy"
-            statusDetail={`${industries.length} industries · ${totalSubs} sub-types`}
+            statusDetail={`${plural(industries.length, 'industry')} · ${plural(totalSubs, 'sub-type')}`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
@@ -211,7 +212,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
             <div style={{ display:'grid', gridTemplateColumns:'1fr 340px', gap:20 }}>
                 {/* Left */}
                 <div>
-                    <CSectionCard title="Industry taxonomy" description="Two-level taxonomy. Primary industries are required on every Account; sub-industries are optional.">
+                    <CSectionCard title="Industry taxonomy" description={`Primary industries are suggested as an account’s Industry is typed; none is required. An account that holds a sub-industry counts under its primary.${settings?.industries?.length ? '' : ' These are examples until you save a list of your own; until then an account is offered the app’s own list.'}`}>
                         {/* Add industry form */}
                         {showAddInd && (
                             <div style={{ display:'flex', gap:8, marginBottom:12 }}>
@@ -248,7 +249,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
                                                 </div>
                                             )}
 
-                                            <span style={{ fontSize:11, color:T.inkMuted, marginRight:10, fontFamily:T.sans }}>{ind.subs.length} sub-types</span>
+                                            <span style={{ fontSize:11, color:T.inkMuted, marginRight:10, fontFamily:T.sans }}>{plural(ind.subs.length, 'sub-type')}</span>
 
 
                                             {/* Kebab */}
@@ -271,7 +272,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
 
                                                         {/* Edit */}
                                                         {[
-                                                            { label:'Edit industry', sub:'Name, description, color', action:() => { setRenamingInd(ind.k); setRenameIndVal(ind.k); setOpenIndKebab(null); } },
+                                                            { label:'Edit industry', sub:'Rename it. Accounts keep the name they hold', action:() => { setRenamingInd(ind.k); setRenameIndVal(ind.k); setOpenIndKebab(null); } },
                                                             { label:'Duplicate', sub:'Clone with sub-types', action:() => handleDuplicateInd(ind) },
                                                             { label:'Move…', sub:'Drag the handle to reorder', action:() => setOpenIndKebab(null), muted:true },
                                                         ].map((item,mi) => (
@@ -290,7 +291,6 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
                                                             { label:'Insert industry above', sub:`New industry above ${ind.k}`, action:() => handleInsertAbove(i) },
                                                             { label:'Insert industry below', sub:`New industry below ${ind.k}`, action:() => handleInsertBelow(i) },
                                                             { label:'Add sub-industry…', sub:`Add a sub-type to ${ind.k}`, action:() => { setAddingSubTo(ind.k); setNewSub(''); setExpanded(p => ({ ...p, [ind.k]: true })); setOpenIndKebab(null); } },
-                                                            { label:'Merge into another…', sub:'Move sub-types and accounts', action:() => setOpenIndKebab(null), muted:true },
                                                         ].map((item,mi) => (
                                                             <button key={mi} onClick={item.action}
                                                                 style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', cursor: item.muted ? 'default' : 'pointer', fontFamily:T.sans }}
@@ -305,8 +305,6 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
                                                         <div style={{ padding:'5px 14px 3px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', borderTop:`1px solid ${T.border}`, background:T.surface2, fontFamily:T.sans }}>Apply to accounts</div>
                                                         {[
                                                             { label:'View accounts', sub:'Not available yet', action:() => setOpenIndKebab(null), muted:true },
-                                                            { label:'Reassign accounts…', sub:'Move accounts to another industry', action:() => setOpenIndKebab(null), muted:true },
-                                                            { label:'Re-run auto-tagging', sub:'From company name + website', action:() => setOpenIndKebab(null), muted:true },
                                                         ].map((item,mi) => (
                                                             <button key={mi} onClick={item.action}
                                                                 style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', cursor: item.muted ? 'default' : 'pointer', fontFamily:T.sans }}
@@ -323,15 +321,15 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
                                                             style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', cursor:'pointer', fontFamily:T.sans }}
                                                             onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                                             onMouseLeave={e => e.currentTarget.style.background = 'none'}>
-                                                            <div style={{ fontSize:13, color:T.ink }}>{ind.hidden ? 'Show for new accounts' : 'Hide from new accounts'}</div>
-                                                            <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>Existing accounts keep this tag</div>
+                                                            <div style={{ fontSize:13, color:T.ink }}>{ind.hidden ? 'Suggest on accounts' : 'Stop suggesting'}</div>
+                                                            <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>Accounts that have it keep it</div>
                                                         </button>
                                                         <button onClick={() => handleDeleteInd(ind.k)}
                                                             style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', cursor:'pointer', fontFamily:T.sans }}
                                                             onMouseEnter={e => e.currentTarget.style.background = 'rgba(156,58,46,0.06)'}
                                                             onMouseLeave={e => e.currentTarget.style.background = 'none'}>
                                                             <div style={{ fontSize:13, color:T.danger }}>Delete industry</div>
-                                                            <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>Removes tag from all accounts</div>
+                                                            <div style={{ fontSize:11, color:T.inkMuted, marginTop:2 }}>No longer suggested. Accounts that have it keep it</div>
                                                         </button>
                                                     </div>
                                                 , document.body)}
@@ -388,7 +386,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
                                 );
                             })}
                             <div style={{ marginTop:10, paddingTop:8, borderTop:`1px solid ${T.border}`, fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>
-                                {categorized} of {topLevelCount} accounts matched to a primary industry
+                                {categorized} of {plural(topLevelCount, 'account')} matched to a primary industry
                             </div>
                         </CSectionCard>
                     </div>

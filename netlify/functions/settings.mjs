@@ -37,6 +37,7 @@ import { spiffsRefused } from '../../src/utils/spiffClaims.js';
 import { commissionTiersRefused, kpiThresholdsRefused, benchmarksRefused } from '../../src/utils/settingsNumbers.js';
 // The territory rules and lead scoring's rules are lists of rules (state §0.409).
 import { ruleListsRefused } from '../../src/utils/ruleLists.js';
+import { painPointsRefused } from '../../src/utils/painPoints.js';
 // The AI models an Admin may choose and who may ask Claude (state §0.238): a value named anew is on the list.
 import { aiSettingsRefused } from '../../src/utils/aiModels.js';
 import { pipelinesRefused, removedPipelines, inUseWords } from '../../src/utils/pipelines.js';
@@ -402,6 +403,10 @@ const handle = async (event, retry) => {
             // Settings save"): refused naming the list, nothing written; a name the stored list holds stands, its copies cut.
             const listNamed = listNamesRefused(data, existingExtra);
             if (listNamed) return { statusCode: listNamed.status, headers, body: JSON.stringify({ error: listNamed.error, field: listNamed.field }) };
+            // A pain point named anew that would read as two on a deal (state §0.413): refused naming it, nothing written; one
+            // the stored library holds stands.
+            const painNamed = 'painPoints' in data ? painPointsRefused(data.painPoints, existingExtra.painPoints ?? existing[0]?.painPoints) : null;
+            if (painNamed) return { statusCode: painNamed.status, headers, body: JSON.stringify({ error: painNamed.error, field: painNamed.field }) };
             // A SPIFF's amount, a commission tier's, a KPI's or a benchmark's figures the save names anew (state §0.409): refused
             // naming the row, nothing written; one this org's stored list holds stands. A key not sent asks nothing.
             const figures = spiffsRefused(data.spiffs, existingExtra.spiffs) || commissionTiersRefused(data.quotaData, existingExtra.quotaData)

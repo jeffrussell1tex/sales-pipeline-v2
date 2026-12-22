@@ -316,7 +316,7 @@ const FORMS = [
     ['salesProcess/IndustriesDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Edit industry'); }, at: (s) => holding(s, 'Mining'), was: 'Mining' }],
     ['salesProcess/KPIThresholdsDetail', { opens: (s) => press(s, '+ New KPI'), at: (s) => box(s, 'e.g. Emails per deal') }],
     ['salesProcess/LeadConversionDetail', { at: (s) => box(s, 'Add a source (e.g. Conference)…') }],
-    ['salesProcess/PainPointsDetail', { opens: (s) => press(s, '+ New pain point'), at: (s) => box(s, 'Category name…') }],
+    ['salesProcess/PainPointsDetail', { opens: (s) => press(s, '+ New category'), at: (s) => box(s, 'Category name…') }],
     ['salesProcess/PainPointsDetail', { opens: (s) => press(s, '+ Add'), at: (s) => box(s, 'Pain point description…') }],
     ['salesProcess/PipelinesDetail', { opens: (s) => press(s, '+ New pipeline'), at: (s) => box(s, 'e.g. Partner deals'), shut: 'Cancel' }],
     ['salesProcess/PipelinesDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Rename'); }, at: (s) => holding(s, 'New Business'), was: 'New Business', shut: 'Cancel' }],

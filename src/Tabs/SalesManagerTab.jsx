@@ -492,7 +492,7 @@ function ForecastTab({ lines, say, commitHasEstimates, card, cardHdr, eyebrow, r
 // every deal ever (state §0.80), and never another year's plan (§0.203).
 function AdminTab({ cardWords, closeWords, card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
                    planYear, setQuotaYear, thisYear, breakdown, fiscalStart, settingsLoaded,
-                   quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending, claimLines, say }) {
+                   quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending, claimLines, say, claimFilter, setClaimFilter }) {
     // The territories a rep stands in (state §0.351; DESIGN.md Q9 A — Jeff, 13 Dec: "List, then name", "Under every list"):
     // every territory whose own list holds them, else the one named on their profile (teamMembership.js). A rep on two
     // lists is drawn in both groups — each group's header counts them, the board's total once. Every place below reads
@@ -898,10 +898,10 @@ function AdminTab({ cardWords, closeWords, card, cardHdr, currentUser, eyebrow, 
                 </div>
                 <div style={{ display:'flex', gap:4 }}>
                     {['all','pending','approved','rejected','paid'].map(s => (
-                        <button key={s} onClick={()=>setSettings(prev=>({...prev,_spiffClaimFilter:s}))}
+                        <button key={s} onClick={() => setClaimFilter(s)}
                             style={{ padding:'2px 8px', borderRadius:999, border:'none', cursor:'pointer', fontSize:9, fontWeight:700, fontFamily:T.sans,
-                                background:(settings._spiffClaimFilter||'pending')===s?T.ink:T.surface2,
-                                color:(settings._spiffClaimFilter||'pending')===s?T.surface:T.inkMid }}>
+                                background:claimFilter===s?T.ink:T.surface2,
+                                color:claimFilter===s?T.surface:T.inkMid }}>
                             {s.charAt(0).toUpperCase()+s.slice(1)}
                         </button>
                     ))}
@@ -910,7 +910,7 @@ function AdminTab({ cardWords, closeWords, card, cardHdr, currentUser, eyebrow, 
             <div style={{ padding:'12px 16px' }}>
                 <RefusalLines lines={claimLines} say={say} />
                 {(() => {
-                    const filter = settings._spiffClaimFilter||'pending';
+                    const filter = claimFilter;
                     const filtered = spiffClaims.filter(c=>claimInView(c)&&(filter==='all'||c.status===filter)).sort((a,b)=>new Date(b.claimedAt)-new Date(a.claimedAt));
                     if (!filtered.length) return <div style={{ textAlign:'center', padding:'1.5rem', color:T.inkMuted, fontSize:11, background:T.surface2, borderRadius:T.r, fontFamily:T.sans }}>No {filter==='all'?'':filter} claims.</div>;
                     return filtered.map((claim,ci) => (
@@ -1452,6 +1452,8 @@ export default function SalesManagerTab() {
 
     const isAdmin   = userRole === 'Admin';
     const [subTab, setSubTab] = useState(() => localStorage.getItem('tab:salesmgr:subTab') || 'forecast');
+    // The claims list's filter, this screen's own (state §0.413): it was kept on the app's settings.
+    const [claimFilter, setClaimFilter] = useState('pending');
 
     // Only an Admin or a Manager reaches this tab — App.jsx renders it for those
     // roles alone (state §0.173). It returned null here for any other role,
@@ -1601,6 +1603,7 @@ export default function SalesManagerTab() {
     useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setCardWords({}); setSaveState({ status: 'idle', msg: '' }); setSaid([]); }, [activeOrgId]);   // the messages too: they were the other org's (state §0.371)
     // and the board goes back to this year (state §0.203).
     useEffect(() => { setQuotaYear(null); }, [activeOrgId]);
+    useEffect(() => { setClaimFilter('pending'); }, [activeOrgId]);
 
     // One change on the board (quotaPlan.js editQuotaDraft): the yearly figure, a
     // period, or an even split. The first draft pins the year (state §0.203).
@@ -1916,7 +1919,7 @@ export default function SalesManagerTab() {
                 tiersDraft={tiersDraft} setTiersDraft={draftTiers} spiffsDraft={spiffsDraft} setSpiffsDraft={draftSpiffs}
                 saveQuotas={noted(saveQuotas)} quotaSending={quotaSending} cancelQuotas={cancelQuotas} saveCommission={noted(saveCommission)} cancelCommission={cancelCommission}
                 saveSpiffBoard={noted(saveSpiffBoard)} cancelSpiffBoard={cancelSpiffBoard} commissionSending={commissionSending} spiffsSending={spiffsSending}
-                saveState={saveState} cardWords={cardWords} closeWords={closeWords} claimLines={linesOn('admin')} say={say}
+                saveState={saveState} cardWords={cardWords} closeWords={closeWords} claimLines={linesOn('admin')} say={say} claimFilter={claimFilter} setClaimFilter={setClaimFilter}
                 setActiveTab={setActiveTab}
                 showConfirm={showConfirm} spiffClaims={spiffClaims} setSpiffClaims={setSpiffClaims} />}
         </div>

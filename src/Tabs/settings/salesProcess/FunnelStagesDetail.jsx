@@ -6,6 +6,7 @@ import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettin
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from './shared.jsx';
+import { plural } from '../../../utils/plural.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { useApp } from '../../../AppContext';
 import { stagePalette } from '../../../utils/stageOrder.js';
@@ -108,7 +109,7 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
         <CategoryDetailChrome error={saveError}
             crumb="Funnel stages" title="Funnel stages"
             subtitle="Stage names, order and default win probability"
-            statusDetail={`${rows.length} stages`}
+            statusDetail={plural(rows.length, 'stage')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             disablePrimary={!dirty || saving}

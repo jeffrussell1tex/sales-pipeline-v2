@@ -22,7 +22,9 @@
 import { mfaCardOf } from './fetchStatus.js';
 import { jobHealth, jobsCheck } from './jobHealth.js';
 import { APP_ROLES } from './roles.js';
-import { painPointCount } from './painPoints.js';
+import { painPointCount, painPointGroups } from './painPoints.js';
+import { benchmarkRowsOf } from './settingsNumbers.js';
+import { plural } from './plural.js';
 import { backupsHealthy } from './backupSchedule.js';
 import { subscriptionFailing } from './webhookSubs.js';
 import { pipelinesOf } from './pipelines.js';
@@ -37,7 +39,6 @@ import { LEAD_ROUTING_LABELS, leadRoutingModeOf } from './leadRouting.js';
 // read is null, and null renders nothing.
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const len = (v) => (Array.isArray(v) ? v.length : 0);
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const countOrNull = (n, one, many) => (n > 0 ? plural(n, one, many) : null);
 
 /** "FY starts October 1", or null when the company has never set it (every screen then reads January — quarters.js fiscalStartOf, state §0.203 — but the company did not choose it). */
@@ -50,6 +51,13 @@ export function fiscalYearDetail(fiscalYearStart) {
 export function customFieldCount(byObject) {
     if (!byObject || typeof byObject !== 'object' || Array.isArray(byObject)) return 0;
     return Object.values(byObject).reduce((s, list) => s + len(list), 0);
+}
+
+/** The lead conversion benchmarks: the sources a row names, "All other sources" no source. None saved, the app's own list
+ *  colors Reports (state §0.413). Said by the card and its page alike. */
+export function benchmarksDetail(benchmarks) {
+    if (!Array.isArray(benchmarks)) return 'App defaults';
+    return plural(benchmarkRowsOf(benchmarks).filter((r) => r.source !== '_default').length, 'source');
 }
 
 /** Industries as the panel saves them: [{ k, subs:[…] }]. */
@@ -120,8 +128,8 @@ export function cardStateOf(item, settings, liveCounts = {}) {
     if (item.id === 'customer-types')  statusDetail = len(settings?.customerTypeTiers) ? plural(len(settings.customerTypeTiers), 'tier') : 'App defaults';
     if (item.id === 'account-segments') statusDetail = len(settings?.accountSegmentTiers) ? plural(len(settings.accountSegmentTiers), 'tier') : 'App defaults';
     if (item.id === 'industries')      statusDetail = industriesDetail(settings?.industries) || 'App defaults';
-    if (item.id === 'lead-conv-benchmarks') statusDetail = countOrNull(len(settings?.leadConvBenchmarks), 'source');
-    if (item.id === 'pain-points')     statusDetail = countOrNull(painPointCount(settings?.painPoints), 'pain point');   // names, never categories (state §0.227)
+    if (item.id === 'lead-conv-benchmarks') statusDetail = benchmarksDetail(settings?.leadConvBenchmarks);
+    if (item.id === 'pain-points')     statusDetail = painPointGroups(settings?.painPoints).length ? countOrNull(painPointCount(settings?.painPoints), 'pain point') : 'App defaults';   // names, never categories (state §0.227); none of its own, the app's (§0.413)
     if (item.id === 'email-templates') statusDetail = countOrNull(len(settings?.emailTemplates), 'template');
     if (item.id === 'buyer-personas')  statusDetail = plural(len(settings?.buyerPersonas), 'persona');
 

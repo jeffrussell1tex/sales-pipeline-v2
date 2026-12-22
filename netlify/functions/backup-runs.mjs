@@ -93,6 +93,7 @@ import { takeSnapshot, slotBackupId, keyOf, storeRemove, SNAPSHOT_TABLES, JOB_MA
 import { readSchedule, dueSlot, slotIsDue, notifyAddressOk, RETENTION_CEILING_DAYS, retentionHeldWords } from '../../src/utils/backupSchedule.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
+import { plural } from '../../src/utils/plural.js';
 // A statement's allowance and a mail's bound, shared with the hourly alert job and the rules engine since §0.348 (jobTime.js),
 // re-exported here by the same names for every importer.
 import { DB_STEP_MS, MAIL_TIMEOUT_MS } from '../../src/utils/jobTime.js';
@@ -125,7 +126,6 @@ const JOB_NAME = 'Backup job';
 // "2026-12-07 03:00 UTC": a slot or a row's time, for the audit row and the mail.
 const whenUtc = (iso) => (typeof iso === 'string' && iso.length >= 16 ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : 'an unknown time');
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const DAY_MS = 24 * 3600e3;
 const QUEUED = ' · failure mail queued';

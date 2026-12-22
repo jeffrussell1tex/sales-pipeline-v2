@@ -10,6 +10,7 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T, eb } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { plural } from '../../../utils/plural.js';
 import { fitWithTail, COLUMN_MAX } from '../../../utils/columnFit.js';
 
 // Small status pill (restored — was a dropped local helper during the SettingsTab split).
@@ -210,7 +211,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
             error={saveError}
             crumb="Buyer personas" title="Buyer personas"
             subtitle="Contact persona tags used in the contact form"
-            statusDetail={`${personas.filter(p => p.active !== false).length} active personas`}
+            statusDetail={plural(personas.filter(p => p.active !== false).length, 'active persona')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={

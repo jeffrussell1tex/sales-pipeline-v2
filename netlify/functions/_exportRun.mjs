@@ -37,6 +37,7 @@ import { DB_STEP_MS, RECORD_MS, MAIL_TIMEOUT_MS, IDENTITY_TIMEOUT_MS, RETENTION_
 import { csvText, BYTE_ORDER_MARK } from '../../src/utils/csvCells.js';
 import { instantOfText } from '../../src/utils/backupRestore.js';
 import { dayInZone } from '../../src/utils/dateLocal.js';
+import { plural } from '../../src/utils/plural.js';
 import {
     RUN_FORMATS, EXPORT_FILE_DAYS, readExportCadence, exportDueSlot, exportSlotDue, exportRunRefusal,
     makerOf, makerStanding, recipientStanding,
@@ -59,7 +60,6 @@ const left0 = () => Infinity;
 const codeOf = (e) => e?.code ?? e?.cause?.code;
 const GUARD_TRIPPED = '22012';   // Postgres's division_by_zero: a batch's guard refused it — the batch wrote nothing
 const rowsOf = (res) => (Array.isArray(res) ? res : Array.isArray(res?.rows) ? res.rows : []);
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const whenUtc = (iso) => (typeof iso === 'string' && iso.length >= 16 ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : 'an unknown time');
 const why = (e, key) => Object.assign(e instanceof Error ? e : new Error(String(e)), { why: e?.why || key });

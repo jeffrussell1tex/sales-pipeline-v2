@@ -10,6 +10,7 @@ import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettin
 import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { plural } from '../../../utils/plural.js';
 import { QPill, ATToggle } from './shared.jsx';
 import { EditBrandModal, BRAND_PRESET } from './EditBrandModal.jsx';
 import { useOrganization } from '@clerk/clerk-react';
@@ -1177,7 +1178,7 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
         <CategoryDetailChrome error={saveError}
             crumb="Quote templates & branding" category="Quoting" title="Quote templates & branding"
             subtitle="Header, footer, terms boilerplate, and PDF styling for sent quotes"
-            statusDetail={`${templates.length} templates · brand locked`}
+            statusDetail={plural(templates.length, 'template')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >

@@ -9,23 +9,11 @@ import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { Held } from '../shared/Held.jsx';
-import { benchmarkRowsOf, benchmarkSourceKey, benchmarksRefused } from '../../../utils/settingsNumbers.js';
-
-const DEFAULT_LEAD_CONV_BENCHMARKS = [
-    { source: 'Referral / Partner',  good: 30, avg: 15, poor: 15 },
-    { source: 'Inbound',             good: 20, avg: 10, poor: 10 },
-    { source: 'Trade Show',          good: 15, avg:  8, poor:  8 },
-    { source: 'LinkedIn / Social',   good: 10, avg:  5, poor:  5 },
-    { source: 'Cold Outreach',       good:  5, avg:  2, poor:  2 },
-    { source: 'Webinar',             good: 15, avg:  8, poor:  8 },
-    { source: 'Partner Referral',    good: 30, avg: 15, poor: 15 },
-    { source: 'Website',             good: 20, avg: 10, poor: 10 },
-    // Blended / fallback — used for any source not listed above
-    { source: '_default',            good: 20, avg: 10, poor: 10 },
-];
+import { benchmarkRowsOf, benchmarkSourceKey, benchmarksRefused, DEFAULT_LEAD_CONV_BENCHMARKS } from '../../../utils/settingsNumbers.js';
+import { benchmarksDetail } from '../../../utils/settingsCards.js';
 
 // `onDirty`: the page's title says its unsaved changes; the draft and its buttons are here (state §0.411).
-export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, settingsSaveRef, onDirty }) => {
+const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, settingsSaveRef, onDirty }) => {
     // A stored value of another shape is read as none, a row with no source left out: either stopped the page (state §0.409).
     const saved = Array.isArray(settings?.leadConvBenchmarks) ? benchmarkRowsOf(settings.leadConvBenchmarks) : null;
     const seed = () => JSON.parse(JSON.stringify(saved || DEFAULT_LEAD_CONV_BENCHMARKS));
@@ -123,16 +111,16 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
             )}
             <Held saving={saving}>
             <div style={{ fontSize: 13, color: T.inkMid, marginBottom: 16, lineHeight: 1.55, fontFamily: T.sans }}>
-                These thresholds drive the colour coding in <strong>Reports → Leads → Source ROI</strong>.
-                Each source shows <span style={{ color: T.ok, fontWeight: 700 }}>green</span> when conversion rate ≥ Good,{' '}
-                <span style={{ color: T.warn, fontWeight: 700 }}>amber</span> when ≥ Poor threshold, and{' '}
-                <span style={{ color: T.danger, fontWeight: 700 }}>red</span> below Poor.
-                The <em>All other sources</em> row is the fallback for any source not listed.
+                These targets color the Conv column in <strong>Reports → Leads → Source ROI</strong>.
+                A source shows <span style={{ color: T.ok, fontWeight: 700 }}>green</span> when its conversion rate is at or above Good,{' '}
+                <span style={{ color: T.warn, fontWeight: 700 }}>amber</span> at or above Avg, and{' '}
+                <span style={{ color: T.danger, fontWeight: 700 }}>red</span> below Avg.
+                A lead's source is matched to a row by its name; <em>All other sources</em> covers any source not listed.
             </div>
 
             {/* Column headers */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 80px 80px 32px', gap: 10, padding: '6px 0', borderBottom: `1px solid ${T.border}`, marginBottom: 4 }}>
-                {['Source', 'Good ≥', 'Avg ≥', 'Poor <', ''].map((h, i) => (
+                {['Source', 'Good ≥', 'Avg ≥', 'Poor', ''].map((h, i) => (
                     <div key={i} style={{ ...eb(T.inkMuted), textAlign: i === 0 ? 'left' : 'right' }}>{h}</div>
                 ))}
             </div>
@@ -206,8 +194,8 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
                 <strong style={{ color: T.ink }}>How thresholds work:</strong>{' '}
                 Conv rate ≥ Good → <span style={{ color: T.ok, fontWeight: 700 }}>green</span> ·{' '}
                 ≥ Avg → <span style={{ color: T.warn, fontWeight: 700 }}>amber</span> ·{' '}
-                &lt; Poor → <span style={{ color: T.danger, fontWeight: 700 }}>red</span> ·{' '}
-                0% (no conversions) → muted grey
+                below Avg → <span style={{ color: T.danger, fontWeight: 700 }}>red</span> ·{' '}
+                no conversions → a grey dash. Poor is kept for reference; it changes no color.
             </div>
 
             {/* Save */}
@@ -237,13 +225,13 @@ export const LeadConversionDetail = ({ settings, setSettings, onBack, setSetting
         <CategoryDetailChrome
             crumb="Lead conversion benchmarks" title="Lead conversion benchmarks"
             subtitle="Good / average / poor conversion rate targets by lead source"
-            statusDetail="8 sources configured"
+            statusDetail={benchmarksDetail(settings?.leadConvBenchmarks)}
             onBack={onBack} dirty={unsaved}
             rightActions={<></>}
         >
             <div style={{ display:'grid', gridTemplateColumns:'1fr 380px', gap:20 }}>
                 <div>
-                    <CSectionCard title="Conversion targets" description="Set lead→opportunity conversion thresholds per source. Reps see colored badges on lead queues; managers see variance in Sales Manager dashboards.">
+                    <CSectionCard title="Conversion targets" description="The lead→opportunity conversion rate you aim for from each source.">
                         <LeadConvBenchmarks settings={settings} setSettings={setSettings} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef} onDirty={setUnsaved}/>
                     </CSectionCard>
                 </div>
@@ -251,21 +239,15 @@ export const LeadConversionDetail = ({ settings, setSettings, onBack, setSetting
                     <div style={{ position:'sticky', top:20, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+4, overflow:'hidden' }}>
                         <div style={{ padding:'14px 16px', background:'#2a2622', color:'#fbf8f3' }}>
                             <div style={{ fontSize:10, fontWeight:700, color:T.gold, letterSpacing:0.8, textTransform:'uppercase', marginBottom:5, fontFamily:T.sans }}>Where these show up</div>
-                            <div style={{ fontSize:13, color:'#fbf8f3', lineHeight:1.5, fontFamily:T.sans }}>Benchmarks drive the colored state on 3 surfaces.</div>
+                            <div style={{ fontSize:13, color:'#fbf8f3', lineHeight:1.5, fontFamily:T.sans }}>Benchmarks color one column, on one page.</div>
                         </div>
-                        {[
-                            { n:'Leads queue',               d:'Source column colors by target' },
-                            { n:'Sales Manager · Sources',   d:'Variance vs good target' },
-                            { n:'Lead scoring rules',        d:'Auto-route off-target sources' },
-                        ].map((item,idx) => (
-                            <div key={idx} style={{ padding:'11px 12px', borderBottom: idx<2 ? `1px solid ${T.border}` : 'none', display:'flex', gap:10, alignItems:'flex-start' }}>
-                                <LIcon name="link" size={13} color={T.goldInk} style={{ marginTop:2, flexShrink:0 }}/>
-                                <div>
-                                    <div style={{ fontSize:12.5, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{item.n}</div>
-                                    <div style={{ fontSize:11, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>{item.d}</div>
-                                </div>
+                        <div style={{ padding:'11px 12px', display:'flex', gap:10, alignItems:'flex-start' }}>
+                            <LIcon name="link" size={13} color={T.goldInk} style={{ marginTop:2, flexShrink:0 }}/>
+                            <div>
+                                <div style={{ fontSize:12.5, fontWeight:600, color:T.ink, fontFamily:T.sans }}>Reports → Leads → Source ROI</div>
+                                <div style={{ fontSize:11, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>The color of each source’s Conv figure, over the leads each member sees there.</div>
                             </div>
-                        ))}
+                        </div>
                     </div>
                 </div>
             </div>

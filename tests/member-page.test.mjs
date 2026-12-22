@@ -906,7 +906,7 @@ test('TP6 Import CSV says everything on the page, until its ✕, and sends only 
 test('TP7 Account segments counts an account that holds a long tier\'s name cut, a space at the cut', async () => {
     const tier = 'S'.repeat(99) + ' ' + 'T'.repeat(50);
     const { s } = await open('account-segments', { settings: { accountSegmentTiers: [{ tier }, { tier: 'SMB' }] }, accounts: [{ id: 'a1', orgId: ORG, accountSegment: 'S'.repeat(99) }], loads: { users: READ, opportunities: READ, accounts: READ, settings: READ, profile: READ } });
-    assert.ok(s.text().includes(tier + ' 1 ') && s.text().includes('1 of 1 accounts assigned a segment'), s.text());
+    assert.ok(s.text().includes(tier + ' 1 ') && s.text().includes('1 of 1 account assigned a segment'), s.text());
 });
 
 test('UP14 a manager taken off before the latest row lands stays off, though the row was linked since', async () => {

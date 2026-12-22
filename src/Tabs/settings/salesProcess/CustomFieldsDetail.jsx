@@ -9,6 +9,7 @@ import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettin
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable, SPDrag } from './shared.jsx';
+import { plural } from '../../../utils/plural.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 
 const FIELD_OBJECTS = ['Accounts', 'Contacts', 'Leads', 'Opportunities'];
@@ -151,7 +152,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
         <CategoryDetailChrome error={saveError}
             crumb="Custom fields" title="Custom fields"
             subtitle="Extend Accounts, Contacts, Leads, and Opportunities"
-            statusDetail={`${totalFields} custom fields`}
+            statusDetail={plural(totalFields, 'custom field')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             disablePrimary={!dirty || saving}

@@ -30,7 +30,7 @@ import { closeDateMovesOf } from '../../utils/dealHistory.js';
 import { taskDay } from '../../utils/historyFeed.js';
 import { statusOf } from '../../utils/taskStatus.js';
 import { quarterOf, fiscalStartOf } from '../../utils/quarters.js';
-import { painPointGroups } from '../../utils/painPoints.js';
+import { painPointLibrary, painPointReader } from '../../utils/painPoints.js';
 // The Sales Rep by id (state §0.366): the members Pipeline offers + you, those who may own a deal named anew; the held one drawn
 // as itself; a save sends the id and the owner the window opened on, never a name.
 import { ownerOptionsOf, heldOwnerOption, openedOwnerOf, ownerSaveOf, adoptedOwnerOf } from '../../utils/ownerPicks.js';
@@ -2191,14 +2191,10 @@ export default function OpportunityModal({
                                     <div style={{ marginBottom: 16 }}>
                                         <label style={fieldLabelStyle}>Pain Points</label>
                                         {(() => {
-                                            const selectedPainPoints = formData.painPoints ? formData.painPoints.split(', ').filter(p => p) : [];
-
-                                            // The library is categories ([{ cat, items }]) once saved in Settings, a flat list of names before:
-                                            // one rule reads both (state §0.227). Fall back to a flat default list if it holds none.
-                                            const configured = painPointGroups(settings?.painPoints);
-                                            const groups = configured.length
-                                                ? configured
-                                                : [{ cat: 'Pain Points', items: ['High Turnover', 'Scheduling Complexity', 'Compliance Issues', 'Manual Processes', 'Poor Visibility'] }];
+                                            // The org's library, else the app default's — one rule for every screen (state §0.227, §0.413; Q59 A);
+                                            // the deal's text read by the reader Settings counts by.
+                                            const groups = painPointLibrary(settings?.painPoints);
+                                            const selectedPainPoints = painPointReader(groups)(formData.painPoints);
 
                                             return (
                                                 <>

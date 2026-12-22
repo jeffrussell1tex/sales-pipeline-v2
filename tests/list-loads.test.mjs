@@ -509,6 +509,7 @@ const SAYS_ITS_OWN = {
     'src/components/layout/AppHeader.jsx': 'the search and the bell, said (below)',
     'src/components/layout/ModalLayer.jsx': 'hands the lists to the windows it draws once they were read (L8); the claim window waits inside itself (below); the reminders show a task that stands in the list',
     'src/Tabs/settings/people/UsersDetail.jsx': "a member's figures, said in their card until the deals were read (member-page UP9)", 'src/Tabs/settings/people/TeamsDetail.jsx': 'the same, above the table',
+    'src/Tabs/settings/salesProcess/PainPointsDetail.jsx': 'the open deals that name each one, said in their card until the deals were read (settings-words SW5)',
     'src/Tabs/settings/people/TerritoriesDetail.jsx': 'the same: each counted column a dash until its list was read (member-page TP5)',
     'src/Tabs/DuplicateScanView.jsx': "the scan's own request; the list is its rescan key", 'src/Tabs/ContactDuplicateScanView.jsx': 'the same',
 };

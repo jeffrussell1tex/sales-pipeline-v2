@@ -81,7 +81,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 64 | Decisions: settings UI and email templates | Jeff | — | 3 |
 | 65 | Settings panel saves, leave guards and refusal words, with Lead routing's own page — **built 22 Dec (§0.411; harness deferred; not pushed)** | Claude | L | 16 |
 | 65a | Home's SPIFFs card: Approved and Rejected buttons (added 22 Dec) — **built 22 Dec (§0.412; harness deferred; not pushed)** | Claude | S | 1 |
-| 66 | Sales-process settings panels | Claude | L | 11 |
+| 66 | Sales-process settings panels — **built 22 Dec (§0.413; its View accounts next, §0.414; harness deferred; not pushed)** | Claude | L | 11 |
 | 67 | Connected apps and calendar connect | Claude | L | 10 |
 | 68 | Audit log, server audit rows and Security health | Claude | L | 12 |
 | 69 | Scoped run and dev push 6 | Jeff | — | 1 |

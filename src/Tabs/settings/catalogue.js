@@ -15,7 +15,7 @@ export const SETTINGS_ITEMS = [
     { id:'pipelines',        scope:'workspace', category:'Sales process', name:'Pipelines',       desc:'Add, rename and order pipelines, and move their deals',       status:'ok',      statusDetail:null },
     { id:'funnel-stages',    scope:'workspace', category:'Sales process', name:'Funnel stages',   desc:'Stage names and default win probability',                     status:'ok',      statusDetail:null },
     { id:'custom-fields',    scope:'workspace', category:'Sales process', name:'Custom fields',   desc:'Custom fields on Accounts, Contacts, Leads, Opportunities',   status:'ok',      statusDetail:null },
-    { id:'kpi-settings',     scope:'workspace', category:'Sales process', name:'KPI thresholds',  desc:'Thresholds, colors, and sparkline ranges for dashboards',     status:'ok',      statusDetail:null },
+    { id:'kpi-settings',     scope:'workspace', category:'Sales process', name:'KPI thresholds',  desc:'Good, ok and poor targets for your KPIs — a list for reference; no dashboard reads them yet', status:'ok',      statusDetail:null },
     { id:'lead-conv-benchmarks', scope:'workspace', category:'Sales process', name:'Lead conversion benchmarks', desc:'Good / average / poor conversion rate targets by lead source', status:'ok', statusDetail:null },
     { id:'pain-points',      scope:'workspace', category:'Sales process', name:'Pain points library', desc:'Reusable customer pain point templates',                  status:'ok',      statusDetail:null },
     { id:'email-templates',  scope:'workspace', category:'Sales process', name:'Email templates', desc:'Reusable emails reps send from a contact — merge fields fill in the names; opens in the rep\'s own mail client', status:'ok', statusDetail:null },

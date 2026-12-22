@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b226** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b227** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b227. A Settings Page Says Only What The Code Does (hard rule)
+
+**Origin (§0.413, 22 Dec 2026; the batch plan's step 66; Jeff's Q58 B and Q59 A).** Pages drawn from a mock-up kept its figures: usage counts, trends, rules and "used in" lists that no code held.
+
+1. **A figure on a settings page is counted from this org's records, or it is not drawn.** An unread list says so, never 0. A count names its scope ("open deals", every pipeline).
+2. **What a setting changes is named by the code that reads it.** A setting nothing reads says it is kept for reference. A menu line that does nothing is taken out.
+3. **One default list for a setting**, in src/utils, read by the page, its card and every reader (`painPointLibrary`, `benchmarksInForce`). A page that shows examples no reader uses says they are examples.
+4. **A pain point's name holds no comma followed by a space**: a deal stores its pain points as one text split there. Refused where named anew (`painPointsRefused`), one stored never asked; every reader splits by `painPointReader`.
+5. **A plural is `plural` / `pluralise`** (src/utils/plural.js), never "+ s".
+6. **A screen's filter is the screen's state**, never a key of `settings`.
+
+THE GUARD: tests/settings-words.test.mjs.
 
 ## 18b226. A Button That Is Off Looks Off; A Refusal Is Said Where It Is Seen; A Member's Claims By Where They Stand (hard rule)
 

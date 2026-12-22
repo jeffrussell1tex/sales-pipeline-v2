@@ -25,18 +25,3 @@ export const SPTable = ({ columns, rows }) => (
 export const SPDrag = ({ muted }) => (
     <span style={{ color: muted ? T.border : T.inkMuted, fontSize:14, cursor:'grab', userSelect:'none', letterSpacing:-2 }}>⋮⋮</span>
 );
-
-export const SPSparkline = ({ data, color }) => {
-    const max = Math.max(...data), min = Math.min(...data);
-    const w = 120, h = 28;
-    const pts = data.map((v,i) => {
-        const x = (i / (data.length-1)) * w;
-        const y = h - ((v - min) / ((max-min)||1)) * h;
-        return `${x},${y}`;
-    }).join(' ');
-    return (
-        <svg width={w} height={h} style={{ verticalAlign:'middle' }}>
-            <polyline points={pts} fill="none" stroke={color||T.ok} strokeWidth="1.5"/>
-        </svg>
-    );
-};

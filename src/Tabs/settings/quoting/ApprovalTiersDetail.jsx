@@ -27,6 +27,7 @@ import { T } from '../shared/tokens.js';
 import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { plural } from '../../../utils/plural.js';
 import { QPill } from './shared.jsx';
 import {
     APPROVER_ROLES, cleanApprovalRouting, cleanApprovalTiers, approverRefusal, tierNeedsApproval, decidedByWords, approvalTierFor, slaHours,
@@ -265,7 +266,7 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
         <CategoryDetailChrome error={saveError}
             crumb="Approval tiers" category="Quoting" title="Approval tiers"
             subtitle="Discount thresholds that need approval — and who approves each"
-            statusDetail={`${tiers.length} tiers · ${modeWords}`}
+            statusDetail={`${plural(tiers.length, 'tier')} · ${modeWords}`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >

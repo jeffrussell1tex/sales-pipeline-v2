@@ -9,6 +9,7 @@ import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettin
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPDrag } from './shared.jsx';
+import { plural } from '../../../utils/plural.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 
 const DEFAULT_CUST_TYPES = [
@@ -112,7 +113,7 @@ export const CustomerTypesDetail = ({ settings, setSettings, onBack, setActiveTa
         <CategoryDetailChrome error={saveError}
             crumb="Customer types" title="Customer types"
             subtitle="Account classification tags (SMB, Mid-market, Enterprise…)"
-            statusDetail={`${tiers.length} tiers`}
+            statusDetail={plural(tiers.length, 'tier')}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
             primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
@@ -152,7 +153,7 @@ export const CustomerTypesDetail = ({ settings, setSettings, onBack, setActiveTa
                         </div>
                     )}
 
-                    <CSectionCard title="Tiers" description="Drag to reorder. Classification drives auto-assignment rules, SLA, and dashboard grouping.">
+                    <CSectionCard title="Tiers" description={`The customer types offered on an account and in the Accounts filters.${settings?.customerTypeTiers?.length ? '' : ' These are examples until you save a list of your own.'}`}>
                         <div style={{ border:`1px solid ${T.border}`, borderRadius:T.r+2, overflow:'visible' }}>
                             {/* Header */}
                             <div style={{ display:'grid', gridTemplateColumns:'28px 1fr 28px', padding:'9px 14px', borderBottom:`1px solid ${T.border}`, background:T.surface2, gap:10, borderRadius:`${T.r+2}px ${T.r+2}px 0 0` }}>
@@ -193,7 +194,7 @@ export const CustomerTypesDetail = ({ settings, setSettings, onBack, setActiveTa
                                                     <div onClick={e => e.stopPropagation()}
                                                         style={{ position:'absolute', right:0, bottom:'100%', marginBottom:4, zIndex:400, background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+2, boxShadow:'0 4px 16px rgba(42,38,34,0.12)', minWidth:200 }}>
                                                         {[
-                                                            { label:'Edit tier', action: () => { setEditingTierIdx(i); setEditingTierVal({}); setOpenTierKebab(null); } },
+                                                            { label:'Edit tier', note:'Accounts keep the name they hold', action: () => { setEditingTierIdx(i); setEditingTierVal({}); setOpenTierKebab(null); } },
                                                             { label:'Duplicate',  action: () => handleDuplicateTier(i) },
                                                             { label:'Delete', danger:true, action: () => handleDeleteTier(i) },
                                                         ].map((item, mi) => (

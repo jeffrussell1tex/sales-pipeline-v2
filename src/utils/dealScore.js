@@ -17,6 +17,7 @@
 import { calendarDays, daysSince, inDaysWords } from './dateLocal.js';
 import { activityHealth } from './dealHealth.js';
 import { activityContactIds } from './dealEngagement.js';
+import { plural } from './plural.js';
 import { fitLogistic, predictLogistic, contributions, heldOutAccuracy } from './logistic.js';
 
 export const WON = 'Closed Won';
@@ -124,7 +125,6 @@ export function dealScoreView(deal) {
     };
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // Where the org's model stands, in Settings' words (the plan's guardrail: "learning from 37 closed deals", and the
 // accuracy on deals held out — never on the deals it trained on). `model` is settings.dealModel, or none.

@@ -17,9 +17,10 @@
 // are carried as fields, and prose is generated FROM them at the very end by
 // describeReceipt(). Nothing ever parses a sentence back into a number.
 //
-// Pure and dependency-free, because both call sites (ModalLayer.jsx and
+// Pure, no import but the plurals, because both call sites (ModalLayer.jsx and
 // CsvImportModal.jsx) import React and nothing left inside them is reachable by
 // `node --test`. Same reasoning as quarters.js and csvAutoMap.js.
+import { plural } from './plural.js';
 
 // ── The receipt ──────────────────────────────────────────────────────────────
 //
@@ -191,18 +192,6 @@ export const isClean = (r) => !r.error && r.failed === 0 && r.dropped === 0 && !
 export const isPartial = (r) => (r.created + r.updated + (r.unread || 0)) > 0 && !isClean(r);
 
 // ── Prose, generated last and only here ──────────────────────────────────────
-
-// "opportunity" -> "opportunities", not "opportunitys". The naive `${one}s`
-// shipped and rendered "2 opportunitys created" on the Results screen.
-// Deliberately small: this pluralises the handful of entity nouns the importer
-// passes, not English.
-const pluralise = (one) => {
-    if (/[^aeiou]y$/i.test(one)) return `${one.slice(0, -1)}ies`;   // opportunity -> opportunities
-    if (/(s|x|z|ch|sh)$/i.test(one)) return `${one}es`;              // address -> addresses
-    return `${one}s`;                                                // contact -> contacts
-};
-
-const plural = (n, one, many = pluralise(one)) => `${n} ${n === 1 ? one : many}`;
 
 // The single place a sentence is produced from the numbers. Nothing parses this
 // back; it is terminal output for a human. `words` is for an import whose rows

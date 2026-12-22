@@ -16,7 +16,7 @@ import { DataCard, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, Data
 const FLAG_DEFS = [
     { id:'deal-scoring',      name:'Deal scoring',           desc:'Each open deal\'s chance of winning (Win %) — its stage, its health, and what this workspace has won and lost. Settings → Deal scoring.',   beta:false, new:false, live:true  },
     { id:'account-health-scores', name:'Account health scores', desc:'Aggregate health score per account rolled up from open opportunities.',                  beta:false, new:false, live:true  },
-    { id:'territory-rules',   name:'Territory rules engine', desc:'Auto-assign accounts and opportunities to territories on create/update.',                    beta:false, new:false, live:true  },
+    { id:'territory-rules',   name:'Territory rules engine', desc:'Gives an account with no territory one, and its Assign Rep, when it is created, imported or saved — from this workspace\'s stored assignment rules. No page adds those rules yet. Deals are not changed.', beta:false, new:false, live:true  },
     { id:'commit-categories', name:'Commit categories',      desc:'Pipeline / Best Case / Commit / Omit forecast buckets on every opportunity.',               beta:false, new:false, live:true  },
     { id:'writing-assist',    name:'Writing assist',         desc:'AI-assisted text drafting in notes, emails, and descriptions.',                             beta:true,  new:false, live:false },
     { id:'duplicate-merge',   name:'Smart duplicate merge',  desc:'Fuzzy match on account/contact create with merge UI to resolve conflicts.',                 beta:true,  new:false, live:false },

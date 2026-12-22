@@ -10,9 +10,10 @@ import { LIcon } from '../shared/ui.jsx';
 import { MONTHS_SHORT, MONTHS_FULL, QUARTER_COLORS, QUARTER_INKS } from './constants.js';
 import { fiscalStartOf, currentQuarter } from '../../../utils/quarters.js';
 import { fiscalRange } from '../../../utils/reportPeriod.js';
-import { isoLocal } from '../../../utils/dateLocal.js';
+import { isoLocal, inDaysWords } from '../../../utils/dateLocal.js';
 import { cleanQuotaPeriods } from '../../../utils/quotaPlan.js';
 import { fiscalYearDetail } from '../../../utils/settingsCards.js';
+import { FOLLOWS_START } from './fiscalAreas.js';
 
 const FiscalRibbon = ({ startMonth }) => {
     const quarters = [];
@@ -136,7 +137,7 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
             <div style={{ display:'grid', gridTemplateColumns:'1fr 360px', gap:20 }}>
                 {/* LEFT */}
                 <div>
-                    <CSectionCard title="Fiscal calendar" description={'Choose the month your fiscal year begins. Pipeline, forecast, and every report that says "this quarter" or "this FY" derives from this setting.'}>
+                    <CSectionCard title="Fiscal calendar" description="Choose the month your fiscal year begins. Pipeline, Home, Sales Manager and Reports work out their quarters and fiscal years from it.">
                         <div style={{ display:'flex', gap:20, alignItems:'flex-start', marginBottom:24, flexWrap:'wrap' }}>
                             <CField label="Fiscal year starts">
                                 <CSelect value={startMonth === null ? '' : String(startMonth)} onChange={v => setPicked(v === '' ? undefined : parseInt(v, 10))}
@@ -154,20 +155,20 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
                             </div>
                         ) : (
                             <div style={{ fontSize:11.5, color:T.warn, marginTop:-12, marginBottom:16, fontFamily:T.sans }}>
-                                Quota plans are kept by fiscal year. Moving the start changes which months each year's plan covers, and today becomes {cq.label} (it is {savedQ.label} now).
+                                Quota plans and forecast calls are kept by fiscal year and quarter. Moving the start changes which months each one covers. {cq.label === savedQ.label ? `Today stays in ${cq.label}.` : `Today becomes ${cq.label} (it is ${savedQ.label} now).`}
                             </div>
                         ))}
                         <div style={{ fontSize:11, fontWeight:700, color:T.inkMuted, textTransform:'uppercase', letterSpacing:0.8, marginBottom:10, fontFamily:T.sans }}>Current quarter map · Calendar {new Date().getFullYear()}</div>
                         <FiscalRibbon startMonth={shownStart}/>
                     </CSectionCard>
 
-                    <CSectionCard title="Current period" description={"What Accelerep considers 'today' for every fiscal calculation."}>
+                    <CSectionCard title="Current period" description="Where today falls, with the start month chosen above.">
                         <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:14 }}>
                             {[
                                 { k:'Current fiscal year', v:`FY${cq.fiscalYear}`, sub:`${short(fy.from)}, ${fy.from.slice(0,4)} → ${short(fy.to)}, ${fy.to.slice(0,4)}` },
                                 { k:'Current quarter',     v:cq.label,               sub:`${short(cq.from)} – ${short(cq.to)}` },
-                                { k:'Next quarter start',  v:`${MONTHS_SHORT[nextQStart.getMonth()]} 1`, sub:`in ${daysTo(nextQStart)} days` },
-                                { k:'Fiscal year-end',     v:short(fy.to),           sub:`in ${daysTo(day(fy.to))} days` },
+                                { k:'Next quarter start',  v:`${MONTHS_SHORT[nextQStart.getMonth()]} 1`, sub:inDaysWords(daysTo(nextQStart)) },
+                                { k:'Fiscal year-end',     v:short(fy.to),           sub:inDaysWords(daysTo(day(fy.to))) },
                             ].map((c, i) => (
                                 <div key={i} style={{ padding:'12px 14px', background:T.surface2, borderRadius:T.r, border:`1px solid ${T.border}` }}>
                                     <div style={{ fontSize:10, fontWeight:600, color:T.inkMuted, letterSpacing:0.5, textTransform:'uppercase', marginBottom:4, fontFamily:T.sans }}>{c.k}</div>
@@ -197,23 +198,16 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
                         <div style={{ padding:'14px 16px', background:'#2a2622', color:'#fbf8f3' }}>
                             <div style={{ fontSize:10, fontWeight:700, color:T.gold, letterSpacing:0.8, textTransform:'uppercase', marginBottom:6, fontFamily:T.sans }}>What this controls</div>
                             <div style={{ fontSize:13, color:'#fbf8f3', lineHeight:1.5, fontFamily:T.sans }}>
-                                Changing fiscal year realigns <b style={{ color:T.gold }}>6 areas</b> of the app. Preview before saving.
+                                Each of these takes its quarters and fiscal year from the start month you save. The quarter map and the current period show your pick before you save it.
                             </div>
                         </div>
                         <div style={{ padding:4 }}>
-                            {[
-                                { name:'Pipeline & Forecast',     items:'"This quarter" / "This FY" filters' },
-                                { name:'Sales Manager dashboard', items:'Quota attainment windows' },
-                                { name:'Opportunity close date',  items:'Auto-calculated quarter badge' },
-                                { name:'Reports & dashboards',    items:'12 reports use fiscal periods' },
-                                { name:'Automations',             items:'3 rules scheduled per quarter' },
-                                { name:'Leaderboards',            items:'Team rankings reset boundary' },
-                            ].map((item, i) => (
-                                <div key={i} style={{ padding:'11px 12px', borderBottom: i < 5 ? `1px solid ${T.border}` : 'none', display:'flex', alignItems:'flex-start', gap:10 }}>
+                            {FOLLOWS_START.map((item, i) => (
+                                <div key={item.name} style={{ padding:'11px 12px', borderBottom: i < FOLLOWS_START.length - 1 ? `1px solid ${T.border}` : 'none', display:'flex', alignItems:'flex-start', gap:10 }}>
                                     <LIcon name="link" size={13} color={T.goldInk} style={{ marginTop:2, flexShrink:0 }}/>
                                     <div>
                                         <div style={{ fontSize:12.5, fontWeight:600, color:T.ink, fontFamily:T.sans }}>{item.name}</div>
-                                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>{item.items}</div>
+                                        <div style={{ fontSize:11, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>{item.words}</div>
                                     </div>
                                 </div>
                             ))}
@@ -221,7 +215,7 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
                         <div style={{ padding:'10px 12px', borderTop:`1px solid ${T.border}`, background:T.surface2 }}>
                             <div style={{ fontSize:11, color:T.inkMuted, lineHeight:1.5, fontFamily:T.sans }}>
                                 <LIcon name="info" size={11} color={T.inkMuted}/>{' '}
-                                Historical reports stay stable. Existing reports keep the fiscal year they were generated with.
+                                A saved report is worked out again each time it is opened or sent, so its FY and quarters move too. One saved with its own dates keeps them, and emails already sent and files already exported do not change.
                             </div>
                         </div>
                     </div>

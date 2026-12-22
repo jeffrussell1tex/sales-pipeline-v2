@@ -59,8 +59,8 @@ test('sales process: pipelines, stages, KPIs, tiers, industries, sources, pain p
     assert.equal(detail('industries', {}), 'App defaults');
     assert.equal(industriesDetail([{ k: 'Tech', subs: ['a', 'b'] }, { k: 'Retail' }]), '2 industries · 2 sub-types');
     assert.equal(industriesDetail([{ k: 'Tech' }]), '1 industry');
-    assert.equal(detail('lead-conv-benchmarks', { leadConvBenchmarks: [1, 2, 3, 4] }), '4 sources');
-    assert.equal(detail('lead-conv-benchmarks', {}), null);
+    assert.equal(detail('lead-conv-benchmarks', { leadConvBenchmarks: ['Web', 'Inbound', '_default'].map((source) => ({ source, good: 9, avg: 5, poor: 1 })) }), '2 sources', 'the sources, not the "all other sources" row');
+    assert.equal(detail('lead-conv-benchmarks', {}), 'App defaults');
     assert.equal(detail('pain-points', { painPoints: ['High Turnover'] }), '1 pain point');
     // A saved library is categories (state §0.227): the card counts the pain points in them, never the categories.
     assert.equal(detail('pain-points', { painPoints: [{ cat: 'Cost', items: ['A', 'B'] }, { cat: 'Team', items: ['C'] }] }), '3 pain points');

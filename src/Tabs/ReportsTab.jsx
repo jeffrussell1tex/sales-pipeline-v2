@@ -54,7 +54,7 @@ import { useAuth } from '@clerk/clerk-react';
 import { DELIVERY_CADENCES, WEEKDAYS, DELIVERY_RUN_EVERY_MIN, cleanDelivery, deliverySummary, deliveryHasChannel, isTimezone, timeLabel } from '../utils/reportDelivery.js';
 // A copy's name fits its column (state §0.335): a 255-character name and " (copy)" was refused whole.
 import { fitWithTail, COLUMN_MAX } from '../utils/columnFit.js';
-import { benchmarkRowsOf } from '../utils/settingsNumbers.js';
+import { benchmarksInForce, benchmarkSourceKey } from '../utils/settingsNumbers.js';
 
 // The print pages' own CSS (state §0.334): constants, handed to printPage — nothing a member typed is ever in them.
 const REPORT_PRINT_STYLE = `@page{margin:0.625in;size:letter}*{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,sans-serif;font-size:12px;color:#2a2622}.hdr{display:flex;justify-content:space-between;padding-bottom:12px;border-bottom:3px solid #3a5a7a;margin-bottom:20px}.hdr h1{font-size:18px;font-weight:800}.meta{font-size:9px;color:#8a8378}button,select{display:none!important}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#fbf8f3;padding:6px 10px;font-size:10px;font-weight:700;text-transform:uppercase;color:#8a8378;border-bottom:2px solid #e6ddd0}td{padding:6px 10px;border-bottom:1px solid #f5efe3}`;
@@ -1999,11 +1999,11 @@ export default function ReportsTab({ leadsEnabled = true }) {
                                                     {sortedSrc.map((s, i, arr) => {
                                                         // Look up benchmark for this source from settings
                                                         // Falls back to _default row if source not found
-                                                        const benchmarks = benchmarkRowsOf(settings.leadConvBenchmarks);   // a stored value of another shape reads as none (state §0.409)
+                                                        const benchmarks = benchmarksInForce(settings.leadConvBenchmarks);   // the list its Settings page shows (state §0.413)
                                                         const getBench = (srcName) => {
                                                             const match = benchmarks.find(b =>
                                                                 b.source !== '_default' &&
-                                                                b.source.toLowerCase() === srcName.toLowerCase()
+                                                                benchmarkSourceKey(b.source) === benchmarkSourceKey(srcName)
                                                             );
                                                             if (match) return match;
                                                             return benchmarks.find(b => b.source === '_default') || { good:20, avg:10, poor:10 };

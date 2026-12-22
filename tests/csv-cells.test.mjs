@@ -412,7 +412,6 @@ const NOT_CSV = {
     'netlify/functions/dispatch-jobs.mjs': [['""'], 'SQL: a jsonb empty string, `\'""\'::jsonb`'],
     'src/Tabs/DispatchTab.jsx': [["joins on ','"], 'an effect\'s dependency key of the listed ids; an rgba() colour'],
     'src/Tabs/ReportsTab.jsx': [["joins on ','"], 'an SVG path\'s points; a gradient\'s stops'],
-    'src/Tabs/settings/salesProcess/shared.jsx': [["joins on ','"], 'an SVG point'],
     'src/components/layout/MeetingPrepPanel.jsx': [["splits on ','"], 'a meeting title\'s words'],
     'src/utils/contactDeals.js': [["splits on ','"], 'a deal\'s typed list of contact names'],
     'src/utils/emailAddresses.js': [["splits on ','"], 'a logged email\'s To or Cc, split on its separators — a comma among them — to read the addresses it names (§0.341); no file'],

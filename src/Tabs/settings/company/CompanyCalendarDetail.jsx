@@ -8,6 +8,7 @@ import { STILL_SAVING } from '../../../utils/settingsRevs.js';
 import { readRefusal, failureWords, maybeSaid } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard, DetailPageChrome } from '../shared/form.jsx';
+import { plural } from '../../../utils/plural.js';
 import { LIcon } from '../shared/ui.jsx';
 import { MONTHS_SHORT, MONTHS_FULL } from './constants.js';
 import { useApp } from '../../../AppContext';
@@ -261,7 +262,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
         <DetailPageChrome
             crumb="Company calendar" title="Company calendar"
             subtitle="Shared org-wide holidays and events"
-            statusDetail={sending ? 'Saving…' : `${allHolidays.length} holidays · ${year}`}
+            statusDetail={sending ? 'Saving…' : `${plural(allHolidays.length, 'holiday')} · ${year}`}
             onBack={onBack} dirty={false} onCancel={onBack} disablePrimary={true}
             primaryAction={() => {}} primaryLabel=""
             rightActions={

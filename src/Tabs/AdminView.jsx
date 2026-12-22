@@ -18,7 +18,7 @@ import { CompanyCalendarDetail } from './settings/company/CompanyCalendarDetail.
 import { PipelinesDetail } from './settings/salesProcess/PipelinesDetail.jsx';
 import { FunnelStagesDetail } from './settings/salesProcess/FunnelStagesDetail.jsx';
 import { KPIThresholdsDetail } from './settings/salesProcess/KPIThresholdsDetail.jsx';
-import { LeadConversionDetail, LeadConvBenchmarks } from './settings/salesProcess/LeadConversionDetail.jsx';
+import { LeadConversionDetail } from './settings/salesProcess/LeadConversionDetail.jsx';
 import { CustomFieldsDetail } from './settings/salesProcess/CustomFieldsDetail.jsx';
 import { PainPointsDetail } from './settings/salesProcess/PainPointsDetail.jsx';
 import { EmailTemplatesDetail } from './settings/salesProcess/EmailTemplatesDetail.jsx';
@@ -267,7 +267,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
 
     // Detail panels that have real content — others just open the card (no-op for now)
     const DETAIL_PANELS = {
-        'lead-conv-benchmarks': <LeadConvBenchmarks settings={settings} setSettings={setSettings}/>,
+        'lead-conv-benchmarks': 'lead-conv-benchmarks',
         'company-profile':      'company-profile',
         'fiscal-year':          'fiscal-year',
         'company-calendar':     'company-calendar',

@@ -74,6 +74,22 @@ export const kpiThresholdsRefused = (sent, stored) => listRefused({
 // Settings and Reports → Leads from drawing.
 export const benchmarkRowsOf = (value) => (Array.isArray(value) ? value : []).filter((r) => isEntry(r) && typeof r.source === 'string');
 export const benchmarkSourceKey = (source) => source.trim().toLowerCase();
+// The app's own list, for a workspace that saved none: the page shows it and Reports colors by it (state §0.413) — Reports
+// colored every source by 20 and 10 while the page showed these.
+export const DEFAULT_LEAD_CONV_BENCHMARKS = [
+    { source: 'Referral / Partner',  good: 30, avg: 15, poor: 15 },
+    { source: 'Inbound',             good: 20, avg: 10, poor: 10 },
+    { source: 'Trade Show',          good: 15, avg:  8, poor:  8 },
+    { source: 'LinkedIn / Social',   good: 10, avg:  5, poor:  5 },
+    { source: 'Cold Outreach',       good:  5, avg:  2, poor:  2 },
+    { source: 'Webinar',             good: 15, avg:  8, poor:  8 },
+    { source: 'Partner Referral',    good: 30, avg: 15, poor: 15 },
+    { source: 'Website',             good: 20, avg: 10, poor: 10 },
+    // Blended / fallback — used for any source not listed above
+    { source: '_default',            good: 20, avg: 10, poor: 10 },
+];
+// The rows in force: the saved list's readable rows, else the app's.
+export const benchmarksInForce = (value) => (Array.isArray(value) ? benchmarkRowsOf(value) : DEFAULT_LEAD_CONV_BENCHMARKS);
 const BENCH_FIGURES = [['good', 'Good'], ['avg', 'Average'], ['poor', 'Poor']];
 const benchmarkName = (row) => (row.source === '_default' ? 'All other sources' : row.source.trim());
 const benchmarkRefused = (row, i) => {

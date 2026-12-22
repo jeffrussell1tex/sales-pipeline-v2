@@ -427,10 +427,17 @@ test('ROWS: territories — a name too long refused by its row before anything i
     // A real first row that only starts like a header word is kept; a header in its other words is dropped (the review).
     assert.deepEqual(p.planPainPointImport(parseCsv('Forecasting,Pain in forecasting\nCost,Price\n'), []).groups.map((g) => g.cat), ['Forecasting', 'Cost']);
     assert.deepEqual(p.planPainPointImport(parseCsv('Categorization,Manual tags\n'), []).groups.map((g) => g.cat), ['Categorization']);
+    for (const real of ['Category management', 'Categories of cost', 'Constructor', '__proto__']) assert.deepEqual(p.planPainPointImport(parseCsv(`${real},Orphaned tags\n`), []).groups, [{ cat: real, items: ['Orphaned tags'] }], real);
     assert.deepEqual(p.planPainPointImport(parseCsv('Categoryless,Orphaned tags\n'), []).groups.map((g) => g.cat), ['Categoryless'], 'the header word whole, never its start');
-    for (const h of ['Category Name,Item', 'Categories,Items', 'Pain point category,Description']) {
+    for (const h of ['Category Name,Item', 'Categories,Items', 'Pain point category,Description', 'Category:,Why', 'Category *,Why', 'Category (required),Why']) {
         assert.deepEqual(p.planPainPointImport(parseCsv(`${h}\nCost,Price\n`), []).groups.map((g) => g.cat), ['Cost'], h);
     }
+    // A name a deal would read as two is left out and named; one the saved library holds, and one already listed, ask nothing (§0.413).
+    const lib = [{ cat: 'Cost', items: ['Old, held'] }];
+    const comma = p.planPainPointImport(parseCsv('Cost,"Slow, late"\nCost,"old, HELD"\nTeam,"Old, held"\nNew,"A, B"\nCost,"No,space"\n'), lib, lib);
+    assert.deepEqual(comma.groups, [{ cat: 'Cost', items: ['Old, held', 'No,space'] }, { cat: 'Team', items: ['Old, held'] }], 'REGRESSION: a name that reads as two on a deal taken, or a category made for it');
+    assert.deepEqual([comma.comma, comma.added], [[1, 4], 2]);
+    assert.equal(p.painPointImportWords(comma), 'From the file: 2 pain points added, 1 new category. Save changes to keep them. Skipped, a comma and a space in the name: rows 1, 4.');
     assert.equal(p.painPointImportWords(real),'From the file: 2 pain points added, 2 new categories. Save changes to keep them. Skipped, no category: row 3.');
 });
 

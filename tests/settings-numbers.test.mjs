@@ -409,6 +409,18 @@ test('SN14 the benchmarks mounted: a bad order says which figure to change and s
     }
 });
 
+test('SN18 a pain point named anew that a deal would read as two is refused in words; one the stored library holds is never asked', async () => {
+    const said = (n) => `"${n}" cannot be a pain point: a deal lists its pain points with a comma and a space between them, so it would read as two. Use a dash or "and".`;
+    const lib = (...items) => [{ cat: 'Cost', items }];
+    await refused({ painPoints: lib('Price', 'Slow, late') }, {}, said('Slow, late'), 'a name with a comma and a space stored');
+    await refused({ painPoints: ['Slow, late'] }, null, said('Slow, late'), 'a flat list, an org with no row, was not asked');
+    await refused({ painPoints: lib('Old, held', 'New, one') }, { painPoints: lib('Old, held') }, said('New, one'), 'a held name excused a new one');
+    await lands({ painPoints: lib('Old, held', 'No,space', 'Price') }, { painPoints: ['Old, held'] }, 'held, whatever shape it was stored in');
+    await lands({ painPoints: [{ cat: 'Pay, time', items: ['Price'] }] }, {}, 'a category\'s name is on no deal');
+    const other = await put({ industries: [] }, { painPoints: lib('Old, held') });
+    assert.equal(other.status, 200, 'a save that names no pain points asks nothing');
+});
+
 test('SN16 words that a save may have landed stay while the draft is typed on or cancelled — only the screen\'s own refusal goes with it', async () => {
     for (const [name, stored, save, field] of [['SalesManagerTab', { spiffs: [sp('p', 'flat', 5)] }, 'Save SPIFFs', -1], ['KPIThresholdsDetail', { kpiThresholds: [kpi('Win', 30, 20, 10)] }, 'Save changes', -1], ['LeadConversionDetail', { leadConvBenchmarks: [bench('Web', 30, 20, 10)] }, 'Save benchmarks', 0]]) {
         const st = open(name, stored), { s } = st;

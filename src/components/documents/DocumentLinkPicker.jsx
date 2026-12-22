@@ -18,6 +18,7 @@ import { unarchived, survivorOf, isMergeArchived } from '../../utils/pickLink.js
 import { CANT_OPEN } from '../../utils/documentLinks.js';
 import { rankMatches, capMatches, SEARCH_LIMIT } from '../../utils/searchMatch.js';
 import { useTicked } from '../../hooks/useTicked';
+import { pluralise } from '../../utils/plural.js';
 
 const ORDER = ['account', 'opportunity', 'contact', 'task', 'activity'];
 const money = (v) => (Number(v) ? `$${Number(v).toLocaleString()}` : null);
@@ -62,7 +63,7 @@ const LinkGroup = ({ type, rows, limit, selected, kept, onToggle: toggle }) => {
     const { shown, more } = capMatches(rows, limit, (c) => kept.has(c.key));
     return (
         <div>
-            <div style={groupHead}>{ENTITY_META[type].label}s</div>
+            <div style={groupHead}>{pluralise(ENTITY_META[type].label)}</div>
             {shown.map((c) => <LinkRow key={c.key} c={c} on={!!selected[c.key]} onToggle={toggle} />)}
             {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 18px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
         </div>
@@ -221,7 +222,7 @@ export default function DocumentLinkPicker() {
                     </div>
                     <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                         {filterPill('all', 'All')}
-                        {ORDER.map((t) => filterPill(t, `${ENTITY_META[t].label}s`))}
+                        {ORDER.map((t) => filterPill(t, pluralise(ENTITY_META[t].label)))}
                     </div>
                 </div>
 
