@@ -888,7 +888,7 @@ test('WIRING (Part 5): a Settings press whose id is the server\'s is held after 
 });
 
 test('RUN (Part 5): the company calendar\'s Disconnect — the server\'s own refusal "Calendar not disconnected"; any other answer, or none, may have disconnected it; the list read again only once it landed', async () => {
-    const run = new Function('setCalError', 'dbWrite', 'maybeSaid', 'loadOrgCals',
+    const run = new Function('setCalError', 'dbWrite', 'maybeSaid', 'loadOrgCals', 'setOrgCals', 'requestOrg', 'stillOrg', 'orgCals', 'calendarGone',
         `${between(read('src/Tabs/settings/company/CompanyCalendarDetail.jsx'), '    const disconnectCorporateCalendar = async (id) => {', '\n    };')}\n    };\nreturn disconnectCorporateCalendar;`);
     for (const [answer, said, loads] of [
         [{ ok: false, status: 403, error: 'You do not have permission to make this change.', unknown: false }, 'Calendar not disconnected — You do not have permission to make this change.', 0],
@@ -897,8 +897,9 @@ test('RUN (Part 5): the company calendar\'s Disconnect — the server\'s own ref
         [{ ok: true, status: 200 }, '', 1],
     ]) {
         const errs = [], sent = [];
-        let reads = 0;
-        await run((v) => errs.push(v), async (url, opts) => { sent.push([url, opts.method]); return answer; }, maybeSaid, () => { reads += 1; })('cal_1');
+        let reads = 0, rows = [{ id: 'cal_1' }, { id: 'cal_2' }];
+        await run((v) => errs.push(v), async (url, opts) => { sent.push([url, opts.method]); return answer; }, maybeSaid, () => { reads += 1; }, (f) => { rows = f(rows); }, () => 'org_a', () => true, rows, () => {})('cal_1');
+        assert.deepEqual(rows.map((r) => r.id), loads ? ['cal_2'] : ['cal_1', 'cal_2'], 'the row goes once it landed, and only then (state §0.415)');
         assert.deepEqual([errs[errs.length - 1], reads], [said, loads], said || 'landed');
         assert.deepEqual(sent, [['/.netlify/functions/calendar-connections?id=cal_1&scope=org', 'DELETE']]);
     }

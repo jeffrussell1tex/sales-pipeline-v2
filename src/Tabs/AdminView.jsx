@@ -1,11 +1,12 @@
 // AdminView.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import DuplicateScanView from './DuplicateScanView';
 import ContactDuplicateScanView from './ContactDuplicateScanView';
 import { T, eb } from './settings/shared/tokens.js';
 import { LeaveGuardModal } from './settings/shared/LeaveGuardModal.jsx';
+import { calendarReturnSurface } from '../utils/calendarReturn.js';
 import { guardFailureOf, guardNoteAfter, leavesWork, stillSending, stillUnproven } from './settings/shared/leaveGuard.js';
 // A panel's save refused as stale: AdminView takes the latest and draws the panel again on it (state §0.226 — J-B5).
 import { takeLatestSettings } from './settings/shared/saveSettings.js';
@@ -108,6 +109,7 @@ const V2Card = ({ item, onOpen, settings, liveCounts = {}, team }) => {
 
 export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUser, setActiveTab, settingsDirtyRef, setSettingsDirty, settingsSaveRef, openPanelId = null, onOpenedPanel }) => {
     const { loads, settingsTypedRef, guardNote = null, setGuardNote = () => {} } = useApp();
+    const { setCalConnectResult = () => {} } = useApp();
     const [tab,   setTab  ] = useState('All');
     const [search, setSearch] = useState('');
     const [activeItem, setActiveItem] = useState(null); // detail panel state
@@ -121,6 +123,16 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (it) setActiveItem(it);
         if (onOpenedPanel) onOpenedPanel();
     }, [openPanelId]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A calendar Connect's outcome is said on the panel it was pressed on until that panel is left — Back, another card, another
+    // tab (state §0.415). Not as the panel is drawn again on the latest: the same panel, still open.
+    const panelOpenRef = useRef(null);
+    const saidUntilLeft = (id) => { if (id) setCalConnectResult((r) => (calendarReturnSurface(r, true) === id ? null : r)); };
+    useEffect(() => {
+        const was = panelOpenRef.current, now = activeItem?.id ?? null;
+        panelOpenRef.current = now;
+        if (was !== now) saidUntilLeft(was);
+    }, [activeItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => () => saidUntilLeft(panelOpenRef.current), []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Unsaved-changes guard for leaving a settings panel. `go` is the navigation
     // that was intercepted; it runs on Discard, or after a successful Save.
@@ -191,7 +203,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // when not, the panel keeps its draft and says the server's words. A panel that has since unmounted (Back, another
     // card, Discard) only learns the latest was taken: nothing here touches the panel open now (critic A2). After an
     // org switch it never settles (takeLatestSettings).
-    const panelStale = async (e, words = PANEL_CHANGED, isAlive = () => true) => {
+    const panelStale = async (e, words = PANEL_CHANGED, isAlive = () => true, again = null) => {
         const latest = await takeLatestSettings(setSettings);   // never settles after a switch
         if (!latest) return false;                               // keep the draft; the panel says the server's words
         if (e) e.tookLatest = true;
@@ -201,7 +213,8 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (settingsTypedRef) settingsTypedRef.current = false;
         setGuardNote('stale');                                   // a guard standing over the panel (state §0.411): it read "Your changes were saved"
         setPanelNote({ id: activeItem?.id, words });
-        setPanelEpoch((n) => n + 1);                             // remount on the latest (J-B5)
+        // Remount on the latest (J-B5); a panel that keeps no draft takes it where it stands (state §0.415).
+        if (again) again(latest.revs); else setPanelEpoch((n) => n + 1);
         return true;
     };
 
@@ -556,7 +569,6 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // Workspace health — from real data + static checks
     const users = settings?.users || [];
     const funnelStages = settings?.funnelStages || [];
-    const calConnected = settings?.googleCalendarConnected || false;
     // Attention is computed per card from the same live data as its chip (the
     // catalogue's attention:true on webhooks and sso were hand-typed, §0.81);
     // the row shows the computed detail, not the row's typed one.

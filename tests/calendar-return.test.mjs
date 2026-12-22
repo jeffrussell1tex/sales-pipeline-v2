@@ -68,7 +68,7 @@ test('calendarReturnMessage names the provider and the reason, in one sentence',
 
 test('calendar-oauth-start carries an allowlisted `from` through the provider in the signed state', () => {
     const s = code(read('netlify/functions/calendar-oauth-start.mjs'));
-    assert.ok(s.includes("import { cleanCalendarReturnFrom, calendarReturnUrl } from '../../src/utils/calendarReturn.js';"));
+    assert.ok(s.includes("import { cleanCalendarReturnFrom, calendarReturnUrl, PROVIDER_NAMES } from '../../src/utils/calendarReturn.js';"));
     assert.ok(s.includes('    const from = cleanCalendarReturnFrom(data.from);'));
     assert.ok(s.includes('signState({ userId: auth.userId, orgId: auth.orgId, userRole: auth.userRole, provider, scope, from }, { secret })'), 'from rides in the signed state (§0.160)');
 });
@@ -91,15 +91,15 @@ test('calendar-oauth-callback redirects through calendarReturnUrl at every exit,
 
 test('App.jsx reads the return once the role is known, cleans the URL, and lands on the surface that offered Connect', () => {
     const s = code(read('src/App.jsx'));
-    assert.ok(s.includes("import { readCalendarReturn } from './utils/calendarReturn.js';"));
+    assert.ok(s.includes("import { readCalendarReturn, calendarReturnSurface } from './utils/calendarReturn.js';"));
     assert.ok(s.includes('        const r = readCalendarReturn(window.location.search);'));
     assert.ok(s.includes("        window.history.replaceState(null, '', window.location.pathname);"), 'a refresh must not replay the landing');
     assert.ok(s.includes('        if (!clerkUser || !roleKnown || calReturnHandled.current) return;'), "it waits for the caller's role in THIS org (the profile's — §0.163)");
-    assert.ok(s.includes("        const adminHere = userRole === 'Admin';"), "the role in this org — never Clerk's user-level metadata");
+    assert.ok(s.includes("        const on = calendarReturnSurface(r, userRole === 'Admin');"), "the role in this org — never Clerk's user-level metadata");
     assert.ok(s.includes('    }, [clerkUser, roleKnown]); // eslint-disable-line react-hooks/exhaustive-deps'), 'and it runs again when the role becomes known');
-    assert.ok(s.includes("            setSettingsOpenPanel(r.from === 'apps' ? 'apps' : 'company-calendar');"));
+    assert.ok(s.includes('            setSettingsOpenPanel(on);'));
     assert.ok(s.includes("            setActiveTab('settings');"));
-    assert.ok(s.includes('            setShowProfilePanel(true);'), 'a User lands in the profile panel');
+    assert.ok(s.includes("        if (on === 'profile') setShowProfilePanel(true);"), 'a User lands in the profile panel');
     assert.ok(s.includes('        setCalConnectResult(r);'));
     assert.ok(s.includes('calConnectResult, setCalConnectResult, settingsOpenPanel, setSettingsOpenPanel,'), 'both pairs are in the app context value');
     const hook = code(read('src/hooks/useModalState.js'));
@@ -123,17 +123,14 @@ test('every Connect names where it started, and every surface shows the outcome'
     assert.ok(ca.includes("startCalendarConnect({ provider, scope, from: 'apps' })"));
     assert.ok(ca.includes("const returnNote = returned && returned.provider === cal.provider ? calendarReturnMessage(returned) : '';"), "on the provider's own card");
     assert.ok(ca.includes("<CardNote text={returnNote} tone={returned?.status === 'success' ? 'ok' : 'danger'}/>"));
-    assert.ok(ca.includes('returned={calConnectResult}'));
-    assert.ok(ca.includes('useEffect(() => () => { if (calConnectResult) setCalConnectResult(null); }, []);'), 'cleared when the panel closes');
+    // Which surface says it, and until when, is run: tests/calendar-connect.test.mjs CC3, CC4 (state §0.415).
     const hd = code(read('src/components/layout/AppHeader.jsx'));
     assert.ok(hd.includes("startCalendarConnect({ provider: 'google', scope: 'user', from: 'profile' })"));
-    assert.ok(hd.includes("const returnedHere = calConnectResult && (calConnectResult.from === 'profile' || calConnectResult.from === 'home');"));
     assert.ok(hd.includes("        if (returnedHere && showProfilePanel) setProfilePanelTab('calendar');"), 'the Calendar tab is selected so the line is in view');
     assert.ok(hd.includes('{calendarReturnMessage(calConnectResult)}'));
     const home = code(read('src/Tabs/HomeTab.jsx'));
     assert.ok(home.includes("startCalendarConnect({ provider: 'google', scope: 'user', from: 'home' })"));
     const cc = code(read('src/Tabs/settings/company/CompanyCalendarDetail.jsx'));
     assert.ok(cc.includes("startCalendarConnect({ provider: 'google', scope: 'org', from: 'company' })"));
-    assert.ok(cc.includes("{calConnectResult && calConnectResult.from === 'company' && ("));
     assert.ok(cc.includes('{calendarReturnMessage(calConnectResult)}'));
 });

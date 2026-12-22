@@ -7877,12 +7877,13 @@ test('Part 12a: Connected apps\' reads — the calendars and the BCC address say
 });
 
 const calDisconnect = async ({ write, reload }) => {
-    const did = { cal: [], busy: [], notes: [] };
+    const did = { cal: [], busy: [], notes: [], dropped: [] };
     const reloadCal = p12aFn(P12A_CA, '    const reloadCal = async () => {', '\n    };', '\n    };', ['dbFetch', 'readRefusal', 'setCal'], 'reloadCal')(
         async () => { if (reload instanceof Error) throw reload; return reload; }, readRefusal, (v) => did.cal.push(v));
     const disconnect = p12aFn(P12A_CA, '    const disconnectCalendar = async (id, scope, provider) => {', '\n    };', '\n    };',
-        ['setBusy', 'note', 'dbWrite', 'reloadCal', 'failureWords', 'maybeSaid'], 'disconnectCalendar')(   // Moved in §0.264: maybeSaid, the real one
-        (v) => did.busy.push(v), (k, t) => did.notes.push([k, t]), async () => write, reloadCal, failureWords, maybeSaid);
+        ['setBusy', 'note', 'dbWrite', 'reloadCal', 'failureWords', 'maybeSaid', 'requestOrg', 'stillOrg', 'setCal', 'calendarGone'], 'disconnectCalendar')(   // Moved in §0.264: maybeSaid, the real one; in §0.415: the org check and the row that goes
+        (k, on = true) => did.busy.push(on ? k : null), (k, t) => did.notes.push([k, t]), async () => write, reloadCal, failureWords, maybeSaid,
+        () => 'org_a', () => true, (f) => did.dropped.push(f({ userConnections: [{ id: 'cc_1' }, { id: 'cc_2' }], orgConnections: [{ id: 'cc_1' }] })), () => {});
     did.thrown = await thrownWords(() => disconnect('cc_1', 'user', 'google'));
     return { ...did, said: did.notes.filter(([, t]) => t) };
 };
@@ -7891,6 +7892,7 @@ test('Part 12a: Connected apps\' calendar Disconnect — busy cleared in a final
     const CONNS = onceOf(200, { userConnections: [], orgConnections: [], providers: { google: true } });
     const ok = await calDisconnect({ write: { ok: true, status: 200 }, reload: CONNS });
     assert.deepEqual([ok.said, ok.busy, ok.cal.length, ok.thrown], [[], ['cal', null], 1, null]);
+    assert.deepEqual(ok.dropped, [{ userConnections: [{ id: 'cc_2' }], orgConnections: [] }], 'the row goes once it landed (state §0.415)');
     for (const [reload, words] of P12A_REFUSED()) {
         const r = await calDisconnect({ write: { ok: true, status: 200 }, reload });
         assert.deepEqual(r.said, [['cal:google', `Disconnected — the connections could not be read again: ${words} Reload the page to see them.`]], `REGRESSION: ${words}`);
@@ -7900,6 +7902,7 @@ test('Part 12a: Connected apps\' calendar Disconnect — busy cleared in a final
     // disconnected"; any other answer may have disconnected it, a wordless 403 said as its status.
     const refused = await calDisconnect({ write: { ok: false, status: 403, error: 'You do not have permission to make this change.', unknown: false }, reload: UNSENT() });
     assert.deepEqual([refused.said, refused.busy], [[['cal:google', 'Not disconnected — You do not have permission to make this change.']], ['cal', null]], 'the refusal\'s words stand');
+    assert.deepEqual(refused.dropped, [], 'and its row');
     for (const [write, words] of [
         [{ ok: false, status: 502, error: await refusalOf(P11_PAGE()), unknown: true }, 'The server returned 502.'],
         [{ ok: false, status: 403, error: await refusalOf(onceOf(403, {})), unknown: true }, 'The server returned 403.'],
@@ -8845,11 +8848,11 @@ const p12bHeaderDisconnect = async ({ answer, switchOrg = false, refetch = null,
     const org = { now: 'org_a' };
     const h = p12aFn(P12B_HEADER, '    const disconnectCalendar = async () => {', '\n    };', '\n    };',
         ['calConn', 'requestOrg', 'stillOrg', 'setDisconnecting', 'setCalActionError', 'dbFetch', 'readRefusal', 'failureWords', 'setCalConn', 'fetchCalendarEvents',
-            'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore'], 'disconnectCalendar')(
+            'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore', 'setCalConnectResult', 'calendarOutcomeAfter'], 'disconnectCalendar')(
         { id: 'cc_1' }, () => 'org_a', (o) => o === org.now, (v) => did.busy.push(v), (v) => did.errors.push(v), p10Fetch(did, answer, org, switchOrg), readRefusal, failureWords,
         (v) => did.conn.push(v), async () => { did.refetched++; did.steps.push('refetch'); if (refetch) await refetch(); },
         (v) => { did.connected.push(v); did.steps.push(`connected:${v}`); }, (v) => { did.events.push(v); did.steps.push('events'); },
-        (v) => { did.disconnected.push(v); did.steps.push(`disconnected:${v}`); }, () => { did.dropAt.push(did.steps.length); }, loading, maybeSaid, writeRefusal, landedBefore);
+        (v) => { did.disconnected.push(v); did.steps.push(`disconnected:${v}`); }, () => { did.dropAt.push(did.steps.length); }, loading, maybeSaid, writeRefusal, landedBefore, () => {}, null);
     await h();
     return { ...did, said: did.errors.filter(Boolean) };
 };
@@ -10968,9 +10971,9 @@ const p12fxC2Flow = async ({ deleteAnswer, readAnswer, switchOrg = false }) => {
         (v) => { st.connected = v; }, (v) => { st.events = v; }, gen, (v) => { st.read = v; });
     const disconnect = p12aFn(P12B_HEADER, '    const disconnectCalendar = async () => {', '\n    };', '\n    };',
         ['calConn', 'requestOrg', 'stillOrg', 'setDisconnecting', 'setCalActionError', 'dbFetch', 'readRefusal', 'failureWords', 'setCalConn', 'fetchCalendarEvents',
-            'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore'], 'disconnectCalendar')(
+            'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore', 'setCalConnectResult', 'calendarOutcomeAfter'], 'disconnectCalendar')(
         st.conn, () => 'org_a', (o) => o === org.now, () => {}, (v) => { if (v) st.said.push(v); }, p10Fetch(st, deleteAnswer, org, switchOrg), readRefusal, failureWords,
-        (v) => { st.conn = v; }, fetchCal, (v) => { st.connected = v; }, (v) => { st.events = v; }, (v) => { st.disconnected = v; }, () => { gen.current += 1; }, false, maybeSaid, writeRefusal, landedBefore);
+        (v) => { st.conn = v; }, fetchCal, (v) => { st.connected = v; }, (v) => { st.events = v; }, (v) => { st.disconnected = v; }, () => { gen.current += 1; }, false, maybeSaid, writeRefusal, landedBefore, () => {}, null);
     await disconnect();
     const panel = p12fxCPanel({ loading: st.loading, error: st.error, connected: st.connected, conn: st.conn, disconnected: st.disconnected, read: st.read });
     return { ...st, panel };
@@ -11942,7 +11945,7 @@ const p12fxC3Ev = { id: 'ev_9', summary: 'Old connection meeting' };
 const P12FXC3_FETCH_PARAMS = ['requestOrg', 'stillOrg', 'setCalendarLoading', 'setCalendarError', 'waitForToken', 'dbFetch', 'readRefusal', 'failureWords',
     'setCalendarConnected', 'setCalendarEvents', 'calendarReadGen', 'setCalendarRead'];
 const P12FXC3_DISCONNECT_PARAMS = ['calConn', 'requestOrg', 'stillOrg', 'setDisconnecting', 'setCalActionError', 'dbFetch', 'readRefusal', 'failureWords', 'setCalConn',
-    'fetchCalendarEvents', 'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal'];
+    'fetchCalendarEvents', 'setCalendarConnected', 'setCalendarEvents', 'setCalDisconnected', 'dropCalendarReads', 'calendarLoading', 'maybeSaid', 'writeRefusal', 'landedBefore', 'setCalConnectResult', 'calendarOutcomeAfter'];   // as p12bHeaderDisconnect's: p12aFn keeps one build a handler
 // App's dropCalendarReads, built from its own source over the sequence handed in.
 const p12fxC3Drop = (gen) => new Function('calendarReadGen',
     `${between(code(read(P12FXC3_APP)), '    const dropCalendarReads = ', ';\n')};\nreturn dropCalendarReads;`)(gen);
@@ -12030,7 +12033,7 @@ test('Part 12 fix C3: a landed Disconnect moves App\'s read sequence on — a re
         const disconnect = p12aFn(P12B_HEADER, '    const disconnectCalendar = async () => {', '\n    };', '\n    };', P12FXC3_DISCONNECT_PARAMS, 'disconnectCalendar')(
             st.conn, () => 'org_a', () => true, () => {}, (v) => { if (v) st.said.push(v); }, dbFetch, readRefusal, failureWords,
             (v) => { st.conn = v; }, refetch ? fetchCal : null, (v) => { st.connected = v; }, (v) => { st.events = v; }, (v) => { st.disconnected = v; },
-            p12fxC3Drop(gen), false, maybeSaid, writeRefusal);
+            p12fxC3Drop(gen), false, maybeSaid, writeRefusal, landedBefore, () => {}, null);
         const pressed = disconnect();        // pressed with no read in flight
         await settle();
         const stale = fetchCal();            // a Refresh while the DELETE is out
@@ -13464,20 +13467,20 @@ const p12fxF3Lines = (() => {
     let built = null;
     return async (result) => {
         if (!built) {
-            const { calendarReturnMessage } = await import('../src/utils/calendarReturn.js');
+            const { calendarReturnMessage, calendarReturnSurface } = await import('../src/utils/calendarReturn.js');
             const h = code(read(P12B_HEADER));
             const cc = code(read(P12FXF3_COMPANY));
             const ca = code(read(P12FXF3_APPS));
-            const returnedHere = new Function('calConnectResult', `${between(h, '    const returnedHere = ', ';\n')};\nreturn returnedHere;`);
-            const company = new Function('calConnectResult', `return ${between(cc, "{calConnectResult && calConnectResult.from === 'company'", ' && (\n').slice(1)};`);
+            const returnedHere = new Function('calConnectResult', 'calendarReturnSurface', 'userRole', `${between(h, '    const returnedHere = ', ';\n')};\nreturn returnedHere;`);
+            const company = new Function('calConnectResult', 'calendarReturnSurface', 'isAdmin', `return ${between(cc, "{calendarReturnSurface(calConnectResult, isAdmin) === 'company-calendar'", ' && (\n').slice(1)};`);
+            const onCard = new Function('calConnectResult', 'calendarReturnSurface', 'isAdmin', `return ${between(ca, 'returned={calendarReturnSurface(', '}\n').slice('returned={'.length)};`);
             const note = new Function('returned', 'cal', 'calendarReturnMessage', `${between(ca, '    const returnNote = ', ';\n')};\nreturn returnNote;`);
             assert.ok(h.includes('{calendarReturnMessage(calConnectResult)}'));
             assert.ok(cc.includes('{calendarReturnMessage(calConnectResult)}'));
-            assert.ok(ca.includes('returned={calConnectResult}'));
             built = (r) => ({
-                panel: returnedHere(r) ? calendarReturnMessage(r) : '',
-                company: company(r) ? calendarReturnMessage(r) : '',
-                apps: note(r, { provider: 'google' }, calendarReturnMessage),
+                panel: returnedHere(r, calendarReturnSurface, 'Admin') ? calendarReturnMessage(r) : '',
+                company: company(r, calendarReturnSurface, true) ? calendarReturnMessage(r) : '',
+                apps: note(onCard(r, calendarReturnSurface, true), { provider: 'google' }, calendarReturnMessage),
             });
         }
         return built(result);
@@ -13495,8 +13498,8 @@ test('Part 12 fixes, last pass (F3): the switch\'s own render never says the las
     ]);
     assert.equal(seen.length, 6);
     assert.equal(seen[1].result, P12FXF3_A, 'org A: its own outcome');
-    assert.deepEqual(await p12fxF3Lines(seen[1].result), { panel: 'Google Calendar connected — your calendar is live.', company: '', apps: 'Google Calendar connected — your calendar is live.' },
-        'org A: the panel and the Google card say its own outcome');
+    assert.deepEqual(await p12fxF3Lines(seen[1].result), { panel: 'Google Calendar connected — your calendar is live.', company: '', apps: '' },
+        'org A: the panel its Connect was pressed in says its own outcome (state §0.415)');
     for (const at of [2, 3]) {
         assert.equal(seen[at].org, 'org_b');
         assert.equal(seen[at].result, null, 'REGRESSION: the switch\'s own render handed org B the last org\'s connect-return');
@@ -13508,7 +13511,7 @@ test('Part 12 fixes, last pass (F3): the switch\'s own render never says the las
     const b = await p12fxF3Lines(seen[5].result);
     assert.equal(b.panel, '', 'a Connect begun in Company calendar is not the panel\'s');
     assert.match(b.company, /^Google Calendar was not connected — /, 'org B\'s Company calendar says its own outcome');
-    assert.equal(b.apps, b.company);
+    assert.equal(b.apps, '', 'nor Connected apps\'');
 });
 
 test('Part 12 fixes, last pass (F3): Connected apps and Company calendar remount in the switch\'s render with none of the last org\'s outcome; no org on screen, none; the first load\'s return (the OAuth landing) still drawn — RUN', async () => {

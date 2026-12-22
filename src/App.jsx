@@ -49,7 +49,7 @@ import { useModalState } from './hooks/useModalState';
 import { useMerge } from './hooks/useMerge';
 import { useUIState } from './hooks/useUIState';
 import { useCalendarState } from './hooks/useCalendarState';
-import { readCalendarReturn } from './utils/calendarReturn.js';
+import { readCalendarReturn, calendarReturnSurface } from './utils/calendarReturn.js';
 // A message's link into the app — a deal, a task, a quote, a tab, the Notifications tab (state §0.237).
 import { takeAppLink, dropAppLink, keepAppLink, withoutAppLink, APP_LINK_WORDS } from './utils/appLinks.js';
 import { useUserHandlers } from './hooks/useUserHandlers';
@@ -865,12 +865,11 @@ loadMyProfile(organization?.id || null);
         calReturnHandled.current = true;
         setCalConnectResult(r);
         window.history.replaceState(null, '', window.location.pathname);
-        const adminHere = userRole === 'Admin';
-        if (adminHere && (r.from === 'apps' || r.from === 'company')) {
-            setSettingsOpenPanel(r.from === 'apps' ? 'apps' : 'company-calendar');
+        const on = calendarReturnSurface(r, userRole === 'Admin');
+        if (on === 'profile') setShowProfilePanel(true);
+        else {
+            setSettingsOpenPanel(on);
             setActiveTab('settings');
-        } else {
-            setShowProfilePanel(true);
         }
     }, [clerkUser, roleKnown]); // eslint-disable-line react-hooks/exhaustive-deps
     const canEdit = !isReadOnly;
@@ -2004,7 +2003,7 @@ loadMyProfile(organization?.id || null);
         meetingPrepOppId, setMeetingPrepOppId,
         calendarEvents, setCalendarEvents, calendarConnected, setCalendarConnected, calendarLoading, setCalendarLoading, calendarError, setCalendarError,
         calConnectResult, setCalConnectResult, settingsOpenPanel, setSettingsOpenPanel,
-        profileTabAsk, setProfileTabAsk,
+        profileTabAsk, setProfileTabAsk, setShowProfilePanel,
         fetchCalendarEvents,
         calendarRead, dropCalendarReads,
         // Navigation

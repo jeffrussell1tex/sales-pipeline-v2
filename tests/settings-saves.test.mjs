@@ -273,7 +273,7 @@ const bindingOf = (name, anc) => {
     return null;
 };
 // Why a name is not the panel's own from its hook (null when it is): where it is read, it is bound by
-// `const { <name>, … } = usePanelRevs(settings, setSettings)` in the component around it — by the scope, not by the
+// `const { <name>, … } = usePanelRevs(settings, setSettings)` — or with `{ inPlace }` alone after them (state §0.415) — in the component around it, by the scope, not by the
 // name: never a prop, a state, a local, another component's hook, or a hook over another copy (state §0.226).
 const hookFault = (name, anc) => {
     const b = bindingOf(name, anc);
@@ -285,8 +285,8 @@ const hookFault = (name, anc) => {
     if (b.kind !== 'const' || !isFn(b.scope)) return 'comes from usePanelRevs, but not as a component\'s const';
     const prop = d.id.type === 'ObjectPattern' && d.id.properties.find((p) => p.type === 'ObjectProperty' && keyName(p) === name);
     if (!prop || prop.value.type !== 'Identifier' || prop.value.name !== name) return `is not usePanelRevs' own ${name}`;
-    const args = d.init.arguments.map((a) => (a.type === 'Identifier' ? a.name : '?')).join(', ');
-    if (args !== 'settings, setSettings') return `comes from usePanelRevs(${args}) — the hook takes the copy the draft was seeded from`;
+    const args = d.init.arguments.map((a) => (a.type === 'Identifier' ? a.name : a.type === 'ObjectExpression' && a.properties.length === 1 && keyName(a.properties[0]) === 'inPlace' ? '{ inPlace }' : '?')).join(', ');
+    if (!['settings, setSettings', 'settings, setSettings, { inPlace }'].includes(args)) return `comes from usePanelRevs(${args}) — the hook takes the copy the draft was seeded from`;
     return null;
 };
 // The Sales Manager's own tokens (state §0.228 — JB3-5): no AdminView and no hook around it, its drafts held above the
@@ -1559,6 +1559,8 @@ test('S8 — the scanners read a panel\'s hook by the scope, on made-up sources:
         inPanel('const save = async () => { const opened = settings.revs; await putSettings(p, opened); };'),
         'const P = ({ settings, setSettings }) => { const { opened } = usePanelState(settings, setSettings); const save = async () => { await putSettings(p, opened); }; };',
         'const P = ({ settings, setSettings, latest }) => { const { opened } = usePanelRevs(latest, setSettings); const save = async () => { await putSettings(p, opened); }; };',
+        'const P = ({ settings, setSettings, latest }) => { const { opened } = usePanelRevs(latest, setSettings, { inPlace: f }); const save = async () => { await putSettings(p, opened); }; };',
+        'const P = ({ settings, setSettings }) => { const { opened } = usePanelRevs(settings, setSettings, { inPlace: f, more: 1 }); const save = async () => { await putSettings(p, opened); }; };',
         'const P = ({ settings, setSettings }) => { const { revs: opened } = usePanelRevs(settings, setSettings); const save = async () => { await putSettings(p, opened); }; };',
         'const P = ({ settings, setSettings }) => { let { opened } = usePanelRevs(settings, setSettings); const save = async () => { await putSettings(p, opened); }; };',
         `${HOOKED} const P = () => { const save = async () => { await putSettings(p, opened); }; };`,
@@ -2866,7 +2868,7 @@ const runConnected = async (handler, args, { answer = { success: true, revs: { s
             takeLatestSettings: async (set) => { steps.push(['take', set === setSettings]); if (latest) set(() => latest); return latest; },
             panelStale: async (e, words) => { handed.push([e, words]); return took; },
             setSlackModal: (v) => steps.push(['modal', v]),
-            setBusy: (v) => steps.push(['busy', v]),
+            setBusy: (key, on = true) => steps.push(['busy', on ? key : `${key} done`]),   // a slot a card (state §0.415)
             note: (key, text) => notes.push([key, text]),
             // The panel's own states and GET before §0.229, kept so old code fails on what it does, not on a missing name.
             slackConfig: CA_COPY().slackConfig, requests: CA_COPY().integrationRequests,
@@ -2924,7 +2926,7 @@ test('S10 — Connected apps\' Disconnect, run as written (state §0.229): the t
     assert.equal(put[2], ok.opened, 'REGRESSION: the save names no tokens, or not the ones the panel opened with');
     assert.deepEqual(put[3], CA_COPY(), 'REGRESSION (state §0.229): optimistic — the copy changed before the save landed');
     assert.deepEqual(ok.kinds, ['busy', 'put', 'set', 'landed', 'busy'], 'held, the send, the mirror, landed, freed');
-    assert.deepEqual([ok.steps[0][1], ok.steps[2][1], ok.steps[3][1], ok.steps[4][1]], ['slack', 'function', answer, null], 'the mirror an updater; landed the send\'s answer');
+    assert.deepEqual([ok.steps[0][1], ok.steps[2][1], ok.steps[3][1], ok.steps[4][1]], ['slack', 'function', answer, 'slack done'], 'the mirror an updater; landed the send\'s answer');
     assert.deepEqual(ok.copy, { ...CA_COPY(), connectedApps: { slack: false, kept: 1 }, slackConfig: {} });
     assert.deepEqual([ok.said, ok.handed, ok.thrown], [[], [], null]);
     assert.deepEqual(ok.notes, [['slack', '']], 'the card\'s line cleared as it starts');
@@ -2932,7 +2934,7 @@ test('S10 — Connected apps\' Disconnect, run as written (state §0.229): the t
     const refusal = await staleRefusal('connectedApps');
     const taken = await runConnected('handleDisconnectSlack', [], { refusal, took: true, scope: LIVE });
     assert.deepEqual(taken.handed, [[refusal, undefined]], 'REGRESSION (J-B5): a stale refusal not handed to AdminView — with the hook\'s own words: no URL was typed');
-    assert.deepEqual([taken.kinds, taken.said, taken.thrown], [['busy', 'put'], [], null], 'REGRESSION (J-B5): the old mount says words, or sets anything, once the latest is taken');
+    assert.deepEqual([taken.kinds, taken.said, taken.thrown, taken.steps.at(-1)[1]], [['busy', 'put', 'busy'], [], null, 'slack done'], 'REGRESSION (J-B5): the panel says words, or sets anything, once the latest is taken — or keeps its button off for good (state §0.415)');
     const unread = await runConnected('handleDisconnectSlack', [], { refusal, took: false, scope: LIVE });
     assert.deepEqual(unread.said, [['slack', `Not disconnected — ${refusal.message}`]], 'the latest unread: the server\'s words on the Slack card');
     assert.deepEqual([unread.handed.length, unread.kinds, unread.copy], [1, ['busy', 'put', 'busy'], CA_COPY()], 'nothing set, the button freed');
@@ -2946,25 +2948,22 @@ test('S10 — Connected apps\' Disconnect, run as written (state §0.229): the t
         'an answer that proves nothing: the may-have sentence on the card, never "Not disconnected" (state §0.264)');
 });
 
-test('S10 — Connected apps\' web form, run as written (critic A7): the tokens it opened with; landed, then the latest taken — the minted link and its tokens into the copy as one set — and the panel reopened on its tokens; the latest unread — said on the card; stale — to AdminView; unread — the server\'s words', async () => {
-    const answer = { success: true, revs: { webToLead: 'W2' } };
-    const latest = { ...CA_COPY(), webToLead: { enabled: true, token: 'T'.repeat(32) }, revs: { webToLead: 'W2', slackConfig: 'L' } };
-    const ok = await runConnected('saveWebForm', [{ enabled: true }], { answer, latest });
+test('S10 — Connected apps\' web form, run as written (critic A7; state §0.415): the tokens it opened with; landed, the form its answer holds into the copy beside its token, no second read; an answer without the form lands nothing — said on the card; stale — to AdminView; unread — the server\'s words', async () => {
+    const answer = { success: true, revs: { webToLead: 'W2' }, webToLead: { enabled: true, token: 'T'.repeat(32) } };
+    const ok = await runConnected('saveWebForm', [{ enabled: true }], { answer });
     const put = ok.steps.find((s) => s[0] === 'put');
     assert.ok(put, `REGRESSION: the save never went through the sender — ${ok.thrown?.message}`);
     assert.deepEqual(put[1], { webToLead: { ...CA_FORM, enabled: true } }, 'the form as drawn, the change over it');
     assert.equal(put[2], ok.opened, 'REGRESSION: the save names no tokens, or not the ones the panel opened with');
-    assert.deepEqual(ok.kinds, ['busy', 'put', 'landed', 'take', 'set', 'reopen', 'busy'], 'REGRESSION (critic A7): landed, then the latest taken, then the panel reopened on it');
-    assert.equal(ok.steps[2][1], answer, 'REGRESSION: landed handed something other than the send\'s answer');
-    assert.equal(ok.steps[3][1], true, 'the latest taken into the app\'s copy, through its setter');
-    assert.equal(ok.steps[5][1], latest.revs, 'REGRESSION: the panel keeps the tokens it opened with — its next save refused against the latest it took');
-    assert.equal(ok.copy, latest, 'the minted link on the card — read, never minted here');
+    assert.deepEqual(ok.kinds, ['busy', 'put', 'set', 'landed', 'busy'], 'REGRESSION (state §0.415): the form its answer holds, then its token — and no second read, which could fail and leave the one without the other');
+    assert.deepEqual([ok.steps[2][1], ok.steps[3][1], ok.steps[4][1]], ['function', answer, 'webform done'], 'an updater; landed handed the send\'s answer; its own card freed');
+    assert.deepEqual(ok.copy, { ...CA_COPY(), webToLead: answer.webToLead }, 'the minted link on the card — answered, never minted here');
     assert.deepEqual([ok.said, ok.handed, ok.thrown], [[], [], null]);
     assert.deepEqual(ok.notes, [['webform', '']], 'the card\'s line cleared as it starts');
 
-    const blind = await runConnected('saveWebForm', [{ rotate: true }], { answer, latest: null });
-    assert.deepEqual(blind.kinds, ['busy', 'put', 'landed', 'take', 'busy'], 'nothing reopened on a read that failed');
-    assert.deepEqual(blind.said, [['webform', 'Saved — the new link could not be read; reload the page to see it.']], 'REGRESSION (critic A7): saved, the new link unread — and the card says nothing');
+    const blind = await runConnected('saveWebForm', [{ rotate: true }], { answer: {} });
+    assert.deepEqual(blind.kinds, ['busy', 'put', 'busy'], 'REGRESSION (state §0.415): a token landed without its form — a form turned off is turned on again by the next press');
+    assert.deepEqual(blind.said, [['webform', 'Saved, but its answer could not be read. Reload the page to see the form as it is now.']], 'saved, the form unread: said on the card');
 
     const refusal = await staleRefusal('webToLead');
     const taken = await runConnected('saveWebForm', [{ enabled: false }], { refusal, took: true });
@@ -3001,7 +3000,7 @@ test('S10 — Connected apps\' request, run as written (state §0.229): it lands
                 return { ok, status, json: async () => { if (switchAt === 'body') st.org = 'org_B'; return body; } };
             },
             setSettings: (f) => { st.sets.push(typeof f); st.copy = typeof f === 'function' ? f(st.copy) : f; },
-            note: (k, t) => st.notes.push([k, t]), setBusy: (v) => st.busy.push(v),
+            note: (k, t) => st.notes.push([k, t]), setBusy: (k, on = true) => st.busy.push(on ? k : `${k} done`),
             setRequests: (f) => st.own.push(f),   // the panel's own state before §0.229 — old code fails on what it sets
         }, APP);
         return st;
@@ -3011,7 +3010,7 @@ test('S10 — Connected apps\' request, run as written (state §0.229): it lands
     assert.deepEqual(ok.sets, ['function'], 'REGRESSION (state §0.229): the request not set into the app\'s copy, or set with a value — what landed meanwhile put back');
     assert.deepEqual(ok.copy.integrationRequests, { zoom: { requestedAt: 'R0' }, salesforce: { requestedAt: 'R1' }, hubspot: REQ }, 'REGRESSION: the request not in the copy, or another app\'s lost');
     assert.deepEqual([ok.copy.revs, ok.copy.competitors], [CA_COPY().revs, ['kept']], 'nothing else touched — no token: integrationRequests carries none (Q15)');
-    assert.deepEqual([ok.notes, ok.busy], [[['hubspot', '']], ['hubspot', null]]);
+    assert.deepEqual([ok.notes, ok.busy], [[['hubspot', '']], ['hubspot', 'hubspot done']]);
     for (const switchAt of ['request', 'body']) {
         const late = await run({ switchAt });
         assert.deepEqual([late.sets, late.notes], [[], [['hubspot', '']]], `REGRESSION (state §0.229): answered after a switch (${switchAt}) — the last org's request set into the new org's copy`);
@@ -3021,7 +3020,7 @@ test('S10 — Connected apps\' request, run as written (state §0.229): it lands
     const lateOffline = await run({ switchAt: 'request', offline: true });
     assert.deepEqual([lateOffline.sets, lateOffline.notes], [[], [['hubspot', '']]], 'failed after a switch: nothing said on the new org\'s screen');
     const refused = await run({ ok: false, status: 400, body: { error: 'Unknown integration.' } });
-    assert.deepEqual([refused.sets, refused.notes, refused.busy], [[], [['hubspot', ''], ['hubspot', 'Not requested — Unknown integration.']], ['hubspot', null]], 'refused in the org that asked: said on its row');
+    assert.deepEqual([refused.sets, refused.notes, refused.busy], [[], [['hubspot', ''], ['hubspot', 'Not requested — Unknown integration.']], ['hubspot', 'hubspot done']], 'refused in the org that asked: said on its row');
     // Moved in §0.264 (the unknown-save rule, Part 5): no answer, a 5xx, a wordless 4xx — the request may have been
     // recorded (a press again is answered as already requested); never "Not requested".
     const offline = await run({ offline: true });
@@ -3534,25 +3533,10 @@ test("S12 — the Sales Manager's commission plan and SPIFF board locked while a
     }
 });
 
-test('S12 — B-3c\'s pins (state §0.229): the webhook words, verbatim (JB3-3); the web form reopens on the latest it took — the hook\'s own reopen, under that read; the panel mounted with the copy and its setter', async () => {
+test('S12 — B-3c\'s pins (state §0.229): the webhook words, verbatim (JB3-3); the panel mounted with the copy and its setter', async () => {
     const { PANEL_CHANGED, PANEL_CHANGED_WEBHOOK } = await import('../src/utils/settingsRevs.js');
     assert.equal(PANEL_CHANGED_WEBHOOK, 'These settings changed since this page loaded — it now shows the latest. Make your change again. Enter the webhook URL again.', 'JB3-3, verbatim');
     assert.equal(PANEL_CHANGED_WEBHOOK, PANEL_CHANGED + ' Enter the webhook URL again.', 'the panels\' words, then the URL\'s');
-    const src = read(CONNECTED_APPS), program = astOf(src).program;
-    const calls = [];
-    walk(program, (n, anc) => { if (callsNamed('reopen')(n)) calls.push({ n, anc }); });
-    assert.equal(calls.length, 1, 'one reopen — the web form\'s');
-    const { n, anc } = calls[0];
-    assert.equal(hookFault('reopen', anc), null, 'reopen is the panel\'s own');
-    assert.equal(src.slice(n.start, n.end), 'reopen(latest.revs)', 'REGRESSION (critic A7): reopened on tokens other than those of the latest it took');
-    const iff = anc.findLast((a) => a.type === 'IfStatement');
-    assert.ok(iff && iff.test.type === 'Identifier' && iff.test.name === 'latest' && anc.includes(iff.consequent), 'only when the latest was read');
-    const b = bindingOf('latest', anc);
-    const take = b?.decl?.init?.type === 'AwaitExpression' ? b.decl.init.argument : null;
-    assert.ok(b && b.kind === 'const' && callsNamed('takeLatestSettings')(take) && take.arguments.length === 1 && take.arguments[0].name === 'setSettings',
-        'latest is the read the sender took into the app\'s copy');
-    const fn = anc.findLast(isFn);
-    assert.equal(anc[anc.indexOf(fn) - 1]?.id?.name, 'saveWebForm', 'in the web form\'s save');
     assert.equal(count(withoutComments(read(ADMIN)), '<ConnectedAppsDetail settings={settings} setSettings={setSettings} onBack={onBack}/>'), 1,
         'REGRESSION (critic A1): the panel mounted without the copy it reads, or its setter');
 });

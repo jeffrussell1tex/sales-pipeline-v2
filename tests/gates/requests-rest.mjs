@@ -63,6 +63,7 @@ const GOOGLE = { ...KEY, GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test' 
 const calendarOauthStart = [
     { what: 'connect a company calendar - an Admin alone', method: 'POST', body: { provider: 'google', scope: 'org' }, env: GOOGLE },
     { what: 'connect your own calendar passes', method: 'POST', body: { provider: 'google', scope: 'user' }, env: GOOGLE },
+    { what: 'connect your own calendar on a site with no Google sign-in', method: 'POST', body: { provider: 'google', scope: 'user' }, env: KEY },
 ];
 // The callback answers a 302 whatever it decides: the reason is in its Location (bad_state, not_admin, server_error),
 // so a status alone shows none of these - the test must read headers.Location. server_error is the passing one here:

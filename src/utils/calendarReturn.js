@@ -77,11 +77,27 @@ export function readCalendarReturn(search) {
     };
 }
 
+/**
+ * Where a Connect's outcome is said — one surface, the one it was pressed on (state §0.415): the Settings panel's id for an
+ * Admin who pressed it there; else 'profile', the profile panel's Calendar tab (Home's too, and a caller who is no Admin
+ * in this org). Null for no outcome.
+ */
+export function calendarReturnSurface(r, isAdmin) {
+    if (!r) return null;
+    if (isAdmin && r.from === 'apps') return 'apps';
+    if (isAdmin && r.from === 'company') return 'company-calendar';
+    return 'profile';
+}
+
+/** The outcome once a Disconnect landed: "connected" goes with the calendar it was about; any other outcome stands (state §0.415). */
+export const calendarOutcomeAfter = (r, gone) => (r?.status === 'success' && r.provider === gone.provider && r.scope === gone.scope ? null : r);
+
 /** One sentence for the surface the user lands on. */
 export function calendarReturnMessage(r) {
     if (!r || !CALENDAR_RETURN_STATUS.includes(r.status)) return '';
     const name = PROVIDER_NAMES[r.provider] || 'The calendar';
     const which = r.scope === 'org' ? 'company calendar' : 'calendar';
     if (r.status === 'success') return `${name} connected — your ${which} is live.`;
-    return `${name} was not connected — ${CALENDAR_RETURN_REASONS[r.reason] || CALENDAR_RETURN_REASONS.server_error}`;
+    // `said`: a Connect that never left the app, in the server's words (calendarConnect.js). Never read from an address: readCalendarReturn hands on none.
+    return `${name} was not connected — ${r.said || CALENDAR_RETURN_REASONS[r.reason] || CALENDAR_RETURN_REASONS.server_error}`;
 }

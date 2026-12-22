@@ -717,8 +717,6 @@ const BODY_FIRST = [
         why: 'the invitation import: the per-invite `errors` read at any status, by design; a refusal stops the run in refusalWords\' words' },
     { file: 'src/components/rails/ContactRail.jsx', text: 'const d = await res.json();',
         why: 'the on-create duplicate check fails open by design — a refusal or an unreadable answer is no candidates, never a block on the save' },
-    { file: 'src/utils/calendarConnect.js', text: 'data = await res.json().catch(() => null);',
-        why: 'Connect: the provider\'s page is taken only when `res?.ok` too; any other answer goes to the one return path (calendarReturn.js) by its status' },
     { file: 'src/Tabs/settings/integrations/ConnectedAppsDetail.jsx', text: 'const data = await res.json();',
         why: 'the jobs line is silent by design: drawn only when `res.ok` and its list read — a failed read draws no line and claims nothing' },
 ];

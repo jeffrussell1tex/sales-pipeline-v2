@@ -107,11 +107,11 @@ test('every card and row action reports on its own surface — no page banner: t
     assert.ok(s.includes("setBusy('slack'); note('slack', '');"), 'each action clears its own note when it starts');
     assert.ok(s.includes("setBusy('cal'); note('cal:' + provider, '');"));
     assert.ok(s.includes("setBusy(app.id); note(app.id, '');"));
-    assert.ok(s.includes('<CardNote text={notes.slack}/>'), 'rendered on the Slack card');
+    assert.ok(s.includes('<CardNote {...notes.slack}/>'), 'rendered on the Slack card');
     assert.ok(s.includes("note={notes['cal:' + c.provider]} loadError={cal?.error}"), 'rendered on each calendar card');
     assert.ok(s.includes('note={notes[app.id]}'), 'rendered on each request row');
     assert.ok(s.includes("onDisconnect(orgConn.id, 'org', cal.provider)") && s.includes("onDisconnect(userConn.id, 'user', cal.provider)"), 'Disconnect names its provider');
-    assert.ok(s.includes('{note && <div style={{ fontSize:11.5, fontWeight:600, color:T.danger'), 'the row renders its note under the description');
+    assert.ok(s.includes('{note && <div style={{ fontSize:11.5, fontWeight:600, color: note.tone'), 'the row renders its note under the description');
 });
 
 test('a failed fetch is reported as a failed fetch — never as "not available on this site" or "Not connected"', () => {
@@ -185,7 +185,7 @@ test('the panel reads the three real sources and renders the four real integrati
     // 'Connect' survive: the old regex matched only a bare >Connect< element,
     // and the label is a quoted literal in a JSX expression. A real integration's
     // "Connect my calendar" is JSX text, never a quoted 'Connect'.
-    assert.ok(s.includes("{busy === app.id ? 'Sending…' : 'Request'}"), 'the catalogue row button says Request');
+    assert.ok(s.includes("{busy ? 'Sending…' : 'Request'}"), 'the catalogue row button says Request');
     assert.doesNotMatch(s, /['"]Connect['"]/, 'no quoted Connect literal anywhere in the panel');
 });
 

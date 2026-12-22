@@ -675,9 +675,9 @@ test("B-3b's spiffs through the sender: writeSettings lands with the token its d
 // sends, it is not proof of B-3c — the panel's saves are proven run as written in tests/settings-saves.test.mjs. Each
 // save is made as the panel makes it: `putSettings({ webToLead }, opened)`, `opened` the tokens of the copy as the panel
 // opened, the answered token merged (landed — revsAfter), then the latest read through takeLatestSettings to learn the
-// link the PUT minted and the panel reopened on its tokens (reopen(latest.revs)). Turn on: the token answered is the
-// next GET's, the link minted by the server and read back into the copy with the next GET's tokens, the roster kept.
-// New link, from the tokens reopened on: lands, a new link. Another tab turns the form off: this panel's save on the
+// link the PUT minted and the panel reopened on its tokens — until §0.415: the PUT answers the form as it stored it, and
+// the panel takes that. Turn on: the token answered is the next GET's, the link minted by the server and answered as the
+// next GET holds it. New link: lands, a new link. Another tab turns the form off: this panel's save on the
 // token before it is refused, `.stale` naming `webToLead` alone, nothing written, no audit.
 test("B-3c's web form through the sender: Turn on answers the token the next GET holds, the minted link read back with it; New link from the reopened tokens lands; refused as stale when another tab saved the form first — nothing written", async () => {
     await seedA();
@@ -712,6 +712,7 @@ test("B-3c's web form through the sender: Turn on answers the token the next GET
         assert.deepEqual(sent.at(-1).ifRevs, { webToLead: opened.webToLead ?? null }, 'the web form\'s token alone, as the panel opened with it');
         assert.deepEqual(Object.keys(on.revs), ['webToLead'], 'only the key sent');
         const next = await get(A);
+        assert.deepEqual(on.webToLead, next.webToLead, 'REGRESSION (state §0.415): the answer does not hold the form as stored');
         assert.equal(on.revs.webToLead, next.revs.webToLead, 'REGRESSION: the token answered is not the next GET\'s — the panel\'s next save refused against its own');
         assert.ok(next.webToLead.enabled === true && TOKEN_RE.test(next.webToLead.token), 'the link minted by the server');
         // As the panel lands it, then takes the latest and reopens on its tokens.
@@ -728,6 +729,7 @@ test("B-3c's web form through the sender: Turn on answers the token the next GET
         const rotated = await putSettings({ webToLead: { ...cleanWebToLead(copy.webToLead), rotate: true } }, opened);
         assert.deepEqual(sent.at(-1).ifRevs, { webToLead: on.revs.webToLead }, 'the token the Turn on answered');
         const afterRotate = await get(A);
+        assert.deepEqual(rotated.webToLead, afterRotate.webToLead, 'the new link in the answer (state §0.415)');
         assert.equal(rotated.revs.webToLead, afterRotate.revs.webToLead, 'the token answered, the next GET\'s');
         assert.ok(TOKEN_RE.test(afterRotate.webToLead.token) && afterRotate.webToLead.token !== next.webToLead.token, 'a new link');
         opened = revsAfter(opened, rotated.revs);
@@ -735,6 +737,7 @@ test("B-3c's web form through the sender: Turn on answers the token the next GET
         // Another tab turns the form off; this panel's save on the token before it is refused, nothing written.
         const off = await call(A, { webToLead: { enabled: false }, ifRevs: { webToLead: opened.webToLead } });
         assert.equal(off.status, 200, JSON.stringify(off.body));
+        assert.deepEqual([off.body.webToLead?.enabled, off.body.webToLead?.token], [false, afterRotate.webToLead.token], 'off, its link kept');
         const afterOff = await extraText(A), n = await audits(A);
         await assert.rejects(putSettings({ webToLead: { ...cleanWebToLead(copy.webToLead), enabled: true } }, opened), (e) => {
             assert.deepEqual(e.stale, ['webToLead'], 'REGRESSION: a web form saved over one another tab saved first');

@@ -308,6 +308,7 @@ export const ANSWERS = {
         aimed: [
             ["connect a company calendar - an Admin alone", "200 calnew calnew calnew calnew calnew calnew out"],
             ["connect your own calendar passes", "200 200 200 200 200 200 200 out"],
+            ["connect your own calendar on a site with no Google sign-in", "503 503 503 503 503 503 503 out"],
         ],
     },
     'netlify/functions/clerk-mfa-status.mjs': {

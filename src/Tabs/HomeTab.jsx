@@ -16,7 +16,7 @@ import { T } from '../tokens.js';
 import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import { pressNoticeOf } from '../utils/pressNotice.js';
 import { maybeSaid, readRefusal, failureWords } from '../utils/refusalWords.js';
-import { startCalendarConnect } from '../utils/calendarConnect.js';
+import { useCalendarConnect } from '../hooks/useCalendarConnect.js';
 // Pinned saved reports (state §0.135): the same engine and chart the Reports tab uses.
 import { runReport, REPORT_CHARTS } from '../utils/reportQuery.js';
 import { roleGateOf, reportDataIn } from '../utils/reportScope.js';
@@ -270,6 +270,7 @@ export default function HomeTab() {
     };
     const [calSrc, setCalSrc] = React.useState('all'); // 'all' | 'user' | 'org'
     // calendarConnect.js (state §0.160): who and which org are the server's to say.
+    const startCalendarConnect = useCalendarConnect();
     const connectMyCalendar = () => startCalendarConnect({ provider: 'google', scope: 'user', from: 'home' });
 
     // Who may change CRM records (src/utils/roles.js): Admin, Manager, a rep. A

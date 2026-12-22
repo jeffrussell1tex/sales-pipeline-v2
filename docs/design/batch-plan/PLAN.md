@@ -1337,7 +1337,7 @@ From Jeff: Pain points card and fallback. Decided 15 Dec: ANSWERS-2.md Q58 B (th
 
 ### 67. Connected apps and calendar connect
 
-*connected apps · L · low*
+*connected apps · L · low* · **built 22 Dec (§0.415; harness deferred; not pushed)**
 
 Connected apps.
 

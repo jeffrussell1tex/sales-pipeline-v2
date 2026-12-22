@@ -17,7 +17,9 @@ import { revsAfter } from '../../../utils/settingsRevs.js';
 // "changes that have not been saved".
 // AdminView provides { took, landed, refused } around the open panel (J-B5); null elsewhere.
 export const PanelStaleContext = React.createContext(null);
-export function usePanelRevs(settings, setSettings) {
+// `inPlace`: for a panel that keeps no draft (state §0.415). A stale refusal gives it the latest's tokens where it stands and
+// calls this to close what it has open; without it the panel is drawn again.
+export function usePanelRevs(settings, setSettings, { inPlace = null } = {}) {
     // The tokens as this panel opened — its draft was seeded from the same render.
     const [opened, setOpened] = React.useState(() => ({ ...(settings?.revs || {}) }));
     const shell = React.useContext(PanelStaleContext);
@@ -31,7 +33,7 @@ export function usePanelRevs(settings, setSettings) {
         if (shell && alive.current) shell.landed();
     };
     const reopen = (revs = settings?.revs) => setOpened({ ...(revs || {}) });
-    const panelStale = async (e, words) => (shell ? shell.took(e, words, () => alive.current) : false);
+    const panelStale = async (e, words) => (shell ? shell.took(e, words, () => alive.current, inPlace && ((revs) => { reopen(revs); inPlace(); })) : false);
     // A second save while one is out shares its outcome (SalesManagerTab.jsx:1040-1052 precedent; JB3-10).
     const once = (fn) => (...args) => {
         if (flight.current) return flight.current;

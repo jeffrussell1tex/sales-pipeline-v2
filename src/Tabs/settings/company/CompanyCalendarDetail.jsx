@@ -12,8 +12,8 @@ import { plural } from '../../../utils/plural.js';
 import { LIcon } from '../shared/ui.jsx';
 import { MONTHS_SHORT, MONTHS_FULL } from './constants.js';
 import { useApp } from '../../../AppContext';
-import { startCalendarConnect } from '../../../utils/calendarConnect.js';
-import { calendarReturnMessage } from '../../../utils/calendarReturn.js';
+import { useCalendarConnect, useCalendarGone } from '../../../hooks/useCalendarConnect.js';
+import { calendarReturnMessage, calendarReturnSurface } from '../../../utils/calendarReturn.js';
 
 const FEDERAL_HOLIDAYS = [
     { date:'Jan 1',  name:"New Year's Day",                source:'US · Federal', type:'observed' },
@@ -61,7 +61,7 @@ const MonthGrid = ({ m, year, allHolidays }) => {
 };
 
 export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
-    const { userRole, calConnectResult, setCalConnectResult } = useApp();
+    const { userRole, calConnectResult } = useApp();
     const isAdmin = userRole === 'Admin';
     const [orgCals, setOrgCals]       = useState([]);
     const [orgCalsLoading, setOcl]    = useState(false);
@@ -131,18 +131,22 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
     useEffect(() => { loadOrgCals(); /* eslint-disable-next-line */ }, []);
 
     // calendarConnect.js (state §0.160): the server checks the Admin, from the sign-in.
+    // The outcome of a Connect that started here (state §0.97) is said below until the panel is left (AdminView, state §0.415).
+    const startCalendarConnect = useCalendarConnect(), calendarGone = useCalendarGone();
     const connectCorporateCalendar = () => startCalendarConnect({ provider: 'google', scope: 'org', from: 'company' });
-    // The outcome of a Connect that started here (state §0.97): shown once, cleared when the panel closes.
-    useEffect(() => () => { if (calConnectResult) setCalConnectResult(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     const disconnectCorporateCalendar = async (id) => {
         setCalError('');
+        const askedOrg = requestOrg();
         // The server requires isAdmin for scope=org. A non-admin used to see the
         // calendar disappear from the list on the next load and reappear after.
         const r = await dbWrite(`/.netlify/functions/calendar-connections?id=${encodeURIComponent(id)}&scope=org`, { method: 'DELETE' });
+        if (!stillOrg(askedOrg)) return;   // the organization was switched meanwhile: the read below would ask for the new one's (state §0.415)
         // Only the server's own refusal is "not disconnected"; any other answer may have disconnected it (state §0.264, the
         // unknown-save rule, Part 5).
         // Gone already (state §0.271): an earlier Disconnect landed — done, the list read again.
         if (!r.ok && !r.landed) { setCalError(r.unknown ? maybeSaid('The calendar', 'disconnected', r.error) : `Calendar not disconnected — ${r.error}`); return; }
+        calendarGone({ provider: orgCals.find(c => c.id === id)?.provider, scope: 'org' });
+        setOrgCals(prev => prev.filter(c => c.id !== id));   // gone, whatever the read after it does (state §0.415)
         loadOrgCals();
     };
 
@@ -282,7 +286,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
                     {calError}
                 </div>
             )}
-            {calConnectResult && calConnectResult.from === 'company' && (
+            {calendarReturnSurface(calConnectResult, isAdmin) === 'company-calendar' && (
                 <div style={{ padding:'10px 14px', marginBottom:14,
                     background: calConnectResult.status === 'success' ? 'rgba(77,107,61,0.08)' : 'rgba(156,58,46,0.08)',
                     border:`1px solid ${calConnectResult.status === 'success' ? T.ok : T.danger}`, borderRadius:T.r,
@@ -389,7 +393,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
 
             <div style={{ display:'grid', gridTemplateColumns:'1fr 440px', gap:20 }}>
                 {/* Calendar grid */}
-                <CSectionCard title={`Calendar ${year}`} description="Federal holidays auto-sync from the US holiday list. Custom entries are highlighted in gold.">
+                <CSectionCard title={`Calendar ${year}`} description="US federal holidays. Press Sync federal holidays to bring them up to date for the year shown. Custom entries are highlighted in gold.">
                     <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:14 }}>
                         {Array.from({ length:12 }).map((_,m) => <MonthGrid key={m} m={m} year={year} allHolidays={allHolidays}/>)}
                     </div>
@@ -433,22 +437,6 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
                         </div>
                     </CSectionCard>
 
-                    {/* Connected sources */}
-                    <CSectionCard title="Connected holiday sources" description="Auto-populate federal holidays by region. Manually added custom events stay on top.">
-                        {[
-                            { name:'United States · Federal',  on:true,  count:'9 holidays' },
-                            { name:'Canada · Federal',         on:false, count:'—' },
-                            { name:'United Kingdom · Bank',    on:false, count:'—' },
-                            { name:`Google Calendar · ${settings?.companySupportEmail || 'holidays@accelerep.com'}`, on:!!(settings?.googleCalendarConnected), count: settings?.googleCalendarConnected ? 'Synced recently' : '—' },
-                        ].map((s,i) => (
-                            <div key={i} style={{ padding:'10px 12px', display:'flex', alignItems:'center', gap:10, borderBottom: i < 3 ? `1px solid ${T.border}` : 'none' }}>
-                                <div style={{ width:8, height:8, borderRadius:'50%', background: s.on ? T.ok : T.border, flexShrink:0 }}/>
-                                <div style={{ flex:1, fontSize:12.5, color:T.ink, fontWeight:500, fontFamily:T.sans }}>{s.name}</div>
-                                <div style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>{s.count}</div>
-                                <span style={{ fontSize:11, fontWeight:600, color: s.on ? T.inkMid : T.goldInk, cursor:'pointer', fontFamily:T.sans }}>{s.on ? 'Disconnect' : 'Connect'}</span>
-                            </div>
-                        ))}
-                    </CSectionCard>
                 </div>
             </div>
         </DetailPageChrome>

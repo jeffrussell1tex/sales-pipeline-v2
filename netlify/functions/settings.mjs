@@ -755,6 +755,8 @@ const handle = async (event, retry) => {
             // shows the key by anthropicApiKeySet, so its next Remove or Replace is not refused.
             return { statusCode: 200, headers, body: JSON.stringify({ success: true, anthropicApiKeySet: !!encryptedApiKey, revs: pick(newRevs, [...sentKeys, ...(keyAction === 'migrated' && 'aiSettings' in data ? ['anthropicApiKey'] : [])]), ...(dealsRescored ? { dealsRescored } : {}),
                 ...(renamedStages.length ? { renamed: { deals: dealsCarried, histories: historiesCarried, automations: rulesCarried, reports: reportsCarried } } : {}),
+                // The web form as stored, beside its token (state §0.415): the link this save made is known nowhere else.
+                ...('webToLead' in data ? { webToLead: extra.webToLead } : {}),
                 ...(renamedLicenses.length ? { levelsRenamed: { technicians: techsCarried, jobs: jobsCarried, templates: templatesCarried > 0 } } : {}) }) };
         }
 

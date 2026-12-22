@@ -19,7 +19,7 @@
 // YAHOO_CLIENT_ID) and SETTINGS_ENCRYPTION_KEY (the state's signing key derives from it).
 
 import { verifyAuth } from './auth.mjs';
-import { cleanCalendarReturnFrom, calendarReturnUrl } from '../../src/utils/calendarReturn.js';
+import { cleanCalendarReturnFrom, calendarReturnUrl, PROVIDER_NAMES } from '../../src/utils/calendarReturn.js';
 import { signState, stateSecret, nonceCookie } from './_oauthState.mjs';
 
 const APP_URL = process.env.URL || 'https://salespipelinetracker.com';
@@ -83,9 +83,10 @@ export const handler = async (event) => {
     if (scope === 'org' && provider === 'yahoo') return fail(400, 'Yahoo Calendar does not support org-level connections');
 
     const clientId = getClientId(provider);
-    if (!clientId) return fail(503, `${provider} OAuth is not configured. Set the required env vars in Netlify.`);
+    // Said to the member who pressed Connect (state §0.415); what is missing is for the log.
+    if (!clientId) { console.error(`calendar-oauth-start: no client id for ${provider} on this site`); return fail(503, `${PROVIDER_NAMES[provider]} is not set up on this site.`); }
     const secret = stateSecret(process.env);
-    if (!secret) return fail(503, 'Calendar connections are not configured on this site (no signing key).');
+    if (!secret) { console.error('calendar-oauth-start: SETTINGS_ENCRYPTION_KEY is not set'); return fail(503, 'Calendar connections are not set up on this site.'); }
 
     // Who, which org and which role are the verified token's — never the request's.
     const { state, nonce } = signState({ userId: auth.userId, orgId: auth.orgId, userRole: auth.userRole, provider, scope, from }, { secret });

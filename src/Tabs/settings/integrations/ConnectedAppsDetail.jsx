@@ -25,11 +25,11 @@
 //     a Connect.
 import React, { useState, useEffect } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
-import { startCalendarConnect } from '../../../utils/calendarConnect.js';
+import { useCalendarConnect, useCalendarGone } from '../../../hooks/useCalendarConnect.js';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf } from '../../../utils/refusalWords.js';
-import { putSettings, takeLatestSettings, settingsSaid } from '../shared/saveSettings.js';
-// The saves name the tokens this panel opened with; a stale refusal draws it again on the latest (state §0.229).
+import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+// The saves name the tokens this panel opened with; a stale refusal shows the latest where it stands (state §0.415).
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { PANEL_CHANGED_WEBHOOK } from '../../../utils/settingsRevs.js';
 import { T } from '../shared/tokens.js';
@@ -37,7 +37,7 @@ import { useApp } from '../../../AppContext';
 import { REQUESTABLE_APPS } from '../../../utils/integrationCatalog.js';
 import { SLACK_ALERT_TYPES, cleanSlackAlerts, slackAlertsOnCount } from '../../../utils/slackAlerts.js';
 import { cleanWebToLead, webToLeadLinks } from '../../../utils/webToLead.js';
-import { calendarReturnMessage } from '../../../utils/calendarReturn.js';
+import { calendarReturnMessage, calendarReturnSurface } from '../../../utils/calendarReturn.js';
 import { jobHealth, jobLine } from '../../../utils/jobHealth.js';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter } from './shared.jsx';
 
@@ -254,7 +254,7 @@ const CalendarCard = ({ cal, configured, orgConn, userConn, isAdmin, onConnect, 
                 </>
             )}>
             <CardNote text={returnNote} tone={returned?.status === 'success' ? 'ok' : 'danger'}/>
-            <CardNote text={note}/>
+            <CardNote {...note}/>
             {configured !== false && (orgConn || userConn) && (
                 <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
                     {orgConn && (
@@ -313,9 +313,9 @@ const BccCard = ({ bcc }) => {
 // The web-to-lead form (state §0.121): one hosted form per org behind an
 // unguessable token, embeddable by iframe; a submission is an UNASSIGNED lead.
 // Nothing to connect — turn it on, copy the link or the embed code. The token
-// is minted by the settings PUT, never here. Admin-only actions; anyone can
-// read the link once it is on. Module scope, data as props.
-const WebFormCard = ({ form, isAdmin, busy, note, onSave }) => {
+// is minted by the settings PUT, never here. Settings is the Admin's alone.
+// Module scope, data as props.
+const WebFormCard = ({ form, isAdmin, busy, held, note, onSave }) => {
     const [copied,  setCopied]  = useState('');
     const [copyErr, setCopyErr] = useState('');
     const on    = form?.enabled === true && !!form.token;
@@ -337,16 +337,15 @@ const WebFormCard = ({ form, isAdmin, busy, note, onSave }) => {
                     <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}>
                         <button onClick={() => copy('link', links.formUrl)} style={linkBtn(T.info)}>{copied === 'link' ? 'Copied' : 'Copy link'}</button>
                         <button onClick={() => copy('embed', links.embed)} style={linkBtn(T.info)}>{copied === 'embed' ? 'Copied' : 'Copy embed code'}</button>
-                        {isAdmin && <button disabled={busy} onClick={() => onSave({ rotate: true })} title="Replace the link — the old one stops working" style={{ ...linkBtn(T.inkMid), opacity: busy ? 0.5 : 1 }}>{busy ? 'Saving…' : 'New link'}</button>}
-                        {isAdmin && <button disabled={busy} onClick={() => onSave({ enabled: false })} style={{ ...linkBtn(T.danger), opacity: busy ? 0.5 : 1 }}>Turn off</button>}
+                        {isAdmin && <button disabled={held} onClick={() => onSave({ rotate: true })} title="Replace the link — the old one stops working" style={{ ...linkBtn(T.inkMid), opacity: held ? 0.5 : 1 }}>{busy ? 'Saving…' : 'New link'}</button>}
+                        {isAdmin && <button disabled={held} onClick={() => onSave({ enabled: false })} style={{ ...linkBtn(T.danger), opacity: held ? 0.5 : 1 }}>Turn off</button>}
                     </div>
                 </>
-            ) : isAdmin ? (
-                <button disabled={busy} onClick={() => onSave({ enabled: true })} style={{ ...linkBtn(T.info), opacity: busy ? 0.5 : 1 }}>{busy ? 'Turning on…' : 'Turn on'}</button>
-            ) : (
-                <span style={{ fontSize:11.5, color:T.inkMuted, fontFamily:T.sans }}>Off — an Admin can turn it on.</span>
+            ) : isAdmin && (
+                <button disabled={held} onClick={() => onSave({ enabled: true })} style={{ ...linkBtn(T.info), opacity: held ? 0.5 : 1 }}>{busy ? 'Turning on…' : 'Turn on'}</button>
             )}>
-            <CardNote text={note || copyErr}/>
+            <CardNote {...note}/>
+            <CardNote text={copyErr}/>
         </IntegrationCard>
     );
 };
@@ -358,23 +357,22 @@ const RequestRow = ({ app, request, onRequest, busy, last, note }) => (
         <div style={{ flex:1, minWidth:0 }}>
             <div style={{ fontSize:13, fontWeight:600, color:T.ink }}>{app.name}</div>
             <div style={{ fontSize:11.5, color:T.inkMuted }}>{app.desc}</div>
-            {note && <div style={{ fontSize:11.5, fontWeight:600, color:T.danger, marginTop:3, fontFamily:T.sans }}>{note}</div>}
+            {note && <div style={{ fontSize:11.5, fontWeight:600, color: note.tone === 'ok' ? T.ok : T.danger, marginTop:3, fontFamily:T.sans }}>{note.text}</div>}
         </div>
         <span style={{ fontSize:11.5, color:T.inkMuted, marginRight:8, whiteSpace:'nowrap' }}>{app.category}</span>
         {request?.requestedAt
             ? <span title={request.byName ? `Requested by ${request.byName}` : undefined} style={{ fontSize:11.5, fontWeight:600, color:T.inkMuted, whiteSpace:'nowrap', fontFamily:T.sans }}>Requested · {fmtDay(request.requestedAt)}</span>
-            : <button onClick={() => onRequest(app)} disabled={busy === app.id}
-                style={{ padding:'6px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:600, cursor: busy === app.id ? 'default' : 'pointer', fontFamily:T.sans, opacity: busy === app.id ? 0.5 : 1, whiteSpace:'nowrap' }}>
-                {busy === app.id ? 'Sending…' : 'Request'}
+            : <button onClick={() => onRequest(app)} disabled={busy}
+                style={{ padding:'6px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12, fontWeight:600, cursor: busy ? 'default' : 'pointer', fontFamily:T.sans, opacity: busy ? 0.5 : 1, whiteSpace:'nowrap' }}>
+                {busy ? 'Sending…' : 'Request'}
               </button>}
     </div>
 );
 
 export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
-    const { userRole, calConnectResult, setCalConnectResult } = useApp();
-    // A Connect that started here comes back here (state §0.97): the outcome is
-    // shown on that provider's card and cleared when the panel closes.
-    useEffect(() => () => { if (calConnectResult) setCalConnectResult(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // A Connect that started here comes back here (state §0.97): the outcome is shown on that provider's card until the
+    // panel is left (AdminView, state §0.415).
+    const { userRole, calConnectResult } = useApp();
     const isAdmin = userRole === 'Admin';
 
     const [slackModal,    setSlackModal]    = useState(false);
@@ -388,14 +386,22 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
     const [cal,           setCal]           = useState(null); // { userConnections, orgConnections, providers }
     const [bcc,           setBcc]           = useState(null); // { address, configured }
     const [jobs,          setJobs]          = useState(null); // jobHealth() rows — the Slack card says when alerts last ran (§0.98)
-    const [busy,          setBusy]          = useState(null); // 'slack' | 'cal' | appId
+    // What is out, by card (state §0.415): 'slack', 'cal' (both calendars: one list, read again), 'webform', an app's id. One
+    // card's answer frees no other's button.
+    const [busy,          setBusyKeys]      = useState({});
+    const setBusy = (key, on = true) => setBusyKeys(prev => ({ ...prev, [key]: on }));
+    // Slack and the web form save the same settings: one at a time, so a stale refusal's words are never cleared by the other's
+    // landing, nor its read crossed by it (state §0.415).
+    const settingsOut = !!(busy.slack || busy.webform);
     // The tokens as this panel opened (state §0.229): every save names them, a landed save merges what it answered.
-    const { opened, landed, reopen, panelStale } = usePanelRevs(settings, setSettings);
+    // It keeps no draft: a save refused as stale takes the latest where it stands (state §0.415), so nothing else out is lost.
+    const { opened, landed, panelStale } = usePanelRevs(settings, setSettings, { inPlace: () => setSlackModal(false) });
     // Per-surface outcome lines (guide §18b32): 'slack', 'cal:<provider>', or an
     // app id from the catalogue. Each action clears its own key when it starts
     // and writes it on failure; the card or row renders it where the click was.
     const [notes,         setNotes]         = useState({});
-    const note = (key, text) => setNotes(prev => ({ ...prev, [key]: text }));
+    // Red unless told: a thing that landed is said in green, whatever could not be read after it (state §0.415).
+    const note = (key, text, tone = 'danger') => setNotes(prev => ({ ...prev, [key]: text ? { text, tone } : null }));
 
     // Three reads, one panel: calendar-connections the real calendar state,
     // email-inbound the address, job-status when the alerts last ran. Slack,
@@ -458,7 +464,7 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
     // non-2xx so a 403 lands in the error path, not the success path. Neither
     // save is optimistic (state §0.229): the copy changes once the save has
     // landed, with the tokens it answered (landed). Refused as stale, the panel
-    // is drawn again on the latest (AdminView — J-B5); a typed webhook URL is
+    // shows the latest and the Slack window closes (AdminView — J-B5); a typed webhook URL is
     // not kept across it, and the words above the panel say to enter it again — only
     // when the URL sent is not the stored one: an unchanged URL comes back from the
     // latest when Configure opens again, and nothing typed was lost (state §0.229).
@@ -486,20 +492,24 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
             if (e.stale && await panelStale(e)) return;
             // "Not disconnected" only for the server's own refusal (state §0.264, the unknown-save rule, Part 5).
             note('slack', settingsSaid(e, (e) => `Not disconnected — ${failureWords(e)}`));
+        } finally {
+            setBusy('slack', false);
         }
-        setBusy(null);
     };
     const slackConnected = connectedApps.slack === true && !!slackConfig?.webhookUrl;
 
     // ── Calendars ──────────────────────────────────────────────────────────
     // calendarConnect.js (state §0.160): who and which org are the server's to say.
+    const startCalendarConnect = useCalendarConnect(), calendarGone = useCalendarGone();
     const connectCalendar = (provider, scope) => startCalendarConnect({ provider, scope, from: 'apps' });
     // Busy clears in a finally (docs/design/refusal-sweep Part 12): offline, the read after the Disconnect threw and
     // the row stayed busy for good. A Disconnect that landed but whose read again failed says so on its card.
     const disconnectCalendar = async (id, scope, provider) => {
         setBusy('cal'); note('cal:' + provider, '');
+        const askedOrg = requestOrg();
         try {
             const r = await dbWrite(`/.netlify/functions/calendar-connections?id=${encodeURIComponent(id)}&scope=${scope}`, { method: 'DELETE' });
+            if (!stillOrg(askedOrg)) return;   // the organization was switched meanwhile: this panel is gone, and the read below would ask for the new one's (state §0.415)
             // "Not disconnected" only for the server's own refusal; any other answer may have disconnected it — a wordless
             // 403 said as its status, never the permission sentence (state §0.264, the unknown-save rule, Part 5).
             // Gone already (state §0.271): an earlier Disconnect landed — done, nothing said.
@@ -507,10 +517,15 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
             if (!done) note('cal:' + provider, r.unknown
                 ? maybeSaid('The calendar', 'disconnected', r.status === 403 ? 'The server returned 403.' : r.error)
                 : `Not disconnected — ${r.error}`);
+            // Gone, whatever the read after it does (state §0.415).
+            if (done) {
+                setCal(prev => prev && { ...prev, userConnections: prev.userConnections.filter(c => c.id !== id), orgConnections: prev.orgConnections.filter(c => c.id !== id) });
+                calendarGone({ provider, scope });
+            }
             try { await reloadCal(); }
-            catch (e) { if (done) note('cal:' + provider, `Disconnected — the connections could not be read again: ${failureWords(e)} Reload the page to see them.`); }
+            catch (e) { if (done) note('cal:' + provider, `Disconnected — the connections could not be read again: ${failureWords(e)} Reload the page to see them.`, 'ok'); }
         } finally {
-            setBusy(null);
+            setBusy('cal', false);
         }
     };
 
@@ -531,7 +546,7 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
             if (!res.ok) { const r = await writeRefusalOf(res); throw refusalError(r.words, r.heard); }
             const recorded = await res.json().catch(() => null);
             if (!stillOrg(askedOrg)) return;   // answered after a switch: the copy on screen is another org's
-            if (!recorded?.request) note(app.id, 'Requested — Its answer could not be read. Reload the page to see the request.');
+            if (!recorded?.request) note(app.id, 'Requested — Its answer could not be read. Reload the page to see the request.', 'ok');
             else {
                 setSettings(prev => ({ ...prev, integrationRequests: { ...(prev.integrationRequests || {}), [app.id]: recorded.request } }));
             }
@@ -541,30 +556,30 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
             // answered as already requested, nothing sent twice (state §0.264, the unknown-save rule, Part 5).
             note(app.id, unknownOf(e) ? maybeSaid(`The request for ${app.name}`, 'recorded', failureWords(e)) : `Not requested — ${failureWords(e)}`);
         }
-        setBusy(null);
+        setBusy(app.id, false);
     };
 
 
     // The web-to-lead form (state §0.121). Turn on mints the token SERVER-SIDE
-    // in the settings PUT, so the panel reads the latest settings to learn it —
-    // one read, the app's copy and its tokens put in together, as a stale
-    // refusal's is (state §0.229); the same read after New link and Turn off.
+    // in the settings PUT, which answers the form as it stored it beside its
+    // token: the two go into the app's copy together (state §0.415). A second
+    // read could fail and leave the new token over the old form, still on.
     // The outcome lands on the card (§18b32).
     const saveWebForm = async (patch) => {
         setBusy('webform'); note('webform', '');
         try {
             const answer = await putSettings({ webToLead: { ...(webForm || {}), ...patch } }, opened);
-            landed(answer);
-            const latest = await takeLatestSettings(setSettings);
-            if (latest) reopen(latest.revs);
-            else note('webform', 'Saved — the new link could not be read; reload the page to see it.');
+            // The form as stored and its token come in one answer (state §0.415). Unread, neither is taken: the next save names
+            // the old token, is refused as stale and shows the latest.
+            if (answer.webToLead) { setSettings(prev => ({ ...prev, webToLead: answer.webToLead })); landed(answer); }
+            else note('webform', 'Saved, but its answer could not be read. Reload the page to see the form as it is now.', 'ok');
         } catch (e) {
             // Refused because another save landed first: AdminView shows the latest and says so (state §0.229 — J-B5).
             if (e.stale && await panelStale(e)) return;
             // "Not saved" only for the server's own refusal (state §0.264, the unknown-save rule, Part 5).
             note('webform', settingsSaid(e, (e) => `Not saved — ${failureWords(e)}`));
         } finally {
-            setBusy(null);
+            setBusy('webform', false);
         }
     };
 
@@ -596,11 +611,11 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
                         foot={<>
                             <StatusDot tone={slackConnected ? 'ok' : 'muted'} label={slackConnected ? `Connected${slackConfig.channel ? ' · ' + slackConfig.channel : ''} · ${slackAlertsOnCount(slackConfig)} of ${SLACK_ALERT_TYPES.length} alerts` : 'Not connected'}/>
                             <div style={{ display:'flex', gap:12 }}>
-                                {isAdmin && <button onClick={() => setSlackModal(true)} style={linkBtn(T.info)}>{slackConnected ? 'Configure' : 'Configure Slack'}</button>}
-                                {isAdmin && slackConnected && <button disabled={busy === 'slack'} onClick={handleDisconnectSlack} style={{ ...linkBtn(T.danger), opacity: busy === 'slack' ? 0.5 : 1 }}>{busy === 'slack' ? 'Disconnecting…' : 'Disconnect'}</button>}
+                                {isAdmin && <button disabled={settingsOut} onClick={() => setSlackModal(true)} style={{ ...linkBtn(T.info), opacity: settingsOut ? 0.5 : 1 }}>{slackConnected ? 'Configure' : 'Configure Slack'}</button>}
+                                {isAdmin && slackConnected && <button disabled={settingsOut} onClick={handleDisconnectSlack} style={{ ...linkBtn(T.danger), opacity: settingsOut ? 0.5 : 1 }}>{busy.slack ? 'Disconnecting…' : 'Disconnect'}</button>}
                             </div>
                         </>}>
-                        <CardNote text={notes.slack}/>
+                        <CardNote {...notes.slack}/>
                         {alertsJob && (
                             <div style={{ fontSize:11.5, color: alertsJob.ok ? T.inkMuted : T.danger, fontFamily:T.sans }}>
                                 Alerts job: {jobLine(alertsJob)}
@@ -612,12 +627,12 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
                             configured={cal?.providers ? cal.providers[c.provider] !== false : undefined}
                             orgConn={connByProvider(cal?.orgConnections, c.provider)}
                             userConn={connByProvider(cal?.userConnections, c.provider)}
-                            isAdmin={isAdmin} busy={busy === 'cal'}
-                            note={notes['cal:' + c.provider]} loadError={cal?.error} returned={calConnectResult}
+                            isAdmin={isAdmin} busy={!!busy.cal}
+                            note={notes['cal:' + c.provider]} loadError={cal?.error} returned={calendarReturnSurface(calConnectResult, isAdmin) === 'apps' ? calConnectResult : null}
                             onConnect={connectCalendar} onDisconnect={disconnectCalendar}/>
                     ))}
                     <BccCard bcc={bcc}/>
-                    <WebFormCard form={webForm} isAdmin={isAdmin} busy={busy === 'webform'} note={notes.webform} onSave={saveWebForm}/>
+                    <WebFormCard form={webForm} isAdmin={isAdmin} busy={!!busy.webform} held={settingsOut} note={notes.webform} onSave={saveWebForm}/>
                 </div>
             </div>
 
@@ -632,7 +647,7 @@ export const ConnectedAppsDetail = ({ settings, setSettings, onBack }) => {
                 </div>
                 <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:8, overflow:'hidden' }}>
                     {REQUESTABLE_APPS.map((app, i) => (
-                        <RequestRow key={app.id} app={app} request={requests[app.id]} onRequest={requestApp} busy={busy} note={notes[app.id]} last={i === REQUESTABLE_APPS.length - 1}/>
+                        <RequestRow key={app.id} app={app} request={requests[app.id]} onRequest={requestApp} busy={!!busy[app.id]} note={notes[app.id]} last={i === REQUESTABLE_APPS.length - 1}/>
                     ))}
                 </div>
             </div>

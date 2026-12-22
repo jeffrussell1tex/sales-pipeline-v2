@@ -12,8 +12,8 @@ import { profileShown, profileSaveOf, stillTyped, keptOnClose } from '../../util
 import TimeDropdown from '../ui/TimeDropdown.jsx';
 import TasksBadges from '../ui/TasksBadges.jsx';
 import { Unread } from '../ui/ListsGate.jsx';
-import { calendarReturnMessage } from '../../utils/calendarReturn.js';
-import { startCalendarConnect } from '../../utils/calendarConnect.js';
+import { calendarReturnMessage, calendarReturnSurface, calendarOutcomeAfter } from '../../utils/calendarReturn.js';
+import { useCalendarConnect } from '../../hooks/useCalendarConnect.js';
 import { isDispatcher, canUseDispatch } from '../../utils/roles.js';
 import { T } from '../../tokens.js';
 import { matchSearch, searchKey } from '../../utils/searchMatch.js';
@@ -366,6 +366,7 @@ export default function AppHeader({
     // The one Connect every surface uses (calendarConnect.js, state §0.160): the
     // signed-in start answers with the provider's page. Who connects and to which
     // org are the server's to say — nothing here names them.
+    const startCalendarConnect = useCalendarConnect();
     const connectCalendar = () => startCalendarConnect({ provider: 'google', scope: 'user', from: 'profile' });
 
     // The connection RECORD (which account, since when, and its id) as opposed to
@@ -420,13 +421,18 @@ export default function AppHeader({
     useEffect(() => {
         if (showProfilePanel && profileTabAsk) { setProfilePanelTab(profileTabAsk); setProfileTabAsk(null); }
     }, [showProfilePanel, profileTabAsk, setProfileTabAsk]);
-    const returnedHere = calConnectResult && (calConnectResult.from === 'profile' || calConnectResult.from === 'home');
+    const returnedHere = calendarReturnSurface(calConnectResult, userRole === 'Admin') === 'profile';
     useEffect(() => {
         if (returnedHere && showProfilePanel) setProfilePanelTab('calendar');
     }, [returnedHere, showProfilePanel]);
     useEffect(() => {
         if (returnedHere && !showProfilePanel && calConnLoaded) setCalConnectResult(null);
     }, [returnedHere, showProfilePanel, calConnLoaded, setCalConnectResult]);
+    // Read again each time the panel opens (state §0.415): it was read once a page, and a calendar disconnected in Settings since
+    // stood here as connected.
+    useEffect(() => {
+        if (showProfilePanel) { setCalConn(null); setCalConnLoaded(false); }
+    }, [showProfilePanel]);
 
     // The caller's personal email-logging address (state §0.91): BCC it and the
     // email is logged as an activity owned by them. Fetched only when the tab is
@@ -502,6 +508,7 @@ export default function AppHeader({
             if (!stillOrg(askedOrg)) return;
             gone = true;
             setCalConn(null);
+            setCalConnectResult((r) => calendarOutcomeAfter(r, { provider: calConn.provider, scope: 'user' }));   // "connected" goes with it, here and on Connected apps (state §0.415)
             // No read sent before the DELETE lands after it (round 3): its answer — connected, the deleted connection's
             // events — is dropped, and the re-read below is the one kept.
             dropCalendarReads();

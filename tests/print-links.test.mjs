@@ -308,9 +308,6 @@ function touched(block, root, here, outer) {
     return hit;
 }
 const conjuncts = (t) => (t.type === 'LogicalExpression' && t.operator === '&&' ? [...conjuncts(t.left), ...conjuncts(t.right)] : [t]);
-// The app's own return page: calendarReturn.js's calendarReturnUrl on the window's own origin.
-const ownReturn = (f) => (n, parents) => n.type === 'CallExpression' && n.callee.type === 'Identifier'
-    && importOf(n.callee.name, parents, f)?.from === 'src/utils/calendarReturn.js' && textOf(f, n.arguments[0] ?? n) === 'window.location.origin';
 // A member of a callback's parameter, the callback handed to `<list>.map` — each element of `list`.
 const elementOf = (f, list) => (n, parents) => {
     const o = n.type === 'MemberExpression' ? n.object : n.type === 'ObjectProperty' ? n.value : null;
@@ -851,7 +848,6 @@ const LINKS_NAMED = {
     'src/utils/documentsStorage.js': { url: [2, 'a document\'s signed storage URL, read from the documents function for this org\'s file (getSignedUrlFor) — its download and its preview', signedUrl('src/utils/documentsStorage.js')] },
     'src/utils/calendarConnect.js': {
         'data.url': [1, 'the calendar provider\'s consent page the server built — taken only when it starts https://', underHttps('src/utils/calendarConnect.js')],
-        'calendarReturnUrl(window.location.origin, { status: \'error\', provider, scope, from, reason })': [1, 'the app\'s own return page on its own origin', ownReturn('src/utils/calendarConnect.js')],
     },
     // §0.340 (real backups): the table's Download follows the short signed link backup.mjs ?link answers for this org's
     // stored snapshot — taken only when it starts https:// (downloadSnapshot). Moved in §0.342 to the one link rule both
