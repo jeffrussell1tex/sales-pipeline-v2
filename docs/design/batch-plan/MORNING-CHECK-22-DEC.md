@@ -9,8 +9,9 @@ Everything still to be tried by hand for the batches not yet pushed (§0.386 to 
 **Passed by Jeff on 22 December:** A1 to A5, A7, A9 to A15, A17, A19, A21 to A23, A26, A31, A33, A35 and A37. A6 and A8 cannot be tried by hand here; A16 and A18 have nothing in Accelerep QA to try them on (Jeff is an Admin in every workspace; no audit destination).
 **Tried by Claude on 22 December, passed:** A24, A25, A28 to A30, A32, A34, A36, A38, A39 and B1 to B6 (each merge and undo read back from the stored records).
 **Passed by Jeff:** B8 and D1 (the stored records read after each: the merged pair, the sub-account, the owner, tier and created date all back). D2's question passed ("Kept — open deals: TEST380 Shell."); its Delete never reached the server, so TEST380 Shell2 still stands and goes in D4.
-**Tried by Claude, signed in as Karen, passed:** C1, C1a (sampled: the row empty, then the nine tabs once), C2 to C9, C10's account half and C11 (Jeff did the Admin halves; Karen's lists were read again by refreshing the Clerk session from the page).
-**Left:** C10's contact half (Tia Linked is still stored as Karen's: no save of it reached the server), D3 and D4. A27 waits for a phone after the push.
+**Tried by Claude, signed in as Karen, passed:** C1, C1a (sampled: the row empty, then the nine tabs once), C2 to C11 (Jeff did the Admin halves; Karen's lists were read again by refreshing the Clerk session from the page).
+**D3 passed** (Jeff): the three standing merges undone; the stored records show each pair apart, with its own deals, people and phone, and no merge left standing.
+**Left:** D4. A27 waits for a phone after the push.
 **Found:** the Save a merged-away or withheld account or contact refuses is off, but drawn black, not grey (OPEN_ITEMS "Left by §0.411" (n)); the deal window's refusal of a hidden account's name stands under the open Create list (p).
 
 Press F5 once before you start, so the page has tonight's code.
@@ -187,4 +188,4 @@ Stay in Chrome as yourself. In the pane, sign out, then sign in as `accelerep@ou
 **D1.** "Zz Delete Check" and its sub-account "Zz Delete Check Site" are made (22 Dec). Delete the parent: the question says 1 sub-account moves to the top level. Undo: both are back as they were.
 **D2.** "TEST380 Shell" has an open deal, "TEST380 open deal" (made 22 Dec). Tick it together with "TEST380 Shell2" → Delete. Only Shell2 goes, and the question names what is kept.
 **D3.** Undo every merge still under Past merges.
-**D4.** Delete the deals "TEST382 merge deal" and "TEST380 open deal", the task "TEST382 merge task" and the contacts "TEST382 Cara Lee" and "TEST382 Cara Rossi"; then the TEST380, TEST382 and Zz accounts, "TEST378 Karen New", "TEST376 Double", "test376" and "TEST372 Dana". Move any open deal out of pipeline "TEST376 Pipe", then delete the pipeline. Remove the "TEST375 Holiday" holiday. Give TEST Elsewhere and Tia Linked back to Karen.
+**D4.** Delete the deals "TEST382 merge deal" and "TEST380 open deal", the task "TEST382 merge task" and the contacts "TEST382 Cara Lee" and "TEST382 Cara Rossi"; then the TEST380, TEST382 and Zz accounts, "TEST378 Karen New", "TEST 0369 karen blank Inc", "TEST376 Double", "test376" and "TEST372 Dana". Move any open deal out of pipeline "TEST376 Pipe", then delete the pipeline. Remove the "TEST375 Holiday" holiday. Give TEST Elsewhere and Tia Linked back to Karen.
