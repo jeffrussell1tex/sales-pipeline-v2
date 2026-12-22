@@ -9,6 +9,7 @@ import AccountPicker from '../rails/AccountPicker';
 import RecordDocuments from '../documents/RecordDocuments';
 import { useDraggable, useResizable } from '../../hooks/useDraggable';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
+import { useListKeys } from '../../hooks/useListKeys';
 import ResizeHandles from '../../hooks/ResizeHandles';
 import { T } from '../../tokens.js';
 import { capMatches, matchSearch, searchKey } from '../../utils/searchMatch.js';
@@ -1496,6 +1497,10 @@ export default function OpportunityModal({
     // alternative, Jeff's to decide); six drawn, the rest announced (state §0.194).
     const { shown: filteredMentions, more: moreMentions } = capMatches(mentionQuery !== null ? teamMembers.filter(m => m.toLowerCase().startsWith(mentionQuery.toLowerCase())) : [], 6);
 
+    // The Site Name's offers, worked out here so its keys and Escape know whether the list is drawn.
+    const available = getSitesForAccount(heldAccountId(accountSearch, formData));
+    const { shown: siteOffers, more: moreSites } = showSiteSuggestions ? matchSearch(available, siteSearch, { text: s => s.name }) : { shown: [], more: 0 };
+
     // ── Activity data for this opp ────────────────────────────
     const oppActivities = opportunity
         ? (activities || []).filter(a => a.opportunityId === opportunity.id).sort((a, b) => new Date(b.date + 'T12:00:00') - new Date(a.date + 'T12:00:00'))
@@ -1506,6 +1511,12 @@ export default function OpportunityModal({
 
     // ── Drag + resize (unchanged) ─────────────────────────────
     const { dragHandleProps, dragOffsetStyle, overlayStyle, clickCatcherStyle, clickCatcherProps, containerRef, onTop } = useDraggable();
+    // An Escape is theirs only while this window is on top and no refused save is said over it. A detail tab draws no form:
+    // its lists shut with it, by whichever press the tab opened.
+    useEffect(() => { setShowSiteSuggestions(false); setShowContactSuggestions(false); }, [detailTab]);
+    const listsTop = () => onTop() && !errorMessage;
+    const siteKeys = useListKeys({ open: siteOffers.length > 0, query: siteSearch, onOpen: () => setShowSiteSuggestions(true), onClose: () => setShowSiteSuggestions(false), host: 'draggable', onTop: listsTop });
+    const contactKeys = useListKeys({ open: showContactSuggestions, query: contactSearch, onOpen: () => setShowContactSuggestions(!!searchKey(contactSearch)), onClose: () => setShowContactSuggestions(false), host: 'draggable', onTop: listsTop });
     const { size, getResizeHandleProps } = useResizable(1100, 780, 760, 540);   // never wider or taller than the screen (§0.372)
     const narrow = size.w < 900;
 
@@ -1955,6 +1966,7 @@ export default function OpportunityModal({
                                                 // (state §0.198, F5 and G1 as fixed; siteAsAccountTyped; D5: a site
                                                 // typed in full still fills it at Save). A pick drops what was kept.
                                                 <AccountPicker
+                                                    host="draggable" onTop={listsTop}
                                                     value={accountSearch}
                                                     onChange={(v) => { setAccountSearch(v); if (validationErrors.account) setValidationErrors(prev => { const n = { ...prev }; delete n.account; return n; }); if (!v.trim()) setFormData(prev => ({ ...prev, account: '', accountId: '' })); const s = siteAsAccountTyped(v, formData, siteSearch, keptSiteRef.current, accountSeed); if (s) { keptSiteRef.current = s.kept; setSiteSearch(s.shown); setFormData(prev => ({ ...prev, site: s.site })); } }}
                                                     onSelectAccount={(acc) => { setAccountSearch(acc.name); setFormData(prev => ({ ...prev, account: acc.name, accountId: acc.id, site: '' })); setSiteSearch(''); keptSiteRef.current = null; setValidationErrors(prev => { const n = { ...prev }; delete n.account; return n; }); const sites = getSitesForAccount(acc.id); if (sites.length > 0) setShowSiteSuggestions(true); }}
@@ -1979,16 +1991,12 @@ export default function OpportunityModal({
                                                 onFocus={() => setShowSiteSuggestions(true)}
                                                 onBlur={() => setTimeout(() => setShowSiteSuggestions(false), 200)}
                                                 placeholder="Plant / location…"
-                                                autoComplete="off"
+                                                onKeyDown={siteKeys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!siteKeys.listId} aria-controls={siteKeys.listId} aria-activedescendant={siteKeys.activeId}
                                                 style={inputStyle(false)}/>
-                                            {showSiteSuggestions && (() => {
-                                                const available = getSitesForAccount(heldAccountId(accountSearch, formData));
-                                                const { shown: filtered, more } = matchSearch(available, siteSearch, { text: s => s.name });
-                                                if (filtered.length === 0) return null;
-                                                return (
-                                                    <div style={suggestionDropStyle}>
-                                                        {filtered.map(s => (
-                                                            <div key={s.id} onMouseDown={e => e.preventDefault()}
+                                            {siteOffers.length > 0 && (
+                                                    <div style={suggestionDropStyle} {...siteKeys.list}>
+                                                        {siteOffers.map(s => (
+                                                            <div key={s.id} {...siteKeys.row(s.id)} onMouseDown={e => e.preventDefault()}
                                                                 onClick={() => { setSiteSearch(s.name); handleChange('site', s.name); setShowSiteSuggestions(false); keptSiteRef.current = null; }}
                                                                 style={{ padding: '8px 10px', cursor: 'pointer', borderBottom: `1px solid ${T.border}`, fontSize: 13, fontFamily: T.sans }}
                                                                 onMouseEnter={e => e.currentTarget.style.background = T.surface2}
@@ -1996,10 +2004,9 @@ export default function OpportunityModal({
                                                                 {s.name}
                                                             </div>
                                                         ))}
-                                                        {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface, padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
+                                                        {moreSites > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface, padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreSites} more — keep typing</div>}
                                                     </div>
-                                                );
-                                            })()}
+                                            )}
                                         </div>
                                     </div>
 
@@ -2140,16 +2147,16 @@ export default function OpportunityModal({
                                             onFocus={() => setShowContactSuggestions(!!searchKey(contactSearch))}
                                             onBlur={() => setTimeout(() => setShowContactSuggestions(false), 200)}
                                             placeholder="Search contacts to link…"
-                                            autoComplete="off"
+                                            onKeyDown={contactKeys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!contactKeys.listId} aria-controls={contactKeys.listId} aria-activedescendant={contactKeys.activeId}
                                             style={inputStyle(false)}/>
                                         {showContactSuggestions && (() => {
                                             // Not one already on the deal — by id (state §0.192); it hid any
                                             // name another linked name began with ("Dana Whit" / "Dana Whitaker").
                                             const { shown, more } = matchSearch(unarchived(contacts).filter((c) => !formOnDeal(c)), contactSearch, { text: personName });
                                             return (
-                                            <div style={{ ...suggestionDropStyle, top: 'auto', bottom: '100%', marginTop: 0, marginBottom: 3 }}>
+                                            <div style={{ ...suggestionDropStyle, top: 'auto', bottom: '100%', marginTop: 0, marginBottom: 3 }} {...contactKeys.list}>
                                                 {shown.map(contact => (
-                                                    <div key={contact.id}
+                                                    <div key={contact.id} {...contactKeys.row(contact.id)}
                                                         onMouseDown={e => e.preventDefault()}
                                                         onClick={() => {
                                                             addPerson(contact);
@@ -2165,7 +2172,7 @@ export default function OpportunityModal({
                                                 ))}
                                                 <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: T.surface }}>
                                                 {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
-                                                <div onMouseDown={e => e.preventDefault()}
+                                                <div {...contactKeys.row('new')} onMouseDown={e => e.preventDefault()}
                                                     onClick={(e) => { e.stopPropagation(); setShowContactSuggestions(false); const [firstName, ...rest] = contactSearch.trim().split(/\s+/); onNewContact?.({ firstName, lastName: rest.join(' '), forDeal: formData.id }); setContactSearch(''); }}
                                                     style={{ padding: '8px 10px', cursor: 'pointer', color: T.info, fontWeight: 600, fontSize: 13, fontFamily: T.sans }}
                                                     onMouseEnter={e => e.currentTarget.style.background = T.surface2}

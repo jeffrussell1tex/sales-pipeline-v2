@@ -329,10 +329,10 @@ test('Log Activity: the rail opens with activitySeed (taken once), holds each pi
     assert.ok(ta.includes('>{textOf(s)}{lineOf && lineOf(s) ? <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 1 }}>{lineOf(s)}</div> : null}</div>'));
     // F10: the deal list shuts when the field loses the focus, as the account picker's does; a
     // press on a row or on the count keeps the focus in the field, so the click still lands
-    assert.ok(ta.includes('<TextInput value={value} onChange={v => { onChange(v); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 200)} placeholder={placeholder} />'));
+    assert.ok(ta.includes('<TextInput keys={keys} value={value} onChange={v => { onChange(v); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 200)} placeholder={placeholder} />'));
     assert.ok(ta.includes("{more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky'"), 'the count holds the focus too');
     const ti = between(a, 'function TextInput(', '\n}\n');
-    assert.ok(ti.includes("function TextInput({ value, onChange, placeholder, type = 'text', onBlur }) {") && ti.includes('onChange={e => onChange(e.target.value)} onBlur={onBlur} '), 'the field hands its blur on');
+    assert.ok(ti.includes("function TextInput({ value, onChange, placeholder, type = 'text', onBlur, keys }) {") && ti.includes('onChange={e => onChange(e.target.value)} onBlur={onBlur} '), 'the field hands its blur on');
     // F10: a refused Save scrolls its banner into view — the same words twice too
     assert.ok(a.includes('    const errorRef = useRef(null);\n    const [refusals, setRefusals] = useState(0);\n    const refuse = (why) => { setSaveError(why); setRefusals(n => n + 1); };\n'));
     assert.ok(a.includes("    useEffect(() => {\n        if (refusals || activityModalError) errorRef.current?.scrollIntoView?.({ block: 'nearest' });\n    }, [refusals, activityModalError]);\n"), "each refusal, and the server's");

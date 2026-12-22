@@ -396,7 +396,7 @@ const STICK = (n, bg = "'inherit'", pad = '6px 10px') => `{${n} > 0 && <div ${HO
 test("the account picker draws pickerRows: the deal window's filter and its site rows, each row's parent, the count, a name it cannot offer and Create in view, a site row picking its parent", () => {
     const p = read(PICKER);
     assert.ok(p.includes("import { pickerRows, searchKey } from '../../utils/searchMatch.js';"));
-    assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null }) {'));
+    assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null, host, onTop = null }) {'));
     assert.ok(p.includes('    const typedKey = searchKey(value);'));
     assert.ok(p.includes('const byId = useMemo(() => new Map(listed.map(a => [a.id, a])), [listed]);'), 'one map per change of the accounts listed (every one but an account merged away, D12)');
     assert.ok(p.includes('    const { shown, more, exact, unlisted } = open && typedKey\n'

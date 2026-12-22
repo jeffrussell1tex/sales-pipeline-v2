@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { OrganizationSwitcher, useOrganizationList, useClerk } from '@clerk/clerk-react';
+import { useListKeys } from '../../hooks/useListKeys';
 import { useApp } from '../../AppContext';
 import { unreadWords } from '../../utils/listLoads.js';
 import { rosterById } from '../../utils/recordOwner.js';
@@ -36,8 +37,8 @@ const _avatarBg = (name) => {
 // The header search's group heading and row (module scope: declared inside AppHeader's render, each was a new
 // component on every render).
 const SearchGroup = ({ label }) => <div style={{ padding: '6px 12px', fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.07em', background: T.bg, borderBottom: `1px solid ${T.border}`, fontFamily: T.sans }}>{label}</div>;
-const SearchRow = ({ primary, secondary, meta, onClick }) => (
-    <div style={{ padding: '7px 12px', cursor: 'pointer', borderBottom: `1px solid ${T.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+const SearchRow = ({ primary, secondary, meta, onClick, row }) => (
+    <div {...row} style={{ padding: '7px 12px', cursor: 'pointer', borderBottom: `1px solid ${T.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
         onClick={onClick} onMouseEnter={e => e.currentTarget.style.background = T.surface2} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
         <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: T.ink, fontFamily: T.sans }}>{primary}</div>
@@ -49,8 +50,8 @@ const SearchRow = ({ primary, secondary, meta, onClick }) => (
 // A name typed in full that only a record merged into another has (state §0.209; Jeff, 18 Oct: "One row to the
 // survivor"): one row naming the record it was merged into, which opens it — or, when the caller's list does not
 // hold that record (a rep's scope), the words alone, with no click.
-const MergedSearchLine = ({ line, noun, meta, onOpen }) => (line.into
-    ? <SearchRow primary={noun === 'contact' ? `${line.into.firstName || ''} ${line.into.lastName || ''}`.trim() : line.into.name} secondary={mergedSearchWords(line, noun)} meta={meta} onClick={onOpen}/>
+const MergedSearchLine = ({ line, noun, meta, onOpen, row }) => (line.into
+    ? <SearchRow primary={noun === 'contact' ? `${line.into.firstName || ''} ${line.into.lastName || ''}`.trim() : line.into.name} secondary={mergedSearchWords(line, noun)} meta={meta} onClick={onOpen} row={row}/>
     : <div style={{ padding: '7px 12px', borderBottom: `1px solid ${T.border}`, fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{mergedSearchWords(line, noun)}</div>);
 
 export default function AppHeader({
@@ -100,6 +101,7 @@ export default function AppHeader({
     // An account row's owner by id, in the one line form (accountOwner.js accountOwnerLineOf, §0.368, F-7); none, left out.
     const roster = React.useMemo(() => rosterById(settings?.users), [settings?.users]);
     const accountOwnerLine = (a) => { const line = accountOwnerLineOf(a, roster, { unread: unreadWords(loads, ['users']) }); return line.none ? '' : line.words; };
+    const searchKeys = useListKeys({ open: showSearchResults && !!searchKey(globalSearch), query: globalSearch });   // its Escape is the field's own
 
     // ⌘K / Ctrl-K opens search palette from anywhere — not over a layer (state §0.230), as no
     // shortcut does: the palette, drawn in the header, opened under a tab's dialog, and the next
@@ -534,6 +536,7 @@ export default function AppHeader({
                                 placeholder="Search accounts, contacts, deals…"
                                 value={globalSearch}
                                 onChange={e => setGlobalSearch(e.target.value)}
+                                onKeyDownCapture={searchKeys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!searchKeys.listId} aria-controls={searchKeys.listId} aria-activedescendant={searchKeys.activeId}
                                 onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented && !escapeBlocked('search')) { e.preventDefault(); setShowSearchResults(false); setGlobalSearch(''); } }}
                                 style={{ flex: 1, border: 'none', background: 'transparent', outline: 'none', fontSize: 15, color: T.ink, padding: 0, fontFamily: T.sans }}
                             />
@@ -544,7 +547,7 @@ export default function AppHeader({
                             <span style={{ fontSize: 11, color: T.inkMuted, padding: '2px 6px', borderRadius: 4, border: `1px solid ${T.border}`, background: T.surface2, fontFamily: 'monospace', flexShrink: 0 }}>Esc</span>
                         </div>
                         {/* Results */}
-                        <div style={{ overflowY: 'auto', flex: 1 }}>
+                        <div style={{ overflowY: 'auto', flex: 1 }} {...searchKeys.list}>
                         {/* Only punctuation typed is no search yet: the matcher reads it as nothing (state §0.194). */}
                         {!searchKey(globalSearch) ? (
                             <div style={{ padding: 32, textAlign: 'center', color: T.inkMuted, fontSize: 13, fontFamily: T.sans }}>
@@ -574,9 +577,9 @@ export default function AppHeader({
                                 return (
                                     <>
                                         {unread && <div role="status" style={{ padding: '8px 12px', color: T.warn, fontSize: 12, fontFamily: T.sans }}>{unread}</div>}
-                                        {showA && <div><SearchGroup label="Accounts"/>{mA.map(a => { const od = openDealsOf.get(a.id) || 0; const sub = [parentLabel(a, accountsById.get(a.parentAccountId)), accountOwnerLine(a), od > 0 ? `${od} open deal${od>1?'s':''}` : ''].filter(Boolean).join(' · '); return <SearchRow key={'sa-'+a.id} primary={a.name} secondary={sub || undefined} meta="Account" onClick={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('accounts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingAccount(a); }, 100); } }}/>; })}{lineA && <MergedSearchLine line={lineA} noun="account" meta="Account" onOpen={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('accounts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingAccount(lineA.into); }, 100); } }}/>}{moreA > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 12px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreA} more — keep typing</div>}</div>}
-                                        {showC && <div><SearchGroup label="Contacts"/>{mC.map(c => <SearchRow key={'sc-'+c.id} primary={`${c.firstName} ${c.lastName}`} secondary={[c.title,c.company].filter(Boolean).join(' · ')} meta="Contact" onClick={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('contacts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingContact(c); }, 100); } }}/>)}{lineC && <MergedSearchLine line={lineC} noun="contact" meta="Contact" onOpen={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('contacts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingContact(lineC.into); }, 100); } }}/>}{moreC > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 12px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreC} more — keep typing</div>}</div>}
-                                        {mO.length > 0 && <div><SearchGroup label="Opportunities"/>{mO.map(o => <SearchRow key={'so-'+o.id} primary={o.opportunityName || o.account || 'Unnamed'} secondary={`${o.account} · ${o.stage}`} meta={`$${(o.arr||0).toLocaleString()}`} onClick={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('pipeline'); { const askedOrg = requestOrg(); setTimeout(() => { if (!stillOrg(askedOrg)) return; setEditingOpp(o); setShowModal(true); }, 150); } }}/>)}{moreO > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 12px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreO} more — keep typing</div>}</div>}
+                                        {showA && <div><SearchGroup label="Accounts"/>{mA.map(a => { const od = openDealsOf.get(a.id) || 0; const sub = [parentLabel(a, accountsById.get(a.parentAccountId)), accountOwnerLine(a), od > 0 ? `${od} open deal${od>1?'s':''}` : ''].filter(Boolean).join(' · '); return <SearchRow key={'sa-'+a.id} row={searchKeys.row('a:'+a.id)} primary={a.name} secondary={sub || undefined} meta="Account" onClick={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('accounts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingAccount(a); }, 100); } }}/>; })}{lineA && <MergedSearchLine line={lineA} noun="account" meta="Account" onOpen={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('accounts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingAccount(lineA.into); }, 100); } }} row={searchKeys.row('ma')}/>}{moreA > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 12px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreA} more — keep typing</div>}</div>}
+                                        {showC && <div><SearchGroup label="Contacts"/>{mC.map(c => <SearchRow key={'sc-'+c.id} row={searchKeys.row('c:'+c.id)} primary={`${c.firstName} ${c.lastName}`} secondary={[c.title,c.company].filter(Boolean).join(' · ')} meta="Contact" onClick={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('contacts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingContact(c); }, 100); } }}/>)}{lineC && <MergedSearchLine line={lineC} noun="contact" meta="Contact" onOpen={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('contacts'); { const askedOrg = requestOrg(); setTimeout(() => { if (stillOrg(askedOrg)) setViewingContact(lineC.into); }, 100); } }} row={searchKeys.row('mc')}/>}{moreC > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 12px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreC} more — keep typing</div>}</div>}
+                                        {mO.length > 0 && <div><SearchGroup label="Opportunities"/>{mO.map(o => <SearchRow key={'so-'+o.id} row={searchKeys.row('o:'+o.id)} primary={o.opportunityName || o.account || 'Unnamed'} secondary={`${o.account} · ${o.stage}`} meta={`$${(o.arr||0).toLocaleString()}`} onClick={() => { setGlobalSearch(''); setShowSearchResults(false); setActiveTab('pipeline'); { const askedOrg = requestOrg(); setTimeout(() => { if (!stillOrg(askedOrg)) return; setEditingOpp(o); setShowModal(true); }, 150); } }}/>)}{moreO > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 12px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{moreO} more — keep typing</div>}</div>}
                                     </>
                                 );
                             })()}

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../../AppContext';
 import AttachmentsStrip from '../documents/AttachmentsStrip';
 import AccountPicker from './AccountPicker';
+import { useListKeys } from '../../hooks/useListKeys';
 import HiddenLink from './HiddenLink';
 import { dbFetch } from '../../utils/storage';
 import { T } from '../../tokens.js';
@@ -31,9 +32,10 @@ function FieldGroup({ label, wide, children }) {
     );
 }
 
-function TextInput({ value, onChange, placeholder, type = 'text', onBlur }) {
+function TextInput({ value, onChange, placeholder, type = 'text', onBlur, keys }) {
     return (
-        <input type={type} value={value || ''} onChange={e => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder}
+        <input type={type} value={value || ''} onChange={e => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder} onKeyDown={keys?.onKey}
+            role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!keys?.listId} aria-controls={keys?.listId} aria-activedescendant={keys?.activeId}
             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }}
         />
     );
@@ -49,16 +51,18 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
     // when the field loses the focus, as the account picker does; a press on a row or on the
     // count keeps the focus in the field, so a click still lands.
     const { shown, more } = open && (searchKey(value) || !(value || '').trim()) ? matchSearch(suggestions, value, { text: textOf }) : { shown: [], more: 0 };
+    const keys = useListKeys({ open: open && shown.length > 0, query: value || '', onOpen: () => setOpen(true), onClose: () => setOpen(false), host: 'activityRail' });
     return (
         <div style={{ position: 'relative' }}>
-            <TextInput value={value} onChange={v => { onChange(v); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 200)} placeholder={placeholder} />
+            <TextInput keys={keys} value={value} onChange={v => { onChange(v); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 200)} placeholder={placeholder} />
             {open && shown.length > 0 && (
-                <div style={{ position: 'absolute', [dropUp ? 'bottom' : 'top']: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0, maxHeight: 180, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+                <div style={{ position: 'absolute', [dropUp ? 'bottom' : 'top']: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0, maxHeight: 180, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} {...keys.list}>
                     {shown.map((s, i) => (
                         <div key={s?.id || i} onMouseDown={e => e.preventDefault()} onClick={() => { onSelect(s); setOpen(false); }}
                             style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}` }}
                             onMouseEnter={e => e.currentTarget.style.background = T.bg}
                             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            {...keys.row(s?.id || i)}
                         >{textOf(s)}{lineOf && lineOf(s) ? <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 1 }}>{lineOf(s)}</div> : null}</div>
                     ))}
                     {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: 'inherit', padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
@@ -78,6 +82,7 @@ function ContactMultiSelect({ contacts, value, onChange, placeholder, query, set
     // A contact merged into another is not offered (state §0.198, D12: "Yes, hide them"); a
     // chip already on the activity still names it, from the full list.
     const { shown: suggestions, more } = open ? matchSearch((contacts || []).filter(c => !selected.includes(c.id) && !isMergeArchived(c)), query, { text: nameOf, also: c => [c.company] }) : { shown: [], more: 0 };   // ranked while the list is open, the cut announced (state §0.194)
+    const keys = useListKeys({ open: open && suggestions.length > 0, query, onOpen: () => setOpen(true), onClose: () => setOpen(false), host: 'activityRail' });
     const add    = (id) => { onChange([...selected, id]); setQuery(''); setOpen(false); };
     const remove = (id) => onChange(selected.filter(x => x !== id));
     return (
@@ -101,18 +106,20 @@ function ContactMultiSelect({ contacts, value, onChange, placeholder, query, set
                     onFocus={() => setOpen(true)}
                     onBlur={() => setTimeout(() => setOpen(false), 200)}
                     placeholder={selected.length ? '' : placeholder}
+                    onKeyDown={keys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!keys.listId} aria-controls={keys.listId} aria-activedescendant={keys.activeId}
                     style={{ flex: 1, minWidth: 90, border: 'none', outline: 'none', background: 'transparent', fontSize: 13, color: T.ink, fontFamily: T.sans, padding: 2 }}
                 />
             </div>
             {open && suggestions.length > 0 && (
-                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginTop: 2, maxHeight: 180, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginTop: 2, maxHeight: 180, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} {...keys.list}>
                     {suggestions.map(c => (
                         <div key={c.id}
                             onMouseDown={e => e.preventDefault()}
                             onClick={() => add(c.id)}
                             style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}`, color: T.ink }}
                             onMouseEnter={e => e.currentTarget.style.background = T.bg}
-                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            {...keys.row(c.id)}>
                             {nameOf(c)}{c.company ? <span style={{ color: T.inkMuted }}> · {c.company}</span> : ''}
                         </div>
                     ))}
@@ -399,7 +406,7 @@ export default function ActivityRail() {
                             it (state §0.198, D16). A row picked, or created, is held by its id. */}
                         {outOfList(companyId, accounts)
                             ? <HiddenLink hidden={HIDDEN_ACCOUNT} title="Remove the account" onRemove={() => setCompanyId('')} />
-                            : <AccountPicker value={companySearch} onChange={setCompanySearch} onSelectAccount={a => setCompanyId(a.id)} onError={setSaveError} placeholder="Type company name…" />}
+                            : <AccountPicker value={companySearch} onChange={setCompanySearch} onSelectAccount={a => setCompanyId(a.id)} onError={setSaveError} placeholder="Type company name…" host="activityRail" />}
                     </FieldGroup>
                     <FieldGroup label="Opportunity" wide>
                         {outOfList(oppId, opportunities)

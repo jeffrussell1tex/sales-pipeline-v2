@@ -313,7 +313,7 @@ test('C2 — the header search: a merged-away account or contact is not listed; 
     assert.equal(count(h, 'if (stillOrg(askedOrg)) setViewingContact(lineC.into);'), 1);
     assert.equal(count(h, 'if (stillOrg(askedOrg)) setViewingAccount(a);'), 1, "a row opens its own");
     // The group and row components at module scope (never inside AppHeader's render).
-    for (const l of ['const SearchGroup = ({ label }) => ', 'const SearchRow = ({ primary, secondary, meta, onClick }) => (', 'const MergedSearchLine = ({ line, noun, meta, onOpen }) => (line.into']) {
+    for (const l of ['const SearchGroup = ({ label }) => ', 'const SearchRow = ({ primary, secondary, meta, onClick, row }) => (', 'const MergedSearchLine = ({ line, noun, meta, onOpen, row }) => (line.into']) {
         assert.ok(h.split('\n').some((x) => x.startsWith(l)), `module scope: ${l}`);
     }
     assert.ok(!h.includes('const GH =') && !h.includes('const RR ='), 'no component declared inside the render');

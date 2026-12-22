@@ -5,6 +5,7 @@ import RecordDocuments from '../documents/RecordDocuments';
 import { T } from '../../tokens.js';
 import { webHref } from '../../utils/linkHrefs.js';
 import { matchSearch } from '../../utils/searchMatch.js';
+import { useListKeys } from '../../hooks/useListKeys';
 import { NON_REP_ROLES } from '../../utils/roles.js';
 import DealPrepPicker from './DealPrepPicker';
 import { parseLocalDate } from '../../utils/dateLocal.js';
@@ -117,11 +118,13 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
     const [open, setOpen] = useState(false);
     const safeVal = value || '';
     const { shown, more } = open ? matchSearch(suggestions, safeVal) : { shown: [], more: 0 };   // ranked while the list is open, the cut announced (state §0.194)
+    const keys = useListKeys({ open: open && shown.length > 0, query: safeVal, onOpen: () => setOpen(true), onClose: () => setOpen(false), host: 'accountRail' });
     return (
         <div style={{ position: 'relative' }}>
             <input
                 type="text"
                 value={safeVal}
+                onKeyDown={keys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!keys.listId} aria-controls={keys.listId} aria-activedescendant={keys.activeId}
                 maxLength={maxLength}   // the column's length: a member types no more than it holds (state §0.335)
                 onChange={e => { onChange(e.target.value); setOpen(true); }}
                 onFocus={() => setOpen(true)}
@@ -136,9 +139,9 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
                     marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0,
                     maxHeight: 180, overflowY: 'auto', zIndex: 200,
                     boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                }}>
+                }} {...keys.list}>
                     {shown.map((s, i) => (
-                        <div key={i}
+                        <div key={i} {...keys.row(i)}
                             onMouseDown={e => e.preventDefault()}
                             onClick={() => { onSelect(s); setOpen(false); }}
                             style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}` }}
@@ -765,6 +768,7 @@ export default function AccountRail() {
                                     {(() => {
                                         if (!formData.parentAccountId) return (
                                             <AccountPicker
+                                            host="accountRail"
                                                 value={parentSearch}
                                                 onChange={v => { setParentSearch(v); setDirty(true); }}
                                                 onSelectAccount={acc => hc('parentAccountId', acc.id)}

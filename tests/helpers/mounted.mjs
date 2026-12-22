@@ -42,14 +42,16 @@ export function bundleOf(source) {
 
 /** A page for what reads one: its size, and the listeners a test can fire. */
 export function page({ innerWidth = 1400, innerHeight = 900 } = {}) {
-    const on = {}, target = { addEventListener: (t, f) => { (on[t] ??= new Set()).add(f); }, removeEventListener: (t, f) => { on[t]?.delete(f); } };
+    // The window's listeners run before the page's, as a capture on each does.
+    const target = () => { const on = {}; return { on, addEventListener: (t, f) => { (on[t] ??= new Set()).add(f); }, removeEventListener: (t, f) => { on[t]?.delete(f); } }; };
+    const win = target(), doc = target(), both = (t) => [...(win.on[t] || []), ...(doc.on[t] || [])];
     const store = {};
-    globalThis.window = { innerWidth, innerHeight, ...target, matchMedia: () => ({ matches: false, ...target }), getComputedStyle: () => ({}) };
-    globalThis.document = { ...target, activeElement: null, body: { style: {} }, documentElement: { style: {} }, querySelector: () => null, getElementById: () => null };
+    globalThis.window = { innerWidth, innerHeight, ...win, matchMedia: () => ({ matches: false, ...target() }), getComputedStyle: () => ({}) };
+    globalThis.document = { ...doc, activeElement: null, body: { style: {} }, documentElement: { style: {} }, querySelector: () => null, getElementById: () => null };
     globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
     globalThis.requestAnimationFrame ??= (f) => setImmediate(f);
     globalThis.cancelAnimationFrame ??= clearImmediate;
-    return { listening: (t) => on[t]?.size || 0, size: (w, h) => Object.assign(window, { innerWidth: w, innerHeight: h }), fire: (t, e = {}) => [...(on[t] || [])].forEach((f) => f(e)) };
+    return { listening: (t) => both(t).length, size: (w, h) => Object.assign(window, { innerWidth: w, innerHeight: h }), fire: (t, e = {}) => both(t).forEach((f) => f(e)) };
 }
 
 /** `nodeOf(type, props)`: what stands behind a ref on a drawn element, for a screen that measures or listens on its own. */

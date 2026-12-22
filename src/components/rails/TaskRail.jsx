@@ -7,6 +7,7 @@ import { T } from '../../tokens.js';
 import { matchSearch } from '../../utils/searchMatch.js';
 import { canEditCrm } from '../../utils/roles.js';
 import AccountPicker from './AccountPicker';
+import { useListKeys } from '../../hooks/useListKeys';
 import HiddenLink from './HiddenLink';
 import { saveDroppingRefused } from '../../utils/linkIds.js';
 import { requestOrg, stillOrg } from '../../utils/storage';
@@ -67,7 +68,7 @@ function ReadRow({ label, value, wide }) {
     );
 }
 
-function TextInput({ value, onChange, placeholder, type = 'text', onFocus, onBlur, inputRef }) {
+function TextInput({ value, onChange, placeholder, type = 'text', onFocus, onBlur, inputRef, keys }) {
     return (
         <input
             ref={inputRef}
@@ -77,6 +78,8 @@ function TextInput({ value, onChange, placeholder, type = 'text', onFocus, onBlu
             onFocus={onFocus}
             onBlur={onBlur}
             placeholder={placeholder}
+            onKeyDown={keys?.onKey}
+            role={keys ? 'combobox' : undefined} autoComplete={keys ? 'off' : undefined} aria-autocomplete={keys ? 'list' : undefined} aria-expanded={keys ? !!keys.listId : undefined} aria-controls={keys?.listId} aria-activedescendant={keys?.activeId}
             style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }}
         />
     );
@@ -88,6 +91,7 @@ function TextInput({ value, onChange, placeholder, type = 'text', onFocus, onBlu
 function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp, textOf = (s) => s, lineOf = null }) {
     const [open, setOpen] = useState(false);
     const { shown, more } = open ? matchSearch(suggestions, value, { text: textOf }) : { shown: [], more: 0 };   // ranked while the list is open, the cut announced (state §0.194)
+    const keys = useListKeys({ open: open && shown.length > 0, query: value || '', onOpen: () => setOpen(true), onClose: () => setOpen(false), host: 'taskRail' });
     return (
         <div style={{ position: 'relative' }}>
             <TextInput
@@ -96,6 +100,7 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
                 placeholder={placeholder}
                 onFocus={() => setOpen(true)}
                 onBlur={() => setTimeout(() => setOpen(false), 200)}
+                keys={keys}
             />
             {open && shown.length > 0 && (
                 <div style={{
@@ -104,7 +109,7 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
                     marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0,
                     maxHeight: 180, overflowY: 'auto', zIndex: 300,
                     boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                }}>
+                }} {...keys.list}>
                     {shown.map((s, i) => (
                         <div key={s?.id || i}
                             onMouseDown={e => e.preventDefault()}
@@ -112,6 +117,7 @@ function Typeahead({ value, onChange, suggestions, onSelect, placeholder, dropUp
                             style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}` }}
                             onMouseEnter={e => e.currentTarget.style.background = T.bg}
                             onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            {...keys.row(s?.id || i)}
                         >{textOf(s)}{lineOf && lineOf(s) ? <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 1 }}>{lineOf(s)}</div> : null}</div>
                     ))}
                     {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ position: 'sticky', bottom: 0, background: 'inherit', padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
@@ -178,6 +184,7 @@ export default function TaskRail() {
     const [showContactSugg, setShowContactSugg] = useState(false);
     const [selectedContacts, setSelectedContacts] = useState([]);
     const contactInputRef = useRef(null);
+    const contactKeys = useListKeys({ open: isOpen && showContactSugg, query: contactSearch, onOpen: () => setShowContactSugg(true), onClose: () => setShowContactSugg(false), host: 'taskRail' });
     const [accountSearch, setAccountSearch] = useState('');
     // The id each link field holds — the row picked, or the link it opened with — and the
     // links it opened with, taken once when the rail opens (state §0.198).
@@ -807,7 +814,7 @@ export default function TaskRail() {
                                         onFocus={() => setShowContactSugg(true)}
                                         onBlur={() => setTimeout(() => setShowContactSugg(false), 200)}
                                         placeholder={selectedContacts.length > 0 ? 'Add another contact…' : 'Search contacts…'}
-                                        autoComplete="off"
+                                        onKeyDown={contactKeys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!contactKeys.listId} aria-controls={contactKeys.listId} aria-activedescendant={contactKeys.activeId}
                                         style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }}
                                     />
                                     {showContactSugg && (() => {
@@ -816,7 +823,7 @@ export default function TaskRail() {
                                         const alreadyIds = new Set(selectedContacts.map(c => c.id));
                                         const { shown: matched, more } = matchSearch((contacts || []).filter(c => !alreadyIds.has(c.id) && !isMergeArchived(c)), contactSearch, { text: c => `${c.firstName || ''} ${c.lastName || ''}`, also: c => [c.company] });
                                         return (
-                                            <div style={{ position: 'absolute', bottom: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginBottom: 2, maxHeight: 200, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+                                            <div style={{ position: 'absolute', bottom: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginBottom: 2, maxHeight: 200, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} {...contactKeys.list}>
                                                 {matched.map(c => (
                                                     <div key={c.id}
                                                         onMouseDown={e => e.preventDefault()}
@@ -829,7 +836,8 @@ export default function TaskRail() {
                                                         }}
                                                         style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}` }}
                                                         onMouseEnter={e => e.currentTarget.style.background = T.bg}
-                                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                                        {...contactKeys.row(c.id)}>
                                                         <div style={{ fontWeight: 600, color: T.ink }}>{contactName(c)}</div>
                                                         {(c.title || c.company) && <div style={{ fontSize: 11, color: T.inkMuted }}>{[c.title, c.company].filter(Boolean).join(' · ')}</div>}
                                                     </div>
@@ -852,7 +860,7 @@ export default function TaskRail() {
                                     so, and an × removes it (D16). */}
                                 {outOfList(accountHeldId, accounts)
                                     ? <HiddenLink hidden={HIDDEN_ACCOUNT} title="Remove the account" onRemove={() => { setAccountHeldId(''); setDirty(true); }} />
-                                    : <AccountPicker value={accountSearch} onChange={v => { setAccountSearch(v); setDirty(true); }} onSelectAccount={a => setAccountHeldId(a.id)} allowCreate={false} dropUp placeholder="Search accounts…" />}
+                                    : <AccountPicker value={accountSearch} onChange={v => { setAccountSearch(v); setDirty(true); }} onSelectAccount={a => setAccountHeldId(a.id)} allowCreate={false} dropUp placeholder="Search accounts…" host="taskRail" />}
                             </FieldGroup>
                         </div>
                     </div>

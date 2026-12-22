@@ -10,6 +10,7 @@
 // the first of the name (state §0.198; Jeff, 11 Oct: "One match saves, two refuse").
 // Create failures are reported via onError so the host can notify.
 import React, { useState, useMemo } from 'react';
+import { useListKeys } from '../../hooks/useListKeys';
 import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { failureWords, landedBefore, writeRefusal } from '../../utils/refusalWords.js';
 import { useApp } from '../../AppContext';
@@ -27,7 +28,7 @@ import { T } from '../../tokens.js';
 // click still lands. offerCreate (state §0.373; Jeff, Q11: "Offer Create"): a lead's convert opens the field on a company typed
 // on the lead — where no account has that name, Create stands under the field without it being opened. onCreateAccount: what the
 // host does with an account just made of the name typed, where that differs from a pick — the deal window keeps the Site Name.
-export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null }) {
+export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null, host, onTop = null }) {
     // accounts + setAccounts come from context so this drops into any component under
     // AppProvider (rails AND prop-driven modals) with no prop-threading, and stays a
     // single source of truth — a newly created account appears everywhere at once.
@@ -61,6 +62,10 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
         : { shown: [], more: 0, exact: null, unlisted: null };
     const lookup = (open || offerCreate) && typedKey && !exact ? resolveLink({ text: value, records: accounts }) : null;
     const merged = lookup && lookup.refusal === 'merged' ? lookup : null;
+
+    // The arrows, Enter and Escape of the list as it is drawn (guide §18b213).
+    const drawn = open && !!typedKey && (shown.length > 0 || !exact || !!unlisted);
+    const keys = useListKeys({ open: drawn, query: value || '', onOpen: () => setOpen(true), onClose: () => setOpen(false), host, onTop });
 
     const pick = (acc, via = null) => {
         onChange(via ? via.name : acc.name);
@@ -121,15 +126,17 @@ export default function AccountPicker({ value, onChange, onSelectAccount, onSele
                 onFocus={() => setOpen(true)}
                 onBlur={() => setTimeout(() => setOpen(false), 200)}
                 placeholder={placeholder}
+                onKeyDown={keys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!keys.listId} aria-controls={keys.listId} aria-activedescendant={keys.activeId}
                 style={{ width: '100%', padding: '8px 10px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box', outline: 'none' }}
             />
             {open && !!typedKey && (shown.length > 0 || !exact || !!unlisted) && (
-                <div style={{ position: 'absolute', [dropUp ? 'bottom' : 'top']: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0, maxHeight: 200, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+                <div style={{ position: 'absolute', [dropUp ? 'bottom' : 'top']: '100%', left: 0, right: 0, background: '#fff', border: `1px solid ${T.border}`, borderRadius: T.r, marginTop: dropUp ? 0 : 2, marginBottom: dropUp ? 2 : 0, maxHeight: 200, overflowY: 'auto', zIndex: 300, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} {...keys.list}>
                     {shown.map(({ account: a, parent, via }) => (
                         <div key={a.id} onMouseDown={e => e.preventDefault()} onClick={() => pick(a, via)}
                             style={{ padding: '7px 10px', fontSize: 13, cursor: 'pointer', borderBottom: `1px solid ${T.border}`, color: T.ink }}
                             onMouseEnter={e => e.currentTarget.style.background = T.bg}
-                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                            onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            {...keys.row(a.id)}>
                             {a.name}
                             {parent && <span style={{ color: T.inkMuted }}>{` · ${parentLabel(a, parent)}`}</span>}
                         </div>

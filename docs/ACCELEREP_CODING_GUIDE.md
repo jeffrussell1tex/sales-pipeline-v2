@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b212** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b213** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,17 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b213. The Keys Of A Typed List (hard rule)
+
+**Origin (§0.399, 22 Dec 2026; the batch plan's step 52).** Enter over an open list saved the form around it, and Escape shut the panel the list was in.
+
+1. **A list a member types into takes its keys from one hook** (`useListKeys`): `onKey` and the `combobox` words written out on the input, `list` on the box that scrolls, `row(key)` on every row that can be picked. A row not for the keys (the account picker's Create) has no `row()`.
+2. **`open` is true only while the list is DRAWN** — never "asked for": a list no one can see swallows the Enter and the Escape. A flag a detail tab or a move can leave standing is cleared by an effect on that tab, not by each press that opens it.
+3. **A list drawn inside its host names that host** (`host`, its place in ESCAPE_ORDER; `onTop` for a draggable window): its Escape comes just before the host's, and never while something is drawn over the host. 'tabPopover' is for a popover portaled out to the page — a list in a window is not one.
+4. **A pick clears the row chosen**, and so does other text: Enter never picks a row the member did not just choose.
+
+THE GUARD: tests/list-keys.test.mjs.
 
 ## 18b212. The Lists A Member Types Into (hard rule)
 

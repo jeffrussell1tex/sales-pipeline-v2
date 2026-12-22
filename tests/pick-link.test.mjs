@@ -317,7 +317,7 @@ const PICKER = 'src/components/rails/AccountPicker.jsx';
 test('the account picker: merge-archived accounts not listed, each parent named through parentLabel, Create only where the host allows it, why a name it cannot offer is left out, and the list shut when the field loses the focus', () => {
     const p = read(PICKER);
     assert.ok(p.includes("import { unarchived, parentLabel, siteLine, linkRefusal, resolveLink, NAME_TAKEN } from '../../utils/pickLink.js';"));   // repointed §0.378
-    assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null }) {'),
+    assert.ok(p.includes('export default function AccountPicker({ value, onChange, onSelectAccount, onSelectSite, onError, placeholder, filterFn, allowCreate = true, leftOut = null, dropUp = false, offerCreate = false, onCreateAccount = null, host, onTop = null }) {'),
         "Create, the reason for a name left out and the way the list opens are the host's; the defaults are what the first three hosts had");
     assert.ok(p.includes('    const listed = useMemo(() => unarchived(accounts), [accounts]);'), 'D12: an account merged away is not listed');
     assert.ok(p.includes('    const byId = useMemo(() => new Map(listed.map(a => [a.id, a])), [listed]);'));
@@ -369,6 +369,8 @@ test("every host of the account picker, once each, and which of them offer Creat
     for (const [f, creates] of Object.entries(HOSTS)) {
         const src = read(f);
         assert.equal(src.split('<AccountPicker').length - 1, 1, `${f}: one picker`);
+        const at = f.endsWith('OpportunityModal.jsx') ? 'draggable' : f.split('/').at(-1)[0].toLowerCase() + f.split('/').at(-1).slice(1, -4);
+        assert.ok(src.slice(src.indexOf('<AccountPicker')).match(/host="(\w+)"/)?.[1] === at, f + ': its Escape under what is drawn over its host (state §0.399)');
         assert.equal(src.includes('allowCreate={false}'), !creates, `${f}: ${creates ? 'Create kept' : 'no Create'}`);
     }
 });

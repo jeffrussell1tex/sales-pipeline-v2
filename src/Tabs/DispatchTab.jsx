@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useApp } from '../AppContext';
 import { useLocalLayer } from '../hooks/useLocalLayer';
+import { useListKeys } from '../hooks/useListKeys';
 import { DISCARD_LABELS } from '../utils/tabLayers';
 import { saveDroppingRefused } from '../utils/linkIds.js';
 import { dbFetch, dbWrite, waitForToken, requestOrg, stillOrg } from '../utils/storage';
@@ -432,6 +433,7 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
     // alone, the query kept.
     const listShown = open && (custMatches.length > 0 || acctMatches.length > 0 || showCreate);
     useLocalLayer(listShown, { onClose: () => setOpen(false) });
+    const keys = useListKeys({ open: listShown, query: query || '', onOpen: () => setOpen(true) });   // its Escape is the layer's above
 
     const inputSt = { width: '100%', padding: '8px 10px', border: `1px solid ${selectedId ? T.ok : T.border}`, borderRadius: T.r, fontSize: 13, color: T.ink, fontFamily: T.sans, background: T.bg, boxSizing: 'border-box', outline: 'none' };
     const rowSt   = { padding: '7px 10px', fontSize: 13, color: T.ink, fontFamily: T.sans, cursor: 'pointer', borderBottom: `1px solid ${T.border}` };
@@ -441,7 +443,7 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
         <div style={{ position: 'relative' }}>
             <input
                 value={query}
-                autoComplete="off"
+                onKeyDown={keys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!keys.listId} aria-controls={keys.listId} aria-activedescendant={keys.activeId}
                 onFocus={() => setOpen(true)}
                 onBlur={() => setTimeout(() => setOpen(false), 150)}
                 onChange={e => { onQueryChange(e.target.value); setOpen(true); }}
@@ -472,12 +474,12 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
             {listShown && (
                 <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 40, marginTop: 3,
                     background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r,
-                    boxShadow: '0 6px 18px rgba(0,0,0,0.10)', maxHeight: 220, overflowY: 'auto' }}>
+                    boxShadow: '0 6px 18px rgba(0,0,0,0.10)', maxHeight: 220, overflowY: 'auto' }} {...keys.list}>
                     {custMatches.length > 0 && (
                         <div style={hdrSt}>Dispatch customers</div>
                     )}
                     {custMatches.map(c => { const acct = c.accountId ? byId.get(c.accountId) : null; return (
-                        <div key={c.id} style={rowSt}
+                        <div key={c.id} style={rowSt} {...keys.row(`c:${c.id}`)}
                             onMouseDown={e => { e.preventDefault(); onPick(c); setOpen(false); }}>
                             <span style={{ fontWeight: 500 }}>{c.name}</span>
                             {c.customerNumber && (
@@ -493,7 +495,7 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
                         <div style={hdrSt}>CRM accounts — not yet in Dispatch</div>
                     )}
                     {acctMatches.map(a => (
-                        <div key={a.id} style={rowSt}
+                        <div key={a.id} style={rowSt} {...keys.row(`a:${a.id}`)}
                             onMouseDown={e => { e.preventDefault(); onPickAccount(a); setOpen(false); }}>
                             <span style={{ fontWeight: 500 }}>{a.name}</span>
                             {a.parentAccountId && byId.has(a.parentAccountId) && (
@@ -508,7 +510,7 @@ const CustomerTypeahead = ({ customers, accounts, query, selectedId, selectedAcc
                     ))}
                     {acctMore > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{acctMore} more — keep typing</div>}
                     {showCreate && (
-                        <div style={{ ...rowSt, borderBottom: 'none', color: T.info, fontWeight: 600 }}
+                        <div style={{ ...rowSt, borderBottom: 'none', color: T.info, fontWeight: 600 }} {...keys.row('create')}
                             onMouseDown={e => { e.preventDefault(); onCreateIntent(); setOpen(false); }}>
                             + Create “{query.trim()}”
                         </div>

@@ -444,6 +444,13 @@
             color: var(--text-tertiary);
         }
 
+        /* The row the arrow keys stand on, in every typed list (src/hooks/useListKeys.js). Over the rows' own
+           inline backgrounds, which the mouse writes. */
+        [role="option"][data-active="true"] {
+            background: #f5efe3 !important;
+            box-shadow: inset 3px 0 0 #2a2622;
+        }
+
         .modal-actions {
             display: flex;
             gap: 0.75rem;

@@ -298,7 +298,7 @@ test("the task rail's fields: Account is the shared picker with no Create (D6); 
     assert.ok(r.includes([
         '                                {outOfList(accountHeldId, accounts)',
         "                                    ? <HiddenLink hidden={HIDDEN_ACCOUNT} title=\"Remove the account\" onRemove={() => { setAccountHeldId(''); setDirty(true); }} />",
-        '                                    : <AccountPicker value={accountSearch} onChange={v => { setAccountSearch(v); setDirty(true); }} onSelectAccount={a => setAccountHeldId(a.id)} allowCreate={false} dropUp placeholder="Search accounts…" />}',
+        '                                    : <AccountPicker value={accountSearch} onChange={v => { setAccountSearch(v); setDirty(true); }} onSelectAccount={a => setAccountHeldId(a.id)} allowCreate={false} dropUp placeholder="Search accounts…" host="taskRail" />}',
     ].join('\n')), "Account: a link the user can't open said so, with an ×; else the picker, the row picked held, no Create, opening upward");
     assert.ok(r.includes([
         '                                {outOfList(oppHeldId, opportunities)',

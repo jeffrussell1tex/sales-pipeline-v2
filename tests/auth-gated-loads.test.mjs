@@ -92,13 +92,11 @@ test('the main load is gated the same way (it never had the race) and the getter
 test('waitForToken resolves at once with a getter, later when one appears, and says so out loud when it gives up', async () => {
     globalThis.window = { __getClerkToken: () => Promise.resolve('t') };
     const { waitForToken } = await import('../src/utils/storage.js');
-    let t0 = Date.now();
-    await settled(waitForToken(), { withinMs: 1000 });
-    assert.ok(Date.now() - t0 < 80, 'a getter already set: no polling');
+    await settled(waitForToken());   // a getter already set: by turns, where a poll waits 100 ms — never timed: 80 ms passed by itself on a busy machine (state §0.399)
 
     globalThis.window.__getClerkToken = null;
     setTimeout(() => { globalThis.window.__getClerkToken = () => Promise.resolve('t'); }, 150);
-    t0 = Date.now();
+    const t0 = Date.now();
     await settled(waitForToken(), { withinMs: 3000 });
     const took = Date.now() - t0;
     assert.ok(took >= 100 && took < 1500, `resolved once the getter appeared (${took} ms)`);

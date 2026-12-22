@@ -10,6 +10,7 @@ import { unarchived } from '../../utils/pickLink.js';
 import { contactName } from '../../utils/taskLinks.js';
 import { heldDealWords, quickLogReady } from '../../utils/quickLog.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { useListKeys } from '../../hooks/useListKeys';
 import { pipelineReader, pipelinesOf } from '../../utils/pipelines.js';
 
 // A deal as Quick log offers it: its name ("Unnamed" with none), and its pipeline's where the org has more than one —
@@ -76,6 +77,7 @@ export default function QuickLogFab() {
     };
     // The contact search's matches, best first (state §0.194): six drawn, the rest announced.
     const { shown: quickLogShown, more: quickLogMore } = capMatches(quickLogContactResults, 6);
+    const contactKeys = useListKeys({ open: quickLogOpen && quickLogContactResults.length > 0 && !quickLogForm.contactId && !logging, query: quickLogForm.contactSearch, onClose: () => setQuickLogContactResults([]), host: 'quickLog' });
     const openDeals = (visibleAllPipelines || []).filter(o => o.stage !== 'Closed Won' && o.stage !== 'Closed Lost');
     const heldDeal = heldDealWords(quickLogForm.opportunityId, openDeals, opportunities, dealLabel);
 
@@ -129,6 +131,7 @@ export default function QuickLogFab() {
                                         setQuickLogContactResults(rankMatches(unarchived(contacts), q, (c) => (c.firstName || '') + ' ' + (c.lastName || ''), (c) => [c.company, c.email]));
                                     }}
                                     placeholder="Type contact name…"
+                                    onKeyDown={contactKeys.onKey} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={!!contactKeys.listId} aria-controls={contactKeys.listId} aria-activedescendant={contactKeys.activeId}
                                     style={{ ...inputStyle, paddingRight: '2rem' }}
                                 />
                                 {quickLogForm.contactSearch.length > 0 && !logging && (
@@ -137,7 +140,7 @@ export default function QuickLogFab() {
                                 )}
                             </div>
                             {quickLogContactResults.length > 0 && !quickLogForm.contactId && !logging && (
-                                <div style={{ position: 'absolute', top: 'calc(100% + 2px)', left: 0, right: 0, background: '#fff', border: '1px solid #e5e2db', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.1)', zIndex: 10, overflow: 'hidden' }}>
+                                <div style={{ position: 'absolute', top: 'calc(100% + 2px)', left: 0, right: 0, background: '#fff', border: '1px solid #e5e2db', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,0.1)', zIndex: 10, overflow: 'hidden' }} {...contactKeys.list}>
                                     {quickLogShown.map((c, idx) => {
                                         const fullName = contactName(c);   // one with no name by its email (§0.397): it was drawn —, and picked with an empty box
                                         const sub = [c.title, c.company].filter(Boolean).join(' · ');
@@ -145,7 +148,8 @@ export default function QuickLogFab() {
                                             <div key={c.id} onClick={() => { setQuickLogForm(f => ({ ...f, contactId: c.id, contactSearch: fullName })); setQuickLogContactResults([]); }}
                                                 style={{ padding: '0.5rem 0.75rem', cursor: 'pointer', borderBottom: idx < quickLogShown.length - 1 ? `1px solid ${T.surface2}` : 'none' }}
                                                 onMouseEnter={e => e.currentTarget.style.background = T.surface2}
-                                                onMouseLeave={e => e.currentTarget.style.background = '#fff'}>
+                                                onMouseLeave={e => e.currentTarget.style.background = '#fff'}
+                                                {...contactKeys.row(c.id)}>
                                                 <div style={{ fontSize: '0.875rem', fontWeight: '600', color: '#1c1917' }}>{fullName || '—'}</div>
                                                 {sub && <div style={{ fontSize: '0.75rem', color: T.inkMuted }}>{sub}</div>}
                                             </div>
