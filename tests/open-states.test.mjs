@@ -127,9 +127,7 @@ const rawHandOffs = (src, names) => {
 };
 
 // Drawn, never opened — each with its reason. A recorded one opened, or no longer drawn, fails.
-const KNOWN = {
-    notesPopover: 'ModalLayer draws the notes popover on it and nothing has opened it since c3842cf (12 Mar 2026), when the side detail panel replaced the pipeline table\'s notes and comments cells that set it (§0.190\'s found (b))',
-};
+const KNOWN = {};
 // Hook names App's context gives a meaning of its own, each with the state it stands for
 // and why. An open-state among them is recorded unopened (KNOWN): only App reaches its setter.
 const CONTEXT_OWN = {
@@ -140,7 +138,7 @@ const openStates = () => HOOKS.flatMap((f) => statesOf(read(f))).filter((s) => O
 
 test('THE GUARD: every open-state is drawn, and opened — or recorded with its reason', () => {
     const states = openStates();
-    assert.ok(states.length >= 24, `the open-states found (${states.length})`);   // moved in §0.354: viewingTeam and viewingTerritory, which nothing set, are gone (26 -> 24)
+    assert.ok(states.length >= 22, `the open-states found (${states.length})`);   // moved in §0.354: viewingTeam and viewingTerritory, which nothing set, are gone (26 -> 24); notesPopover and promptModal too, retired (24 -> 22)
     const files = srcFiles().map((f) => [f, read(f)]);
     assert.ok(files.length > 241, `the files walked (${files.length})`);
     const { drawn, opened } = scan(files);

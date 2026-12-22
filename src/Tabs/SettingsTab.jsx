@@ -22,7 +22,7 @@ export default function SettingsTab() {
         settings, setSettings,
         currentUser,
         setActiveTab, setAccountsDeepFilter,
-        settingsDirty = false,
+        settingsDirtyRef,
         setSettingsDirty = () => {}, settingsSaveRef = { current: null },
         settingsOpenPanel = null, setSettingsOpenPanel = () => {},
         activeOrgId = null,
@@ -54,7 +54,7 @@ export default function SettingsTab() {
                 cannot open the tab either. Personal preferences live behind the avatar
                 menu for every user. */}
             {loaded
-                ? <AdminView key={activeOrgId} activeOrgId={activeOrgId} settings={settings} setSettings={setSettings} currentUser={currentUser} setActiveTab={setActiveTab} setAccountsDeepFilter={setAccountsDeepFilter} settingsDirty={settingsDirty} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}
+                ? <AdminView key={activeOrgId} activeOrgId={activeOrgId} settings={settings} setSettings={setSettings} currentUser={currentUser} setActiveTab={setActiveTab} setAccountsDeepFilter={setAccountsDeepFilter} settingsDirtyRef={settingsDirtyRef} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}
                     openPanelId={settingsOpenPanel} onOpenedPanel={() => setSettingsOpenPanel(null)}/>
                 : <SettingsNotLoaded/>}
         </div>

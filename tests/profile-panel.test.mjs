@@ -191,3 +191,8 @@ test('PP8 a digest time picked while the zone save is out goes with the browser\
     s.press(s.button('Save Notification Settings')); await s.turns(12);
     assert.equal(did.puts.at(-1).timezone, TZ, 'the tab\'s own Save likewise');
 });
+test('PP the maintenance agreement\'s switch stands under a heading of its own, not under Quote alerts', () => {
+    const { s } = open(); s.press(s.button('🔔 Notifications'));
+    const t = s.text(), at = (w) => { assert.ok(t.includes(w), w); return t.indexOf(w); };
+    assert.ok(at('Quote alerts') < at('Quote waiting for my approval') && at('Quote waiting for my approval') < at('Dispatch alerts') && at('Dispatch alerts') < at('Maintenance agreement expiring'));
+});

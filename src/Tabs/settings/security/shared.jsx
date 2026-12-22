@@ -1,6 +1,6 @@
 // settings/security/shared.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { T } from '../shared/tokens.js';
 
 export const SecCrumb = ({ page, onBack, section = 'Security' }) => (
@@ -76,15 +76,6 @@ export const SecCard = ({ title, desc, children, headAction }) => (
     </div>
 );
 
-// Shared dropdown primitives (used by Session policy + Audit filters)
-export const DropdownPanel = ({ children, width=280 }) => (
-    <div style={{ width, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:4,
-        boxShadow:'0 8px 24px rgba(42,38,34,0.12), 0 2px 4px rgba(42,38,34,0.06)',
-        padding:4, fontFamily:T.sans, maxHeight:360, overflowY:'auto' }}>
-        {children}
-    </div>
-);
-
 export const DropdownOption = ({ label, sub, selected, recommended, danger, blocked, onClick }) => (
     <div onClick={blocked ? ()=>alert('Blocked by workspace policy') : onClick}
         style={{ display:'grid', gridTemplateColumns:'18px 1fr auto', gap:10, alignItems:'center',
@@ -107,31 +98,12 @@ export const DropdownOption = ({ label, sub, selected, recommended, danger, bloc
 
 export const PolicySelect = ({ label, value, children, width=260 }) => {
     const [open, setOpen] = React.useState(false);
-    const ref    = React.useRef(null);
     const btnRef = React.useRef(null);
-    const [pos,  setPos]  = React.useState({ top:0, left:0 });
-
-    React.useEffect(() => {
-        if (!open) return;
-        const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target) && btnRef.current && !btnRef.current.contains(e.target)) setOpen(false); };
-        document.addEventListener('mousedown', onDoc);
-        return () => document.removeEventListener('mousedown', onDoc);
-    }, [open]);
-    // Escape closes the dropdown, the one on top only, and marks it (state §0.232): its own listener left it unmarked.
-    useLocalLayer(open, { onClose: () => setOpen(false) });
-
-    const openDropdown = () => {
-        if (btnRef.current) {
-            const r = btnRef.current.getBoundingClientRect();
-            setPos({ top: r.bottom + 2, left: r.left });
-        }
-        setOpen(o => !o);
-    };
 
     return (
         <div>
             <label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5, fontFamily:T.sans }}>{label}</label>
-            <button ref={btnRef} onClick={openDropdown}
+            <button ref={btnRef} onClick={() => setOpen(o => !o)}
                 style={{ width:'100%', padding:'8px 10px', border:`1px solid ${open ? T.borderStrong : T.border}`, borderRadius:T.r,
                     fontSize:13, color:T.ink, fontFamily:T.sans, outline:'none', background:T.surface, cursor:'pointer',
                     display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, textAlign:'left' }}>
@@ -142,11 +114,7 @@ export const PolicySelect = ({ label, value, children, width=260 }) => {
                 </svg>
             </button>
             {open && (
-                <div ref={ref} style={{ position:'fixed', top:pos.top, left:pos.left, zIndex:9999 }}>
-                    <DropdownPanel width={width}>{React.Children.map(children, child =>
-                        child ? React.cloneElement(child, { onClick: child.props.onClick ? () => { child.props.onClick(); setOpen(false); } : () => setOpen(false) }) : null
-                    )}</DropdownPanel>
-                </div>
+                <AnchoredMenu anchor={btnRef.current} onClose={() => setOpen(false)} maxHeight={360} style={{ width, padding:4 }}>{children}</AnchoredMenu>
             )}
         </div>
     );

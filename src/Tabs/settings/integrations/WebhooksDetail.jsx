@@ -4,6 +4,7 @@ import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
 import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';
 import { WEBHOOK_EVENTS, subscriptionStatusOf, subscriptionFailing, DELIVERY_TERMS } from '../../../utils/webhookSubs.js';
@@ -23,12 +24,11 @@ const STATUS_COLOR = { active: T.ok, resumed: T.ok, failing: T.danger, refused: 
 // The menu holds Pause / Resume and Delete. "Send test event" did nothing and is gone (state §0.347).
 const WebhookRowMenu = ({ wh, onToggle, onDelete, onClose }) => {
     return (
-        <div style={{ width:192, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:4,
-            boxShadow:'0 8px 24px rgba(42,38,34,0.12)', padding:4, position:'relative' }}>
+        <>
             <MenuRow icon={wh.active?'⏸':'▶'} label={wh.active?'Pause':'Resume'} onClick={onToggle} onClose={onClose}/>
             <div style={{ height:1, background:T.border, margin:'2px 6px' }}/>
             <MenuRow icon="🗑" label="Delete endpoint" danger onClick={onDelete} onClose={onClose}/>
-        </div>
+        </>
     );
 };
 
@@ -190,7 +190,7 @@ export const WebhooksDetail = ({ onBack }) => {
     const [showModal, setShowModal] = React.useState(false);
     // A Create held in its window, and why — kept here so the window opened again stays held (state §0.266).
     const [createHeld, setCreateHeld] = React.useState('');
-    const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu('wh-btn-', 'wh-menu-');
+    const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu();
     const [deleting,  setDeleting]  = React.useState(null);
     const menuRefs = React.useRef({});
 
@@ -373,13 +373,13 @@ export const WebhooksDetail = ({ onBack }) => {
                                 </div>
                                 {/* ⋯ menu */}
                                 <div style={{ position:'relative' }}>
-                                    <button id={'wh-btn-' + wh.id}
+                                    <button
                                         onClick={(e) => toggleMenu(e, wh.id)}
                                         style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:24, height:24, borderRadius:3, fontSize:16, fontWeight:700, border:'none', cursor:'pointer', lineHeight:1, color:isMenuOpen?T.goldInk:T.inkMuted, background:isMenuOpen?'rgba(200,185,154,0.30)':'transparent' }}>⋯</button>
                                     {isMenuOpen && (
-                                        <div id={'wh-menu-' + wh.id} style={{ position:'fixed', ...(menuAt || {}), zIndex:100 }}>
+                                        <AnchoredMenu anchor={menuAt} align="right" onClose={() => setActiveMenu(null)} style={{ width:192, padding:4 }}>
                                             <WebhookRowMenu wh={wh} onClose={() => setActiveMenu(null)} onToggle={() => handleToggle(wh)} onDelete={() => handleDelete(wh)}/>
-                                        </div>
+                                        </AnchoredMenu>
                                     )}
                                 </div>
                             </div>

@@ -103,7 +103,7 @@ const V2Card = ({ item, onOpen, settings, liveCounts = {} }) => {
 // The leave guard's dialog is shared with App's page guard (state §0.170):
 // settings/shared/LeaveGuardModal.jsx.
 
-export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUser, setActiveTab, setAccountsDeepFilter, settingsDirty, setSettingsDirty, settingsSaveRef, openPanelId = null, onOpenedPanel }) => {
+export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUser, setActiveTab, setAccountsDeepFilter, settingsDirtyRef, setSettingsDirty, settingsSaveRef, openPanelId = null, onOpenedPanel }) => {
     const { loads } = useApp();
     const [tab,   setTab  ] = useState('All');
     const [search, setSearch] = useState('');
@@ -136,11 +136,11 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // read is gone. Same leave guard as a panel.
     const openQuotesPriceBook = () => {
         const go = () => { localStorage.setItem('tab:quotes:subTab', 'catalog'); if (setActiveTab) setActiveTab('quotes'); };
-        if (settingsDirty) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }
+        if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }
         go();
     };
     const openItem = (it) => {
-        if (settingsDirty) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(it); } }); return; }
+        if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(it); } }); return; }
         setPanelNote(null);
         setActiveItem(it);
     };
@@ -396,7 +396,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         // clicks, so the most common exit from a panel was also the only unguarded
         // one. Same three options as that guard, for consistency.
         const onBack = () => {
-            if (settingsDirty) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(null); } }); return; }
+            if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(null); } }); return; }
             if (typeof setSettingsDirty === 'function') setSettingsDirty(false);
             setPanelNote(null);
             setActiveItem(null);

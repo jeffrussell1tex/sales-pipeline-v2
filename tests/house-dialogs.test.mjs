@@ -1,7 +1,7 @@
 // tests/house-dialogs.test.mjs
 //
 // Handoff items 13 and 14: every native confirm()/prompt() replaced by the
-// app's own dialogs (confirmModal, and the new promptModal), and coaching
+// app's own dialogs (confirmModal, and windows of their own), and coaching
 // notes persisted through settings — with a Manager allowed to write THAT key.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,26 +29,18 @@ test('no native confirm() or prompt() survives anywhere under src/', () => {
     assert.deepEqual(offenders, [], 'native dialogs');
 });
 
-test('the house prompt dialog is wired: state, opener, context, renderer', () => {
-    assert.ok(read('src/hooks/useModalState.js').includes('const [promptModal, setPromptModal] = useOrgBoundState(resets, null);'));
-    const app = read('src/App.jsx');
-    assert.ok(app.includes('promptModal, setPromptModal,'), 'App destructures the state');
-    assert.ok(app.includes('const showPrompt = ('), 'App defines showPrompt');
-    assert.ok(app.includes('        showPrompt,'), 'App exposes showPrompt in the context');
-    assert.ok(app.includes("case 'prompt': setPromptModal(null); return;"), 'Escape closes it — when it is the layer on top (§0.189)');
-    const ml = read('src/components/layout/ModalLayer.jsx');
-    assert.ok(ml.includes('{promptModal && ('), 'ModalLayer renders it');
-    assert.ok(ml.includes("autoFocus"), 'the input takes focus');
+test('the house prompt went with its last caller (Q42): nothing names it', () => {
+    for (const f of walk(fileURLToPath(new URL('src', root)))) assert.ok(!/\b(showPrompt|promptModal|setPromptModal)\b/.test(readFileSync(f, 'utf8')), f);
 });
 
-test('every replaced site goes through showConfirm / showPrompt', () => {
-    assert.ok(read('src/Tabs/ReportsTab.jsx').includes('showConfirm(`Delete the saved report "${r.name}"?`, async () => {'));
-    assert.ok(read('src/components/documents/DocumentRail.jsx').includes('showConfirm(`Delete "${doc.name}"? This removes the file and all its versions.`, () => {'));
-    assert.ok(read('src/Tabs/DocumentsTab.jsx').includes('showConfirm(`Delete "${doc.name}"? This removes the file and all its versions.`, () => {'));
+test('every replaced site goes through showConfirm', () => {
+    assert.ok(read('src/Tabs/ReportsTab.jsx').includes('showConfirm(`Delete the saved report "${r.name}"? This cannot be undone.`, async () => {'));
+    assert.ok(read('src/components/documents/DocumentRail.jsx').includes('showConfirm(`Delete "${doc.name}"? This removes the file and all its versions, and cannot be undone.`, () => {'));
+    assert.ok(read('src/Tabs/DocumentsTab.jsx').includes('showConfirm(`Delete "${doc.name}"? This removes the file and all its versions, and cannot be undone.`, () => {'));
     // Since §0.232 Edit brand asks through the one close every window shares — useLocalLayer's, which asks through
     // showConfirm ("Discard changes?", tests/tab-layers.test.mjs).
     assert.ok(read('src/Tabs/settings/quoting/EditBrandModal.jsx').includes('  const close = useLocalLayer(true, { onClose, dirty, busy: saving });'));
-    assert.ok(read('src/hooks/useLocalLayer.js').includes('a.showConfirm(DISCARD_MESSAGE, () => {'));
+    assert.ok(read('src/hooks/useCloseRequest.js').includes('now.showConfirm(DISCARD_MESSAGE, () => {'));
     // PriceBookDetail.jsx (two showConfirm sites) was deleted in §0.149 — the
     // Settings card now opens Quotes → Price Book, the catalog quotes draw from.
     // RolesDetail's "Rename role" prompt went with the invented roles it renamed

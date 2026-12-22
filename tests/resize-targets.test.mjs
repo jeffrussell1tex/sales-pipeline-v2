@@ -144,28 +144,17 @@ const report = (ls) => ls.flatMap((l) => l.lines.map((n) => `${l.file}:${n} ${l.
 const unfound = (ls) => ls.filter((l) => !l.fn).map((l) => `${l.file} ${l.event} ${l.name}`);
 
 // Handlers the parse cannot find, each safe for its reason (pinned in the test below).
-const NAMED = new Map([
-    ['src/Tabs/DocumentsTab.jsx resize onClose', "the row menu's close is the tab's `() => setMenu(null)`, which reads no event"],
-    ['src/Tabs/ReportsTab.jsx resize close', "the contact row's ⋮ menu's close (state §0.230) is a useCallback that takes no event"],
-]);
+const NAMED = new Map();   // none since the app's menus are one (AnchoredMenu): its close is written in place
 
 test('THE GUARD — every handler a window event reaches under src asks for a node before it reads its event\'s target', () => {
     const files = srcFiles();
     assert.ok(files.length > 241, 'the walk sees the tree');
     const all = files.flatMap((f) => listeners(f, read(f)));
     // 12 since AI scoring batch 2B: the Pipeline's accelerep:bulkScore listener went with "Score all deals" (Q4).
-    assert.ok(all.length >= 12, `the walk finds the listeners (${all.length}; ten, every one a resize, when §0.212 was written)`);
+    // 8 since the menus are one (AnchoredMenu): five listeners became its one.
+    assert.ok(all.length >= 8, `the walk finds the listeners (${all.length}; ten, every one a resize, when §0.212 was written)`);
     assert.deepEqual(report(all), [], 'a resize hands the window to a node-only read — it throws, and the menu stays open');
     assert.deepEqual(unfound(all), [...NAMED.keys()], 'a handler the parse cannot find is named with its reason');
-});
-
-test('the named handlers are as their reasons say', () => {
-    const d = read('src/Tabs/DocumentsTab.jsx');
-    assert.equal(d.split('<RowMenu ').length - 1, 1, 'one row menu');
-    assert.ok(d.includes('<RowMenu anchor={menu.anchor} onClose={() => setMenu(null)}'), NAMED.get('src/Tabs/DocumentsTab.jsx resize onClose'));
-    const r = read('src/Tabs/ReportsTab.jsx');
-    assert.equal(r.split("window.addEventListener('resize', close);").length - 1, 1, 'one resize named close in the Reports tab');
-    assert.ok(r.includes('    const close = React.useCallback(() => { setOpen(false); setRect(null); setShowPersona(false); }, []);'), NAMED.get('src/Tabs/ReportsTab.jsx resize close'));
 });
 
 test('the guard finds the shapes as they were and the ones the review named, and passes a checked one and a handler that reads no event', () => {

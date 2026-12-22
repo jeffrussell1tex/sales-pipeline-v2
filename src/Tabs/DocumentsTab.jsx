@@ -2,9 +2,8 @@
 // Global Documents library (handoff artboard 6). Reads everything from useApp()
 // like the other tabs; opens the detail rail / upload rail via context setters.
 
-import React, { useMemo, useState, useRef, useEffect } from 'react';
-import { useLocalLayer } from '../hooks/useLocalLayer';
-import ReactDOM from 'react-dom';
+import React, { useMemo, useState } from 'react';
+import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useApp } from '../AppContext';
 import { useShownLinks } from '../hooks/useShownLinks';
 import { canEditCrm } from '../utils/roles.js';
@@ -14,29 +13,11 @@ import {
 
 const COLS = '1fr 120px 1.2fr 150px 92px 86px 34px';
 
-// ── Row kebab menu (portaled to body + position:fixed, per the popover rule) ──
+// ── Row ⋯ menu ──
 function RowMenu({ anchor, onClose, onPreview, onDownload, onOpen, onDelete }) {
-    const ref = useRef(null);
-    useEffect(() => {
-        // Not on its own ⋯ (state §0.230): the mousedown closed it and the click opened it again.
-        const close = (e) => { if (ref.current && !ref.current.contains(e.target) && !(e.target.closest && e.target.closest('[data-doc-menu-trigger]'))) onClose(); };
-        window.addEventListener('mousedown', close);
-        window.addEventListener('scroll', close, true);
-        window.addEventListener('resize', onClose);
-        return () => {
-            window.removeEventListener('mousedown', close);
-            window.removeEventListener('scroll', close, true);
-            window.removeEventListener('resize', onClose);
-        };
-    }, [onClose]);
-    // A popover in the one Escape order (state §0.230), at its place's 12000 (it was 11050).
-    useLocalLayer(!!anchor, { onClose, place: 'tabPopover' });
-    if (!anchor) return null;
-    const top = Math.min(anchor.bottom + 4, window.innerHeight - 180);
-    const left = Math.min(anchor.right - 150, window.innerWidth - 160);
     const item = { display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 12px', fontSize: 12, color: T.ink, cursor: 'pointer', fontFamily: T.sans };
-    return ReactDOM.createPortal(
-        <div ref={ref} style={{ position: 'fixed', top, left, width: 150, background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.r, boxShadow: '0 8px 24px rgba(42,38,34,0.16)', zIndex: 12000, overflow: 'hidden', padding: '4px 0' }}>
+    return (
+        <AnchoredMenu anchor={anchor} align="right" onClose={onClose} style={{ width: 150, padding: '4px 0' }}>
             <button style={item} onClick={onPreview}>Preview</button>
             <button style={item} onClick={onDownload}>Download</button>
             <button style={item} onClick={onOpen}>Open details</button>
@@ -46,8 +27,7 @@ function RowMenu({ anchor, onClose, onPreview, onDownload, onOpen, onDelete }) {
                     <button style={{ ...item, color: T.danger }} onClick={onDelete}>Delete</button>
                 </>
             )}
-        </div>,
-        document.body,
+        </AnchoredMenu>
     );
 }
 
@@ -79,8 +59,8 @@ function DocRow({ doc, links, onOpen, onMenu }) {
             <div style={{ fontSize: 12, color: T.inkMid, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.ownerName || '—'}</div>
             <div style={{ fontSize: 12, color: T.inkMid }}>{fmtDate(doc.modifiedAt)}</div>
             <div style={{ fontSize: 12, color: T.inkMid }}>{fmtSize(doc.sizeKb)}</div>
-            <button data-doc-menu-trigger
-                onClick={(e) => { e.stopPropagation(); onMenu(doc, e.currentTarget.getBoundingClientRect()); }}
+            <button
+                onClick={(e) => { e.stopPropagation(); onMenu(doc, e.currentTarget); }}
                 style={{ background: 'none', border: 'none', color: T.inkMuted, cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '4px 6px', borderRadius: T.r, opacity: hover ? 1 : 0.5 }}
                 title="More">⋯</button>
         </div>
@@ -133,7 +113,7 @@ export default function DocumentsTab() {
     const openUpload = () => { setUploadRailContext && setUploadRailContext(null); setShowUploadRail && setShowUploadRail(true); };
     const handleDelete = (doc) => {
         setMenu(null);
-        showConfirm(`Delete "${doc.name}"? This removes the file and all its versions.`, () => {
+        showConfirm(`Delete "${doc.name}"? This removes the file and all its versions, and cannot be undone.`, () => {
             removeDocument && removeDocument(doc.id);
         });
     };

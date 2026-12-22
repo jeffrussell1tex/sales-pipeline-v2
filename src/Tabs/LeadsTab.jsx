@@ -1,9 +1,7 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
-import { useLocalLayer } from '../hooks/useLocalLayer';
-import { createPortal } from 'react-dom';
 import { useApp } from '../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage';
-import { popoverPlacement } from '../utils/popoverPlacement.js';
+import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { T } from '../tokens.js';
 import { matchSearch } from '../utils/searchMatch.js';
 import { canEditCrm } from '../utils/roles.js';
@@ -133,39 +131,12 @@ const LeadScore = ({ lead, score, size = 'md' }) => {
     const h = size === 'sm' ? 22 : size === 'lg' ? 30 : 26;
     const fs = size === 'sm' ? 11 : size === 'lg' ? 15 : 13;
     const [open, setOpen] = useState(false);
-    // The popover is position: fixed, placed from the badge's rect (state §0.128;
-    // the popover rule). Absolute under the badge, the Triage rows — which scroll
-    // sideways — clipped it and grew a scrollbar to hold it (Jeff, 13 Sep).
-    const [at, setAt] = useState(null);
-    const wrapRef = useRef(null);
     const badgeRef = useRef(null);
-    const cardRef = useRef(null);      // the portal's box — not a DOM child of the wrapper
-    const toggle = (e) => {
-        e.stopPropagation();
-        if (open) { setOpen(false); return; }
-        setAt(popoverPlacement(badgeRef.current.getBoundingClientRect(), { width: 232, height: 300 }));
-        setOpen(true);
-    };
-    useEffect(() => {
-        if (!open) return;
-        const close = () => setOpen(false);
-        const onDoc = (e) => { if (!wrapRef.current?.contains(e.target) && !cardRef.current?.contains(e.target)) close(); };
-        document.addEventListener('mousedown', onDoc);
-        window.addEventListener('scroll', close, true);
-        window.addEventListener('resize', close);
-        return () => {
-            document.removeEventListener('mousedown', onDoc);
-            window.removeEventListener('scroll', close, true);
-            window.removeEventListener('resize', close);
-        };
-    }, [open]);
+    const toggle = (e) => { e.stopPropagation(); setOpen(o => !o); };
     const bd = lead?.breakdown;
     const canExplain = hasAxes && bd && (((bd.fit || []).length) || ((bd.engagement || []).length));
-    // A popover in the one Escape order (state §0.230), at its place's 12000 — it was 60, under
-    // every rail and window.
-    useLocalLayer(!!(open && canExplain), { onClose: () => setOpen(false), place: 'tabPopover' });
     return (
-        <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
+        <div style={{ position: 'relative', display: 'inline-block' }}>
             <div
                 ref={badgeRef}
                 onClick={canExplain ? toggle : undefined}
@@ -176,12 +147,8 @@ const LeadScore = ({ lead, score, size = 'md' }) => {
             {hasAxes && size !== 'sm' && (
                 <div style={{ fontSize: 9.5, color: T.inkMuted, fontFamily: T.sans, textAlign: 'center', marginTop: 2, whiteSpace: 'nowrap' }}>F{fit || 0}·E{eng || 0}{bd && bd.probability != null ? ` ·P${bd.probability}` : ''}</div>
             )}
-            {/* A portal, not a child: the Triage card lifts on hover (transform:
-                translateY(-1px)), and a transformed ancestor is the containing
-                block for a fixed box — rendered here, the popover sat inside the
-                hovered card, clipped by the strip, and grew its scrollbar. */}
-            {open && canExplain && createPortal(
-                <div ref={cardRef} onClick={e => e.stopPropagation()} style={{ position: 'fixed', ...at, zIndex: 12000, width: 232, background: T.surface, border: `1px solid ${T.borderStrong}`, borderRadius: T.r, boxShadow: '0 8px 24px rgba(42,38,34,0.16)', padding: '10px 12px' }}>
+            {open && canExplain && (
+                <AnchoredMenu anchor={badgeRef.current} onClose={() => setOpen(false)} style={{ width: 232, padding: '10px 12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                         <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: T.ink, fontFamily: T.sans }}>Why this score</span>
                         <span style={{ fontSize: 10.5, fontWeight: 700, color, textTransform: 'uppercase', fontFamily: T.sans }}>{band}</span>
@@ -194,8 +161,7 @@ const LeadScore = ({ lead, score, size = 'md' }) => {
                     )}
                     <BDSection title={`Fit · ${fit || 0}`} rows={bd.fit} />
                     <BDSection title={`Engagement · ${eng || 0}`} rows={bd.engagement} />
-                </div>,
-                document.body,
+                </AnchoredMenu>
             )}
         </div>
     );
@@ -248,24 +214,10 @@ const LeadAssignee = ({ name, onClick, label = '+ Assign', title }) => {
 const LEAD_STATUSES = Object.keys(STATUS_STYLES);
 const StatusPickerPopover = ({ anchor, onPick, onClose }) => {
     const [query, setQuery] = useState('');
-    const ref = useRef(null);
-    useEffect(() => {
-        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-        document.addEventListener('mousedown', onDown);
-        return () => document.removeEventListener('mousedown', onDown);
-    }, [onClose]);
-    // Escape closes it, the one on top only, and marks it (state §0.230): its own listener left
-    // the Escape unmarked, and App acted on the same keypress.
-    useLocalLayer(!!anchor, { onClose });
-    if (!anchor) return null;
     const q = query.trim().toLowerCase();
     const shown = q ? LEAD_STATUSES.filter(s => s.toLowerCase().includes(q)) : LEAD_STATUSES;
-    const W = 200, MAXH = 260;
-    const left = Math.max(12, Math.min(anchor.left, window.innerWidth - W - 12));
-    const top  = Math.max(12, Math.min(anchor.bottom + 6, window.innerHeight - MAXH - 12));
     return (
-        <div ref={ref} onClick={e => e.stopPropagation()}
-            style={{ position:'fixed', top, left, width:W, maxHeight:MAXH, overflowY:'auto', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, boxShadow:'0 8px 24px rgba(42,38,34,0.16)', zIndex:1000, fontFamily:T.sans }}>
+        <AnchoredMenu anchor={anchor} onClose={onClose} maxHeight={260} style={{ width:200 }}>
             <div style={{ padding:'8px 10px', borderBottom:`1px solid ${T.border}`, position:'sticky', top:0, background:T.surface }}>
                 <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Set status…"
                     style={{ width:'100%', border:`1px solid ${T.border}`, borderRadius:T.r, padding:'5px 8px', fontSize:12, fontFamily:T.sans, background:T.surface2, color:T.ink, outline:'none', boxSizing:'border-box' }}/>
@@ -281,7 +233,7 @@ const StatusPickerPopover = ({ anchor, onPick, onClose }) => {
                     <span style={{ fontSize:12.5, color:T.ink, fontWeight:500 }}>{s}</span>
                 </div>
             ))}
-        </div>
+        </AnchoredMenu>
     );
 };
 
@@ -293,30 +245,15 @@ const StatusPickerPopover = ({ anchor, onPick, onClose }) => {
 // remains the resolver and still 409s ambiguity (resolveOwnerId trims and
 // lowercases both sides, so case was never the risk; spelling was).
 //
-// Anchored with getBoundingClientRect + position:fixed (the house popover
-// pattern). `anchor` is the trigger's DOMRect; null renders nothing.
+// `anchor` is the button it was opened from (AnchoredMenu draws it there).
 // `onClear` (optional) renders an "Unassign" row — the §0.58 pool needs a way
 // BACK in: only canSeeAll surfaces ever mount this picker, and an explicit
 // blank assignedTo is the server's clear-the-owner (18b13).
 const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
     const [query, setQuery] = useState('');
-    const ref = useRef(null);
-    useEffect(() => {
-        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) onClose(); };
-        document.addEventListener('mousedown', onDown);
-        return () => document.removeEventListener('mousedown', onDown);
-    }, [onClose]);
-    // Escape closes it, the one on top only, and marks it (state §0.230): its own listener left
-    // the Escape unmarked, and App acted on the same keypress.
-    useLocalLayer(!!anchor, { onClose });
-    if (!anchor) return null;
     const { shown, more } = matchSearch(reps, query, { text: r => r.name });
-    const W = 224, MAXH = 288;
-    const left = Math.max(12, Math.min(anchor.left, window.innerWidth - W - 12));
-    const top  = Math.max(12, Math.min(anchor.bottom + 6, window.innerHeight - MAXH - 12));
     return (
-        <div ref={ref} onClick={e => e.stopPropagation()}
-            style={{ position:'fixed', top, left, width:W, maxHeight:MAXH, overflowY:'auto', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, boxShadow:'0 8px 24px rgba(42,38,34,0.16)', zIndex:1000, fontFamily:T.sans }}>
+        <AnchoredMenu anchor={anchor} onClose={onClose} maxHeight={288} style={{ width:224 }}>
             <div style={{ padding:'8px 10px', borderBottom:`1px solid ${T.border}`, position:'sticky', top:0, background:T.surface }}>
                 <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Assign to…"
                     style={{ width:'100%', border:`1px solid ${T.border}`, borderRadius:T.r, padding:'5px 8px', fontSize:12, fontFamily:T.sans, background:T.surface2, color:T.ink, outline:'none', boxSizing:'border-box' }}/>
@@ -345,7 +282,7 @@ const RepPickerPopover = ({ reps, anchor, onPick, onClose, onClear }) => {
                     </div>
                 )}
             </div>
-        </div>
+        </AnchoredMenu>
     );
 };
 
@@ -728,12 +665,12 @@ export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId,
                                 {canDistribute && <>
                                 <span style={{ opacity:0.5 }}>·</span>
                                 <span style={{ cursor:'pointer' }} onClick={e => {
-                                    setRepPick({ rect: e.currentTarget.getBoundingClientRect(), mode: 'bulk' });
+                                    setRepPick(repPick ? null : { at: e.currentTarget, mode: 'bulk' });
                                 }}>Assign</span>
                                 </>}
                                 <span style={{ opacity:0.5 }}>·</span>
                                 <span style={{ cursor:'pointer' }} onClick={e => {
-                                    setStatusPick(e.currentTarget.getBoundingClientRect());
+                                    setStatusPick(statusPick ? null : e.currentTarget);
                                 }}>Change status</span>
                                 <span style={{ opacity:0.5 }}>·</span>
                                 <span style={{ cursor:'pointer' }} onClick={() => {
@@ -793,7 +730,7 @@ export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId,
                                             request. An owned row renders display-only. */}
                                         {canDistribute ? (
                                             <LeadAssignee name={l.assignee} onClick={e => {
-                                                setRepPick({ rect: e.currentTarget.getBoundingClientRect(), leadId: l.id });
+                                                setRepPick(repPick ? null : { at: e.currentTarget, leadId: l.id });
                                             }}/>
                                         ) : !canEdit ? (
                                             <LeadAssignee name={l.assignee}/>
@@ -820,7 +757,7 @@ export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId,
                                             {/* Admin-only: the server's DELETE is requireRole(Admin) —
                                                 reps and Managers were offered a button whose click was
                                                 also never sent to the server at all (setLeads-only). */}
-                                            {canDelete && <button onClick={e => { e.stopPropagation(); showConfirm(`Delete lead "${l.first} ${l.last}"?`, () => deleteLead(l.id)); }} title="Delete" style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:26, height:26, background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, color:T.inkMid, cursor:'pointer' }}>🗑</button>}
+                                            {canDelete && <button onClick={e => { e.stopPropagation(); showConfirm(`Delete the lead "${[l.first, l.last].filter(Boolean).join(' ') || l.company || 'Unnamed'}"? This cannot be undone.`, () => deleteLead(l.id)); }} title="Delete" style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:26, height:26, background:'transparent', border:`1px solid ${T.border}`, borderRadius:T.r, color:T.inkMid, cursor:'pointer' }}>🗑</button>}
                                         </div>
                                     </div>
                                 );
@@ -839,7 +776,7 @@ export const TriageView = ({ leads, allLeads, reps, ownerReps, routeReps, orgId,
                     <LeadSourcesPanel leads={leads}/>
                 </div>
             </div>
-            {repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.rect} onPick={handleRepPick} onClear={handleRepClear} onClose={() => setRepPick(null)}/>}
+            {repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.at} onPick={handleRepPick} onClear={handleRepClear} onClose={() => setRepPick(null)}/>}
             {statusPick && <StatusPickerPopover anchor={statusPick} onPick={(status) => {
                 saveTicked(() => ({ status }));
                 setStatusPick(null);
@@ -951,7 +888,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                         if (lead.status === 'New' && isUnassigned(lead)) {
                             // Managers pick a rep; a rep files/cancels a claim
                             // request (§0.58) — the server 403s their direct write.
-                            if (canAssign) setRepPick(e.currentTarget.getBoundingClientRect());
+                            if (canAssign) setRepPick(repPick ? null : e.currentTarget);
                             else if (myPending) cancelRequest && cancelRequest(myPending.id);
                             else requestLead && requestLead(lead.id);
                         } else if (lead.status === 'New' || lead.status === 'Contacted') {
@@ -981,7 +918,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                             <div style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans }}>AE · owner{lead.createdAt ? ' since '+relAge(lead.createdAt)+' ago' : ''}</div>
                         </div>
                         {canAssign && <button onClick={e => {
-                            setRepPick(e.currentTarget.getBoundingClientRect());
+                            setRepPick(repPick ? null : e.currentTarget);
                         }} style={{ padding:'5px 10px', background:'transparent', border:`1px solid ${T.border}`, color:T.ink, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>Reassign</button>}
                     </div>
                 ) : (
@@ -992,7 +929,7 @@ const CockpitDetail = ({ lead, reps, saveLead, convertLead, logActivity, showCon
                         </div>
                         {canAssign ? (
                             <button onClick={e => {
-                                setRepPick(e.currentTarget.getBoundingClientRect());
+                                setRepPick(repPick ? null : e.currentTarget);
                             }} style={{ padding:'6px 12px', background:T.ink, border:'none', color:T.surface, fontSize:12, fontWeight:600, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>Assign now</button>
                         ) : !canEdit ? null : myPending ? (
                             <button onClick={() => cancelRequest && cancelRequest(myPending.id)} style={{ padding:'6px 12px', background:'transparent', border:`1px solid ${T.border}`, color:T.inkMid, fontSize:12, fontWeight:500, borderRadius:T.r, cursor:'pointer', fontFamily:T.sans }}>Cancel request</button>

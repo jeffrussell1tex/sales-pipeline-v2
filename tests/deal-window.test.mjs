@@ -12,6 +12,7 @@
 // Since §0.386 (Jeff, 21 Dec: "Yes, ask for a reason", "Cancel puts it back", "These eight", "Reason only", "Ask and offer
 // SPIFF") a move to Closed Won asks why before anything is sent, as a move to Closed Lost does: DW21-DW23.
 import { test } from 'node:test';
+import { ESCAPE_ORDER } from '../src/utils/escapeOrder.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
@@ -529,25 +530,72 @@ test('DW26 App asks one question at a time, answers it once, and answers null a 
     assert.equal(ref.current, null, 'a late answer finds nothing to answer');
 });
 
-// A window opened over another stands above it on a phone too (§0.386, the review): every window stood at z 600 there, so the
-// Closed Won reason drew under the deal window's taps where it did not cover it. A bundle of its own: no window open before.
-test('DW27 on a phone a window opened over another stands above it, its click catcher over the window under it; one step, never more', async () => {
-    page({ innerWidth: 375, innerHeight: 800 });
-    const { useDraggable } = bundleOf("export { useDraggable } from './src/hooks/useDraggable.js';");
-    const st = {};
-    const frame = (k) => function Frame() { st[k] = useDraggable(); st[k].containerRef.current ??= { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ width: 300, height: 400 }), offsetWidth: 300, offsetHeight: 400 }; return null; };
-    const zs = (k) => [st[k].dragContainerStyle.zIndex, st[k].clickCatcherStyle.zIndex, st[k].overlayStyle.zIndex];
-    const Deal = frame('deal'), Won = frame('won'), Third = frame('third');   // each one component, drawn again as itself
-    const deal = mount(() => createElement(Deal));
-    await settled(deal.turns());
-    assert.deepEqual(zs('deal'), [600, 599, 599], 'the first window: above the bottom bar, as before');
-    const won = mount(() => createElement(Won));
-    await settled(won.turns());
-    assert.deepEqual(zs('won'), [602, 601, 601], 'REGRESSION: at 600 the window under it took the taps it did not cover');
-    const third = mount(() => createElement(Third));
-    await settled(third.turns());
-    assert.deepEqual(zs('third'), [602, 601, 601], 'one step: no window climbs past the layers over the windows');
-    assert.deepEqual(zs('deal'), [600, 599, 599]);
+// The windows' one band, on a phone and a desktop alike (§0.403; Jeff, 15 Dec, Q43 A). Until then a press on a header raised a
+// window by a count never put back, over the task popups at once and the rails in time, while the Escape went to the popup
+// under it; on a phone every window stood at 600, under the quick log and the lead form. A bundle of its own: no window open before.
+test('DW27 the windows stand in one band on every screen: the last opened on top, its click catcher over the others, all under the task popups however long the visit', () => {
+    const zOfLayer = (name) => ESCAPE_ORDER.find(([n]) => n === name)[1];
+    for (const size of [{ innerWidth: 375, innerHeight: 800 }, { innerWidth: 1400, innerHeight: 900 }]) {
+        const pg = page(size), { useDraggable } = bundleOf("export { useDraggable } from './src/hooks/useDraggable.js';"), all = [];
+        const redraw = () => all.forEach((w) => w.screen.redraw());
+        const open = () => {
+            const w = {};
+            const Frame = () => { w.drag = useDraggable(); w.drag.containerRef.current ??= { addEventListener() {}, removeEventListener() {}, getBoundingClientRect: () => ({ width: 300, height: 400 }), offsetWidth: 300, offsetHeight: 400 }; return null; };
+            w.screen = mount(() => createElement(Frame));
+            all.push(w); redraw();
+            return w;
+        };
+        const press = (w) => { const h = w.drag.dragHandleProps; h.onMouseDown(ev(10, 10)); pg.fire('mouseup', ev(10, 10)); h.onClick?.(); redraw(); };
+        const close = (w) => { all.splice(all.indexOf(w), 1); w.screen.unmount(); redraw(); };
+        const zs = () => all.map((w) => w.drag.dragContainerStyle.zIndex), top = () => all.filter((w) => w.drag.onTop());
+        const deal = open(), won = open();
+        assert.deepEqual(zs(), [10000, 10002], `at ${size.innerWidth}: on a phone they stood at 600, under the quick log`);
+        assert.deepEqual([won.drag.clickCatcherStyle.zIndex, won.drag.overlayStyle.zIndex], [10001, 10001], 'over the window under it: no press reaches it');
+        assert.deepEqual(top(), [won], 'its Escape: "+ New Rep"\'s once closed the deal window under it');
+        for (let i = 0; i < 300; i++) press(won);
+        assert.deepEqual(zs(), [10000, 10002], 'REGRESSION: a press on a header drew the window over the task popups, and in time the rails and the shortcuts');
+        close(deal);
+        assert.deepEqual([zs(), top()], [[10000], [won]], 'the one under it closed first: back at the foot');
+        for (let i = 0; i < 50; i++) { open(); close(all[0]); }
+        assert.deepEqual(zs(), [10000], 'and nothing climbs while one stays open');
+        while (all.length < 6) open();   // every draggable window the app has
+        assert.deepEqual(zs(), [10000, 10002, 10004, 10006, 10008, 10010]);
+        assert.ok(Math.max(...zs()) < zOfLayer('reminderPopup') && zOfLayer('reminderPopup') < zOfLayer('duePopup'), 'what has the Escape is what is seen');
+        assert.ok(Math.min(...zs()) - 1 > zOfLayer('quickLog'), 'and over the quick log, the lead form and the merge reviews, as the order says');
+        while (all.length) { assert.deepEqual(top(), [all[all.length - 1]], 'each close hands the Escape down'); close(all[all.length - 1]); }
+    }
+});
+
+// A touch in a window, on boxes of its own: `x` and `y` the room each scrolls in, `at` where it stands.
+test('DW28 a finger scrolls a wide table sideways in a window; the page behind never moves', () => {
+    page(); window.getComputedStyle = (n) => n.style;
+    const { useDraggable } = bundleOf("export { useDraggable } from './src/hooks/useDraggable.js';"), on = {}, st = {};
+    const win = { addEventListener: (t, f) => { on[t] = f; }, removeEventListener() {}, getBoundingClientRect: () => ({ width: 300, height: 400 }), offsetWidth: 300, offsetHeight: 400 };
+    mount(() => createElement(function Frame() { st.drag = useDraggable(); st.drag.containerRef.current ??= win; return null; }));
+    const box = (x, y, at = [0, 0], up = win) => ({ style: { overflowX: x ? 'auto' : 'hidden', overflowY: y ? 'auto' : 'hidden' }, scrollLeft: at[0], scrollTop: at[1], clientWidth: 100, scrollWidth: 100 + x, clientHeight: 100, scrollHeight: 100 + y, parentNode: up });
+    const swipe = (target, dx, dy) => { let stopped = false; on.touchstart({ target, touches: [{ clientX: 200, clientY: 200 }] }); on.touchmove({ target, touches: [{ clientX: 200 + dx, clientY: 200 + dy }], preventDefault() { stopped = true; } }); return stopped ? 'refused' : 'scrolls'; };
+    const cell = (up) => ({ style: {}, parentNode: up });
+    assert.equal(swipe(cell(box(400, 0)), -30, 4), 'scrolls', 'REGRESSION: the import preview would not move sideways under a finger');
+    assert.equal(swipe(cell(box(400, 0)), 30, 0), 'refused', 'already at its left edge');
+    assert.equal(swipe(cell(box(400, 0, [400, 0])), -30, 0), 'refused', 'and at its right');
+    assert.equal(swipe(cell(box(400, 0, [200, 0])), -4, -30), 'refused', 'up and down over it: the page behind would move');
+    assert.equal(swipe(cell(box(0, 500)), 0, -30), 'scrolls'); assert.equal(swipe(cell(box(0, 500)), 0, 30), 'refused', 'a list at its top');
+    assert.equal(swipe(cell(box(0, 500)), -30, -4), 'scrolls', 'a slant over a list, as before');
+    assert.equal(swipe(cell(box(400, 0, [0, 0], box(0, 500))), 0, -30), 'scrolls', 'the body under a wide table');
+    assert.equal(swipe(cell(win), -30, 0), 'refused', 'nothing that scrolls');
+});
+
+// The New User window's refusal (§0.403): beside the window at 9999 it sat under it, and a refused save showed nothing.
+test('DW29 a refused save in the New User window is drawn by the window, over it', () => {
+    page();
+    const { UserModal, AppProvider } = bundleOf("export { default as UserModal } from './src/components/modals/UserModal.jsx'; export { AppProvider } from './src/AppContext.jsx';");
+    let dismissed = 0;
+    const s = mount(() => createElement(AppProvider, { value: { settings: {}, escapeBlocked: () => false } }, createElement(UserModal, { user: null, settings: {}, onClose() {}, onSave() {}, errorMessage: dismissed ? null : 'That email is taken.', onDismissError() { dismissed++; } })));
+    const box = s.all((n) => n.props.style?.boxShadow === '0 12px 40px rgba(0,0,0,0.18)')[0], says = (n) => n.type === 'h3' && s.textOf(n) === 'Failed to Save User';
+    assert.equal(s.all(says).length, 1);
+    assert.equal(s.all(says, [box]).length, 1, 'REGRESSION: outside its window, under it');
+    s.press(s.button('Back to the form'));
+    assert.equal(s.all(says).length, 0);
 });
 
 test('DW9 the server keeps why a deal was won only while it is won, whichever save moves it', () => {

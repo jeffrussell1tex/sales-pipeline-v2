@@ -226,8 +226,8 @@ test('LK7 a list is drawn in its host: what is drawn over the host takes the Esc
     w.above = { reminderPopup: true }; w.screen.settle();
     assert.equal(w.key(site, 'Escape'), false, 'the reminder over the window'); w.above = {}; w.screen.settle();
     const { window: win, document: doc } = globalThis;
-    shown = [w, dealWindow()]; Object.assign(globalThis, { window: win, document: doc });   // later in the page: drawn over it
-    assert.equal(w.key(site, 'Escape'), false, 'another window over it'); shown = [w];
+    const over2 = dealWindow(); shown = [w]; Object.assign(globalThis, { window: win, document: doc });   // opened later: drawn over it
+    assert.equal(w.key(site, 'Escape'), false, 'another window over it'); over2.screen.unmount();
     const tab = () => w.screen.all((n) => n.type === 'button' && /^History/.test(w.screen.textOf(n)))[0];
     w.screen.press(tab());
     assert.equal(w.key(null, 'Escape'), true);

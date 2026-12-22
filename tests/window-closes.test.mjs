@@ -12,12 +12,11 @@
 //     Escape and its backdrop only, its × and Cancel closing at once.
 //   - among the draggable windows an Escape is the one drawn on top's (rule 5): with "+ New Rep" open over a deal,
 //     one Escape closed the DEAL window, its typed form with it, and left the user window on top open.
-//   RULE    src/utils/draggableOrder.js topWindow — run, the "+ New Rep" case included
+//   The order the windows stand in is run in tests/deal-window.test.mjs DW27.
 //   GUARD   every app window's close paths, each holding the save; every draggable window's Escape asks which is on top
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { topWindow } from '../src/utils/draggableOrder.js';
 import { closeDecision, DISCARD_MESSAGE, DISCARD_LABELS } from '../src/utils/tabLayers.js';
 
 const ROOT = new URL('../', import.meta.url);
@@ -28,31 +27,6 @@ const inOrder = (src, a, b) => { const i = src.indexOf(a), j = src.indexOf(b); r
 const between = (src, from, to) => { const a = src.indexOf(from); assert.ok(a >= 0, from); const b = src.indexOf(to, a + from.length); assert.ok(b > a, to); return src.slice(a, b); };
 
 // ── RULE ─────────────────────────────────────────────────────────────────────
-
-// Elements as the page holds them: `at` is the place in the page.
-const el = (name, at) => ({ name, at });
-const follows = (a, b) => a.at > b.at;
-
-test('RULE: the window drawn on top — the highest z; at one z, the later in the page', () => {
-    const deal = el('deal', 1), user = el('user', 2);
-    assert.equal(topWindow([], follows), null);
-    assert.equal(topWindow([{ el: deal, z: 10000 }], follows), deal);
-    assert.equal(topWindow([{ el: deal, z: 10000 }, { el: user, z: 10000 }], follows), user, 'one z: the later in the page');
-    assert.equal(topWindow([{ el: user, z: 10000 }, { el: deal, z: 10000 }], follows), user, 'whatever order they are listed in');
-    assert.equal(topWindow([{ el: deal, z: 10003 }, { el: user, z: 10001 }], follows), deal, 'raised by a press on its header');
-    assert.equal(topWindow([null, { el: null, z: 1 }, { el: deal, z: 10000 }], follows), deal, 'a window not drawn is none');
-});
-
-test('RULE: "+ New Rep" — the user window opens over the deal; Escape is the user window\'s, then the deal\'s; a press on the deal\'s header makes it the deal\'s', () => {
-    // Both start at one z (useDraggable's 10000); ModalLayer draws the user window after the deal window.
-    const deal = el('deal', 1), user = el('user', 2);
-    let open = [{ el: deal, z: 10000 }, { el: user, z: 10000 }];
-    assert.equal(topWindow(open, follows), user, 'REGRESSION (OPEN_ITEMS §4.1): App\'s Escape closed the deal window first');
-    open = [{ el: deal, z: 10001 }, { el: user, z: 10000 }];   // the deal window's header pressed (nextZ)
-    assert.equal(topWindow(open, follows), deal, 'the order clicked (guide §18b80 rule 5)');
-    open = [{ el: deal, z: 10000 }];   // the user window closed
-    assert.equal(topWindow(open, follows), deal);
-});
 
 test('RULE: the close decision the windows share with the tabs — nothing mid-save; typed work asks "Discard changes?"', () => {
     assert.equal(closeDecision({ busy: true, dirty: true }), 'none');
@@ -144,7 +118,7 @@ test('THE GUARD: the user window and the coaching note — nothing mid-save, by 
     assert.equal(count(u, 'onClick={onClose}'), 1, 'its Cancel alone');
     assert.ok(u.includes('onClick={onClose} disabled={saving}>Cancel</button>'));
     const c = read('src/components/modals/CoachingNoteDialog.jsx');
-    assert.ok(c.includes('<div className="modal-overlay" onClick={saving ? undefined : onClose}>'), 'the backdrop');
+    assert.ok(c.includes('<HouseDialog onClose={saving ? undefined : onClose} isMobile={isMobile} maxWidth={520}>'), 'the backdrop');
     assert.ok(c.includes('<button type="button" onClick={onClose} disabled={saving}'), 'Cancel');
     assert.ok(c.includes("useEscapeLayer(true, () => { if (!saving) onClose(); },"), 'Escape');
 });
@@ -231,17 +205,6 @@ test('THE GUARD: the task, contact and account rails, Quick Log and the document
     assert.ok(dr.includes('        } finally { peopleOut.current = false; }'), 'let go however it ends');
 });
 
-test('THE GUARD: a draggable window opened while another is open starts above it (the review, 16 Nov)', () => {
-    const d = read('src/hooks/useDraggable.js');
-    const reg = between(d, '    useEffect(() => {\n        // A window opened while another is open starts above it', '}, []);');
-    const raise = reg.indexOf('if (OPEN_WINDOWS.size > 0) setZIndex(nextZ());');
-    assert.ok(raise >= 0 && raise < reg.indexOf('OPEN_WINDOWS.add(containerRef);'), 'above every window already open — counted before this one (present: an indexOf of -1 passed the order alone)');
-    // "+ New Rep" after the deal window's header was pressed: the deal at 10002, the user window raised over it.
-    const deal = el('deal', 1), user = el('user', 2);
-    assert.equal(topWindow([{ el: deal, z: 10002 }, { el: user, z: 10003 }], follows), user);
-    assert.equal(topWindow([{ el: deal, z: 10002 }, { el: user, z: 10000 }], follows), deal, 'REGRESSION: at 10000 it drew under the deal window');
-});
-
 test('THE GUARD: every draggable window\'s Escape asks whether it is the one drawn on top — read when the Escape comes', () => {
     const dir = new URL('src/components/modals/', ROOT);
     const files = readdirSync(dir).filter((f) => f.endsWith('.jsx')).map((f) => `src/components/modals/${f}`)
@@ -252,10 +215,6 @@ test('THE GUARD: every draggable window\'s Escape asks whether it is the one dra
         assert.ok(/const \{[^}]*\bonTop\b[^}]*\} = useDraggable\(\);/.test(s), `${f}: takes onTop from useDraggable`);
         const asks = s.includes('if (!onTop()) return;') || s.includes("() => escapeBlocked('draggable') || !onTop()");
         assert.ok(asks, `${f}: its Escape is held while another window is drawn over it`);
+        assert.ok(s.includes('<div {...clickCatcherProps} />'), `${f}: draws its click catcher, so no press reaches a window under it (state §0.403)`);
     }
-    const d = read('src/hooks/useDraggable.js');
-    assert.ok(d.includes('        OPEN_WINDOWS.add(containerRef);\n        return () => { OPEN_WINDOWS.delete(containerRef); };'), 'each window counted while mounted');
-    assert.ok(d.includes('const onTop = useCallback(() => windowOnTop(containerRef), []);') && d.includes('        onTop,\n    };'));
-    assert.ok(d.includes('return topWindow(open, follows) === el;'));
-    assert.ok(d.includes('const zOf = (el) => {') && d.includes('const follows = (a, b) => !!(b.compareDocumentPosition(a) & 4);'), 'the z it draws at, then its place in the page');
 });

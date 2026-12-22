@@ -45,7 +45,7 @@ const READ = Object.fromEntries(['users', 'accounts', 'contacts', 'opportunities
 const none = () => {};
 
 // A screen over a small model of the app's state, its saves recorded as sent. `answer`: what the save answers; none — landed.
-const over = (name, over0 = {}, values = {}) => {
+const over = (name, over0 = {}, values = {}, nodeOf) => {
     page();
     const { AppProvider, setRequestOrg } = app();
     setRequestOrg('org_a');
@@ -68,7 +68,7 @@ const over = (name, over0 = {}, values = {}) => {
         activityModalError: null, setActivityModalError: none, activityModalSaving: false,
         setFollowUpPrompt: (v) => st.follow.push(v), setPressNotices: set('notices'), taskModalError: null, setTaskModalError: none, taskModalSaving: false,
         userRole: 'Admin', escapeBlocked: () => false, myProfile: ANN, myIdHere: 'usr_ann', activeOrgId: 'org_a', canSeeAll: true, loads: READ, ...(typeof values === 'function' ? values(st, set) : values),
-    } }, createElement(app()[name])));
+    } }, createElement(app()[name])), { nodeOf });
     return Object.assign(st, { screen });
 };
 const typeIn = (st, label, value) => st.screen.type(st.screen.field(label), value);
@@ -422,4 +422,16 @@ test('TT1 a done task stands on the day it was done, never the day it was last s
     const om = read('src/components/modals/OpportunityModal.jsx');
     assert.ok(om.includes("label: statusOf(t) === 'Completed' ? 'Task · done' : 'Task',\n            date: taskDay(t),"), 'REGRESSION: a done task dated by its due day');
     assert.equal(taskDay({ status: 'Completed', dueDate: '2026-12-30', completedDate: '2026-12-22' }), '2026-12-22');
+});
+
+test('the task rail\'s reminder (Q47 A): one half without the other is refused; both go, and only they', async () => {
+    const st = over('TaskRail', {}, {}, () => ({ getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, width: 0 }), contains: () => false, focus() {}, scrollIntoView() {}, children: [], querySelector: () => null }));
+    typeIn(st, 'Reminder Date', '2099-01-05');
+    await save(st);
+    assert.deepEqual(st.sent, []);
+    assert.ok(st.screen.text().includes('A reminder needs both a date and a time'));
+    st.screen.labelled('Reminder time').props.onMouseDown({ preventDefault() {}, stopPropagation() {} }); st.screen.settle();
+    st.screen.press(st.screen.one((n) => n.props.role === 'option' && st.screen.textOf(n) === '9:15 AM', '9:15 AM'));
+    await save(st);
+    assert.equal(st.sent.length, 1); assert.deepEqual([st.sent[0].reminderDate, st.sent[0].reminderTime, 'dueDate' in st.sent[0]], ['2099-01-05', '09:15', false]);
 });

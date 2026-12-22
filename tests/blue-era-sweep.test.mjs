@@ -65,9 +65,9 @@ test('LeadImportModal wears CsvImportModal’s chrome: the warm surface, radius 
     assert.ok(!li.includes('📥'), 'no emoji in the title');
 });
 
-test('the legacy .modal class the confirm dialogs still use paints the warm surface, not white', () => {
-    const css = read('src/index.css');
-    assert.ok(/\.modal \{\r?\n\s+background: #fbf8f3;/.test(css), '.modal background is T.surface’s value');
+test('the house dialog — the confirm, the coaching note — paints the warm surface, and the legacy .modal class is gone', () => {
+    assert.ok(read('src/components/ui/HouseDialog.jsx').includes('background: T.surface, border:'));
+    assert.ok(!/\.modal(-overlay)?[ ,{]/.test(read('src/index.css')) && !read('src/index.css').includes('modalSpringIn'), 'REGRESSION: a second dialog box, styled apart from the first');
 });
 
 // §0.138 — the rest of the audit's table. These files keep the warm palette's own

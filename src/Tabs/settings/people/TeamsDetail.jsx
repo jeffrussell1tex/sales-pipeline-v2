@@ -445,7 +445,7 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
 
     const handleDelete = (team) => {
         setOpenKebab(null);
-        showConfirm(`Delete team "${team.name}"? Members will become unassigned.`, async () => {
+        showConfirm(`Delete team "${team.name}"? Its members are taken off it, and the territory and vertical on their profiles are cleared. This cannot be undone.`, async () => {
             const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
             const updatedTeams = teams.filter(t => t.id !== team.id);
             const teamsRev = settings.revs?.teams ?? null;   // the token of the list this delete is built from (state §0.225)

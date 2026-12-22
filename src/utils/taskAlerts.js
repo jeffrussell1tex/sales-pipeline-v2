@@ -9,6 +9,9 @@
 // ModalLayer hand it the list, the clock and what was dismissed, snoozed and fired; tests/task-alerts.test.mjs
 // runs it.
 import { isoLocal } from './dateLocal.js';
+import { canSeeAll, isDispatcher } from './roles.js';
+import { isOwnedBy } from './recordOwner.js';
+import { slicedTo } from './viewingSlice.js';
 
 // The member's own task, or one nobody owns (an empty owner reads as nobody's, as the tasks GET reads it) — the
 // member's app id known, the row the active org's.
@@ -19,6 +22,11 @@ export function alertsMe(task, { me, org } = {}) {
 
 // Open, as the due popup has always read it: not completed, and a Status that is not Completed.
 const openForDue = (t) => !t.completed && (t.status || 'Open') !== 'Completed';
+
+// What the popups remember of an alert (state §0.405, Q46): the task at the day or the time it was for — one given a new due
+// date, or a new reminder, alerts again.
+export const dueKey = (t) => `${t.id}|${t.dueDate || ''}`;
+export const reminderKey = (t) => `${t.id}|${t.reminderDate} ${t.reminderTime}`;
 
 // The queue's next alert that still stands, read in the list as it is now — its title or notes edited since show
 // as they are; one the list no longer holds, or that no longer stands (completed, reassigned, dismissed), is
@@ -75,7 +83,7 @@ export function atReminderTime(t, now) {
 }
 
 // One tick of the reminder checker. A reminder comes due at its minute — once, `fired` — or when its snooze runs
-// out (`snoozed`: { [taskId]: re-alert-at ms }), and only while it stands. Each that comes due waits its turn
+// out (`snoozed`: { [reminderKey]: re-alert-at ms } — one moved to a new time leaves its snooze behind), and only while it stands. Each that comes due waits its turn
 // behind the one open and those queued: several in one minute each show, one after another, and a new one never
 // replaces the one open (before, the last of a minute replaced the rest, each marked fired, unseen). With none
 // open, the queue's next that still stands shows. Answers what to show, the queue after, the ids newly fired,
@@ -84,10 +92,11 @@ export function atReminderTime(t, now) {
 export function reminderStep({ tasks, now, me, org, fired = [], snoozed = {}, open = null, queue = [] }) {
     const who = { me, org };
     const nowMs = now.getTime();
-    const ended = Object.keys(snoozed).filter((id) => nowMs >= snoozed[id]);
+    // None while there is no task: after a reload the snoozes are back before the list is (state §0.405).
+    const ended = tasks?.length ? Object.keys(snoozed).filter((key) => nowMs >= snoozed[key]) : [];
     const waiting = new Set([...(open ? [open.id] : []), ...queue.map((t) => t.id)]);
     const fresh = (tasks || []).filter((t) => reminderStands(t, who) && !waiting.has(t.id)
-        && (ended.includes(t.id) || (!fired.includes(t.id) && snoozed[t.id] == null && atReminderTime(t, now))));
+        && (ended.includes(reminderKey(t)) || (!fired.includes(reminderKey(t)) && snoozed[reminderKey(t)] == null && atReminderTime(t, now))));
     let next = fresh.length ? [...queue, ...fresh] : queue;
     let show = null;
     if (!open && next.length) {
@@ -95,7 +104,7 @@ export function reminderStep({ tasks, now, me, org, fired = [], snoozed = {}, op
         show = task;
         next = rest;
     }
-    return { show, queue: next, fired: fresh.map((t) => t.id).filter((id) => !fired.includes(id)), ended, chime: fresh.length > 0 };
+    return { show, queue: next, fired: fresh.map(reminderKey).filter((k) => !fired.includes(k)), ended, chime: fresh.length > 0 };
 }
 
 // ── the due/overdue popup ────────────────────────────────────
@@ -105,8 +114,8 @@ export function reminderStep({ tasks, now, me, org, fired = [], snoozed = {}, op
 export function dueStands(t, { today, nowMs, me, org, dismissed = [], snoozed = {} }) {
     if (!t || !openForDue(t) || !alertsMe(t, { me, org })) return false;
     if (!t.dueDate || t.dueDate > today) return false;
-    if (dismissed.includes(t.id)) return false;
-    const until = snoozed[t.id];
+    if (dismissed.includes(dueKey(t))) return false;
+    const until = snoozed[dueKey(t)];
     return !(until && nowMs < until);
 }
 
@@ -129,7 +138,19 @@ export function dueStep({ tasks, open = null, queue = [], ...ctx }) {
     return { show: due[0], queue: due.length > 1 || queue.length ? due.slice(1) : queue, chime: true };
 }
 
-// ── the bell ─────────────────────────────────────────────────
+// ── the bell and the badges ──────────────────────────────────
+
+// The Tasks tab's overdue count, on the desktop header and the phone alike (state §0.405; Jeff, 15 Dec, Q44 A): the
+// member's own and the ones nobody owns — under Sales Manager's Viewing slice, that rep's alone, as the tab shows.
+export const overdueTaskCount = (tasks, { today, me, org, slice }) => slicedTo(tasks, slice, org)
+    .filter((t) => openForDue(t) && !!t.dueDate && t.dueDate < today && (!!slice || alertsMe(t, { me, org }))).length;
+
+// Whose deals alert whom (Q45 A): an Admin and a Manager, every deal handed in — what their role sees; a Dispatcher, none;
+// anyone else their own by owner id. Rows of the org on screen alone.
+export function bellDealsOf(deals, { role, me, org }) {
+    if (!me || !org || isDispatcher(role)) return [];
+    return (deals || []).filter((d) => (canSeeAll(role) ? d.orgId === org : isOwnedBy(d, me, { orgId: org })));
+}
 
 // The bell's task entries: the member's own tasks and the ones nobody owns that are open and due today or
 // overdue, the most overdue first (before: every task of the org, from noon the day before to noon on the due

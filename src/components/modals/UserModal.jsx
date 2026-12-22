@@ -112,25 +112,26 @@ export default function UserModal({ user, settings: settingsProp, onClose, onSav
 
     return (
         <>
-        {errorMessage && (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)' }}
-                 onClick={e => e.stopPropagation()}>
-                <div style={{ background: T.surface, borderRadius: '12px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', padding: '2rem', maxWidth: '420px', width: '90%', textAlign: 'center' }}>
-                    <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: `${T.danger}14`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem', fontSize: '1.5rem' }}>⚠️</div>
-                    <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.0625rem', fontWeight: '700', color: T.ink }}>Failed to Save User</h3>
-                    <p style={{ margin: '0 0 1.5rem', fontSize: '0.875rem', color: T.inkMid, lineHeight: 1.6 }}>{errorMessage}</p>
-                    <button
-                        onClick={onDismissError}
-                        style={{ padding: '0.5rem 1.5rem', borderRadius: '6px', border: `1px solid ${T.border}`, background: T.surface2, color: T.ink, fontWeight: '600', fontSize: '0.875rem', cursor: 'pointer', fontFamily: 'inherit' }}>
-                        Back to the form
-                    </button>
-                </div>
-            </div>
-        )}
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
         <div style={{ ...overlayStyle }} />
         <div {...clickCatcherProps} />
         <div ref={containerRef} onClick={e => e.stopPropagation()} style={{ ...dragOffsetStyle, width: size.w, height: size.h, background: T.surface, borderRadius: '12px', boxShadow: '0 12px 40px rgba(0,0,0,0.18)', border: `1px solid ${T.border}`, overflow: 'hidden' }}>
+            {/* A refused save, drawn by the window, over it, as the deal window's (state §0.403): beside it, at 9999, it sat under it. */}
+            {errorMessage && (
+                <div style={{ position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.45)' }}
+                     onClick={e => e.stopPropagation()}>
+                    <div style={{ background: T.surface, borderRadius: '12px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', padding: '2rem', maxWidth: '420px', width: '90%', textAlign: 'center' }}>
+                        <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: `${T.danger}14`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem', fontSize: '1.5rem' }}>⚠️</div>
+                        <h3 style={{ margin: '0 0 0.5rem', fontSize: '1.0625rem', fontWeight: '700', color: T.ink }}>Failed to Save User</h3>
+                        <p style={{ margin: '0 0 1.5rem', fontSize: '0.875rem', color: T.inkMid, lineHeight: 1.6 }}>{errorMessage}</p>
+                        <button
+                            onClick={onDismissError}
+                            style={{ padding: '0.5rem 1.5rem', borderRadius: '6px', border: `1px solid ${T.border}`, background: T.surface2, color: T.ink, fontWeight: '600', fontSize: '0.875rem', cursor: 'pointer', fontFamily: 'inherit' }}>
+                            Back to the form
+                        </button>
+                    </div>
+                </div>
+            )}
             {/* The window clips and the box inside it scrolls, so the scrollbar keeps the rounded corners (state §0.213).
                 The resize handles sit in that box, beside its scrollbar — in the window they would lie over its arrows. */}
             <div style={{ height: '100%', overflowY: 'auto', padding: '1.5rem', position: 'relative' }}>

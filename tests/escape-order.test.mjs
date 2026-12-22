@@ -82,7 +82,6 @@ test('layersAbove: a layer passes the Escape on while one above it is open, and 
     assert.equal(layersAbove('docPicker', { leaveGuard: true }), true, 'under the leave guard and the app\'s dialogs');
     assert.equal(layersAbove('docPicker', { accountRail: true, uploadRail: true, documentRail: true }), false, 'nothing under it holds it');
     assert.equal(layersAbove('coachingNote', { confirm: true, blockedDelete: true }), false, 'nothing sits above the top');
-    assert.equal(layersAbove('search', { notes: true }), true, 'the notes popover draws over the header\'s panels, whatever their z (§0.187)');
     assert.throws(() => layersAbove('nope', {}), /no layer named nope/);
 });
 
@@ -90,10 +89,10 @@ test('topLayer: the first open layer, top first — null when nothing is drawn o
     assert.equal(topLayer({}), null);
     for (const name of NAMES) assert.equal(topLayer({ [name]: true }), name);
     assert.equal(topLayer({ notifications: true, search: true }), 'search', 'the search results draw over the notifications');
-    assert.equal(topLayer({ profile: true, notes: true, coachingNote: true }), 'coachingNote', 'the coaching note over the notes popover, over the profile');
+    assert.equal(topLayer({ profile: true, coachingNote: true }), 'coachingNote', 'the coaching note over the profile');
     assert.equal(topLayer({ shortcuts: true, taskRail: true, draggable: true }), 'shortcuts', 'the shortcuts list over a rail, over the deal window (§0.230 — "?" opened it under them)');
     assert.equal(topLayer({ taskRail: true, draggable: true, tabLayer: true }), 'taskRail', 'a rail over the deal window, over a tab\'s layer');
-    assert.equal(topLayer({ notes: false, search: 0, profile: true }), 'profile', 'a closed layer is not on top');
+    assert.equal(topLayer({ draggable: false, search: 0, profile: true }), 'profile', 'a closed layer is not on top');
 });
 
 test('one Escape, one layer: the meeting prep panel over the rail its Prep was pressed in closes alone; the next Escape closes the rail', () => {
@@ -174,10 +173,9 @@ test('the guard finds the shape as it was: the meeting prep panel drawn inside .
 
 // Where each layer draws its z — the order's number must be the file's.
 const zOf = {
-    coachingNote: () => /\.modal-overlay \{[^}]*z-index: (\d+);/.exec(read('src/index.css'))[1],
+    coachingNote: () => /inset: 0, zIndex: (\d+), background: 'rgba\(28,25,23,0\.45\)'/.exec(read('src/components/ui/HouseDialog.jsx'))[1],
     blockedDelete: () => /blockedDeleteModal && \(\s*<div style=\{\{[^}]*?zIndex: (\d+)/.exec(read('src/components/layout/ModalLayer.jsx'))[1],
-    prompt: () => /\.modal-overlay \{[^}]*z-index: (\d+);/.exec(read('src/index.css'))[1],
-    confirm: () => /\.modal-overlay \{[^}]*z-index: (\d+);/.exec(read('src/index.css'))[1],
+    confirm: () => /inset: 0, zIndex: (\d+), background: 'rgba\(28,25,23,0\.45\)'/.exec(read('src/components/ui/HouseDialog.jsx'))[1],
     followUp: () => /followUpPrompt && \(\s*<div ref=\{followUpRef\} style=\{\{[^}]*?zIndex: (\d+)/.exec(read('src/components/layout/QuickLogFab.jsx'))[1],
     leaveGuard: () => /zIndex:(\d+)/.exec(read('src/Tabs/settings/shared/LeaveGuardModal.jsx'))[1],
     recordWait: () => maxZ('src/components/ui/ListsWait.jsx'),
@@ -192,7 +190,7 @@ const zOf = {
     spiffClaim: () => /showSpiffClaimModal && spiffClaimContext && \(\(\) => \{[\s\S]*?zIndex: ?(\d+)/.exec(read('src/components/layout/ModalLayer.jsx'))[1],
     duePopup: () => /taskDuePopup && \(\s*<div style=\{\{[^}]*?zIndex: (\d+)/.exec(read('src/components/layout/ModalLayer.jsx'))[1],
     reminderPopup: () => /taskReminderPopup && \(\s*<div style=\{\{[^}]*?zIndex: (\d+)/.exec(read('src/components/layout/ModalLayer.jsx'))[1],
-    draggable: () => /const \[zIndex, setZIndex\]\s+= useState\((\d+)\);/.exec(read('src/hooks/useDraggable.js'))[1],
+    draggable: () => /const WINDOW_Z = (\d+);/.exec(read('src/hooks/useDraggable.js'))[1],
     shortcuts: () => /showShortcuts && \(\s*<div onClick=\{\(\) => setShowShortcuts\(false\)\} style=\{\{[^}]*?zIndex: (\d+)/.exec(read('src/components/layout/ModalLayer.jsx'))[1],
     quickLog: () => /quickLogOpen && \(\s*<div style=\{\{ position: 'fixed', top: '4\.5rem'[^}]*?zIndex: (\d+)/.exec(read('src/components/layout/QuickLogFab.jsx'))[1],
     meetingPrep: () => maxZ('src/components/layout/MeetingPrepPanel.jsx'),
@@ -201,7 +199,6 @@ const zOf = {
     search: () => /showSearchResults && \([\s\S]*?zIndex: (\d+)/.exec(read('src/components/layout/AppHeader.jsx'))[1],
     profile: () => /showProfilePanel && \([\s\S]*?zIndex: (\d+)/.exec(read('src/components/layout/AppHeader.jsx'))[1],
     notifications: () => /showNotifications && \([\s\S]*?zIndex: (\d+)/.exec(read('src/components/layout/AppHeader.jsx'))[1],
-    notes: () => /notesPopover && \(\(\) => \{[\s\S]*?zIndex: (\d+)/.exec(read('src/components/layout/ModalLayer.jsx'))[1],
     // The time picker's list — tests/tab-layers.test.mjs holds every other popover of the place to it.
     tabPopover: () => /createPortal\(\s*<div[\s\S]*?zIndex: (\d+)/.exec(read('src/components/ui/TimeDropdown.jsx'))[1],
     // A marker, not a z: each tab's layer draws at its own z inside .app-container, where the
@@ -214,13 +211,13 @@ function maxZ(file) { return String(Math.max(...[...read(file).matchAll(/zIndex:
 test('each layer\'s z in the order is the one its file draws', () => {
     assert.deepEqual(Object.keys(zOf).sort(), [...NAMES].sort(), 'every name read from its file');
     for (const [name, z] of ESCAPE_ORDER) assert.equal(Number(zOf[name]()), z, `${name} draws at ${zOf[name]()}`);
-    assert.ok(read('src/components/modals/CoachingNoteDialog.jsx').includes('<div className="modal-overlay"'), 'the coaching note draws on .modal-overlay');
+    assert.ok(read('src/components/modals/CoachingNoteDialog.jsx').includes('<HouseDialog onClose='), 'the coaching note draws in the house dialog');
     assert.equal(maxZ('src/components/modals/ContactMergeReviewModal.jsx'), maxZ('src/components/modals/MergeReviewModal.jsx'), 'both merge reviews at one z');
 });
 
 // What App reads for each layer being open — the flag it is drawn on.
 const OPEN_AS = {
-    coachingNote: '!!coachingNoteModal', blockedDelete: '!!blockedDeleteModal', prompt: '!!promptModal', confirm: '!!confirmModal',
+    coachingNote: '!!coachingNoteModal', blockedDelete: '!!blockedDeleteModal', confirm: '!!confirmModal',
     followUp: '!!followUpPrompt', leaveGuard: 'showNavGuard',
     recordWait: 'recordWait.length > 0', linkPicker: 'showDocLinkPicker', uploadRail: 'showUploadRail', documentRail: '!!documentRailId',
     activityDetail: '!!viewingActivity', taskRail: '!!taskRailId', activityRail: '!!showActivityModal',
@@ -229,7 +226,7 @@ const OPEN_AS = {
     draggable: '!!(showModal || showUserModal || lostReasonModal || wonReasonAsk || showCsvImportModal || showLeadImportModal)',   // the won reason (§0.386)
     shortcuts: 'showShortcuts', quickLog: 'quickLogOpen', meetingPrep: '!!(meetingPrepOpen && meetingPrepEvent)',
     leadModal: 'showLeadModal', merge: '!!(mergeModal || contactMergeModal)',
-    search: 'showSearchResults', profile: 'showProfilePanel', notifications: 'showNotifications', notes: '!!notesPopover',
+    search: 'showSearchResults', profile: 'showProfilePanel', notifications: 'showNotifications',
     tabPopover: '!!tabPlaces.tabPopover', tabLayer: '!!tabPlaces.tabLayer', docPicker: '!!tabPlaces.docPicker',
 };
 
@@ -261,14 +258,12 @@ const LAYERS = {
     showShortcuts: { name: 'shortcuts', app: 'showShortcuts' },
     undoToast: { name: null, app: 'undoToast' },   // a toast, not a layer over the page: App closes it last
     pressNotices: { name: null, notice: true },   // a task completion's notices (§0.199): not a layer, and no Escape — each holds notes refused until its own ✕
-    notesPopover: { name: 'notes', app: 'notesPopover' },
     showCsvImportModal: { name: 'draggable', layer: 'src/components/modals/CsvImportModal.jsx' },
     showLeadModal: { name: 'leadModal', own: 'src/components/modals/LeadModal.jsx' },
     showLeadImportModal: { name: 'draggable', layer: 'src/components/modals/LeadImportModal.jsx' },
     lostReasonModal: { name: 'draggable', layer: 'src/components/modals/LostReasonModal.jsx' },
     wonReasonAsk: { name: 'draggable', layer: 'src/components/modals/WonReasonModal.jsx' },   // §0.386
     confirmModal: { name: 'confirm', app: 'confirmModal' },
-    promptModal: { name: 'prompt', app: 'promptModal' },
     blockedDeleteModal: { name: 'blockedDelete', layer: 'src/components/layout/ModalLayer.jsx' },
     taskReminderPopup: { name: 'reminderPopup', layer: 'src/components/layout/ModalLayer.jsx' },
     taskDuePopup: { name: 'duePopup', layer: 'src/components/layout/ModalLayer.jsx' },
@@ -506,10 +501,10 @@ test('a rail that keeps its draft keeps the Escape: nothing under it closes', ()
 test('the guard finds the shape as it was (HEAD before §0.189): App\'s own list, and a rail\'s unmarked Escape', () => {
     // App closed the first of its own list that was open; a rail closed on any Escape the
     // viewer and the app's dialogs did not hold, and left it unmarked.
-    const OLD_APP = ['confirm', 'prompt', 'activityDetail', 'shortcuts', 'activityRail', 'draggable', 'taskRail', 'profile', 'coachingNote', 'notes', 'notifications', 'search'];
+    const OLD_APP = ['confirm', 'activityDetail', 'shortcuts', 'activityRail', 'draggable', 'taskRail', 'profile', 'coachingNote', 'notes', 'notifications', 'search'];
     const pressAsItWas = (open) => {
         const closed = [];
-        if (open.contactRail && !open.activityDetail && !open.confirm && !open.prompt) closed.push('contactRail');
+        if (open.contactRail && !open.activityDetail && !open.confirm) closed.push('contactRail');
         const first = OLD_APP.find((n) => open[n]);
         if (first) closed.push(first);
         return closed;

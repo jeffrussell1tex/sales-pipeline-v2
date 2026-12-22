@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
+import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useApp } from '../AppContext';
 import { parseLocalDate, isoLocal, todayLocal, daysSince, calendarDays, timelineBucket } from '../utils/dateLocal';
 // Every read of a lost deal's reason or exit stage goes through here (0.66):
@@ -2818,7 +2819,7 @@ function SavedReportsTab({ showConfirm, accounts = [], reportData, reportsOpps, 
         finally { setDeliveryBusy(false); }
     };
     const openCard = (r) => { if (r.config?.templateId) setActiveTemplate(r.config.templateId); else openSavedReport(r); };
-    const confirmDelete = (r) => showConfirm(`Delete the saved report "${r.name}"?`, async () => {
+    const confirmDelete = (r) => showConfirm(`Delete the saved report "${r.name}"? This cannot be undone.`, async () => {
         const rd = await dbWrite('/.netlify/functions/saved-reports', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: r.id }) });
         // Only the server's own refusal is "not deleted" (state §0.261, the unknown-save rule); any other may have deleted it.
         if (!rd.ok) { setLibError(rd.unknown ? maybeSaid('The report', 'deleted', rd.error) : `Report not deleted — ${rd.error}`); return; }
@@ -4838,51 +4839,11 @@ function RecommendationReport({ currentUser, canSeeAll, members = [] }) {
 // ── Contact Row Kebab Menu ────────────────────────────────────────────────────
 // Kebab for each contact row in the Opp History contacts table.
 // Must be module-scope (not defined inside the render loop) to prevent remount.
-// Renders the dropdown via a portal-style fixed div so it escapes table overflow.
 function ContactRowKebab({ personaId, buyerPersonas, removeOut, personaSaving, onRemove, onSetPersona }) {
     const [open,       setOpen]       = React.useState(false);
-    const [rect,       setRect]       = React.useState(null);
     const [showPersona,setShowPersona]= React.useState(false);
     const btnRef = React.useRef();
-
-
-    const toggle = (e) => {
-        e.stopPropagation();
-        if (open) { setOpen(false); setRect(null); setShowPersona(false); return; }
-        const r = btnRef.current?.getBoundingClientRect();
-        if (r) setRect(r);
-        setOpen(true);
-        setShowPersona(false);
-    };
-
-    // Closes on a mousedown outside it and its ⋮, and on a scroll (state §0.230): a click listener
-    // never heard a click on another row's ⋮ — its toggle stops the click — so two stayed open;
-    // drawn fixed where it opened, a scroll left it behind. Escape closes it, the one on top only.
-    const menuRef = React.useRef(null);
-    const close = React.useCallback(() => { setOpen(false); setRect(null); setShowPersona(false); }, []);
-    React.useEffect(() => {
-        if (!open) return undefined;
-        const onDown = (e) => { if ((btnRef.current && btnRef.current.contains(e.target)) || (menuRef.current && menuRef.current.contains(e.target))) return; close(); };
-        document.addEventListener('mousedown', onDown);
-        window.addEventListener('scroll', close, true);
-        window.addEventListener('resize', close);
-        return () => { document.removeEventListener('mousedown', onDown); window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
-    }, [open, close]);
-    useLocalLayer(open, { onClose: close });
-
-    const menuStyle = rect ? {
-        position: 'fixed',
-        top:  rect.bottom + 4,
-        left: rect.right - (showPersona ? 180 : 160),
-        zIndex: 9999,
-        background: T.surface,
-        border: `1px solid ${T.borderStrong}`,
-        borderRadius: 6,
-        boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
-        minWidth: showPersona ? 180 : 160,
-        fontFamily: T.sans,
-        overflow: 'hidden',
-    } : null;
+    const toggle = (e) => { e.stopPropagation(); setShowPersona(false); setOpen(o => !o); };
 
     const itemStyle = (danger) => ({
         padding: '9px 14px', fontSize: 12.5, cursor: 'pointer',
@@ -4899,8 +4860,9 @@ function ContactRowKebab({ personaId, buyerPersonas, removeOut, personaSaving, o
                     display:'flex', alignItems:'center', justifyContent:'center' }}>
                 ⋮
             </button>
-            {open && rect && menuStyle && (
-                <div ref={menuRef} style={menuStyle} onClick={e => e.stopPropagation()}>
+            {/* Keyed: the persona list is another menu, placed by its own height. */}
+            {open && (
+                <AnchoredMenu key={showPersona ? 'personas' : 'menu'} anchor={btnRef.current} align="right" maxHeight={320} onClose={() => setOpen(false)} style={{ minWidth: showPersona ? 180 : 160 }}>
                     {!showPersona ? (
                         <>
                             {onSetPersona && (<>
@@ -4958,7 +4920,7 @@ function ContactRowKebab({ personaId, buyerPersonas, removeOut, personaSaving, o
                             )}
                         </>
                     )}
-                </div>
+                </AnchoredMenu>
             )}
         </>
     );

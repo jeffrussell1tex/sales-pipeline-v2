@@ -32,9 +32,9 @@ const srcFiles = () => {
     return out;
 };
 
-// The five — the confirm and prompt share one class — each found by the line that sets it.
+// The five — the confirm and the coaching note share one box — each found by the line that sets it.
 const APP_LAYERS = [
-    ['src/index.css', 'z-index: 100100;   /* the app\'s confirm and prompt', 'the confirm and prompt dialogs (.modal-overlay)'],
+    ['src/components/ui/HouseDialog.jsx', "position: 'fixed', inset: 0, zIndex: 100100,", 'the confirm and the coaching note (HouseDialog)'],
     ['src/components/layout/ModalLayer.jsx', "background: 'rgba(28,25,23,0.55)', zIndex: 100100,", 'the blocked-delete dialog'],
     ['src/components/layout/ModalLayer.jsx', "transform: 'translateX(-50%)', zIndex: 100200,", 'the Undo toast'],
     ['src/components/layout/QuickLogFab.jsx', "left: isMobile ? '0.75rem' : 'auto', zIndex: 100050,", 'the follow-up prompt'],
@@ -85,10 +85,9 @@ test('Escape: a handler that dealt with it marks it, App leaves a marked one alo
     const marked = esc.indexOf('if (e.defaultPrevented) return;');
     const decided = esc.indexOf('switch (topLayer(openLayersRef.current || {})) {');
     assert.ok(marked > 0 && decided > marked, 'a marked Escape is left alone, before anything is closed');
-    assert.ok(esc.includes("case 'confirm': setConfirmModal(null); return;") && esc.includes("case 'prompt': setPromptModal(null); return;"), 'the confirm and prompt close on Escape');
+    assert.ok(esc.includes("case 'confirm': setConfirmModal(null); return;"), 'the confirm closes on Escape');
     for (const other of ['draggable', 'activityDetail', 'taskRail', 'activityRail']) {
         assert.equal(topLayer({ confirm: true, [other]: true }), 'confirm', `the confirm closes before ${other}`);
-        assert.equal(topLayer({ prompt: true, [other]: true }), 'prompt', `the prompt closes before ${other}`);
     }
     assert.equal(esc.split('setConfirmModal(null)').length - 1, 1, 'once');
     const lead = read('src/components/modals/LeadModal.jsx');

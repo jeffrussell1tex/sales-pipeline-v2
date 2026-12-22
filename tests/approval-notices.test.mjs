@@ -150,7 +150,7 @@ test('the templates escape what a person typed; the header menu: instant, "Quote
     assert.ok(h.includes('{!isDigestOnly && !isInstantOnly && pref.enabled && ('), 'no digest choice for them');
     assert.ok(h.includes("quoteRejected: 'Quote sent back'") && !h.includes('quoteAccepted'), 'renamed; the switch nothing ever sent removed');
     assert.ok(!/alertType === 'quote(Approved|Rejected)'[^\n]*\) return null;/.test(h), 'every role has the approved / sent-back switches — any role may submit a quote');
-    assert.ok(h.includes("{alertType === 'quoteApproved' && <div style=") && !h.includes("(alertType === 'quotePending' && (isManager || isAdmin))"), 'one "Quote alerts" heading, above every role\'s first quote switch');
+    assert.ok(h.includes("quoteApproved: 'Quote alerts'") && h.split("'Quote alerts'").length === 2, 'one "Quote alerts" heading, above every role\'s first quote switch');
     const a = code(read('src/App.jsx'));
     assert.ok(a.includes('if (appLinkRef.current === undefined) appLinkRef.current = takeAppLink(window.location.search);') && a.includes("setActiveTab('quotes');"), 'taken once, from the URL or the tab (§0.237: the message links\' reader)');
     assert.ok(a.includes('        appLinkRef.current = null;\n        dropAppLink();'), 'dropped once used');

@@ -22,6 +22,7 @@
 // from a hardcoded array instead of the loaded rows.
 import React from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { matchSearch } from '../../../utils/searchMatch.js';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, refusalWords, failureWords } from '../../../utils/refusalWords.js';
@@ -31,14 +32,14 @@ import { recordExport } from '../../../utils/exportRecord.js';   // an export re
 import { checkDestination, DESTINATION_HELP } from '../../../utils/outboundUrl.js';   // the one address rule (state §0.345)
 import { useApp } from '../../../AppContext';
 import { T } from '../shared/tokens.js';
-import { SecCrumb, SecTitle, SecBtn, DropdownPanel, DropdownOption, PolicySelect } from '../security/shared.jsx';
+import { SecCrumb, SecTitle, SecBtn, DropdownOption, PolicySelect } from '../security/shared.jsx';
 
 const STREAM_URL = '/.netlify/functions/audit-stream';
 
 // ── filters ──────────────────────────────────────────────────────────────────
 
 const AuditCategoryDropdown = ({ value, onChange }) => (
-    <DropdownPanel width={260}>
+    <>
         <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Category</div>
         <DropdownOption label="All categories" sub="No filter applied" selected={value==='All categories'} onClick={() => onChange('All categories')}/>
         <div style={{ height:1, background:T.border, margin:'2px 6px' }}/>
@@ -53,7 +54,7 @@ const AuditCategoryDropdown = ({ value, onChange }) => (
         ))}
         <div style={{ height:1, background:T.border, margin:'2px 6px' }}/>
         <DropdownOption label="Severity: warn only" sub="Across all categories" selected={value==='warn'} onClick={() => onChange('warn')}/>
-    </DropdownPanel>
+    </>
 );
 
 const AuditActorDropdown = ({ value, onChange, events = [] }) => {
@@ -61,7 +62,7 @@ const AuditActorDropdown = ({ value, onChange, events = [] }) => {
     const [q, setQ] = React.useState('');
     const { shown, more } = matchSearch(actors, q);
     return (
-        <DropdownPanel width={300}>
+        <>
             <div style={{ padding:'6px 8px 8px' }}>
                 <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search actor…"
                     style={{ width:'100%', padding:'6px 8px', background:T.surface2, border:`1px solid ${T.border}`, borderRadius:3, fontSize:11.5, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace', outline:'none', boxSizing:'border-box' }}/>
@@ -69,7 +70,7 @@ const AuditActorDropdown = ({ value, onChange, events = [] }) => {
             <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Actors in the loaded events</div>
             {shown.map(a => <DropdownOption key={a} label={a} selected={value===a} onClick={() => onChange(a)}/>)}
             {more > 0 && <div onMouseDown={e => e.preventDefault()} style={{ padding: '6px 10px', fontSize: 11, color: T.inkMuted, fontFamily: T.sans }}>{more} more — keep typing</div>}
-        </DropdownPanel>
+        </>
     );
 };
 
@@ -81,12 +82,12 @@ const TIME_LIMITS = {
     'Last 90 days':  90 * 24 * 60 * 60 * 1000,
 };
 const AuditTimeDropdown = ({ value, onChange }) => (
-    <DropdownPanel width={260}>
+    <>
         <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Time range</div>
         {[...Object.keys(TIME_LIMITS), 'All loaded'].map(v => (
             <DropdownOption key={v} label={v} sub={v === 'All loaded' ? 'Everything in the last 500 events' : null} selected={value===v} onClick={() => onChange(v)}/>
         ))}
-    </DropdownPanel>
+    </>
 );
 
 // ── export of the current view ───────────────────────────────────────────────
@@ -122,12 +123,12 @@ const downloadEvents = async (events, fmt) => {
 };
 
 const AuditExportDropdown = ({ events, onExport, onClose }) => (
-    <DropdownPanel width={280}>
+    <>
         <div style={{ padding:'4px 10px 2px', fontSize:10, fontWeight:700, color:T.inkMuted, letterSpacing:0.7, textTransform:'uppercase', fontFamily:T.sans }}>Download the current view</div>
         <DropdownOption label="CSV" sub={`${events.length} events · spreadsheet-friendly`} onClick={() => { onExport('CSV'); onClose(); }}/>
         <DropdownOption label="JSON" sub="Every field of each event, its time as an instant" onClick={() => { onExport('JSON'); onClose(); }}/>
         <DropdownOption label="NDJSON" sub="One event per line · for log tools" onClick={() => { onExport('NDJSON'); onClose(); }}/>
-    </DropdownPanel>
+    </>
 );
 
 // ── the row popover ──────────────────────────────────────────────────────────
@@ -142,7 +143,7 @@ const AuditEventPopover = ({ event, events, onClose, onAddFilter }) => {
     // Related rows come from what is loaded, never from a typed list.
     const related = events.filter(e => e.actor === event.actor && e !== event).slice(0, 3);
     return (
-        <div style={{ width:360, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:4, boxShadow:'0 8px 24px rgba(42,38,34,0.12), 0 2px 4px rgba(42,38,34,0.06)', fontFamily:T.sans, overflow:'hidden' }}>
+        <>
             <div style={{ padding:'14px 16px 12px', borderBottom:`1px solid ${T.border}` }}>
                 <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:6 }}>
                     <span style={{ width:8, height:8, background:sevColor, borderRadius:'50%', flexShrink:0 }}/>
@@ -183,35 +184,8 @@ const AuditEventPopover = ({ event, events, onClose, onAddFilter }) => {
                 <span style={{ flex:1 }}/>
                 <SecBtn label="Close" onClick={onClose}/>
             </div>
-        </div>
+        </>
     );
-};
-
-// Anchors a floating panel to a button, flipping when it would clip.
-const AuditAnchoredMenu = ({ children, btnRef, onClose, alignRight=true }) => {
-    const ref = React.useRef(null);
-    const [style, setStyle] = React.useState({ position:'fixed', zIndex:9999, top:-9999, left:-9999, visibility:'hidden' });
-    const positionedRef = React.useRef(false);
-    React.useLayoutEffect(() => {
-        if (!btnRef?.current || !ref.current || positionedRef.current) return;
-        positionedRef.current = true;
-        const r = btnRef.current.getBoundingClientRect();
-        const menuH = ref.current.offsetHeight || 320, menuW = ref.current.offsetWidth || 260;
-        const vw = window.innerWidth, vh = window.innerHeight, GAP = 4, EDGE = 8;
-        const top = (r.bottom + GAP + menuH > vh - EDGE) ? Math.max(EDGE, r.top - menuH - GAP) : r.bottom + GAP;
-        let computed;
-        if (alignRight) computed = (r.right - menuW < EDGE) ? { left: Math.max(EDGE, r.left) } : { right: Math.max(EDGE, vw - r.right) };
-        else computed = (r.left + menuW > vw - EDGE) ? { right: EDGE } : { left: Math.max(EDGE, r.left) };
-        setStyle({ position:'fixed', zIndex:9999, top, ...computed, visibility:'visible' });
-    });
-    React.useEffect(() => {
-        const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target) && btnRef?.current && !btnRef.current.contains(e.target)) onClose(); };
-        document.addEventListener('mousedown', onDoc);
-        return () => document.removeEventListener('mousedown', onDoc);
-    }, []);
-    // Escape closes it, the one on top only, and marks it (state §0.232).
-    useLocalLayer(true, { onClose });
-    return <div ref={ref} style={style}>{children}</div>;
 };
 
 // ── streaming: add, reveal, rows ─────────────────────────────────────────────
@@ -623,7 +597,7 @@ export const AuditDetail = ({ onBack }) => {
         const data = await putDest({ id: dest.id, rotateSecret: true }, 'Rotate secret');   // never throws: it says its own failure
         setReveal(data?.newSecret ? { dest: data.destination, secret: data.newSecret, rotated: true } : null);
     }, true, { confirm: 'Rotate secret' });   // never "Delete" over a rotate (state §0.272)
-    const remove = (dest) => showConfirm(`Remove destination "${dest.name}"? Audit events stop going there at once.`, async () => {
+    const remove = (dest) => showConfirm(`Remove destination "${dest.name}"? Audit events stop going there within a minute. This cannot be undone.`, async () => {
         setDestError(''); setBusyId(dest.id);
         // An answer that proves nothing (the review's fixes, round 4): audit-stream.mjs answers each refusal it words (400,
         // 403, 404) before its delete, and a 5xx may come after it (the audit write and the caller's name follow the delete).
@@ -692,9 +666,9 @@ export const AuditDetail = ({ onBack }) => {
                         <button ref={exportBtnRef} disabled={!eventsRead} title={exportWhy} onClick={() => { if (eventsRead) setExportOpen(o => !o); }}
                             style={{ padding:'7px 8px', background: exportOpen ? T.surface2 : T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:`0 ${T.r}px ${T.r}px 0`, fontSize:10, color: eventsRead ? T.inkMid : T.inkMuted, cursor: eventsRead ? 'pointer' : 'not-allowed', display:'inline-flex', alignItems:'center', fontFamily:T.sans }}>▾</button>
                         {exportOpen && eventsRead && (
-                            <AuditAnchoredMenu btnRef={exportBtnRef} onClose={() => setExportOpen(false)} alignRight={true}>
+                            <AnchoredMenu anchor={exportBtnRef.current} align="right" onClose={() => setExportOpen(false)} style={{ width:280, padding:4 }}>
                                 <AuditExportDropdown events={visible} onExport={exportAs} onClose={() => setExportOpen(false)}/>
-                            </AuditAnchoredMenu>
+                            </AnchoredMenu>
                         )}
                     </div>,
                     <span key="add" title={addWhy} style={{ display:'inline-flex' }}><SecBtn label="+ Add destination" primary disabled={destsLoading} onClick={() => { if (!destsLoading) setShowAddDest(true); }}/></span>,
@@ -768,9 +742,9 @@ export const AuditDetail = ({ onBack }) => {
                     </tbody>
                 </table>
                 {activeRow !== null && visible[activeRow] && (
-                    <AuditAnchoredMenu btnRef={{ current: rowBtnRefs.current[activeRow] }} onClose={() => setActiveRow(null)} alignRight={false}>
+                    <AnchoredMenu anchor={rowBtnRefs.current[activeRow]} onClose={() => setActiveRow(null)} style={{ width:360 }}>
                         <AuditEventPopover event={visible[activeRow]} events={events} onClose={() => setActiveRow(null)} onAddFilter={handleAddFilter}/>
-                    </AuditAnchoredMenu>
+                    </AnchoredMenu>
                 )}
             </div>
 

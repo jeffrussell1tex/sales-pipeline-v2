@@ -7,13 +7,15 @@ import { makeBulkClient, precheckDealImport, precheckImport } from '../../utils/
 import { todayLocal } from '../../utils/dateLocal';
 import { defaultPipelineOf } from '../../utils/pipelines.js';
 import { showTargetOf, pressShow, elsewhereWordsOf } from '../../utils/pressNotice.js';   // a notice's Show (state §0.387)
-import { nextStanding, standingCount, dueStands, reminderStands } from '../../utils/taskAlerts.js';
+import { nextStanding, standingCount, dueStands, reminderStands, dueKey, reminderKey } from '../../utils/taskAlerts.js';
 import { buildOpportunityRow, newContactRow, newAccountRow, heldAsStamped } from '../../utils/importRows';
 import { importLevels, sendLevels } from '../../utils/importParents.js';
 import { teamsWithMembers } from '../../utils/teamMembership.js';
 // A SPIFF claim's rules, the server's too (state §0.367): the member picked by id, the body with no figures, the pairs left.
 import { claimFigures, claimRepOptionsOf, claimRepSendable, claimBodyOf, claimKeyOf, heldPairKey, claimableSpiffsOf, CHOOSE_MEMBER_WORDS } from '../../utils/spiffClaims.js';
 import OwnerSelect from '../ui/OwnerSelect.jsx';
+import HouseDialog from '../ui/HouseDialog.jsx';
+import TaskAlertText from '../ui/TaskAlertText.jsx';
 // The member import's teams save (state §0.225): the one settings sender, with the list's token.
 import { addToSettingsList } from '../../Tabs/settings/shared/saveSettings.js';
 import { TEAMS_CHANGED_TWICE } from '../../utils/settingsRevs.js';
@@ -123,11 +125,9 @@ export default function ModalLayer() {
         showSpiffClaimModal, setShowSpiffClaimModal, spiffClaimContext, setSpiffClaimContext,
         spiffPairsHeld, setSpiffPairsHeld, userRole,
         confirmModal, setConfirmModal,
-        promptModal, setPromptModal,
         blockedDeleteModal, setBlockedDeleteModal,
         lostReasonModal, setLostReasonModal, completeLostSave,
         wonReasonAsk, answerWonReason,
-        notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices, showNavGuard,
         taskReminderPopup, setTaskReminderPopup, taskReminderQueue, setTaskReminderQueue, setSnoozedReminders,
@@ -223,7 +223,7 @@ export default function ModalLayer() {
     // without acting counts as dismissing the current alert, or the checker would re-fire
     // it on the next tick; the next one queued that still stands shows.
     const dismissDueAlert = () => {
-        if (taskDuePopup) setDismissedDueTodayAlerts(prev => prev.includes(taskDuePopup.id) ? prev : [...prev, taskDuePopup.id]);
+        if (taskDuePopup) setDismissedDueTodayAlerts(prev => prev.includes(dueKey(taskDuePopup)) ? prev : [...prev, dueKey(taskDuePopup)]);
         showNextDue();
     };
     const closeClaimModal = () => { setSpiffClaimError(null); setSpiffClaimBusy(null); setShowSpiffClaimModal(false); };
@@ -307,7 +307,6 @@ export default function ModalLayer() {
 
             {/* AccountModal replaced by AccountRail */}
 
-            {/* Notes Popover */}
             {/* ── Keyboard Shortcuts Overlay ───────────────────────── */}
             {/* Over the rails and the windows (state §0.230): at 9998 it opened under them. */}
             {showShortcuts && (
@@ -428,7 +427,7 @@ export default function ModalLayer() {
             {pressNotices && pressNotices.length > 0 && (
                 <div style={{ position: 'fixed', left: '1rem', zIndex: 100200,   // above every rail and modal, as the toast (state §0.177)
                     ...(isMobile ? { right: '1rem', top: '4.5rem' } : { bottom: '5.5rem', width: '420px' }),
-                    display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '70vh', overflowY: 'auto' }}>
+                    display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '70vh', overflowY: 'auto', colorScheme: 'dark' }}>
                     {[...pressNotices].reverse().map(n => {
                         // A deal saved into another pipeline (state §0.387): said as done, with Show — the Pipeline tab on
                         // that pipeline, by its id, its name now; the move through the guarded switch, the notice gone once
@@ -470,56 +469,6 @@ export default function ModalLayer() {
                     })}
                 </div>
             )}
-
-            {notesPopover && (() => {
-                const { opp, type, rect } = notesPopover;
-                const popH = 300;
-                const spaceBelow = window.innerHeight - rect.bottom;
-                const top = spaceBelow >= popH + 12 ? rect.bottom + 6 : rect.top - popH - 6;
-                const left = Math.min(rect.left, window.innerWidth - 360);
-                const avatarColors = ['#2563eb','#10b981','#f59e0b','#8b5cf6','#ec4899','#0891b2','#ef4444'];
-                const getColor = (name) => avatarColors[(name||'A').charCodeAt(0) % avatarColors.length];
-                const getInitials = (name) => (name||'?').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);
-                return (
-                    <>
-                        <div onClick={() => setNotesPopover(null)} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
-                        <div style={{ position: 'fixed', top, left, zIndex: 999, background: T.surface, borderRadius: '10px', boxShadow: '0 8px 32px rgba(0,0,0,0.16)', border: `1px solid ${T.border}`, width: isMobile ? 'calc(100vw - 2rem)' : '340px', maxHeight: '300px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                            <div style={{ padding: '0.625rem 0.875rem', borderBottom: `1px solid ${T.surface2}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: T.surface2, borderRadius: '10px 10px 0 0' }}>
-                                <div style={{ fontWeight: '700', fontSize: '0.75rem', color: T.ink }}>
-                                    {type === 'notes' ? '📝 Notes' : '💬 Team Notes'} · <span style={{ color: T.inkMid, fontWeight: '500' }}>{opp.opportunityName || opp.account}</span>
-                                </div>
-                                <button onClick={() => setNotesPopover(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: T.inkMuted, fontSize: '1rem', lineHeight: 1, padding: '0 0.25rem' }}>✕</button>
-                            </div>
-                            <div style={{ overflowY: 'auto', padding: '0.75rem 0.875rem', flex: 1 }}>
-                                {type === 'notes' ? (
-                                    <p style={{ margin: 0, fontSize: '0.8125rem', color: T.ink, lineHeight: '1.6', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{opp.notes}</p>
-                                ) : (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
-                                        {(opp.comments || []).slice().sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp)).map(c => (
-                                            <div key={c.id} style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
-                                                <div style={{ width: '26px', height: '26px', borderRadius: '50%', background: getColor(c.author), color: T.surface, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.5625rem', fontWeight: '800', flexShrink: 0 }}>{getInitials(c.author)}</div>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ display: 'flex', gap: '0.375rem', alignItems: 'baseline', marginBottom: '0.125rem' }}>
-                                                        <span style={{ fontWeight: '700', fontSize: '0.75rem', color: T.ink }}>{c.author}</span>
-                                                        <span style={{ fontSize: '0.6875rem', color: T.inkMuted }}>{new Date(c.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
-                                                    </div>
-                                                    <p style={{ margin: 0, fontSize: '0.8125rem', color: T.ink, lineHeight: '1.5', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{c.text}</p>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                            <div style={{ padding: '0.5rem 0.875rem', borderTop: `1px solid ${T.surface2}`, background: T.surface2, borderRadius: '0 0 10px 10px' }}>
-                                <button onClick={() => { setNotesPopover(null); setEditingOpp(notesPopover.opp); setShowModal(true); }}
-                                    style={{ background: 'none', border: 'none', color: T.info, fontSize: '0.75rem', fontWeight: '600', cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
-                                    Open full opportunity →
-                                </button>
-                            </div>
-                        </div>
-                    </>
-                );
-            })()}
 
             {/* ActivityModal replaced by ActivityRail */}
 
@@ -1039,9 +988,7 @@ export default function ModalLayer() {
             )}
 
             {confirmModal && (
-                <div className="modal-overlay" onClick={() => setConfirmModal(null)}>
-                    <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: isMobile ? 'calc(100vw - 2rem)' : '420px', width: '100%', padding: 0 }}>
-                        <div style={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0, padding: isMobile ? '1.25rem' : '2rem' }}>
+                <HouseDialog onClose={() => setConfirmModal(null)} isMobile={isMobile} maxWidth={420}>
                         <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
                             <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: confirmModal.danger !== false ? `${T.danger}14` : `${T.info}14`, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem' }}>
                                 <span style={{ fontSize: '1.5rem' }}>{confirmModal.danger !== false ? '\u26A0\uFE0F' : '\u2139\uFE0F'}</span>
@@ -1063,41 +1010,8 @@ export default function ModalLayer() {
                                 onMouseLeave={e => e.target.style.opacity = '1'}
                             >{confirmModal.labels?.confirm || (confirmModal.danger !== false ? 'Delete' : 'Confirm')}</button>
                         </div>
-                        </div>
-                    </div>
-                </div>
+                </HouseDialog>
             )}
-
-            {/* ════ PROMPT MODAL — the app's own prompt dialog (state §0.79) ════ */}
-            {promptModal && (() => {
-                const value = promptModal.value ?? '';
-                const submit = () => { const v = value.trim(); if (!v) return; const fn = promptModal.onSubmit; setPromptModal(null); fn(v); };
-                return (
-                    <div className="modal-overlay" onClick={() => setPromptModal(null)}>
-                        <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: isMobile ? 'calc(100vw - 2rem)' : '460px', width: '100%', padding: 0 }}>
-                            <div style={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0, padding: isMobile ? '1.25rem' : '2rem' }}>
-                            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.125rem', fontWeight: '700', color: T.ink }}>{promptModal.title}</h3>
-                            {promptModal.help && <p style={{ color: T.inkMid, fontSize: '0.85rem', margin: '0 0 1rem 0', lineHeight: '1.5' }}>{promptModal.help}</p>}
-                            {promptModal.label && <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: '700', color: T.inkMid, textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '0.375rem' }}>{promptModal.label}</label>}
-                            <input
-                                autoFocus
-                                value={value}
-                                placeholder={promptModal.placeholder || ''}
-                                onChange={e => setPromptModal(m => ({ ...m, value: e.target.value }))}
-                                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-                                style={{ width: '100%', padding: '0.625rem 0.75rem', border: `1px solid ${T.border}`, borderRadius: '6px', fontSize: '0.9rem', fontFamily: 'inherit', boxSizing: 'border-box', marginBottom: '1.25rem' }}
-                            />
-                            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-                                <button onClick={() => setPromptModal(null)}
-                                    style={{ padding: '0.625rem 1.5rem', border: `1px solid ${T.border}`, borderRadius: '6px', background: T.surface, color: T.inkMid, fontWeight: '600', fontSize: '0.875rem', cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
-                                <button onClick={submit} disabled={!value.trim()}
-                                    style={{ padding: '0.625rem 1.5rem', border: 'none', borderRadius: '6px', background: '#1c1917', color: T.surface, fontWeight: '600', fontSize: '0.875rem', cursor: value.trim() ? 'pointer' : 'default', opacity: value.trim() ? 1 : 0.5, fontFamily: 'inherit' }}>{promptModal.submitLabel || 'Save'}</button>
-                            </div>
-                            </div>
-                        </div>
-                    </div>
-                );
-            })()}
 
             {/* ════ BLOCKED DELETE MODAL ════ */}
             {blockedDeleteModal && (
@@ -1139,7 +1053,7 @@ export default function ModalLayer() {
 
             {/* Task Reminder Popup */}
             {taskReminderPopup && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 10000, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center' }}
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 10050, display: 'flex', alignItems: isMobile ? 'flex-end' : 'center', justifyContent: 'center' }}
                     onClick={showNextReminder}
                 >
                     <div style={{ background: T.surface, borderRadius: isMobile ? '16px 16px 0 0' : '12px', padding: '0', width: isMobile ? '100%' : '420px', maxWidth: isMobile ? '100%' : '90vw', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', overflow: 'hidden' }}
@@ -1169,7 +1083,7 @@ export default function ModalLayer() {
                                 {taskReminderPopup.dueDate && (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                                         <span style={{ fontSize: '0.75rem', color: T.inkMid, width: '55px' }}>Due:</span>
-                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: new Date(taskReminderPopup.dueDate + 'T12:00:00') < new Date() ? T.danger : T.ink }}>
+                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: taskReminderPopup.dueDate < todayLocal() ? T.danger : T.ink }}>
                                             {new Date(taskReminderPopup.dueDate + 'T12:00:00').toLocaleDateString()}
                                         </span>
                                     </div>
@@ -1180,11 +1094,7 @@ export default function ModalLayer() {
                                         <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{reminderOwner}</span>
                                     </div>
                                 )}
-                                {taskReminderPopup.notes && (
-                                    <div style={{ marginTop: '0.375rem', fontSize: '0.8125rem', color: T.inkMid, background: T.surface2, borderRadius: '6px', padding: '0.5rem 0.625rem', border: `1px solid ${T.border}`, lineHeight: '1.4' }}>
-                                        {taskReminderPopup.notes}
-                                    </div>
-                                )}
+                                <TaskAlertText task={taskReminderPopup} accounts={accounts} />
                             </div>
                             {/* Snooze selector */}
                             <div style={{ display:'flex', alignItems:'center', gap:'0.5rem', marginBottom:'0.625rem', padding:'0.5rem 0.75rem', background:T.surface2, borderRadius:'8px', border:`1px solid ${T.border}` }}>
@@ -1206,7 +1116,7 @@ export default function ModalLayer() {
                                         // stands, and in turn behind a reminder open. A timer showed the copy
                                         // snoozed, over the one open, completed or reassigned since or not;
                                         // an org switch clears it (it showed the last org's task — §0.175).
-                                        setSnoozedReminders(prev => ({ ...prev, [task.id]: Date.now() + ms }));
+                                        setSnoozedReminders(prev => ({ ...prev, [reminderKey(task)]: Date.now() + ms }));
                                         showNextReminder();
                                     }}
                                     style={{ padding:'4px 14px', background:T.warn, color:T.surface, border:'none', borderRadius:'6px', fontWeight:'700', fontSize:'0.75rem', cursor:'pointer', fontFamily:'inherit', flexShrink:0 }}>
@@ -1244,7 +1154,7 @@ export default function ModalLayer() {
 
             {/* Task Due Today Popup */}
             {taskDuePopup && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 10001, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 10051, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                     onClick={dismissDueAlert}
                 >
                     <div style={{ background: T.surface, borderRadius: isMobile ? '16px 16px 0 0' : '16px', padding: '0', width: isMobile ? '100%' : '440px', maxWidth: isMobile ? '100%' : '90vw', boxShadow: '0 24px 64px rgba(0,0,0,0.35)', overflow: 'hidden', animation: 'slideUp 0.25s ease' }}
@@ -1289,17 +1199,7 @@ export default function ModalLayer() {
                                         <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{dueOwner}</span>
                                     </div>
                                 )}
-                                {taskDuePopup.account && (
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
-                                        <span style={{ fontSize: '0.6875rem', fontWeight: '700', color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.05em', width: '60px', flexShrink: 0 }}>Account</span>
-                                        <span style={{ fontSize: '0.8125rem', fontWeight: '600', color: T.ink }}>{taskDuePopup.account}</span>
-                                    </div>
-                                )}
-                                {taskDuePopup.notes && (
-                                    <div style={{ marginTop: '0.25rem', fontSize: '0.8125rem', color: T.inkMid, background: T.surface2, borderRadius: '8px', padding: '0.625rem 0.75rem', border: `1px solid ${T.border}`, lineHeight: '1.5' }}>
-                                        {taskDuePopup.notes}
-                                    </div>
-                                )}
+                                <TaskAlertText task={taskDuePopup} accounts={accounts} />
                             </div>
 
                             {/* Snooze selector */}
@@ -1320,7 +1220,7 @@ export default function ModalLayer() {
                                         // Record a re-alert-at timestamp; the 60s checker in App re-fires
                                         // it when the snooze elapses (robust across re-renders, unlike a
                                         // setTimeout, which also could not re-fire a pre-dismissed task).
-                                        setSnoozedDueAlerts(prev => ({ ...prev, [task.id]: Date.now() + ms }));
+                                        setSnoozedDueAlerts(prev => ({ ...prev, [dueKey(task)]: Date.now() + ms }));
                                         showNextDue();
                                     }}
                                     style={{ padding:'4px 14px', background:T.warn, color:T.surface, border:'none', borderRadius:'6px', fontWeight:'700', fontSize:'0.75rem', cursor:'pointer', fontFamily:'inherit', flexShrink:0 }}>
@@ -1333,7 +1233,7 @@ export default function ModalLayer() {
                                 <button
                                     onClick={() => {
                                         const task = taskDuePopup;
-                                        setDismissedDueTodayAlerts(prev => prev.includes(task.id) ? prev : [...prev, task.id]);
+                                        setDismissedDueTodayAlerts(prev => prev.includes(dueKey(task)) ? prev : [...prev, dueKey(task)]);
                                         showNextDue();
                                         setActiveTab('tasks');
                                         const askedOrg = requestOrg();

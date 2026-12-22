@@ -4,7 +4,7 @@ import { useApp } from '../AppContext';
 import { closeDecision, DISCARD_MESSAGE, DISCARD_LABELS } from '../utils/tabLayers';
 
 // One close for an app window's ×, Cancel, backdrop and Escape (state §0.252; OPEN_ITEMS §4.1; Jeff, 16 Nov: "Deal +
-// lead"), as a tab's layer has had since §0.230 (useLocalLayer): nothing while `busy` — a save is out (guide §18b80
+// lead"), and for every layer drawn in a tab (useLocalLayer closes through it): nothing while `busy` — a save is out (guide §18b80
 // rule 4); while `dirty` — typed work, measured against what the window opened with — App's confirm asks "Discard
 // changes?" (Discard / Keep editing), and the window stays until Discard, which closes it as it stands then, never
 // while a save is out; else the window's own close. The deal window closed over typed work at once, and on Escape even
@@ -29,7 +29,7 @@ export function useCloseRequest({ onClose, dirty = false, busy = false }) {
         if (decided === 'none') return;
         if (decided === 'ask' && now.showConfirm) {
             // The confirm takes no focus: a key typed in the form under it would still reach the form — Enter could
-            // submit — so the form lets go of it first (as useLocalLayer's).
+            // submit — so the form lets go of it first.
             if (typeof document !== 'undefined' && document.activeElement && document.activeElement.blur) document.activeElement.blur();
             now.showConfirm(DISCARD_MESSAGE, () => {
                 const then = live.current;

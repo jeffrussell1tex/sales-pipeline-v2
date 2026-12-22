@@ -65,9 +65,10 @@ const HELD = ["const [historySubTab, setHistorySubTab] = React.useState('account
     'const [accOpen, setAccOpen] = React.useState(false);', 'const [conOpen, setConOpen] = React.useState(false);', 'const [printBlockedAt, setPrintBlockedAt] = React.useState(null);', 'const [ownerMailNote, setOwnerMailNote] = React.useState(null);',
     'const [oppOpen, setOppOpen] = React.useState(false);', 'const [printBlockedOn, setPrintBlockedOn] = useState(null);', "const [oppSearch, setOppSearch] = React.useState('');", "const [conSearch, setConSearch] = React.useState('');",
     'const [peopleOut,  setPeopleOut]  = React.useState(() => new Set());', 'const [personaOut, setPersonaOut] = React.useState(() => new Map());', 'const [peopleSaid, setPeopleSaid] = React.useState(() => new Map());',
-    'const [addingPeople, setAddingPeople] = React.useState(false);', 'const [open,       setOpen]       = React.useState(false);', 'const [rect,       setRect]       = React.useState(null);', 'const [showPersona,setShowPersona]= React.useState(false);',
+    'const [addingPeople, setAddingPeople] = React.useState(false);', 'const [open,       setOpen]       = React.useState(false);', 'const [showPersona,setShowPersona]= React.useState(false);',
     'const [selected, setSelected] = React.useState(new Set());'];
 let tab = null;
+globalThis.window ??= { innerWidth: 1400, innerHeight: 900 }; globalThis.document ??= { body: {} };   // what an open menu (AnchoredMenu) reads as it is drawn
 const pressed = [], handed = [], items = [], links = [];   // of the last drawing: its buttons, what each part of the screen was handed, the rows of a ⋮ or a picker, the addresses its links open
 let onScreen = {};   // what the last drawing held: a state's setter writes there, whichever drawing it was kept from, as React's does
 const React = require('react');
@@ -90,7 +91,7 @@ const built = () => {
         banner: { js: 'const React = require("react");' }, logLevel: 'silent', define: { 'import.meta.env': '{}' } });
     const m = { exports: {} };
     const clerk = { useAuth: () => ({ getToken: async () => '', isSignedIn: true, userId: 'clerk_hs' }), useUser: () => ({ user: null }), useOrganization: () => ({}) };
-    new Function('require', 'module', 'exports', 'Date', out.outputFiles[0].text)((id) => (id === '@clerk/clerk-react' ? clerk : id === 'react' ? REACT : require(id)), m, m.exports, ScreenDate);
+    new Function('require', 'module', 'exports', 'Date', out.outputFiles[0].text)((id) => (id === '@clerk/clerk-react' ? clerk : id === 'react' ? REACT : id === 'react-dom' ? { ...require(id), createPortal: (kids) => kids } : require(id)), m, m.exports, ScreenDate);
     return (tab = m.exports);
 };
 const ROLE = { Admin: 'usr_ada', Manager: 'usr_mia', Dispatcher: 'usr_ada', User: 'usr_ana', ReadOnly: 'usr_ana' };
@@ -350,7 +351,7 @@ test('someone the viewer does not hold is listed by the name the deal gives them
 });
 
 test("the ⋮ of someone the viewer does not hold offers no buyer persona, only the remove — and that takes off the person shown — RENDERED, PRESSED", async () => {
-    const menu = { open: true, rect: { bottom: 0, right: 0 } };
+    const menu = { open: true };
     const s = peopleOn({ contacts: CONTACTS.filter((c) => c.id !== 'c_named'), deal: ownDeal({ contactIds: ['c_named'], contacts: 'Ned Named' }), held: menu });
     has(s.page(), 'Remove from deal'); hasNot(s.page(), 'Buyer Persona');
     has(peopleOn({ held: menu }).page(), 'Buyer Persona');
@@ -375,7 +376,7 @@ test("a row says what the contact holds: the email as a link, the phone, the buy
     assert.ok(links.includes('mailto:cora@acme.test'), `REGRESSION: the email is no link — ${links}`);
     press('Cancel');
     assert.equal(s.at.addingPeople, false, 'REGRESSION: Cancel leaves the panel open');
-    const open = peopleOn({ contacts, held: { open: true, rect: { bottom: 0, right: 0 }, showPersona: true } });
+    const open = peopleOn({ contacts, held: { open: true, showPersona: true } });
     open.page();
     assert.deepEqual([items.filter((x) => x.words === 'Champion✓').length, items.filter((x) => x.words === 'Economic✓').length], [1, 0], 'the tick on the one they have');
 });
@@ -459,7 +460,7 @@ test("a refused add or remove is said in the section, nothing changed and the pa
 });
 
 test("one change to a deal at a time: while it is out the ⋮ and the panel say so and send nothing — also when another deal was picked and this one again; then the next is sent — PRESSED", async () => {
-    const s = peopleOn({ held: { open: true, rect: { bottom: 0, right: 0 } } });
+    const s = peopleOn({ held: { open: true } });
     const p = s.start(() => s.row(1).onRemove());
     for (const away of [false, true]) {
         if (away) { s.at.selectedOppId = 'o_won'; has(s.page(), 'Remove from deal'); hasNot(s.page(), 'Saving the last change…'); s.at.selectedOppId = 'o_open'; }
@@ -510,7 +511,7 @@ test("an answer that lands under another org writes nothing and says nothing, an
 
 test("a buyer persona: shown while it is out, one save per contact, the menu saying so; landed, it is the app's contact; refused, the chip is as it was — PRESSED", async () => {
     const contacts = CONTACTS.map((c) => (c.id === 'c_ana' ? { ...c, buyerPersona: 'p_champ', email: 'cora@acme.test' } : c));
-    const menus = { open: true, rect: { bottom: 0, right: 0 }, showPersona: true };
+    const menus = { open: true, showPersona: true };
     const s = peopleOn({ contacts, held: menus });
     has(textOfRows(s.page()), 'C Champion'); hasNot(s.page(), 'Saving the last pick…');
     const p = s.start(() => items.filter((x) => x.words === 'Economic')[0].press());

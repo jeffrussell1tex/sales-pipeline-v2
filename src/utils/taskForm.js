@@ -30,6 +30,16 @@ export function untouchedTaskFields(opened, saving) {
 }
 export const untouchedActivityFields = (opened, saving) => untouchedKeys(opened, saving, ACTIVITY_NOT_HERE);
 
+// The reminder's date and time as a save would store them (state §0.405; Jeff, 15 Dec, Q47: "A"): both or neither, and not
+// already passed — the popup sounds at its minute alone. '' when it may be saved, or when nobody touched it.
+export function reminderRefusal(opened, form, now = new Date()) {
+    const of = (t) => [t?.reminderDate || '', t?.reminderTime || ''];
+    const [day, time] = of(form);
+    if ((!day && !time) || of(opened).join() === of(form).join()) return '';
+    if (!day || !time) return 'A reminder needs both a date and a time — set the other one, or clear both.';
+    return new Date(`${day}T${time}:00`) <= now ? 'That reminder time has already passed — pick a later one, or clear it.' : '';
+}
+
 // An edit whose task or activity is no longer in the member's list (deleted, or given to another member): never sent — the
 // task rail sent it as a new task.
 export const TASK_GONE_SAVE_WORDS = 'Not saved — this task is no longer in your list (it may have been deleted, or given to another member). Copy anything you typed before you close.';

@@ -1,6 +1,6 @@
 // settings/salesProcess/CustomFieldsDetail.jsx
 import React, { useState, useEffect } from 'react';
-import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
@@ -110,9 +110,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
 
     const FIELD_TYPES = ['Text','Number','Date','Picklist','Toggle','URL','Month','Email','Phone'];
     const [openFieldKebab, setOpenFieldKebab] = useState(null); // api key of open kebab
-    const [fieldKebabRect, setFieldKebabRect] = useState(null); // {top,left,right} for fixed positioning
-    // Escape closes a field's ⋯ menu, the one on top only (state §0.232).
-    useLocalLayer(openFieldKebab !== null && !!fieldKebabRect, { onClose: () => { setOpenFieldKebab(null); setFieldKebabRect(null); } });
+    const [fieldKebabAt, setFieldKebabAt] = useState(null); // the ⋯ it hangs from
     const [editingFieldIdx, setEditingFieldIdx] = useState(null); // index in activeObj array
     const [editLabel, setEditLabel] = useState('');
     const [editType, setEditType]   = useState('Text');
@@ -275,14 +273,8 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
                                         <button
                                             onClick={e => {
                                                 e.stopPropagation();
-                                                if (openFieldKebab === f.api) {
-                                                    setOpenFieldKebab(null);
-                                                    setFieldKebabRect(null);
-                                                } else {
-                                                    const rect = e.currentTarget.getBoundingClientRect();
-                                                    setFieldKebabRect({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
-                                                    setOpenFieldKebab(f.api);
-                                                }
+                                                setFieldKebabAt(e.currentTarget);
+                                                setOpenFieldKebab(openFieldKebab === f.api ? null : f.api);
                                             }}
                                             style={{ background:'none', border:'none', cursor:'pointer', color:T.inkMuted, fontSize:16, padding:'0 2px', lineHeight:1 }}>⋯</button>
                                     </div>
@@ -293,45 +285,28 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
                 )}
             </CSectionCard>
 
-            {/* ── Field kebab dropdown — fixed-positioned to escape overflow:hidden ── */}
-            {openFieldKebab && fieldKebabRect && (() => {
+            {/* ── Field kebab menu ── */}
+            {openFieldKebab && (() => {
                 const f = activeFields.find(f => f.api === openFieldKebab);
                 const realIdx = f ? (fields[activeObj]||[]).findIndex(ff => ff.api === f.api) : -1;
                 if (!f || realIdx === -1) return null;
                 return (
-                    <>
-                        <div
-                            style={{ position:'fixed', inset:0, zIndex:9998 }}
-                            onClick={() => { setOpenFieldKebab(null); setFieldKebabRect(null); }}
-                        />
-                        <div style={{
-                            position:'fixed',
-                            top: fieldKebabRect.top,
-                            right: fieldKebabRect.right,
-                            zIndex:9999,
-                            background:T.surface,
-                            border:`1px solid ${T.border}`,
-                            borderRadius:T.r+2,
-                            boxShadow:'0 4px 16px rgba(42,38,34,0.12)',
-                            minWidth:140,
-                            overflow:'hidden',
-                        }}>
+                        <AnchoredMenu anchor={fieldKebabAt} align="right" onClose={() => setOpenFieldKebab(null)} style={{ minWidth:140 }}>
                             <button
-                                onClick={() => { startEdit(f, realIdx); setOpenFieldKebab(null); setFieldKebabRect(null); }}
+                                onClick={() => { startEdit(f, realIdx); setOpenFieldKebab(null); }}
                                 style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', textAlign:'left', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans }}
                                 onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                 onMouseLeave={e => e.currentTarget.style.background = 'none'}>
                                 Edit field
                             </button>
                             <button
-                                onClick={() => { removeField(realIdx); setOpenFieldKebab(null); setFieldKebabRect(null); }}
+                                onClick={() => { removeField(realIdx); setOpenFieldKebab(null); }}
                                 style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', borderTop:`1px solid ${T.border}`, textAlign:'left', fontSize:13, color:T.danger, cursor:'pointer', fontFamily:T.sans }}
                                 onMouseEnter={e => e.currentTarget.style.background = 'rgba(156,58,46,0.06)'}
                                 onMouseLeave={e => e.currentTarget.style.background = 'none'}>
                                 Delete field
                             </button>
-                        </div>
-                    </>
+                        </AnchoredMenu>
                 );
             })()}
 

@@ -153,7 +153,7 @@ test('Part 1a: pressNoticeOf — one notice per press, its own id, kept by Modal
     assert.notEqual(a.id, b.id, 'two presses, two notices: the ✕ closes one by its id');
     // Drawn as TaskRail's notices are: "⚠ <title> — <words>", a ✕ that closes it by id; no timer closes one.
     const layer = code(read('src/components/layout/ModalLayer.jsx'));
-    order(between(layer, '{pressNotices && pressNotices.length > 0 && (', '{notesPopover && ('),
+    order(between(layer, '{pressNotices && pressNotices.length > 0 && (', '{/* ActivityModal replaced by ActivityRail */}'),
         '⚠ <strong>{n.title}</strong> — {n.words}', '<button onClick={() => setPressNotices(list => list.filter(x => x.id !== n.id))}', '✕</button>');
     assert.ok(!/setTimeout\([^;]*setPressNotices/.test(layer), 'REGRESSION: a press notice closed on a timer');
     assert.ok(read('src/hooks/useModalState.js').includes('const [pressNotices, setPressNotices] = useOrgBoundState(remembered, []);'), 'cleared by an org switch');
@@ -816,7 +816,7 @@ test('Part 2d: WIRING — Home draws no dead Complete; the reminder popups\' Sno
     // The reminder and due popups only keep their own state: a Snooze is a re-alert-at time, a Dismiss a list — no request.
     const handlers = between(layer, '    const showNextDue = () => {', '    const closeClaimModal');
     const popups = between(layer, '{/* Task Reminder Popup */}', '{/* ════ SPIFF CLAIM MODAL ════ */}');
-    assert.ok(popups.includes('setSnoozedReminders(prev => ({ ...prev, [task.id]: Date.now() + ms }));') && popups.includes('setSnoozedDueAlerts(prev => ({ ...prev, [task.id]: Date.now() + ms }));'), 'the popups as read');
+    assert.ok(popups.includes('setSnoozedReminders(prev => ({ ...prev, [reminderKey(task)]: Date.now() + ms }));') && popups.includes('setSnoozedDueAlerts(prev => ({ ...prev, [dueKey(task)]: Date.now() + ms }));'), 'the popups as read');
     for (const [where, s] of [['the popups\' handlers', handlers], ['the popups', popups]]) {
         assert.ok(!/\b(dbFetch|dbWrite|fetch)\s*\(/.test(s), `REGRESSION: ${where} send a request — one that can be refused with no place to say it`);
     }
@@ -8112,7 +8112,7 @@ const profileRemoval = async (which, { answer, switchAt = -1 }) => {
     const fetch = p11Fetch(did, answer, org, { switchAt });
     const revokeInvite = usersHelper('const revokeInvite = async (email) => {', 'revokeInvite')(fetch, readRefusal, refusalWords, ...U4);
     const start = which === 'delete'
-        ? 'Permanently delete ${user.name}? This cannot be undone. Their record is removed from Accelerep; the Clerk account is unaffected.`, '
+        ? 'Permanently delete ${user.name}? This cannot be undone. Their record is removed, not their sign-in: if they sign in again they come back as a new Sales Rep. ${status === \'Deactivated\' ? \'To keep them out, leave them deactivated.\' : \'To take away their access, deactivate them instead.\'}`, '
         : 'Revoke the invitation to ${user.email || user.name}? Its link stops working and their row is removed. You can invite them again later.`, ';
     // The confirm's callback: the source after the confirm's words, to the confirm's close.
     const callback = between(src, start, which === 'delete' ? '\n        });' : '\n        }, false);').slice(start.length);
@@ -13688,14 +13688,14 @@ const P12FXG5_FLOORS = [
     ['tests/merge-undo.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/merged-away-lists.test.mjs', 'assert.ok(g.files.length >= ', [58], 'the 58 files that import useApp'],
     ['tests/merged-away-lists.test.mjs', 'assert.ok(Object.keys(found).length >= ', [17], 'the 17 functions that read accounts or contacts'],   // 16 -> 17, §0.340
-    ['tests/open-states.test.mjs', 'assert.ok(states.length >= ', [24], 'the 24 open-states'],   // moved in §0.354: viewingTeam and viewingTerritory gone (26 -> 24)
+    ['tests/open-states.test.mjs', 'assert.ok(states.length >= ', [22], 'the 22 open-states'],   // moved in §0.354: viewingTeam and viewingTerritory gone (26 -> 24); the notes popover and the house prompt retired (24 -> 22)
     ['tests/open-states.test.mjs', 'assert.ok(files.length > ', [241, 241], 'the 242 sources under src/, both walks'],
     ['tests/org-roles.test.mjs', 'assert.ok(files.length > ', [347], 'the 348 sources under netlify/functions/ and src/'],
     ['tests/quota-plan.test.mjs', 'assert.ok(seen >= ', [14, 10], 'the 14 quota reads, then the 10 members writes'],
     ['tests/quote-templates.test.mjs', 'assert.ok(money.length >= ', [19], 'the Quotes tab\'s 19 money lines'],
     ['tests/quote-templates.test.mjs', 'assert.ok(money.filter(([, ctx]) => ctx.includes(\'fontFamily: T.sans\')).length >= ', [17], 'the 17 that name the app face'],
     ['tests/resize-targets.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
-    ['tests/resize-targets.test.mjs', 'assert.ok(all.length >= ', [12], 'the 12 window listeners'],   // 12 since AI scoring batch 2B took the bulkScore listener out
+    ['tests/resize-targets.test.mjs', 'assert.ok(all.length >= ', [8], 'the 8 window listeners'],   // AnchoredMenu's one took the place of five menus' own; 12 since AI scoring batch 2B took the bulkScore listener out
     ['tests/rounded-scrollers.test.mjs', 'assert.ok(files.length > ', [241], 'the 242 sources under src/'],
     ['tests/sales-links.test.mjs', 'assert.ok(pins.length >= ', [33], 'the suites\' 33 "graded by the harness" pins'],   // 32 -> 33, §0.287
     ['tests/search-match.test.mjs', 'assert.ok(SRC.length > ', [241], 'the 242 sources under src/'],

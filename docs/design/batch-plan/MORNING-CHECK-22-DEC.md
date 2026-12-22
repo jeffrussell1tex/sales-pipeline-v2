@@ -1,6 +1,6 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.402).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.405).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
@@ -60,6 +60,31 @@ Close the deal without saving.
 **A17. A tab that is turned off.** Settings → Features & AI → turn **Quotes** off and save. Press the 7 key: a notice says "Not opened — The Quotes tab is turned off for this workspace…" and you stay where you are. Turn Quotes on again and save.
 
 **A18. A new signing secret (optional; only on a TEST destination).** Settings → Audit log → a TEST destination → Rotate secret. The window opens at once, says it is rotating, then shows the secret with Copy. Skip this if there is no TEST destination.
+
+**A19. A reminder.** Open a TEST task that is yours → Edit. Set **Reminder Date** to today and **Reminder Time** to the next quarter hour. Leave the time empty first and press Save: it asks for both a date and a time. Then save it with both. Keep the app open.
+- At that minute "Task Reminder" pops up. It names the task's account, if it has one, and the task's description.
+- Better still, have a deal window open at that moment: the reminder is on top of it.
+- Dismiss it, press F5. It does not come back.
+
+**A20. The numbers on Tasks.** The Tasks tab at the top shows a small number when you have overdue tasks: yours and the unassigned ones, not everybody's. A second number, with an @, counts notes that mention you and that you have not read.
+
+**A21. The bell.** Open the bell. Press a task's entry: that task opens. Press a deal's entry: that deal opens. If a maintenance agreement is about to expire, it stands under "DISPATCH ALERTS".
+
+**A22. Menus near the bottom of the window.** Make the window short, then open each of these on the lowest row you can see. Each opens upward, whole, and a second press on the same button shuts it:
+- Contacts: the ⋯ on a row, in the list view and in the company view
+- Tasks: Snooze
+- Leads: tick two leads, then Assign, then Change status (choose nothing)
+- Settings → Webhooks or Automations: the ⋯ on a row
+
+**A23. Escape closes one thing.** Open a TEST contact's panel, then a ⋯ menu or a filter over it. Escape closes the menu alone. A second Escape closes the panel.
+
+**A24. Shortcuts stay quiet.** Settings → change any text box, do not save, then click the Home tab. "Unsaved changes" asks. Press 1, then ?: nothing happens. Press Stay here, and put the text back.
+
+**A25. What a delete says.** Press Delete on each of these, read the question, then **Cancel**: a TEST task (it can be undone), a TEST lead (it cannot), a saved report (it cannot).
+
+**A26. A coaching note.** Sales Manager → add a coaching note. The window scrolls inside if you make the browser short. Cancel.
+
+**A27. On your phone (after the push to dev; not now).** In the lead import's preview, swipe sideways over the table: it moves.
 
 ## Part B. As yourself: merges and undo
 

@@ -287,7 +287,7 @@ test('WIRING: every screen that picks a member to send as an owner asks ownerPic
     assert.ok(lm.includes('...(assigneeId ? { ownerId: assigneeId } : {}),') && !lm.includes('assignedTo: assignee'), 'the lead window sends the member by id');
     // The Leads tab's pickers and Distribute are handed the options as { id, name }; the requests panel names every member.
     const lt = read('src/Tabs/LeadsTab.jsx');
-    for (const p of ['<DistributePanel leads={allLeads} reps={routeReps}', '{repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.rect}', 'reps={ownerReps /* its one use', 'ownerReps={ownerReps}', 'routeReps={routeReps}', '<RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps}']) assert.ok(lt.includes(p), p);
+    for (const p of ['<DistributePanel leads={allLeads} reps={routeReps}', '{repPick && <RepPickerPopover reps={ownerReps} anchor={repPick.at}', 'reps={ownerReps /* its one use', 'ownerReps={ownerReps}', 'routeReps={routeReps}', '<RequestsPanel requests={leadRequests || []} leads={allLeads} reps={reps}']) assert.ok(lt.includes(p), p);
     const ast = parse(lt, { sourceType: 'module', plugins: ['jsx'] });
     const pickers = [];
     walk(ast, (n) => { if (n.type === 'JSXOpeningElement' && ['RepPickerPopover', 'DistributePanel'].includes(n.name.name)) pickers.push(lt.slice(n.attributes.find((a) => a.name?.name === 'reps').value.expression.start, n.attributes.find((a) => a.name?.name === 'reps').value.expression.end)); });

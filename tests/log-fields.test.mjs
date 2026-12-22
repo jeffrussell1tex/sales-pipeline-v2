@@ -40,7 +40,7 @@ const KINDS = {
     task: {
         columns: columnsOf('tasks'),
         list: /^(?:tasks|[a-z]\w*Tasks(?:All|[A-Z])?)$/,
-        one: /^(?:task|[a-z]\w*Task)$/,
+        one: /^(?:task|[a-z]\w*Task|task\w+Popup)$/,   // the two popups' too (state §0.405): `.notes` and `.account`, read there, are no task's
     },
     // Since §0.377 an account and a contact too (OPEN_ITEMS "Left by §0.339" (e), "Left by §0.337" (b)): isVip, isDnc,
     // employeeCount and a contact's role were read where no row has them.
@@ -260,6 +260,8 @@ test('the guard finds the shapes as they were (state §0.339), and leaves a fall
     ].join('\n'), 'task'), ['t.account', 't.account']);
     // The Tasks tab's row (TasksTab.jsx, before §0.339): the deal's name, else the task's — a task has none
     assert.deepEqual(hits("const account = opp?.account || task.account || '';", 'task'), ['task.account']);
+    // The two task popups (ModalLayer.jsx), before §0.405
+    assert.deepEqual(hits('const a = taskDuePopup.account, b = taskReminderPopup.notes, c = taskDuePopup.description;', 'task'), ['taskDuePopup.account', 'taskReminderPopup.notes']);
     // Reports' deal timeline, before §0.339
     assert.deepEqual(hits("oppActivities.map(a => ({ id: a.id, who: a.createdBy || a.rep || 'Rep' }))", 'activity'), ['a.createdBy', 'a.rep']);
     assert.deepEqual(hits("const n = lastActivity.company;", 'activity'), ['lastActivity.company']);

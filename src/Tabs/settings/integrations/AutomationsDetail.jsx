@@ -4,6 +4,7 @@ import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, useRowMenu } from './shared.jsx';
 import { useApp } from '../../../AppContext';
 // The trigger vocabulary, the fields each event carries and the merge-field
@@ -394,7 +395,7 @@ export const AutomationsDetail = ({ onBack }) => {
     // A new rule's Create held in its window, and why — kept here so the window opened again stays held (state §0.266).
     const [createHeld,     setCreateHeld]     = React.useState('');
     const [editingRule,    setEditingRule]    = React.useState(null); // the rule the modal edits; null = a new one
-    const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu('auto-btn-', 'auto-menu-');
+    const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu();
     const lists = useApp(); // opportunities / leads / tasks — to name a run's record
     const [runsFor,        setRunsFor]        = React.useState(null); // { rule, runs }
     // Escape closes the run history, as its × and backdrop do (state §0.232).
@@ -643,15 +644,13 @@ export const AutomationsDetail = ({ onBack }) => {
                             </span>
                             {/* ⋯ menu */}
                             <div style={{ position:'relative' }}>
-                                <button id={'auto-btn-' + rule.id}
+                                <button
                                     onClick={(e) => toggleMenu(e, rule.id)}
                                     style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:24, height:24,
                                         borderRadius:3, fontSize:15, fontWeight:700, border:'none', cursor:'pointer', lineHeight:1,
                                         color:isMenuOpen?T.goldInk:T.inkMuted, background:isMenuOpen?'rgba(200,185,154,0.30)':'transparent' }}>⋯</button>
                                 {isMenuOpen && (
-                                    <div id={'auto-menu-' + rule.id} style={{ position:'fixed', ...(menuAt || {}), zIndex:100,
-                                        width:188, background:T.surface, border:`1px solid ${T.borderStrong}`,
-                                        borderRadius:4, padding:4, boxShadow:'0 8px 24px rgba(42,38,34,0.12)', fontFamily:T.sans }}>
+                                    <AnchoredMenu anchor={menuAt} align="right" onClose={() => setActiveMenu(null)} style={{ width:188, padding:4 }}>
                                         {[
                                             { icon:rule.active?'⏸':'▶', label:rule.active?'Pause':'Resume', fn:() => handleToggle(rule), busy:isBusy },
                                             { icon:'✏️', label:'Edit', fn:() => { setActiveMenu(null); setEditingRule(rule); setShowModal(true); } },
@@ -669,7 +668,7 @@ export const AutomationsDetail = ({ onBack }) => {
                                                 <span style={{ fontSize:12.5, fontWeight:500 }}>{item.label}</span>
                                             </div>
                                         ))}
-                                    </div>
+                                    </AnchoredMenu>
                                 )}
                             </div>
                         </div>

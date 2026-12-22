@@ -461,7 +461,7 @@ test('the price book is ONE: Quotes → Price Book (the products table) — the 
     assert.ok(!av.includes('PriceBookDetail'), 'the panel is not imported or rendered');
     assert.ok(av.includes("onOpen={it.id === 'price-book' ? openQuotesPriceBook : DETAIL_PANELS[it.id] ? () => openItem(it) : undefined}/>)}"), 'the card opens the price book');
     assert.ok(av.includes("const go = () => { localStorage.setItem('tab:quotes:subTab', 'catalog'); if (setActiveTab) setActiveTab('quotes'); };"), 'Quotes, on its Price Book sub-tab');
-    assert.ok(av.includes("if (settingsDirty) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }"), 'behind the same leave guard as a panel');
+    assert.ok(av.includes("if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }"), 'behind the same leave guard as a panel');
     assert.ok(!existsSync(new URL('../src/Tabs/settings/quoting/PriceBookDetail.jsx', import.meta.url)), 'the demo panel is deleted');
     const cat = read('src/Tabs/settings/catalogue.js');
     assert.ok(cat.includes("name:'Price book',            desc:'The products and services your quotes draw from — opens Quotes → Price Book', status:'linked',  statusDetail:null,   link:true },"));

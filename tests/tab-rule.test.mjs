@@ -91,7 +91,7 @@ test('TR8 a quote\'s link still waiting when the member switches organization is
 test('TR5 the phone\'s bar: nothing before both were read, the rule\'s tabs after, a Technician\'s jobs alone — and their page says when Dispatch is off', () => {
     const nav = cut(APP, '            <nav className="nav-tabs">', '</nav>', true);
     const draw = (jsx, scope) => { const js = transformSync(`(${jsx})`, { loader: 'jsx' }).code; const all = { React: RealReact, ...scope }; return renderToStaticMarkup(new Function(...Object.keys(all), `return ${js.trim().replace(/;$/, '')}`)(...Object.values(all))); };
-    const buttons = (role, settings, orgRead = true) => { const m = draw(nav, { orgRead, userRole: role, settings, activeTab: 'home', navigateTo() {}, isTechnician: roles.isTechnician, isDispatcher: roles.isDispatcher, canUseDispatch: roles.canUseDispatch, isAdmin: role === 'Admin', isManager: role === 'Manager', isReadOnly: role === 'ReadOnly', T: {}, slicedTo: () => [], visibleTasks: [], viewingRep: null, activeOrgId: 'o', opportunities: [], feedLastRead: '', currentUser: '' });
+    const buttons = (role, settings, orgRead = true) => { const m = draw(nav, { orgRead, userRole: role, settings, activeTab: 'home', navigateTo() {}, isTechnician: roles.isTechnician, isDispatcher: roles.isDispatcher, canUseDispatch: roles.canUseDispatch, isAdmin: role === 'Admin', isManager: role === 'Manager', isReadOnly: role === 'ReadOnly', T: {}, TasksBadges: () => null, overdueCount: 0, myMentions: [] });
         return [...m.matchAll(/<button([^>]*)>([^<]*)/g)].filter((b) => !b[1].includes('display:none')).map((b) => b[2].trim()); };
     for (const { role, settings } of CASES) { assert.deepEqual(buttons(role, settings, false), []);
         assert.equal(buttons(role, settings).length, ALL.filter((t) => rule.tabOpenTo(t, role, settings)).length, role); }
@@ -99,7 +99,7 @@ test('TR5 the phone\'s bar: nothing before both were read, the rule\'s tabs afte
     // Where each goes: its own tab.
     const goes = (role, settings) => {
         const to = [], js = transformSync(`(${nav})`, { loader: 'jsx' }).code;
-        const scope = { React: RealReact, orgRead: true, userRole: role, settings, activeTab: 'home', navigateTo: (t) => to.push(t), isTechnician: roles.isTechnician, isDispatcher: roles.isDispatcher, canUseDispatch: roles.canUseDispatch, isAdmin: role === 'Admin', isManager: role === 'Manager', isReadOnly: role === 'ReadOnly', T: {}, slicedTo: () => [], visibleTasks: [], viewingRep: null, activeOrgId: 'o', opportunities: [], feedLastRead: '', currentUser: '' };
+        const scope = { React: RealReact, orgRead: true, userRole: role, settings, activeTab: 'home', navigateTo: (t) => to.push(t), isTechnician: roles.isTechnician, isDispatcher: roles.isDispatcher, canUseDispatch: roles.canUseDispatch, isAdmin: role === 'Admin', isManager: role === 'Manager', isReadOnly: role === 'ReadOnly', T: {}, TasksBadges: () => null, overdueCount: 0, myMentions: [] };
         const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n?.props) { if (n.type === 'button' && n.props.style?.display !== 'none') n.props.onClick({ preventDefault() {}, stopPropagation() {} }); walk(n.props.children); } };
         walk(new Function(...Object.keys(scope), `return ${js.trim().replace(/;$/, '')}`)(...Object.values(scope)));
         return to;

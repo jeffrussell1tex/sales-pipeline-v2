@@ -22,6 +22,8 @@
 // batch of this work, each by its file and its line's text), SERVES (a listener whose layer
 // registers elsewhere) or NOT_A_LAYER (with its reason). A name that no longer matches fails.
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { bundleOf, mount, page } from './helpers/mounted.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
@@ -144,14 +146,32 @@ test('useLocalLayer: registered before paint and only when it opens, on document
     assert.ok(onKey.includes("if (e.key !== 'Escape' || e.defaultPrevented) return;"), 'a marked Escape is left alone');
     assert.ok(onKey.includes('if (now && now.localLayerBlocked && now.localLayerBlocked(id, place)) return;'), 'held at key time: a layer above its place, or not the top of its place');
     assert.ok(onKey.includes('localLayerBlocked(id, place)') && onKey.indexOf('e.preventDefault();') > onKey.indexOf('localLayerBlocked(id, place)') && onKey.includes('requestClose();'), 'marked, then the one close');
-    const rc = between(h, '    const requestClose = useCallback(() => {', '\n    }, []);');
-    assert.ok(rc.includes("if (decided === 'none') return;"), 'nothing while a save is out');
-    assert.ok(rc.includes('a.showConfirm(DISCARD_MESSAGE, () => {') && rc.includes('}, true, DISCARD_LABELS);'), 'typed work: App\'s confirm, Discard / Keep editing');
-    assert.ok(rc.includes('const now = live.current;') && rc.includes('if (!now.busy && now.onClose) now.onClose();'), 'Discard runs the close as it stands then, and never while a save is out');
-    const blur = rc.indexOf('if (typeof document !== \'undefined\' && document.activeElement && document.activeElement.blur) document.activeElement.blur();');
-    assert.ok(blur > 0 && blur < rc.indexOf('a.showConfirm('), 'the form lets go of the focus first: the confirm takes none, and Enter would submit under it');
-    assert.ok(rc.includes("        if (decided === 'ask') {\n"), 'typed work asks — the confirm is reached by the ask, and only by it');
-    assert.ok(h.includes('    live.current = { onClose, dirty, busy };'), 'the latest close, typed state and save, every render');
+    assert.ok(h.includes('    const requestClose = useCloseRequest({ onClose, dirty, busy });'), 'the one close the windows have (tests/window-closes.test.mjs): busy, typed work, Discard');
+});
+
+test('a layer\'s close, run: nothing mid-save; typed work asks once, and Discard closes unless a save is out by then; else at once — its Escape the same', () => {
+    const pg = page(), { useLocalLayer, AppProvider } = bundleOf("export { useLocalLayer } from './src/hooks/useLocalLayer.js'; export { AppProvider } from './src/AppContext.jsx';");
+    let closed = 0, blurred = 0, close, asked = [];
+    document.activeElement = { blur() { blurred++; } };
+    const st = { onClose: () => { closed++; }, dirty: false, busy: true };
+    const value = { registerLayer() {}, unregisterLayer() {}, localLayerBlocked: () => false, showConfirm: (...a) => asked.push(a) };
+    const Layer = () => { close = useLocalLayer(true, { ...st }); return null; };
+    const s = mount(() => createElement(AppProvider, { value }, createElement(Layer)));
+    const now = (set) => { Object.assign(st, set); s.settle(); };
+    const escape = () => pg.fire('keydown', { key: 'Escape', preventDefault() {} });
+    close(); escape();
+    assert.deepEqual([closed, asked.length], [0, 0], 'a save is out');
+    now({ busy: false, dirty: true }); close(); escape();
+    assert.deepEqual([closed, asked.length, blurred], [0, 2, 2], 'typed work asks, the field let go of: Enter submitted the form under the question');
+    const [words, discard, danger, labels] = asked[0];
+    assert.deepEqual([words, danger, labels], [DISCARD_MESSAGE, true, DISCARD_LABELS]);
+    now({ busy: true }); discard();
+    assert.equal(closed, 0, 'REGRESSION: Discard pressed while a save is out');
+    now({ busy: false }); discard();
+    assert.equal(closed, 1);
+    now({ dirty: false }); close({ type: 'click' }); escape();
+    assert.deepEqual([closed, asked.length], [3, 2]);
+    s.unmount();
 });
 
 test('App: the stack in a ref, stable to register, re-rendering only when a place changes; the order handed the places; held at key time', () => {
@@ -233,14 +253,9 @@ test('the CRM tabs\' layers each take their Escape, and do what their own close 
     assert.ok(!decl(acc, 'SubAccountDrawer').includes("addEventListener('keydown'"), 'its own unmarked listener gone');
     assert.ok(decl(acc, 'FilterPanel').includes('    useLocalLayer(open, { onClose });'), 'the Accounts Filter panel — a filter draft, not typed work');
     const con = read('src/Tabs/ContactsTab.jsx');
-    assert.ok(decl(con, 'RowActionMenu').includes("    useLocalLayer(!!rect, { onClose, place: 'tabPopover' });"), 'the Contacts row menu, both views');
+    assert.ok(decl(con, 'RowActionMenu').includes('<AnchoredMenu'), 'the Contacts row menu, both views');
     const leads = read('src/Tabs/LeadsTab.jsx');
-    assert.ok(decl(leads, 'LeadScore').includes("    useLocalLayer(!!(open && canExplain), { onClose: () => setOpen(false), place: 'tabPopover' });"));
-    for (const p of ['StatusPickerPopover', 'RepPickerPopover']) {
-        const d = decl(leads, p);
-        assert.ok(d.includes('    useLocalLayer(!!anchor, { onClose });'), p);
-        assert.ok(!d.includes("addEventListener('keydown'"), `${p}: its own unmarked listener gone`);
-    }
+    for (const p of ['LeadScore', 'StatusPickerPopover', 'RepPickerPopover']) assert.ok(decl(leads, p).includes('<AnchoredMenu'), p);
     const pipe = read('src/Tabs/PipelineTab.jsx');
     assert.ok(decl(pipe, 'FilterPanel').includes('    useLocalLayer(open, { onClose });'));
     const sv = decl(pipe, 'SaveViewDialog');
@@ -248,16 +263,16 @@ test('the CRM tabs\' layers each take their Escape, and do what their own close 
     assert.equal(count(sv, 'onClick={requestClose}'), 2, 'the backdrop and Cancel ask as Escape does');
     assert.ok(!sv.includes("e.key === 'Escape'"), 'the input\'s own Escape — after the dialog\'s, on the same keypress — gone');
     const docs = read('src/Tabs/DocumentsTab.jsx');
-    assert.ok(decl(docs, 'RowMenu').includes("    useLocalLayer(!!anchor, { onClose, place: 'tabPopover' });"));
+    assert.ok(decl(docs, 'RowMenu').includes('<AnchoredMenu'));
     const tasks = read('src/Tabs/TasksTab.jsx');
-    assert.ok(decl(tasks, 'SnoozePicker').includes('    useLocalLayer(true, { onClose });'));
+    assert.ok(decl(tasks, 'SnoozePicker').includes('<AnchoredMenu'));
     assert.ok(decl(read('src/Tabs/QuotesTab.jsx'), 'TemplatePickerModal').includes('    useLocalLayer(true, { onClose });'));
     const rep = read('src/Tabs/ReportsTab.jsx');
     const dd = decl(rep, 'DeliveryDialog');
     assert.ok(dd.includes('    const requestClose = useLocalLayer(true, { onClose, dirty: deliveryKey(draft) !== baseRef.current, busy });'), 'a schedule changed is typed work; nothing while a save is out');
     assert.equal(count(dd, 'onClick={requestClose}'), 2, 'the backdrop and Close ask as Escape does');
     assert.ok(dd.includes('    React.useEffect(() => { const stored = cleanDelivery(report?.config?.delivery); if (stored) baseRef.current = deliveryKey(stored); }, [report]);'), 'measured against what is stored once a save answers');
-    assert.ok(decl(rep, 'ContactRowKebab').includes('    useLocalLayer(open, { onClose: close });'));
+    assert.ok(decl(rep, 'ContactRowKebab').includes('<AnchoredMenu'));
     const ah = decl(rep, 'ActivityHistoryTab');
     for (const k of ['acc', 'con', 'opp']) {
         const up = k[0].toUpperCase() + k.slice(1);
@@ -285,16 +300,7 @@ test('the layer bugs in these files (Jeff, 4 Nov: "Fix in its batch")', () => {
     assert.equal(count(acc, '<FilterPanel'), 1, 'the Accounts Filter panel drawn once — it was drawn twice, on one flag at one spot');
     assert.ok(!acc.includes('const Toolbar = () =>') && acc.includes('    const toolbarJSX = (') && acc.includes('            {toolbarJSX}'), 'the toolbar inline JSX, as the header — a component defined inside the tab remounted the panel and lost its draft');
     const docs = read('src/Tabs/DocumentsTab.jsx');
-    assert.ok(docs.includes("!(e.target.closest && e.target.closest('[data-doc-menu-trigger]'))") && docs.includes('<button data-doc-menu-trigger'), 'the ⋯ button\'s mousedown does not close its menu');
     assert.ok(docs.includes('onMenu={(d, anchor) => setMenu(m => (m && m.doc.id === d.id ? null : { doc: d, anchor }))}'), 'its click closes the open one — it reopened it');
-    const tasks = read('src/Tabs/TasksTab.jsx');
-    const sp = decl(tasks, 'SnoozePicker');
-    assert.ok(sp.includes('!(anchorRef && anchorRef.current && anchorRef.current.contains(e.target))'), 'the Snooze button\'s mousedown does not close its picker');
-    assert.ok(sp.includes('<div ref={ref} onClick={e => e.stopPropagation()} style={{ position: \'fixed\''), 'a pick is the picker\'s alone — it opened the task too');
-    assert.ok(tasks.includes('anchorRect={snoozeRect} anchorRef={snoozeRef}/>'));
-    const kb = decl(read('src/Tabs/ReportsTab.jsx'), 'ContactRowKebab');
-    assert.ok(kb.includes("        document.addEventListener('mousedown', onDown);") && !kb.includes("addEventListener('click'"), 'a mousedown closes it — a click listener never heard another row\'s ⋮, so two stayed open');
-    assert.ok(kb.includes("        window.addEventListener('scroll', close, true);"), 'a scroll closes it — drawn fixed, it was left behind');
 });
 
 // ── batch 2: Dispatch (state §0.231), read ──────────────────────────────────
@@ -321,7 +327,7 @@ test('Dispatch\'s layers each take their Escape, and do what their own close doe
     // Moved in §0.263 (the unknown-save rule, Part 4): the server's own refusal "Not saved"; any other failure may have saved it.
     assert.ok(sp.includes("catch (e) { setErr(unknownOf(e) ? maybeSaid('The working hours', 'saved', failureWords(e), true) : `Not saved — ${failureWords(e)}`); }") && sp.includes('<div role="alert"'), 'a refused save is said — a try with no catch left it silent; in the house words (state §0.248)');
     const tab = decl(d, 'DispatchTab');
-    assert.ok(tab.includes("    useLocalLayer(!!openFilter && !!filterRect && view === 'board', { onClose: closeFilter });"), 'the board\'s filter menu, while it is drawn');
+    assert.ok(tab.includes('<AnchoredMenu anchor={filterAt} onClose={closeFilter}'), 'the board\'s filter menu');
     assert.ok(tab.includes('    const requestCloseNewJob = useLocalLayer(showNewJobForm, { onClose: closeNewJob, dirty: showNewJobForm && JSON.stringify(newJobForm) !== newJobBaseRef.current, busy: newJobSaving });'), 'New Job — typed work asks, nothing while its Save runs');
     assert.ok(tab.includes('    else if (newJobBaseRef.current === null) newJobBaseRef.current = JSON.stringify(newJobForm);') && tab.includes('    if (!showNewJobForm) newJobBaseRef.current = null;'), 'measured against the form it opened with — a won deal\'s, a plan\'s visit, or blank');
     assert.equal(count(tab, 'onClick={requestCloseNewJob}'), 3, 'New Job\'s backdrop, × and Cancel ask as Escape does');
@@ -346,9 +352,7 @@ test('Settings\' layers each take their Escape, and do what their own close does
     const has = (file, decl0, line, why) => assert.ok(decl(read(file), decl0).includes(line), `${file} [${decl0}]: ${why || line.trim()}`);
     has('src/Tabs/AdminView.jsx', 'AdminView', '    useLocalLayer(!!naMenuOpen && !activeItem, { onClose: () => setNaMenuOpen(null) });', 'the needs-attention menu, while the card list draws it');
     assert.equal(count(read('src/Tabs/AdminView.jsx'), '<LeaveGuardModal inTab '), 2, 'Settings\' own guard, both its places, portaled above the rails (Q5)');
-    has(S + 'integrations/shared.jsx', 'useRowMenu', '    useLocalLayer(!!activeMenu, { onClose: () => setActiveMenu(null) });', 'every panel\'s row menu — API keys, Webhooks, Automations');
-    has(S + 'security/shared.jsx', 'PolicySelect', '    useLocalLayer(open, { onClose: () => setOpen(false) });');
-    has(S + 'audit/AuditDetail.jsx', 'AuditAnchoredMenu', '    useLocalLayer(true, { onClose });');
+    has(S + 'security/shared.jsx', 'PolicySelect', '<AnchoredMenu anchor={btnRef.current} onClose={() => setOpen(false)}');
     has(S + 'audit/AuditDetail.jsx', 'AddDestinationModal', "    const requestClose = useLocalLayer(true, { onClose, dirty: !!(dest.trim() || url.trim()) || fmt !== 'JSON', busy: saving });", 'typed work asks; its × held mid-save, as its backdrop and Cancel were');
     // Moved in §0.340 (real backups): the Restore window restores the stored snapshot by id (no download first) — its
     // Cancel is held while the restore runs, and reads Close on its answer, as the import window's; its order holds it.
@@ -360,7 +364,7 @@ test('Settings\' layers each take their Escape, and do what their own close does
     // The Reset AI training data dialog came out with the mock AI controls (state §0.238 — Q4): its facts were invented.
     assert.ok(!read(S + 'data/FeaturesDetail.jsx').includes('ResetAiModal'), 'no Reset dialog left in Features');
     has(S + 'integrations/ApiKeysDetail.jsx', 'RevokeKeyModal', '    const requestClose = useLocalLayer(true, { onClose, busy: confirming });');
-    has(S + 'integrations/ApiKeysDetail.jsx', 'DocsPopoverB', '    useLocalLayer(showKeyPicker, { onClose: () => setShowKeyPicker(false) });', 'its key picker, nested');
+    has(S + 'integrations/ApiKeysDetail.jsx', 'DocsPopoverB', "    useLocalLayer(showKeyPicker, { onClose: () => setShowKeyPicker(false), place: 'tabPopover' });", 'its key picker, nested');
     has(S + 'integrations/AutomationsDetail.jsx', 'AutomationModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([name, trigger, conditions, actions]) !== opened, busy: saving });');
     has(S + 'integrations/AutomationsDetail.jsx', 'AutomationsDetail', '    useLocalLayer(!!runsFor, { onClose: () => setRunsFor(null) });', 'the run history');
     has(S + 'integrations/ConnectedAppsDetail.jsx', 'SlackConfigModal', '    const requestClose = useLocalLayer(true, { onClose, dirty: JSON.stringify([webhookUrl, channel, alerts]) !== opened, busy: saving || testing });');
@@ -378,8 +382,8 @@ test('Settings\' layers each take their Escape, and do what their own close does
     assert.equal(count(decl(read(S + 'quoting/QuoteTemplatesDetail.jsx'), 'NewTemplateModal'), 'onClick={requestClose}'), 3);
     has(S + 'salesProcess/BuyerPersonasDetail.jsx', 'BuyerPersonasDetail', '    const requestPersonaClose = useLocalLayer(!!editModal, { onClose: () => setEditModal(null), dirty: !!editModal && JSON.stringify(editModal.data) !== personaBaseRef.current });');
     has(S + 'salesProcess/IndustriesDetail.jsx', 'IndustriesDetail', "    useLocalLayer(openIndKebab !== null && !!kebabPos, { onClose: () => setOpenIndKebab(null), place: 'tabPopover' });");
-    has(S + 'dispatch/DispatchSkillsDetail.jsx', 'DispatchSkillsDetail', '    useLocalLayer(!!(licMenu && licMenu.rect), { onClose: () => setLicMenu(null) });');
-    has(S + 'dispatch/DispatchJobTemplatesDetail.jsx', 'DispatchJobTemplatesDetail', '    useLocalLayer(!!(tmplMenu && tmplMenu.rect), { onClose: () => setTmplMenu(null) });');
+    has(S + 'dispatch/DispatchSkillsDetail.jsx', 'DispatchSkillsDetail', '<AnchoredMenu anchor={licMenu.at} align="right" onClose={()=>setLicMenu(null)}');
+    has(S + 'dispatch/DispatchJobTemplatesDetail.jsx', 'DispatchJobTemplatesDetail', '<AnchoredMenu anchor={tmplMenu.at} align="right" onClose={()=>setTmplMenu(null)}');
 });
 
 test('the secrets shown once close only by "I\'ve stored it" (Q2, §0.232): Escape, the backdrop and × do nothing at the reveal, nor while the secret is made', () => {
@@ -444,12 +448,7 @@ test('batch 4 (§0.233): the document picker at its place, portaled; the people 
     for (const under of ['uploadRail', 'documentRail', 'accountRail', 'contactRail', 'draggable']) assert.ok(names.includes('docPicker') && names.indexOf('docPicker') < names.indexOf(under), `docPicker above ${under}`);
     for (const over of ['tabPopover', 'leaveGuard', 'confirm']) assert.ok(names.includes(over) && names.indexOf('docPicker') > names.indexOf(over), `docPicker under ${over}`);
     const pc = decl(read('src/components/documents/atoms.jsx'), 'PeopleChooser');
-    assert.ok(pc.includes("    useLocalLayer(open && !!pos, { onClose: () => setOpen(false), place: 'tabPopover' });"), 'Escape closes the list alone — it closed the whole rail');
-    assert.ok(pc.includes('{open && pos && createPortal(') && pc.includes("<div ref={listRef} style={{ position: 'fixed', left: pos.left, width: pos.width, bottom: pos.bottom,") && pc.includes('zIndex: 12000,'), 'portaled at 12000, above the rail, from the field\'s rect');
-    assert.ok(pc.includes('onChange={(e) => { setQuery(e.target.value); show(!!searchKey(e.target.value)); }}') && pc.includes('onFocus={() => show(!!searchKey(query))}') && pc.includes('<input ref={fieldRef} '), 'placed from the field each time it opens');
-    assert.ok(pc.includes("setPos(r ? { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 3 } : null);") && pc.includes('setOpen(!!r);'), 'above the field, as it drew');
-    assert.ok(pc.includes('const close = (e) => { if (e && e.target instanceof Node && listRef.current && listRef.current.contains(e.target)) return; setOpen(false); };'), 'a scroll or a resize closes it, not a scroll inside it; a resize\'s target is the window (§0.212)');
-    assert.ok(pc.includes("window.addEventListener('scroll', close, true);") && pc.includes("window.addEventListener('resize', close);") && pc.includes("return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };"), 'attached while open, removed on close');
+    assert.ok(pc.includes('<AnchoredMenu anchor={fieldRef.current} onClose={() => setOpen(false)}'), 'the app\'s one menu, hung from the field: above the rail, Escape closes the list alone');
 });
 
 test('every inline Escape in src leaves a marked one alone (§0.233) — the search boxes, the call cell, the deal window\'s mentions', () => {
@@ -600,7 +599,7 @@ const registers = (src, layerHooks = new Set()) => {
         const name = topName(top);
         if (!name) continue;
         const body = src.slice(top.start, top.end);
-        out.set(name, /useLocalLayer\(/.test(body) || (!!viaHook && viaHook.test(body)) || (/useEscapeLayer\(/.test(body) && /escapeBlocked\('/.test(body)));
+        out.set(name, /useLocalLayer\(|<AnchoredMenu[\s>]/.test(body) || (!!viaHook && viaHook.test(body)) || (/useEscapeLayer\(/.test(body) && /escapeBlocked\('/.test(body)));
     }
     return out;
 };
@@ -625,8 +624,6 @@ const FRAMES = [
 
 // A listener whose layer registers in another component of the file.
 const SERVES = [
-    { file: 'src/Tabs/ContactsTab.jsx', decl: 'ContactsTab', text: "document.addEventListener('mousedown', close);", layer: 'RowActionMenu (the list view\'s row menu): the close on an outside click lives with the list' },
-    { file: 'src/Tabs/ContactsTab.jsx', decl: 'CompanyTwoPane', text: "document.addEventListener('mousedown', close);", layer: 'RowActionMenu (the Company view\'s row menu)' },
     { file: 'src/Tabs/ReportsTab.jsx', decl: 'EntitySelector', text: "<div style={{ position:'absolute', top:'100%', left:0, right:0, marginTop:3, zIndex:200, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, boxShadow:'0 8px 24px rgba(42,38,34,0.12)', overflow:'hidden', maxHeight:260, display:'flex', flexDirection:'column' }}>", layer: 'ActivityHistoryTab registers the account and contact pickers it draws (accOpen, conOpen)' },
 ];
 // Hits that are not a layer over the page.
@@ -669,12 +666,10 @@ test('THE GUARD: every layer under the tabs takes its Escape in the order, or is
     assert.ok(files.length > 85, `the walk sees the tabs (${files.length})`);
     assert.ok(files.includes('src/components/ui/TimeDropdown.jsx'), 'and follows their imports (the time picker)');
     const classes = fixedClasses();
-    assert.ok(classes.has('modal-overlay') && classes.has('lead-form-modal'), 'the classes index.css draws fixed, media queries too');
+    assert.ok(classes.has('lead-form-modal'), 'the classes index.css draws fixed, media queries too');
     const hooks = outsideHooks(files);
-    assert.ok(hooks.has('useRowMenu'), 'a hook that installs an outside-click listener');
     const hits = files.flatMap((f) => layerHits(f, read(f), classes, hooks));
     const layerHooks = layerHooksIn(files);
-    assert.ok(layerHooks.has('useRowMenu'), 'a hook that registers its menu (§0.232)');
     const reg = new Map(files.map((f) => [f, registers(read(f), layerHooks)]));
     const named = [...SERVES, ...NOT_A_LAYER, ...KNOWN];
     const frame = (h) => FRAMES.some((fr) => fr.file === h.file && fr.decl === h.decl);
@@ -706,6 +701,7 @@ test('THE GUARD: a popover draws at its place\'s z and outside the tabs; a tab\'
             if (appPlace) {
                 assert.ok(/createPortal\(/.test(body), `${f} [${name}]: a layer at an app place is portaled out of the tab`);
             } else if (popover) {
+                if (/<AnchoredMenu[\s>]/.test(body)) continue;   // it does both
                 assert.ok(/createPortal\(/.test(body), `${f} [${name}]: a popover is portaled out of the tab`);
                 assert.ok(/zIndex: ?12000\b/.test(body), `${f} [${name}]: at its place's 12000`);
             } else {

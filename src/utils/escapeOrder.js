@@ -10,12 +10,12 @@
 //
 // The order is the z-index each layer draws, highest first; at one z, the one later in
 // the page sits on top. The draggable windows (the deal and user modals, the imports, the
-// lost reason) share one place: each is raised when clicked (useDraggable), so their order
-// among themselves is the order they were clicked, and a z here is where they start.
+// lost reason) share one place: each stands over those opened before it (useDraggable), and
+// a z here is where their band starts.
 // A layer drawn inside .app-container — the header's panels — draws in that container's
 // stacking context, z-index 1: under every layer drawn outside it, whatever its own z
 // (state §0.187 — the meeting prep panel, drawn there, opened under the rails). Those
-// layers come last, the notes popover at 998 above the search results at 1199.
+// layers come last.
 // tests/escape-order.test.mjs keeps every app layer in this list, the list in z order,
 // and each z true to the file that draws it.
 //
@@ -33,9 +33,8 @@
 // lost-reason windows and the document layers kept a list of what sat above them — each
 // list missed a layer, and one Escape could close the lower layer, or two.
 export const ESCAPE_ORDER = [
-    ['coachingNote', 100100],    // .modal-overlay, later in ModalLayer than the three below
+    ['coachingNote', 100100],    // HouseDialog, later in ModalLayer than the two below
     ['blockedDelete', 100100],
-    ['prompt', 100100],
     ['confirm', 100100],
     ['followUp', 100050],        // the quick log's "add a follow-up?"
     ['leaveGuard', 99999],
@@ -53,13 +52,12 @@ export const ESCAPE_ORDER = [
     ['accountRail', 10999],      // later in ModalLayer than the contact rail
     ['contactRail', 10999],
     ['spiffClaim', 10100],
-    ['duePopup', 10001],
-    ['reminderPopup', 10000],    // later in ModalLayer than every draggable window
-    ['draggable', 10000],
+    ['duePopup', 10051],
+    ['reminderPopup', 10050],    // over every draggable window, however many are open (state §0.403)
+    ['draggable', 10000],        // the first window's; each over it two more (useDraggable)
     ['quickLog', 9990],
     ['leadModal', 9000],
     ['merge', 4000],
-    ['notes', 998],
     // inside .app-container, its z-index 1 — under every layer above (§0.187). A tab's layer
     // is drawn there at its own z; the header is sticky at 150, its own stacking context, so
     // its panels draw at 150 there whatever their own z (1199-1000, as each file draws them).

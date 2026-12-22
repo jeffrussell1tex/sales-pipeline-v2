@@ -160,7 +160,7 @@ export default function DocumentRail() {
     // library (the effect above), so a refused one leaves it open and the app's message
     // says why (state §0.181). It closed before the answer.
     const onDelete = () => {
-        showConfirm(`Delete "${doc.name}"? This removes the file and all its versions.`, () => {
+        showConfirm(`Delete "${doc.name}"? This removes the file and all its versions, and cannot be undone.`, () => {
             removeDocument && removeDocument(doc.id);
         });
     };

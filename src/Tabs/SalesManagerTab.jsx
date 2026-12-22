@@ -1206,7 +1206,7 @@ function TeamTab({ card, cardHdr, repStats, settings, qLabel, teamClosed, teamQu
                             </div>
                             {(isAdmin || n.authorId === currentUserId) && (
                                 <button title="Delete this note"
-                                    onClick={() => showConfirm('Delete this coaching note? The people it was addressed to will no longer see it.', async () => {
+                                    onClick={() => showConfirm('Delete this coaching note? The people it was addressed to will no longer see it. This cannot be undone.', async () => {
                                         const r = await deleteCoachingNote(n.id);
                                         say('team', `note:${n.id}`, r.ok ? null : noteNotDeleted(r));
                                     }, true)}

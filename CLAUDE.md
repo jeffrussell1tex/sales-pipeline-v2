@@ -385,6 +385,9 @@ One commit per verified batch; doc patch in the same commit.
 - An account's name is one live account's in its org (§0.378, guide §18b192; Jeff, 15 Dec, Q22 A, Q23 A; THE GUARD, tests/account-names.test.mjs): a create or a rename to a name another live account has — case and outer spaces aside (`accountNameKey`) — is a 409 `nameTaken` in words, nothing written, the account named with its id only to a caller who may open it; the write's batch opens with the name's lock and check (`accountNameStill`, _links.mjs); a standing pair, an Admin's restore, a blank name and a name kept as stored ask nothing; the imports wait for step 106.
 - An account edit sends only what changed (§0.379, guide §18b193; Jeff, 15 Dec, Q9 A; THE GUARD, tests/account-rail.test.mjs): the rail leaves out each field holding what it opened with (`untouchedAccountFields`, src/utils/accountForm.js), sends again one that went out on an answer that proved nothing, seeds its open and Discard alike (`accountSeedOf`); an account the list lacks is said and never sent, its rail one line, and Back stacks only a parent the list holds.
 - Two accounts of one name in a merge's words are told apart (§0.380, guide §18b194; Jeff, 15 Dec, Q24 A; THE GUARD, tests/merge-twins.test.mjs): the two merged by their cards' tags — the summary too (`summaryNames`) — any other by its level or place, twins by their owner's name now by id, else "1 of 2 of this name" by id (`namesApart`, src/utils/accountParent.js); the server reads its members only when it refuses, a failed read the numbers; the window the roster only once the team was read.
+- The badges on Tasks and the bell's deals are the member's own and the open pool by owner id (a Dispatcher's bell lists no deal); what was dismissed or read is kept by member and org (src/utils/alertMemory.js, src/utils/mentions.js); a task's reminder is set on its rail (§0.405, guide §18b219; THE GUARD, tests/bell-badges.test.mjs).
+- A menu that hangs from a button is `AnchoredMenu`, a small centred dialog `HouseDialog` (src/components/ui/); a second press on the button shuts it (§0.404, guide §18b218; THE GUARD, tests/anchored-menus.test.mjs).
+- The draggable windows stand in one band under the task popups; no shortcut acts under what is over the page; a confirm says truly whether a delete can be undone (§0.403, guide §18b217; THE GUARD, tests/behind-dialogs.test.mjs).
 - Which tabs a member has is `tabOpenTo` (src/utils/tabRule.js); App draws `tabHere(askedTab, …)`, worked out in the render, and `navigateTo` refuses a tab that is off in a press notice before anything closes; both navs are empty until the settings and the profile were read (§0.402, guide §18b216; THE GUARD, tests/tab-rule.test.mjs).
 - The profile panel's form holds only what was typed, over the row as stored (src/utils/profileForm.js); its time zone is saved quietly, once a page (§0.401, guide §18b215; THE GUARD, tests/profile-panel.test.mjs).
 - A list endpoint hands on `auth.code`; a load is said slow after 30 s with Try again, and a member whose access is off gets the page that says so; another member's sign-in remounts the app (PerMember.jsx) (§0.400, guide §18b214; THE GUARD, tests/app-shell.test.mjs).
@@ -752,7 +755,7 @@ One commit per verified batch; doc patch in the same commit.
   flex column one that can shrink (never `flex: 'none'`, a shrink of 0 or a
   min height), in
   a block one with a height or a max height of its own; a rounded textarea
-  sits in a clipping box with no border or radius of its own; `.modal` and
+  sits in a clipping box with no border or radius of its own; `HouseDialog` and
   `.table-container` clip, and each use holds a box that scrolls (guide
   §18b103, state §0.213; tests/rounded-scrollers.test.mjs). Under 6 px the
   corner stands.
@@ -765,10 +768,9 @@ One commit per verified batch; doc patch in the same commit.
   13 Oct "Let it close"); a second press
   sends nothing. The deal and lead windows ask "Discard changes?" (Discard /
   Keep editing) before dropping typed work, measured against what they opened
-  with (`useCloseRequest`). Among the draggable windows an Escape is the one
-  drawn on top's (`onTop` in useDraggable.js, over `topWindow` in
-  src/utils/draggableOrder.js), and a window opened
-  over another starts above it (THE GUARD, tests/window-closes.test.mjs).
+  with (`useCloseRequest`). Among the draggable windows the last opened
+  is on top and has the Escape (`onTop` in useDraggable.js)
+  (THE GUARD, tests/window-closes.test.mjs).
 - A task alert (a popup, the bell) interrupts only the member it is for:
   their own task or one nobody owns, by owner id, once the profile is known,
   from the active org's lists (`src/utils/taskAlerts.js`, guide §18b93).

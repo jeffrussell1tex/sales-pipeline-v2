@@ -13,10 +13,13 @@ import { unreadFor } from './utils/coachingNotes';
 import { todayLocal, daysSince, calendarDays, inDaysWords } from './utils/dateLocal';
 import { featureOn, dealScoreView, withDealScores } from './utils/dealScore.js';
 import { quarterOf, fiscalStartOf } from './utils/quarters';
-import { reminderStep, dueStep, taskBellEntries } from './utils/taskAlerts.js';
+import { reminderStep, dueStep, taskBellEntries, bellDealsOf, overdueTaskCount, dueKey, reminderKey } from './utils/taskAlerts.js';
+import { unreadMentions, lastNoteAt, mentionEntries } from './utils/mentions.js';
+import { keepPopups, keptPopups, keepMentionsRead, keptMentionsRead } from './utils/alertMemory.js';
+import TasksBadges from './components/ui/TasksBadges.jsx';
 import { isDispatcher, isTechnician, canUseDispatch } from './utils/roles.js';
 import { tabHere, tabClosedWords, landsOnDispatch, TECH_DISPATCH_OFF } from './utils/tabRule.js';
-import { slicedTo, pendingMoveOf, arrivalOf, sliceSeedOf } from './utils/viewingSlice.js';
+import { pendingMoveOf, arrivalOf, sliceSeedOf } from './utils/viewingSlice.js';
 import { initialOpportunities, productOptions } from './utils/constants';
 import { orgStages } from './utils/stages.js';
 import { useSettings } from './hooks/useSettings';
@@ -202,7 +205,7 @@ function App() {
         expandedAccounts, setExpandedAccounts, expandedIndustry, setExpandedIndustry,
         accountsSortDir, setAccountsSortDir, accountsViewMode, setAccountsViewMode, selectedAccounts, setSelectedAccounts,
         contactsSortBy, setContactsSortBy, selectedContacts, setSelectedContacts,
-        feedFilter, setFeedFilter, feedLastRead, setFeedLastRead,
+        feedFilter, setFeedFilter, mentionsRead, setMentionsRead,
         pipelineSortField, setPipelineSortField, pipelineSortDir, setPipelineSortDir,
         quotaForecastFilter, setQuotaForecastFilter, commissionsFilter, setCommissionsFilter,
         reportOppSortField, setReportOppSortField, reportOppSortDir, setReportOppSortDir,
@@ -288,9 +291,9 @@ function App() {
         editingActivity, setEditingActivity, activityInitialContext, setActivityInitialContext,
         lastCreatedRepId, setLastCreatedRepId,
         newContactSeed, setNewContactSeed, madeContact, setMadeContact,
-        confirmModal, setConfirmModal, promptModal, setPromptModal, coachingNoteModal, setCoachingNoteModal, blockedDeleteModal, setBlockedDeleteModal, lostReasonModal, setLostReasonModal,
+        confirmModal, setConfirmModal, coachingNoteModal, setCoachingNoteModal, blockedDeleteModal, setBlockedDeleteModal, lostReasonModal, setLostReasonModal,
         wonReasonAsk, setWonReasonAsk,
-        notesPopover, setNotesPopover, undoToast, setUndoToast, pressNotices, setPressNotices,
+        undoToast, setUndoToast, pressNotices, setPressNotices,
         taskReminderPopup, setTaskReminderPopup,
         taskReminderSnoozeH, setTaskReminderSnoozeH, taskReminderSnoozeM, setTaskReminderSnoozeM,
         taskDuePopup, setTaskDuePopup, taskDueQueue, setTaskDueQueue,
@@ -506,12 +509,6 @@ function App() {
         setConfirmModal({ message, onConfirm, danger, labels });
     };
 
-    // The app's own prompt dialog: a titled text field with Cancel / submit. onSubmit
-    // receives the trimmed value; an empty value never submits.
-    const showPrompt = ({ title, label = '', help = '', placeholder = '', initial = '', submitLabel = 'Save' }, onSubmit) => {
-        setPromptModal({ title, label, help, placeholder, initial, submitLabel, value: initial, onSubmit });
-    };
-
     // The coaching-note dialog (state §0.82); rendered by CoachingNoteDialogHost in ModalLayer.
     // Opened bare from "+ Add coaching note", or with { recipientIds } from a
     // rep's Coach button (state §0.84) — the dialog pre-ticks those reps. The
@@ -678,11 +675,9 @@ loadMyProfile(organization?.id || null);
                     // The coaching note and the draggable windows — the deal and user windows, the imports, the lost
                     // reason — take their own (state §0.252): App closed the coaching note, and the deal and user
                     // windows, while their saves were out, and the deal window under "+ New Rep"'s user window.
-                    case 'prompt': setPromptModal(null); return;
                     case 'confirm': setConfirmModal(null); return;
                     case 'activityDetail': setViewingActivity(null); return;
                     case 'shortcuts': setShowShortcuts(false); return;
-                    case 'notes': setNotesPopover(null); return;
                     case 'search': setShowSearchResults(false); setGlobalSearch(''); return;
                     case 'profile': setShowProfilePanel(false); return;
                     case 'notifications': setShowNotifications(false); return;
@@ -708,11 +703,15 @@ loadMyProfile(organization?.id || null);
 
             if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
                 e.preventDefault();
+                // Not under what is drawn over the list (the leave guard, a confirm, a document): it opened there unseen.
+                if (layersAbove('shortcuts', layersNow())) return;
                 setShowShortcuts(v => !v);
                 return;
             }
 
             if (anyModalOpen) return;
+            // A plain key alone: Ctrl+C opened a new contact in place of copying, Ctrl+A a new account.
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
 
             switch (e.key) {
                 case 'n': case 'N':
@@ -761,14 +760,13 @@ loadMyProfile(organization?.id || null);
                     }
                     break;
                 case '/':
-                    if (!e.metaKey && !e.ctrlKey && !['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) {
+                    if (!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) {
                         e.preventDefault();
                         setShowSearchResults(false);
                         setTimeout(() => { const el = document.querySelector('.global-search-input'); if (el) { el.focus(); el.select(); } }, 50);
                     }
                     break;
                 case 'f': case 'F':
-                    if (e.metaKey || e.ctrlKey) return; // let browser search through
                     e.preventDefault();
                     setShowSearchResults(false);
                     setTimeout(() => { const el = document.querySelector('.global-search-input'); if (el) { el.focus(); el.select(); } }, 50);
@@ -779,7 +777,7 @@ loadMyProfile(organization?.id || null);
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
     }, [showActivityModal, viewingActivity, lostReasonModal,
-        confirmModal, promptModal, coachingNoteModal, notesPopover, undoToast, showNotifications, showSearchResults, showShortcuts]);
+        confirmModal, coachingNoteModal, undoToast, showNotifications, showSearchResults, showShortcuts]);
 
 
 
@@ -936,6 +934,9 @@ loadMyProfile(organization?.id || null);
     const visibleContacts = (contacts || []).filter(c => isRepVisible(c.assignedRep));
     // The tasks the caller may see — never through the Viewing slice, which the Tasks tab applies itself (state §0.354).
     const visibleTasks = (tasks || []).filter(t => isRepVisible(t.assignedTo));
+    // The Tasks tab's two counts, the desktop header's and the phone's alike (state §0.405; Jeff, 15 Dec, Q44 A).
+    const overdueCount = overdueTaskCount(visibleTasks, { today: todayLocal(), me: currentUserId, org: activeOrgId, slice: viewingRep });
+    const myMentions = unreadMentions(opportunities, { me: currentUserId, name: currentUser, org: activeOrgId, read: mentionsRead });   // the bell's too
 
     const totalRevenue = visibleOpportunities.reduce((sum, opp) => sum + (parseFloat(opp.arr) || 0), 0);
     const activeOpps = visibleOpportunities.length;
@@ -1004,6 +1005,29 @@ loadMyProfile(organization?.id || null);
         quotesDeepLinkOppId, setQuotesDeepLinkOppId,
     } = useQuotes(_deps);
 
+    // What this browser kept of the member's alerts (state §0.405; Q46 A): taken as their profile lands, kept as it changes. A
+    // reminder still open or waiting its turn is kept as a snooze run out — a reload shows it again.
+    const takeKeptAlerts = (org, me) => {
+        setMentionsRead(keptMentionsRead(me));
+        const kept = keptPopups(clerkUser?.id, org);
+        if (!kept) return;
+        setDismissedDueTodayAlerts(kept.dismissed || []); setSnoozedDueAlerts(kept.snoozed || {});
+        setDismissedReminders(kept.fired || []); setSnoozedReminders(kept.back || {});
+    };
+    React.useEffect(() => {
+        if (!roleKnown) return;
+        const waiting = [taskReminderPopup, ...taskReminderQueue].filter(Boolean).map(t => [reminderKey(t), 0]);
+        keepPopups(clerkUser?.id, activeOrgId, { dismissed: dismissedDueTodayAlerts, snoozed: snoozedDueAlerts, fired: dismissedReminders,
+            back: { ...snoozedReminders, ...Object.fromEntries(waiting) } });
+    }, [roleKnown, clerkUser?.id, activeOrgId, dismissedDueTodayAlerts, snoozedDueAlerts, dismissedReminders, snoozedReminders, taskReminderPopup, taskReminderQueue]);
+    // A deal opened reads its notes, and with them its mentions (src/utils/mentions.js).
+    React.useEffect(() => {
+        const at = showModal ? lastNoteAt(editingOpp) : '';
+        if (!currentUserId || at <= (mentionsRead[editingOpp?.id] || '')) return;
+        const read = { ...mentionsRead, [editingOpp.id]: at };
+        setMentionsRead(read); keepMentionsRead(currentUserId, read);
+    }, [showModal, editingOpp, currentUserId, mentionsRead, setMentionsRead]);
+
     // Load the current user's own profile (notification prefs, etc.) — and with it the
     // caller's role in THIS org (state §0.163). An answer for an org the user has
     // since switched away from is dropped, not shown as this org's (§18b55) — asked as a list's
@@ -1032,6 +1056,7 @@ loadMyProfile(organization?.id || null);
                 if (data?.user) {
                     setMyProfile(data.user);
                     setMyProfileOrgId(meOrgId);
+                    takeKeptAlerts(meOrgId, data.user.id);   // with the profile, so no checker runs between the two
                 }
                 say({ type: 'ok' });
             })
@@ -1395,13 +1420,15 @@ loadMyProfile(organization?.id || null);
             // The lists on screen are this org's (state §0.200): after a sign-out or a switch to
             // no org the last org's lists stay loaded, and a bell made from them showed in the next
             // org's header. activeOrgId is this render's and stays OUT of the deps — see the
-            // reminder checker below; its task entries ask each row's org, its deal and coaching
-            // entries do not (OPEN_ITEMS §4.5).
+            // reminder checker below; each entry asks its row's org.
             if (!listsOnScreen(activeOrgId)) { setNotifications(prev => (prev.length ? [] : prev)); return; }
             const newNotifications = [];
             const now = new Date();
             
-            opportunities.forEach(opp => {
+            newNotifications.push(...mentionEntries(myMentions));   // first: an Admin's deals can be a long list
+
+            // Whose deals alert whom (Q45 A; taskAlerts.js bellDealsOf).
+            bellDealsOf(visibleAllPipelines, { role: userRole, me: currentUserId, org: activeOrgId }).forEach(opp => {
                 // Stale deal alerts
                 const oppActivities = activities.filter(a => a.opportunityId === opp.id);
                 if (oppActivities.length > 0) {
@@ -1450,7 +1477,7 @@ loadMyProfile(organization?.id || null);
             newNotifications.push(...taskBellEntries(tasks, { now, me: currentUserId, org: activeOrgId }));
             
             // Coaching notes addressed to me that I have not read (state §0.82).
-            for (const n of unreadFor(coachingNotes, currentUserId, myProfile?.teamId || null)) {
+            for (const n of unreadFor(coachingNotes.filter(n => n.orgId === activeOrgId), currentUserId, myProfile?.teamId || null)) {
                 newNotifications.push({
                     id: `coach-${n.id}`,
                     type: 'info',
@@ -1466,7 +1493,7 @@ loadMyProfile(organization?.id || null);
         const interval = setInterval(generateNotifications, 60000); // Check every minute
         
         return () => clearInterval(interval);
-    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile]);
+    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);
 
     // Task reminder popup checker. A reminder interrupts only the member it is for — their own task
     // or one nobody owns, the profile known — and only from the active org's list (state §0.200).
@@ -1561,7 +1588,7 @@ loadMyProfile(organization?.id || null);
     // one back with its chime. The due-task reminder open at the crash counts as
     // seen — it may be what crashed, and the checker would open it again.
     const closeLayersAfterCrash = () => {
-        if (taskDuePopup) setDismissedDueTodayAlerts(prev => prev.includes(taskDuePopup.id) ? prev : [...prev, taskDuePopup.id]);
+        if (taskDuePopup) setDismissedDueTodayAlerts(prev => prev.includes(dueKey(taskDuePopup)) ? prev : [...prev, dueKey(taskDuePopup)]);
         modalState.closeLayers();
     };
 
@@ -1587,7 +1614,11 @@ loadMyProfile(organization?.id || null);
     // (state lives in useQuotes, exposed via AppContext)
 
     // ── Settings nav guard — must be before ALL early returns ──────────────
-    const [settingsDirty, setSettingsDirty] = React.useState(false);
+    // Whether the page holds an unsaved edit: asked from the ref, at the press — a press before App drew again after the
+    // edit read the last render's, and left unasked. The state only draws App again (the guard's canSave is read then).
+    const settingsDirtyRef = React.useRef(false);
+    const [, drawDirty] = React.useState(false);
+    const setSettingsDirty = React.useCallback((dirty) => { settingsDirtyRef.current = !!dirty; drawDirty(!!dirty); }, []);
     const [pendingNavTab, setPendingNavTab] = React.useState(null);
     const [showNavGuard, setShowNavGuard]   = React.useState(false);
     const [navGuardSaving, setNavGuardSaving] = React.useState(false);
@@ -1611,7 +1642,7 @@ loadMyProfile(organization?.id || null);
             showModal || showActivityModal || showUserModal || showShortcuts || showProfilePanel ||
             showCsvImportModal || showLeadImportModal || showLeadModal ||
             showSpiffClaimModal ||
-            confirmModal || promptModal || coachingNoteModal || blockedDeleteModal || lostReasonModal || wonReasonAsk ||
+            confirmModal || coachingNoteModal || blockedDeleteModal || lostReasonModal || wonReasonAsk ||
             viewingActivity ||
             meetingPrepOpen || logFromCalOpen || showCalConfig ||
             quickLogOpen || showNavGuard
@@ -1622,7 +1653,7 @@ loadMyProfile(organization?.id || null);
         showModal, showActivityModal, showUserModal, showShortcuts, showProfilePanel,
         showCsvImportModal, showLeadImportModal, showLeadModal,
         showSpiffClaimModal,
-        confirmModal, blockedDeleteModal, lostReasonModal, wonReasonAsk,
+        confirmModal, coachingNoteModal, blockedDeleteModal, lostReasonModal, wonReasonAsk,
         viewingActivity,
         meetingPrepOpen, logFromCalOpen, showCalConfig,
         quickLogOpen, showNavGuard,
@@ -1651,7 +1682,7 @@ loadMyProfile(organization?.id || null);
         const closed = tabClosedRef.current(tab);
         if (closed) { setPressNotices(list => (list.some(n => n.words === closed) ? list : [...list, pressNoticeOf('Not opened', closed)])); return false; }
         const move = pendingMoveOf(tab, opts, requestOrg());
-        if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirty && tab !== activeTab) {
+        if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirtyRef.current && tab !== activeTab) {
             setPendingNavTab(move);
             setNavGuardFailed(false);
             setShowNavGuard(true);
@@ -1659,7 +1690,7 @@ loadMyProfile(organization?.id || null);
         }
         arrive(move);
         return true;
-    }, [activeTab, settingsDirty, arrive]);
+    }, [activeTab, arrive]);
     navigateToRef.current = navigateTo;
     sliceNowRef.current = { rep: viewingRep, tab: activeTab };
 
@@ -1672,7 +1703,7 @@ loadMyProfile(organization?.id || null);
         mergeModal, contactMergeModal, viewingActivity, quickLogOpen, meetingPrepOpen, meetingPrepEvent, showLeadModal, showLeadImportModal, documentRailId, showUploadRail });
     const openLayers = {
         recordWait: recordWait.length > 0,
-        coachingNote: !!coachingNoteModal, blockedDelete: !!blockedDeleteModal, prompt: !!promptModal, confirm: !!confirmModal,
+        coachingNote: !!coachingNoteModal, blockedDelete: !!blockedDeleteModal, confirm: !!confirmModal,
         followUp: !!followUpPrompt, leaveGuard: showNavGuard,
         linkPicker: showDocLinkPicker, uploadRail: showUploadRail, documentRail: !!documentRailId,
         activityDetail: !!viewingActivity, taskRail: !!taskRailId, activityRail: !!showActivityModal,
@@ -1681,7 +1712,7 @@ loadMyProfile(organization?.id || null);
         draggable: !!(showModal || showUserModal || lostReasonModal || wonReasonAsk || showCsvImportModal || showLeadImportModal),
         shortcuts: showShortcuts, quickLog: quickLogOpen, meetingPrep: !!(meetingPrepOpen && meetingPrepEvent),
         leadModal: showLeadModal, merge: !!(mergeModal || contactMergeModal),
-        search: showSearchResults, profile: showProfilePanel, notifications: showNotifications, notes: !!notesPopover,
+        search: showSearchResults, profile: showProfilePanel, notifications: showNotifications,
         tabPopover: !!tabPlaces.tabPopover, tabLayer: !!tabPlaces.tabLayer, docPicker: !!tabPlaces.docPicker,
     };
     openLayersRef.current = openLayers;
@@ -1842,7 +1873,7 @@ loadMyProfile(organization?.id || null);
         // Data
         settings, setSettings,
         activeOrgId,   // the signed-in org, or null — a mount-time load keys on it (§0.125; the Settings feed and counts since §0.148)
-        settingsDirty, setSettingsDirty, settingsSaveRef,
+        settingsDirtyRef, setSettingsDirty, settingsSaveRef,
         settingsOrgId,   // whose settings are in state (§0.162)
         opportunities, setOpportunities,
         accounts, setAccounts,
@@ -1884,7 +1915,6 @@ loadMyProfile(organization?.id || null);
         dealScoreOf, isFeatureEnabled, adoptDealScores,
         exportToCSV,
         showConfirm,
-        showPrompt,
         showCoachingNote,
         coachingNotes, coachingNotesError, addCoachingNote, markCoachingNoteRead, deleteCoachingNote,
         softDelete,
@@ -2012,12 +2042,10 @@ loadMyProfile(organization?.id || null);
         spiffClaimContext, setSpiffClaimContext,
         spiffPairsHeld, setSpiffPairsHeld,
         confirmModal, setConfirmModal,
-        promptModal, setPromptModal,
         coachingNoteModal, setCoachingNoteModal,
         blockedDeleteModal, setBlockedDeleteModal,
         lostReasonModal, setLostReasonModal,
         wonReasonAsk, askWonReason, answerWonReason,   // the Closed Won reason (state §0.386)
-        notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices,
         showNavGuard,   // a notice's Show is held while the leave guard asks (state §0.387)
@@ -2041,7 +2069,6 @@ loadMyProfile(organization?.id || null);
         quickLogContactResults, setQuickLogContactResults,
         // Tab UI state (persists across tab switches)
         feedFilter, setFeedFilter,
-        feedLastRead, setFeedLastRead,
         expandedAccounts, setExpandedAccounts,
         accountsSortDir, setAccountsSortDir,
         accountsViewMode, setAccountsViewMode,
@@ -2071,6 +2098,8 @@ loadMyProfile(organization?.id || null);
                 myProfile={myProfile}
                 setMyProfile={setMyProfile}
                 notifications={notifications}
+                overdueTaskCount={overdueCount}
+                mentionCount={myMentions.length}
                 showNotifications={showNotifications}
                 setShowNotifications={setShowNotifications}
                 showShortcuts={showShortcuts}
@@ -2119,23 +2148,7 @@ loadMyProfile(organization?.id || null);
                     style={{ position: 'relative' }}
                 >
                     TASKS
-                    {(() => {
-                        const now = new Date(); now.setHours(0,0,0,0);
-                        // The Tasks tab's badge counts what the tab shows: under the Viewing slice the rep's own (§0.354;
-                        // Jeff, 14 Dec: "Follow the slice").
-                        const overdueCount = slicedTo(visibleTasks, viewingRep, activeOrgId).filter(t => {
-                            const s = t.status || (t.completed ? 'Completed' : 'Open');
-                            return (s === 'Open' || s === 'In-Process') && t.dueDate && new Date(t.dueDate + 'T12:00:00') < now;
-                        }).length;
-                        return overdueCount > 0 ? (
-                            <span style={{ position: 'absolute', top: '3px', right: '3px', background: T.danger, color: T.surface, borderRadius: '999px', fontSize: '0.5rem', fontWeight: '800', minWidth: '14px', height: '14px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1 }}>
-                                {overdueCount > 99 ? '99+' : overdueCount}
-                            </span>
-                        ) : null;
-                    })()}
-                    {(opportunities || []).reduce((acc, opp) => acc + (opp.comments || []).filter(c => c.timestamp > feedLastRead && c.author !== currentUser && (c.mentions || []).includes(currentUser)).length, 0) > 0 && (
-                        <span style={{ position: 'absolute', top: '4px', right: '4px', background: T.danger, color: T.surface, borderRadius: '999px', fontSize: '0.5rem', fontWeight: '800', minWidth: '13px', height: '13px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 2px', lineHeight: 1 }}>!</span>
-                    )}
+                    <TasksBadges overdue={overdueCount} mentions={myMentions.length} />
                 </button>
                 <button 
                     className={`nav-tab ${activeTab === 'accounts' ? 'active' : ''}`}

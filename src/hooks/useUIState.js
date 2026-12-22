@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useOrgBoundState, resetAllOf } from './useOrgBoundState';
-import { safeStorage } from '../utils/storage';
 
 export function useUIState() {
     // The values below that hold a record, an id, a name or a form belong to the
@@ -45,9 +44,7 @@ export function useUIState() {
     const [contactsSortBy, setContactsSortBy] = useState('lastName');
     const [selectedContacts, setSelectedContacts] = useOrgBoundState(resets, []);
     const [feedFilter, setFeedFilter] = useState('all');
-    const [feedLastRead, setFeedLastRead] = useState(() => {
-        try { return safeStorage.getItem('feedLastRead') || new Date(0).toISOString(); } catch(e) { return new Date(0).toISOString(); }
-    });
+    const [mentionsRead, setMentionsRead] = useOrgBoundState(resets, {});   // { [dealId]: the latest of its notes read } (src/utils/mentions.js)
 
     // Pipeline/reports sort
     const [pipelineSortField, setPipelineSortField] = useState('closeDate');
@@ -104,7 +101,7 @@ export function useUIState() {
         contactsSortBy, setContactsSortBy,
         selectedContacts, setSelectedContacts,
         feedFilter, setFeedFilter,
-        feedLastRead, setFeedLastRead,
+        mentionsRead, setMentionsRead,
         pipelineSortField, setPipelineSortField,
         pipelineSortDir, setPipelineSortDir,
         quotaForecastFilter, setQuotaForecastFilter,

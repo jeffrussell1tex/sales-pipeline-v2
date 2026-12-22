@@ -4,14 +4,17 @@
 // scrollbar to fit it — the lead score's "Why this score" card did both inside
 // the Triage rows (Call today / Needs first touch / Working scroll sideways).
 // Below the trigger when the height fits the viewport, above it otherwise;
-// left-aligned to the trigger and kept `margin` px inside the viewport.
+// left-aligned to the trigger (its right edge under `align: 'right'`, for a row's ⋯) and kept `margin` px inside the viewport.
 // Pure: the viewport is injectable, so the arithmetic is unit-tested.
-export function popoverPlacement(rect, { width, height, gap = 6, margin = 8, viewport } = {}) {
+export function popoverPlacement(rect, { width, height, gap = 6, margin = 8, align = 'left', viewport } = {}) {
     const vw = viewport?.width  ?? (typeof window !== 'undefined' ? window.innerWidth  : 0);
     const vh = viewport?.height ?? (typeof window !== 'undefined' ? window.innerHeight : 0);
-    const r = rect || { top: 0, bottom: 0, left: 0, right: 0 };
-    const left = Math.max(margin, Math.min(r.left, vw - width - margin));
-    const below = r.bottom + gap + height <= vh;
+    const b = rect || { top: 0, bottom: 0, left: 0, right: 0 };
+    // A button scrolled off the screen: its menu stops at the edge it left by.
+    const held = (y) => Math.max(0, Math.min(y, vh));
+    const r = { left: b.left, right: b.right, top: held(b.top), bottom: held(b.bottom) };
+    const left = Math.max(margin, Math.min(align === 'right' ? r.right - width : r.left, vw - width - margin));
+    const below = r.bottom + gap + height <= vh - margin;
     if (below) return { left, top: r.bottom + gap };
     const above = r.top - gap - height >= margin;
     if (above) return { left, bottom: vh - r.top + gap };

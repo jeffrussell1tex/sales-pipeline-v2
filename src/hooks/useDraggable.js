@@ -1,5 +1,4 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { topWindow } from '../utils/draggableOrder';
 
 /**
  * useDraggable — drag-to-move hook for modals and panels.
@@ -34,58 +33,35 @@ export const keptOnScreen = (pos, { w, h }, screen) => {
     return { x: Math.max(edge, Math.min(pos.x, screen.innerWidth - fit.w - edge)), y: Math.max(edge, Math.min(pos.y, screen.innerHeight - fit.h - edge)) };
 };
 
-let _globalZ = 10000;
-function nextZ() { return ++_globalZ; }
+// The draggable windows' band, on every screen (state §0.403; Jeff, 15 Dec, Q43 A: always under the task popups, 10050).
+// The windows open now, each by its own setZIndex, in the order opened: each stands two above the one under it, its click
+// catcher on the step between, so no press reaches a window under another. The last is on top: the one an Escape is for.
+const WINDOW_Z = 10000;
+let openWindows = [];
+const stackWindows = (list) => { openWindows = list; list.forEach((setZ, i) => setZ(WINDOW_Z + 2 * i)); };
 
-// The draggable windows open now, each by its container (state §0.252): an Escape is the one drawn on top's —
-// highest z, else later in the page (src/utils/draggableOrder.js) — read at key time, never a render's copy: a
-// press on another window's header raises it without rendering this one.
-const OPEN_WINDOWS = new Set();
-const zOf = (el) => {
-    const z = Number(el.style && el.style.zIndex);
-    return Number.isFinite(z) ? z : 0;
-};
-const follows = (a, b) => !!(b.compareDocumentPosition(a) & 4);   // Node.DOCUMENT_POSITION_FOLLOWING
-export function windowOnTop(containerRef) {
-    const el = containerRef && containerRef.current;
-    if (!el) return false;
-    const open = [...OPEN_WINDOWS].map((r) => r.current).filter((e) => e && e.isConnected).map((e) => ({ el: e, z: zOf(e) }));
-    return topWindow(open, follows) === el;
-}
-
-function isMobileViewport() {
-    return window.innerWidth <= 640;
-}
+// Whether a box that scrolls on this axis has room left the way the finger moves.
+const hasRoom = (overflow, by, at, most) => (overflow === 'auto' || overflow === 'scroll') && ((by < 0 && at < most - 1) || (by > 0 && at > 0));
 
 export function useDraggable({ transparent = false } = {}) {
     const [pos, setPos]               = useState(null);
-    const [zIndex, setZIndex]         = useState(10000);
+    const [zIndex, setZIndex]         = useState(WINDOW_Z);
     const [isDragging, setIsDragging] = useState(false);
-    const [mobile, setMobile]         = useState(() => isMobileViewport());
-    const [openedOver, setOpenedOver] = useState(false);   // opened while another window was open (state §0.386)
     const dragging     = useRef(false);
     const dragState    = useRef({ startClient: { x: 0, y: 0 }, startPos: { x: 0, y: 0 } });
     const containerRef = useRef(null);
     const posRef       = useRef(null);
 
-    // This window among the draggables open (state §0.252), while it is mounted; `onTop` asks, at key time, whether
-    // it is the one drawn on top — the one an Escape is for.
+    // Opened over every window open (state §0.252, §0.386), and out of the stack once closed; `onTop` is asked at key time.
     useEffect(() => {
-        // A window opened while another is open starts above it: every window started at 10000, so one opened after
-        // another was raised (its header pressed) drew under it — "+ New Rep"'s user window, under its deal window.
-        if (OPEN_WINDOWS.size > 0) setZIndex(nextZ());
-        // On a phone too (state §0.386): every window stood at one z there, so one opened over another drew in page
-        // order — the Closed Won reason under the deal window's taps, which sent a second move.
-        if (OPEN_WINDOWS.size > 0) setOpenedOver(true);
-        OPEN_WINDOWS.add(containerRef);
-        return () => { OPEN_WINDOWS.delete(containerRef); };
+        stackWindows([...openWindows, setZIndex]);
+        return () => stackWindows(openWindows.filter((w) => w !== setZIndex));
     }, []);
-    const onTop = useCallback(() => windowOnTop(containerRef), []);
+    const onTop = useCallback(() => openWindows[openWindows.length - 1] === setZIndex, []);
 
     // Track viewport resize (e.g. device rotation)
     useEffect(() => {
         const onResize = () => {
-            setMobile(isMobileViewport());
             const el = containerRef.current;
             if (el && !dragging.current) setPos((p) => p && keptOnScreen(p, { w: el.offsetWidth, h: el.offsetHeight }, theScreen()));
         };
@@ -100,38 +76,24 @@ export function useDraggable({ transparent = false } = {}) {
     useEffect(() => {
         const el = containerRef.current;
         if (!el) return;
+        let x = 0, y = 0;   // where the finger came down
 
         const onTouchMove = (e) => {
             // If a drag is in progress from the handle, always block page scroll
             if (dragging.current) { e.preventDefault(); return; }
 
-            let node = e.target;
-            while (node && node !== el) {
-                const style    = window.getComputedStyle(node);
-                const overflow = style.overflowY;
-                if (overflow === 'auto' || overflow === 'scroll') {
-                    const atTop    = node.scrollTop === 0;
-                    const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
-                    const delta    = e.touches[0].clientY - (node._touchStartY || e.touches[0].clientY);
-                    const goingDown = delta < 0;
-                    const goingUp   = delta > 0;
-                    if ((goingDown && !atBottom) || (goingUp && !atTop)) return;
-                }
-                node = node.parentNode;
+            const dx = e.touches[0].clientX - x, dy = e.touches[0].clientY - y;
+            for (let node = e.target; node && node !== el; node = node.parentNode) {
+                const style = window.getComputedStyle(node);
+                if (hasRoom(style.overflowY, dy, node.scrollTop, node.scrollHeight - node.clientHeight)) return;
+                // A wide table's, only when the finger moves more across than down (state §0.403): a slant at the end of
+                // a list would else scroll the page behind.
+                if (Math.abs(dx) > Math.abs(dy) && hasRoom(style.overflowX, dx, node.scrollLeft, node.scrollWidth - node.clientWidth)) return;
             }
             e.preventDefault();
         };
 
-        const onTouchStart = (e) => {
-            let node = e.target;
-            while (node && node !== el) {
-                const style = window.getComputedStyle(node);
-                if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
-                    node._touchStartY = e.touches[0].clientY;
-                }
-                node = node.parentNode;
-            }
-        };
+        const onTouchStart = (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY; };
 
         el.addEventListener('touchmove',  onTouchMove,  { passive: false });
         el.addEventListener('touchstart', onTouchStart, { passive: true  });
@@ -171,11 +133,8 @@ export function useDraggable({ transparent = false } = {}) {
         return () => cancelAnimationFrame(id);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const bringToFront = useCallback(() => setZIndex(nextZ()), []);
-
     // ── Shared drag logic ────────────────────────────────────────────────────
     const startDrag = useCallback((clientX, clientY) => {
-        bringToFront();
         const cur = posRef.current || { x: 0, y: 0 };
         dragging.current = true;
         setIsDragging(true);
@@ -184,7 +143,7 @@ export function useDraggable({ transparent = false } = {}) {
             startPos:    { x: cur.x,   y: cur.y   },
         };
         document.body.style.userSelect = 'none';
-    }, [bringToFront]);
+    }, []);
 
     const moveDrag = useCallback((clientX, clientY) => {
         if (!dragging.current) return;
@@ -258,20 +217,15 @@ export function useDraggable({ transparent = false } = {}) {
     }, [startDrag, moveDrag, endDrag]);
 
     // ── Style objects ────────────────────────────────────────────────────────
-    const MOBILE_Z = 600; // Above bottom nav bar (z-index 500)
-    // A window opened over another stands one step above it, its click catcher over the window under it (state §0.386):
-    // one step, never more, so no window climbs past the layers drawn above the windows.
-    const windowZ = mobile ? MOBILE_Z + (openedOver ? 2 : 0) : zIndex;
-
     const dragContainerStyle = pos === null
-        ? { position: 'fixed', visibility: 'hidden', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex: windowZ }
-        : { position: 'fixed', left: pos.x, top: pos.y, transform: 'none', margin: 0, zIndex: windowZ };
+        ? { position: 'fixed', visibility: 'hidden', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', zIndex }
+        : { position: 'fixed', left: pos.x, top: pos.y, transform: 'none', margin: 0, zIndex };
 
     const overlayStyle = {
         position:      'fixed',
         inset:         0,
         background:    transparent ? 'transparent' : 'rgba(0,0,0,0.45)',
-        zIndex:        windowZ - 1,
+        zIndex:        zIndex - 1,
         pointerEvents: 'none',
         transition:    'background 200ms',
     };
@@ -279,7 +233,7 @@ export function useDraggable({ transparent = false } = {}) {
     const clickCatcherStyle = {
         position:      'fixed',
         inset:         0,
-        zIndex:        windowZ - 1,
+        zIndex:        zIndex - 1,
         background:    'transparent',
         pointerEvents: isDragging || transparent ? 'none' : 'auto',
     };
@@ -287,7 +241,6 @@ export function useDraggable({ transparent = false } = {}) {
     const dragHandleProps = {
         onMouseDown,
         onTouchStart,
-        onClick: bringToFront,
         style: {
             cursor:      isDragging ? 'grabbing' : 'grab',
             userSelect:  'none',
@@ -307,8 +260,6 @@ export function useDraggable({ transparent = false } = {}) {
         clickCatcherStyle,
         clickCatcherProps,
         isDragging,
-        isMobile: mobile,
-        bringToFront,
         containerRef,
         zIndex,
         onTop,

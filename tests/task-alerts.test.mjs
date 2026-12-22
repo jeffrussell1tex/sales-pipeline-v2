@@ -17,8 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
     alertsMe, nextStanding, standingCount, reminderClock, reminderStands, atReminderTime, reminderStep,
-    dueStands, dueAlerts, dueStep, taskBellEntries,
-} from '../src/utils/taskAlerts.js';
+    dueStands, dueAlerts, dueStep, taskBellEntries, reminderKey } from '../src/utils/taskAlerts.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -107,14 +106,14 @@ test('the reminder checker: my own and nobody\'s come due at their minute, each 
     const s = step({ tasks });
     assert.equal(s.show, mine, 'the first that came due shows');
     assert.deepEqual(s.queue.map((t) => t.id), ['n1'], 'the next waits its turn');
-    assert.deepEqual(s.fired, ['m1', 'n1'], 'each that came due is fired — once');
+    assert.deepEqual(s.fired, [mine, nobodys].map(reminderKey), 'each that came due is fired — once');
     assert.equal(s.chime, true);
-    const again = step({ tasks, fired: ['m1', 'n1'], open: mine, queue: s.queue });
+    const again = step({ tasks, fired: s.fired, open: mine, queue: s.queue });
     assert.equal(again.show, null);
     assert.equal(again.queue, s.queue, 'nothing new: the same queue — never set again');
     assert.deepEqual(again.fired, []);
     assert.equal(again.chime, false);
-    const closed = step({ tasks, fired: ['m1', 'n1'] });
+    const closed = step({ tasks, fired: s.fired });
     assert.equal(closed.show, null, 'dismissed within its minute, nothing waiting: it does not come back');
     assert.equal(closed.chime, false);
     const unknown = step({ tasks, me: null });
@@ -155,26 +154,32 @@ test('the queue\'s turn: the next that still stands, read in the list as it is n
 
 test('a snoozed reminder comes back through the checker once its time runs out — while it still stands, behind the one open; its snooze cleared either way', () => {
     const t1 = at('s1', '8:00 AM', { ownerId: ME });
-    const ran = step({ tasks: [t1], fired: ['s1'], snoozed: { s1: NOW.getTime() - 1000 } });
+    const t9 = { ...t1, reminderTime: '9:00 AM' }, key = reminderKey(t1), key9 = reminderKey(t9);
+    const ran = step({ tasks: [t1], fired: [key], snoozed: { [key]: NOW.getTime() - 1000 } });
     assert.equal(ran.show, t1);
-    assert.deepEqual(ran.ended, ['s1']);
+    assert.deepEqual(ran.ended, [key]);
     assert.equal(ran.chime, true);
     assert.deepEqual(ran.fired, [], 'fired already: not again');
-    const pending = step({ tasks: [{ ...t1, reminderTime: '9:00 AM' }], fired: ['s1'], snoozed: { s1: NOW.getTime() + 60000 } });
+    const pending = step({ tasks: [t9], fired: [key9], snoozed: { [key9]: NOW.getTime() + 60000 } });
     assert.equal(pending.show, null, 'not yet');
     assert.deepEqual(pending.ended, []);
-    const unfired = step({ tasks: [{ ...t1, reminderTime: '9:00 AM' }], fired: [], snoozed: { s1: NOW.getTime() + 60000 } });
+    const unfired = step({ tasks: [t9], fired: [], snoozed: { [key9]: NOW.getTime() + 60000 } });
     assert.equal(unfired.show, null, 'a snooze not yet run out holds it at its minute even unfired (defensive: in the app a reminder snoozed has always fired)');
     assert.equal(unfired.chime, false);
-    const reassigned = step({ tasks: [{ ...t1, ownerId: KAREN }], fired: ['s1'], snoozed: { s1: NOW.getTime() - 1 } });
+    const reassigned = step({ tasks: [{ ...t1, ownerId: KAREN }], fired: [key], snoozed: { [key]: NOW.getTime() - 1 } });
     assert.equal(reassigned.show, null, 'reassigned to Karen while snoozed: it does not come back for me');
-    assert.deepEqual(reassigned.ended, ['s1'], 'and its snooze is cleared');
+    assert.deepEqual(reassigned.ended, [key], 'and its snooze is cleared');
     const open = at('o', '8:00 AM', { ownerId: ME });
-    const behind = step({ tasks: [t1, open], fired: ['s1', 'o'], snoozed: { s1: NOW.getTime() - 1 }, open });
+    const behind = step({ tasks: [t1, open], fired: [key, reminderKey(open)], snoozed: { [key]: NOW.getTime() - 1 }, open });
     assert.equal(behind.show, null);
     assert.deepEqual(behind.queue.map((t) => t.id), ['s1'], 'it waits behind the one open — never over it');
-    const gone = step({ tasks: [], snoozed: { s1: NOW.getTime() - 1 } });
-    assert.deepEqual(gone.ended, ['s1'], 'a snooze of a task gone is cleared too');
+    assert.deepEqual(step({ tasks: [], snoozed: { [key]: NOW.getTime() - 1 } }).ended, [], 'the list not read yet: a snooze kept over a reload waits for it');
+    const gone = step({ tasks: [open], snoozed: { [key]: NOW.getTime() - 1 } });
+    assert.deepEqual(gone.ended, [key], 'a snooze of a task gone is cleared too');
+    // Moved to a new time while snoozed: silent at the old snooze's end, and it still pops at the new one.
+    const moved = step({ tasks: [t9], now: new Date(NOW.getTime() - 30 * 60000), fired: [key], snoozed: { [key]: NOW.getTime() - 31 * 60000 } });
+    assert.deepEqual([moved.show, moved.fired, moved.ended], [null, [], [key]], 'REGRESSION: a reminder moved popped at its old snooze, and never at its new time');
+    assert.equal(step({ tasks: [t9], fired: [key], snoozed: { [key]: NOW.getTime() + 24 * 3600000 } }).show, t9, 'moved earlier than its snooze: at its time');
 });
 
 const DUE = { today: TODAY, nowMs: NOW.getTime(), ...WHO, dismissed: [], snoozed: {} };
@@ -194,8 +199,9 @@ test('the due popup: my own and nobody\'s open tasks due today or overdue, the m
         task('woke', { ownerId: ME, dueDate: '2026-10-04' }),
         task('other', { ownerId: ME, dueDate: '2026-10-01', orgId: OTHER }),
     ];
-    const ctx = { ...DUE, dismissed: ['dismissed'], snoozed: { snoozed: NOW.getTime() + 1000, woke: NOW.getTime() - 1000 } };
+    const ctx = { ...DUE, dismissed: ['dismissed|2026-10-02'], snoozed: { 'snoozed|2026-10-03': NOW.getTime() + 1000, 'woke|2026-10-04': NOW.getTime() - 1000 } };
     assert.deepEqual(dueAlerts(tasks, ctx).map((t) => t.id), ['woke', 'old', 'nobody', 'today']);
+    assert.ok(dueStands({ ...tasks.find((t) => t.id === 'snoozed'), dueDate: TODAY }, ctx), 'snoozed, then given a new due date: it alerts for that day');
     assert.deepEqual(dueAlerts(tasks, { ...ctx, me: null }), [], 'the profile not yet known: nothing');
     assert.equal(dueStands(task('k', { ownerId: KAREN, dueDate: TODAY }), DUE), false, 'Karen\'s overdue task never pops for the Admin');
 });
@@ -291,7 +297,7 @@ function appWiringProblems(app) {
     const need = (ok, key) => { if (!ok) wrong.push(NAMES[key]); };
     const c = code(app);
     const body = (start) => (c.indexOf(start) >= 0 ? between(c, start, '\n        };\n') : '');
-    need(c.includes("import { reminderStep, dueStep, taskBellEntries } from './utils/taskAlerts.js';"), 'import');
+    need(c.includes("import { reminderStep, dueStep, taskBellEntries, bellDealsOf, overdueTaskCount, dueKey, reminderKey } from './utils/taskAlerts.js';"), 'import');
     need(c.includes('    const listsOnScreen = (org) => !!org && uiOrgRef.current === org && listsOrgRef.current === org;'), 'onScreen');
     const rem = body('        const checkReminders = () => {');
     need(rem.startsWith(`        const checkReminders = () => {\n${GUARD_LINE}\n`), 'remGuard');
@@ -317,7 +323,7 @@ function appWiringProblems(app) {
     need(bell.startsWith('        const generateNotifications = () => {\n            if (!listsOnScreen(activeOrgId)) { setNotifications(prev => (prev.length ? [] : prev)); return; }\n            const newNotifications = [];\n'), 'bellGuard');
     need(bell.includes('            newNotifications.push(...taskBellEntries(tasks, { now, me: currentUserId, org: activeOrgId }));'), 'bellTasks');
     need(!/tasks\.(forEach|filter|map|some|find)\(/.test(bell), 'bellWalk');
-    need(c.includes('        const interval = setInterval(generateNotifications, 60000); // Check every minute\n        \n        return () => clearInterval(interval);\n    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile]);'), 'bellDeps');
+    need(c.includes('        const interval = setInterval(generateNotifications, 60000); // Check every minute\n        \n        return () => clearInterval(interval);\n    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);'), 'bellDeps');
     need(!c.includes('Task due today'), 'bellWords');
     return wrong;
 }
@@ -380,7 +386,7 @@ test('THE GUARD finds the checkers as they were — every member\'s task, no org
         '        const interval = setInterval(generateNotifications, 60000); // Check every minute',
         '        ',
         '        return () => clearInterval(interval);',
-        '    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile]);',
+        '    }, [opportunities, activities, tasks, coachingNotes, currentUserId, myProfile, mentionsRead]);',
     ].join('\n') + '\n';
     assert.deepEqual(appWiringProblems(before), ['import', 'onScreen', 'remGuard', 'remStep', 'remWalk', 'remDeps', 'dueGuard', 'dueStep', 'dueWalk', 'dueDeps', 'bellGuard', 'bellTasks', 'bellWalk', 'bellWords'].map((k) => NAMES[k]),
         'every rule but the intervals passed by name and cleared, and the bell\'s deps, which the checkers kept: no org check, no step — so no profile, and the last of a minute over the rest — the deps without the member');
@@ -399,7 +405,7 @@ test('THE GUARD finds the checkers as they were — every member\'s task, no org
 
 test('THE GUARD: ModalLayer shows the next queued alert that still stands — every close of either popup — counts only those, and snoozes a reminder by a time the checker reads', () => {
     const ml = code(read('src/components/layout/ModalLayer.jsx'));
-    assert.ok(ml.includes("import { nextStanding, standingCount, dueStands, reminderStands } from '../../utils/taskAlerts.js';"));
+    assert.ok(ml.includes("import { nextStanding, standingCount, dueStands, reminderStands, dueKey, reminderKey } from '../../utils/taskAlerts.js';"));
     assert.ok(ml.includes('        taskReminderPopup, setTaskReminderPopup, taskReminderQueue, setTaskReminderQueue, setSnoozedReminders,\n'), 'the reminder\'s queue and snooze from the context');
     assert.ok(ml.includes('        currentUserId, activeOrgId,\n'), 'who is signed in, and the org on screen');
     assert.ok(ml.includes('    const alertWho = { me: currentUserId, org: activeOrgId };'));
@@ -407,11 +413,11 @@ test('THE GUARD: ModalLayer shows the next queued alert that still stands — ev
         'what still stands for the due popup, as App\'s checker reads it');
     assert.ok(ml.includes('        const { task, rest } = nextStanding(taskDueQueue, tasks, (t) => dueStands(t, dueNow()));\n        setTaskDuePopup(task);\n        setTaskDueQueue(rest);\n'), 'the due popup\'s next');
     assert.ok(ml.includes('        const { task, rest } = nextStanding(taskReminderQueue, tasks, (t) => reminderStands(t, alertWho));\n        setTaskReminderPopup(task);\n        setTaskReminderQueue(rest);\n'), 'the reminder\'s next');
-    assert.ok(ml.includes('        if (taskDuePopup) setDismissedDueTodayAlerts(prev => prev.includes(taskDuePopup.id) ? prev : [...prev, taskDuePopup.id]);\n        showNextDue();\n'), 'Dismiss records the dismissal, then the next');
+    assert.ok(ml.includes('        if (taskDuePopup) setDismissedDueTodayAlerts(prev => prev.includes(dueKey(taskDuePopup)) ? prev : [...prev, dueKey(taskDuePopup)]);\n        showNextDue();\n'), 'Dismiss records the dismissal, then the next');
     assert.equal(count(ml, 'showNextDue();'), 3, 'Dismiss, Snooze and Open Task each show the next due alert that stands');
-    assert.ok(ml.includes('                                        setSnoozedDueAlerts(prev => ({ ...prev, [task.id]: Date.now() + ms }));\n                                        showNextDue();\n'),
+    assert.ok(ml.includes('                                        setSnoozedDueAlerts(prev => ({ ...prev, [dueKey(task)]: Date.now() + ms }));\n                                        showNextDue();\n'),
         'the due alert\'s Snooze records its re-alert time, then the next — or it popped straight back');
-    assert.ok(ml.includes('                                        setDismissedDueTodayAlerts(prev => prev.includes(task.id) ? prev : [...prev, task.id]);\n                                        showNextDue();\n'),
+    assert.ok(ml.includes('                                        setDismissedDueTodayAlerts(prev => prev.includes(dueKey(task)) ? prev : [...prev, dueKey(task)]);\n                                        showNextDue();\n'),
         'its Open Task records the dismissal, then the next — or it popped straight back over its task');
     assert.equal(count(ml, 'showNextReminder();'), 2, 'the reminder\'s Snooze and Open Task each show the next');
     assert.equal(count(ml, 'onClick={showNextReminder}'), 2, 'and its backdrop and Dismiss');
@@ -421,7 +427,7 @@ test('THE GUARD: ModalLayer shows the next queued alert that still stands — ev
     assert.ok(ml.includes('    const dueWaiting = taskDuePopup ? standingCount(taskDueQueue, tasks, (t) => dueStands(t, dueNow())) : 0;'));
     assert.equal(count(ml, 'dueWaiting > 0'), 2, 'the due popup\'s "+N more" and "Dismiss · Next (N)"');
     assert.equal(count(ml, 'reminderWaiting > 0'), 2, 'and the reminder\'s');
-    assert.ok(ml.includes('                                        setSnoozedReminders(prev => ({ ...prev, [task.id]: Date.now() + ms }));\n                                        showNextReminder();\n'),
+    assert.ok(ml.includes('                                        setSnoozedReminders(prev => ({ ...prev, [reminderKey(task)]: Date.now() + ms }));\n                                        showNextReminder();\n'),
         'a snoozed reminder is a re-alert-at time App\'s checker reads');
     assert.ok(!/setTimeout\(\(\) => \{?[^}]*setTaskReminderPopup/.test(ml), 'no timer brings back the copy snoozed');
 });

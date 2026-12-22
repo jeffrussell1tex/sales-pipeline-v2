@@ -1,6 +1,6 @@
 // settings/dispatch/DispatchSkillsDetail.jsx
 import React, { useState, useEffect } from 'react';
-import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
@@ -28,13 +28,9 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
     const [editingSkill, setEditingSkill] = useState(null);
     const [editingCert,  setEditingCert]  = useState(null);
     // Kebab state — one per section, rendered outside the table to escape overflow:hidden
-    const [skillMenu, setSkillMenu] = useState(null); // { id, idx, rect }
+    const [skillMenu, setSkillMenu] = useState(null); // { id, idx, at } — at: the ⋯ it hangs from
     const [certMenu,  setCertMenu]  = useState(null);
     const [licMenu,   setLicMenu]   = useState(null);
-    // Escape closes each ⋯ menu, the one on top only (state §0.232).
-    useLocalLayer(!!(skillMenu && skillMenu.rect), { onClose: () => setSkillMenu(null) });
-    useLocalLayer(!!(certMenu && certMenu.rect), { onClose: () => setCertMenu(null) });
-    useLocalLayer(!!(licMenu && licMenu.rect), { onClose: () => setLicMenu(null) });
     const [newCert,  setNewCert]  = useState({ name:'', renewalDays:365 });
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
@@ -106,7 +102,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                     cert:  s.cert ? <span style={{ fontSize:11, padding:'1px 7px', borderRadius:8, background:`${T.info}14`, color:T.info, fontWeight:600 }}>{s.cert}</span> : <span style={{ fontSize:11, color:T.inkMuted, fontStyle:'italic' }}>—</span>,
                     color: <span style={{ display:'inline-block', width:18, height:18, borderRadius:3, background:s.color, border:`1px solid ${T.border}` }}/>,
                     techs: <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{s.techs||0}</span>,
-                    more:  <button onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();setSkillMenu(skillMenu?.id===s.id?null:{id:s.id,idx:i,rect:{top:r.bottom+4,right:window.innerWidth-r.right}});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>,
+                    more:  <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setSkillMenu(skillMenu?.id===s.id?null:{id:s.id,idx:i,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>,
                 }))}/>
                 {addingSkill ? (
                     <div style={{ display:'flex', gap:8, alignItems:'center', padding:'10px 0', flexWrap:'wrap' }}>
@@ -149,7 +145,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                     renewal: <span style={{ fontSize:12, fontFamily:'ui-monospace,Menlo,monospace', color:T.inkMid }}>{Math.round((c.renewalDays||365)/30)} months</span>,
                     holding: <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{c.techsHolding||0}</span>,
                     exp30:   (c.expiringIn30d||0)>0 ? <span style={{ fontSize:12, fontWeight:700, color:T.warn }}>{c.expiringIn30d} ⚠</span> : <span style={{ fontSize:12, color:T.inkMuted }}>0</span>,
-                    more:    <button onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();setCertMenu(certMenu?.id===c.id?null:{id:c.id,idx:i,rect:{top:r.bottom+4,right:window.innerWidth-r.right}});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>,
+                    more:    <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setCertMenu(certMenu?.id===c.id?null:{id:c.id,idx:i,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>,
                 }))}/>
                 {addingCert ? (
                     <div style={{ display:'flex', gap:8, alignItems:'center', padding:'10px 0' }}>
@@ -183,7 +179,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                                 style={{ border:'none', outline:'none', background:'transparent', fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, width:'100%' }}/>
                             <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>—</span>
                             <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>—</span>
-                            <button onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();setLicMenu(licMenu?.id===`lic_${i}`?null:{id:`lic_${i}`,idx:i,rect:{top:r.bottom+4,right:window.innerWidth-r.right}});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>
+                            <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setLicMenu(licMenu?.id===`lic_${i}`?null:{id:`lic_${i}`,idx:i,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>
                         </div>
                     ))}
                 </div>
@@ -194,52 +190,43 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
             </CSectionCard>
 
             {/* ── Skill row kebab dropdown ── */}
-            {skillMenu && skillMenu.rect && (() => {
+            {skillMenu && (() => {
                 const s = skills[skillMenu.idx];
                 if (!s) return null;
                 return (
-                    <>
-                        <div style={{position:'fixed',inset:0,zIndex:9998}} onClick={()=>setSkillMenu(null)}/>
-                        <div style={{position:'fixed',top:skillMenu.rect.top,right:skillMenu.rect.right,zIndex:9999,background:T.surface,border:`1px solid ${T.border}`,borderRadius:T.r+2,boxShadow:'0 4px 16px rgba(42,38,34,0.12)',minWidth:140,overflow:'hidden'}}>
+                        <AnchoredMenu anchor={skillMenu.at} align="right" onClose={()=>setSkillMenu(null)} style={{minWidth:140}}>
                             <button onClick={()=>{setEditingSkill(s.id);setSkillMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Edit</button>
                             <button onClick={()=>{if((s.techs||0)>0)return;setSkills(prev=>prev.filter((_,ri)=>ri!==skillMenu.idx));setDirty(true);setSkillMenu(null);}} disabled={(s.techs||0)>0} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:(s.techs||0)>0?T.inkMuted:T.danger,cursor:(s.techs||0)>0?'default':'pointer',fontFamily:T.sans,opacity:(s.techs||0)>0?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
                                 Delete{(s.techs||0)>0 && <div style={{fontSize:10.5,color:T.inkMuted,marginTop:2}}>Used by {s.techs} tech{s.techs===1?'':'s'}</div>}
                             </button>
-                        </div>
-                    </>
+                        </AnchoredMenu>
                 );
             })()}
 
             {/* ── Cert row kebab dropdown ── */}
-            {certMenu && certMenu.rect && (() => {
+            {certMenu && (() => {
                 const c = certs[certMenu.idx];
                 if (!c) return null;
                 return (
-                    <>
-                        <div style={{position:'fixed',inset:0,zIndex:9998}} onClick={()=>setCertMenu(null)}/>
-                        <div style={{position:'fixed',top:certMenu.rect.top,right:certMenu.rect.right,zIndex:9999,background:T.surface,border:`1px solid ${T.border}`,borderRadius:T.r+2,boxShadow:'0 4px 16px rgba(42,38,34,0.12)',minWidth:140,overflow:'hidden'}}>
+                        <AnchoredMenu anchor={certMenu.at} align="right" onClose={()=>setCertMenu(null)} style={{minWidth:140}}>
                             <button onClick={()=>{setEditingCert(c.id);setCertMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Edit</button>
                             <button onClick={()=>{if((c.techsHolding||0)>0)return;setCerts(prev=>prev.filter((_,ri)=>ri!==certMenu.idx));setDirty(true);setCertMenu(null);}} disabled={(c.techsHolding||0)>0} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:(c.techsHolding||0)>0?T.inkMuted:T.danger,cursor:(c.techsHolding||0)>0?'default':'pointer',fontFamily:T.sans,opacity:(c.techsHolding||0)>0?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
                                 Delete{(c.techsHolding||0)>0 && <div style={{fontSize:10.5,color:T.inkMuted,marginTop:2}}>Held by {c.techsHolding} tech{c.techsHolding===1?'':'s'}</div>}
                             </button>
-                        </div>
-                    </>
+                        </AnchoredMenu>
                 );
             })()}
 
             {/* ── License row kebab dropdown ── */}
-            {licMenu && licMenu.rect && (() => {
+            {licMenu && (() => {
                 const i = licMenu.idx;
                 return (
-                    <>
-                        <div style={{position:'fixed',inset:0,zIndex:9998}} onClick={()=>setLicMenu(null)}/>
-                        <div style={{position:'fixed',top:licMenu.rect.top,right:licMenu.rect.right,zIndex:9999,background:T.surface,border:`1px solid ${T.border}`,borderRadius:T.r+2,boxShadow:'0 4px 16px rgba(42,38,34,0.12)',minWidth:140,overflow:'hidden'}}>
+                        <AnchoredMenu anchor={licMenu.at} align="right" onClose={()=>setLicMenu(null)} style={{minWidth:140}}>
                             <button onClick={()=>setLicMenu(null)} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Rename</button>
                             <button onClick={()=>{if(saving||licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={saving||licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
                                 Delete{licenses.length<=1 && <div style={{fontSize:10.5,color:T.inkMuted,marginTop:2}}>Need at least one level</div>}
                             </button>
-                        </div>
-                    </>
+                        </AnchoredMenu>
                 );
             })()}
         </CategoryDetailChrome>

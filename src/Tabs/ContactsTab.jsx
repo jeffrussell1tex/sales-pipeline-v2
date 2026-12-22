@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
-import { useLocalLayer } from '../hooks/useLocalLayer';
-import ReactDOM from 'react-dom';
+import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useApp } from '../AppContext';
 import { useTabScope } from '../hooks/useTabScope.js';
 import { tickedIds, hiddenTicksWords, allTicked, toggleAllShown } from '../utils/tickedRows.js';
@@ -161,32 +160,9 @@ function TableHeader({ selectMode, selectedIds, sorted, toggleSelectAll }) {
 }
 
 // ── Row action (kebab) menu ────────────────────────────
-// Portaled to document.body with position:fixed so it can never be clipped by a
-// row/card/table overflow container. Positioned from the trigger's bounding rect
-// (passed in as `rect`), flips up when low on viewport space, and closes on
-// scroll/resize. Outside-click close stays with each view's existing id-based
-// effect (the portaled menu keeps its idBase, so getElementById still finds it).
-function RowActionMenu({ rect, onClose, items, idBase }) {
-    React.useEffect(() => {
-        if (!rect) return;
-        const onMove = () => onClose();
-        window.addEventListener('scroll', onMove, true);
-        window.addEventListener('resize', onMove);
-        return () => { window.removeEventListener('scroll', onMove, true); window.removeEventListener('resize', onMove); };
-    }, [rect, onClose]);
-    // A popover in the one Escape order (state §0.230): portaled at 12000, it takes the Escape
-    // first and marks it.
-    useLocalLayer(!!rect, { onClose, place: 'tabPopover' });
-    if (!rect) return null;
-    const MENU_W = 180;
-    const up = (window.innerHeight - rect.bottom) < 180;
-    const left = Math.max(8, Math.min(rect.right - MENU_W, window.innerWidth - MENU_W - 8));
-    const vstyle = up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 };
-    return ReactDOM.createPortal(
-        <div id={idBase} onClick={e => e.stopPropagation()}
-            style={{ position: 'fixed', left, ...vstyle, width: MENU_W, background: T.surface,
-                border: `1px solid ${T.borderStrong}`, borderRadius: 4, padding: 4,
-                boxShadow: '0 8px 24px rgba(42,38,34,0.18)', fontFamily: T.sans, zIndex: 12000 }}>
+function RowActionMenu({ anchor, onClose, items }) {
+    return (
+        <AnchoredMenu anchor={anchor} align="right" onClose={onClose} style={{ width: 180, padding: 4 }}>
             {items.map((item, idx) => item === null ? (
                 <div key={idx} style={{ height: 1, background: T.border, margin: '2px 6px' }}/>
             ) : (
@@ -199,14 +175,12 @@ function RowActionMenu({ rect, onClose, items, idBase }) {
                     <span style={{ fontSize: 12.5, fontWeight: 500 }}>{item.label}</span>
                 </div>
             ))}
-        </div>,
-        document.body
+        </AnchoredMenu>
     );
 }
 
 // ── Contact row (flat modes) ───────────────────────────────────
 function ContactRow({ contact, isEven, anchorId, selectMode, selectedIds, oppCount, openRowMenu, setOpenRowMenu, toggleSelect, setViewingContact, handleEditContact, handleDeleteOne }) {
-    const [menuRect, setMenuRect] = React.useState(null);
     const menuBtnRef = React.useRef(null);
     const [hov, setHov] = useState(false);
     const isSelected = selectedIds.includes(contact.id);
@@ -287,13 +261,12 @@ function ContactRow({ contact, isEven, anchorId, selectMode, selectedIds, oppCou
                 onClick={e => e.stopPropagation()}>
                 <button
                     id={'contact-row-btn-' + contact.id}
-                    ref={menuBtnRef} onClick={e => { e.stopPropagation(); if (openRowMenu !== contact.id) { setMenuRect(menuBtnRef.current?.getBoundingClientRect() || null); setOpenRowMenu(contact.id); } else { setOpenRowMenu(null); } }}
+                    ref={menuBtnRef} onClick={e => { e.stopPropagation(); setOpenRowMenu(openRowMenu === contact.id ? null : contact.id); }}
                     style={{ background: openRowMenu === contact.id ? 'rgba(200,185,154,0.25)' : 'none', border: 'none', cursor: 'pointer', padding: 2, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 3 }}>
                     <Icon name="dots" size={14} color={openRowMenu === contact.id ? T.goldInk : hov ? T.inkMid : T.border} />
                 </button>
-                <RowActionMenu
-                    rect={openRowMenu === contact.id ? menuRect : null}
-                    idBase={'contact-row-menu-' + contact.id}
+                {openRowMenu === contact.id && <RowActionMenu
+                    anchor={menuBtnRef.current}
                     onClose={() => setOpenRowMenu(null)}
                     items={[
                         { icon: '✎', label: 'Edit contact', fn: () => { handleEditContact(contact); setOpenRowMenu(null); } },
@@ -301,7 +274,7 @@ function ContactRow({ contact, isEven, anchorId, selectMode, selectedIds, oppCou
                         null,
                         { icon: '🗑', label: 'Delete',        fn: () => { handleDeleteOne(contact); setOpenRowMenu(null); }, danger: true },
                     ]}
-                />
+                />}
             </div>
         </div>
     );
@@ -336,7 +309,7 @@ function CompanyTwoPane({
     const [stickyTop, setStickyTop] = useState(0);
     const rightPanelRef = useRef(null);
     const [openRowMenu, setOpenRowMenu] = useState(null);
-    const [menuRect,    setMenuRect]    = useState(null);
+    const [menuAt,      setMenuAt]      = useState(null);   // the ⋯ it hangs from
 
     // Measure the actual pixel distance from the right panel's natural top edge
     // to the top of the viewport on mount. This accounts for the fixed AppHeader
@@ -346,20 +319,6 @@ function CompanyTwoPane({
         const rect = rightPanelRef.current.getBoundingClientRect();
         setStickyTop(rect.top);
     }, []);
-
-    // Close company-view kebab on outside click
-    React.useEffect(() => {
-        if (!openRowMenu) return;
-        const close = (e) => {
-            const menu = document.getElementById('co-contact-menu-' + openRowMenu);
-            const btn  = document.getElementById('co-contact-btn-'  + openRowMenu);
-            if (menu && menu.contains(e.target)) return;
-            if (btn  && btn.contains(e.target))  return;
-            setOpenRowMenu(null);
-        };
-        document.addEventListener('mousedown', close);
-        return () => document.removeEventListener('mousedown', close);
-    }, [openRowMenu]);
 
     const filteredCompanies = useMemo(() => rankMatches(companyList, coSearch, c => c.name), [companyList, coSearch]);   // every one: the view's own list
 
@@ -584,11 +543,10 @@ function CompanyTwoPane({
                                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', flexShrink: 0 }}
                                                 onClick={e => e.stopPropagation()}>
                                                 <button
-                                                    id={'co-contact-btn-' + c.id}
                                                     onClick={e => {
                                                         e.stopPropagation();
                                                         if (openRowMenu !== c.id) {
-                                                            setMenuRect(e.currentTarget.getBoundingClientRect() || null);
+                                                            setMenuAt(e.currentTarget);
                                                             setOpenRowMenu(c.id);
                                                         } else {
                                                             setOpenRowMenu(null);
@@ -597,9 +555,8 @@ function CompanyTwoPane({
                                                     style={{ background: openRowMenu === c.id ? 'rgba(200,185,154,0.25)' : 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 3 }}>
                                                     <Icon name="dots" size={14} color={openRowMenu === c.id ? T.goldInk : T.inkMuted} />
                                                 </button>
-                                                <RowActionMenu
-                                                    rect={openRowMenu === c.id ? menuRect : null}
-                                                    idBase={'co-contact-menu-' + c.id}
+                                                {openRowMenu === c.id && <RowActionMenu
+                                                    anchor={menuAt}
                                                     onClose={() => setOpenRowMenu(null)}
                                                     items={[
                                                         { icon: '✎', label: 'Edit contact',  fn: () => { handleEditContact(c); setOpenRowMenu(null); } },
@@ -607,7 +564,7 @@ function CompanyTwoPane({
                                                         null,
                                                         { icon: '🗑', label: 'Delete',         fn: () => { handleDeleteOne && handleDeleteOne(c); setOpenRowMenu(null); }, danger: true },
                                                     ]}
-                                                />
+                                                />}
                                             </div>
                                         )}
                                     </div>
@@ -754,20 +711,6 @@ export default function ContactsTab() {
             }
         }
     }, [companyList, contactsSortBy]);
-
-    // ── Kebab close-on-outside-click ─────────────────────────
-    React.useEffect(() => {
-        if (!openRowMenu) return;
-        const close = (e) => {
-            const menu = document.getElementById('contact-row-menu-' + openRowMenu);
-            const btn  = document.getElementById('contact-row-btn-'  + openRowMenu);
-            if (menu && menu.contains(e.target)) return;
-            if (btn  && btn.contains(e.target))  return;
-            setOpenRowMenu(null);
-        };
-        document.addEventListener('mousedown', close);
-        return () => document.removeEventListener('mousedown', close);
-    }, [openRowMenu]);
 
     // ── Handlers ─────────────────────────────────────────────
     const handleAddContact  = () => { setContactRailId('new'); setContactRailMode('new'); };

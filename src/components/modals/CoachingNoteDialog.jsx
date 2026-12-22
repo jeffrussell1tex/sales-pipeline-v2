@@ -12,6 +12,7 @@ import { newNotePayload, newNoteId } from '../../utils/coachingNotes';
 import { sellersOf, canCoach } from '../../utils/sellers.js';
 import { matchSearch } from '../../utils/searchMatch.js';
 import { T } from '../../tokens.js';
+import HouseDialog from '../ui/HouseDialog.jsx';
 
 
 const avatarBg = (name) => {
@@ -74,10 +75,7 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
     const teamName = teams.find(t => t.id === teamId)?.name;
 
     return (
-        <div className="modal-overlay" onClick={saving ? undefined : onClose}>
-            <div className="modal" onClick={e => e.stopPropagation()}
-                style={{ maxWidth: isMobile ? 'calc(100vw - 2rem)' : '520px', width: '100%', padding: 0, fontFamily: T.sans, background: T.surface }}>
-                <div style={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0, padding: isMobile ? '1.25rem' : '1.75rem 2rem' }}>
+        <HouseDialog onClose={saving ? undefined : onClose} isMobile={isMobile} maxWidth={520}>
                 <div style={{ fontSize: 18, fontWeight: 700, color: T.ink, marginBottom: 4 }}>Coaching note</div>
                 <div style={{ fontSize: 12.5, color: T.inkMid, lineHeight: 1.5, marginBottom: 14 }}>
                     Seen by the people you address, by you, and by Admins. A team note is seen by the team and its manager; someone who joins the team later sees it only if it is dated on or after their first day.
@@ -136,9 +134,7 @@ export default function CoachingNoteDialog({ reps = [], teams = [], onSave, onCl
                         {saving ? 'Saving…' : 'Send note'}
                     </button>
                 </div>
-                </div>
-            </div>
-        </div>
+        </HouseDialog>
     );
 }
 

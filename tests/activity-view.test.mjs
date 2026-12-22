@@ -74,8 +74,8 @@ test('viewingActivity is wired: state, App destructure, context, Escape, body lo
     // The scroll lock and the key handler name no state the rails replaced (§0.190: App's
     // viewingContact and viewingAccount, and the three modal flags, are gone; D20 took
     // viewingTask, which drew the Tasks tab's task view nothing opened).
-    assert.ok(app.includes('            confirmModal || promptModal || coachingNoteModal || blockedDeleteModal || lostReasonModal || wonReasonAsk ||\n            viewingActivity ||\n'), 'the body scroll lock');
-    assert.ok(app.includes('        confirmModal, blockedDeleteModal, lostReasonModal, wonReasonAsk,\n        viewingActivity,\n'), 'and its deps');
+    assert.ok(app.includes('            confirmModal || coachingNoteModal || blockedDeleteModal || lostReasonModal || wonReasonAsk ||\n            viewingActivity ||\n'), 'the body scroll lock');
+    assert.ok(app.includes('        confirmModal, coachingNoteModal, blockedDeleteModal, lostReasonModal, wonReasonAsk,\n        viewingActivity,\n'), 'and its deps');
     assert.ok(app.includes('    }, [showActivityModal, viewingActivity,'), 'the key handler re-binds when it changes');
 });
 

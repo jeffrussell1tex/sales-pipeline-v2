@@ -9,6 +9,7 @@ import { dbFetch, requestOrg, stillOrg } from '../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusal, landedBefore } from '../../utils/refusalWords.js';
 import { profileShown, profileSaveOf, stillTyped, keptOnClose } from '../../utils/profileForm.js';
 import TimeDropdown from '../ui/TimeDropdown.jsx';
+import TasksBadges from '../ui/TasksBadges.jsx';
 import { Unread } from '../ui/ListsGate.jsx';
 import { calendarReturnMessage } from '../../utils/calendarReturn.js';
 import { startCalendarConnect } from '../../utils/calendarConnect.js';
@@ -83,14 +84,14 @@ export default function AppHeader({
     setViewingAccount, setViewingContact,
     notifications,
     showNotifications, setShowNotifications,
-    // Badge counts computed in App.jsx from visibleTasks / feedLastRead
+    // The Tasks tab's two counts (App.jsx)
     overdueTaskCount,
     mentionCount,
 }) {
     const {
         settings, setSettings, currentUser, userRole, clerkUser, isMobile,
         accounts, contacts, opportunities, tasks, loads, retryLoads, myProfileHere,
-        activeTab, setActiveTab,
+        activeTab, setActiveTab, setTaskRailId, setTaskRailMode,
         getQuarter, getQuarterLabel,
         exportToCSV, exportingCSV,
         setCsvImportType, setShowCsvImportModal,
@@ -143,6 +144,15 @@ export default function AppHeader({
         document.addEventListener('mousedown', onDown);
         return () => document.removeEventListener('mousedown', onDown);
     }, [showNotifications, setShowNotifications]);
+
+    // An entry opens what it names (state §0.405): its task, its deal — or Home, where a manager's note is read and marked read.
+    const openEntry = (n) => {
+        setShowNotifications(false);
+        const deal = n.opportunityId && opportunities.find(o => o.id === n.opportunityId);
+        if (n.taskId) { setTaskRailId(n.taskId); setTaskRailMode('view'); }
+        else if (deal) { setEditingOpp(deal); setShowModal(true); }
+        else setActiveTab('home');
+    };
 
     const { userMemberships } = useOrganizationList({ userMemberships: { infinite: true } });
     // Clerk's own profile screen, opened in the app (state §0.168): the password
@@ -220,6 +230,8 @@ export default function AppHeader({
         quoteRejected: 'Quote sent back', quotePending: 'Quote waiting for my approval',
         agreementRenewal: 'Maintenance agreement expiring (Dispatch)',
     };
+    // The heading above the first switch of its group: every role's first quote switch is "Quote approved" (§0.158).
+    const ALERT_HEADS = { dealSilent: 'Pipeline health alerts', quoteApproved: 'Quote alerts', agreementRenewal: 'Dispatch alerts' };
 
     const prefs        = myProfile?.notificationPrefs || DEFAULT_PREFS;
     const digestTime   = myProfile?.digestTime || '08:00';
@@ -541,15 +553,7 @@ export default function AppHeader({
                             onMouseEnter={e => { if (!active) e.currentTarget.style.color = 'rgba(230,221,208,0.85)'; }}
                             onMouseLeave={e => { if (!active) e.currentTarget.style.color = 'rgba(230,221,208,0.55)'; }}>
                             {tab.label}
-                            {/* Overdue badge on Tasks */}
-                            {tab.id === 'tasks' && overdueTaskCount > 0 && (
-                                <span style={{ position: 'absolute', top: 8, right: 4, background: T.danger, color: '#fff', borderRadius: '999px', fontSize: 8, fontWeight: 800, minWidth: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1 }}>
-                                    {overdueTaskCount > 99 ? '99+' : overdueTaskCount}
-                                </span>
-                            )}
-                            {tab.id === 'tasks' && mentionCount > 0 && overdueTaskCount === 0 && (
-                                <span style={{ position: 'absolute', top: 9, right: 5, background: T.danger, color: '#fff', borderRadius: '999px', fontSize: 8, fontWeight: 800, minWidth: 13, height: 13, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 2px', lineHeight: 1 }}>!</span>
-                            )}
+                            {tab.id === 'tasks' && <TasksBadges overdue={overdueTaskCount} mentions={mentionCount} />}
                         </button>
                     );
                 })}
@@ -691,7 +695,7 @@ export default function AppHeader({
                                 : notifications.map(n => (
                                     <div key={n.id} style={{ padding: '0.875rem 1rem', borderBottom: `1px solid ${T.border}`, cursor: 'pointer', transition: 'background 0.15s' }}
                                         onMouseEnter={e => e.currentTarget.style.background = T.surface2} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                                        onClick={() => { if (n.opportunityId) { setActiveTab('pipeline'); setShowNotifications(false); } }}>
+                                        onClick={() => openEntry(n)}>
                                         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                                             <span style={{ fontSize: 14 }}>{n.type === 'danger' ? '🔴' : n.type === 'warning' ? '⚠️' : 'ℹ️'}</span>
                                             <div style={{ flex: 1, fontSize: 13, color: T.ink, lineHeight: 1.5 }}>{n.message}</div>
@@ -834,9 +838,7 @@ export default function AppHeader({
                                             const isInstantOnly = alertType === 'quotePending' || alertType === 'quoteApproved' || alertType === 'quoteRejected';
                                             return (
                                                 <React.Fragment key={alertType}>
-                                                    {alertType === 'dealSilent' && <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '1rem', paddingTop: '0.75rem', borderTop: `1px solid ${T.border}`, marginBottom: '0.375rem', fontFamily: T.sans }}>Pipeline health alerts</div>}
-                                                    {/* Every role's first quote switch is "Quote approved" (§0.158) — the heading goes once, above it. */}
-                                                    {alertType === 'quoteApproved' && <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '1rem', paddingTop: '0.75rem', borderTop: `1px solid ${T.border}`, marginBottom: '0.375rem', fontFamily: T.sans }}>Quote alerts</div>}
+                                                    {ALERT_HEADS[alertType] && <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: '1rem', paddingTop: '0.75rem', borderTop: `1px solid ${T.border}`, marginBottom: '0.375rem', fontFamily: T.sans }}>{ALERT_HEADS[alertType]}</div>}
                                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.625rem 0', borderBottom: `1px solid ${T.border}` }}>
                                                         <div style={{ flex: 1 }}>
                                                             <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: T.ink, fontFamily: T.sans }}>

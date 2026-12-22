@@ -123,7 +123,7 @@ function FilterPanel({
                 position: 'fixed', top: 60, right: 16, zIndex: 201,
                 background: T.surface, border: `1px solid ${T.border}`,
                 borderRadius: T.rMd, boxShadow: '0 8px 32px rgba(42,38,34,0.18)',
-                width: 300, padding: '20px 20px 16px', fontFamily: T.sans,
+                width: 300, padding: '20px 20px 16px', fontFamily: T.sans, maxHeight: 'calc(100vh - 68px)', overflowY: 'auto',
             }}>
                 <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: T.inkMuted, marginBottom: 16 }}>
                     Filters

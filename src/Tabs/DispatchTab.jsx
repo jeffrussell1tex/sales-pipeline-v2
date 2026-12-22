@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useApp } from '../AppContext';
 import { useLocalLayer } from '../hooks/useLocalLayer';
+import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useListKeys } from '../hooks/useListKeys';
 import { DISCARD_LABELS } from '../utils/tabLayers';
 import { saveDroppingRefused } from '../utils/linkIds.js';
@@ -6132,19 +6133,15 @@ export default function DispatchTab() {
     const [filterLicense, setFilterLicense] = useState(null);
     const [filterTeam,    setFilterTeam]    = useState(null);
     const [openFilter,    setOpenFilter]    = useState(null);
-    const [filterRect,    setFilterRect]    = useState(null);
+    const [filterAt,      setFilterAt]      = useState(null);   // the chip it hangs from
 
     const openFilterMenu = useCallback((e, key) => {
         e.stopPropagation();
-        if (openFilter === key) { setOpenFilter(null); setFilterRect(null); return; }
-        const r = e.currentTarget.getBoundingClientRect();
-        setFilterRect({ top: r.bottom + 4, left: r.left });
-        setOpenFilter(key);
-    }, [openFilter]);
+        setFilterAt(e.currentTarget);
+        setOpenFilter(open => (open === key ? null : key));
+    }, []);
 
-    const closeFilter = useCallback(() => { setOpenFilter(null); setFilterRect(null); }, []);
-    // Escape closes it, the one on top only (state §0.231) — while it is drawn: the board's bar holds it.
-    useLocalLayer(!!openFilter && !!filterRect && view === 'board', { onClose: closeFilter });
+    const closeFilter = useCallback(() => setOpenFilter(null), []);
 
     // ── Load all dispatch data from DB on mount ───────────────────────────────
     useEffect(() => {
@@ -7178,17 +7175,11 @@ export default function DispatchTab() {
                             ))}
                         </div>
 
-                        {/* Filter popover — fixed positioned, outside overflow:hidden */}
-                        {openFilter && filterRect && (() => {
+                        {openFilter && (() => {
                             const f = filters.find(fi => fi.key === openFilter);
                             if (!f) return null;
                             return (
-                                <>
-                                    <div style={{ position:'fixed', inset:0, zIndex:9998 }} onClick={closeFilter}/>
-                                    <div style={{ position:'fixed', top:filterRect.top, left:filterRect.left, zIndex:9999,
-                                        background:T.surface, border:`1px solid ${T.border}`, borderRadius:T.r+2,
-                                        boxShadow:'0 4px 16px rgba(42,38,34,0.12)', minWidth:160, overflow:'hidden' }}>
-                                        <div style={{ maxHeight:238, overflowY:'auto', overscrollBehavior:'contain' }}>
+                                <AnchoredMenu anchor={filterAt} onClose={closeFilter} maxHeight={240} style={{ minWidth:160 }}>
                                         {f.items.map((item, i) => {
                                             const isActive = f.active === item.id;
                                             return (
@@ -7206,9 +7197,7 @@ export default function DispatchTab() {
                                                 </button>
                                             );
                                         })}
-                                        </div>
-                                    </div>
-                                </>
+                                </AnchoredMenu>
                             );
                         })()}
                     </div>

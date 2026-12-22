@@ -399,20 +399,12 @@ test('send_slack: the engine posts the rendered message through the org-aware se
     assert.ok(s.includes('send email, post to Slack, fire webhook, update field'), 'the footer lists it');
 });
 
-test('every integration panel\'s row menu is ONE fixed popover hook at the button\'s viewport rect — the overflow:hidden cards clipped the absolute ones (Jeff, 13 Sep)', () => {
+test('every integration panel\'s row menu is the app\'s one menu (AnchoredMenu), hung from its ⋯ — tests/anchored-menus.test.mjs runs it', () => {
     const sh = code(read('src/Tabs/settings/integrations/shared.jsx'));
-    assert.ok(sh.includes('export const menuPlacement = (r) => {'));
-    assert.ok(sh.includes('        ? { top: r.bottom + 4, right }') && sh.includes('        : { bottom: window.innerHeight - r.top + 4, right };'), 'below when it fits, above otherwise');
-    assert.ok(sh.includes('export function useRowMenu(btnPrefix, menuPrefix) {'));
-    assert.ok(sh.includes('        setMenuAt(menuPlacement(e.currentTarget.getBoundingClientRect()));'), 'anchored to the button\'s rect on open');
-    assert.ok(sh.includes("window.addEventListener('scroll', dismiss, true);") && sh.includes("window.addEventListener('resize', dismiss);"), 'a fixed menu closes when the page moves');
-    for (const [file, prefixes] of [['AutomationsDetail', "'auto-btn-', 'auto-menu-'"], ['WebhooksDetail', "'wh-btn-', 'wh-menu-'"], ['ApiKeysDetail', "'key-btn-', 'key-menu-'"]]) {
+    assert.ok(sh.includes('export function useRowMenu() {') && !sh.includes('menuPlacement'), 'no placement of its own');
+    for (const file of ['AutomationsDetail', 'WebhooksDetail', 'ApiKeysDetail']) {
         const s = code(read(`src/Tabs/settings/integrations/${file}.jsx`));
-        assert.ok(s.includes(`useRowMenu(${prefixes})`), `${file}: the shared hook`);
-        assert.ok(s.includes("style={{ position:'fixed', ...(menuAt || {}), zIndex:100"), `${file}: position: fixed`);
-        assert.ok(!s.includes('...(i >= '), `${file}: REGRESSION — an absolute menu flipped by row index inside the overflow:hidden card`);
-        assert.ok(!s.includes("top:-6, right:10"), `${file}: no arrow that assumes a direction`);
-        assert.ok(!/React\.useEffect\(\(\) => \{\s*if \(!activeMenu\) return;/.test(s), `${file}: no local outside-click effect — the hook owns it`);
+        assert.ok(s.includes('useRowMenu()') && s.includes('<AnchoredMenu anchor={menuAt} align="right" onClose={() => setActiveMenu(null)}'), `${file}: the shared menu`);
     }
 });
 

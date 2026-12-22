@@ -105,18 +105,18 @@ const hookShape = (src, hook, { lists = ['resets'], reset = 'resetAllOf(resets)'
     assert.ok(c.includes(`import { useOrgBoundState, resetAllOf } from '${from}';`), `${hook}: imports the hook`);
 };
 
-test('useModalState: every value is the org\'s — each modal, rail, confirm, undo, notice and reminder (58), none plain; what the reminders remember, a task completion\'s notices and the SPIFF pairs held (7) apart, which a layer\'s crash keeps', () => {
+test('useModalState: every value is the org\'s — each modal, rail, confirm, undo, notice and reminder (56), none plain; what the reminders remember, a task completion\'s notices and the SPIFF pairs held (7) apart, which a layer\'s crash keeps', () => {
     const src = read('src/hooks/useModalState.js');
     hookShape(src, 'useModalState', { lists: ['resets', 'remembered'], reset: 'resetAllOf([...resets, ...remembered])', from: './useOrgBoundState.js' });
     assert.ok(code(src).includes('        closeLayers: resetAllOf(resets),'), 'a layer\'s crash closes what is open and keeps what the reminders remember (§0.185)');
     const states = statesOf(src);
-    assert.equal(states.length, 58, 'the deal window\'s new contact came, its seed and the contact made (§0.372); the three flags of the modals the rails replaced are gone (§0.190), the four of the copies nothing reached (D8), and the three account values nothing read (D20); a task completion\'s notices came (§0.199), and the reminders snoozed and waiting their turn (§0.200); a new deal\'s starting values came (§0.253); the SPIFF pairs another member\'s claim holds came (§0.367); the Closed Won reason asked came (§0.386)');
+    assert.equal(states.length, 56, 'the house prompt is gone (Q42); the deal window\'s new contact came, its seed and the contact made (§0.372); the three flags of the modals the rails replaced are gone (§0.190), the four of the copies nothing reached (D8), and the three account values nothing read (D20); a task completion\'s notices came (§0.199), and the reminders snoozed and waiting their turn (§0.200); a new deal\'s starting values came (§0.253); the SPIFF pairs another member\'s claim holds came (§0.367); the Closed Won reason asked came (§0.386); the notes popover nothing opened is gone');
     assert.deepEqual(states.filter((s) => s.list === 'remembered').map((s) => s.name), ['dismissedDueTodayAlerts', 'snoozedDueAlerts', 'dismissedReminders', 'snoozedReminders', 'taskReminderQueue', 'pressNotices', 'spiffPairsHeld'],
         'the alerts dismissed and snoozed, and the reminders fired: a crash that put them back brought every one back, with its chime; the reminders snoozed and waiting their turn, each come due at a minute that has passed (§0.200); and a task completion\'s notices, whose notes a crash would drop (§0.199); and the SPIFF pairs the server said are held, which a crash would offer again (§0.367)');
     assert.deepEqual(states.filter((s) => !s.bound).map((s) => s.name), [],
         'a plain useState here outlives a switch — a modal or rail of the last org');
     assert.ok(!/\buseState\b/.test(code(src)), 'no plain useState at all');
-    for (const name of ['contactRailId', 'accountRailId', 'taskRailId', 'documentRailId', 'viewingActivity', 'confirmModal', 'promptModal', 'undoToast', 'pressNotices', 'snoozedReminders', 'taskReminderQueue', 'settingsOpenPanel', 'editingOpp', 'newDealSeed', 'spiffPairsHeld']) {
+    for (const name of ['contactRailId', 'accountRailId', 'taskRailId', 'documentRailId', 'viewingActivity', 'confirmModal', 'undoToast', 'pressNotices', 'snoozedReminders', 'taskReminderQueue', 'settingsOpenPanel', 'editingOpp', 'newDealSeed', 'spiffPairsHeld']) {
         assert.ok(states.some((s) => s.name === name && s.bound), `${name} is org-bound`);
     }
 });
@@ -125,12 +125,12 @@ test('useModalState: every value is the org\'s — each modal, rail, confirm, un
 // device and the view's preferences. A new state here must choose — org-bound, or
 // added to its KEPT list with the reason it outlives a switch.
 const UI_KEPT = ['activeTab', 'isMobile', 'showProfilePanel', 'accountsSortDir', 'accountsViewMode', 'contactsSortBy',
-    'feedFilter', 'feedLastRead', 'pipelineSortField', 'pipelineSortDir', 'reportOppSortField', 'reportOppSortDir',
+    'feedFilter', 'pipelineSortField', 'pipelineSortDir', 'reportOppSortField', 'reportOppSortDir',
     'tasksExpandedSections', 'exportingCSV', 'exportingBackup', 'restoringBackup'];
 const CAL_KEPT = ['calView', 'calOffset', 'calShowGcal', 'calShowCalls', 'calShowMeetings', 'calShowWeekends', 'calProvider',
     'logFromCalDateFrom', 'logFromCalDateTo'];
 
-test('useUIState: a record, an id, a name or a form is the org\'s (28); the tab, the device and the view preferences stay (16)', () => {
+test('useUIState: a record, an id, a name or a form is the org\'s (29); the tab, the device and the view preferences stay (15)', () => {
     const src = read('src/hooks/useUIState.js');
     hookShape(src, 'useUIState');
     const states = statesOf(src);
@@ -138,7 +138,7 @@ test('useUIState: a record, an id, a name or a form is the org\'s (28); the tab,
         'a new plain state: decide whether it is the org\'s (useOrgBoundState) or a view preference (add it to UI_KEPT)');
     // Moved in §0.294: dbOffline is gone (31 -> 30) — how each list loaded is useListLoads', masked by org (tests/list-loads.test.mjs).
     // Moved in §0.354: viewingTeam and viewingTerritory, which nothing set, are gone (30 -> 28; DESIGN.md B4).
-    assert.equal(states.filter((s) => s.bound).length, 28, 'viewingContact and viewingAccount, which nothing drew, are gone (§0.190), and viewingTask, which drew the task view nothing opened (D20)');
+    assert.equal(states.filter((s) => s.bound).length, 29, 'viewingContact and viewingAccount, which nothing drew, are gone (§0.190), and viewingTask, which drew the task view nothing opened (D20)');
     for (const name of ['activePipelineId', 'viewingRep', 'selectedAccounts', 'selectedContacts',
         'myProfile', 'profileForm', 'notifications', 'globalSearch', 'quickLogForm', 'settingsView', 'quotaForecastFilter', 'commissionsFilter']) {
         assert.ok(states.some((s) => s.name === name && s.bound), `${name} is org-bound`);

@@ -11,15 +11,18 @@
 //
 // On a crash this runs onCrash — ModalLayer's closes every layer and keeps what the
 // reminders remember (closeLayersAfterCrash); each other one closes its own — so the
-// state that crashed is not rendered again, and says what happened in place of the
-// layers until it is dismissed; the page under it stays as it was.
+// state that crashed is not rendered again, and draws what it holds again beside a
+// notice of what happened, kept until it is dismissed (state §0.403: held back until
+// then, a task reminder come due meanwhile was open and not drawn, and took the Escape
+// of the page's panels; a rail opened was not drawn either). Crashed again while the
+// notice stands, what it holds waits for Dismiss — never a loop.
 import React from 'react';
 import { T } from '../tokens.js';
 
 export default class LayerBoundary extends React.Component {
     constructor(props) {
         super(props);
-        this.state = { error: null };
+        this.state = { error: null, said: null };   // `said`: the crash the notice is about, until its Dismiss
     }
 
     static getDerivedStateFromError(error) {
@@ -29,11 +32,15 @@ export default class LayerBoundary extends React.Component {
     componentDidCatch(error, info) {
         console.error('[LayerBoundary] a rail or modal crashed', error, info && info.componentStack);
         if (this.props.onCrash) this.props.onCrash();
+        if (!this.state.said) this.setState({ error: null, said: error });   // with onCrash's closes, in one render
     }
 
     render() {
-        if (!this.state.error) return this.props.children;
-        return (
+        return <>{!this.state.error && this.props.children}{this.notice(this.state.error || this.state.said)}</>;
+    }
+
+    notice(error) {
+        return error && (
             // Above every rail and modal (the layers it stands in for), under the app's
             // dialogs and toasts, which stay on top (tests/layers.test.mjs).
             <div role="alert" style={{
@@ -46,13 +53,13 @@ export default class LayerBoundary extends React.Component {
                 <div style={{ fontSize: '0.8125rem', marginTop: 4, color: 'rgba(245,241,235,0.75)' }}>
                     Anything not yet saved in it was lost; the rest of the page is as it was.
                 </div>
-                {this.state.error && this.state.error.message && (
+                {error.message && (
                     <div style={{ fontSize: '0.75rem', marginTop: 8, fontFamily: 'monospace', color: 'rgba(245,241,235,0.6)', wordBreak: 'break-word' }}>
-                        {this.state.error.message}
+                        {error.message}
                     </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-                    <button onClick={() => this.setState({ error: null })}
+                    <button onClick={() => this.setState({ error: null, said: null })}
                         style={{ background: T.surface, color: T.ink, border: 'none', borderRadius: 6, padding: '0.35rem 0.9rem', fontSize: '0.8125rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
                         Dismiss
                     </button>

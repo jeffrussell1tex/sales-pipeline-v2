@@ -680,6 +680,7 @@ const RECEIVERS = [
     'src/components/modals/OpportunityModal.jsx OpportunityModal', 'src/components/modals/OpportunityModal.jsx DealHistoryTab',
     'src/components/modals/OpportunityModal.jsx ContactEngagementTab', 'src/components/modals/OpportunityModal.jsx OppQuotesPanel',
     'src/components/modals/OpportunityModal.jsx RightRail', 'src/components/modals/CsvImportModal.jsx CsvImportModal',
+    'src/components/ui/TaskAlertText.jsx TaskAlertText',
 ];
 
 const FN = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ObjectMethod|ClassMethod|ClassPrivateMethod)$/;

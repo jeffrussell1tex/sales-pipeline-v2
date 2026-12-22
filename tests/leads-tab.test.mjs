@@ -48,7 +48,7 @@ const open = ({ leads = LEADS, role = 'Admin', me = 'usr_j', requests = [], answ
         leads: st.leads, setLeads: (f) => { st.leads = typeof f === 'function' ? f(st.leads) : f; }, settings: { users: [KAREN, JEFF] }, currentUser: 'x', myIdHere: me, activeOrgId: 'org_a', userRole: role, canSeeAll: role !== 'User',
         visibleAllPipelines: [], showConfirm: (...a) => st.asked.push(a), exportToCSV: none, setEditingOpp: none, setShowModal: none, setNewDealSeed: (s) => st.seeds.push(s), setEditingActivity: none, setShowActivityModal: none,
         setActivityInitialContext: none, setActiveTab: none, setShowLeadImportModal: none, showLeadModal: false, setShowLeadModal: none, setPressNotices: (f) => { st.notices = f(st.notices); } } }, createElement(LeadsTab));
-    st.screen = mount(draw);
+    st.screen = mount(draw, { nodeOf: () => ({ offsetWidth: 200, offsetHeight: 200, contains: () => false }) });
     const span = (words) => st.screen.one((n) => n.type === 'span' && !!n.props.onClick && st.screen.textOf(n) === words, words);
     st.bar = (words) => st.screen.press(span(words));
     st.hasBar = (words) => st.screen.all((n) => n.type === 'span' && !!n.props.onClick && st.screen.textOf(n) === words).length > 0;
@@ -104,6 +104,15 @@ test('LT2 the search hides a ticked row as a filter does; the Mine list too; a l
     assert.ok(mine.screen.text().includes('0 selected 1 more ticked'));
     mine.leads = mine.leads.filter((l) => l.id !== 'Ada'); mine.screen.settle();
     assert.ok(!mine.screen.text().includes('more ticked'), 'REGRESSION: a deleted lead counted as ticked');
+});
+
+test('LT2 a second press on Assign or Change status shuts its list', () => {
+    const st = open(); st.tick('Ada');
+    for (const [words, box] of [['Assign', 'Assign to…'], ['Change status', 'Set status…']]) {
+        const listed = () => st.screen.all((n) => n.type === 'input' && n.props.placeholder === box).length;
+        st.bar(words); assert.equal(listed(), 1);
+        st.bar(words); assert.equal(listed(), 0, `REGRESSION: ${words} pressed again opened its list again`);
+    }
 });
 
 test('LT3 a bulk Convert opens one deal and counts the rest that can convert; Converted ones are said apart', () => {

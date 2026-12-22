@@ -83,9 +83,6 @@ export function useModalState() {
     const [madeContact, setMadeContact] = useOrgBoundState(resets, null);
 
     const [confirmModal, setConfirmModal] = useOrgBoundState(resets, null);
-    // { title, label, help, placeholder, initial, submitLabel, value, onSubmit } — the
-    // app's own prompt dialog; opened through showPrompt in App.jsx (state §0.79).
-    const [promptModal, setPromptModal] = useOrgBoundState(resets, null);
     // {} while the coaching-note dialog is open (state §0.82); opened through
     // showCoachingNote in App.jsx, rendered by CoachingNoteDialogHost in ModalLayer.
     const [coachingNoteModal, setCoachingNoteModal] = useOrgBoundState(resets, null);
@@ -93,7 +90,6 @@ export function useModalState() {
     const [lostReasonModal, setLostReasonModal] = useOrgBoundState(resets, null);
     // { oppName } while the Closed Won reason is asked (state §0.386); asked and answered through App.jsx's askWonReason.
     const [wonReasonAsk, setWonReasonAsk] = useOrgBoundState(resets, null);
-    const [notesPopover, setNotesPopover] = useOrgBoundState(resets, null);
     const [undoToast, setUndoToast] = useOrgBoundState(resets, null);
 
     const [taskReminderPopup, setTaskReminderPopup] = useOrgBoundState(resets, null);
@@ -104,9 +100,9 @@ export function useModalState() {
     const [taskDueSnoozeH, setTaskDueSnoozeH] = useOrgBoundState(resets, 0);
     const [taskDueSnoozeM, setTaskDueSnoozeM] = useOrgBoundState(resets, 15);
     const [dismissedDueTodayAlerts, setDismissedDueTodayAlerts] = useOrgBoundState(remembered, []);
-    const [snoozedDueAlerts, setSnoozedDueAlerts] = useOrgBoundState(remembered, {}); // { [taskId]: re-alert-at timestamp (ms) }
+    const [snoozedDueAlerts, setSnoozedDueAlerts] = useOrgBoundState(remembered, {}); // { [dueKey]: re-alert-at timestamp (ms) }
     const [dismissedReminders, setDismissedReminders] = useOrgBoundState(remembered, []);
-    const [snoozedReminders, setSnoozedReminders] = useOrgBoundState(remembered, {}); // { [taskId]: re-alert-at timestamp (ms) } — back through App's checker (§0.200)
+    const [snoozedReminders, setSnoozedReminders] = useOrgBoundState(remembered, {}); // { [reminderKey]: re-alert-at timestamp (ms) } — back through App's checker (§0.200)
     const [taskReminderQueue, setTaskReminderQueue] = useOrgBoundState(remembered, []); // reminders come due, waiting their turn behind the one open (§0.200)
     const [pressNotices, setPressNotices] = useOrgBoundState(remembered, []);   // the press notices (src/utils/pressNotice.js): a task completion's, one per press whose rail moved on (§0.199), and others
     // A deal's SPIFF the server said another member's claim holds (state §0.367 — the 409 `claimed` with `held`, to a member who
@@ -152,12 +148,10 @@ export function useModalState() {
         lastCreatedRepId, setLastCreatedRepId,
         newContactSeed, setNewContactSeed, madeContact, setMadeContact,
         confirmModal, setConfirmModal,
-        promptModal, setPromptModal,
         coachingNoteModal, setCoachingNoteModal,
         blockedDeleteModal, setBlockedDeleteModal,
         lostReasonModal, setLostReasonModal,
         wonReasonAsk, setWonReasonAsk,
-        notesPopover, setNotesPopover,
         undoToast, setUndoToast,
         pressNotices, setPressNotices,
         taskReminderPopup, setTaskReminderPopup,

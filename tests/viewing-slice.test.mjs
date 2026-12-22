@@ -176,7 +176,7 @@ test('VS4 who sets and reads the slice: Sales Manager by app id; Pipeline and Ta
     // Moved in §0.368 (3 → 4): the N / O / T keys' seeds read it at key time (sliceNowRef; VS8).
     assert.equal((app.match(/\bviewingRep\b/g) || []).length, 4, 'App hands the slice on (its state hook, the context), the phone\'s Tasks badge reads it, and the keys\' seeds');
     assert.ok(app.includes('    sliceNowRef.current = { rep: viewingRep, tab: activeTab };\n'), 'the keys read the slice and the tab of this render');
-    assert.ok(app.includes('const overdueCount = slicedTo(visibleTasks, viewingRep, activeOrgId).filter(t => {'),
+    assert.ok(app.includes('const overdueCount = overdueTaskCount(visibleTasks, { today: todayLocal(), me: currentUserId, org: activeOrgId, slice: viewingRep });'),
         'REGRESSION (§0.354; Jeff, 14 Dec: "Follow the slice"): the phone\'s Tasks badge counts what the Tasks tab shows — under a slice the rep\'s own');
     assert.ok(!/viewingTeam|viewingTerritory|applyViewingFilter|allRepNames|allTeamNames|allTerritoryNames|ViewingBar|SliceDropdown/.test(app), 'the dead Team and Territory slices, the unused lists and the bar\'s import are gone');
     for (const f of ['src/Tabs/PipelineTab.jsx', 'src/Tabs/TasksTab.jsx']) {
@@ -207,7 +207,7 @@ const callbackOf = (start, end) => {
     return APP.slice(APP.indexOf('React.useCallback(', i), j + end.length - 1);
 };
 const ARRIVE = callbackOf('    const arrive = React.useCallback((move) => {', '}, [setActiveTab, setViewingRep, setActivePipelineId]);');
-const NAV = callbackOf('    const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, settingsDirty, arrive]);');
+const NAV = callbackOf('    const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, arrive]);');
 const SAVE = callbackOf('    const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
 const DISCARD = callbackOf('    const navGuardDiscard = React.useCallback(() => {', '}, [pendingNavTab, arrive]);');
 const CANCEL = callbackOf('    const navGuardCancel = React.useCallback(() => {', '}, []);');
@@ -219,7 +219,7 @@ const guardOf = (start) => {
         const scope = {
             React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org,
             setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; },
-            activeTab: S.tab, settingsDirty: S.dirty, pendingNavTab: S.pending,
+            activeTab: S.tab, settingsDirtyRef: { get current() { return S.dirty; } }, pendingNavTab: S.pending,
             setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
             setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
             tabClosedRef: { current: (t) => S.closed[t] || '' }, setPressNotices: (f) => { S.notices = f(S.notices); }, pressNoticeOf,

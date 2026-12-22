@@ -35,6 +35,7 @@ const app = () => (built ??= bundleOf(`export { default as AccountRail } from '.
     import { T } from './src/tokens.js';
     ${own('src/Tabs/ReportsTab.jsx', 'const EntitySelector = (', '\n};\n')}
     ${own('src/Tabs/ReportsTab.jsx', 'function AddContactToOppPanel(', '\n}\n')}
+    import AnchoredMenu from './src/components/ui/AnchoredMenu.jsx';
     const useLocalLayer = () => {}; const Av = () => null;
     ${own('src/Tabs/LeadsTab.jsx', 'const RepPickerPopover = (', '\n};\n')}
     export { EntitySelector, AddContactToOppPanel, RepPickerPopover };`));
@@ -49,7 +50,7 @@ const over = (name, values, props = {}) => {
     const { AppProvider, setRequestOrg } = app();
     setRequestOrg('org_a');
     return mount(() => createElement(AppProvider, { value: { accounts: [], contacts: [], opportunities: [], tasks: [], activities: [], documents: [], settings: { users: [ANN] }, loads: READ, activeOrgId: 'org_a', myIdHere: 'usr_ann',
-        myProfile: ANN, userRole: 'Admin', canSeeAll: true, escapeBlocked: () => false, isMobile: false, currentUser: 'Ann Rep', ...(typeof values === 'function' ? values() : values) } }, createElement(app()[name], typeof props === 'function' ? props() : props)));
+        myProfile: ANN, userRole: 'Admin', canSeeAll: true, escapeBlocked: () => false, isMobile: false, currentUser: 'Ann Rep', ...(typeof values === 'function' ? values() : values) } }, createElement(app()[name], typeof props === 'function' ? props() : props)), name === 'RepPickerPopover' ? { nodeOf: () => ({ offsetWidth: 224, offsetHeight: 288 }) } : {});
 };
 const searchBox = (s) => s.all((n) => n.type === 'input' && n.props.type !== 'checkbox')[0];
 const count = (s, re) => (s.text().match(re) || []).length;
@@ -155,7 +156,7 @@ test('TL6 Reports\' pickers and the reps popover: ranked, fifty, the rest said; 
     assert.ok(add.text().includes('Ann Lee'), 'found by the email typed');
     add.type(searchBox(add), 'lee acme');
     assert.ok(add.text().includes('Ann Lee'), 'by a name and a company');
-    const reps = over('RepPickerPopover', {}, { reps: many(60, (i, nn) => ({ id: `u${nn}`, name: `Rep ${nn}` })), anchor: { left: 0, bottom: 0 }, onPick: none, onClose: none, onClear: none });
+    const reps = over('RepPickerPopover', {}, { reps: many(60, (i, nn) => ({ id: `u${nn}`, name: `Rep ${nn}` })), anchor: { getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }, onPick: none, onClose: none, onClear: none });
     assert.ok(reps.text().includes('10 more — keep typing') && reps.text().includes('Unassign — return to pool'));
     assert.equal(count(reps, /Rep \d\d/g), 50);
     reps.type(searchBox(reps), '58 rep');

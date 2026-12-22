@@ -1040,7 +1040,7 @@ const BATCHES = new Set(['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'B9', 'B10', 
 // both by as many. The sites are pinned as well as the entries (§0.349's review): a new site whose text matches a held
 // entry would otherwise pass by raising that entry's n. Raising it — a new decision keyed on a name — is Jeff's call,
 // said here with his words.
-const CEILING = { entries: 46, sites: 52 };   // B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
+const CEILING = { entries: 45, sites: 51 };   // B13 (§0.367): five SPIFF sites moved onto the rule, one kept site added for the claims filed before rep_id
 
 // The ledger: '<file> <shape> <expression as the scan prints it>' → { n: times it occurs, until, why }.
 const HELD = new Map([
@@ -1054,7 +1054,6 @@ const HELD = new Map([
     ['netlify/functions/public-api.mjs D6 eq(tasks.assignedTo, params.rep)', { n: 1, until: 'kept', why: 'the public API\'s rep filters match the stored name, as documented — filed (Q14 A)' }],
     ['netlify/functions/recommendation-log.mjs D6 eq(recommendationLog.repName, repName)', { n: 2, until: 'kept', why: 'the recommendation log holds only repName — read and written by name; filed (Q14 A)' }],
     ['netlify/functions/spiff-claims.mjs D6 eq(spiffClaims.repName, existing.repName)', { n: 1, until: 'kept', why: 'a rep\'s save of a claim filed before rep_id is held to the name the check read (sameMember) — a claim with an id is held by its id; kept until the backfill gives every claim one (state §0.367, B13)' }],
-    ['src/App.jsx D1 c.author !== currentUser', { n: 1, until: 'kept', why: 'the nav bell skips the viewer\'s own notes by author name — notes since §0.236 carry authorId, so this half could move to it (§0.349\'s review; not in any batch); the mention it counts is stored as a name (dealNotes.js) — kept, as DESIGN.md\'s kept-at-the-end list keeps App.jsx:2140' }],
     ['src/App.jsx D3 isRepVisible(acc.accountOwner)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(c.assignedRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],
     ['src/App.jsx D3 isRepVisible(opp.salesRep)', { n: 1, until: 'kept', why: 'the client Manager narrowing by managedReps names (isRepVisible) — kept (Q11 A: no row holds managedReps; CLAUDE.md: do not delete it)' }],

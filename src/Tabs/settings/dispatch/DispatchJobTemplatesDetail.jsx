@@ -1,6 +1,6 @@
 // settings/dispatch/DispatchJobTemplatesDetail.jsx
 import React, { useState, useEffect } from 'react';
-import { useLocalLayer } from '../../../hooks/useLocalLayer';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
@@ -205,8 +205,6 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
     const [selectedId, setSelectedId] = useState(saved[0]?.id || null);
     const [showAdd,  setShowAdd]  = useState(false);
     const [tmplMenu, setTmplMenu] = useState(null);
-    // Escape closes a template's ⋯ menu, the one on top only (state §0.232).
-    useLocalLayer(!!(tmplMenu && tmplMenu.rect), { onClose: () => setTmplMenu(null) });
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
     const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
@@ -371,7 +369,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:`${prioColor(t.priority)}14`, color:prioColor(t.priority), fontWeight:600 }}>{normPrio(t.priority)}</span></div>
                                     <div><span style={{ fontSize:11, padding:'2px 7px', borderRadius:3, background:t.autojob?`${T.ok}14`:`${T.inkMuted}14`, color:t.autojob?T.ok:T.inkMuted, fontWeight:600 }}>{t.autojob?'On':'Off'}</span></div>
                                     <div style={{ color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace', fontSize:11 }}>{t.used||0}</div>
-                                    <button onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();setTmplMenu(tmplMenu?.id===t.id?null:{id:t.id,t,rect:{top:r.bottom+4,right:window.innerWidth-r.right}});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>
+                                    <button onClick={e=>{e.stopPropagation();const at=e.currentTarget;setTmplMenu(tmplMenu?.id===t.id?null:{id:t.id,t,at});}} style={{background:'none',border:'none',cursor:'pointer',color:T.inkMuted,fontSize:16,fontWeight:700,padding:'0 2px',lineHeight:1}}>⋯</button>
                                 </div>
                             ))}
                         </div>
@@ -613,19 +611,18 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
             </div>
 
             {/* ── Job template row kebab ── */}
-            {tmplMenu && tmplMenu.rect && (() => {
+            {tmplMenu && (() => {
                 const {t} = tmplMenu;
                 // A copy is a new template (state §0.325): a level its original holds that the list lacks is not copied — the
                 // save would refuse it, named anew — and the copy starts on none.
-                return (<>
-                    <div style={{position:'fixed',inset:0,zIndex:9998}} onClick={()=>setTmplMenu(null)}/>
-                    <div style={{position:'fixed',top:tmplMenu.rect.top,right:tmplMenu.rect.right,zIndex:9999,background:T.surface,border:`1px solid ${T.border}`,borderRadius:T.r+2,boxShadow:'0 4px 16px rgba(42,38,34,0.12)',minWidth:180,overflow:'hidden'}}>
+                return (
+                    <AnchoredMenu anchor={tmplMenu.at} align="right" onClose={()=>setTmplMenu(null)} style={{minWidth:180}}>
                         <button onClick={()=>{setSelectedId(t.id);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans,fontWeight:600}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Edit</button>
                         <button onClick={()=>{const clone={...t,id:'tmpl_'+Date.now(),name:(t.name||(t.ctypes||[])[0]||'')+' (copy)',used:0,minLicense:licenses.includes(t.minLicense)?t.minLicense:''};setTemplates(p=>[...p,clone]);setSelectedId(clone.id);setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Duplicate</button>
                         <button onClick={()=>{setTemplates(p=>p.map(tm=>tm.id===t.id?{...tm,autojob:!tm.autojob}:tm));setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>{t.autojob?'Disable auto-create':'Enable auto-create'}</button>
                         <button onClick={()=>{setTemplates(p=>p.filter(tm=>tm.id!==t.id));if(selectedId===t.id)setSelectedId(templates.find(tm=>tm.id!==t.id)?.id||null);setDirty(true);setTmplMenu(null);}} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:T.danger,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>Delete</button>
-                    </div>
-                </>);
+                    </AnchoredMenu>
+                );
             })()}
         </CategoryDetailChrome>
     );

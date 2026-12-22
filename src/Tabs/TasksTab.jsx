@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { useLocalLayer } from '../hooks/useLocalLayer';
+import AnchoredMenu from '../components/ui/AnchoredMenu.jsx';
 import { useApp } from '../AppContext';
 import { useTabScope } from '../hooks/useTabScope.js';
 import { canEditCrm } from '../utils/roles.js';
@@ -91,25 +91,7 @@ function getTypeMeta(type) {
 }
 
 // ── Snooze picker ────────────────────────────────────────────────
-function SnoozePicker({ onSnooze, onClose, anchorRect, anchorRef }) {
-    const ref = useRef(null);
-
-    // Not on its own button (state §0.230): the mousedown closed it and the click opened it again.
-    useEffect(() => {
-        const handler = e => { if (ref.current && !ref.current.contains(e.target) && !(anchorRef && anchorRef.current && anchorRef.current.contains(e.target))) onClose(); };
-        document.addEventListener('mousedown', handler);
-        return () => document.removeEventListener('mousedown', handler);
-    }, [onClose, anchorRef]);
-    // Escape closes it, the one on top only (state §0.230).
-    useLocalLayer(true, { onClose });
-
-    const POPOVER_H = 168;
-    const POPOVER_W = 200;
-    const MARGIN    = 8;
-    const openUpward = anchorRect && (anchorRect.bottom + POPOVER_H + MARGIN > window.innerHeight);
-    const top  = openUpward ? anchorRect.top - POPOVER_H - MARGIN : anchorRect.bottom + MARGIN;
-    const left = Math.min(anchorRect.right - POPOVER_W, window.innerWidth - POPOVER_W - MARGIN);
-
+function SnoozePicker({ onSnooze, onClose, anchor }) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const addDays = n => { const d = new Date(today); d.setDate(d.getDate() + n); return isoLocal(d); };
     const options = [
@@ -121,8 +103,7 @@ function SnoozePicker({ onSnooze, onClose, anchorRect, anchorRef }) {
     ];
 
     return (
-        // A pick is the picker's alone (state §0.230): it bubbled to the row and opened the task too.
-        <div ref={ref} onClick={e => e.stopPropagation()} style={{ position: 'fixed', top, left, zIndex: 9999, background: T.surface, border: `1px solid ${T.border}`, borderRadius: T.rMd, boxShadow: '0 8px 24px rgba(42,38,34,0.15)', width: POPOVER_W, overflow: 'hidden', fontFamily: T.sans }}>
+        <AnchoredMenu anchor={anchor} align="right" onClose={onClose} style={{ width: 200 }}>
             <div style={{ padding: '8px 12px 6px', borderBottom: `1px solid ${T.border}` }}>
                 <div style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, letterSpacing: 0.8, textTransform: 'uppercase' }}>Snooze until</div>
             </div>
@@ -135,7 +116,7 @@ function SnoozePicker({ onSnooze, onClose, anchorRect, anchorRef }) {
                     <span style={{ fontSize: 11, color: T.inkMuted }}>{sublabel}</span>
                 </div>
             ))}
-        </div>
+        </AnchoredMenu>
     );
 }
 
@@ -144,7 +125,6 @@ function SnoozePicker({ onSnooze, onClose, anchorRect, anchorRef }) {
 function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleCompleteTask, setTasks, setViewingTask, setEditingTask, onOpen, onRefused }) {
     const [hov, setHov]                   = useState(false);
     const [snoozeOpen, setSnoozeOpen]     = useState(false);
-    const [snoozeRect, setSnoozeRect]     = useState(null);
     const [completing, setCompleting]     = useState(false);
     const snoozeRef                       = useRef(null);
 
@@ -246,15 +226,14 @@ function QRow({ task, isOverdue, isCompleted, opportunities, canEdit, handleComp
                             <button
                                 onClick={e => {
                                     e.stopPropagation();
-                                    if (snoozeRef.current) setSnoozeRect(snoozeRef.current.getBoundingClientRect());
                                     setSnoozeOpen(o => !o);
                                 }}
                                 title="Snooze"
                                 style={{ width: 26, height: 26, borderRadius: T.rMd, border: `1px solid ${T.border}`, background: T.surface, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={T.inkMid} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 9h6l-4 5h4"/></svg>
                             </button>
-                            {snoozeOpen && snoozeRect && (
-                                <SnoozePicker onSnooze={handleSnooze} onClose={() => setSnoozeOpen(false)} anchorRect={snoozeRect} anchorRef={snoozeRef}/>
+                            {snoozeOpen && (
+                                <SnoozePicker onSnooze={handleSnooze} onClose={() => setSnoozeOpen(false)} anchor={snoozeRef.current}/>
                             )}
                         </div>
                         {/* Done */}

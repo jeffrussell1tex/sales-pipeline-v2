@@ -16,7 +16,7 @@ import { logContactIds, contactsNamed } from '../../utils/accountRecords.js';
 import { contactLogs } from '../../utils/historyFeed.js';
 import { outOfList } from '../../utils/railLinks.js';
 import { NO_TASK_SEED, taskSeed, taskLinks, contactChip, chipLabel, contactName } from '../../utils/taskLinks.js';
-import { taskSaveOf, untouchedTaskFields, TASK_GONE_SAVE_WORDS, TASK_GONE_WORDS } from '../../utils/taskForm.js';   // send only what changed (§0.397)
+import { taskSaveOf, untouchedTaskFields, reminderRefusal, TASK_GONE_SAVE_WORDS, TASK_GONE_WORDS } from '../../utils/taskForm.js';   // send only what changed (§0.397)
 import { leaveOut } from '../../utils/leaveOut.js';
 import { todayLocal } from '../../utils/dateLocal.js';
 // Assigned To by id (state §0.366; Q17 A): every member who may own a task, the held one drawn as itself; a save sends the
@@ -142,7 +142,7 @@ const PRIORITY_COLORS = {
 
 const EMPTY_TASK = {
     title: '', description: '', type: '',
-    dueDate: '', dueTime: '',
+    dueDate: '', dueTime: '', reminderDate: '', reminderTime: '',
     priority: 'Medium', status: 'Open',
     assignedTo: '', opportunityId: '', contactId: '', accountId: '',
 };
@@ -337,6 +337,8 @@ export default function TaskRail() {
         setTaskModalError?.(null); // the last save's server error never hides this Save's own refusal (§0.198)
         if (gone) { refuse(TASK_GONE_SAVE_WORDS); return; }
         if (!formData.title?.trim()) { refuse('Task title is required.'); return; }
+        const noReminder = reminderRefusal(openedForm.current, formData);
+        if (noReminder) { refuse(noReminder); return; }
 
         // A pick is saved as the record picked (state §0.198). Each link field saves what it
         // shows: the link it opened with when nobody touched it — exactly, even one the user
@@ -755,6 +757,14 @@ export default function TaskRail() {
                             <FieldGroup label="Due Time">
                                 <TimeDropdown value={formData.dueTime || ''} onChange={v => hc('dueTime', v)} ariaLabel="Due time"/>
                             </FieldGroup>
+                            <FieldGroup label="Reminder Date">
+                                <input type="date" value={formData.reminderDate || ''} onChange={e => hc('reminderDate', e.target.value)} aria-label="Reminder date"
+                                    style={{ width: '100%', padding: '6px 8px', border: `1px solid ${T.border}`, borderRadius: T.r, fontSize: 13, background: T.surface, color: T.ink, fontFamily: T.sans, boxSizing: 'border-box' }} />
+                            </FieldGroup>
+                            <FieldGroup label="Reminder Time">
+                                <TimeDropdown value={formData.reminderTime || ''} onChange={v => hc('reminderTime', v)} stepMinutes={15} ariaLabel="Reminder time"/>
+                            </FieldGroup>
+                            {(formData.reminderDate || formData.reminderTime) && <div role="note" style={{ gridColumn: '1 / -1', fontSize: 11, color: T.inkMuted, marginTop: -4, fontFamily: T.sans }}>Pops up at that time for whoever the task is assigned to (everyone who sees it, if nobody is) — only if they have the app open then.</div>}
                             <FieldGroup label="Assigned To" wide>
                                 {/* By id (§0.366): an edit may clear it (Unassigned); a create opens on the viewer — "Me" only
                                     where the viewer is no member here. */}
@@ -883,6 +893,7 @@ export default function TaskRail() {
                                     </div>
                                 </div>
                             )}
+                            <ReadRow label="Reminder" value={task?.reminderDate && task.reminderTime ? `${new Date(task.reminderDate + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · ${task.reminderTime}` : undefined} />
                             <ReadRow label="Priority" value={task?.priority ? `${pc.icon} ${task.priority}` : undefined} />
                             <ReadRow label="Assigned To" value={ownerShown && ownerShown.kind !== 'none' ? ownerWords(ownerShown) : undefined} />
                         </div>

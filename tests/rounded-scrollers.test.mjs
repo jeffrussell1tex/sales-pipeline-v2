@@ -298,7 +298,6 @@ const SITES = [
     { file: 'src/components/modals/LeadImportModal.jsx', inner: "{ overflowX:'auto' }", what: 'the lead import preview' },
     { file: 'src/components/modals/LeadImportModal.jsx', inner: "outlineOffset:'-2px'", what: 'the lead import paste box', textarea: true },
     { file: 'src/components/layout/QuickLogFab.jsx', inner: "...inputStyle, border: 'none'", what: 'the Quick Log notes', textarea: true },
-    { file: 'src/Tabs/DispatchTab.jsx', inner: 'maxHeight:238', what: "Dispatch's filter popover" },
 ];
 const findSite = (s) => {
     const src = read(s.file);
@@ -370,21 +369,19 @@ test("the focus cues, the New User window's handles and the handles' touch actio
     assert.deepEqual([...seen].sort(), ['ne', 'nw', 'se', 'sw'], 'one zone per corner');
 });
 
-test('every .modal and .table-container holds its content in a box inside it that scrolls — they clip what does not fit', () => {
+test('every .table-container holds its content in a box inside it that scrolls — they clip what does not fit', () => {
     const css = read('src/index.css');
     const rule = (sel) => css.slice(css.indexOf(`        ${sel} {`), css.indexOf('}', css.indexOf(`        ${sel} {`)));
-    assert.ok(/overflow: hidden;/.test(rule('.modal')) && /display: flex;/.test(rule('.modal')) && /flex-direction: column;/.test(rule('.modal')) && /max-height: 90vh;/.test(rule('.modal')),
-        'REGRESSION: .modal no longer clips, or lays its inner box out as a column under its max height');
     assert.ok(/overflow: hidden;/.test(rule('.table-container')), 'REGRESSION: .table-container no longer clips');
     let seen = 0;
     for (const f of srcFiles()) {
         const src = read(f);
-        if (!/\b(modal|table-container)\b/.test(src)) continue;
+        if (!/\btable-container\b/.test(src)) continue;
         const ast = parse(src, { sourceType: 'module', plugins: ['jsx'] });
         const t = tokensOf(ast);
         const visit = (n) => {
             if (n.type === 'JSXElement') {
-                const cls = classesOf(n).find((c) => c === 'modal' || c === 'table-container');
+                const cls = classesOf(n).find((c) => c === 'table-container');
                 if (cls) {
                     seen++;
                     const where = `${f}:${n.loc.start.line} a .${cls}`;
@@ -393,20 +390,13 @@ test('every .modal and .table-container holds its content in a box inside it tha
                     const inner = n.children.find((c) => c.type === 'JSXElement');
                     const props = inner ? ownProps(inner) : [];
                     assert.ok(styleOf(props, t).scrolls, `${where} whose first box does not scroll — what does not fit is cut off`);
-                    if (cls === 'modal') {
-                        const pad = own.find((p) => keyOf(p) === 'padding');
-                        assert.ok(pad && pad.value.type === 'NumericLiteral' && pad.value.value === 0, `${where} keeps a padding of its own — it insets its scroller from the edge; the box inside carries it`);
-                        assert.ok(setsY(props), `${where} whose first box does not scroll down — what passes the dialog's max height is cut off`);
-                        const why = unboundBy(props, 'column', own);
-                        assert.equal(why, null, `REGRESSION: ${where} whose scroller ${why} — it runs past the dialog's max height, cut off`);
-                    }
                 }
             }
             for (const c of kids(n)) visit(c);
         };
         visit(ast.program);
     }
-    assert.equal(seen, 4, 'the three .modal boxes (confirm, prompt, coaching note) and the Catalog form');
+    assert.equal(seen, 1, 'the Catalog form');
 });
 
 test('the guard finds the shapes as they were, and passes a clipped box, a small radius and a later overflow', () => {

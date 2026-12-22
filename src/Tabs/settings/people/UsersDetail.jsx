@@ -1336,7 +1336,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
     };
 
     const handleDeleteUser = () => {
-        showConfirm(`Permanently delete ${user.name}? This cannot be undone. Their record is removed from Accelerep; the Clerk account is unaffected.`, async () => {
+        showConfirm(`Permanently delete ${user.name}? This cannot be undone. Their record is removed, not their sign-in: if they sign in again they come back as a new Sales Rep. ${status === 'Deactivated' ? 'To keep them out, leave them deactivated.' : 'To take away their access, deactivate them instead.'}`, async () => {
             // users.mjs DELETE reads id from the query string, not the body.
             const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
             try {
@@ -2076,7 +2076,7 @@ export const UsersDetail = ({ settings, onBack }) => {
                                                 // never checked res.ok, and the row reappeared on refresh.
                                                 u.status !== 'Invited' && { label:'Delete user', danger: true, action: () => {
                                                     setOpenUserKebab(null);
-                                                    showConfirm(`Permanently delete ${u.name}? This cannot be undone. Their record is removed from Accelerep; the Clerk account is unaffected.`, async () => {
+                                                    showConfirm(`Permanently delete ${u.name}? This cannot be undone. Their record is removed, not their sign-in: if they sign in again they come back as a new Sales Rep. ${u.status === 'Deactivated' ? 'To keep them out, leave them deactivated.' : 'To take away their access, deactivate them instead.'}`, async () => {
                                                         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.222)
                                                         try {
                                                             const res = await dbFetch(`/.netlify/functions/users?id=${encodeURIComponent(u.id)}`, { method:'DELETE' });

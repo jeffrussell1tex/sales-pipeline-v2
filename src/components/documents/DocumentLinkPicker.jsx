@@ -144,7 +144,7 @@ export default function DocumentLinkPicker() {
 
     // Escape closes the picker as its backdrop does, the links left as they were (state
     // §0.180) — while no layer above it is open: the one order (escapeBlocked, state
-    // §0.189), not the app's confirm and prompt alone.
+    // §0.189), not the app's confirm alone.
     useEscapeLayer(showDocLinkPicker, close, escapeBlocked('linkPicker'));
 
     if (!showDocLinkPicker) return null;

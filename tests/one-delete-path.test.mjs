@@ -212,7 +212,7 @@ test('a rail\'s Escape never closes it under the app\'s confirm or prompt — Ap
         assert.ok(s.includes("            if (e.key !== 'Escape' || e.defaultPrevented || escapeHeld) return;"), `${f}: its listener leaves a held Escape`);
         const deps = s.slice(s.indexOf('    const escapeHeld = escapeBlocked(')).match(/\}, \[([^\]]*)\]\);/);
         assert.ok(deps && /\bescapeHeld\b/.test(deps[1]), `${f}: its listener reads the hold of the render it was made in`);
-        assert.ok(layersAbove(name, { confirm: true }) && layersAbove(name, { prompt: true }), `${name}: under the app's confirm and prompt`);
+        assert.ok(layersAbove(name, { confirm: true }), `${name}: under the app's confirm`);
     }
 });
 

@@ -1,7 +1,7 @@
 // src/hooks/useLocalLayer.js
-import { useLayoutEffect, useRef, useCallback } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useApp } from '../AppContext';
-import { closeDecision, DISCARD_MESSAGE, DISCARD_LABELS } from '../utils/tabLayers';
+import { useCloseRequest } from './useCloseRequest';
 
 let nextLayerId = 0;
 
@@ -14,10 +14,9 @@ let nextLayerId = 0;
 // Escape it takes, so nothing under it acts on the same keypress.
 //
 // The Escape, and the ×, Cancel and backdrop that call the close this returns, do one thing
-// (Jeff, 4 Nov: "All four ask"): nothing while `busy` (a save is out); while `dirty` (typed
-// work) App's confirm asks "Discard changes?" — Discard / Keep editing — and the layer stays
-// until Discard, which runs the layer's close as it stands then, never while a save is out;
-// else the layer's own close. A search box or a filter draft is not typed work.
+// (Jeff, 4 Nov: "All four ask"): the one close the app's windows have (useCloseRequest) —
+// nothing while `busy`, "Discard changes?" while `dirty`, else the layer's own close. A search
+// box or a filter draft is not typed work.
 //
 // Registered in a layout effect — before the browser paints and before any key can arrive —
 // and only when `open` changes: a layer that stays open keeps its place (its id is per mount).
@@ -25,35 +24,15 @@ let nextLayerId = 0;
 // defined inside another component: remounted every render, it would register again each
 // time (tests/tab-layers.test.mjs refuses it).
 export function useLocalLayer(open, { onClose, dirty = false, busy = false, place = 'tabLayer' } = {}) {
-    // Only the four it needs, by name (never the context whole): outside the app's provider —
+    // Only the three it needs, by name (never the context whole): outside the app's provider —
     // a test's render — there is none, and the layer is a plain one.
     const ctx = useApp();
     const appRef = useRef(null);
-    appRef.current = ctx ? { registerLayer: ctx.registerLayer, unregisterLayer: ctx.unregisterLayer, localLayerBlocked: ctx.localLayerBlocked, showConfirm: ctx.showConfirm } : null;
-    const live = useRef({ onClose, dirty, busy });
-    live.current = { onClose, dirty, busy };
+    appRef.current = ctx ? { registerLayer: ctx.registerLayer, unregisterLayer: ctx.unregisterLayer, localLayerBlocked: ctx.localLayerBlocked } : null;
     const idRef = useRef(null);
     if (idRef.current === null) { nextLayerId += 1; idRef.current = `layer_${nextLayerId}`; }
 
-    const requestClose = useCallback(() => {
-        const { busy: b, dirty: d, onClose: close } = live.current;
-        const decided = closeDecision({ busy: b, dirty: d });
-        if (decided === 'none') return;
-        if (decided === 'ask') {
-            const a = appRef.current;
-            // The confirm takes no focus: a key typed in the form under it would still reach
-            // the form — Enter could submit — so the form lets go of it first.
-            if (typeof document !== 'undefined' && document.activeElement && document.activeElement.blur) document.activeElement.blur();
-            if (a && a.showConfirm) {
-                a.showConfirm(DISCARD_MESSAGE, () => {
-                    const now = live.current;
-                    if (!now.busy && now.onClose) now.onClose();
-                }, true, DISCARD_LABELS);
-                return;
-            }
-        }
-        if (close) close();
-    }, []);
+    const requestClose = useCloseRequest({ onClose, dirty, busy });
 
     useLayoutEffect(() => {
         const a = appRef.current;

@@ -393,8 +393,8 @@ test('the profile load reports as a list does: begun, landed — with no row too
     const make = (ask, { org = 'org_a' } = {}) => {
         const did = { said: [], profile: [], profileOrg: [], revoked: [], again: [] };
         const refs = { meLoadRef: { current: 0 }, org };
-        const names = ['meLoadRef', 'stillOrg', 'reportLoad', 'readMyProfile', 'dbFetch', 'readAllAgain', 'setAccessRevokedOrg', 'setMyProfile', 'setMyProfileOrgId', 'failureWords', 'sayIfSlow', 'console'];
-        const load = new Function(...names, `${body}\nreturn loadMyProfile;`)(refs.meLoadRef, (o) => refs.org === o, (ev) => did.said.push(ev), readMyProfile, ask, (o) => did.again.push(o), (v) => did.revoked.push(v), (v) => did.profile.push(v), (v) => did.profileOrg.push(v), failureWords, () => () => {}, { error() {} });
+        const names = ['meLoadRef', 'stillOrg', 'reportLoad', 'readMyProfile', 'dbFetch', 'readAllAgain', 'setAccessRevokedOrg', 'setMyProfile', 'setMyProfileOrgId', 'failureWords', 'sayIfSlow', 'takeKeptAlerts', 'console'];
+        const load = new Function(...names, `${body}\nreturn loadMyProfile;`)(refs.meLoadRef, (o) => refs.org === o, (ev) => did.said.push(ev), readMyProfile, ask, (o) => did.again.push(o), (v) => did.revoked.push(v), (v) => did.profile.push(v), (v) => did.profileOrg.push(v), failureWords, () => () => {}, () => {}, { error() {} });
         return { did, refs, load };
     };
     const answer = (status, b) => ({ ok: status < 400, status, json: async () => b });

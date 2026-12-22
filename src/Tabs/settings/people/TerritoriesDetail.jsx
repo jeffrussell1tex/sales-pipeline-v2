@@ -321,7 +321,7 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
 
     const handleDelete = (tr) => {
         setOpenTerrKebab(null);
-        showConfirm(`Delete territory "${tr.name}"? Assigned reps will become unassigned.`, async () => {
+        showConfirm(`Delete territory "${tr.name}"? Its members are taken out of it. This cannot be undone.`, async () => {
             const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
             const updatedTerritories = territories.filter(t => t.id !== tr.id);
             const terrRev = settings.revs?.territories ?? null;   // the token of the list it is built from (state §0.225)

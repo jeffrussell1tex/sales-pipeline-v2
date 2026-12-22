@@ -4,6 +4,7 @@ import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, writeRefusalOf, refusalError, unknownOf, thrownSaid, landedBefore } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
+import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { IntCrumb, IntTitle, IntBtn, IntModal, IntModalHeader, IntModalFooter, MenuRow, useRowMenu } from './shared.jsx';
 
 const NewApiKeyModal = ({ onClose, onCreated, heldWords = '', onHeld }) => {
@@ -219,9 +220,6 @@ const SDK_LIST = [
 
 // `loadFailed`: the keys could not be read (§0.247 review fix) — no key known is then no "No active keys".
 const DocsPopoverB = ({ keys = [], loadFailed = false, onClose, btnRef }) => {
-    const ref    = React.useRef(null);
-    const posRef = React.useRef(false);
-    const [pos,     setPos]     = React.useState(null);
     const [tab,     setTab]     = React.useState(() => { try { return localStorage.getItem('accelerep.docs.lang') || 'cURL'; } catch { return 'cURL'; } });
     const [copied,  setCopied]  = React.useState(false);
     const [activeKey, setActiveKey] = React.useState(() => keys.find(k => !k.revokedAt) || null);
@@ -233,23 +231,8 @@ const DocsPopoverB = ({ keys = [], loadFailed = false, onClose, btnRef }) => {
         if (!activeKey && activeKeys.length > 0) setActiveKey(activeKeys[0]);
     }, [keys]);
 
-    React.useLayoutEffect(() => {
-        if (!btnRef?.current || !ref.current || posRef.current) return;
-        posRef.current = true;
-        const r   = btnRef.current.getBoundingClientRect();
-        const vw  = window.innerWidth;
-        const vh  = window.innerHeight;
-        const mH  = ref.current.offsetHeight || 540;
-        const GAP = 8; const EDGE = 8;
-        const top = (r.bottom + GAP + mH > vh - EDGE)
-            ? Math.max(EDGE, r.top - mH - GAP) : r.bottom + GAP;
-        const right = Math.max(EDGE, vw - r.right);
-        setPos({ top, right });
-    }, []);
-
-    // Escape closes it, the one on top only, and marks it (state §0.232); its key picker, opened inside it, first.
-    useLocalLayer(true, { onClose });
-    useLocalLayer(showKeyPicker, { onClose: () => setShowKeyPicker(false) });
+    // Its key picker, opened inside it, takes the Escape first (state §0.232).
+    useLocalLayer(showKeyPicker, { onClose: () => setShowKeyPicker(false), place: 'tabPopover' });
 
     const keyPrefix = activeKey?.keyPrefix || 'spt_live_••••••••';
     const snippets = {
@@ -280,24 +263,8 @@ data = res.json()`,
         setTimeout(() => setCopied(false), 2000);
     };
 
-    // Hidden measurement div before position is known
-    if (!pos) return (
-        <div ref={ref} style={{ position:'fixed', top:-9999, left:-9999, visibility:'hidden', pointerEvents:'none', width:440 }}>
-            <div style={{ height:540 }}/>
-        </div>
-    );
-
     return (
-        <>
-            <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:399, background:'transparent' }}/>
-            <div ref={ref} style={{ position:'fixed', zIndex:400, top:pos.top, right:pos.right,
-                width:440, background:T.surface, border:`1px solid ${T.borderStrong}`,
-                borderRadius:4, boxShadow:'0 8px 28px rgba(42,38,34,0.14), 0 2px 4px rgba(42,38,34,0.06)',
-                fontFamily:T.sans, overflow:'hidden' }}>
-                {/* Caret */}
-                <div style={{ position:'absolute', top:-6, right:18, width:12, height:12,
-                    background:T.surface, border:`1px solid ${T.borderStrong}`,
-                    borderRight:'none', borderBottom:'none', transform:'rotate(45deg)' }}/>
+        <AnchoredMenu anchor={btnRef.current} align="right" onClose={onClose} style={{ width:440 }}>
 
                 {/* Header */}
                 <div style={{ padding:'13px 16px 10px', borderBottom:`1px solid ${T.border}` }}>
@@ -429,8 +396,7 @@ data = res.json()`,
                         Open full docs ↗
                     </a>
                 </div>
-            </div>
-        </>
+        </AnchoredMenu>
     );
 };
 
@@ -479,15 +445,14 @@ const RevokeKeyModal = ({ keyRecord, onClose, onRevoked }) => {
 const ApiKeyRowMenu = ({ keyRecord, onClose, onRevoke, onCopyPrefix }) => {
     const [copied, setCopied] = React.useState(false);
     return (
-        <div style={{ width:192, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:4,
-            boxShadow:'0 8px 24px rgba(42,38,34,0.12)', padding:4, fontFamily:T.sans }}>
+        <>
             <MenuRow icon="📋" label={copied ? '✓ Copied' : 'Copy prefix'} onClick={() => {
                 navigator.clipboard?.writeText(keyRecord.keyPrefix || '');
                 setCopied(true);
             }} onClose={onClose}/>
             <div style={{ height:1, background:T.border, margin:'2px 6px' }}/>
             <MenuRow icon="🗑" label="Revoke key" danger onClick={onRevoke} onClose={onClose}/>
-        </div>
+        </>
     );
 };
 
@@ -500,7 +465,7 @@ export const ApiKeysDetail = ({ onBack }) => {
     // A Create held in its window, and why — kept here so the window opened again stays held (state §0.266).
     const [createHeld, setCreateHeld] = React.useState('');
     const [showDocs,   setShowDocs]   = React.useState(false);
-    const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu('key-btn-', 'key-menu-');
+    const { activeMenu, setActiveMenu, menuAt, toggleMenu } = useRowMenu();
     const [revoking,   setRevoking]   = React.useState(null); // key record
     const docsBtnRef = React.useRef(null);
 
@@ -648,20 +613,20 @@ export const ApiKeysDetail = ({ onBack }) => {
                             {/* ⋯ menu */}
                             {!revoked && (
                                 <div style={{ position:'relative' }}>
-                                    <button id={'key-btn-' + k.id}
+                                    <button
                                         onClick={(e) => toggleMenu(e, k.id)}
                                         style={{ display:'inline-flex', alignItems:'center', justifyContent:'center', width:24, height:24,
                                             borderRadius:3, fontSize:15, fontWeight:700, border:'none', cursor:'pointer', lineHeight:1,
                                             color:isMenuOpen?T.goldInk:T.inkMuted, background:isMenuOpen?'rgba(200,185,154,0.30)':'transparent' }}>⋯</button>
                                     {isMenuOpen && (
-                                        <div id={'key-menu-' + k.id} style={{ position:'fixed', ...(menuAt || {}), zIndex:100 }}>
+                                        <AnchoredMenu anchor={menuAt} align="right" onClose={() => setActiveMenu(null)} style={{ width:192, padding:4 }}>
                                             <ApiKeyRowMenu
                                                 keyRecord={k}
                                                 onClose={() => setActiveMenu(null)}
                                                 onRevoke={() => { setRevoking(k); setActiveMenu(null); }}
                                                 onCopyPrefix={() => setActiveMenu(null)}
                                             />
-                                        </div>
+                                        </AnchoredMenu>
                                     )}
                                 </div>
                             )}
