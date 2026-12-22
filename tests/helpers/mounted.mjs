@@ -65,7 +65,7 @@ export function mount(elementOf, { nodeOf } = {}) {
         if (typeof el !== 'object') return [String(el)];
         let { type } = el; const { props } = el;
         if (type?.$$typeof === Symbol.for('react.memo')) type = type.type;
-        if (type === React.Fragment) return draw(props.children, place, seen);
+        if (type === React.Fragment) return draw(props.children, el.key == null ? place : `${place}#${el.key}`, seen);   // a new key is a new mount (state §0.411)
         if (typeof type === 'string' && nodeOf && el.ref && typeof el.ref === 'object') el.ref.current ??= nodeOf(type, props);
         if (typeof type === 'string') return [{ type, props, children: draw(props.children, `${place}>${type}`, seen) }];
         const context = type?._context || (type?.$$typeof === Symbol.for('react.context') ? type : null);

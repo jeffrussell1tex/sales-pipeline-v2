@@ -2,9 +2,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { StatusChip } from '../shared/ui.jsx';
@@ -32,6 +33,8 @@ const AUTO_CLASS_RULES = [
     { when:'Account type = Partner',     then:'Partner' },
 ];
 
+const BLANK_TIER = { tier:'', hex:'#7a6a48', range:'', sla:'', owner:'', count:0 };
+
 export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActiveTab, setAccountsDeepFilter, setSettingsDirty, settingsSaveRef }) => {
     const saved    = settings?.accountSegmentTiers?.length ? settings.accountSegmentTiers : DEFAULT_ACCT_SEGMENTS;
     const [tiers, setTiers]     = useState(() => JSON.parse(JSON.stringify(saved)));
@@ -39,13 +42,17 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
     const [saving, setSaving]   = useState(false);
     const [saveError, setSaveError] = useState('');
     const [showAdd, setShowAdd] = useState(false);
-    const [newTier, setNewTier] = useState({ tier:'', hex:'#7a6a48', range:'', sla:'', owner:'', count:0 });
+    const [newTier, setNewTier] = useState(BLANK_TIER);
     const [addErr, setAddErr]   = useState('');
 
-    const handleCancel = () => { setTiers(JSON.parse(JSON.stringify(saved))); setDirty(false); setShowAdd(false); };
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => {
+        setTiers(JSON.parse(JSON.stringify(saved))); setDirty(false); setSaveError(keptAfterCancel); reopen();
+        setShowAdd(false); setNewTier(BLANK_TIER); setAddErr(''); setEditingTierIdx(null); setEditingTierVal({});
+    };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         setSaving(true);
         try {
@@ -62,7 +69,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner, then rethrow: the leave guard's "Save and
             // continue" runs this too, and only a throw keeps it from moving on.
             setSaving(false);
@@ -77,7 +84,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
     const handleAddTier = () => {
         if (!newTier.tier.trim()) { setAddErr('Tier name is required.'); return; }
         setTiers(prev => [...prev, { ...newTier, count:0 }]);
-        setNewTier({ tier:'', hex:'#7a6a48', range:'', sla:'', owner:'', count:0 });
+        setNewTier(BLANK_TIER);
         setAddErr(''); setShowAdd(false); setDirty(true);
     };
 
@@ -95,6 +102,9 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
     useLocalLayer(openTierKebab !== null, { onClose: () => setOpenTierKebab(null) });
     const [editingTierIdx, setEditingTierIdx] = useState(null); // inline edit
     const [editingTierVal, setEditingTierVal] = useState({}); // { tier, range, sla, owner, hex }
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped((showAdd && ['tier', 'range', 'sla', 'owner'].some(k => newTier[k].trim()))
+        || (editingTierIdx !== null && Object.keys(editingTierVal).some(k => editingTierVal[k] !== (tiers[editingTierIdx]?.[k] ?? ''))));
 
     const handleDuplicateTier = (i) => {
         const clone = { ...tiers[i], tier: fitWithTail(tiers[i].tier, ' (copy)', COLUMN_MAX['accounts.account_segment']), count: 0 };
@@ -136,7 +146,7 @@ export const AccountSegmentsDetail = ({ settings, setSettings, onBack, setActive
             subtitle="Account segment tiers (SMB, Mid-market, Enterprise…)"
             statusDetail={`${tiers.length} tiers`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
                 <div style={{ display:'flex', gap:8 }}>
                     <button onClick={() => setShowAdd(true)} style={{ padding:'7px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ New tier</button>

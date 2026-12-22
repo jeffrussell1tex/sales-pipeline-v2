@@ -77,7 +77,7 @@ test('the catalogue lists the panel, the card counts it, AdminView routes it', (
     const panel = code(read('src/Tabs/settings/salesProcess/EmailTemplatesDetail.jsx'));
     assert.ok(panel.includes('const TemplateEditor = ({ tpl, onChange, onDelete }) => {'), 'the editor is module scope, data as props (focus)');
     assert.ok(panel.includes('            const answer = await putSettings({ emailTemplates: clean }, opened);'), 'saved through the settings PUT, naming the tokens the panel opened with (state §0.226)');
-    assert.ok(panel.includes("            setSaveError(e.message);\n            setSaving(false);\n            throw e;"), 'a refused save is shown and rethrown (the nav guard)');
+    assert.ok(panel.includes("            setSaveError(settingsSaid(e));\n            setSaving(false);\n            throw e;"), 'a refused save is shown and rethrown (the nav guard)');
 });
 
 test('the contact rail: a template renders for THAT contact, opens the rep\'s own client, and logs the Email with the template named', () => {

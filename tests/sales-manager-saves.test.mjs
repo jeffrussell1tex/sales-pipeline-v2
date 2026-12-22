@@ -259,11 +259,11 @@ test('SV2 say: a line is replaced or closed by its key alone; a new refusal of o
     const sayClaim = new Function('say', `${slice(sm, '    const sayClaim = (claim, msg) =>', '\n')}\nreturn sayClaim;`)(say);
     sayClaim({ id: 'c1' }, 'no'); sayClaim({ id: 'c2' }, 'nor this'); sayClaim({ id: 'c2' }, null);
     assert.deepEqual(list, [{ tab: 'admin', key: 'claim:c1', msg: 'no' }], "REGRESSION: one claim's answer cleared another's refusal, or was said where its card draws nothing");
-    // The × over the page: the page's own refusal is saveState's, any other its line's.
+    // The × over the page: the page's own refusal goes from its card too, any other from its line.
     const from = '<RefusalLines lines={elsewhere} say={', closes = [];
-    const close = new Function('setSaveState', 'say', `return ${slice(sm, from, '} />').slice(from.length)};`)((v) => closes.push(v), (...a) => closes.push(a));
+    const close = new Function('closeWords', 'saveState', 'say', `return ${slice(sm, from, '} />').slice(from.length)};`)((v) => closes.push(v), { msg: 'NO SPIFF' }, (...a) => closes.push(a));
     close(null, 'page', null); close(null, 'claim:c1', null);
-    assert.deepEqual(closes, [{ status: 'idle', msg: '' }, [null, 'claim:c1', null]]);
+    assert.deepEqual(closes, ['NO SPIFF', [null, 'claim:c1', null]]);
 });
 
 test('SV3 the quota board groups a Manager\'s reps under each territory, as an Admin\'s: a rep on two lists is under both, named; the filter\'s buttons stay an Admin\'s, and a filter left by one narrows no Manager\'s board', () => {

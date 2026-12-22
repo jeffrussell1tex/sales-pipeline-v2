@@ -2,10 +2,11 @@
 import React, { useState, useEffect } from 'react';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from '../salesProcess/shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
@@ -32,9 +33,11 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
     const [certMenu,  setCertMenu]  = useState(null);
     const [licMenu,   setLicMenu]   = useState(null);
     const [newCert,  setNewCert]  = useState({ name:'', renewalDays:365 });
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped((addingSkill && !!newSkill.name.trim()) || (addingCert && (!!newCert.name.trim() || newCert.renewalDays !== 365)));
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const handleSave = once(async () => {
         // A renamed row says what it was: the save carries the technicians, jobs and job templates holding it (state §0.324).
@@ -42,7 +45,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
         // The server's own rule, said before anything is sent (src/utils/licenseRank.js).
         const words = licensesRefused(sentLevels, savedLicenses)?.error;
         if (words) { setSaveError(words); throw new Error(words); }
-        setSaving(true);
+        setSaving(true); setSkillMenu(null); setCertMenu(null); setLicMenu(null);   // drawn on the page, outside what is held (state §0.411)
         const payload = { dispatchSkills: skills, dispatchCerts: certs, dispatchLicenses: sentLevels };
         try {
             const answer = await putSettings(payload, opened);
@@ -61,7 +64,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -84,8 +87,12 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
         <CategoryDetailChrome error={saveError} crumb="Skills & certifications" category="Dispatch" title="Skills & certifications"
             subtitle="Skills, certs, and license levels your dispatchers schedule around."
             onBack={onBack} dirty={dirty}
-            onCancel={() => { if (saving) return; setSkills(JSON.parse(JSON.stringify(savedSkills))); setCerts(JSON.parse(JSON.stringify(savedCerts))); setLicenses(savedLicenses.map((name) => ({ name, was: name }))); setSaveError(''); setDirty(false); }}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            onCancel={() => {
+                setSkills(JSON.parse(JSON.stringify(savedSkills))); setCerts(JSON.parse(JSON.stringify(savedCerts))); setLicenses(savedLicenses.map((name) => ({ name, was: name }))); setSaveError(keptAfterCancel); setDirty(false);
+                // Empty forms, and the saved values' tokens (state §0.411).
+                setAddingSkill(false); setNewSkill({ name:'', category:'Field', color:'#7a5a3c' }); setAddingCert(false); setNewCert({ name:'', renewalDays:365 }); setEditingSkill(null); setEditingCert(null); reopen();
+            }}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             extraActions={<button style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Import preset</button>}>
 
             <CSectionCard title="Skills" desc="Skill names your crews are dispatched around (e.g. Refrigeration, Solar install, Panel upgrade).">
@@ -169,7 +176,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                     {licenses.map((l,i)=>(
                         <div key={i} style={{ display:'grid', gridTemplateColumns:'40px 1fr 70px 100px 28px', gap:12, padding:'10px 14px', alignItems:'center', borderBottom:i<licenses.length-1?`1px solid ${T.border}`:'none', fontSize:13, fontFamily:T.sans }}>
                             <span style={{ fontSize:11, fontWeight:700, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>{i+1}</span>
-                            <input value={l.name} disabled={saving} onChange={e=>{ const n=[...licenses]; n[i]={ ...n[i], name: e.target.value }; setLicenses(n); setDirty(true); }}
+                            <input value={l.name} onChange={e=>{ const n=[...licenses]; n[i]={ ...n[i], name: e.target.value }; setLicenses(n); setDirty(true); }}
                                 style={{ border:'none', outline:'none', background:'transparent', fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, width:'100%' }}/>
                             <span style={{ fontSize:12, color:T.inkMuted, fontFamily:'ui-monospace,Menlo,monospace' }}>—</span>
                             <span style={{ fontSize:12, color:T.inkMuted, fontFamily:T.sans }}>—</span>
@@ -177,7 +184,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                         </div>
                     ))}
                 </div>
-                <button disabled={saving} onClick={()=>{ if (saving) return; setLicenses(p=>[...p,{ name:'New level', was:null }]); setDirty(true); }}
+                <button onClick={()=>{ setLicenses(p=>[...p,{ name:'New level', was:null }]); setDirty(true); }}
                     style={{ marginTop:8, padding:'6px 12px', background:T.surface, border:`1px solid ${T.borderStrong}`, fontWeight:600, borderRadius:T.r, fontSize:12.5, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>
                     + Add level
                 </button>
@@ -214,7 +221,7 @@ export const DispatchSkillsDetail = ({ settings, setSettings, onBack, setSetting
                 return (
                         <AnchoredMenu anchor={licMenu.at} align="right" onClose={()=>setLicMenu(null)} style={{minWidth:140}}>
                             <button onClick={()=>setLicMenu(null)} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',textAlign:'left',fontSize:13,color:T.ink,cursor:'pointer',fontFamily:T.sans}} onMouseEnter={e=>e.currentTarget.style.background=T.surface2} onMouseLeave={e=>e.currentTarget.style.background='none'}>Rename</button>
-                            <button onClick={()=>{if(saving||licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={saving||licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
+                            <button onClick={()=>{if(licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={licenses.length<=1} style={{display:'block',width:'100%',padding:'9px 14px',background:'none',border:'none',borderTop:`1px solid ${T.border}`,textAlign:'left',fontSize:13,color:licenses.length<=1?T.inkMuted:T.danger,cursor:licenses.length<=1?'default':'pointer',fontFamily:T.sans,opacity:licenses.length<=1?0.5:1}} onMouseEnter={e=>e.currentTarget.style.background='rgba(156,58,46,0.06)'} onMouseLeave={e=>e.currentTarget.style.background='none'}>
                                 Delete{licenses.length<=1 && <div style={{fontSize:10.5,color:T.inkMuted,marginTop:2}}>Need at least one level</div>}
                             </button>
                         </AnchoredMenu>

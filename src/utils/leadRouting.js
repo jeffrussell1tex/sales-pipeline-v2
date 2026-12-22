@@ -1,5 +1,5 @@
 // Who a new lead goes to when an Admin or a Manager makes it in the lead window (state §0.388; Jeff, 21 Dec: "All three",
-// "Features → Lead routing", "The lead window only", "Admins only"). One setting of the org's, `settings.leadRouting`:
+// "The lead window only", "Admins only"), set on its own page of Settings → Sales process (§0.411; Jeff, 22 Dec). One setting of the org's, `settings.leadRouting`:
 //   roundRobin  the round-robin of the members who may own a lead (src/utils/ownerPicks.js leadRoutingOf) — the default,
 //               as every lead window chose before there was a setting;
 //   me          the member making it;
@@ -7,19 +7,34 @@
 // The window's own "Reassign manually" and "Leave unassigned" still pick for the one lead. A Sales Rep's new lead is
 // hers whatever this says (the server's rule); the web form's leads land unassigned and the lead import's blank owner
 // keeps its own rule (an Admin's or a Manager's the pool, a Sales Rep's hers) — this setting reaches neither (Jeff: "The lead window only"). Pure: the settings endpoint,
-// the Features panel and the lead window share it, and the tests run it.
+// its settings page and the lead window share it, and the tests run it.
 
 export const LEAD_ROUTINGS = Object.freeze(['roundRobin', 'me', 'unassigned']);
 export const DEFAULT_LEAD_ROUTING = 'roundRobin';
 
-// What each is called on the Features panel and in the lead window.
+// What each is called on its settings page and in the lead window.
 export const LEAD_ROUTING_LABELS = Object.freeze({
     roundRobin: 'Round-robin',
     me: 'Whoever creates it',
     unassigned: 'Unassigned',
 });
+// What each does, on its settings page.
+export const LEAD_ROUTING_MEANS = Object.freeze({
+    roundRobin: 'The person with the fewest leads, among your sales reps and anyone else who already owns a lead.',
+    me: 'The Admin or Manager who makes the lead owns it.',
+    unassigned: 'Nobody owns it yet. Reps can request it, or an Admin or Manager gives it out later.',
+});
 
 // A stored value as it runs: one of the three, else the default — a workspace that never saved one, or a value off the list.
+const seenByReps = (settings) => settings?.unassignedLeadsVisibleToReps !== false;
+
+// What each does here: while Lead & deal visibility hides the unassigned leads from the reps, none can request one.
+export const leadRoutingMeans = (v, settings) => (v === 'unassigned' && !seenByReps(settings)
+    ? 'Nobody owns it yet, and reps cannot see it (Lead & deal visibility). An Admin or Manager gives it out later.' : LEAD_ROUTING_MEANS[v]);
+// Where an unassigned lead goes, in the lead window.
+export const poolWords = (settings) => (seenByReps(settings)
+    ? 'Goes to the unassigned pool — reps can request it, or distribute it later.' : 'Goes to the unassigned pool — reps cannot see it (Lead & deal visibility); give it out later.');
+
 export const cleanLeadRouting = (v) => (LEAD_ROUTINGS.includes(v) ? v : DEFAULT_LEAD_ROUTING);
 export const leadRoutingModeOf = (settings) => cleanLeadRouting(settings?.leadRouting);
 
@@ -45,12 +60,13 @@ export function routedOwnerOf(mode, { manual = null, manualUnassigned = false, r
 }
 
 // The line under the owner in the lead window, naming where the pick came from.
-export function routedOwnerWords(mode, owned, routing) {
+export function routedOwnerWords(mode, owned, routing, settings) {
     if (!owned) return null;   // a pick of the window's own: no words, as it falls through below
     if (owned.noMe) return 'Lead routing is Whoever creates it, but you are not a member of this workspace yet — this lead will be unassigned.';
+    if (owned.how === 'none') return 'No sales rep to route it to yet — this lead will be unassigned. Add team members in Settings → People & Teams.';
     if (owned.how === 'setting') return owned.unassigned
-        ? 'Lead routing: Unassigned (set by an Admin, Settings → Features). Goes to the unassigned pool — reps can request it, or distribute it later.'
-        : 'Lead routing: Whoever creates it (set by an Admin, Settings → Features).';
+        ? `Lead routing: Unassigned (set by an Admin, Settings → Lead routing). ${poolWords(settings)}`
+        : 'Lead routing: Whoever creates it (set by an Admin, Settings → Lead routing).';
     if (owned.how === 'auto' && routing) return `${routing.rule} · position ${routing.rrPos}/${routing.total} · ${routing.load} active lead${routing.load !== 1 ? 's' : ''}`;
     return null;
 }

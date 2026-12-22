@@ -343,7 +343,7 @@ test('product & service types: settings.mjs carries productTypes in BOTH halves 
     assert.ok(panel.includes('const answer = await putSettings(payload, opened);'), 'through the shared save (a refusal throws), naming the tokens the panel opened with (state §0.226)');
     // Moved in §0.264 (the unknown-save rule, Part 5): "Could not save" only for the server's own refusal; a save whose
     // answer proved nothing says putSettings' may-have sentence as it is (settingsSaid).
-    assert.ok(panel.includes("setError(settingsSaid(e, (e) => 'Could not save: ' + e.message));"), 'and is shown');
+    assert.ok(panel.includes("setError(settingsSaid(e, (e) => 'Could not save: ' + failureWords(e)));"), 'and is shown');
     assert.ok(panel.includes('{builtin ? <span/> : ('), 'a built-in cannot be removed');
     assert.ok(!panel.includes('updatedAt="') && !panel.includes('updatedBy='), 'no typed edit history');
     const q = code(read('src/Tabs/QuotesTab.jsx'));
@@ -461,7 +461,7 @@ test('the price book is ONE: Quotes → Price Book (the products table) — the 
     assert.ok(!av.includes('PriceBookDetail'), 'the panel is not imported or rendered');
     assert.ok(av.includes("onOpen={it.id === 'price-book' ? openQuotesPriceBook : DETAIL_PANELS[it.id] ? () => openItem(it) : undefined}/>)}"), 'the card opens the price book');
     assert.ok(av.includes("const go = () => { localStorage.setItem('tab:quotes:subTab', 'catalog'); if (setActiveTab) setActiveTab('quotes'); };"), 'Quotes, on its Price Book sub-tab');
-    assert.ok(av.includes("if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }"), 'behind the same leave guard as a panel');
+    assert.ok(/const openQuotesPriceBook = \(\) => \{\s*const go = [^\n]*\n\s*askLeave\(go\);/.test(av), 'behind the same leave guard as a panel');
     assert.ok(!existsSync(new URL('../src/Tabs/settings/quoting/PriceBookDetail.jsx', import.meta.url)), 'the demo panel is deleted');
     const cat = read('src/Tabs/settings/catalogue.js');
     assert.ok(cat.includes("name:'Price book',            desc:'The products and services your quotes draw from — opens Quotes → Price Book', status:'linked',  statusDetail:null,   link:true },"));

@@ -1,9 +1,10 @@
 // settings/salesProcess/PainPointsDetail.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { painPointGroups } from '../../../utils/painPoints.js';
 import { parseCsv, readCsvFile, NOT_UTF8 } from '../../../utils/csvCells.js';   // the one CSV parser (state §0.332); a file not UTF-8 refused (§0.337)
@@ -47,10 +48,16 @@ export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDir
     const [newItem, setNewItem] = useState('');
     const [importNote, setImportNote] = useState('');   // what the last import added and skipped, or why it was refused (state §0.337)
 
-    const handleCancel = () => { setGroups(JSON.parse(JSON.stringify(saved))); setDirty(false); };
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped((addingCat && !!newCat.trim()) || (!!addingItem && !!newItem.trim()));
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => {
+        setGroups(JSON.parse(JSON.stringify(saved))); setDirty(false); setSaveError(keptAfterCancel); reopen();
+        setAddingCat(false); setNewCat(''); setAddingItem(null); setNewItem(''); setImportNote('');
+    };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         setSaving(true);
         try {
@@ -67,7 +74,7 @@ export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDir
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -129,7 +136,7 @@ export const PainPointsDetail = ({ settings, setSettings, onBack, setSettingsDir
             subtitle="Reusable customer pain point templates"
             statusDetail={`${totalItems} pain points`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
                 <div style={{ display:'flex', gap:8 }}>
                     <button onClick={() => fileInputRef.current?.click()} style={{ display:'inline-flex', alignItems:'center', gap:6, padding:'7px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>

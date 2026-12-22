@@ -2,9 +2,11 @@
 import React from 'react';
 import { T } from './tokens.js';
 import { StatusChip } from './ui.jsx';
+import { Held } from './Held.jsx';
 
+// `saving`: the page and its buttons are held while the panel's save is out; the crumbs and the error are not (state §0.411).
 export const CategoryDetailChrome = ({ crumb, category = 'Sales process', title, subtitle, statusDetail, updatedBy, updatedAt,
-    onBack, dirty, onCancel, primaryAction, primaryLabel, disablePrimary, rightActions, extraActions, error, children }) => (
+    onBack, dirty, onCancel, primaryAction, primaryLabel, disablePrimary, rightActions, extraActions, error, saving, children }) => (
     <div style={{ fontFamily: T.sans }}>
         {/* Breadcrumb */}
         <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color:T.inkMuted, marginBottom:10 }}>
@@ -31,7 +33,7 @@ export const CategoryDetailChrome = ({ crumb, category = 'Sales process', title,
                     </>)}
                 </div>
             </div>
-            <div style={{ display:'flex', gap:8, flexShrink:0, alignItems:'center' }}>
+            <Held saving={saving} style={{ display:'flex', gap:8, flexShrink:0, alignItems:'center' }}>
                 {extraActions && <div style={{ display:'flex', gap:8 }}>{extraActions}</div>}
                 {rightActions || (
                     <>
@@ -42,7 +44,7 @@ export const CategoryDetailChrome = ({ crumb, category = 'Sales process', title,
                         </button>
                     </>
                 )}
-            </div>
+            </Held>
         </div>
         {/* Save failures are surfaced here rather than swallowed into the console.
             A panel that clears its dirty flag on a failed PUT tells the user the
@@ -54,6 +56,6 @@ export const CategoryDetailChrome = ({ crumb, category = 'Sales process', title,
                 {error}
             </div>
         )}
-        {children}
+        <Held saving={saving}>{children}</Held>
     </div>
 );

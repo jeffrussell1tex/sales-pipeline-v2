@@ -10,6 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { ESCAPE_ORDER, layersAbove, topLayer } from '../src/utils/escapeOrder.js';
 import { pendingMoveOf, arrivalOf } from '../src/utils/viewingSlice.js';
+import { leavesWork } from '../src/Tabs/settings/shared/leaveGuard.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const cut = (s, from, to) => { const i = s.indexOf(from), j = s.indexOf(to, i + from.length); assert.ok(i >= 0 && j > i, from); return s.slice(i + from.length, j); };
@@ -52,24 +53,29 @@ test('UK3 a press before App has drawn the edit again is asked: the guard reads 
     const S = { tab: 'settings', guard: false };
     const dirtyRef = { current: false };
     const say = new Function('settingsDirtyRef', 'drawDirty', `return (${cut(APP, 'const setSettingsDirty = React.useCallback(', ', []);')});`)(dirtyRef, () => {});
-    const scope = { settingsDirtyRef: dirtyRef, activeTab: 'settings', tabClosedRef: { current: () => '' }, setPressNotices() {}, pressNoticeOf() {}, pendingMoveOf, requestOrg: () => 'org_a',
+    const typedRef = { current: false };
+    const scope = { settingsDirtyRef: dirtyRef, settingsTypedRef: typedRef, leavesWork, setGuardNote() {}, activeTab: 'settings', tabClosedRef: { current: () => '' }, setPressNotices() {}, pressNoticeOf() {}, pendingMoveOf, requestOrg: () => 'org_a',
         setPendingNavTab() {}, setNavGuardFailed() {}, setShowNavGuard: (v) => { S.guard = v; }, arrive: (m) => { S.tab = arrivalOf(m, 'org_a').tab; } };
     const go = new Function(...Object.keys(scope), `return (${cut(APP, 'const navigateTo = React.useCallback(', ', [activeTab, arrive]);')});`)(...Object.values(scope));   // one drawing's
     say(true);   // the panel's edit; App not drawn again
     assert.equal(go('home'), false);
     assert.deepEqual(S, { tab: 'settings', guard: true }, 'REGRESSION: the edit dropped, unasked');
     say(false);
+    typedRef.current = true;   // text typed and not added (state §0.411)
+    assert.equal(go('home'), false, 'REGRESSION: typed text dropped, unasked');
+    typedRef.current = false;
     assert.equal(go('home'), true);
 });
 
 test('UK4 Settings\' own guard likewise: Back, another card and the Price book ask on an edit the page has not drawn yet', () => {
     const av = read('src/Tabs/AdminView.jsx');
-    for (const [name, end] of [['openQuotesPriceBook', '\n    };'], ['openItem', '\n    };'], ['onBack', '\n        };']]) {
+    // Each through the one askLeave, as written (state §0.411).
+    for (const [name, end, close] of [['openQuotesPriceBook', '\n    };', '}'], ['openItem', ';\n', ''], ['onBack', ';\n', '']]) for (const over of ['dirty', 'typed']) {
         const did = [];
-        const scope = { settingsDirtyRef: { current: true }, settingsDirty: false, setLeaveGuard: () => did.push('asked'), setActiveItem: () => did.push('left'), setActiveTab: () => did.push('left'),
+        const scope = { settingsDirtyRef: { current: over === 'dirty' }, settingsTypedRef: { current: over === 'typed' }, leavesWork, setGuardFailed() {}, setGuardNote() {}, settingsDirty: false, setLeaveGuard: () => did.push('asked'), setActiveItem: () => did.push('left'), setActiveTab: () => did.push('left'),
             setSettingsDirty() {}, setPanelNote() {}, localStorage: { setItem() {} } };
-        new Function(...Object.keys(scope), `return (${cut(av, `const ${name} = `, end)}});`)(...Object.values(scope))({ id: 'x' });
-        assert.deepEqual(did, ['asked'], `REGRESSION: ${name} left the panel, its edit dropped unasked`);
+        new Function(...Object.keys(scope), `const askLeave = ${cut(av, 'const askLeave = ', '\n    };')}};\nreturn (${cut(av, `const ${name} = `, end)}${close});`)(...Object.values(scope))({ id: 'x' });
+        assert.deepEqual(did, ['asked'], `REGRESSION: ${name} left the panel, its ${over} work dropped unasked`);
     }
 });
 
@@ -80,6 +86,8 @@ const HELD = [
 test('UK4b the edit reaches that guard: read with ?., a missing ref asks nothing', () => {
     assert.ok(read('src/Tabs/SettingsTab.jsx').includes(' settingsDirtyRef={settingsDirtyRef}'), 'Settings hands it on');
     assert.ok(APP.includes('        settingsDirtyRef, setSettingsDirty, settingsSaveRef,'), 'the context holds it');
+    // …and the typed text's, which AdminView and useTyped read from the context themselves (state §0.411).
+    assert.ok(APP.includes('        settingsTypedRef, guardNote, setGuardNote,') && read('src/Tabs/AdminView.jsx').includes("const { loads, settingsTypedRef, guardNote = null, setGuardNote = () => {} } = useApp();"));
 });
 
 test('UK5 THE GUARD: every delete\'s question says "to undo" where its Undo is offered, and "cannot be undone" where none is', () => {

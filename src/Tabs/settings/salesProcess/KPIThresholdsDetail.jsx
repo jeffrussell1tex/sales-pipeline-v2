@@ -2,9 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPSparkline } from './shared.jsx';
@@ -19,6 +20,8 @@ const DEFAULT_KPI_THRESHOLDS = [
     { k:'Activities per deal',  unit:'',   good:10,  ok:6,   poor:3,   reverse:false, sample:[4,5,6,6,7,8,9,9,10] },
     { k:'Opportunity pipeline', unit:'$M', good:4,   ok:2.5, poor:1.5, reverse:false, sample:[1.8,2.1,2.5,2.8,3.2,3.5,3.8,4.1,4.3] },
 ];
+
+const BLANK_KPI = { k:'', unit:'%', good:80, ok:60, poor:40, reverse:false, sample:[40,45,50,55,60,65,70,75,80], custom:true };
 
 export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const saved = settings?.kpiThresholds?.length ? settings.kpiThresholds : DEFAULT_KPI_THRESHOLDS;
@@ -46,8 +49,10 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
     useLocalLayer(openKPI !== null, { onClose: () => setOpenKPI(null) });
     // Add KPI form state
     const [showAdd, setShowAdd]   = useState(false);
-    const [newKPI, setNewKPI]     = useState({ k:'', unit:'%', good:80, ok:60, poor:40, reverse:false, sample:[40,45,50,55,60,65,70,75,80], custom:true });
+    const [newKPI, setNewKPI]     = useState(BLANK_KPI);
     const [addErr, setAddErr]     = useState('');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(showAdd && ['k', 'good', 'ok', 'poor'].some(k => String(newKPI[k]).trim() !== String(BLANK_KPI[k])));
 
     // The server's own rule (state §0.409): a blank threshold is refused, and a row saved as it stands is never asked again.
     const validate = (row) => kpiRowRefused(row, settings?.kpiThresholds);
@@ -67,10 +72,14 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
 
     const hasErrors = Object.keys(errors).length > 0;
 
-    const handleCancel = () => { setRows(JSON.parse(JSON.stringify(saved))); setDirty(false); setErrors({}); setShowAdd(false); };
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => {
+        setRows(JSON.parse(JSON.stringify(saved))); setDirty(false); setErrors({}); setSaveError(keptAfterCancel); reopen();
+        setShowAdd(false); setNewKPI(BLANK_KPI); setAddErr('');
+    };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         if (hasErrors) {
             // Thrown, not returned (state §0.170): the leave guard's "Save and
@@ -95,7 +104,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -147,7 +156,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
         const err = validate(newKPI);
         if (err) { setAddErr(err); return; }
         setRows(prev => [...prev, { ...newKPI, k: newKPI.k.trim() }]);
-        setNewKPI({ k:'', unit:'%', good:80, ok:60, poor:40, reverse:false, sample:[40,45,50,55,60,65,70,75,80], custom:true });
+        setNewKPI(BLANK_KPI);
         setAddErr(''); setShowAdd(false); setDirty(true);
     };
 
@@ -165,7 +174,7 @@ export const KPIThresholdsDetail = ({ settings, setSettings, onBack, setSettings
             subtitle="Thresholds, colors, and sparkline ranges for dashboards"
             statusDetail={`${rows.filter(r=>!r.hidden).length} KPIs configured`}
             onBack={onBack} dirty={dirty && !hasErrors} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             disablePrimary={!dirty || hasErrors || saving}
         >
             <div style={{ display:'grid', gridTemplateColumns:'1fr 360px', gap:20 }}>

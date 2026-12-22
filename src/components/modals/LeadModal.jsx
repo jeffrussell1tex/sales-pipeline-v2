@@ -6,7 +6,7 @@ import { T } from '../../tokens.js';
 import { useCloseRequest } from '../../hooks/useCloseRequest';
 import { ownerOptionsOf, leadRouteOptionsOf, leadRoutingOf } from '../../utils/ownerPicks.js';
 // Who a new lead goes to by the org's Lead routing (state §0.388): Round-robin, Whoever creates it or Unassigned.
-import { leadRoutingModeOf, routedOwnerOf, routedOwnerWords, LEAD_ROUTING_LABELS } from '../../utils/leadRouting.js';
+import { leadRoutingModeOf, routedOwnerOf, routedOwnerWords, poolWords, LEAD_ROUTING_LABELS } from '../../utils/leadRouting.js';
 import { contactOfEmail } from '../../utils/pickLink.js';   // a live contact of the address first (§0.382)
 
 // ── Design tokens ─────────────────────────────────────────────
@@ -302,8 +302,8 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
     const assignee = canSeeAll
         ? (assigneeId ? ([...pickOpts, ...routeOpts].find(o => o.value === assigneeId)?.label || (assigneeId === myIdHere ? currentUser || null : null)) : null)
         : (currentUser || null);
-    const choseUnassigned = canSeeAll && !!owned.unassigned;
-    const ownedWords = canSeeAll ? routedOwnerWords(routingMode, owned, routing) : null;
+    const choseUnassigned = canSeeAll && (!!owned.unassigned || owned.how === 'none');   // none to route it to: unassigned too, and still picked by hand (state §0.411)
+    const ownedWords = canSeeAll ? routedOwnerWords(routingMode, owned, routing, settings) : null;
 
     // ── Duplicate detection ─────────────────────────────────────
     const duplicate = useMemo(() => {
@@ -577,7 +577,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                                         New leads you create are yours. A manager can reassign later.
                                     </div>
                                 </>
-                            ) : (assignee || choseUnassigned) ? (
+                            ) : (
                                 <>
                                     <div style={{ fontSize:13, color:T.ink, marginBottom:6, fontFamily:T.sans, display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' }}>
                                         <strong>{choseUnassigned ? 'Unassigned' : assignee}</strong>
@@ -593,7 +593,7 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                                     </div>
                                     {choseUnassigned && owned?.how === 'manual' && (
                                         <div style={{ fontSize:11, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans }}>
-                                            Goes to the unassigned pool — reps can request it, or distribute it later.
+                                            {poolWords(settings)}
                                         </div>
                                     )}
                                     {ownedWords && (
@@ -631,15 +631,6 @@ export default function LeadModal({ onClose, onSaved, onSavedOpenCockpit }) {
                                                 )}
                                             </div>
                                         )}
-                                    </div>
-                                </>
-                            ) : (
-                                <>
-                                    <div style={{ fontSize:11, color:T.inkMuted, fontFamily:T.sans, lineHeight:1.5, marginBottom:6 }}>
-                                        No reps configured — this lead will be created unassigned.
-                                    </div>
-                                    <div style={{ fontSize:11, color:T.inkMid, fontFamily:T.sans }}>
-                                        Add team members in Settings → People &amp; Teams.
                                     </div>
                                 </>
                             )}

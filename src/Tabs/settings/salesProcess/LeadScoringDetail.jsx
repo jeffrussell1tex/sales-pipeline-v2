@@ -1,7 +1,7 @@
 // settings/salesProcess/LeadScoringDetail.jsx
 import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
-import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 // The save names the tokens this panel opened with; a stale refusal remounts it on the latest (state §0.226).
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { revsAfter } from '../../../utils/settingsRevs.js';
@@ -99,15 +99,16 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
     const decidedCount = (leads || []).filter(isDecidedLead).length;
     const seed = () => JSON.parse(JSON.stringify(settings?.leadScoring || DEFAULT_LEAD_SCORING));
     const [cfg, setCfg]       = useState(seed);
-    const [saved, setSaved]   = useState(seed);
     const [dirty, setDirty]   = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     // The tokens as this panel opened (state §0.226): every save names them, a landed save merges what it answered.
     const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
-    // Re-seeded from the prop, the draft takes the prop's tokens with it (state §0.226).
-    useEffect(() => { const s = seed(); setCfg(s); setSaved(s); setDirty(false); reopen(); /* eslint-disable-next-line */ }, [settings?.leadScoring]);
+    // Re-seeded from the prop, the draft takes the prop's tokens with it (state §0.226) — never over an edit: a reload
+    // dropped it with no word. Kept, it keeps its tokens, and its save is refused if another's landed (state §0.411).
+    const takeProp = () => { setCfg(seed()); setDirty(false); reopen(); };
+    useEffect(() => { if (dirty) return; takeProp(); /* eslint-disable-next-line */ }, [settings?.leadScoring]);
 
     const update = (patch) => { setCfg(prev => ({ ...prev, ...patch })); setDirty(true); };
     const updateFitRules = (rules) => { setCfg(prev => ({ ...prev, fit: { ...prev.fit, rules } })); setDirty(true); };
@@ -155,7 +156,7 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
         } finally { setTraining(false); }
     };
 
-    const handleCancel = () => { const s = JSON.parse(JSON.stringify(saved)); setCfg(s); setDirty(false); };
+    const handleCancel = () => { takeProp(); setSaveError(keptAfterCancel); };
     const handleReset  = () => { setCfg(JSON.parse(JSON.stringify(DEFAULT_LEAD_SCORING))); setDirty(true); };
     // One save at a time: the leave guard's Save while this one is out shares its outcome (state §0.226 — JB3-10).
     const handleSave   = once(async () => {
@@ -170,7 +171,6 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
             const answer = await putSettings({ leadScoring: cfg }, opened);
             setSettings(prev => ({ ...prev, leadScoring: cfg }));
             landed(answer);
-            setSaved(JSON.parse(JSON.stringify(cfg)));
             setDirty(false);
         } catch (e) {
             // Refused because another save landed first: AdminView shows the latest and says so (state §0.226 — J-B5).
@@ -197,7 +197,7 @@ export const LeadScoringDetail = ({ settings, setSettings, onBack, setSettingsDi
             crumb="Lead scoring" category="Sales process" title="Lead scoring"
             subtitle="Rule-based Fit + Engagement scoring for leads. Scores recompute on lead edits and nightly."
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving || training}
         >
             <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 20 }}>
                 {/* Enabled */}

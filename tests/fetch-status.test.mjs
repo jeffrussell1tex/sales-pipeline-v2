@@ -72,7 +72,7 @@ test('the MFA catalogue card reads live enrolment and carries no invented text',
     assert.ok(sc.includes("status = card?.status ?? 'none';"));
     assert.ok(sc.includes('attention = !!card?.attention;'));
     assert.ok(av.includes('const { status, statusDetail, attention } = cardStateOf(item, settings, liveCounts);'), 'the card reads the module');
-    assert.ok(av.includes("<StatusChip status={status} detail={statusDetail || (status === 'none' ? 'No data' : null)} small/>"), 'the chip reads the computed status');
+    assert.ok(av.includes("<StatusChip status={status} detail={cardWordsOf(item, { status, statusDetail }, liveCounts, team)} small/>"), 'the chip reads the computed status');
     assert.ok(av.includes('{attention && <span'), 'Needs attention reads the computed flag');
     assert.ok(av.includes('item.managedIn ? `Managed in ${item.managedIn}`'), 'no invented edit history on a Clerk-managed card');
     assert.ok(!av.includes("if (item.id === 'mfa')     statusDetail = null;"));

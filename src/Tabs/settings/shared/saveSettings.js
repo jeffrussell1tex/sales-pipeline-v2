@@ -48,7 +48,7 @@ import { dbFetch, requestOrg, stillOrg, stopped, refusalOf, NETWORK_ERROR } from
 import { withIfRevs, staleOf, revsAfter } from '../../../utils/settingsRevs.js';
 import { settingsAsLoaded } from '../../../utils/settingsDefaults.js';
 import { rosterNamed } from '../../../utils/teamMembership.js';
-import { refusalWords, heardRefusal, maybeSaid, refusalError } from '../../../utils/refusalWords.js';
+import { refusalWords, heardRefusal, maybeSaid, refusalError, failureWords } from '../../../utils/refusalWords.js';
 
 // Since §0.264 (the unknown-save rule, Part 5 — Jeff's Q1, Q2): only the server's own refusal (a 4xx in its words) proves
 // nothing was written. putSettings throws it with `unknown: false` — its words, the Admin role's sentence for its own
@@ -57,8 +57,17 @@ import { refusalWords, heardRefusal, maybeSaid, refusalError } from '../../../ut
 // answers `unknown` beside its words.
 export const maybeSettingsError = (words) => Object.assign(new Error(maybeSaid('The settings', 'saved', words, true)), { unknown: true, said: true });
 // A panel's words for a thrown save, with its own "not" sentence only for the server's own refusal: `notSaid(e)` is
-// the refusal's words; a may-have error is said as it is.
-export const settingsSaid = (e, notSaid) => (e && e.unknown === true ? e.message : notSaid(e));
+// the refusal's words; a may-have error is said as it is. Since §0.411 an error the runtime raised after the answer (a
+// TypeError in a landing) proves nothing either: may-have, in plain words, never the runtime's own.
+const raised = (e) => e instanceof Error && e.unknown !== false && Object.getPrototypeOf(e) !== Error.prototype;
+export const settingsSaid = (e, notSaid = failureWords) => {
+    if (e && e.unknown === true) return e.message;
+    return raised(e) ? maybeSettingsError(failureWords(e)).message : notSaid(e);
+};
+// What a panel's words become at Cancel: a refusal goes with the draft it was about; that a save may have landed stays — the
+// values Cancel puts back may not be the stored ones (state §0.411).
+const MAYBE_LEAD = maybeSettingsError('-').message.slice(0, -1);
+export const keptAfterCancel = (words) => (String(words || '').startsWith(MAYBE_LEAD) ? words : '');
 
 const SETTINGS_URL = '/.netlify/functions/settings';
 
@@ -93,7 +102,7 @@ export async function putSettings(payload, revs) {
     }
     const body = await res.json().catch(() => ({}));
     if (!stillOrg(askedOrg)) return stopped();
-    return body;
+    return body ?? {};   // a 200 holding null: the save landed (state §0.411)
 }
 
 // The same save for a screen that handles a refusal in line: it never throws.

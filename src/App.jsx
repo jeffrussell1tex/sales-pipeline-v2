@@ -41,6 +41,7 @@ import HomeTab from './Tabs/HomeTab';
 import DocumentsTab from './Tabs/DocumentsTab';
 import SettingsTab from './Tabs/SettingsTab';
 import { LeaveGuardModal } from './Tabs/settings/shared/LeaveGuardModal.jsx';
+import { guardFailureOf, leavesWork, stillSending, stillUnproven } from './Tabs/settings/shared/leaveGuard.js';
 import AppHeader from './components/layout/AppHeader';
 import QuickLogFab from './components/layout/QuickLogFab';
 import ModalLayer from './components/layout/ModalLayer';
@@ -1626,6 +1627,15 @@ loadMyProfile(organization?.id || null);
     const [navGuardSaving, setNavGuardSaving] = React.useState(false);
     const [navGuardFailed, setNavGuardFailed] = React.useState(false);
     const settingsSaveRef = React.useRef(null);
+    // Text typed on the page and not added (state §0.411, guide §18b225; useTyped.js writes it): a ref, asked at the press as
+    // the one above, whose every change draws App again — an open guard's words follow it.
+    const [, drawTyped] = React.useState(false);
+    const settingsTypedRef = React.useMemo(() => {
+        let typed = false;
+        return Object.defineProperty({}, 'current', { get: () => typed, set: (v) => { typed = v || false; drawTyped(typed); } });
+    }, []);
+    // How a save of the page's own ended behind an open guard (useGuardNote.js): cleared as a guard opens.
+    const [guardNote, setGuardNote] = React.useState(null);
     // An org switch ends every unsaved Settings edit (state §0.162). The dirty
     // flag and the open panel's save live here, above the Settings view, and
     // outlived it: three panels hand over their save during render and never
@@ -1635,6 +1645,11 @@ loadMyProfile(organization?.id || null);
     useEffect(() => {
         setSettingsDirty(false);
         settingsSaveRef.current = null;
+        // …and what was typed, with the dialog that asked about it: left open it read "Your changes were saved" (state §0.411).
+        settingsTypedRef.current = false;
+        setShowNavGuard(false);
+        setNavGuardSaving(false);
+        setPendingNavTab(null);
     }, [activeOrgId]);
 
     // ── Scroll lock — prevent background scroll when any modal/panel is open ──
@@ -1684,9 +1699,10 @@ loadMyProfile(organization?.id || null);
         const closed = tabClosedRef.current(tab);
         if (closed) { setPressNotices(list => (list.some(n => n.words === closed) ? list : [...list, pressNoticeOf('Not opened', closed)])); return false; }
         const move = pendingMoveOf(tab, opts, requestOrg());
-        if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirtyRef.current && tab !== activeTab) {
+        if ((activeTab === 'settings' || activeTab === 'salesManager') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {
             setPendingNavTab(move);
             setNavGuardFailed(false);
+            setGuardNote(null);
             setShowNavGuard(true);
             return false;
         }
@@ -1728,23 +1744,30 @@ loadMyProfile(organization?.id || null);
     const navGuardSave = React.useCallback(async () => {
         const save = settingsSaveRef.current;
         if (!save) return;
+        const askedOrg = requestOrg();   // ended after an org switch it changes nothing: the page, its edits and its dialog are the next org's (state §0.411)
         setNavGuardSaving(true);
         setNavGuardFailed(false);
         try {
             await save();
         } catch (e) {
+            if (!stillOrg(askedOrg)) return;
             setNavGuardSaving(false);
-            setNavGuardFailed(e?.tookLatest ? (e.partial ? 'stale-partial' : 'stale') : e?.partial ? 'partial' : e?.unknown === true ? 'unknown' : true);
+            setNavGuardFailed(guardFailureOf(e));
             return;
         }
+        if (!stillOrg(askedOrg)) return;
         setNavGuardSaving(false);
         setSettingsDirty(false);
+        // Saved, with text typed and not added still there (state §0.411): the page stays, and the dialog says so.
+        // The save slot is emptied here: the page empties it only after the dialog is drawn.
+        if (settingsTypedRef.current) { settingsSaveRef.current = null; setNavGuardFailed('typed-left'); return; }
         setShowNavGuard(false);
         if (pendingNavTab) { arrive(pendingNavTab); setPendingNavTab(null); }
     }, [pendingNavTab, arrive]);
 
     const navGuardDiscard = React.useCallback(() => {
         setSettingsDirty(false);
+        settingsTypedRef.current = false;
         setNavGuardFailed(false);
         setShowNavGuard(false);
         if (pendingNavTab) { arrive(pendingNavTab); setPendingNavTab(null); }
@@ -1876,6 +1899,7 @@ loadMyProfile(organization?.id || null);
         settings, setSettings,
         activeOrgId,   // the signed-in org, or null — a mount-time load keys on it (§0.125; the Settings feed and counts since §0.148)
         settingsDirtyRef, setSettingsDirty, settingsSaveRef,
+        settingsTypedRef, guardNote, setGuardNote,   // the leave guards' (state §0.411)
         settingsOrgId,   // whose settings are in state (§0.162)
         opportunities, setOpportunities,
         accounts, setAccounts,
@@ -2338,8 +2362,8 @@ loadMyProfile(organization?.id || null);
                 unsaved changes are kept, and the guard closes. */}
             <LayerBoundary onCrash={navGuardCancel}>
             {showNavGuard && (
-                <LeaveGuardModal saving={navGuardSaving} failed={navGuardFailed}
-                    canSave={!!settingsSaveRef.current}
+                <LeaveGuardModal saving={navGuardSaving} failed={navGuardFailed || (!navGuardSaving && guardNote)}
+                    canSave={!!settingsSaveRef.current} unsaved={leavesWork(settingsDirtyRef, settingsTypedRef)} sending={stillSending(settingsTypedRef)} unproven={stillUnproven(settingsTypedRef)}
                     message={`${activeTab === 'salesManager' ? 'The Sales Manager page' : 'Settings'} has changes that have not been saved. Save them, or discard and continue.`}
                     onStay={navGuardCancel} onSave={navGuardSave} onDiscard={navGuardDiscard}/>
             )}

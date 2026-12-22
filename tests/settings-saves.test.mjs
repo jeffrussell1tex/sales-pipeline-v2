@@ -169,6 +169,7 @@ const B3A_FILES = [
     'src/Tabs/settings/salesProcess/KPIThresholdsDetail.jsx',
     'src/Tabs/settings/salesProcess/LeadConversionDetail.jsx',
     'src/Tabs/settings/salesProcess/LeadScoringDetail.jsx',
+    'src/Tabs/settings/salesProcess/LeadRoutingDetail.jsx',
     'src/Tabs/settings/salesProcess/LeadVisibilityDetail.jsx',
     'src/Tabs/settings/salesProcess/PainPointsDetail.jsx',
 ];
@@ -1101,7 +1102,7 @@ test('S4b — AdminView\'s panelStale, in order: the latest read; tookLatest; on
         assert.ok(i > at, `REGRESSION (J-B5): ${step} missing, or out of order`);
         at = i;
     }
-    assert.match(src, /<PanelStaleContext\.Provider value=\{\{ took: panelStale, landed: \(\) => setPanelNote\(null\) \}\}>\s*<React\.Fragment key=\{panelEpoch\}>\{panelEl\}<\/React\.Fragment>\s*<\/PanelStaleContext\.Provider>/,
+    assert.match(src, /<PanelStaleContext\.Provider value=\{\{ took: panelStale, landed: \(\) => setPanelNote\(null\), refused: [^\n]*\}\}>\s*<React\.Fragment key=\{panelEpoch\}>\{panelEl\}<\/React\.Fragment>\s*<\/PanelStaleContext\.Provider>/,
         'REGRESSION (J-B5): the open panel is not in the one wrapper the epoch keys, under the handler');
     assert.equal(count(src, '{panelEl}'), 1, 'the panel drawn once, in the wrapper');
 });
@@ -1746,6 +1747,12 @@ test('S9 — usePanelRevs, run as written: AdminView\'s handler takes a stale re
     assert.deepEqual(cleared, [true], 'REGRESSION (critic A2): a save that landed after Back cleared the words of the panel open now');
     assert.deepEqual(copy.revs, { a: 'A3' }, 'the copy still takes the tokens — they are the org\'s');
 
+    // A save that failed is told to a leave guard over the panel, while the panel is open (state §0.411).
+    const told = [], open = await hookRig({ refused: (e) => told.push(e.message) });
+    const fail = (words) => assert.rejects(open.render({}, () => {}).once(async () => { throw new Error(words); })());
+    await fail('one'); await tick(); open.unmount(); await fail('two'); await tick();
+    assert.deepEqual(told, ['one'], 'REGRESSION: a panel since left tells the next one\'s dialog its save failed');
+
     const bare = (await hookRig()).render({ revs: {} }, () => {});
     assert.equal(await bare.panelStale(new Error('stale')), false, 'no AdminView around it: the panel keeps its draft and says the server\'s words');
     assert.doesNotThrow(() => bare.landed({ revs: {} }));
@@ -1806,7 +1813,7 @@ const runPanelSave = async (file, component, handler, scope, { answer = { succes
             setSaveError: (v) => said.push(v), setError: (v) => said.push(v),
             dbFetch: async (url, opts) => { steps.push(['dbFetch', url, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => answer }; },
             requestOrg: () => 'org_A', stillOrg: () => true,
-            settingsSaid,
+            settingsSaid, failureWords: RW.failureWords,
             ...scope,
         });
     } catch (e) { thrown = e; }
@@ -1869,7 +1876,7 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
         PANEL_CHANGED, PANEL_CHANGED_KEY, aiSettingsToSave,
         aiSettings: { model: 'm' }, flags: { 'deal-scoring': true },
         tabViz: { leadsEnabled: true, quotesEnabled: true, dispatchEnabled: false, repsCanUseDispatch: false },
-        aiScoring: false, aiPrompts: true, leadRouting: 'me',
+        aiScoring: false, aiPrompts: true,
         settings: { anthropicApiKeySet: true },   // a key on file already; one newly shown reads the latest (§0.409 — own-key.test.mjs)
     };
     const run = async (keyAction, apiKeyInput, o) => {
@@ -1884,7 +1891,7 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
     assert.ok(put, 'REGRESSION: the save never went through the sender');
     assert.equal(put[2], ok.opened, 'REGRESSION: the save names no tokens, or not the ones the panel opened with');
     assert.equal(put[1].anthropicApiKey, 'sk-new');
-    assert.equal(put[1].leadRouting, 'me', 'REGRESSION (state §0.388): the panel\'s Lead routing never sent');
+    assert.ok(!('leadRouting' in put[1]), 'Lead routing has a page of its own (§0.411): this save never names it, so it never puts an older choice back');
     assert.deepEqual(put[1].aiSettings, { model: 'claude-haiku-5-5', fallback: 'claude-sonnet-5-5', availableTo: 'All roles' },
         'REGRESSION (state §0.238): the save sends the model as it runs — an id off the list is the default the panel showed');
     assert.equal(stepOf(ok, 'landed')?.[1], answer, 'the answer to landed');
@@ -1898,7 +1905,9 @@ test('S10 — Features\' save, run as written (J-B12): the tokens it opened with
     assert.deepEqual(keyTaken.handed, [[refusal, PANEL_CHANGED_KEY]], 'REGRESSION (J-B12): a typed key gone with the old mount, and nothing asks for it again');
     assert.deepEqual([keyTaken.thrown, keyTaken.said], [refusal, []]);
     const cleared = await run('clear', '', { refusal, took: true });
-    assert.equal(cleared.handed[0]?.[1], PANEL_CHANGED_KEY, 'a key cleared went with the save too');
+    assert.equal(cleared.handed[0]?.[1], PANEL_CHANGED, 'REGRESSION (state §0.411): a key removed, and the words asked for it again');
+    const clearedUnread = await run('clear', '', { refusal, took: false });
+    assert.deepEqual([clearedUnread.said, clearedUnread.key], [['Failed to save: ' + refusal.message], []], 'REGRESSION (state §0.411): the Remove key dropped from the draft');
     const keyUnread = await run('set', 'sk-new', { refusal, took: false });
     assert.deepEqual(keyUnread.key, [['input', ''], ['action', null]], 'REGRESSION (J-B12): the typed key kept across a refusal');
     assert.equal(keyUnread.said.length, 1);
@@ -1927,6 +1936,7 @@ const deferred = () => { let resolve, reject; const p = new Promise((a, b) => { 
 const optimisticRig = async (file, component, handler, sayer, extra = () => ({})) => {
     const { STILL_SAVING } = await import('../src/utils/settingsRevs.js');
     const { settingsSaid } = await import('../src/Tabs/settings/shared/saveSettings.js');   // the real one (state §0.264)
+    const { failureWords } = RW;
     const settings = {
         pipelines: [{ id: 'p1', name: 'Sales' }], assignmentRules: [{ id: 'r1' }], customHolidays: [{ date: 'Jan 2', name: 'Ours' }],
         revs: { pipelines: 'R0', customHolidays: 'C0', other: 'O0' },
@@ -1935,7 +1945,7 @@ const optimisticRig = async (file, component, handler, sayer, extra = () => ({})
         syncing: [], gets: [], org: 'org_A', shown: '', timers: [], busy: [] };
     const fnSrc = handlerIn(read(file), component, handler);
     const scope = {
-        STILL_SAVING, settings, opened: st.opened, inFlight: st.gate, settingsSaid,
+        STILL_SAVING, settings, opened: st.opened, inFlight: st.gate, settingsSaid, failureWords,
         setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
         putSettings: (...args) => { const d = deferred(); st.sends.push({ args, ...d }); return d.p; },
         landed: (a) => st.landed.push(a), setSending: (v) => st.busy.push(v),   // Pipelines' "Saving…" (§0.375)
@@ -2084,12 +2094,13 @@ test('S10 — the calendar\'s persistHolidays, run as written: the tokens it ope
     assert.deepEqual([st.copy.customHolidays, st.copy.pipelines, st.copy.revs], [st.settings.customHolidays, [], { pipelines: 'R0', customHolidays: 'C0', other: 'O1' }],
         'REGRESSION (J-B10): a key it never sent, or the tokens, put back');
     assert.deepEqual([st.said, st.gate.current], [['Holiday not saved — gone'], false]);
-    // Never sent (§0.247): plain words, never "Failed to fetch".
+    // An error the runtime raised (§0.247): plain words, never "Failed to fetch" — and since §0.411 said as may-have: putSettings
+    // throws its own for an answer that never came, so one of these is of a save that landed.
     st = await run();
     const unsent = st.call({ customHolidays: C1 }, 'Holiday');
     st.sends[0].reject(new TypeError('Failed to fetch'));
     assert.equal(await unsent, false);
-    assert.deepEqual(st.said, ['Holiday not saved — The server could not be reached.'], 'REGRESSION: "Failed to fetch" said');
+    assert.deepEqual(st.said, ['The settings may have been saved — reload the page to see whether they were: The server could not be reached.'], 'REGRESSION: "Failed to fetch" said');
 
     st = await run(); st.took = true;
     const refusal = await staleRefusal('customHolidays');
@@ -2363,7 +2374,7 @@ test('S10 (§0.264) — an answer that proves nothing keeps the change: Pipeline
     const maybe = maybeSettingsError('The server returned 504.');
     const f = await runPanelSave(FEATURES, 'FeaturesDetail', 'handleSaveAi', { PANEL_CHANGED, PANEL_CHANGED_KEY, aiSettingsToSave,
         aiSettings: { model: 'm' }, flags: {}, tabViz: { leadsEnabled: true, quotesEnabled: true, dispatchEnabled: false, repsCanUseDispatch: false },
-        aiScoring: false, aiPrompts: true, leadRouting: 'roundRobin', keyAction: null, apiKeyInput: '', setApiKeyInput: (v) => key.push(v), setKeyAction: (v) => key.push(v) }, { refusal: maybe });
+        aiScoring: false, aiPrompts: true, keyAction: null, apiKeyInput: '', setApiKeyInput: (v) => key.push(v), setKeyAction: (v) => key.push(v) }, { refusal: maybe });
     assert.deepEqual([f.said, f.thrown, f.handed, key], [[MAYBE('The server returned 504.')], maybe, [], []]);
 });
 
@@ -2489,7 +2500,7 @@ const runSaveExtra = async ({ patch = { spiffs: [{ id: 's1', name: 'Q4 push' }] 
             writeSettings: async (...a) => { st.sends.push(a); return answer; },
             takeLatestSettings: async (set) => { st.taken += 1; if (!latest) return null; set((prev) => ({ ...prev, ...latest })); return latest; },
             setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
-            setSaveState: (v) => st.states.push(v),
+            tell: (card, v) => { assert.equal(card, 'quotaData' in patch ? 'tiers' : 'spiffs'); st.states.push(v); },
             setTiersDraft: (v) => st.drafts.push(['tiers', v]), setSpiffsDraft: (v) => st.drafts.push(['spiffs', v]),
         }, patch, label);
     } catch (e) { st.thrown = e; }
@@ -2531,7 +2542,7 @@ test('S10 — the Sales Manager\'s saveExtra, run as written (JB3-5): the tokens
         [{ ok: false, status: 400, error: ' Quota periods are quarters or months. ', unknown: false }, 'Not saved — Quota periods are quarters or months.'],
     ]) {
         const r = await runSaveExtra({ answer });
-        assert.deepEqual([r.out, r.taken, r.drafts, r.thrown, r.states.at(-1)], [false, 0, [], null, { status: 'error', msg }], `${answer.status}`);
+        assert.deepEqual([r.out, r.taken, r.drafts, r.thrown, r.states.at(-1)], [answer.unknown ? 'unknown' : false, 0, [], null, { status: 'error', msg }], `${answer.status}`);
     }
     const early = await runSaveExtra({ loaded: false, answer: null });
     assert.deepEqual([early.out, early.sends, early.states], [false, [], [{ status: 'error', msg: 'Not saved — this organization\'s settings have not loaded. Reload the page and try again.' }]]);
@@ -2605,10 +2616,10 @@ const salesManagerRig = async ({ quotaDrafts = {}, tiersDraft = null, spiffsDraf
         writeSettings: (...args) => { const d = deferred(); st.sends.push({ args, ...d }); return d.p; },
         takeLatestSettings: async (set) => { if (!latest) return null; set((prev) => ({ ...prev, ...latest })); return latest; },
         setSettings: (f) => { st.copy = typeof f === 'function' ? f(st.copy) : f; },
-        setSaveState: (v) => st.states.push(v), setTiersDraft: () => {}, setSpiffsDraft: () => {},
+        tell: (card, v) => st.states.push(v), setTiersDraft: () => {}, setSpiffsDraft: () => {},
         requestOrg: () => 'org_A', stillOrg: () => true, refuse: (msg) => new Error(msg), refuseCard: (card, msg) => new Error(msg), spiffsRefused, commissionTiersRefused,
         saveQuotas: async () => { st.quotas += 1; await quotasOut; },
-        commissionSaving: { current: null }, spiffsSaving: { current: null }, landedDrafts,
+        commissionSaving: { current: null }, spiffsSaving: { current: null }, landedDrafts, notSaved: (words, how) => Object.assign(new Error(words), { unknown: how === 'unknown' }),
         setCommissionSending: (v) => st.flags.push(['commission', v]), setSpiffsSending: (v) => st.flags.push(['spiffs', v]),
     };
     scope.saveExtra = fnAs(handlerIn(src, 'SalesManagerTab', 'saveExtra'), scope);
@@ -3069,12 +3080,12 @@ test('S10 — Connected apps drawn from the copy (critic A1, state §0.229): for
 
 const runPanelStale = async ({ latest = { revs: { k: 'L' } }, take = null, args = [] } = {}) => {
     const { PANEL_CHANGED } = await import('../src/utils/settingsRevs.js');
-    const st = { taken: 0, sets: 0, dirty: [], notes: [], epoch: 0, slot: { current: () => {} } };
+    const st = { taken: 0, sets: 0, dirty: [], notes: [], epoch: 0, slot: { current: () => {} }, typed: { current: true }, guard: [] };
     const answer = runAs(handlerIn(read(ADMIN), 'AdminView', 'panelStale'), {
         PANEL_CHANGED, activeItem: { id: 'customer-types' },
         takeLatestSettings: take || (async () => { st.taken += 1; return latest; }),
         setSettings: () => { st.sets += 1; },
-        settingsSaveRef: st.slot,
+        settingsSaveRef: st.slot, settingsTypedRef: st.typed, setGuardNote: (v) => st.guard.push(v),
         setSettingsDirty: (v) => st.dirty.push(v),
         setPanelNote: (v) => st.notes.push(v),
         setPanelEpoch: (f) => { st.epoch = typeof f === 'function' ? f(st.epoch) : f; },
@@ -3092,6 +3103,7 @@ test('S11 — AdminView\'s panelStale, run as written: read — the slot and App
     assert.equal(open.st.slot.current, null, 'REGRESSION: the guard still offers the old mount\'s save — its draft is gone');
     assert.deepEqual(open.st.dirty, [false], 'REGRESSION: App still thinks the page is unsaved');
     assert.deepEqual(open.st.notes, [{ id: 'customer-types', words: PANEL_CHANGED }], 'the words, above that panel (JB3-1)');
+    assert.deepEqual([open.st.typed.current, open.st.guard], [false, ['stale']], 'REGRESSION (state §0.411): a guard standing over the panel reads "Your changes were saved"');
     assert.equal(open.st.epoch, 1, 'REGRESSION (J-B5): the panel not drawn again on the latest');
     const keyed = await runPanelStale({ args: [new Error('stale'), PANEL_CHANGED_KEY, () => true] });
     await keyed.answer;
@@ -3101,7 +3113,7 @@ test('S11 — AdminView\'s panelStale, run as written: read — the slot and App
     const gone = await runPanelStale({ args: [e2, undefined, () => false] });
     assert.equal(await gone.answer, true, 'the latest was taken');
     assert.equal(e2.tookLatest, true);
-    assert.deepEqual([gone.st.slot.current !== null, gone.st.dirty, gone.st.notes, gone.st.epoch], [true, [], [], 0],
+    assert.deepEqual([gone.st.slot.current !== null, gone.st.dirty, gone.st.notes, gone.st.epoch, gone.st.typed.current, gone.st.guard], [true, [], [], 0, true, []],
         'REGRESSION (critic A2): the panel open now remounted, its draft lost, for a refusal answered after its asker left');
 
     const e3 = new Error('stale');
@@ -3131,9 +3143,11 @@ const GUARD_CASES = [[{ tookLatest: true }, 'stale'], [{ tookLatest: true, parti
     [{ unknown: true, said: true }, 'unknown'], [{ unknown: false }, true], [{ stale: ['k'], unknown: false }, true], [{ tookLatest: true, unknown: true }, 'stale']];
 
 test('S11 — AdminView\'s guardSave, run as written: a refusal that took the latest says so — \'stale\', \'stale-partial\'; any other, true; a save that lands moves on. Back, another card and Discard', async () => {
-    const runGuard = async (save) => {
+    const { guardFailureOf } = await import('../src/Tabs/settings/shared/leaveGuard.js');
+    const runGuard = async (save, typed = false, still = true) => {
         const st = { failed: [], saving: [], guard: [], dirty: [], went: 0 };
         await runAs(handlerIn(read(ADMIN), 'AdminView', 'guardSave'), {
+            guardFailureOf, settingsTypedRef: { current: typed }, requestOrg: () => 'org_A', stillOrg: () => still,
             settingsSaveRef: { current: save }, leaveGuard: { go: () => { st.went += 1; } },
             setLeaveGuard: (v) => st.guard.push(v), setGuardSaving: (v) => st.saving.push(v),
             setGuardFailed: (v) => st.failed.push(v), setSettingsDirty: (v) => st.dirty.push(v),
@@ -3147,6 +3161,9 @@ test('S11 — AdminView\'s guardSave, run as written: a refusal that took the la
     }
     const landed = await runGuard(async () => {});
     assert.deepEqual([landed.went, landed.dirty, landed.guard, landed.failed], [1, [false], [null], [false]]);
+    const left = await runGuard(async () => {}, true);
+    assert.deepEqual([left.went, left.guard, left.failed, left.saving.at(-1)], [0, [], [false, 'typed-left'], false], 'REGRESSION (state §0.411): the text typed and not added went with the panel');
+    for (const save of [async () => {}, refusedWith({})]) { const cut = await runGuard(save, false, false); assert.deepEqual([cut.went, cut.dirty, cut.guard, cut.failed, cut.saving], [0, [], [], [false], [true]], 'REGRESSION (state §0.411): the last org\'s save ended on the next org\'s page'); }
 
     // Back and another card: the words go with the panel they were about, through the guard too. Discard forgets a
     // failed save's words (JB3-7b).
@@ -3156,10 +3173,9 @@ test('S11 — AdminView\'s guardSave, run as written: a refusal that took the la
         const fns = [];
         walk(program, (n) => { if (n.type === 'VariableDeclarator' && n.id.name === name && isFn(n.init)) fns.push(n.init); });
         assert.equal(fns.length, 1, `one ${name}`);
-        let go = null;
-        walk(fns[0], (n) => { if (n.type === 'ObjectProperty' && keyName(n) === 'go' && isFn(n.value)) go = src.slice(n.value.start, n.value.end); });
-        assert.ok(go && go.includes('setPanelNote(null)'), `${name}: REGRESSION — leaving a dirty panel through the guard keeps its words for the next one`);
-        assert.equal(count(src.slice(fns[0].start, fns[0].end), 'setPanelNote(null)'), 2, `${name}: REGRESSION — the words outlive the panel they were about`);
+        // One way out for both since §0.411: askLeave runs it at once, or after the guard.
+        const way = src.slice(fns[0].body.start, fns[0].body.end);
+        assert.ok(way.startsWith('askLeave(() => {') && way.includes('setPanelNote(null)'), `${name}: REGRESSION — the words outlive the panel they were about`);
     }
     const discards = [];
     walk(program, (n) => { if (n.type === 'JSXAttribute' && n.name.name === 'onDiscard') discards.push(src.slice(n.value.start, n.value.end)); });
@@ -3176,13 +3192,15 @@ test('S12 — App\'s leave guard (navGuardSave), run as written: a refusal that 
     // Repointed in §0.368 (A1): the move held is data (viewingSlice.js pendingMoveOf) and is taken by App's own `arrive`,
     // built here as written too — a Save that lands moves on through it (tests/viewing-slice.test.mjs VS7 runs the slice).
     const { pendingMoveOf, arrivalOf } = await import('../src/utils/viewingSlice.js');
-    const run = async (save) => {
+    const { guardFailureOf } = await import('../src/Tabs/settings/shared/leaveGuard.js');
+    const run = async (save, typed = false, still = true) => {
         const st = { failed: [], saving: [], shown: [], went: [] };
         const app = read('src/App.jsx');
         const arrive = new Function('React', 'arrivalOf', 'requestOrg', 'setViewingRep', 'setActivePipelineId', 'setActiveTab', `return (${handlerIn(app, 'App', 'arrive')});`)(
             { useCallback: (fn) => fn }, arrivalOf, () => 'org_A', () => {}, () => {}, (v) => st.went.push(v));
         await runAs(handlerIn(app, 'App', 'navGuardSave'), {
             React: { useCallback: (fn) => fn },
+            guardFailureOf, settingsTypedRef: { current: typed }, requestOrg: () => 'org_A', stillOrg: () => still,
             settingsSaveRef: { current: save }, pendingNavTab: pendingMoveOf('reports', undefined, 'org_A'), arrive,
             setNavGuardSaving: (v) => st.saving.push(v), setNavGuardFailed: (v) => st.failed.push(v),
             setSettingsDirty: () => {}, setShowNavGuard: (v) => st.shown.push(v),
@@ -3197,6 +3215,9 @@ test('S12 — App\'s leave guard (navGuardSave), run as written: a refusal that 
     }
     const landed = await run(async () => {});
     assert.deepEqual([landed.went, landed.shown, landed.failed], [['reports'], [false], [false]]);
+    const left = await run(async () => {}, true);
+    assert.deepEqual([left.went, left.shown, left.failed], [[], [], [false, 'typed-left']], 'REGRESSION (state §0.411): the text typed and not added went with the page');
+    for (const save of [async () => {}, refusedWith({})]) { const cut = await run(save, false, false); assert.deepEqual([cut.went, cut.shown, cut.failed, cut.saving], [[], [], [false], [true]], 'REGRESSION (state §0.411): the last org\'s save ended in the next org\'s dialog'); }
 });
 
 // Why a save is not one flight (null when it is): `const <name> = () => { if (!<ref>.current) { … <ref>.current =
@@ -3241,26 +3262,28 @@ test('S12 — the pins: the dialog\'s words (J-B11, JB3-2), still saving (JB3-8)
     // Moved in §0.264 (the unknown-save rule, Part 5): a fourth state — a save whose answer proved nothing ('unknown') may
     // have gone through.
     // Since §0.407 a fifth, 'partial', and "still here" said beside them only while something is left to save (tests/member-page.test.mjs UP17 mounts them).
-    assert.match(modal, /\{failed === 'stale-partial' \? LEAVE_STALE_PART\s*: stale \? LEAVE_STALE\s*: failed === 'partial' \? 'Part of the save went through — the page behind this dialog shows what may not have\.'\s*: failed === 'unknown' \? 'The save may have gone through — the page behind this dialog says what to do\.'\s*: 'The save did not go through — the page behind this dialog shows why\.'\}/, 'the five states');
+    assert.match(modal, /\{failed === 'stale-partial' \? LEAVE_STALE_PART\s*: stale \? LEAVE_STALE\s*: failed === 'partial' \? 'Part of the save went through — the page behind this dialog shows what may not have\.'\s*: failed === 'unknown' \? 'The save may have gone through — the page behind this dialog says what to do\.'\s*: failed === 'delete-unknown' \? 'The delete may have gone through — the page behind this dialog says what to do\.'\s*: failed === 'delete-refused' \? 'The delete did not go through — the page behind this dialog shows why\.'\s*: 'The save did not go through — the page behind this dialog shows why\.'\}/, 'the seven states');
     // …and RUN (§0.264): the expression as written, for each value the two guards set.
     const words = (() => {
         const at = modal.indexOf("{failed === 'stale-partial' ? LEAVE_STALE_PART");
-        const expr = modal.slice(at + 1, modal.indexOf("shows why.'}", at) + "shows why.'".length);
+        const expr = modal.slice(at + 1, modal.indexOf("The save did not go through — the page behind this dialog shows why.'}", at) + "The save did not go through — the page behind this dialog shows why.'".length);
         return (failed) => new Function('failed', 'stale', 'LEAVE_STALE', 'LEAVE_STALE_PART', `return (${expr});`)(failed, failed === 'stale' || failed === 'stale-partial', LEAVE_STALE, LEAVE_STALE_PART);
     })();
     assert.equal(words('unknown'), 'The save may have gone through — the page behind this dialog says what to do.');
     assert.equal(words('partial'), 'Part of the save went through — the page behind this dialog shows what may not have.');
     assert.equal(words(true), 'The save did not go through — the page behind this dialog shows why.');
+    assert.equal(words('delete-refused'), 'The delete did not go through — the page behind this dialog shows why.');
     assert.equal(words('stale'), LEAVE_STALE);
     assert.equal(words('stale-partial'), LEAVE_STALE_PART);
-    assert.ok(modal.includes('const nothing = !canSave && !saving;'));
-    assert.match(modal, /\{!nothing && \(\s*<div style=\{\{[^}]*\}\}>\s*\{message\}\s*<\/div>\s*\)\}/, 'REGRESSION (critic A6): "Save them, or discard" said — or its box drawn empty — with nothing left to save');
-    assert.ok(modal.includes("{nothing ? 'Continue' : 'Discard changes and continue'}"), 'JB3-2: nothing to discard — it continues');
+    assert.ok(modal.includes('const nothing = !unsaved && !canSave && !saving;'));   // tests/leave-guard.test.mjs LG5 draws it
+    assert.match(modal, /\{!nothing && \(\s*<div style=\{\{[^}]*\}\}>\s*\{!typed \? \(failed === 'unknown' \? LEAVE_UNKNOWN : message\) : sending \? \(sending === 'saving' \? LEAVE_SAVING : LEAVE_SENDING\) : ended === 'typed-left' \? LEAVE_TYPED_LEFT : failed === 'unknown' \|\| unproven \? LEAVE_UNKNOWN : LEAVE_TYPED\}\s*<\/div>\s*\)\}/, 'REGRESSION (critic A6): "Save them, or discard" said — or its box drawn empty — with nothing left to save');
+    assert.ok(modal.includes("{!drops ? 'Continue' : typed ? 'Discard and continue' : 'Discard changes and continue'}"), 'JB3-2: nothing to discard — it continues');
     assert.match(modal, /\{canSave && \(\s*<button onClick=\{onSave\}/, 'Save offered on canSave alone (critic A4)');
 
     // reopen: in the effect that re-seeds the draft from the prop — Features' only while it is clean.
     const calleeText = (c) => (c.callee.type === 'Identifier' ? c.callee.name : (chainOf(c.callee) || []).join('.'));
-    for (const [f, whenClean] of [[FEATURES, true], ['src/Tabs/settings/salesProcess/LeadScoringDetail.jsx', false], ['src/Tabs/settings/salesProcess/LeadVisibilityDetail.jsx', false]]) {
+    // The Lead scoring and visibility pages', kept over an edit since §0.411, are mounted (tests/panel-drafts.test.mjs PD7).
+    for (const [f, whenClean] of [[FEATURES, true]]) {
         const calls = [];
         walk(astOf(read(f)).program, (n, anc) => { if (callsNamed('reopen')(n)) calls.push({ n, anc }); });
         assert.equal(calls.length, 1, `${f}: one reopen`);
@@ -3630,7 +3653,7 @@ const runDelete = async ({ kind, answer, latest = null }) => {
             throw maybeSettingsError('The server returned 502.');
         },
         takeLatestSettings: async (set) => { state.taken += 1; if (!latest) return null; set((prev) => ({ ...prev, [key]: latest[key], revs: latest.revs })); return latest; },
-        listChanged, settingsSaid, revsAfter, memberRowsWords: memberRowsWordsS, userRowsWords,
+        listChanged, settingsSaid, failureWords: RW.failureWords, revsAfter, memberRowsWords: memberRowsWordsS, userRowsWords,
         dbWrite: async (url, opts) => { calls.push({ to: 'users', body: JSON.parse(opts.body) }); return r.dbWrite(url, opts); },
         setSettings: (f) => { state.settings = f(state.settings); },
     }, item);

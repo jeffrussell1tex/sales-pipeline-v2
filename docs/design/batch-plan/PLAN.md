@@ -79,7 +79,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 62 | settings.mjs keys, checks and percents — **built 22 Dec (§0.409; harness deferred; not pushed; one question left for Jeff, "Left by §0.409" (a))** | Claude | L | 9 |
 | 63 | 4b-4 Settings lists: links and delete guards — **built 22 Dec (§0.410; harness deferred; not pushed; small questions left for Jeff, "Left by §0.410" (a))** | Claude | L | 5 |
 | 64 | Decisions: settings UI and email templates | Jeff | — | 3 |
-| 65 | Settings panel saves, leave guards and refusal words | Claude | L | 16 |
+| 65 | Settings panel saves, leave guards and refusal words, with Lead routing's own page — **built 22 Dec (§0.411; harness deferred; not pushed)** | Claude | L | 16 |
 | 66 | Sales-process settings panels | Claude | L | 11 |
 | 67 | Connected apps and calendar connect | Claude | L | 10 |
 | 68 | Audit log, server audit rows and Security health | Claude | L | 12 |

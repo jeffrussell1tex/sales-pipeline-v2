@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { T } from '../shared/tokens.js';
 import { CField, CSelect, CSectionCard, DetailPageChrome } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
@@ -72,13 +72,13 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
     const [saving, setSaving] = useState(false);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     // Unsaved is what differs from the saved settings — a pick back to them is no change.
     const startChanged = picked !== undefined && picked !== savedPick;
     const periodsChanged = pickedPeriods !== undefined && pickedPeriods !== savedPeriods;
     const dirty = startChanged || periodsChanged;
 
-    const handleCancel = () => { setPicked(undefined); setPickedPeriods(undefined); };
+    const handleCancel = () => { setPicked(undefined); setPickedPeriods(undefined); setSaveError(keptAfterCancel); reopen(); };   // the saved values, and their tokens (state §0.411)
     const handleSave = once(async () => {
         // Only what changed (Jeff, 15 Oct: "Send only what changed"): a page opened before
         // another Admin's change must not put the old value back.
@@ -103,7 +103,7 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
             // Refused because another save landed first: AdminView puts the latest in a fresh panel and says so (state
             // §0.226 — J-B5). When the latest could not be read, the words below say why and the draft stays.
             if (e.stale && await panelStale(e)) throw e;
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             setSaving(false);
             throw e;
         }
@@ -131,7 +131,7 @@ export const FiscalYearDetail = ({ settings, setSettings, onBack, setSettingsDir
             subtitle="Quarter starts and fiscal year alignment"
             statusDetail={`Q1 starts ${MONTHS_SHORT[shownStart]} 1`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             <div style={{ display:'grid', gridTemplateColumns:'1fr 360px', gap:20 }}>
                 {/* LEFT */}

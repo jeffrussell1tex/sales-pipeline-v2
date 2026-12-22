@@ -858,7 +858,7 @@ test('S11 (P3, P5, P8, P12, P13) the page holds the member as stored, counts "Sa
     once(page, ind(36, 'onPick={pickManager} inputStyle={inp} placeholder="Search Admins and Managers…" />'));
     assert.ok(!page.includes('value={form.manager'), 'REGRESSION (§0.212): the Manager box a list of names again');
     once(page, ind(36, '{terrHeld && <option value={form.territory} disabled>{terrHeld}</option>}'));
-    once(page, ind(20, "{dirty && <PeoplePriBtn onClick={() => handleSave().catch(() => {})} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}"));
+    once(page, ind(20, "{dirty && <PeoplePriBtn onClick={() => handleSave().catch((e) => noteToGuard(guardFailureOf(e)))} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}"));
     assert.ok(!page.includes("'✓ Saved'"), 'the button leaves once nothing waits');
     // What landed, set once after the requests (guide §18b102 rule 5).
     once(page, ind(16, '...(row ? { users: (prev.users||[]).map(u => u.id === row.id ? { ...u, ...row } : u) } : {}),'));

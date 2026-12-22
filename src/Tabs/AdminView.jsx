@@ -1,11 +1,12 @@
 // AdminView.jsx
 import React, { useState, useEffect } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
-import { dbFetch } from '../utils/storage';
+import { dbFetch, requestOrg, stillOrg } from '../utils/storage';
 import DuplicateScanView from './DuplicateScanView';
 import ContactDuplicateScanView from './ContactDuplicateScanView';
 import { T, eb } from './settings/shared/tokens.js';
 import { LeaveGuardModal } from './settings/shared/LeaveGuardModal.jsx';
+import { guardFailureOf, guardNoteAfter, leavesWork, stillSending, stillUnproven } from './settings/shared/leaveGuard.js';
 // A panel's save refused as stale: AdminView takes the latest and draws the panel again on it (state §0.226 — J-B5).
 import { takeLatestSettings } from './settings/shared/saveSettings.js';
 import { PanelStaleContext } from './settings/shared/usePanelRevs.js';
@@ -26,6 +27,7 @@ import { CustomerTypesDetail } from './settings/salesProcess/CustomerTypesDetail
 import { LeadScoringDetail } from './settings/salesProcess/LeadScoringDetail.jsx';
 import { DealScoringDetail } from './settings/salesProcess/DealScoringDetail.jsx';
 import { LeadVisibilityDetail } from './settings/salesProcess/LeadVisibilityDetail.jsx';
+import { LeadRoutingDetail } from './settings/salesProcess/LeadRoutingDetail.jsx';
 import { AccountSegmentsDetail } from './settings/salesProcess/AccountSegmentsDetail.jsx';
 import { IndustriesDetail } from './settings/salesProcess/IndustriesDetail.jsx';
 import { CompetitorsDetail, ReasonsWonDetail, ReasonsLostDetail } from './settings/salesProcess/FlatListDetail.jsx';
@@ -60,6 +62,7 @@ import { DispatchCustomerNotificationsDetail } from './settings/dispatch/Dispatc
 import { DispatchPropertyTypesDetail } from './settings/dispatch/DispatchPropertyTypesDetail.jsx';
 import { SETTINGS_ITEMS, WORKSPACE_TABS_BASE } from './settings/catalogue.js';
 import { cardStateOf, healthChecksOf, healthSummaryOf, liveCountsOf, unreadChecksOf, unreadSentenceOf, allClearOf } from '../utils/settingsCards';
+import { cardWordsOf, readingOf } from '../utils/settingsCards';
 import PanelGate from '../components/ui/PanelGate.jsx';
 import { useApp } from '../AppContext';
 import { areRead, failedOf } from '../utils/listLoads.js';
@@ -67,7 +70,7 @@ import { areRead, failedOf } from '../utils/listLoads.js';
 // "Recently changed" when the audit log could not be read (state §0.247, Q18): never an empty card, as though nothing changed.
 const RECENT_UNREAD = 'The recent changes could not be read.';
 
-const V2Card = ({ item, onOpen, settings, liveCounts = {} }) => {
+const V2Card = ({ item, onOpen, settings, liveCounts = {}, team }) => {
     const [hov, setHov] = useState(false);
 
     const { status, statusDetail, attention } = cardStateOf(item, settings, liveCounts);
@@ -86,7 +89,7 @@ const V2Card = ({ item, onOpen, settings, liveCounts = {} }) => {
                 </div>
             </div>
             <div style={{ padding:'8px 10px', background:T.bg, border:`1px solid ${T.border}`, borderRadius:T.r, marginBottom:10, display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-                <StatusChip status={status} detail={statusDetail || (status === 'none' ? 'No data' : null)} small/>
+                <StatusChip status={status} detail={cardWordsOf(item, { status, statusDetail }, liveCounts, team)} small/>
                 {attention && <span style={{ fontSize:10, color:T.danger, fontWeight:700, fontFamily:T.sans }}>Needs attention</span>}
             </div>
             <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', fontSize:10.5, color:T.inkMuted, fontFamily:T.sans }}>
@@ -104,7 +107,7 @@ const V2Card = ({ item, onOpen, settings, liveCounts = {} }) => {
 // settings/shared/LeaveGuardModal.jsx.
 
 export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUser, setActiveTab, setAccountsDeepFilter, settingsDirtyRef, setSettingsDirty, settingsSaveRef, openPanelId = null, onOpenedPanel }) => {
-    const { loads } = useApp();
+    const { loads, settingsTypedRef, guardNote = null, setGuardNote = () => {} } = useApp();
     const [tab,   setTab  ] = useState('All');
     const [search, setSearch] = useState('');
     const [activeItem, setActiveItem] = useState(null); // detail panel state
@@ -136,19 +139,17 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // read is gone. Same leave guard as a panel.
     const openQuotesPriceBook = () => {
         const go = () => { localStorage.setItem('tab:quotes:subTab', 'catalog'); if (setActiveTab) setActiveTab('quotes'); };
-        if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } }); return; }
-        go();
+        askLeave(go);
     };
-    // The way out of a page inside a panel — a member's page back to Users (state §0.407).
+    // Every way out of a panel here, and out of a page inside one — a member's page back to Users (state §0.407): asked first
+    // over an unsaved change, or text typed and not added (state §0.411, guide §18b225).
     const askLeave = (go) => {
-        if (!settingsDirtyRef?.current) { go(); return; }
-        setLeaveGuard({ go: () => { setSettingsDirty(false); go(); } });
+        if (!leavesWork(settingsDirtyRef, settingsTypedRef)) { go(); return; }
+        setGuardFailed(false);
+        setGuardNote(null);
+        setLeaveGuard({ go: () => { setSettingsDirty(false); if (settingsTypedRef) settingsTypedRef.current = false; go(); } });
     };
-    const openItem = (it) => {
-        if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(it); } }); return; }
-        setPanelNote(null);
-        setActiveItem(it);
-    };
+    const openItem = (it) => askLeave(() => { setPanelNote(null); setActiveItem(it); });
 
     // `settingsSaveRef` is populated by every dirty panel and was never called by
     // anything — the existing nav guard only offers Stay or Discard. Wiring it here
@@ -158,23 +159,29 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     const guardSave = async () => {
         const save = settingsSaveRef && settingsSaveRef.current;
         if (!save) { setLeaveGuard(null); return; }
+        const askedOrg = requestOrg();   // ended after an org switch it changes nothing: the flag and the save slot are the next org's (state §0.411)
         setGuardSaving(true);
         setGuardFailed(false);
         try {
             await save();
         } catch (e) {
+            if (!stillOrg(askedOrg)) return;
             setGuardSaving(false);
-            setGuardFailed(e?.tookLatest ? (e.partial ? 'stale-partial' : 'stale') : e?.partial ? 'partial' : e?.unknown === true ? 'unknown' : true);
+            setGuardFailed(guardFailureOf(e));
             return;                  // guard stays open — see below
         }
 
         // Every panel save now rethrows on failure (coding guide §18a10), so the
         // catch above is the whole story — the timing-based check that used to sit
         // here, polling settingsSaveRef after a delay, is gone.
+        if (!stillOrg(askedOrg)) return;
         const go = leaveGuard?.go;
         setSettingsDirty(false);
-        setLeaveGuard(null);
         setGuardSaving(false);
+        // Saved, with text typed and not added still there (state §0.411): the panel stays, and the dialog says so.
+        // The save slot is emptied here: the panel empties it only after the dialog is drawn.
+        if (settingsTypedRef?.current) { settingsSaveRef.current = null; setGuardFailed('typed-left'); return; }
+        setLeaveGuard(null);
         if (go) go();
     };
 
@@ -191,10 +198,15 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (!isAlive()) return true;                             // the asker left: the copy is the latest, nothing else touched (critic A2)
         if (settingsSaveRef) settingsSaveRef.current = null;     // the guard reads canSave at render; useRegisterSave clears it only in an effect
         if (typeof setSettingsDirty === 'function') setSettingsDirty(false);   // BlockTypes/JobTypes/ProductTypes never clear it
+        if (settingsTypedRef) settingsTypedRef.current = false;
+        setGuardNote('stale');                                   // a guard standing over the panel (state §0.411): it read "Your changes were saved"
         setPanelNote({ id: activeItem?.id, words });
         setPanelEpoch((n) => n + 1);                             // remount on the latest (J-B5)
         return true;
     };
+
+    // What both places that draw the guard hand it.
+    const guardState = { saving: guardSaving, failed: guardFailed || (!guardSaving && guardNote), canSave: !!settingsSaveRef?.current, unsaved: leavesWork(settingsDirtyRef, settingsTypedRef), sending: stillSending(settingsTypedRef), unproven: stillUnproven(settingsTypedRef) };
 
     // ── Needs Attention snooze/dismiss ───────────────────────────────────────
     const [naMenuOpen,   setNaMenuOpen]   = React.useState(null);
@@ -296,6 +308,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         'lead-scoring':         'lead-scoring',
         'deal-scoring':         'deal-scoring',
         'lead-visibility':      'lead-visibility',
+        'lead-routing':         'lead-routing',
         'account-segments':     'account-segments',
         'industries':           'industries',
         'duplicates':           'duplicates',
@@ -343,7 +356,11 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                 const counts = await liveCountsOf(results);
                 if (cancelled) return;
                 setLiveCounts(counts);
-            } catch (e) { /* silent — badges just stay empty */ }
+            } catch (e) {
+                // The seven could not be asked: none of them was read, and the cards say so (state §0.411).
+                const none = await liveCountsOf([]);
+                if (!cancelled) setLiveCounts(none);
+            }
         };
         fetchCounts();
         return () => { cancelled = true; };
@@ -362,8 +379,9 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
             .then(r => (r.ok ? r.json() : null))
             .then(data => {
                 if (cancelled) return;
-                if (!data) { setRecentError(RECENT_UNREAD); return; }
-                const entries = data.entries || [];
+                // An answer without its list is none read, never a day with no change (state §0.411).
+                if (!Array.isArray(data?.entries)) { setRecentError(RECENT_UNREAD); return; }
+                const entries = data.entries;
                 const fmtAge = (iso) => {
                     if (!iso) return '—';
                     const d = new Date(iso);
@@ -400,12 +418,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         // with no prompt. The top-level nav guard in App.jsx only fires on TAB
         // clicks, so the most common exit from a panel was also the only unguarded
         // one. Same three options as that guard, for consistency.
-        const onBack = () => {
-            if (settingsDirtyRef?.current) { setLeaveGuard({ go: () => { setSettingsDirty(false); setPanelNote(null); setActiveItem(null); } }); return; }
-            if (typeof setSettingsDirty === 'function') setSettingsDirty(false);
-            setPanelNote(null);
-            setActiveItem(null);
-        };
+        const onBack = () => askLeave(() => { setPanelNote(null); setActiveItem(null); });
 
         // Company detail pages — full chrome, no wrapper card
         if (id === 'company-profile')  return <CompanyProfileDetail  settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
@@ -461,6 +474,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
         if (id === 'lead-scoring')    return <PanelGate id="lead-scoring" onBack={onBack}><LeadScoringDetail    settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/></PanelGate>;
         if (id === 'deal-scoring')    return <DealScoringDetail    settings={settings} setSettings={setSettings} onBack={onBack}/>;
         if (id === 'lead-visibility') return <LeadVisibilityDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
+        if (id === 'lead-routing') return <LeadRoutingDetail settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>;
         if (id === 'account-segments') return <PanelGate id="account-segments" onBack={onBack}><AccountSegmentsDetail settings={settings} setSettings={setSettings} onBack={onBack} setActiveTab={setActiveTab} setAccountsDeepFilter={setAccountsDeepFilter} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/></PanelGate>;
         if (id === 'buyer-personas')  return <PanelGate id="buyer-personas" onBack={onBack}><BuyerPersonasDetail  settings={settings} setSettings={setSettings} onBack={onBack} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/></PanelGate>;
         // Dispatch detail pages
@@ -511,11 +525,11 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                         {panelNote.words}
                     </div>
                 )}
-                <PanelStaleContext.Provider value={{ took: panelStale, landed: () => setPanelNote(null) }}>
+                <PanelStaleContext.Provider value={{ took: panelStale, landed: () => setPanelNote(null), refused: (e) => setGuardNote((was) => guardNoteAfter(was, guardFailureOf(e))) }}>
                     <React.Fragment key={panelEpoch}>{panelEl}</React.Fragment>
                 </PanelStaleContext.Provider>
                 {leaveGuard && (
-                    <LeaveGuardModal inTab saving={guardSaving} failed={guardFailed} canSave={!!(settingsSaveRef && settingsSaveRef.current)}
+                    <LeaveGuardModal inTab {...guardState}
                         onStay={() => { setLeaveGuard(null); setGuardFailed(false); }}
                         onSave={guardSave}
                         onDiscard={() => { const go = leaveGuard.go; setLeaveGuard(null); setGuardFailed(false); go && go(); }}/>
@@ -531,9 +545,9 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // display position without anyone hand-ordering it.
     const WORKSPACE_TABS = ['All', ...[...WORKSPACE_TABS_BASE.slice(1), ...(settings?.dispatchEnabled ? ['Dispatch'] : [])].sort((a, b) => a.localeCompare(b))];
     const tabs = WORKSPACE_TABS;
-    const scopeItems = SETTINGS_ITEMS.filter(i => i.scope === 'workspace');
-    const filteredByTab = (tab === 'All' ? scopeItems : scopeItems.filter(i => i.category === tab))
-        .filter(i => i.category !== 'Dispatch' || settings?.dispatchEnabled);
+    // With Dispatch off its cards are nowhere: not in a tab, the counts, Needs attention, nor a search (state §0.411).
+    const scopeItems = SETTINGS_ITEMS.filter(i => i.scope === 'workspace' && (i.category !== 'Dispatch' || settings?.dispatchEnabled));
+    const filteredByTab = tab === 'All' ? scopeItems : scopeItems.filter(i => i.category === tab);
     const items = (search.trim()
         ? scopeItems.filter(i => (i.name + ' ' + i.desc + ' ' + i.category).toLowerCase().includes(search.toLowerCase()))
         : filteredByTab)
@@ -569,7 +583,10 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
     // every check passes while one is unread. Hidden by the same isHidden as the checks.
     const unreadChecks   = unreadChecksOf(checkCounts, isHidden);
     const unreadSentence = unreadSentenceOf(unreadChecks);
-    const allClear       = allClearOf(hiddenCount, unreadChecks.length);
+    // Still out (state §0.411, guide §18b225): a score of the checks at hand read "2 of 2 checks passing", "All checks passing ✓".
+    const team           = areRead(loads, ['users']) ? 'read' : failedOf(loads, ['users']).length ? 'unread' : 'reading';
+    const reading        = readingOf(liveCounts) || team === 'reading';
+    const allClear       = allClearOf(hiddenCount, unreadChecks.length, reading);
 
 
     // Group items by category
@@ -603,12 +620,12 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1.1fr', gap:14, marginBottom:18 }}>
                     {/* Health ring */}
                     <div style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:6, padding:16, display:'flex', alignItems:'center', gap:14 }}>
-                        <Ring value={healthPct} size={72} stroke={7} color={T.ok} trackColor={T.border}/>
+                        <Ring value={reading ? 0 : healthPct} label={reading ? '…' : undefined} size={72} stroke={7} color={T.ok} trackColor={T.border}/>
                         <div style={{ flex:1 }}>
                             <div style={{ ...eb(T.ok), marginBottom:4 }}>WORKSPACE HEALTH</div>
-                            <div style={{ fontSize:14, fontWeight:700, color:T.ink, marginBottom:4, fontFamily:T.sans }}>{healthOk} of {activeHealthChecks.length} checks passing</div>
-                            <div style={{ fontSize:11.5, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans }}>{health.sentence}</div>
-                            {unreadSentence && (
+                            <div style={{ fontSize:14, fontWeight:700, color:T.ink, marginBottom:4, fontFamily:T.sans }}>{reading ? 'Reading the checks…' : `${healthOk} of ${activeHealthChecks.length} checks passing`}</div>
+                            <div style={{ fontSize:11.5, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans }}>{reading ? 'The score shows once every check has been read.' : health.sentence}</div>
+                            {!reading && unreadSentence && (
                                 <div style={{ fontSize:11.5, color:T.inkMid, lineHeight:1.5, fontFamily:T.sans, marginTop:2 }}>{unreadSentence}</div>
                             )}
                         </div>
@@ -793,7 +810,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                                 {t}
                                 {t !== 'All' && (
                                     <span style={{ marginLeft:6, fontSize:10.5, color:T.inkMuted, fontWeight:500, fontFamily:T.sans }}>
-                                        {SETTINGS_ITEMS.filter(i => i.scope==='workspace' && i.category===t).length}
+                                        {scopeItems.filter(i => i.category===t).length}
                                     </span>
                                 )}
                             </div>
@@ -811,7 +828,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
                                     </div>
                                 )}
                                 <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12 }}>
-                                    {list.map(it => <V2Card key={it.id} item={it} settings={cardSettings} liveCounts={liveCounts} onOpen={it.id === 'price-book' ? openQuotesPriceBook : DETAIL_PANELS[it.id] ? () => openItem(it) : undefined}/>)}
+                                    {list.map(it => <V2Card key={it.id} item={it} settings={cardSettings} liveCounts={liveCounts} team={team} onOpen={it.id === 'price-book' ? openQuotesPriceBook : DETAIL_PANELS[it.id] ? () => openItem(it) : undefined}/>)}
                                 </div>
                             </div>
                         ))}
@@ -827,7 +844,7 @@ export const AdminView = ({ activeOrgId = null, settings, setSettings, currentUs
             {/* Also needed on the card list: `openItem` can intercept a click on a
                 DIFFERENT panel while the current one is dirty. */}
             {leaveGuard && (
-                <LeaveGuardModal inTab saving={guardSaving} failed={guardFailed} canSave={!!(settingsSaveRef && settingsSaveRef.current)}
+                <LeaveGuardModal inTab {...guardState}
                     onStay={() => { setLeaveGuard(null); setGuardFailed(false); }}
                     onSave={guardSave}
                     onDiscard={() => { const go = leaveGuard.go; setLeaveGuard(null); setGuardFailed(false); go && go(); }}/>

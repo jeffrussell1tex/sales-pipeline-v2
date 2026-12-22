@@ -13,7 +13,9 @@
 // Module scope, React hooks only.
 import React from 'react';
 import { revsAfter } from '../../../utils/settingsRevs.js';
-// AdminView provides { took, landed } around the open panel (J-B5); null elsewhere.
+// A save that failed is told to a leave guard standing over the panel (state §0.411, guide §18b225): one that may have landed read
+// "changes that have not been saved".
+// AdminView provides { took, landed, refused } around the open panel (J-B5); null elsewhere.
 export const PanelStaleContext = React.createContext(null);
 export function usePanelRevs(settings, setSettings) {
     // The tokens as this panel opened — its draft was seeded from the same render.
@@ -35,7 +37,7 @@ export function usePanelRevs(settings, setSettings) {
         if (flight.current) return flight.current;
         const p = fn(...args); flight.current = p;
         const clear = () => { if (flight.current === p) flight.current = null; };
-        p.then(clear, clear);
+        p.then(clear, (e) => { clear(); if (alive.current) shell?.refused?.(e); });
         return p;
     };
     return { opened, landed, reopen, panelStale, once };

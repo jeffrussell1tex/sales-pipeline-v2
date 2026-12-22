@@ -179,13 +179,15 @@ test('LL5 the Skills panel sends a renamed row as what it was, says a refusal be
     ];
     for (const x of lines) assert.equal(count(p, x), 1, x);
     for (let i = 1; i < lines.length; i++) before(p, lines[i - 1], lines[i]);
-    assert.ok(p.includes("<input value={l.name} disabled={saving} onChange={e=>{ const n=[...licenses]; n[i]={ ...n[i], name: e.target.value }; setLicenses(n); setDirty(true); }}"), 'a row keeps what it was as it is renamed');
-    assert.ok(p.includes("<button disabled={saving} onClick={()=>{ if (saving) return; setLicenses(p=>[...p,{ name:'New level', was:null }]); setDirty(true); }}"), 'a row added is none');
-    // The rows are locked while a save is out: the save puts them back as stored when it lands (the second review).
-    assert.ok(p.includes('<button onClick={()=>{if(saving||licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={saving||licenses.length<=1}'), 'Delete');
-    // Cancel puts the rows back as rows, clears the words, and waits out a save (the review: it put back bare names, and
+    assert.ok(p.includes("<input value={l.name} onChange={e=>{ const n=[...licenses]; n[i]={ ...n[i], name: e.target.value }; setLicenses(n); setDirty(true); }}"), 'a row keeps what it was as it is renamed');
+    assert.ok(p.includes("<button onClick={()=>{ setLicenses(p=>[...p,{ name:'New level', was:null }]); setDirty(true); }}"), 'a row added is none');
+    // The rows are locked while a save is out: the save puts them back as stored when it lands (the second review) — by the
+    // page's one hold since §0.411 (tests/panel-drafts.test.mjs mounts it).
+    assert.ok(p.includes("saving={saving}"), 'the page held while its save is out');
+    assert.ok(p.includes('<button onClick={()=>{if(licenses.length<=1)return;setLicenses(p=>p.filter((_,ri)=>ri!==i));setDirty(true);setLicMenu(null);}} disabled={licenses.length<=1}'), 'Delete');
+    // Cancel puts the rows back as rows and drops a refusal's words (the review: it put back bare names, and
     // every save after was refused "Give each licence level a name.").
-    assert.ok(p.includes("onCancel={() => { if (saving) return; setSkills(JSON.parse(JSON.stringify(savedSkills))); setCerts(JSON.parse(JSON.stringify(savedCerts))); setLicenses(savedLicenses.map((name) => ({ name, was: name }))); setSaveError(''); setDirty(false); }}"), 'Cancel');
+    assert.ok(p.includes("setSkills(JSON.parse(JSON.stringify(savedSkills))); setCerts(JSON.parse(JSON.stringify(savedCerts))); setLicenses(savedLicenses.map((name) => ({ name, was: name }))); setSaveError(keptAfterCancel); setDirty(false);"), 'Cancel');
     assert.equal(count(p, 'setLicenses('), 5, 'every writer of the rows: the save, Cancel, a rename, Add, Delete — each named above');
     // The rows as the panel sends them, run: an untouched list is the names; a renamed row says what it was; a new one is its name.
     const sendOf = new Function(`return (licenses) => ${p.slice(p.indexOf('licenses.map((l) => (l.was'), p.indexOf('const words =')).trim().replace(/;$/, '')};`)();

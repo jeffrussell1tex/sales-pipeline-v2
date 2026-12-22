@@ -11,10 +11,12 @@
 // without categorising them and tighten later without breaking existing jobs.
 import React, { useState } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
-import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
+import { failureWords } from '../../../utils/refusalWords.js';
 
 const uid = (p) => p + '_' + crypto.randomUUID();
 
@@ -58,9 +60,11 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
 
     const [newCat,  setNewCat]  = useState('');
     const [newType, setNewType] = useState({ name: '', categoryId: '' });
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!newCat.trim() || !!newType.name.trim());
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const touch = () => { setDirty(true); setSettingsDirty && setSettingsDirty(true); };
 
@@ -113,7 +117,7 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
             if (e.stale && await panelStale(e)) throw e;
             // Surfaced, not swallowed — a failed PUT must not look like a save. "Could not save" only for the server's own
             // refusal; an answer that proves nothing says it may have saved (state §0.264, the unknown-save rule, Part 5).
-            setError(settingsSaid(e, (e) => 'Could not save: ' + e.message));
+            setError(settingsSaid(e, (e) => 'Could not save: ' + failureWords(e)));
             // Rethrow for the navigation guard. `finally` still clears the
             // spinner, so no extra cleanup is needed here.
             throw e;
@@ -137,11 +141,12 @@ export const DispatchJobTypesDetail = ({ settings, setSettings, onBack, setSetti
             onCancel={() => {
                 setCats(JSON.parse(JSON.stringify(settings?.dispatchTrades || [])));
                 setTypes(JSON.parse(JSON.stringify(settings?.dispatchJobTypes || [])));
-                setDirty(false); setError('');
+                setDirty(false); setError(keptAfterCancel);
+                setNewCat(''); setNewType({ name: '', categoryId: '' }); reopen();   // empty forms, and the saved values' tokens (state §0.411)
                 setSettingsDirty && setSettingsDirty(false);   // App's unsaved flag too: touch() set it (state §0.226)
             }}
             primaryAction={handleSave}
-            primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             {error && (
                 <div style={{ padding: '8px 12px', marginBottom: 12, borderRadius: T.r,

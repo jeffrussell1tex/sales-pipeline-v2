@@ -9,7 +9,7 @@ import React, { useState } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { cleanCustomerNotifications } from '../../../utils/customerNotifications.js';
@@ -42,7 +42,7 @@ export const DispatchCustomerNotificationsDetail = ({ settings, setSettings, onB
     const [saveError, setSaveError] = useState('');
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const set = (k, v) => { setCfg(prev => ({ ...prev, [k]: v })); setDirty(true); };
 
@@ -60,7 +60,7 @@ export const DispatchCustomerNotificationsDetail = ({ settings, setSettings, onB
             // Refused because another save landed first: AdminView puts the latest in a fresh panel and says so (state
             // §0.226 — J-B5). When the latest could not be read, the words below say why and the draft stays.
             if (e.stale && await panelStale(e)) throw e;
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             setSaving(false);
             throw e;
         }
@@ -76,8 +76,8 @@ export const DispatchCustomerNotificationsDetail = ({ settings, setSettings, onB
         <CategoryDetailChrome error={saveError} crumb="Customer notifications" category="Dispatch" title="Customer notifications"
             subtitle="What your service customers are told, and when. Off until you turn it on."
             onBack={onBack} dirty={dirty}
-            onCancel={() => { setCfg(saved); setDirty(false); }}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}>
+            onCancel={() => { setCfg(saved); setDirty(false); setSaveError(keptAfterCancel); reopen(); }}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}>
 
             <CSectionCard title="Send customer notifications" description="The master switch for this workspace. While it is off, nothing below sends and no status link is issued.">
                 <Row label="Customer notifications" hint="Emails go to the customer's contact email on their record; texts to their contact phone."

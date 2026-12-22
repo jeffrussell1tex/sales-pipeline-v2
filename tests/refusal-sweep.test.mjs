@@ -3,7 +3,7 @@
 // of 11 Nov: "Parts 1-4 now (Recommended)", Q1-Q20 "All Recommended").
 //
 // tests/refusals-said.test.mjs stays THE GUARD (its three scans; each Part added the files it cleaned to its list — since
-// §0.249, Part 12, scan (iii) reads every source under src/ and the list, CLEANED, is scan (iv)'s alone). This suite
+// §0.249, Part 12, scan (iii) reads every source under src/, and since §0.411 scan (iv) too: the list is gone). This suite
 // RUNS each Part's handlers — extracted from the source with between()/code(), built with new Function over stubs, and
 // run against the answers a member meets: a refusal with the server's words and a ref, a 403, a 502's HTML page, a
 // request that never left, an answer that lands after an org switch — and holds the WIRING the RUN cannot reach.
@@ -1457,7 +1457,7 @@ test('Part 5b: WIRING — the Sync reads the ok check first; its failure is kept
     // Moved in §0.264 (the unknown-save rule, Part 5): a save whose answer proved nothing says putSettings' may-have sentence
     // as it is (settingsSaid) and shows the synced lists. Moved in §0.375: the copy follows the save, so a refusal has nothing to put back.
     order(sync, 'const answer = await putSettings(patch, opened);', 'setSettings(prev => ({ ...prev, ...patch }));', 'if (e.stale && await panelStale(e)) return;', 'if (e.unknown === true) setSettings(prev => ({ ...prev, ...patch }));', 'throw e;');
-    order(sync, '} catch (err) {', 'inFlight.current = false;', 'if (!stillOrg(askedOrg)) return;', 'setSyncMsg(settingsSaid(err, (e) => `Failed to sync — ${failureWords(e)}`));');
+    order(sync, '} catch (err) {', 'inFlight.current = false;', 'if (!stillOrg(askedOrg)) return;', 'const notSynced = (e) => `Failed to sync — ${failureWords(e)}`;', 'setSyncMsg(sent ? settingsSaid(err, notSynced) : notSynced(err));');   // may-have only once the save was sent (§0.411)
     assert.ok(cal.includes("import { putSettings, settingsSaid } from '../shared/saveSettings.js';"), 'the real settingsSaid');
     assert.ok(!sync.includes('err.message') && !sync.includes('Server error'), 'REGRESSION: raw words — "Unexpected token \'<\'", "Failed to fetch"');
     assert.ok(!/setTimeout\(\(\) => setSyncMsg\(''\)/.test(sync), 'REGRESSION (Q10, Q11): a timer that clears whatever is shown');
@@ -3215,10 +3215,10 @@ const fleetDelete = async (kind, answer, busy = false) => {
     // Moved in §0.264 (the unknown-save rule, Part 5): the Delete reads the unknown-save helpers — the real ones.
     // Moved in §0.291: each card has a busy of its own; a Delete while its card's press is out sends nothing (`busy`).
     const del = new Function(v ? 'vDraft' : 'eDraft', v ? 'setVError' : 'setEError', v ? 'setVDraft' : 'setEDraft', v ? 'setVBusy' : 'setEBusy', 'dbFetch',
-        'readRefusal', 'failureWords', 'load', ...U4_NAMES, v ? 'vBusy' : 'eBusy', `${fn}\nreturn ${name};`)(
+        'readRefusal', 'failureWords', 'load', ...U4_NAMES, v ? 'vBusy' : 'eBusy', 'noteToGuard', `${fn}\nreturn ${name};`)(
         draft, (x) => did.said.push(x), (x) => did.drafts.push(x), (x) => did.busy.push(x),
         async (url, opts) => { did.sent.push([url, opts.method]); if (answer instanceof Error) throw answer; return answer; },
-        readRefusal, failureWords, async () => { did.loads++; }, ...U4, busy);
+        readRefusal, failureWords, async () => { did.loads++; }, ...U4, busy, () => {});
     await del();
     return did;
 };
@@ -3555,7 +3555,7 @@ test('Part 8: WIRING — every listed site says failureWords; Export\'s load in 
     // putSettings: refusalWords' words, the body read once, staleOf over what was read. Moved in §0.264: the body read
     // before the 403 — the Admin sentence only for the server's own; anything not the server's own refusal may have saved.
     const ss = code(read(S + 'shared/saveSettings.js'));
-    assert.ok(ss.includes("import { refusalWords, heardRefusal, maybeSaid, refusalError } from '../../../utils/refusalWords.js';"));
+    assert.ok(ss.includes("import { refusalWords, heardRefusal, maybeSaid, refusalError, failureWords } from '../../../utils/refusalWords.js';"));
     order(between(ss, 'export async function putSettings(payload, revs) {', '\n}\n'), 'throw maybeSettingsError(NETWORK_ERROR);', 'if (!res.ok) {',
         'let d = null;', 'try { d = await res.json(); } catch (_) {}', 'if (!stillOrg(askedOrg)) return stopped();', 'const heard = heardRefusal(res.status, d);',
         "if (heard && res.status === 403) throw refusalError('You need the Admin role to change these settings.', true);",
@@ -3662,7 +3662,7 @@ const recentFeed = async (answer, { switchOrg = false } = {}) => {
 
 test('Part 9a: Recently changed — a read that failed says "The recent changes could not be read."; landed, the rows; after an org switch nothing — RUN', async () => {
     for (const answer of [answerOf(500, { error: 'Database error', requestId: 'r1' }), answerOf(403, { error: 'Admin only' }), PAGE_502(), UNSENT(),
-        answerOf(200, new SyntaxError("Unexpected token '<'"))]) {
+        answerOf(200, new SyntaxError("Unexpected token '<'")), answerOf(200, {}), answerOf(200, { entries: null })]) {
         const r = await recentFeed(answer);
         assert.equal(r.unread, 'The recent changes could not be read.');
         assert.deepEqual([r.feed, r.error], [[], 'The recent changes could not be read.'], 'REGRESSION: an empty card over a read that failed');
@@ -3683,7 +3683,7 @@ test('Part 9a: WIRING — AdminView counts through liveCountsOf, its only body r
         'const counts = await liveCountsOf(results);', 'if (cancelled) return;', 'setLiveCounts(counts);');
     assert.equal(count(av, '.json()'), 1, 'REGRESSION: a count read in AdminView again, outside the one reader');
     assert.ok(av.includes('.then(r => (r.ok ? r.json() : null))'));
-    order(av, 'setRecentFeed([]);', "setRecentError('');", ".then(r => (r.ok ? r.json() : null))", 'if (!data) { setRecentError(RECENT_UNREAD); return; }',
+    order(av, 'setRecentFeed([]);', "setRecentError('');", ".then(r => (r.ok ? r.json() : null))", 'if (!Array.isArray(data?.entries)) { setRecentError(RECENT_UNREAD); return; }',
         '.catch(() => { if (!cancelled) setRecentError(RECENT_UNREAD); });');
     order(between(av, '<span>RECENTLY CHANGED</span>', '{recentFeed.slice(0,4).map('), '{recentError && (', '<div role="alert"', '{recentError}</div>');
 });
@@ -3738,7 +3738,7 @@ test('Part 9b: WIRING — the tier rows and their zero fallback only with no sta
         '{!statsLoading && !statsError && tiers.map((t,i) => {', '{ quotes:0, approved:0, sentBack:0, pending:0, avgHours:0 }',
         '{!statsLoading && !statsError && approvalStats && approvalStats.every(s => s.quotes === 0) && (');
     assert.equal(count(s, '{ quotes:0, approved:0'), 1, 'one zero fallback, under the check');
-    assert.ok(s.includes('setSaveError(failureWords(e));'), 'the save\'s catch: plain words, never a raw e.message');
+    assert.ok(s.includes('setSaveError(settingsSaid(e));'), 'the save\'s catch: plain words, never a raw e.message');
 });
 
 // 9c the corporate calendars, extracted from CompanyCalendarDetail.jsx: a refusal or a 502's page read as "No corporate
@@ -3821,9 +3821,9 @@ test('Part 9d: Job templates — Save is refused while the equipment list is unr
     const run = async (equipError) => {
         const did = { sent: [], said: [], saving: [] };
         const save = new Function('once', 'equipError', 'EQUIP_SAVE_REFUSED', 'setSaveError', 'setSaving', 'templates', 'commitNumber', 'CREW_BOUNDS', 'HRS_BOUNDS', 'setTemplates',
-            'putSettings', 'opened', 'setSettings', 'landed', 'setDirty', 'panelStale', 'failureWords', `${fn}\nreturn handleSave;`)(
+            'putSettings', 'opened', 'setSettings', 'landed', 'setDirty', 'panelStale', 'failureWords', 'setTmplMenu', `${fn}\nreturn handleSave;`)(
             (f) => f, equipError, refusedWords, (v) => did.said.push(v), (v) => did.saving.push(v), [{ id: 't1', crew: 2, hrs: 3 }], (v) => v, {}, {}, () => {},
-            async (body) => { did.sent.push(body); return { revs: {} }; }, {}, () => {}, () => {}, () => {}, async () => false, failureWords);
+            async (body) => { did.sent.push(body); return { revs: {} }; }, {}, () => {}, () => {}, () => {}, async () => false, failureWords, () => {});
         try { await save(); did.threw = null; } catch (e) { did.threw = e.message; }
         return did;
     };
@@ -3849,7 +3849,7 @@ test('Part 9d: WIRING — equipLoaded only after a landed read; the words drawn;
     order(s, '{equipError ? (', '<div role="alert"', '{equipError}</div>', ') : !equipLoaded ? (', 'Loading equipment&hellip;');
     assert.ok(s.includes('<CategoryDetailChrome error={saveError || equipError}'));
     assert.ok(s.includes('ok: !equipError && (selected.equipCategories||[]).every('), 'the sanity check: no "0 units" over an unread list');
-    assert.ok(s.includes('setSaveError(failureWords(e));'));
+    assert.ok(s.includes('setSaveError(settingsSaid(e));'));
 });
 
 // Review fix 4 (§0.247's review): the fleet read (dispatch-vehicles) returned on a refusal and swallowed a failure — the
@@ -3935,7 +3935,7 @@ test('Part 9d: WIRING — Property types\' Remove names customersRead; no count 
     assert.ok(s.includes("{count == null ? '—' : count} in use"), 'never "0 in use" over an unread read');
     order(s, '{usageError && (', '<div role="alert"', '{usageError}</div>', '{types.map((t, i) => (');
     assert.ok(s.includes("const [customersRead, setCustomersRead] = useState(false);"), 'no Remove until usage is read');
-    assert.ok(s.includes('setError(failureWords(err));'));
+    assert.ok(s.includes('setError(settingsSaid(err));'));
 });
 
 // Review fix 3 (§0.247's review): a type added in this draft could not be removed again while usage was unread or out —
@@ -3995,7 +3995,7 @@ test('Part 9d: WIRING — Crews says each failed read where its picker is; no "N
     assert.ok(s.includes("{vehiclesError && <div role=\"alert\""));
     order(s, '{techsError ? (', '<div role="alert"', '{techsError}', ') : memberUsers.length === 0 ? (', 'No members yet.');
     assert.ok(s.includes('{showAddMember && !techsError && ('), 'no "All dispatch-enabled techs are already in this crew." over an unread list');
-    assert.ok(s.includes('setSaveError(failureWords(e));'));
+    assert.ok(s.includes('setSaveError(settingsSaid(e));'));
 });
 
 // Review fix 7 (§0.247's review): a crew's stored default vehicle read "Unknown vehicle (veh_9)" over a vehicle list that
@@ -4171,9 +4171,9 @@ test('Part 9f: an unread check is one whose read failed — never one that does 
 test('Part 9f: WIRING — AdminView names the unread under the score with the checks\' isHidden; Needs attention draws allClearOf\'s words alone', () => {
     const av = code(read('src/Tabs/AdminView.jsx'));
     order(av, 'const activeHealthChecks = healthChecksOf(cardSettings, liveCounts, isHidden);', 'const unreadChecks   = unreadChecksOf(checkCounts, isHidden);',
-        'const unreadSentence = unreadSentenceOf(unreadChecks);', 'const allClear       = allClearOf(hiddenCount, unreadChecks.length);');
-    order(between(av, 'WORKSPACE HEALTH</div>', '{/* Needs attention */}'), '{healthOk} of {activeHealthChecks.length} checks passing</div>', '{health.sentence}</div>',
-        '{unreadSentence && (', '>{unreadSentence}</div>');
+        'const unreadSentence = unreadSentenceOf(unreadChecks);', 'const allClear       = allClearOf(hiddenCount, unreadChecks.length, reading);');
+    order(between(av, 'WORKSPACE HEALTH</div>', '{/* Needs attention */}'), '`${healthOk} of ${activeHealthChecks.length} checks passing`}</div>', ': health.sentence}</div>',
+        '{!reading && unreadSentence && (', '>{unreadSentence}</div>');
     const clear = between(av, '{/* All clear states', '{/* Info strip');
     order(clear, '{visibleAttention.length === 0 && (',
         "<div style={allClear.ok ? { fontSize:12, color:T.ok, fontFamily:T.sans } : { fontSize:12, color:T.inkMuted, fontFamily:T.sans, fontStyle:'italic' }}>{allClear.words}</div>");
@@ -4263,7 +4263,7 @@ const setHeldOf = (src, setHeldHere, setError, onHeld) => {
     const at = src.indexOf('    const setHeld = ');
     assert.ok(at >= 0 && src.indexOf('    const setHeld = ', at + 1) < 0, 'one setHeld in the file');
     const line = src.slice(at + '    const setHeld = '.length, src.indexOf(';\n', at));
-    return new Function('setHeldHere', 'setError', 'onHeld', `return ${line};`)(setHeldHere, setError, onHeld);
+    return new Function('setHeldHere', 'setError', 'onHeld', 'noteToGuard', `return ${line};`)(setHeldHere, setError, onHeld, () => {});   // the invite tells the leave guard too (§0.411)
 };
 
 const webhookCreate = async ({ answer, switchOrg = false, list = [WH_A], loadFailed = false, held = false }) => {
@@ -7319,10 +7319,10 @@ const spPress = async (name, answer, draft = { id: 'plan_1', name: ' Gold ', cad
     const keepSentNew = new Function('unproven', `${between(spSrc(), '    const keepSentNew = (body) => {', '\n')}\nreturn keepSentNew;`)(unproven);
     // Moved in §0.264 (the unknown-save rule, Part 5): the save and delete read the unknown-save helpers — the real ones.
     const fn = p10Edited(SP, `    const ${name} = async () => {`, '\n    };', edit, ['draft', 'setError', 'setBusy', 'dbFetch', 'readRefusal', 'failureWords', 'load', 'setDraft', ...U4_NAMES,
-        'busy', 'setSaidPlan', 'unproven', 'keepSentNew', 'heldCreate', 'overStored', 'keptSaid', 'alreadySaid', 'CADENCES', 'setPlans'], name)(
+        'busy', 'setSaidPlan', 'unproven', 'keepSentNew', 'heldCreate', 'overStored', 'keptSaid', 'alreadySaid', 'CADENCES', 'setPlans', 'noteToGuard', 'from', 'setFrom'], name)(
         draft, (v) => did.errors.push(v), (v) => did.busy.push(v), p11Fetch(did, () => { if (whileOut) draftNow.set((d) => ({ ...d, ...whileOut })); return answer; }, { now: 'org_a' }), readRefusal, failureWords,
         async () => { did.loads++; if (load) await load(did); }, (u) => { draftNow.set(u); did.drafts.push(draftNow.value); }, ...U4,
-        busy, (v) => did.said.push(v), unproven, keepSentNew, heldCreate, overStored, keptSaid, alreadySaid, CADENCES, did.plans.set);
+        busy, (v) => did.said.push(v), unproven, keepSentNew, heldCreate, overStored, keptSaid, alreadySaid, CADENCES, did.plans.set, () => {}, null, () => {});   // what the form was filled from: tests/leave-guard.test.mjs LG21, LG22 mount it
     await fn();
     return did;
 };
@@ -7441,7 +7441,7 @@ test('§0.291 Part 11: the service plan\'s Save — a create an earlier press ma
         [["if (shown.differs) setSaidPlan(alreadySaid('The plan', 'created'));", ''], {}, THEIRS, {}],
         [['setDraft(null); setBusy(false); return;', 'setDraft(null); return;'], {}, STORED, {}],
         [['setDraft(null); setBusy(false); return;', 'setBusy(false); return;'], {}, STORED, {}],
-        [['if (unknownOf(err)) keepSentNew(sentNew);', ''], { description: 'x' }, STORED, {}],
+        [['if (unknownOf(err)) keepSentNew(sentNew); ', ''], { description: 'x' }, STORED, {}],
         [['if (draft._isNew) sentNew = body;', ''], {}, STORED, {}],
         [["setBusy(true); setError(''); setSaidPlan('');", "setBusy(true); setError('');"], {}, STORED, {}],
         [["bodies = unproven.current[draft.id] || [];", 'bodies = [];'], { description: 'x' }, STORED, {}],
@@ -7455,7 +7455,7 @@ test('§0.291 Part 11: the service plan\'s Save — a create an earlier press ma
     assert.equal(count(s, 'setSaidPlan('), 3, 'cleared as a Save begins, set by the plan held, its Close — none else');
     order(s, "const [saidPlan,  setSaidPlan]  = useState('');", 'const unproven = useRef({});');
     assert.ok(s.includes('<button onClick={onCancel} disabled={busy}') && s.includes('<button onClick={onDelete} disabled={busy}'));
-    assert.ok(s.includes("onCancel={() => { if (busy) return; setDraft(null); setError(''); }}/>") && s.includes("onClick={() => { if (busy) return; setDraft({ ...p }); setError(''); }}>{p.name}</span>"));
+    assert.ok(s.includes("onCancel={() => { if (busy) return; setDraft(null); setError(''); }}/>") && s.includes("onClick={() => { if (busy) return; openPlan({ ...p }); }}>{p.name}</span>"));
 });
 
 const spSeed = async ({ answers, switchAt = -1, tiers = ['gold'] }) => {
@@ -7516,7 +7516,7 @@ test('Part 11: WIRING — the service plans panel: no "HTTP N" or raw .message; 
     order(between(s, '    const save = async () => {', '\n    };'), '            if (!res.ok) {', "const r = await writeRefusalOf(res, 'Your role cannot change service plans.');",
         "const held = sentNew ? heldCreate(res.status, r.body, 'plan', draft.id) : null;", 'if (!held) throw refusalError(r.words, r.heard);');
     assert.ok(s.includes("if (!res.ok) { const r = await writeRefusalOf(res, 'Your role cannot delete service plans.'); throw refusalError(r.words, r.heard); }"));
-    assert.ok(s.includes("} catch (err) { if (unknownOf(err)) keepSentNew(sentNew); setError(thrownSaid(err, 'The plan', 'saved')); }") && s.includes("} catch (err) { setError(thrownSaid(err, 'The plan', 'deleted')); }"));
+    assert.ok(s.includes("} catch (err) { if (unknownOf(err)) keepSentNew(sentNew); noteToGuard(unknownOf(err) ? 'unknown' : true, from); setError(thrownSaid(err, 'The plan', 'saved')); }") && s.includes("} catch (err) { noteToGuard(unknownOf(err) ? 'delete-unknown' : 'delete-refused'); setError(thrownSaid(err, 'The plan', 'deleted')); }"));
     assert.equal(count(s, 'failureWords(err)'), 3, 'the load, the seed read and each create say failureWords');
 });
 
@@ -7646,7 +7646,7 @@ test('Part 12a: WIRING — Lead scoring\'s save says failureWords; no raw e.mess
     // Moved in §0.264 (the unknown-save rule, Part 5): "not saved" only for the server's own refusal; putSettings' may-have
     // sentence said as it is (settingsSaid).
     assert.ok(s.includes('setSaveError(settingsSaid(e, (x) => `Lead scoring not saved — ${failureWords(x)}`));'));
-    assert.ok(s.includes("import { putSettings, settingsSaid } from '../shared/saveSettings.js';"));
+    assert.ok(s.includes("import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';"));
     assert.ok(!/\b(e|err)\??\.message\b/.test(s), 'REGRESSION: a raw e.message');
     // Added in §0.264: the panel's own words for each answer, through the real settingsSaid over putSettings' errors.
     const said = (e) => settingsSaid(e, (x) => `Lead scoring not saved — ${failureWords(x)}`);
@@ -8020,12 +8020,12 @@ const inviteSend = async ({ answer, switchAt = -1, team = '', held = false, addA
     const h = p12aFn(P12A_USERS, '    const handleSend = async () => {', '\n    };', '\n    };',
         ['validateRows', 'setRows', 'setError', 'setSaving', 'requestOrg', 'stillOrg', 'defaultRole', 'settings', 'expiry', 'teamIdNamed', 'dbFetch', 'setSettings',
             'addToSettingsList', 'teamsWithMembers', 'TEAMS_CHANGED_TWICE', 'refusalWords', 'failureWords', 'setSaved', 'setTimeout', 'onUsers', 'setNotice', 'readRefusal',
-            'setNoticeWarn', 'held', 'setHeld', ...U4_NAMES], 'handleSend')(
+            'setNoticeWarn', 'held', 'setHeld', 'noteToGuard', ...U4_NAMES], 'handleSend')(
         () => emails.map((email, i) => ({ id: i + 1, email, role: 'User', team, manager: 'usr_m', territory: 'West', valid: true })), (v) => did.rows.push(typeof v === 'function' ? v([...did.rows.at(-1), { id: 99, email: 'late@x.test' }]) : v), (v) => did.errors.push(v), (v) => did.saving.push(v),   // a row added while Send was out
         () => 'org_a', (o) => o === org.now, 'User', settings.value, 7, () => null, p11Fetch(did, queue ? () => queue.shift() : answer, org, { switchAt }), settings.set,
         async (key, apply) => { did.added.push(key); return addAnswer; }, teamsWithMembers, 'twice', refusalWords, failureWords, (v) => did.saved.push(v),
         (f, ms) => did.timers.push(ms), () => {}, (v) => did.notices.push(v), readRefusal, (v) => did.warn.push(v), held,
-        setHeldOf(code(read(P12A_USERS)), (v) => did.held.push(v), (v) => did.errors.push(v), (v) => did.panelHeld.push(v)), ...U4);
+        setHeldOf(code(read(P12A_USERS)), (v) => did.held.push(v), (v) => did.errors.push(v), (v) => did.panelHeld.push(v)), () => {}, ...U4);
     await h();
     return { ...did, users: settings.value.users, said: did.errors.filter(Boolean), told: did.notices.filter(Boolean) };
 };
@@ -8708,10 +8708,10 @@ const p12bQuotaSave = async ({ answer, onRead = null, switchOrg = false, drafts 
     const s = code(read(P12B_SMT));
     const line = (start) => s.split('\n').find((l) => l.startsWith(start));
     const h = new Function('settingsLoaded', 'quotaDrafts', 'settings', 'quotaDraftRow', 'planYear', 'quotaBreakdown', 'checkQuotaSave', 'quotaRefusal', 'setQuotaDrafts',
-        'setSaveState', 'requestOrg', 'stillOrg', 'dbFetch', 'console', 'setSettings', 'refusalWords', 'ownRefusal', 'visibleReps', 'myIdHere', 'setMyProfile', 'landedDrafts',
-        `${line('    const refuse = (msg) => ')}\n${line('    const unsure = (msg) => ')}\n${between(s, '    const sendQuotas = async () => {', '\n    };')}\n    };\nreturn sendQuotas;`)(
+        'tell', 'requestOrg', 'stillOrg', 'dbFetch', 'console', 'setSettings', 'refusalWords', 'ownRefusal', 'visibleReps', 'myIdHere', 'setMyProfile', 'landedDrafts',
+        `${line('    const refuse = (msg, card = ')}\n${line('    const unsure = (msg) => ')}\n${between(s, '    const sendQuotas = async () => {', '\n    };')}\n    };\nreturn sendQuotas;`)(
         true, drafts, settings.value, () => ({ annual: 400, periods: [100, 100, 100, 100] }), 2026, 'quarters', () => null, () => '',
-        (v) => did.drafts.push(v), (v) => did.states.push(v), () => 'org_a', (o) => o === org.now,
+        (v) => did.drafts.push(v), (card, v) => { assert.equal(card, 'quotas'); did.states.push(v); }, () => 'org_a', (o) => o === org.now,
         p10Fetch(did, onRead ? p12bSwitchOnRead(org, ...onRead) : answer, org, switchOrg), quiet, settings.set, refusalWords, p12bClaimWords().ownRefusal,
         settings.value.users.filter((u) => listed.includes(u.id)), me, profile.set, { current: new WeakSet() });
     try { await h(); if (again) await h(); } catch (e) { did.thrown = e.message; did.flags = { tookLatest: e.tookLatest, partial: e.partial }; }
@@ -9290,9 +9290,9 @@ test('Part 12c: WIRING — no source under src/ says "check your connection" or 
         }
     };
     walk('src/');
-    // Moved floor (§0.249, the review's fixes, round 4: G4): 242, the .js and .jsx sources measured under src/ (it was 240
+    // 360 since §0.411. Moved floor (§0.249, the review's fixes, round 4: G4): 242, the .js and .jsx sources measured under src/ (it was 240
     // — two sources could drop out of the walk and go unsearched with nothing said). Fewer: say the new count, and why.
-    assert.ok(files.length >= 242, `every .js and .jsx source (${files.length})`);
+    assert.ok(files.length >= 360, `every .js and .jsx source (${files.length})`);
     // No file named since the review's fixes L (§0.249): the app's outage banner (listLoads.js loadsBanner since §0.294) said
     // "Check your connection and refresh." over a server that answered — it says the server's failure now.
     const said = files.filter((f) => /check your connection|Network error — the change was not saved/i.test(code(read(f))));
@@ -10040,9 +10040,9 @@ const p12fxSSaveUser = async (answer, switchOrg = false) => {
 const p12fxSSaveExtra = async (answer) => {
     const did = { sends: [], states: [], drafts: [] };
     const h = p12aFn(P12FXS_SMT, '    const saveExtra = async (patch, label) => {', '\n    };', '\n    };',
-        ['settingsLoaded', 'setSaveState', 'writeSettings', 'opened', 'setSettings', 'revsAfter', 'takeLatestSettings', 'setTiersDraft', 'setSpiffsDraft',
+        ['settingsLoaded', 'tell', 'writeSettings', 'opened', 'setSettings', 'revsAfter', 'takeLatestSettings', 'setTiersDraft', 'setSpiffsDraft',
             'listChanged', 'maybeSaid'], 'saveExtra')(
-        true, (v) => did.states.push(v), async (...a) => { did.sends.push(a); return answer; }, {}, () => {}, () => ({}), async () => null,
+        true, (card, v) => { assert.equal(card, 'spiffs'); did.states.push(v); }, async (...a) => { did.sends.push(a); return answer; }, {}, () => {}, () => ({}), async () => null,
         (v) => did.drafts.push(v), (v) => did.drafts.push(v), () => 'changed', maybeSaid);
     did.out = await h({ spiffs: [] }, 'SPIFFs');
     return did;
@@ -10068,7 +10068,7 @@ test('Part 12 fixes (S): the Sales Manager\'s commission tiers and SPIFF board �
     {
         const r = await p12fxSSaveExtra({ ok: false, status: 0, error: NETWORK_ERROR, unknown: true });
         // Moved in §0.262 (the unknown-save rule, Part 3): a request with no answer may have saved them.
-        assert.deepEqual([r.out, r.states.at(-1), r.drafts], [false, { status: 'error', msg: 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.' }, []],
+        assert.deepEqual([r.out, r.states.at(-1), r.drafts], ['unknown', { status: 'error', msg: 'The SPIFFs may have been saved — reload the page to see whether they were: The server could not be reached.' }, []],
             'REGRESSION: "Not saved — network error while saving SPIFFs."');
     }
     assert.deepEqual((await p12fxSSaveExtra({ ok: false, status: 403, error: 'x', unknown: false })).states.at(-1), { status: 'error', msg: 'Not saved — only Admins can change SPIFFs.' });
@@ -10097,9 +10097,9 @@ test('Part 12 fixes (S): WIRING — no source under src/ draws "network error" t
         }
     };
     walk('src/');
-    // Moved floor (§0.249, the review's fixes, round 4: G4): 242, the .js, .jsx and .mjs sources measured under src/ (none
+    // 360 since §0.411. Moved floor (§0.249, the review's fixes, round 4: G4): 242, the .js, .jsx and .mjs sources measured under src/ (none
     // is .mjs; it was 240 — two sources could drop out of the walk and go unsearched). Fewer: say the new count, and why.
-    assert.ok(files.length >= 242, `every .js, .jsx and .mjs source (${files.length})`);
+    assert.ok(files.length >= 360, `every .js, .jsx and .mjs source (${files.length})`);
     // Named: failureWords reads a thrown fetch's own message with this regex (it is never drawn); a console line is a
     // developer's, never a member's.
     const NAMED_LINE = 'const NETWORK_WORDS = /failed to fetch|networkerror|network error|load failed/i;';
@@ -10367,7 +10367,8 @@ test('Part 12 fixes (L): WIRING — Leads\' claim requests: the panel says a fai
 // reads — the scan could lose four-fifths of its catch clauses (the catches inside JSX handlers, an exported function's)
 // and stay green — and nothing held the list's length. Its WIRING (the floors, the list's length, CLEANED named once)
 // is merged into the one floors test at the end of this file (round 4, G4; round 3's G3 before it), at the counts
-// measured after round 4, so no test keeps a floor looser than the measured one.
+// measured after round 4, so no test keeps a floor looser than the measured one. Since §0.411 scan (iv) reads every source
+// under src/, and the list went with its floor.
 
 // ── Part 12 — the review's fixes, round 2 (A2 — Audit log) ──
 // The review of the first fixes (residuals A0-A2): while the audit-log read loaded, the subtitle drew "0 of 0 events";
@@ -13105,7 +13106,11 @@ test('Part 12 fixes, round 4 (S4): WIRING — claimRefused reads the server\'s o
 // 7c's scans, 9g's and C4's callers) is held at the same 242. G3's WIRING (with G and G2 before it) is merged here: one
 // test holds every floor at the measured count, so none is left looser beside it. A floor lowered without its reason
 // fails here: say the new count, and why, in both places.
-const P12FXG4_SOURCES = 242;
+// Since §0.411 scan (iv) reads every source too, CLEANED gone; refusals-said's floors are measured again there: 360 sources,
+// 229 body reads (a .blob() with them), 47 of them made on a refused answer, 269 handlers of caught
+// failures (catch clauses, promise handlers, settingsSaid's callbacks, the functions of a file they are handed to), 130 error
+// states. This file's own source walks stand at the same 360 (at 242 they had 117 to spare).
+const P12FXG4_SOURCES = 360;
 const p12fxG4Floor = (s, needle) => {
     const i = s.indexOf(needle);
     assert.ok(i >= 0, needle);
@@ -13113,35 +13118,36 @@ const p12fxG4Floor = (s, needle) => {
     return Number(/^\d+/.exec(s.slice(i + needle.length))[0]);
 };
 
-test('Part 12 fixes, round 4 (G4): WIRING — THE GUARD\'s floors are the counts measured: (iii) body reads over 242 sources, (iv) catch clauses over its files, the list held, (i) error states', () => {
+test('Part 12 fixes, round 4 (G4): WIRING — THE GUARD\'s floors are the counts measured: (iii) body reads and (iv) handlers of caught failures over every source under src/, (i) error states', () => {
     const s = read('tests/refusals-said.test.mjs');
+    assert.ok(s.includes('\nconst SWEPT = srcFiles();\n'), 'REGRESSION: the scans no longer read every source under src/');
     const iii = between(s, "test('(iii) under src/,", "test('(iii) self-test (§0.248)");
     // Moved in §0.287: 192 -> 228, 187 -> 188 — refusals-said's floors raised to the counts measured 23 Nov (a floor with room
-    // to spare passes a deletion: the scoped run's survivor).
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 216, 'REGRESSION: scan (iii)\'s floor below the 216 body reads measured 24 Nov (§0.296: the settings\' load is the one loader\'s; 217 in §0.295; 220 in §0.294: the nine list loads read through the one loader)');
-    assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 242 sources under src/');
+    // to spare passes a deletion: the scoped run's survivor). Moved in §0.411: 216 -> 229, 242 -> 360, measured.
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(reads >= ') >= 229, 'REGRESSION: scan (iii)\'s floor below the 229 body reads measured in §0.411');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(SWEPT.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: scan (iii) no longer held at the 360 sources under src/');
+    assert.ok(p12fxG4Floor(iii, 'assert.ok(bad <= ') <= 47, 'REGRESSION: scan (iii)\'s ceiling above the 47 reads made on a refused answer measured in §0.411');
     order(iii, 'for (const f of SWEPT) {', 'assert.ok(SWEPT.length >= ', 'assert.ok(reads >= ');
-    const iv = between(s, "test('(iv) in the files the sweep owns", "test('(iv) self-test");
-    // 187 since AI scoring batch 2B took "Score all deals" and its catch out (PipelineTab.jsx; Jeff, 17 Nov, Q4).
-    assert.ok(p12fxG4Floor(iv, 'assert.ok(catches >= ') >= 187, 'REGRESSION: scan (iv)\'s floor below the 187 catch clauses measured 24 Nov (§0.294: three list loads\' catches are the one loader\'s, scanned too)');
-    assert.ok(p12fxG4Floor(iv, 'assert.ok(MESSAGE_SCANNED.length >= ') >= 55, 'REGRESSION: scan (iv)\'s list no longer held at its 55 files (§0.294: listLoads.js)');
-    assert.ok(iv.includes("assert.equal(new Set(CLEANED).size, CLEANED.length, 'CLEANED names each file once');"), 'REGRESSION: a file named twice pads the list');
-    order(iv, 'assert.ok(MESSAGE_SCANNED.length >= ', 'for (const f of MESSAGE_SCANNED) {', 'assert.ok(catches >= ');
+    // Moved in §0.411: 187 catch clauses over 55 files -> 269 handlers over every source.
+    const iv = between(s, "test('(iv) under src/,", "test('(iv) self-test");
+    assert.ok(p12fxG4Floor(iv, 'assert.ok(handlers >= ') >= 269, 'REGRESSION: scan (iv)\'s floor below the 269 handlers of caught failures measured in §0.411');
+    order(iv, 'for (const f of SWEPT) {', 'const r = caughtMessagesOf(read(f));', 'handlers += r.handlers;', 'assert.ok(handlers >= ');
     const i = between(s, "test('(i) every error state under src/ is read", "test('(i) self-test");
-    assert.ok(p12fxG4Floor(i, 'assert.ok(states >= ') >= 125, 'REGRESSION: scan (i)\'s floor below the 125 error states measured 24 Nov (§0.296: useSettings\' own went; 126 after round 4)');
+    // Moved in §0.411: 125 -> 130, measured.
+    assert.ok(p12fxG4Floor(i, 'assert.ok(states >= ') >= 130, 'REGRESSION: scan (i)\'s floor below the 130 error states measured in §0.411');
     order(i, 'unreadStatesIn(', 'assert.ok(states >= ');
 });
 
-test('Part 12 fixes, round 4 (G4): WIRING — this file\'s source walks are held at the 242 sources measured under src/: 12c\'s "check your connection" scan, S\'s "network error" scan, and 7c\'s srcFiles — RUN, and WIRING', () => {
+test('Part 12 fixes, round 4 (G4): WIRING — this file\'s source walks are held at the 360 sources measured under src/: 12c\'s "check your connection" scan, S\'s "network error" scan, and 7c\'s srcFiles — RUN, and WIRING', () => {
     // RUN: the shared walk sees every source (a walk that lost a folder or an extension would pass 7c's deepEqual([]) scans).
-    assert.ok(srcFiles().length >= P12FXG4_SOURCES, `REGRESSION: 7c's srcFiles reads ${srcFiles().length} of the 242 sources under src/`);
+    assert.ok(srcFiles().length >= P12FXG4_SOURCES, `REGRESSION: 7c's srcFiles reads ${srcFiles().length} of the 360 sources under src/`);
     assert.ok(srcFiles().includes('src/App.jsx') && srcFiles().includes('src/utils/storage.js'), 'the walk reads .jsx and .js');
     const s = read('tests/refusal-sweep.test.mjs');
     const c12 = between(s, "test('Part 12c: WIRING — no source under src/ says", '\n});');
-    assert.ok(p12fxG4Floor(c12, 'assert.ok(files.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: 12c\'s "check your connection" walk held below the 242 sources');
+    assert.ok(p12fxG4Floor(c12, 'assert.ok(files.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: 12c\'s "check your connection" walk held below the 360 sources');
     order(c12, "walk('src/');", 'assert.ok(files.length >= ', 'const said = files.filter(');
     const sNet = between(s, "test('Part 12 fixes (S): WIRING — no source under src/ draws \"network error\"", '\n});');
-    assert.ok(p12fxG4Floor(sNet, 'assert.ok(files.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: S\'s "network error" walk held below the 242 sources');
+    assert.ok(p12fxG4Floor(sNet, 'assert.ok(files.length >= ') >= P12FXG4_SOURCES, 'REGRESSION: S\'s "network error" walk held below the 360 sources');
     order(sNet, "walk('src/');", 'assert.ok(files.length >= ', 'for (const f of files) {');
     const helper = between(s, 'const srcFiles = () => {', '\n};');
     order(helper, "walk('src/');", 'return out;');
@@ -13634,7 +13640,7 @@ test('Part 12 fixes, last pass (F4): the commission tiers and SPIFFs — on writ
         [await p12fxF4Written(409, { error: { message: 'x' } }), MAYBE('The server returned 409.')],
     ]) {
         const r = await p12fxSSaveExtra(w);
-        assert.deepEqual([r.out, r.states.at(-1), r.drafts], [false, { status: 'error', msg }, []], `REGRESSION: ${JSON.stringify(w)} — ${msg}`);
+        assert.deepEqual([r.out, r.states.at(-1), r.drafts], [w.unknown ? 'unknown' : false, { status: 'error', msg }, []], `REGRESSION: ${JSON.stringify(w)} — ${msg}`);
         assert.doesNotMatch(msg, P12FXF4_NEVER);
     }
     // The 403 keeps its role sentence; a request that never left says Q4's.
@@ -13717,7 +13723,7 @@ test('Part 12 fixes, last pass (F4): WIRING — one test of the server\'s own re
 // operand logged; nothing written), and set to the count: only the number moved. A floor written `>` holds one under
 // the count (`files.length > 241` holds the 242 sources under src/; `> 347` the 348 under src/ and netlify/functions/);
 // a floor inside a loop holds the least of its rounds (app-links' templates 11 of 21/11/12; audit-close's tables, the
-// schema 21 columns, the shaper 14 reads). refusals-said's five (126, 242, 192, 54, 188; (i) 125 and (iii) 216 since §0.296) and this file's (242, 242, 6)
+// schema 21 columns, the shaper 14 reads). refusals-said's five (126, 242, 192, 54, 188; (i) 125 and (iii) 216 since §0.296; since §0.411 130, 360, 229, 269) and this file's (242, 242, 6; 360, 360, 6 since §0.411)
 // were re-measured after this pass and already stood at their counts (G4 holds them). This test holds every floor this
 // pass raised: lowered, it fails here — say the new count, and why, in both places.
 const P12FXG5_FLOORS = [
@@ -13849,8 +13855,8 @@ test('§0.266 a held Create is kept by its panel — API keys, Webhooks, a new A
             "const [createHeld, setCreateHeld] = React.useState('');", '<NewWebhookModal heldWords={createHeld} onHeld={setCreateHeld} '],
         ['Automations', rules, "const AutomationModal = ({ rule, onClose, onSaved, heldWords = '', onHeld }) => {", "const [held,    setHeldHere] = React.useState(editing ? '' : heldWords);",
             "const [createHeld,     setCreateHeld]     = React.useState('');", '<AutomationModal rule={editingRule} heldWords={createHeld} onHeld={setCreateHeld} '],
-        ['Invite', users, "const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) => {", 'const [held, setHeldHere] = useState(!!heldWords);',
-            "const [inviteHeld, setInviteHeld] = useState('');", '<UsersInvitePage   settings={settings} onBack={onBack} onUsers={onUsers} heldWords={inviteHeld} onHeld={setInviteHeld}/>'],
+        ['Invite', users, "const UsersInvitePage = ({ settings, onBack, onUsers: toUsers, askLeave, heldWords = '', onHeld }) => {", 'const [held, setHeldHere] = useState(!!heldWords);',
+            "const [inviteHeld, setInviteHeld] = useState('');", '<UsersInvitePage   settings={settings} onBack={onBack} onUsers={onUsers} askLeave={askLeave} heldWords={inviteHeld} onHeld={setInviteHeld}/>'],
     ]) {
         order(s, sig, start, 'const setHeld = (words) => { setHeldHere(', 'if (onHeld) onHeld(words); };');
         assert.ok(s.includes(panel) && s.includes(mount), `REGRESSION: ${name}'s hold forgotten when its window closes — the panel keeps none, or hands it none`);

@@ -38,7 +38,7 @@ for (const [file, handler, noun, words, rows, r] of [
         assert.ok(del.includes('await putSettings({'), 'the settings PUT goes through putSettings');
         // Moved in §0.264 (the unknown-save rule, Part 5): "not deleted" only for the server's own refusal; any other answer
         // says putSettings' may-have sentence as it is (settingsSaid).
-        assert.ok(del.includes(`setDeleteErr(settingsSaid(e, (x) => \`${noun} not deleted — \${x.message}\`));`), 'a refused PUT is reported');
+        assert.ok(del.includes(`setDeleteErr(settingsSaid(e, (x) => \`${noun} not deleted — \${failureWords(x)}\`));`), 'a refused PUT is reported');
         // Moved in §0.264: a row the server refused "did not update"; one whose answer proved nothing may have — both named.
         assert.ok(del.includes(`if (${r}.ok) cleared.add(u.id); else (${r}.unknown ? maybe : failed).push(\`\${u.name || u.id}: \${${r}.error}\`);`), 'each row sorted by whether its answer proved nothing');
         assert.ok(del.includes(`if (failed.length || maybe.length) setDeleteErr(${words}('${noun} deleted', failed, maybe));`), 'a cascade failure is reported by name');
@@ -53,7 +53,7 @@ for (const [file, handler, noun, words, rows, r] of [
 
 test('LeadConversionDetail: a refused benchmark save sets the banner it already rendered', () => {
     const s = code(read('src/Tabs/settings/salesProcess/LeadConversionDetail.jsx'));
-    assert.ok(s.includes("setSaveError(e.message || 'Save failed.');"), 'the catch surfaces the message');
+    assert.ok(s.includes("setSaveError(settingsSaid(e));"), 'the catch surfaces the message');
     assert.ok(!s.includes("console.error('Failed to save lead conv benchmarks'"), 'the console-only catch is gone');
     assert.ok(s.includes('{saveError && ('), 'the banner is still rendered');
 });

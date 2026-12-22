@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
@@ -80,7 +80,7 @@ export const EmailTemplatesDetail = ({ settings, setSettings, onBack, setSetting
 
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         setSaving(true);
         const clean = cleanEmailTemplates(items);
@@ -95,7 +95,7 @@ export const EmailTemplatesDetail = ({ settings, setSettings, onBack, setSetting
             // Another save landed first (state §0.226): AdminView takes the latest and remounts this panel, its words above
             // it. Unread, the server's words below and the draft kept.
             if (e.stale && await panelStale(e)) throw e;
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             setSaving(false);
             throw e;
         }
@@ -104,7 +104,7 @@ export const EmailTemplatesDetail = ({ settings, setSettings, onBack, setSetting
     useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
-    const handleCancel = () => { setItems(saved.map(t => ({ ...t }))); setSelId(saved[0]?.id || null); setDirty(false); };
+    const handleCancel = () => { setItems(saved.map(t => ({ ...t }))); setSelId(saved[0]?.id || null); setDirty(false); setSaveError(keptAfterCancel); reopen(); };   // the saved values, and their tokens (state §0.411)
     const addTemplate = () => {
         if (items.length >= LIMITS.count) return;
         const id = 'tpl_' + (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36));
@@ -124,7 +124,7 @@ export const EmailTemplatesDetail = ({ settings, setSettings, onBack, setSetting
             subtitle="Reusable emails reps send from a contact — pick one on the contact's ✉ Email button, the merge fields fill in, and it opens in the rep's own mail client."
             statusDetail={`${items.length} template${items.length === 1 ? '' : 's'}`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} disablePrimary={unnamed > 0}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving} disablePrimary={unnamed > 0}
             rightActions={
                 <div style={{ display: 'flex', gap: 8 }}>
                     <button type="button" onClick={handleCancel} style={{ padding: '7px 14px', background: T.surface, color: T.ink, border: `1px solid ${T.borderStrong}`, borderRadius: T.r, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: T.sans }}>Cancel</button>

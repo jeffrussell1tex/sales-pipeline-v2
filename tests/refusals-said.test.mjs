@@ -19,32 +19,50 @@
 //   (ii) no `throw new Error(<expr>.error)` without fallback words (`x.error || '…'`), unless NAMED below;
 //   (iii) in every source under src/ (SWEPT — since §0.249, docs/design/refusal-sweep Part 12; until then the files the
 //        sweep owned: the four Settings panels, BackupDetail, the Documents library and its hook, Dispatch's Vehicles &
-//        equipment, and from §0.245 each Part's own), no body read (`res.json()`) before that response's ok check,
+//        equipment, and from §0.245 each Part's own), no body read (`res.json()`; since §0.411 `res.blob()` too) before
+//        that response's ok check — a check is what decides the path to the read, of the read's own binding (§0.411) —
 //        unless NAMED below with its reason — and, where a real check stands where the scan cannot see it, the `check`
 //        that must stand before the read;
-//   (iv) in the files each Part cleaned (CLEANED, an explicit list — and CompanyCalendarDetail.jsx; since §0.247,
-//        docs/design/refusal-sweep Part 8), no catch param's `.message` is read — a caught failure says failureWords(e)
-//        — unless NAMED below; an argument of a console.* call is exempt (a line no member sees). Over all of src/ it
-//        is filed (OPEN_ITEMS §6: the putSettings panels' and the uploads' e.message, the error boundaries by design).
+//   (iv) in every source under src/ (SWEPT, since §0.411; until then the files each Part cleaned), no caught failure is
+//        said in its raw words — a caught failure says failureWords(e) — unless NAMED below. Caught: a catch param, the
+//        param of a `.catch(fn)` or `.then(ok, fn)` handler, of the callback settingsSaid hands the error to (HANDS_ON) and
+//        of a function of the same file called with it — written there, or named and defined in the file; followed
+//        through `const x = e`, `x = e`, `e || y` and `a ? e : b`. Its raw words: `.message` or
+//        `['message']`, a destructure of `message`, `String(e)`, `new …Error(e)`, `e.toString()`, `${e}`, `e + …`. An
+//        argument of a console.* call is exempt (a line no member sees).
 // A named one that is gone fails until its name goes (no stale names). Self-tests show each scan catches its shape.
-// KNOWN LIMITS (filed, not chased — §0.243's second fix round):
-//   - scan (i): a state handed out through an expression (`{ k: x || null }`, `{ k: x ? x : '' }`) is no handout — the
-//     read counts as an own read in the hook, and nothing elsewhere is asked;
-//   - scan (i): a useMemo'd return (`return useMemo(() => ({ loadError }), [loadError])`) — the dependency list reads the
-//     state in its own function, so the state passes whether any screen reads it or not;
+// KNOWN LIMITS (filed, not chased — measured again in §0.411; a source under src/ is named where it stands on one):
 //   - scan (i): scopes — `var` hoisted out of a nested block, and a class's name inside its own body, are not bound
-//     where the language binds them; a read in another file through a member (`hook.loadError`) is no read of the key;
-//   - scan (iii): okReadBefore takes an `.ok` mention of the response that the read is under as its check — since
-//     §0.248 (docs/design/refusal-sweep Part 10) one in the condition of a statement enclosing the read, or in a
-//     statement before it in a block enclosing it, never one in a branch the read is not under — but it reads no
-//     meaning into the mention: a `console.log(res.ok);` before the read counts, and so does any condition that
-//     names it however combined (`if (!res.ok && …)`, `if (x || res.ok)`) — filed (OPEN_ITEMS §6); and it matches the
-//     response by name, not by binding, so an outer `res.ok` check counts toward a nested block's or loop's own
-//     `const res` (the review of §0.248);
+//     where the language binds them;
+//   - scan (i): a read in another file through a member (`hook.loadError`) is no read of the key — a false alarm, never
+//     a miss;
+//   - scan (i): a state handed out through a call's argument or a function (`{ k: words(loadError) }`), or in an object
+//     built before the return (`const api = { loadError }; return api;`, a useMemo with a block for its body), is no
+//     handout — the read counts as an own read in the hook, and nothing elsewhere is asked; nor is one handed out bare or in
+//     a list (`return loadError;`, `return [loadError, l];`), by a `? :`, a spread, a getter or Object.freeze (no hook in
+//     src/ hands one out so);
+//   - scan (i): a hook called in other files alone is read by its KEY there, whoever that file took it from — a plain key
+//     (`error`) would pass on any file's; one called in its own file is read there, off its own call (BackupDetail's
+//     useRestoreRun), by one caller or more;
+//   - scan (iii): a new answer is seen as `res = …` between the check and the read — not one taken by a destructure
+//     (`[res] = …`), nor a loop's later round; one given only in an earlier branch voids the check too (a false alarm);
+//   - scan (iii): a branch turned round (`res.ok ? null : await res.json()`) is still a check — the count of the reads made on a
+//     refused answer holds it, never the line; a check with no landed body read after it (a write that reads none) is not asked
+//     which way it points;
 //   - scan (iii): a named read's `check` is words in order, not meaning — it holds while those words stand between the
 //     start of the reading function (or, `outer`, of the function holding it: App.jsx's `.then(checkOk)` chain until §0.294 — none is named so now) and
 //     the read; a named read with no `check` (a helper that reads at any status, a per-invite list read by design)
-//     stands on its text alone, so a change to its caller's check is the caller's own pins' to catch.
+//     stands on its text alone, so a change to its caller's check is the caller's own pins' to catch;
+//   - scan (iii): `.text()`, `.arrayBuffer()` and `.formData()` are not read as body reads — the one in src/ is a File's
+//     (src/utils/csvCells.js readCsvFile), no answer's;
+//   - scan (iv): an error handed to a function of another file, or to a member's (`api.say(e)`), is that function's to say
+//     (failureWords by its own tests); one kept in a state, a ref or an object and drawn later is not
+//     followed — the error boundaries (ErrorBoundary, RootBoundary, LayerBoundary) draw theirs from state, by design; and
+//     JSON.stringify(e), `e.stack`, `e.cause`, `words.concat(e)`, `[words, e].join()`, Object.assign(e, …), a handler that
+//     returns the error (`await f().catch((e) => e)`) and an error no catch caught (an event's, a settled promise's
+//     `reason`) are not seen — none in src/ is said so;
+//   - scan (iv): a name that held the error and was then given plain words (`w = e; w = failureWords(w);`) still holds it — a
+//     false alarm, never a miss.
 // RUN: the words (src/utils/refusalWords.js: refusalWords, readRefusal, failureWords), BackupDetail's downloadSnapshot (§0.340),
 // handleDownload, handleRunBackup, handleSaveSchedule and the download banner's clear (5b), the create paths' ok-first lines (5a),
 // ExportDetail's Pause / Enable and Mark complete refusals; WIRING for 5c and 5d.
@@ -109,9 +127,11 @@ const patternBindings = (p) => {
     }
 };
 const patternNames = (p) => patternBindings(p).map((b) => b.name);
+// The name a declarator's value was called by (`const { error } = useX()`: useX), or null.
+const calledIn = (init) => (init && init.type === 'CallExpression' && init.callee.type === 'Identifier' ? init.callee.name : null);
 // The bindings a statement list declares directly (let, const, var, a function or class declaration, an import).
 const declaredBindingsIn = (stmts) => stmts.flatMap((s) => {
-    if (s.type === 'VariableDeclaration') return s.declarations.flatMap((d) => patternBindings(d.id));
+    if (s.type === 'VariableDeclaration') return s.declarations.flatMap((d) => patternBindings(d.id).map((b) => ({ ...b, from: calledIn(d.init) })));
     if ((s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') && s.id) return [OWN(s.id.name)];
     if ((s.type === 'ExportNamedDeclaration' || s.type === 'ExportDefaultDeclaration') && s.declaration) return declaredBindingsIn([s.declaration]);
     if (s.type === 'ImportDeclaration') return s.specifiers.map((sp) => OWN(sp.local.name));
@@ -159,11 +179,14 @@ function readsIn(root, fn = null) {
             for (const b of binds) nearest.get(b.name).pop();
         }
     };
+    // Under a returned object's property, whatever the value is worked out from is handed out under its key (§0.411); a call's
+    // arguments and a function's body are not (KNOWN LIMITS).
+    const keyed = (handout) => (typeof handout === 'string' ? handout : false);
     const visit = (n, inSetters, handout) => {
         switch (n.type) {
             case 'Identifier': push({ name: n.name, node: n, inSetters, handout: typeof handout === 'string' ? handout : false }); return;
             case 'MemberExpression': case 'OptionalMemberExpression':
-                walk(n.object, inSetters, false); if (n.computed) walk(n.property, inSetters, false); return;
+                walk(n.object, inSetters, keyed(handout)); if (n.computed) walk(n.property, inSetters, false); return;
             case 'ObjectProperty':
                 if (n.computed) walk(n.key, inSetters, false);
                 if (n.shorthand && n.value.type === 'Identifier') { push({ name: n.value.name, node: n.value, inSetters, handout: handout ? n.value.name : false, passed: true }); return; }
@@ -189,9 +212,9 @@ function readsIn(root, fn = null) {
                 return;
             }
             case 'ReturnStatement':
-                walk(n.argument, inSetters, !!(fn && n.argument && n.argument.type === 'ObjectExpression' && returnsOf(fn).includes(n))); return;
+                { const made = fn && returnsOf(fn).includes(n) ? returnedObject(n.argument) : null; walk(made || n.argument, inSetters, !!made); return; }
             case 'ObjectExpression': for (const p of n.properties) walk(p, inSetters, handout); return;
-            default: for (const k of kids(n)) walk(k, inSetters, false);
+            default: for (const k of kids(n)) walk(k, inSetters, keyed(handout));
         }
     };
     // A pattern binds its names; only its defaults and computed keys are read.
@@ -206,6 +229,17 @@ function readsIn(root, fn = null) {
     };
     walk(root, [], false);
     return out;
+}
+// The object a return hands out: `return { … }`, or `return useMemo(() => ({ … }), deps)` — its dependencies are no read of
+// what it hands out (§0.411) — else null.
+function returnedObject(arg) {
+    if (!arg) return null;
+    if (arg.type === 'ObjectExpression') return arg;
+    const c = arg.type === 'CallExpression' ? arg.callee : null;
+    const memo = c && ((c.type === 'Identifier' && c.name === 'useMemo')
+        || (c.type === 'MemberExpression' && !c.computed && c.object.type === 'Identifier' && c.object.name === 'React' && c.property.name === 'useMemo'));
+    const made = memo && arg.arguments[0] && arg.arguments[0].type === 'ArrowFunctionExpression' ? arg.arguments[0].body : null;
+    return made && made.type === 'ObjectExpression' ? made : null;
 }
 // The return statements of a function itself (not of the functions inside it).
 function returnsOf(fn) {
@@ -236,7 +270,7 @@ function errorStatesOf(src) {
                     .filter((r) => r.name === v.name && r.node !== v && !r.shadowed && !(setter && r.inSetters.includes(setter)));
                 const hook = !!fn && /^use[A-Z]/.test(fn.__name || '');
                 const handedOut = hook && reads.length > 0 && reads.every((r) => r.handout);
-                out.push({ name: v.name, setter, line: n.loc.start.line, hook, reads: reads.length, handedOut,
+                out.push({ name: v.name, setter, line: n.loc.start.line, hook, by: hook ? fn.__name : null, reads: reads.length, handedOut,
                     keys: handedOut ? [...new Set(reads.map((r) => r.handout))] : [] });
             }
         }
@@ -254,13 +288,14 @@ const namesReadIn = (src) => new Set(readsIn(ast(src).program).filter((r) => !r.
 // handed on) whose nearest binding is an object pattern's property — `const { loadError } = useHook()`, `{ loadError:
 // le }`, a component's `({ loadError })` — reads that property's key. A read of a name the file binds itself — a
 // useState, a const or let, a parameter, a catch param, an import — reads no key (§0.243's second fix round: a hook's
-// shorthand `{ loadError }` was "read" by any other file's own loadError).
-const keysReadIn = (src) => new Set(readsIn(ast(src).program)
-    .filter((r) => !r.passed && r.boundBy && r.boundBy.by === 'destructure').map((r) => r.boundBy.key));
+// shorthand `{ loadError }` was "read" by any other file's own loadError). With `hook`, only what was taken from a call of it.
+const keysReadIn = (src, hook = null) => new Set(readsIn(ast(src).program)
+    .filter((r) => !r.passed && r.boundBy && r.boundBy.by === 'destructure' && (!hook || r.boundBy.from === hook)).map((r) => r.boundBy.key));
 // (i) over a set of sources ({ file: src }): the states nothing reads — { file, name, line, handedOut, keys } — and how
 // many states were seen. A hook's handed-out state is read when another file reads, as taken from elsewhere, one of the
 // KEYS it is handed out under (useSettings' loadError was handed out as settingsLoadError until §0.296: App.jsx's settingsLoadError,
-// destructured from the hook, reads it; another file's own `loadError` — or its own `settingsLoadError` — does not).
+// destructured from the hook, reads it; another file's own `loadError` — or its own `settingsLoadError` — does not). A hook
+// called in its own file is read there, off its own call, never by another file's key of the name (§0.411).
 function unreadStatesIn(sources) {
     const files = Object.keys(sources);
     const readByFile = Object.fromEntries(files.map((f) => [f, keysReadIn(sources[f])]));
@@ -269,38 +304,33 @@ function unreadStatesIn(sources) {
     for (const f of files) {
         for (const st of errorStatesOf(sources[f])) {
             states++;
-            const readElsewhere = st.handedOut && files.some((g) => g !== f && st.keys.some((k) => readByFile[g].has(k)));
-            if (st.reads === 0 || (st.handedOut && !readElsewhere)) found.push({ file: f, name: st.name, line: st.line, handedOut: st.handedOut, keys: st.keys });
+            const takers = !st.handedOut ? [] : sources[f].includes(`= ${st.by}(`) ? [keysReadIn(sources[f], st.by)] : files.filter((g) => g !== f).map((g) => readByFile[g]);
+            if (st.reads === 0 || (st.handedOut && !takers.some((keys) => st.keys.some((k) => keys.has(k))))) found.push({ file: f, name: st.name, line: st.line, handedOut: st.handedOut, keys: st.keys });
         }
     }
     return { found, states };
 }
 
-// (iii) Every body read (`<res>.json()`) with no ok check of that response before it in the function that reads it:
-// { line, text, name }. An ok check is a read of `<res>.ok` earlier in that function (an `if (!res.ok)`, a
-// `res.ok ? … : …`) that the read is under (§0.248, docs/design/refusal-sweep Part 10): it sits in a statement that
-// ENCLOSES the read — the condition of an `if`, a `? :`, a loop or a `&&`/`||` whose branch holds the read — or in a
-// statement that comes BEFORE the read in a block that encloses it (`if (!res.ok) return;` then the read). A check in a
-// branch the read is not under is none: `if (a) { if (!res.ok) … } else { res.json() }`, or a check inside an earlier
-// statement's own block or branch (`if (a) { if (!res.ok) return; }` then the read) — the hidden shape, where the check
-// of the edit's save passed the create's read. A body read off no named response cannot be checked and counts.
-// The branches and bodies a check inside them does not reach out of: a block, a function, an `if`'s or a `? :`'s
-// branch, a loop's body, a switch's case, a try's block, catch or finally.
-const BRANCH_KEYS = { IfStatement: ['consequent', 'alternate'], ConditionalExpression: ['consequent', 'alternate'],
-    WhileStatement: ['body'], DoWhileStatement: ['body'], ForStatement: ['body'], ForInStatement: ['body'], ForOfStatement: ['body'],
-    LabeledStatement: ['body'], WithStatement: ['body'], TryStatement: ['block', 'handler', 'finalizer'] };
-// What of a node, holding a branch, a check in it may stand guard over: an `if`'s, a `? :`'s or a loop's condition, a
-// `&&`/`||`'s left. A node not named here (an expression, a declaration) guards with any part before the read's.
-const GUARD_KEYS = { IfStatement: ['test'], ConditionalExpression: ['test'], WhileStatement: ['test'], DoWhileStatement: ['test'],
-    ForStatement: ['init', 'test'], ForInStatement: ['right'], ForOfStatement: ['right'], LogicalExpression: ['left'],
-    SwitchStatement: ['discriminant'], TryStatement: [], LabeledStatement: [], WithStatement: ['object'] };
-const BLOCKS = new Set(['BlockStatement', 'Program', 'StaticBlock', 'SwitchCase', 'ClassBody']);
-function bodyReadsBeforeOkOf(src) {
-    const out = [];
-    const lines = src.split('\n');
-    const program = ast(src).program;
-    const isMember = (n) => n && (n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') && !n.computed && n.property.type === 'Identifier';
-    // Each node's parent, the key it sits under and, in a list, its place.
+// (iii) Every body read (`<res>.json()`, `<res>.blob()`) with no ok check of that response before it in the function that
+// reads it: { line, text, name }. Since §0.411 a check is what decides the path to the read, never a mention: a condition
+// that, true or false, SAYS the response was ok or was not (`says`) —
+//   - of an `if`, a `? :`, a `&&`/`||` or a loop whose branch holds the read; or
+//   - of an `if` before the read, in a block that holds the read, whose other branch always leaves (return, throw, break,
+//     continue) unless the response was ok: `if (!res.ok) return;` then the read. One that leaves when it was ok (`if (res.ok)
+//     return;`) is none: a read past it is a refused body's, named below.
+// `if (!res.ok && x) return;` leaves a refusal through, `if (x || res.ok)` lets one in, `console.log(res.ok);` and
+// `if (!res.ok) say();` decide nothing: none is a check. A check in a branch the read is not under is none (§0.248's hidden
+// shape: the edit's check passed the create's read), nor is one of another binding of the name (an outer `res` checked, a
+// loop's own `const res` read), nor is one the response was given a new answer after (`res = await g()`: its own check is
+// asked). `bad`: the reads made where the response was not ok. A refusal's own body read under `!res.ok` is checked.
+// A body read off no named response cannot be checked and counts.
+const BODY_READS = new Set(['json', 'blob']);
+const BLOCKS = new Set(['BlockStatement', 'Program', 'StaticBlock', 'SwitchCase']);
+const LEAVES = new Set(['ReturnStatement', 'ThrowStatement', 'ContinueStatement', 'BreakStatement']);
+const leaves = (s) => !!s && (LEAVES.has(s.type) || (s.type === 'BlockStatement' && s.body.some(leaves))
+    || (s.type === 'IfStatement' && leaves(s.consequent) && leaves(s.alternate)));
+// Each node's parent, the key it sits under and, in a list, its place.
+function parentsOf(program) {
     const up = new Map();
     const link = (n) => {
         for (const k of Object.keys(n)) {
@@ -311,46 +341,80 @@ function bodyReadsBeforeOkOf(src) {
         }
     };
     link(program);
-    // The chain from `scope` down to `n`: [{ node, key, at }] — each node with the key and place it sits under.
-    const chainOf = (n, scope) => {
-        const chain = [];
-        for (let x = n; x && x !== scope; x = up.get(x)?.parent) chain.unshift({ node: x, ...(up.get(x) || {}) });
-        return chain;
+    return up;
+}
+// The node that binds an identifier's name where it stands — the nearest around it — or null.
+const binderOf = (up, id) => {
+    for (let x = up.get(id)?.parent; x; x = up.get(x)?.parent) if (scopeBindings(x).some((b) => b.name === id.name)) return x;
+    return null;
+};
+function bodyReadsBeforeOkOf(src) {
+    const out = [];
+    const lines = src.split('\n');
+    const program = ast(src).program;
+    const up = parentsOf(program);
+    const isMember = (n) => n && (n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') && !n.computed && n.property.type === 'Identifier';
+    // What a const of that name was set to, in the block that binds it.
+    const constOf = (id) => {
+        const list = binderOf(up, id)?.body;
+        return (Array.isArray(list) ? list : []).filter((s) => s.type === 'VariableDeclaration' && s.kind === 'const')
+            .flatMap((s) => s.declarations).find((d) => d.id.type === 'Identifier' && d.id.name === id.name)?.init || null;
     };
-    // A check reached from `from` (a statement, or a part of one) through no block, function or branch of its own.
-    const plain = (chain, from) => chain.slice(from + 1).every((s) => !BLOCKS.has(s.parent.type) && !FUNCS.has(s.parent.type)
-        && !(BRANCH_KEYS[s.parent.type] || []).includes(s.key));
-    const guards = (check, read, scope) => {
-        if (check.start >= read.start) return false;
-        const c = chainOf(check, scope), r = chainOf(read, scope);
-        let i = 0;
-        while (i < c.length && i < r.length && c[i].node === r[i].node) i++;
-        if (i >= c.length || i >= r.length) return false;
-        const at = c[i].parent;   // the lowest node holding both: the check's part of it, and the read's
-        if (BLOCKS.has(at.type)) return c[i].key === r[i].key && c[i].at < r[i].at && plain(c, i);   // a statement before it
-        if (FUNCS.has(at.type)) return false;
-        const guard = GUARD_KEYS[at.type];
-        if (guard) return guard.includes(c[i].key) && plain(c, i);   // the condition the read's branch is under
-        return !(BRANCH_KEYS[at.type] || []).includes(c[i].key) && c[i].node.start < r[i].node.start && plain(c, i);
+    const blank = (n) => n.type === 'NullLiteral' || (n.type === 'StringLiteral' && !n.value) || (n.type === 'BooleanLiteral' && !n.value);
+    // What `n` being true (or false) says of the response: 'ok', 'bad', or null — nothing.
+    const says = (n, truth, same, depth = 0) => {
+        if (!n || depth > 4) return null;
+        if (isMember(n) && n.property.name === 'ok' && n.object.type === 'Identifier' && same(n.object)) return truth ? 'ok' : 'bad';
+        if (n.type === 'UnaryExpression' && n.operator === '!') return says(n.argument, !truth, same, depth);
+        if (n.type === 'LogicalExpression' && n.operator !== '??') {
+            const a = says(n.left, truth, same, depth), b = says(n.right, truth, same, depth);
+            if ((n.operator === '&&') === truth) return a || b;   // both sides hold: either may say it
+            return a === b ? a : null;                            // one side holds, unknown which: both must say it
+        }
+        if (n.type === 'BinaryExpression' && /^[=!]==?$/.test(n.operator) && n.right.type === 'BooleanLiteral') {
+            return says(n.left, (n.operator[0] === '=') === (truth === n.right.value), same, depth);
+        }
+        if (n.type === 'CallExpression' && n.callee.type === 'Identifier' && n.callee.name === 'Boolean') return says(n.arguments[0], truth, same, depth);
+        // `why = res.ok ? '' : words`: true only where the blank side was not taken; false says nothing (the words may be blank).
+        if (n.type === 'ConditionalExpression' && truth) return blank(n.consequent) ? says(n.test, false, same, depth) : blank(n.alternate) ? says(n.test, true, same, depth) : null;
+        if (n.type === 'Identifier') return says(constOf(n), truth, same, depth + 1);
+        return null;
     };
-    const okReadBefore = (scope, name, read) => {
-        let seen = false;
-        const look = (n) => {
-            if (seen) return;
-            if (isMember(n) && n.property.name === 'ok' && n.object.type === 'Identifier' && n.object.name === name && guards(n, read, scope)) { seen = true; return; }
-            for (const k of kids(n)) look(k);
-        };
-        look(scope);
-        return seen;
+    // What the nearest check says of the response where it is read: 'ok', 'bad', or null — no check.
+    const checked = (id, read) => {
+        const binder = binderOf(up, id);
+        const same = (x) => x.name === id.name && binderOf(up, x) === binder;
+        const anew = given.filter((a) => a.end <= read.start && same(a.left));
+        const asks = (test, truth) => (anew.some((a) => a.start >= test.end) ? null : says(test, truth, same));
+        let v;
+        for (let x = read; x !== program && !FUNCS.has(x.type); x = up.get(x).parent) {
+            const { parent: p, key, at } = up.get(x);
+            if (p.type === 'IfStatement' || p.type === 'ConditionalExpression') {
+                if (key !== 'test' && (v = asks(p.test, key === 'consequent'))) return v;
+            } else if (p.type === 'LogicalExpression') {
+                if (key === 'right' && p.operator !== '??' && (v = asks(p.left, p.operator === '&&'))) return v;
+            } else if ((p.type === 'WhileStatement' || p.type === 'ForStatement') && key === 'body') {
+                if (p.test && (v = asks(p.test, true))) return v;
+            } else if (BLOCKS.has(p.type) && at >= 0) {
+                for (const s of p[key].slice(0, at)) {
+                    if (s.type === 'IfStatement' && ((leaves(s.consequent) && asks(s.test, false) === 'ok') || (leaves(s.alternate) && asks(s.test, true) === 'ok'))) return 'ok';
+                }
+            }
+        }
+        return null;
     };
-    let reads = 0;
+    const given = [];   // every `name = …` the walk has passed
+    let reads = 0, bad = 0;
     const walk = (n, fnStack) => {
         const stack = FUNCS.has(n.type) ? [...fnStack, n] : fnStack;
-        if ((n.type === 'CallExpression' || n.type === 'OptionalCallExpression') && isMember(n.callee) && n.callee.property.name === 'json' && n.arguments.length === 0) {
+        if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier') given.push(n);
+        if ((n.type === 'CallExpression' || n.type === 'OptionalCallExpression') && isMember(n.callee) && BODY_READS.has(n.callee.property.name) && n.arguments.length === 0) {
             reads++;
             const obj = n.callee.object;
             const scope = stack.length ? stack[stack.length - 1] : program;
-            if (!(obj.type === 'Identifier' && okReadBefore(scope, obj.name, n))) {
+            const verdict = obj.type === 'Identifier' ? checked(obj, n) : null;
+            if (verdict === 'bad') bad++;
+            if (!verdict) {
                 // `at` the read's place in the source, `from` its function's start — for a named site's `check` (below);
                 // `outer` the start of the function holding that one (§0.249: a `.then(r => r.json())` after a chain's
                 // own check; no shipped read since §0.294).
@@ -361,7 +425,7 @@ function bodyReadsBeforeOkOf(src) {
         for (const k of kids(n)) walk(k, stack);
     };
     walk(program, []);
-    return { reads, found: out };
+    return { reads, bad, found: out };
 }
 
 // (ii) Every `throw new Error(<expr>.error)` with no fallback words: { line, text }.
@@ -401,11 +465,11 @@ test('(i) every error state under src/ is read — in its own function, outside 
     // round 2 (it was 100 since §0.243 — the scan could lose a fifth of the states it reads and stay green). Fewer means
     // the scan lost its shape, or a change took states out: say so here. Re-measured after every round 3 fix (§0.249,
     // G3): still 126. Re-measured after every round 4 fix (§0.249, G4): still 126. 125 since §0.296: useSettings' own error
-    // state is the tracker's (useListLoads) — its load says nothing itself.
-    assert.ok(states >= 125, `the scan sees the error states (${states}) — fewer means it lost its shape`);
+    // state is the tracker's (useListLoads) — its load says nothing itself. 130 since §0.411: re-measured (at 125 it had 5 to spare).
+    assert.ok(states >= 130, `the scan sees the error states (${states}) — fewer means it lost its shape`);
     const named = (x) => UNREAD_STATES.some((u) => u.file === x.file && u.name === x.name);
     const unnamed = found.filter((x) => !named(x));
-    assert.deepEqual(unnamed, [], `an error state nothing draws — draw it, or name it in UNREAD_STATES with its reason:\n${unnamed.map((x) => `  ${x.file}:${x.line} ${x.name}${x.handedOut ? ` (handed out by its hook as ${x.keys.join(', ')}, read by no other file)` : ''}`).join('\n')}`);
+    assert.deepEqual(unnamed, [], `an error state nothing draws — draw it, or name it in UNREAD_STATES with its reason:\n${unnamed.map((x) => `  ${x.file}:${x.line} ${x.name}${x.handedOut ? ` (handed out by its hook as ${x.keys.join(', ')}, read by no screen)` : ''}`).join('\n')}`);
     const stale = UNREAD_STATES.filter((u) => !found.some((x) => x.file === u.file && x.name === u.name));
     assert.deepEqual(stale, [], 'a named state that is now read, or gone — take its name out');
     for (const u of UNREAD_STATES) assert.ok(u.why && u.why.length > 10, `${u.file} ${u.name}: a reason`);
@@ -509,6 +573,44 @@ test('(i) self-test: a SHORTHAND handout is read only where a file TOOK it — a
         [['loadError', ['loadError']]], 'a value taken under another key');
 });
 
+test('(i) self-test (§0.411): a state handed out through an expression, or in a useMemo\'d return, is handed out — caught until a screen reads its key', () => {
+    const hook = (ret) => `export function useL() { const [loadError, setLoadError] = useState(''); const l = () => setLoadError('x'); ${ret} }`;
+    const ofHook = (ret, others = {}) => unreadStatesIn({ 'src/hooks/useL.js': hook(ret), ...others }).found.map((x) => [x.name, x.keys]);
+    const reader = (key) => ({ 'src/T.jsx': `export default function T() { const { ${key} } = useL(); return <p>{${key}}</p>; }` });
+    const HANDED = {
+        'a fallback': ['return { k: loadError || null, l };', 'k'],
+        'a condition': ["return { k: loadError ? loadError : '', l };", 'k'],
+        'a flag': ['return { bad: !!loadError, l };', 'bad'],
+        'a member of it': ['return { words: loadError.words, l };', 'words'],
+        'a useMemo': ['return useMemo(() => ({ loadError, l }), [loadError]);', 'loadError'],
+        'a React.useMemo, under another key': ['return React.useMemo(() => ({ settingsLoadError: loadError || null }), [loadError, l]);', 'settingsLoadError'],
+    };
+    for (const [what, [ret, key]] of Object.entries(HANDED)) {
+        assert.deepEqual(ofHook(ret), [['loadError', [key]]], `caught: ${what} no screen reads`);
+        assert.deepEqual(ofHook(ret, reader(key)), [], `read by its key: ${what}`);
+        assert.deepEqual(ofHook(ret, { 'src/O.jsx': 'export default function O() { const [loadError, s] = useState(\'\'); return <p>{loadError}</p>; }' }), [['loadError', [key]]], `another file's own name is no read: ${what}`);
+    }
+    // A read of the hook's own stays one: a condition before the return, a dependency list elsewhere, a memo that is not the return.
+    assert.deepEqual(ofHook('if (loadError) retry(); return { k: loadError || null };'), [], 'read in the hook itself');
+    assert.deepEqual(ofHook('const n = useMemo(() => ({ loadError }), [loadError]); return { n };'), [], 'a memo that is not the return (KNOWN LIMITS)');
+    assert.deepEqual(ofHook('return { k: words(loadError) };'), [], 'through a call (KNOWN LIMITS)');
+});
+
+test('(i) self-test (§0.411): a hook called in its own file is read there, off its own call — another file\'s `error` is no read of it', () => {
+    const hook = (drawn) => `const useRun = () => { const [error, setError] = useState(''); const go = () => setError('x'); return { error, go }; };\nexport const M = () => { ${drawn} };`;
+    const other = { 'src/O.jsx': 'export default function O({ error }) { return <p>{error}</p>; }' };
+    const found = (drawn) => unreadStatesIn({ 'src/M.jsx': hook(drawn), ...other }).found.map((x) => [x.file, x.name]);
+    assert.deepEqual(found('const { go } = useRun(); return <b onClick={go}/>;'), [['src/M.jsx', 'error']], 'REGRESSION: a plain key read by an unrelated file passed for the hook\'s');
+    assert.deepEqual(found('const { go } = useRun(); const { error } = useOther(); return <b onClick={go}>{error}</b>;'), [['src/M.jsx', 'error']], 'another call\'s error');
+    assert.deepEqual(found('const { error, go } = useRun(); return <b onClick={go}>{error}</b>;'), [], 'read off its own call');
+    // On the shipped file: the restore windows no longer drawing the run's error.
+    const B = 'src/Tabs/settings/data/BackupDetail.jsx';
+    const shipped = read(B);
+    assert.equal(shipped.split('<RestoreError error={error}').length, 3, 'both windows');
+    assert.deepEqual(unreadStatesIn({ [B]: shipped, ...other }).found, [], 'as shipped');
+    assert.deepEqual(unreadStatesIn({ [B]: shipped.replaceAll('<RestoreError error={error}', '<RestoreError'), ...other }).found.map((x) => [x.file, x.name]), [[B, 'error']], 'REGRESSION: a failed restore that says nothing passed');
+});
+
 test('(i) self-test: scope-aware — a catch param, a function or arrow param, or a nested declaration of the same name is not the state', () => {
     const reads = (body) => errorStatesOf(`function A() { const [error, setError] = useState(''); ${body} return <div/>; }`)[0].reads;
     assert.equal(reads(`const go = async () => { try { await x(); } catch (error) { console.log(error); setError(String(error)); } };`), 0,
@@ -553,63 +655,9 @@ test('(ii) self-test: the scan catches every bare shape the sweep fixed, and pas
 });
 
 // ── (iii) ───────────────────────────────────────────────────────────────────────────────────────────────────────
-// The files each Part of the sweep cleaned (state §0.243, save-cleanup Part 5; docs/design/refusal-sweep Parts 1-12):
-// scan (iv)'s list (MESSAGE_SCANNED, below), which stays explicit (the design's OUT). Until §0.249 scan (iii) read only
-// these; since Part 12 it reads every source under src/ (SWEPT, after the list).
-const CLEANED = [
-    'src/Tabs/settings/data/ExportDetail.jsx', 'src/Tabs/settings/integrations/ApiKeysDetail.jsx',
-    'src/Tabs/settings/integrations/AutomationsDetail.jsx', 'src/Tabs/settings/integrations/WebhooksDetail.jsx',
-    'src/Tabs/settings/data/BackupDetail.jsx', 'src/Tabs/DocumentsTab.jsx', 'src/hooks/useDocuments.js',
-    'src/Tabs/settings/dispatch/DispatchVehiclesDetail.jsx',
-    // The rest of the sweep (state §0.245, docs/design/refusal-sweep; each Part adds the files it cleans — RUN in
-    // tests/refusal-sweep.test.mjs). Part 1: the Pipeline's stage drag, the deals hook, the press notice.
-    'src/components/KanbanView.jsx', 'src/hooks/useOpportunities.js', 'src/utils/pressNotice.js',
-    // Part 2: the Tasks tab's ✓ and Snooze, and the task write's answer (useTasks.js joined with Part 10, below: its
-    // saves; its calendar reads left with Part 7).
-    'src/Tabs/TasksTab.jsx', 'src/utils/taskWrite.js',
-    // Part 4: Export's Delete and its two windows' saves — ExportDetail.jsx, swept since §0.243 (the first line above).
-    // Part 5 (§0.246): the report saves and the holiday Sync read the ok check first now, but neither file joins yet —
-    // ReportsTab.jsx's library reads (patchReport, the pin and the send) wait for Part 12, CompanyCalendarDetail.jsx's
-    // calendar load for Part 9; their RUN tests are tests/refusal-sweep.test.mjs Part 5 and settings-saves S10.
-    // Part 7 (§0.246): the quote PDF's answer, the coaching notes hook (its writes through one ok-first reader, its load
-    // ok-first) and Home ("Mark read"; its pinned reports read ok-first already). useTasks.js's and useActivities.js's
-    // calendar reads are gone with Quick Log's box (7c); their saves wait for Part 10. QuotesTab.jsx waits for Part 12
-    // (its job and version reads); its PDF's RUN is tests/refusal-sweep.test.mjs Part 7a.
-    'src/utils/quotePdfAnswer.js', 'src/hooks/useCoachingNotes.js', 'src/Tabs/HomeTab.jsx',
-    // Part 9 (§0.247): a read that failed is no none or zero — the Settings overview's counts through one ok-first
-    // reader (settingsCards.js answerOf / liveCountsOf) and its Recently changed feed, Approval tiers' "Last 90 days",
-    // the corporate calendars, Job templates' equipment, Property types' usage and Crews' pickers. None needs a name.
-    'src/Tabs/AdminView.jsx', 'src/utils/settingsCards.js', 'src/Tabs/settings/quoting/ApprovalTiersDetail.jsx',
-    'src/Tabs/settings/company/CompanyCalendarDetail.jsx', 'src/Tabs/settings/dispatch/DispatchJobTemplatesDetail.jsx',
-    'src/Tabs/settings/dispatch/DispatchPropertyTypesDetail.jsx', 'src/Tabs/settings/dispatch/DispatchCrewsDetail.jsx',
-    // Part 10 (§0.248): the record hooks and their windows — each save reads the ok check first and says the house words
-    // (Q3); each catch failureWords; the duplicate scans and Past merges say failureWords. With them the scan's
-    // okReadBefore counts only a check the read is under (the hidden shape above). None needs a name. The hooks' loads
-    // are listLoads.js readList's since §0.294, said in the house words.
-    'src/hooks/useAccounts.js', 'src/hooks/useActivities.js', 'src/hooks/useContacts.js', 'src/hooks/useQuotes.js',
-    'src/hooks/useTasks.js', 'src/hooks/useUserHandlers.js', 'src/hooks/useMerge.js', 'src/components/modals/LeadModal.jsx',
-    'src/components/rails/AccountPicker.jsx', 'src/components/modals/OpportunityModal.jsx', 'src/Tabs/DuplicateScanView.jsx',
-    'src/Tabs/ContactDuplicateScanView.jsx', 'src/Tabs/PastMerges.jsx',
-    'src/utils/listLoads.js',   // §0.294: the app's list loads (eleven since §0.295), one loader
-    // Part 11 (§0.248): Dispatch's remaining reads and words — every save and read in DispatchTab.jsx reads the ok check
-    // first and says the house words (a 403 the role's sentence, Q13), every catch failureWords; the service plans panel
-    // likewise. Two loads read their bodies after an ok check made through a `.filter` the scan cannot see: each read is
-    // named below, with the `check` that must stand before it in its function.
-    'src/Tabs/DispatchTab.jsx', 'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx',
-    // Part 12 (§0.249): the rest of src/ — every save and read in these files reads the ok check first and says the house
-    // words, every catch failureWords: Settings (12a: Users, Connected apps, the audit log, MFA, Lead scoring); the tabs
-    // and layout (12b: Quotes, Reports, the Sales Manager, the Pipeline, the header, the modal layer, App.jsx); and the
-    // utils (12c: the documents uploads and links, the bulk importer's chunk that never left, storage.js's one sentence
-    // for a request that never left — Q4 — and the task rail's). Their reads the scan cannot pass are named below.
-    'src/Tabs/settings/people/UsersDetail.jsx', 'src/Tabs/settings/integrations/ConnectedAppsDetail.jsx',
-    'src/Tabs/settings/audit/AuditDetail.jsx', 'src/Tabs/settings/security/MfaDetail.jsx',
-    'src/Tabs/settings/salesProcess/LeadScoringDetail.jsx',
-    'src/Tabs/QuotesTab.jsx', 'src/Tabs/ReportsTab.jsx', 'src/Tabs/SalesManagerTab.jsx', 'src/Tabs/PipelineTab.jsx',
-    'src/components/layout/AppHeader.jsx', 'src/components/layout/ModalLayer.jsx', 'src/App.jsx',
-    'src/utils/documentsStorage.js', 'src/utils/bulkClient.js', 'src/utils/storage.js', 'src/components/rails/TaskRail.jsx',
-];
-// Scan (iii) reads every source under src/ (§0.249, docs/design/refusal-sweep Part 12): a body read before its ok
-// check anywhere is named below with its reason, or fails.
+// Scans (iii) and (iv) read every source under src/ — (iii) since §0.249 (docs/design/refusal-sweep Part 12), (iv) since
+// §0.411; until then the files each Part of the sweep had cleaned. A body read before its ok check anywhere is named below
+// with its reason, or fails.
 const SWEPT = srcFiles();
 // A body read before its ok check by design: { file, text (the trimmed line), why, check? }. A read whose ok check the
 // scan cannot see — an ok read through a `.filter` (§0.248, docs/design/refusal-sweep Part 11) — names its `check`: the
@@ -617,10 +665,21 @@ const SWEPT = srcFiles();
 // drops the real check pass (namedCheckMissing, below).
 const LOAD_ALL_CHECK = ['.filter(([, r]) => !r.ok);', 'if (failed.length) {', 'throw new Error('];
 const LOAD_ALL_WHY = 'DispatchTab\'s load: its eight lists checked first through `failed` (a `.filter` of the answers not ok), each refusal said in the server\'s words — the scan sees no plain `res.ok`';
+// Since §0.411 (the path rule): Dispatch's four creates an earlier press may have landed — `held`, set only inside
+// `if (!res.ok)`, which throws or returns unless it is; the body is read only where nothing is held.
+const HELD_WHY = 'a create: a refused answer throws unless it hands back what an earlier press made (heldCreate), and then no body is read — the scan does not follow `held`';
 const PLANS_CHECK = ['.filter(([, r]) => !r.ok);', 'if (bad.length) {', 'throw new Error('];
 const BODY_FIRST = [
     ...['techsRes', 'vehiclesRes', 'equipRes', 'custsRes', 'jobsRes', 'blocksRes', 'plansRes', 'visitsRes'].map((r) => (
         { file: 'src/Tabs/DispatchTab.jsx', text: `${r}.json(),`, why: LOAD_ALL_WHY, check: LOAD_ALL_CHECK })),
+    { file: 'src/Tabs/DispatchTab.jsx', text: 'const data = held ? {} : await res.json().catch(() => ({}));   // landed: an answer that cannot be read keeps the copy sent',
+        why: `a customer's save — ${HELD_WHY}`, check: ['let held = null;', 'if (!res.ok) {', 'heldCreate(res.status, r.body, \'customer\'', 'if (!held) throw refusalError('] },
+    { file: 'src/Tabs/DispatchTab.jsx', text: 'const ldata = held ? {} : await lres.json().catch(() => ({}));',
+        why: `a job's typed address — ${HELD_WHY}`, check: ['let held = null;', 'if (!lres.ok) {', 'heldCreate(lres.status, r.body, \'location\'', 'if (!held) {', 'throw saidError('] },
+    { file: 'src/Tabs/DispatchTab.jsx', text: 'const ldata = lheld ? null : await lres.json().catch(() => null);',
+        why: `New Job's address — ${HELD_WHY}`, check: ['let lheld = null;', 'if (!lres.ok) {', 'heldCreate(lres.status, lr.body, \'location\'', 'if (!lheld) {', 'throw saidError('] },
+    { file: 'src/Tabs/DispatchTab.jsx', text: 'const data = held ? { block: held } : await res.json().catch(() => null);',
+        why: `a time-off block's save — ${HELD_WHY}`, check: ['let held = null;', 'if (!res.ok) {', 'heldCreate(res.status, refused.body, \'block\'', 'if (!held) {', 'throw refusalError('] },
     { file: 'src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', text: 'const [pJson, cJson] = await Promise.all([pRes.json(), cRes.json()]);',
         why: 'the service plans load: plans and customers checked first through `bad` (a `.filter` of the answers not ok), each refusal in the server\'s words', check: PLANS_CHECK },
     { file: 'src/Tabs/settings/data/BackupDetail.jsx', text: 'data = await res.json().catch(() => null);   // an answer that is no JSON is no answer (state §0.205)',
@@ -643,6 +702,13 @@ const BODY_FIRST = [
         why: 'writeSettings: read once at any status — a landed save\'s tokens, a refusal\'s stale keys and words (refusalOf over it)' },
     { file: 'src/Tabs/ReportsTab.jsx', text: 'let data = await res.json().catch(() => ({}));',
         why: 'the pin: a refusal\'s `field` (a stale pin list) is read before the ok check to decide the one retry; the refusal is said after it (refusalWords)' },
+    // Since §0.411: a read past `if (r.ok) return …` is a refusal's (scan (iii)); a new answer voids the check before it.
+    { file: 'src/utils/myProfileLoad.js', text: 'const body = await r.json().catch(() => null);',
+        why: 'the profile load: the landed row is returned above it; this is the refused answer\'s body, read for its words' },
+    { file: 'src/utils/exportRecord.js', text: 'const body = await res.json().catch(() => null);',
+        why: 'recordExport: a record made leaves above it; this is the refused answer\'s body, read for its words' },
+    { file: 'src/Tabs/ReportsTab.jsx', text: 'data = await res.json().catch(() => ({}));',
+        why: 'the pin\'s one retry: its second answer, read before the ok check both answers meet after it (`if (!res.ok) { setLibError(`)' },
     { file: 'src/Tabs/settings/people/UsersDetail.jsx', text: 'const d = await resp.json().catch(() => ({}));',
         why: 'the invite: one answer for every invitation — each one\'s `errors` read at any status, by design; the ok check follows' },
     { file: 'src/Tabs/settings/people/UsersDetail.jsx', text: 'const d = await res.json().catch(() => ({}));',
@@ -680,12 +746,12 @@ const uncheckedOf = (file, src) => bodyReadsBeforeOkOf(src).found
 
 test('(iii) under src/, no body is read before its response\'s ok check, unless named (§0.249: every source, SWEPT = srcFiles())', () => {
     const found = [];
-    let reads = 0;
+    let reads = 0, bad = 0;
     const unchecked = [];
     const lineCount = {};   // a named text → how many lines of its file read it (one, or the name could pass another)
     for (const f of SWEPT) {
         const src = read(f);
-        const r = bodyReadsBeforeOkOf(src); reads += r.reads; for (const x of r.found) found.push({ file: f, ...x });
+        const r = bodyReadsBeforeOkOf(src); reads += r.reads; bad += r.bad; for (const x of r.found) found.push({ file: f, ...x });
         for (const u of uncheckedOf(f, src)) unchecked.push(`  ${f}:${u.line} ${u.text}`);
         for (const b of BODY_FIRST.filter((q) => q.file === f)) lineCount[`${f} ${b.text}`] = src.split('\n').filter((l) => l.trim() === b.text).length;
     }
@@ -704,12 +770,16 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     // 192 since the review's fixes, round 4 (§0.249, G4), re-measured after every round 4 fix: the Audit log's Add and
     // Remove read a refusal's body inside their ok checks too, judged by destRefusedOwn (A4) — two checked reads where
     // readRefusal read them before. SWEPT is still the 242 sources.
-    assert.ok(SWEPT.length >= 242 && SWEPT.includes('src/App.jsx') && SWEPT.includes('src/utils/storage.js'), `every source under src/ (${SWEPT.length})`);
+    // 360 sources since §0.411, re-measured (at 242 it had 117 to spare).
+    assert.ok(SWEPT.length >= 360 && SWEPT.includes('src/App.jsx') && SWEPT.includes('src/utils/storage.js'), `every source under src/ (${SWEPT.length})`);
     // 228 since §0.287 (23 Nov): re-measured — the body reads the batches since §0.249 added. At 192 the floor had 36 to
     // spare, and a floor with room passes a deletion (the scoped run's survivor passed owner-writes' at one to spare).
     // 220 since §0.294: the nine list loads' reads are the one loader's (listLoads.js readList).
     // 217 since §0.295: the team's and the SPIFF claims' loads likewise. 216 since §0.296: the settings'.
-    assert.ok(reads >= 216, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
+    // 229 since §0.411: re-measured, a `.blob()` read with them (at 216 the floor had 12 `.json()` reads to spare).
+    assert.ok(reads >= 229, `the scan sees the body reads (${reads}) — fewer means it lost its shape`);
+    // Since §0.411, a ceiling: a branch turned round (`res.ok ? null : await res.json()`) reads the refusal as the answer.
+    assert.ok(bad <= 47, `the reads made on a refused answer (${bad}) — more: a branch turned round, or a new read of a refusal's words (say so here)`);
     for (const b of BODY_FIRST) assert.equal(lineCount[`${b.file} ${b.text}`], 1, `${b.file}: the named text "${b.text}" is one line of its file — a second would pass under its name`);
     const named = (x) => BODY_FIRST.some((b) => b.file === x.file && b.text === x.text);
     const unnamed = found.filter((x) => !named(x));
@@ -721,7 +791,7 @@ test('(iii) under src/, no body is read before its response\'s ok check, unless 
     assert.deepEqual(unchecked, [], `a named body read whose check is gone — the read now takes a refusal's body as the list:\n${unchecked.join('\n')}`);
     for (const b of BODY_FIRST) if (b.check) assert.ok(Array.isArray(b.check) && b.check.length >= 2 && b.check.every((w) => typeof w === 'string' && w.length > 5), `${b.file}: a check is words, in order`);
     // Moved in §0.294: App.jsx's leads load, the one check read from a holding function (`outer`), is the one loader's now.
-    assert.equal(BODY_FIRST.filter((b) => b.check).length, 9, 'the load-all\'s eight reads and the service plans load carry a check');
+    assert.equal(BODY_FIRST.filter((b) => b.check).length, 13, 'the load-all\'s eight reads, the service plans load and, since §0.411, Dispatch\'s four held creates carry a check');
     assert.deepEqual(BODY_FIRST.filter((b) => b.outer), [], 'no check read from a holding function');
 });
 
@@ -745,6 +815,13 @@ test('(iii) self-test (§0.248): a named read stands only while its `check` stan
     for (const [from, to] of [['].filter(([, r]) => !r.ok);\n                // Each list', '];\n                // Each list'], ['                if (failed.length) {\n', '                if (false) {\n']]) {
         assert.equal(d.split(from).length, 2, from);
         assert.equal(uncheckedOf('src/Tabs/DispatchTab.jsx', d.replace(from, to)).length, 8, `REGRESSION: the load-all's check gone (${to.trim()}), its eight reads passed`);
+    }
+    // Since §0.411: each held create's read, its throw taken out (the last one before the read).
+    for (const b of BODY_FIRST.filter((q) => q.file === 'src/Tabs/DispatchTab.jsx' && q.why.includes(HELD_WHY))) {
+        const last = b.check.at(-1);
+        const i = d.lastIndexOf(last, d.indexOf(b.text));
+        assert.ok(i > 0, last);
+        assert.deepEqual(uncheckedOf(b.file, d.slice(0, i) + 'void (' + d.slice(i + last.length)).map((x) => x.text), [b.text], `REGRESSION: ${b.why.split(' — ')[0]}: its throw gone, its named read passed`);
     }
     const p = read('src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx');
     assert.deepEqual(uncheckedOf('src/Tabs/settings/dispatch/DispatchServicePlansDetail.jsx', p), [], 'the service plans load, as shipped');
@@ -799,6 +876,69 @@ test('(iii) self-test (§0.248): a check counts only where the read is under it 
         'each branch checked first');
 });
 
+test('(iii) self-test (§0.411): a check is what decides the path to the read — a mention, half a condition, a check that does not leave, or another binding\'s is none', () => {
+    const at = (s) => bodyReadsBeforeOkOf(s).found.map((x) => x.name);
+    const after = (body) => at(`async function s(x, gone, list) { const res = await f(); ${body} }`);
+    const CAUGHT = {
+        'a check that lets a refusal through when x is false': 'if (!res.ok && x) return; const d = await res.json();',
+        'a condition that holds without the check': 'if (x || res.ok) { const d = await res.json(); }',
+        'a mention': 'console.log(res.ok); const d = await res.json();',
+        'a const never asked': 'const ok = res.ok; const d = await res.json();',
+        'a check that does not leave': "if (!res.ok) say('x'); const d = await res.json();",
+        'a check whose one branch leaves': 'if (!res.ok) { if (x) return; } const d = await res.json();',
+        'words that may be blank': "const why = res.ok ? '' : wordsOf(res); if (why) return; const d = await res.json();",
+        'a `||` that reads when it is not ok or x': 'const d = (res.ok && x) || await res.json();',
+        'a `??`': 'const d = res.ok ?? await res.json();',
+        'a loop\'s own response, the outer one checked': 'if (!res.ok) return; for (const q of list) { const res = await g(q); const d = await res.json(); }',
+        'a nested block\'s own response': 'if (!res.ok) return; { const res = await g(); const d = await res.json(); }',
+        'an inner function\'s own param': 'if (!res.ok) return; list.map(async (res) => { const d = await res.json(); });',
+        'the outer response, a loop\'s own checked': 'for (const q of list) { const res = await g(q); if (!res.ok) return; } const d = await res.json();',
+        'a blob': 'const file = await res.blob(); if (!res.ok) return;',
+        'a blob with no check': 'save(await res.blob());',
+    };
+    for (const [what, body] of Object.entries(CAUGHT)) assert.deepEqual(after(body), ['res'], `caught: ${what}`);
+    const PASSES = {
+        'a check with another reason to leave': 'if (!res.ok || gone) return; const d = await res.json();',
+        'a check and x': 'if (res.ok && x) { const d = await res.json(); }',
+        'a refusal\'s body, under the check': 'if (!res.ok) { const d = await res.json(); throw wordsOf(d); }',
+        'the landed body after the refusal\'s branch throws': 'if (!res.ok) { say(); throw new Error(await readRefusal(res)); } const d = await res.json();',
+        'both branches leave': 'if (!res.ok) { if (x) return; else throw 1; } const d = await res.json();',
+        'the other branch leaves': 'if (res.ok) { go(); } else { return; } const d = await res.json();',
+        'a const of the check': 'const bad = !res.ok; if (bad) return; const d = await res.json();',
+        'a const of the check, in a `? :`': 'const ok = res.ok === true; const d = ok ? await res.json() : null;',
+        'false said as false': 'if (res.ok === false) return; const d = await res.json();',
+        'true said as not true': 'if (res.ok !== true) return; const d = await res.json();',
+        'Boolean()': 'if (!Boolean(res?.ok)) return; const d = await res.json();',
+        'words only a refusal has': "const why = res.ok ? '' : wordsOf(res); if (why) { const d = await res.json(); }",
+        'a loop left': 'for (const q of list) { const res = await g(q); if (!res.ok) continue; const d = await res.json(); }',
+        'a switch\'s case': "switch (x) { case 1: if (!res.ok) break; { const d = await res.json(); } }",
+        'a `||` that reads only a refusal': 'const d = res.ok || await res.json();',
+        'a blob after its check': 'if (!res.ok) return; save(await res.blob());',
+    };
+    for (const [what, body] of Object.entries(PASSES)) assert.deepEqual(after(body), [], `passes: ${what}`);
+    assert.equal(bodyReadsBeforeOkOf('async function s(res) { if (!res.ok) return; await res.blob(); await res.json(); }').reads, 2, 'both kinds of read are counted');
+    // A new answer after the check is asked its own (ReportsTab's pin retry).
+    const again = (body) => at(`async function s(x) { let res = await f(); ${body} }`);
+    assert.deepEqual(again('if (!res.ok && x) { res = await g(); const d = await res.json(); }'), ['res'], 'REGRESSION: the first answer\'s check passed the second\'s read');
+    assert.deepEqual(again('if (!res.ok) return; res = await g(); const d = await res.json(); if (!res.ok) return;'), ['res'], 'a check before the new answer, and one after its read');
+    assert.deepEqual(again('if (!res.ok) return; res = await g(); if (!res.ok) return; const d = await res.json();'), [], 'the new answer checked');
+    assert.deepEqual(again('if (!res.ok) return; res = await res.json();'), [], 'the body kept under the response\'s own name');
+});
+
+test('(iii) self-test (§0.411): a check turned round — the read past it is caught, a branch\'s read is counted as a refusal\'s', () => {
+    const way = (body) => { const { found, bad } = bodyReadsBeforeOkOf(`async function s() { const res = await f(); ${body} }`); return [found.length, bad]; };
+    assert.deepEqual(way('if (!res.ok) { const r = await res.json(); throw r; } const d = await res.json();'), [0, 1], 'a refusal\'s words, then the landed body');
+    assert.deepEqual(way('if (res.ok) { const r = await res.json(); throw r; } const d = await res.json();'), [1, 0], 'REGRESSION: turned round, the landed body read only when refused, and passed');
+    assert.deepEqual(way('if (res.ok) return; const d = await res.json();'), [1, 0]);
+    assert.deepEqual(way('return res.ok ? res.json() : null;'), [0, 0]);
+    assert.deepEqual(way('return res.ok ? null : res.json();'), [0, 1], 'a branch turned round');
+    // On a shipped file: the export schedules' check turned round.
+    const ex = read('src/Tabs/settings/data/ExportDetail.jsx');
+    assert.equal(ex.split('if (!schRes.ok) ').length, 2);
+    const names = (s) => bodyReadsBeforeOkOf(s).found.map((x) => x.name);
+    assert.deepEqual([names(ex), names(ex.replace('if (!schRes.ok) ', 'if (schRes.ok) '))], [[], ['schRes']], 'REGRESSION: a check turned round passed');
+});
+
 test('(iii) self-test (§0.249): a name marked `outer` reads its check from the function holding the read', () => {
     const site = { file: 'x', text: '.then(ok).then(r => r.json())', why: 'a self-test', outer: true, check: ['const ok = (r) => {', 'if (!r.ok) throw new Error(', '.then(ok).then('] };
     const missing = (s, b = site) => bodyReadsBeforeOkOf(s).found.map((x) => namedCheckMissing(s, b, x));
@@ -815,74 +955,138 @@ test('(iii) self-test (§0.249): a name marked `outer` reads its check from the 
 // A caught failure is said in plain words (§0.247, docs/design/refusal-sweep Part 8): failureWords(e) — a refusal thrown
 // in readRefusal's words passes through as said, a request that never left says "The server could not be reached.",
 // anything else "Its answer could not be read." A catch param's raw `.message` said "Failed to fetch", "Unexpected token
-// '<'" or a runtime error's own words. In the files each Part cleaned (CLEANED — CompanyCalendarDetail.jsx, scanned
-// here since Part 8, joined the list with its calendar read in Part 9; Part 9's other files say failureWords(e) in their
-// saves' catches; Part 12's files since §0.249), no catch param's `.message` is read unless NAMED below — but an
-// argument of a console.* call is exempt: a line no member sees (useOpportunities.js's mention-sms warning). The list
-// stays explicit while scan (iii) reads all of src/ (the design's OUT): outside it the rest — the putSettings panels'
-// `e.message`, the uploads', the error boundaries by design — is the filed rest of the sweep (OPEN_ITEMS §6).
-const MESSAGE_SCANNED = [...new Set([...CLEANED, 'src/Tabs/settings/company/CompanyCalendarDetail.jsx'])];
-// A catch param's `.message` read by design: { file, text (the trimmed line), why } — none today.
+// '<'" or a runtime error's own words. Since §0.411 over every source under src/ (SWEPT; until then an explicit list of
+// the files each Part cleaned, outside which 27 catches of 24 Settings panels said e.message) and in every shape below,
+// unless NAMED — but an argument of a console.* call is exempt: a line no member sees (useOpportunities.js's mention-sms
+// warning).
+// A caught failure's raw words said by design: { file, text (the trimmed line), why } — none today.
 const CAUGHT_MESSAGES = [];
-// Every read of a catch param's `.message` in its catch's body — `e.message`, `e?.message`, `(e && e.message)`, in a
-// template — and a param destructured for its `message` (`catch ({ message })`): { line, text }. A nested node that
-// binds the name again (a function's param, an inner catch, a block's declaration) hides it; an argument of a
-// `console.*` call is not scanned. Also answers how many catch clauses with a param it saw.
+// The helpers that hand a caught error, their first argument, on to a callback: the callback's param is the error too — the
+// callback written there or named and defined in the file; one the scan cannot find is found itself.
+// Any other call of that shape fails until it is named here (`handed`, below).
+const HANDS_ON = new Set(['settingsSaid']);
+// Every place a caught error's raw words are read: { line, text, shape }. The error is a catch param, the param of an
+// `.catch(fn)` or `.then(ok, fn)` handler, a HANDS_ON callback's, or that of a function of this file called with it; any
+// name given it carries it (`const x = e`,
+// `x = e`, through `||`, `??`, `&&` and `? :`) as far as that name's own binding reaches; a node that binds the name again
+// hides it. Also: `handlers` — the catch clauses with a param, the promise handlers, the callbacks and the functions of the file it
+// read — and `handed`, the name of each call given the caught error first and a function with a param after it.
 function caughtMessagesOf(src) {
-    const out = [];
+    const found = [], handed = [], after = [];
     const lines = src.split('\n');
-    const at = (n) => out.push({ line: n.loc.start.line, text: lines[n.loc.start.line - 1].trim() });
-    const isConsoleCall = (n) => (n.type === 'CallExpression' || n.type === 'OptionalCallExpression')
-        && (n.callee.type === 'MemberExpression' || n.callee.type === 'OptionalMemberExpression') && !n.callee.computed
-        && n.callee.object.type === 'Identifier' && n.callee.object.name === 'console';
-    let catches = 0;
+    const program = ast(src).program;
+    const up = parentsOf(program);
+    const seen = new Set(), entered = new Set(), widened = new Set();
+    const at = (n, shape) => {
+        if (seen.has(n)) return;
+        seen.add(n);
+        found.push({ line: n.loc.start.line, text: lines[n.loc.start.line - 1].trim(), shape });
+    };
+    const isCall = (n) => n.type === 'CallExpression' || n.type === 'OptionalCallExpression';
+    const isMember = (n) => n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression';
+    const propOf = (n) => (!n.computed && n.property.type === 'Identifier' ? n.property.name : n.computed && n.property.type === 'StringLiteral' ? n.property.value : null);
+    const isConsoleCall = (n) => isCall(n) && isMember(n.callee) && n.callee.object.type === 'Identifier' && n.callee.object.name === 'console';
+    const takesMessage = (p) => p.type === 'ObjectPattern' && p.properties.some((q) => q.type !== 'RestElement' && keyName(q) === 'message');
+    // The function an argument is: written there, or named and defined in this file (a const's — a useCallback's too — or a
+    // function declaration's); null for any other, or one with no param.
+    const fnOf = (a) => {
+        if (!a) return null;
+        let f = a;
+        if (a.type === 'Identifier') {
+            const list = binderOf(up, a)?.body;
+            f = (Array.isArray(list) ? list : []).map((s) => (s.type.startsWith('Export') && s.declaration) || s)
+                .flatMap((s) => (s.type === 'VariableDeclaration' ? s.declarations : [s]))
+                .find((d) => d.id && d.id.type === 'Identifier' && d.id.name === a.name);
+            if (f?.type === 'VariableDeclarator') f = f.init;
+            if (f?.type === 'CallExpression') f = f.arguments[0];
+        }
+        return f && FUNCS.has(f.type) && f.params.length > 0 ? f : null;
+    };
+    const scan = (body, names) => {
+        const own = new Set(names);   // the names that hold the caught error, where the walk stands
+        const is = (n) => !!n && (n.type === 'Identifier' ? own.has(n.name)
+            : n.type === 'LogicalExpression' ? (n.operator !== '&&' && is(n.left)) || is(n.right)
+            : n.type === 'ConditionalExpression' ? is(n.consequent) || is(n.alternate) : false);
+        const given = (to, n) => {   // `to = <the error>`, declared or assigned
+            if (takesMessage(to)) at(n, 'destructured');
+            if (to.type !== 'Identifier') return;
+            own.add(to.name);
+            // A name bound outside the handler carries it as far as its own binding: read there afterwards.
+            const binder = n.type === 'AssignmentExpression' ? binderOf(up, to) : null;
+            if (binder && binder !== body && binder.start <= body.start && binder.end >= body.end) after.push([binder, to.name]);
+        };
+        const look = (m) => {
+            if (isConsoleCall(m)) return;   // its arguments: a line no member sees
+            const again = m === body ? [] : scopeBindings(m).map((b) => b.name);
+            const held = again.filter((x) => own.has(x));
+            for (const x of again) own.delete(x);
+            if (isMember(m) && propOf(m) === 'message' && is(m.object)) at(m, 'message');
+            if (m.type === 'VariableDeclarator' && is(m.init)) given(m.id, m);
+            if (m.type === 'AssignmentExpression' && is(m.right)) { if (m.operator === '+=') at(m, '+'); else given(m.left, m); }
+            if (m.type === 'TemplateLiteral') for (const x of m.expressions) if (is(x)) at(x, 'template');
+            if (m.type === 'BinaryExpression' && m.operator === '+' && (is(m.left) || is(m.right))) at(m, '+');
+            if ((isCall(m) || m.type === 'NewExpression') && m.callee.type === 'Identifier' && (['String', 'Error'].includes(m.callee.name) || (m.type === 'NewExpression' && /Error$/.test(m.callee.name))) && is(m.arguments[0])) at(m, `${m.callee.name}()`);
+            if (isCall(m) && isMember(m.callee) && propOf(m.callee) === 'toString' && is(m.callee.object)) at(m, 'toString()');
+            if (isCall(m) && is(m.arguments[0]) && m.arguments.length > 1) {
+                const to = src.slice(m.callee.start, m.callee.end);
+                const fns = m.arguments.slice(1).map(fnOf);
+                if (HANDS_ON.has(to)) fns.forEach((f, i) => { if (f) enter(f.params[0], f.body); else at(m.arguments[i + 1], 'a callback not found'); });
+                if (fns.some(Boolean)) handed.push({ to, line: m.loc.start.line });
+            }
+            const called = isCall(m) && m.callee.type === 'Identifier' && m.arguments.some(is) ? fnOf(m.callee) : null;
+            if (called) m.arguments.forEach((a, i) => { if (is(a) && called.params[i]) enter(called.params[i], called.body); });
+            for (const k of kids(m)) look(k);
+            for (const x of again) if (held.includes(x)) own.add(x); else own.delete(x);
+        };
+        look(body);
+    };
+    const enter = (param, body) => {
+        if (entered.has(param)) return;
+        entered.add(param);
+        if (takesMessage(param)) at(param, 'destructured');
+        const p = param.type === 'AssignmentPattern' ? param.left : param;
+        scan(body, p.type === 'Identifier' ? [p.name] : []);
+    };
     const walk = (n) => {
-        if (n.type === 'CatchClause' && n.param) {
-            catches++;
-            const names = new Set(patternNames(n.param));
-            if (n.param.type === 'ObjectPattern' && n.param.properties.some((q) => q.type !== 'RestElement' && keyName(q) === 'message')) at(n.param);
-            const look = (m, hidden) => {
-                if (isConsoleCall(m)) { look(m.callee, hidden); return; }   // its arguments: a line no member sees
-                const again = m === n.body ? [] : scopeBindings(m).map((b) => b.name).filter((x) => names.has(x));
-                const now = again.length ? new Set([...hidden, ...again]) : hidden;
-                if ((m.type === 'MemberExpression' || m.type === 'OptionalMemberExpression') && !m.computed && m.property.type === 'Identifier'
-                    && m.property.name === 'message' && m.object.type === 'Identifier' && names.has(m.object.name) && !now.has(m.object.name)) at(m);
-                for (const k of kids(m)) look(k, now);
-            };
-            look(n.body, new Set());
+        if (n.type === 'CatchClause' && n.param) enter(n.param, n.body);
+        if (isCall(n) && isMember(n.callee)) {
+            const f = fnOf(propOf(n.callee) === 'catch' ? n.arguments[0] : propOf(n.callee) === 'then' ? n.arguments[1] : null);
+            if (f) enter(f.params[0], f.body);
         }
         for (const k of kids(n)) walk(k);
     };
-    walk(ast(src).program);
-    return { catches, found: out };
+    walk(program);
+    while (after.length) {   // each outer name once, over its own binding
+        const [binder, name] = after.pop();
+        const key = `${binder.type} ${binder.start} ${name}`;
+        if (!widened.has(key)) { widened.add(key); scan(binder, [name]); }
+    }
+    return { handlers: entered.size, found: found.sort((a, b) => a.line - b.line), handed };
 }
 
-test('(iv) in the files the sweep owns, no catch says its raw `.message` — failureWords(e) — unless named; a console line is exempt', () => {
-    const found = [];
-    let catches = 0;
-    // Moved floor (§0.249, the review's fixes G — finding 11): 187 catch clauses over the 54 files of MESSAGE_SCANNED,
-    // measured after every other fix landed (it was 35 over Part 8's files; Part 12 added 16 files and the floor stayed,
-    // so the scan could lose four-fifths of what it reads — the catches inside JSX handlers, an exported function's —
-    // and stay green). Fewer means the scan lost its shape, or a Part took catches out: say so here. The list is held
-    // too: cut short, or padded with a file named twice, it would read less with nothing said. 188 since the review's
-    // fixes, round 2 (§0.249, G2), re-measured after every round 2 fix: the invitation import's roster read again (I2)
-    // says its failure through a catch of its own (failureWords(e)). Re-measured after every round 3 fix (§0.249, G3):
-    // still 188 over the 54 files. Re-measured after every round 4 fix (§0.249, G4): still 188 over the 54 files.
-    assert.ok(MESSAGE_SCANNED.length >= 55 && MESSAGE_SCANNED.includes('src/App.jsx') && MESSAGE_SCANNED.includes('src/components/rails/TaskRail.jsx'),
-        `the files the sweep cleaned (${MESSAGE_SCANNED.length}) — fewer means the list was cut short`);
-    assert.equal(new Set(CLEANED).size, CLEANED.length, 'CLEANED names each file once');
-    for (const f of MESSAGE_SCANNED) { const r = caughtMessagesOf(read(f)); catches += r.catches; for (const x of r.found) found.push({ file: f, ...x }); }
-    // 187 since AI scoring batch 2B: "Score all deals" and its catch were taken out (PipelineTab.jsx; Jeff, 17 Nov, Q4).
-    // 188 since §0.287 (23 Nov): re-measured — one catch added since AI scoring batch 2B; at 187 a catch deleted passed.
-    // 189 since §0.291: re-measured — saveBlock's own catch (a block's send that threw keeps the body it sent, and throws on).
-    // 187 since §0.294: the quotes', price book's and library's loads' catches are the one loader's, its file scanned too.
-    assert.ok(catches >= 187, `the scan sees the catch clauses (${catches}) — fewer means it lost its shape`);
+test('(iv) under src/, no caught failure is said in its raw words — failureWords(e) — unless named; a console line is exempt (§0.411: every source, SWEPT)', () => {
+    const found = [], handed = [];
+    let handlers = 0;
+    // Moved floor (§0.411): 269 handlers over all of src/, measured after the panels' part — the catch clauses with a param, the
+    // promise handlers, settingsSaid's callbacks and the functions of a file its caught errors are handed to (it was
+    // 187 catch clauses over the 55 files the sweep had cleaned). Fewer
+    // means the scan lost its shape, or a change took handlers out: say so here, and in refusal-sweep's G4.
+    for (const f of SWEPT) {
+        const r = caughtMessagesOf(read(f));
+        handlers += r.handlers;
+        for (const x of r.found) found.push({ file: f, ...x });
+        for (const x of r.handed) handed.push({ file: f, ...x });
+    }
+    assert.ok(handlers >= 269, `the scan sees the handlers of caught failures (${handlers}) — fewer means it lost its shape`);
     const named = (x) => CAUGHT_MESSAGES.some((b) => b.file === x.file && b.text === x.text);
     const unnamed = found.filter((x) => !named(x));
-    assert.deepEqual(unnamed, [], `a caught failure said in its raw words — "Failed to fetch", "Unexpected token '<'" — say failureWords(e) (src/utils/refusalWords.js), or name it in CAUGHT_MESSAGES:\n${unnamed.map((x) => `  ${x.file}:${x.line} ${x.text}`).join('\n')}`);
+    assert.deepEqual(unnamed, [], `a caught failure said in its raw words — "Failed to fetch", "Unexpected token '<'" — say failureWords(e) (src/utils/refusalWords.js), or name it in CAUGHT_MESSAGES:\n${unnamed.map((x) => `  ${x.file}:${x.line} [${x.shape}] ${x.text}`).join('\n')}`);
     const stale = CAUGHT_MESSAGES.filter((b) => !found.some((x) => x.file === b.file && x.text === b.text));
     assert.deepEqual(stale, [], 'a named read that is gone — take its name out');
-    for (const b of CAUGHT_MESSAGES) assert.ok(MESSAGE_SCANNED.includes(b.file) && b.why.length > 10, `${b.file}: a scanned file, with a reason`);
+    for (const b of CAUGHT_MESSAGES) assert.ok(SWEPT.includes(b.file) && b.why.length > 10, `${b.file}: a source under src/, with a reason`);
+    // A helper given the caught error and a callback hands it on: the callback is read only where the helper is in HANDS_ON.
+    assert.deepEqual(handed.filter((x) => !HANDS_ON.has(x.to)), [], 'a call that takes the caught error and a callback — read what it hands the callback: name it in HANDS_ON');
+    assert.deepEqual([...HANDS_ON].filter((to) => !handed.some((x) => x.to === to)), [], 'a named helper no source hands an error to — take its name out');
 });
 
 test('(iv) self-test: the scan catches each shape a catch said its raw words in, passes failureWords and a console line', () => {
@@ -906,6 +1110,88 @@ test('(iv) self-test: the scan catches each shape a catch said its raw words in,
     assert.equal(at(`async function a() { try { await f(); } catch (e) { console.warn(e.message); setError(e.message); } }`).length, 1, 'the screen\'s read, not the console\'s');
     // An inner catch of the same name is its own: one read each, never counted twice.
     assert.equal(at(`async function a() { try { await f(); } catch (e) { try { g(); } catch (e) { say(e.message); } } }`).length, 1, 'the inner catch\'s read once');
+});
+
+test('(iv) self-test (§0.411): the scan catches the raw words by every other road — another name, String(), a template, a sum, a promise\'s handler, settingsSaid\'s callback', () => {
+    const shapes = (s) => caughtMessagesOf(s).found.map((x) => x.shape);
+    const inCatch = (body) => shapes(`async function a() { try { await f(); } catch (e) { ${body} } }`);
+    const CAUGHT = {
+        'an alias': ['const err = e; say(err.message);', 'message'],
+        'an alias with a fallback': ['const err = e || {}; say(err.message);', 'message'],
+        'an alias by a condition': ['const err = e instanceof Error ? e : null; say(err.message);', 'message'],
+        'an alias of an alias': ['const x = e; const y = x; say(y.message);', 'message'],
+        'given to a name inside the catch': ['let last; last = e; say(last.message);', 'message'],
+        'a computed key': ["say(e['message']);", 'message'],
+        'destructured in the body': ['const { message } = e; say(message);', 'destructured'],
+        'destructured under another name': ['const { message: m } = e; say(m);', 'destructured'],
+        'destructured into a name that stands': ['let message; ({ message } = e); say(message);', 'destructured'],
+        'String()': ['say(String(e));', 'String()'],
+        'toString()': ['say(e.toString());', 'toString()'],
+        'an Error made of it': ['throw new Error(e);', 'Error()'],
+        'a template': ['say(`Not saved: ${e}`);', 'template'],
+        'a sum': ["say('Not saved: ' + e);", '+'],
+        'a sum, the error first': ["say(e + '.');", '+'],
+        'added to the words': ["let w = ''; w += e; say(w);", '+'],
+        'settingsSaid\'s callback': ['say(settingsSaid(e, (x) => `Team not deleted: ${x.message}`));', 'message'],
+        'settingsSaid\'s callback under the same name': ['say(settingsSaid(e, (e) => `Team not deleted: ${e.message}`));', 'message'],
+        'an error of another kind made of it': ['throw new TypeError(e);', 'TypeError()'],
+        'settingsSaid\'s callback, by its name': ['const notSaid = (x) => `Not saved: ${x.message}`; say(settingsSaid(e, notSaid));', 'message'],
+        'settingsSaid\'s callback, a name the file does not define': ['say(settingsSaid(e, props.notSaid));', 'a callback not found'],
+        'a function of the file': ['const fail = (err) => setError(err.message); fail(e);', 'message'],
+        'a function of the file, the error its second': ['say(wordsBy("Team", e)); function wordsBy(what, err) { return `${what}: ${err}`; }', 'template'],
+        'a function of the file through another': ['const words = (y) => String(y); const fail = (x) => setError(words(x)); fail(e);', 'String()'],
+        'a function of the file, a useCallback': ['const fail = useCallback((err) => setError(err.message), []); fail(e);', 'message'],
+        'settingsSaid\'s callback, String()': ['say(settingsSaid(e, (x) => String(x)));', 'String()'],
+    };
+    for (const [what, [body, shape]] of Object.entries(CAUGHT)) assert.deepEqual(inCatch(body), [shape], `caught: ${what}`);
+    assert.deepEqual(shapes('f().catch((err) => setError(err.message));'), ['message'], 'a .catch handler');
+    assert.deepEqual(shapes('f().catch(function (err) { setError(err.message); });'), ['message'], 'a .catch handler, a function');
+    assert.deepEqual(shapes('f().then(ok, (err) => setError(err.message));'), ['message'], 'a .then\'s second argument');
+    assert.deepEqual(shapes('f().catch(({ message }) => setError(message));'), ['destructured'], 'a handler that destructures it');
+    for (const by of ['f().catch(fail);', 'f().then(ok, fail);']) {
+        assert.deepEqual(shapes(`const fail = (err) => setError(err.message); ${by}`), ['message'], `a handler by its name: ${by}`);
+        assert.deepEqual(shapes(`export function fail(err) { setError(err.message); } ${by}`), ['message'], `an exported function: ${by}`);
+    }
+    // On the shipped files: each function that says a caught error for its file, its plain words taken out.
+    for (const [f, from, to] of [
+        ['src/Tabs/settings/company/CompanyCalendarDetail.jsx', '`Failed to sync — ${failureWords(e)}`', '`Failed to sync — ${e.message}`'],
+        ['src/Tabs/ReportsTab.jsx', '`Schedule not saved — ${failureWords(e)}`', '`Schedule not saved — ${e.message}`'],
+        ['src/Tabs/settings/people/UsersDetail.jsx', '`${notWords}${failureWords(err)}`', '`${notWords}${err.message}`'],
+    ]) {
+        const src = read(f);
+        assert.equal(src.split(from).length, 2, `${f}: ${from}`);
+        assert.deepEqual(shapes(src.replace(from, () => to)), ['message'], `REGRESSION: ${f}: its helper says the raw words and passed`);
+    }
+    // Given to a name of the function's own, and said after the catch.
+    assert.deepEqual(shapes('async function a() { let failed = null; try { await f(); } catch (e) { failed = e; } if (failed) say(failed.message); }'), ['message'], 'kept, and said after the catch');
+    const PASSES = {
+        'failureWords': 'say(failureWords(e));',
+        'failureWords of an alias': 'const err = e; say(`Not saved: ${failureWords(err)}`);',
+        'settingsSaid alone': 'say(settingsSaid(e));',
+        'settingsSaid\'s callback in failureWords': 'say(settingsSaid(e, (x) => `Team not deleted: ${failureWords(x)}`));',
+        'a function of the file that says plain words': 'const fail = (err) => setError(failureWords(err)); fail(e);',
+        'a function of the file not given the error': 'const say2 = (row) => say(row.message); say2(data);',
+        'a function of the file given it elsewhere': 'const both = (row, err) => say(row.message, failureWords(err)); both(data, e);',
+        'its other fields': 'const unknown = e.unknown === true; if (e?.landed) readAgain(id); throw e;',
+        'a name bound again by a callback': 'list.map((e) => e.message);',
+        'an alias bound again by a callback': 'const err = e; list.map((err) => err.message); say(failureWords(err));',
+        'an alias of a block, its name another\'s outside': '{ const row = e; note(failureWords(row)); } say(row.message);',
+        'a sum of numbers': 'say(1 + n);',
+        'a template of the plain words': 'const words = failureWords(e); say(`Not saved: ${words}`);',
+        'a console sum': "console.warn('x: ' + e, String(e), `${e}`);",
+    };
+    for (const [what, body] of Object.entries(PASSES)) assert.deepEqual(inCatch(body), [], `passes: ${what}`);
+    assert.deepEqual(shapes("f().catch((err) => console.warn('x', err.message));"), [], 'a handler\'s console line (App.jsx addAudit)');
+    assert.deepEqual(shapes('f().then((row) => say(row.message), () => say(null));'), [], 'a .then\'s first argument is no failure');
+    assert.deepEqual(shapes('async function a() { let failed = null; try { await f(); } catch (e) { failed = e; } if (failed) say(failureWords(failed)); }'), [], 'kept, and said in plain words');
+    // A helper that takes the error and a callback is named, or fails: the callback of one not in HANDS_ON is not read.
+    const handed = (body) => caughtMessagesOf(`async function a() { try { await f(); } catch (e) { ${body} } }`).handed.map((x) => x.to);
+    assert.deepEqual(handed('say(wordsBy(e, (x) => x.message));'), ['wordsBy'], 'another helper of the shape is seen');
+    assert.deepEqual(handed('say(shell.wordsBy(e, 1, (x) => x.message));'), ['shell.wordsBy'], 'a member\'s too');
+    assert.deepEqual(handed('const w = (x) => x.message; say(wordsBy(e, w));'), ['wordsBy'], 'its callback by a name');
+    assert.deepEqual(handed('later(e, () => go()); say(wordsBy(x, (y) => y));'), [], 'a callback that takes nothing, or a call not given the error, hands on none');
+    // Each handler counted once.
+    assert.equal(caughtMessagesOf('async function a() { try { await f(); } catch (e) { say(settingsSaid(e, (x) => failureWords(x))); } } f().catch((e) => 1).then(ok, (e) => 2); try { g(); } catch { h(); }').handlers, 4, 'a catch, a callback, two promise handlers; a catch with no param is none');
 });
 
 // ── The words (src/utils/refusalWords.js) — RUN ─────────────────────────────────────────────────────────────────
@@ -1351,14 +1637,14 @@ test('5b: the backup schedule is never saved from defaults never read; a save se
         // beside (setSchedField) and the notes read again from the schedule saved (setScheduleNotes).
         const make = new Function('schedSaving', 'scheduleRead', 'schedule', 'editSched', 'setSchedSaving', 'setSchedError', 'setSchedSaved',
             'setSchedule', 'setEditSched', 'setSchedDirty', 'dbFetch', 'readRefusal', 'failureWords', 'scheduleChanges', 'setTimeout',
-            'writeRefusalOf', 'refusalError', 'thrownSaid', 'setSchedField', 'scheduleRefusal', 'setScheduleNotes', 'readSchedule',
+            'writeRefusalOf', 'refusalError', 'thrownSaid', 'setSchedField', 'scheduleRefusal', 'setScheduleNotes', 'readSchedule', 'unknownOf', 'noteToGuard',
             `${fnText}\nreturn handleSaveSchedule;`);
         const defaults = { frequency: 'Daily', weekday: null, timeUtc: '03:00', retentionDays: 30, notifyOnFailure: '', saved: false };
         const go = make(false, wasRead, wasRead ? stored : defaults, edited, () => {}, (v) => did.schedError.push(v), () => {},
             (v) => did.schedule.push(v), (v) => did.editSched.push(v), (v) => did.dirty.push(v),
             async (url, opts) => { did.sent.push([url, opts.method, opts.body]); if (answer instanceof Error) throw answer; return answer; },
             readRefusal, failureWords, scheduleChanges, () => {}, writeRefusalOf, refusalError, thrownSaid,
-            (v) => did.schedField.push(v), scheduleRefusal, (v) => did.notes.push(v), readSchedule);
+            (v) => did.schedField.push(v), scheduleRefusal, (v) => did.notes.push(v), readSchedule, unknownOf, () => {});
         await go();
         return did;
     };

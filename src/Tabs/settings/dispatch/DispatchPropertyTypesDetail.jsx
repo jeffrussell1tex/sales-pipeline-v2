@@ -13,10 +13,11 @@
 // 'government' or every existing row stops resolving. Labels are free to change.
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { readRefusal, failureWords } from '../../../utils/refusalWords.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { propertyTypesOf } from '../../../utils/propertyTypes.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
@@ -103,10 +104,12 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
     const [saving, setSaving] = useState(false);
     const [error,  setError]  = useState('');
     const [newLabel, setNewLabel] = useState('');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!newLabel.trim());
     const [customers, setCustomers] = useState([]);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     // Usage counts come from the customer records, so a type cannot be removed
     // out from under rows that still reference it. Until they are read no Remove is offered; a read that failed says
@@ -176,7 +179,7 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
             // Refused because another save landed first: AdminView puts the latest in a fresh panel and says so (state
             // §0.226 — J-B5). When the latest could not be read, the words below say why and the draft stays.
             if (err.stale && await panelStale(err)) throw err;
-            setError(failureWords(err));   // putSettings' words pass through; never a raw e.message (§0.247)
+            setError(settingsSaid(err));   // putSettings' words pass through; never a raw e.message (§0.247)
             throw err;
         } finally {
             setSaving(false);
@@ -188,8 +191,8 @@ export const DispatchPropertyTypesDetail = ({ settings, setSettings, onBack, set
         <CategoryDetailChrome error={error} crumb="Property types" category="Dispatch" title="Property types"
             subtitle="What kind of premises a service customer is — used to filter the Dispatch customer list and shown on the customer record."
             onBack={onBack} dirty={dirty}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} disablePrimary={saving}
-            onCancel={() => { setTypes(JSON.parse(JSON.stringify(seeded))); setDirty(false); setError(''); }}>
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving} disablePrimary={saving}
+            onCancel={() => { setTypes(JSON.parse(JSON.stringify(seeded))); setDirty(false); setError(keptAfterCancel); setNewLabel(''); reopen(); }}>
 
             <CSectionCard title="Property types"
                 desc="Rename freely. The id is stored on every customer record, so it is fixed once created.">

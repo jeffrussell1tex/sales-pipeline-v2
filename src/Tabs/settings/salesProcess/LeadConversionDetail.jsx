@@ -1,12 +1,14 @@
 // settings/salesProcess/LeadConversionDetail.jsx
 import React, { useState } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { useTyped } from '../shared/useTyped.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T, eb } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { Held } from '../shared/Held.jsx';
 import { benchmarkRowsOf, benchmarkSourceKey, benchmarksRefused } from '../../../utils/settingsNumbers.js';
 
 const DEFAULT_LEAD_CONV_BENCHMARKS = [
@@ -22,16 +24,21 @@ const DEFAULT_LEAD_CONV_BENCHMARKS = [
     { source: '_default',            good: 20, avg: 10, poor: 10 },
 ];
 
-export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, settingsSaveRef }) => {
+// `onDirty`: the page's title says its unsaved changes; the draft and its buttons are here (state §0.411).
+export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, settingsSaveRef, onDirty }) => {
     // A stored value of another shape is read as none, a row with no source left out: either stopped the page (state §0.409).
     const saved = Array.isArray(settings?.leadConvBenchmarks) ? benchmarkRowsOf(settings.leadConvBenchmarks) : null;
-    const [rows, setRows] = useState(() => JSON.parse(JSON.stringify(saved || DEFAULT_LEAD_CONV_BENCHMARKS)));
+    const seed = () => JSON.parse(JSON.stringify(saved || DEFAULT_LEAD_CONV_BENCHMARKS));
+    const [rows, setRows] = useState(seed);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     const [saved2, setSaved2] = useState(false);
     // Unsaved edits (state §0.170): the leave guard asks before they are lost.
     const [dirty, setDirty] = useState(false);
     const [newSource, setNewSource] = useState('');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!newSource.trim());
+    React.useEffect(() => { onDirty?.(dirty); }, [dirty]);
     const [listed, setListed] = useState('');   // the source an Add found in the list already
     // The page's own refusal goes once its rows change (state §0.409): typed, removed or reset. The server's words, or that a
     // save may have landed, stay.
@@ -59,7 +66,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
 
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         // As the server asks them (state §0.409): refused here, nothing sent — thrown, so the leave guard keeps the edits.
         const refused = benchmarksRefused(rows, settings?.leadConvBenchmarks)?.error;
@@ -84,7 +91,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
             if (e.stale && await panelStale(e)) throw e;
             // The banner above the table is where the user is looking (§18b32);
             // a console.error here was the only report of a refused save.
-            setSaveError(e.message || 'Save failed.');
+            setSaveError(settingsSaid(e));
             // Rethrown (state §0.170): the leave guard's "Save and continue" runs
             // this too, and only a throw keeps it from moving on. `finally` clears the spinner.
             throw e;
@@ -92,6 +99,8 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
             setSaving(false);
         }
     });
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => { setRows(seed()); setDirty(false); setSaveError(keptAfterCancel); setNewSource(''); setListed(''); reopen(); };
     // Hand the leave guard this panel's unsaved state and its save (state §0.170).
     React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
     useRegisterSave(settingsSaveRef, dirty, handleSave);
@@ -112,6 +121,7 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
                     {saveError}
                 </div>
             )}
+            <Held saving={saving}>
             <div style={{ fontSize: 13, color: T.inkMid, marginBottom: 16, lineHeight: 1.55, fontFamily: T.sans }}>
                 These thresholds drive the colour coding in <strong>Reports → Leads → Source ROI</strong>.
                 Each source shows <span style={{ color: T.ok, fontWeight: 700 }}>green</span> when conversion rate ≥ Good,{' '}
@@ -207,28 +217,34 @@ export const LeadConvBenchmarks = ({ settings, setSettings, setSettingsDirty, se
                     style={{ padding: '7px 14px', fontSize: 12, fontWeight: 600, background: 'transparent', color: T.inkMid, border: `1px solid ${T.border}`, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
                     Reset to defaults
                 </button>
-                <button onClick={handleSave} disabled={saving}
-                    style={{ padding: '7px 16px', fontSize: 12, fontWeight: 600, background: saving ? T.borderStrong : T.ink, color: T.surface, border: 'none', borderRadius: T.r, cursor: saving ? 'default' : 'pointer', fontFamily: T.sans }}>
+                <button onClick={handleCancel}
+                    style={{ padding: '7px 14px', fontSize: 12, fontWeight: 600, background: T.surface, color: T.ink, border: `1px solid ${T.borderStrong}`, borderRadius: T.r, cursor: 'pointer', fontFamily: T.sans }}>
+                    Cancel
+                </button>
+                <button onClick={handleSave} disabled={!dirty || saving}
+                    style={{ padding: '7px 16px', fontSize: 12, fontWeight: 600, background: !dirty || saving ? T.borderStrong : T.ink, color: T.surface, border: 'none', borderRadius: T.r, cursor: !dirty || saving ? 'default' : 'pointer', fontFamily: T.sans }}>
                     {saving ? 'Saving…' : 'Save benchmarks'}
                 </button>
             </div>
+            </Held>
         </div>
     );
 };
 
 export const LeadConversionDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
+    const [unsaved, setUnsaved] = useState(false);
     return (
         <CategoryDetailChrome
             crumb="Lead conversion benchmarks" title="Lead conversion benchmarks"
             subtitle="Good / average / poor conversion rate targets by lead source"
             statusDetail="8 sources configured"
-            onBack={onBack} dirty={false}
+            onBack={onBack} dirty={unsaved}
             rightActions={<></>}
         >
             <div style={{ display:'grid', gridTemplateColumns:'1fr 380px', gap:20 }}>
                 <div>
                     <CSectionCard title="Conversion targets" description="Set lead→opportunity conversion thresholds per source. Reps see colored badges on lead queues; managers see variance in Sales Manager dashboards.">
-                        <LeadConvBenchmarks settings={settings} setSettings={setSettings} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef}/>
+                        <LeadConvBenchmarks settings={settings} setSettings={setSettings} setSettingsDirty={setSettingsDirty} settingsSaveRef={settingsSaveRef} onDirty={setUnsaved}/>
                     </CSectionCard>
                 </div>
                 <div>

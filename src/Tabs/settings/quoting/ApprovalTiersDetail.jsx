@@ -19,11 +19,12 @@
 import React, { useState } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { readRefusal, failureWords } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { QPill } from './shared.jsx';
@@ -101,7 +102,7 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
     const [trialDiscount, setTrialDiscount] = useState(18);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     // Who may be named: the org's active Admins and Managers. A name a tier already
     // holds that is no longer one stays listed and marked — the server refuses it.
@@ -141,7 +142,8 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
 
     const handleCancel = () => {
         setTiers(JSON.parse(JSON.stringify(savedTiers))); setMode(savedMode); setNeedsChoice(new Set());
-        setDirty(false); setSaveError('');
+        setDirty(false); setSaveError(keptAfterCancel); reopen();   // the saved values, and their tokens (state §0.411)
+        setEditingField(null); setEditingVal('');
     };
     const handleSave = once(async () => {
         if (mode === 'person' && tiers.some(t => needsChoice.has(t.id) && !t.approverUserId)) {
@@ -168,9 +170,9 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
             // Refused because another save landed first: AdminView puts the latest in a fresh panel and says so (state
             // §0.226 — J-B5). When the latest could not be read, the words below say why and the draft stays.
             if (e.stale && await panelStale(e)) throw e;
-            // Keep the panel dirty: the change was not saved (a 400 names why), or may not have been (state §0.264). putSettings' words pass through
-            // failureWords; a failure of its own says plain words, never a raw e.message (§0.247).
-            setSaveError(failureWords(e));
+            // Keep the panel dirty: the change was not saved (a 400 names why), or may not have been (state §0.264). putSettings' words are said
+            // as they are; a failure of its own in plain words, never a raw e.message (§0.247; settingsSaid).
+            setSaveError(settingsSaid(e));
             // Clear the spinner, then rethrow: the leave guard's "Save and
             // continue" runs this too, and only a throw keeps it from moving on.
             setSaving(false);
@@ -184,8 +186,10 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
 
     // ── Tier kebab and inline edits ──────────────────────────
     const [openTierMenu, setOpenTierMenu] = useState(null);
-    const [editingField, setEditingField] = useState(null);   // { idx, field }
+    const [editingField, setEditingField] = useState(null);   // { idx, field, was }
     const [editingVal,   setEditingVal]   = useState('');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!editingField && editingVal !== editingField.was);
     React.useEffect(() => {
         if (openTierMenu === null) return;
         const h = () => setOpenTierMenu(null);
@@ -194,7 +198,7 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
     }, [openTierMenu]);
     // Escape closes a tier's ⋯ menu, the one on top only (state §0.232).
     useLocalLayer(openTierMenu !== null, { onClose: () => setOpenTierMenu(null) });
-    const startEdit = (i, field, val) => { setEditingField({ idx: i, field }); setEditingVal(val); setOpenTierMenu(null); };
+    const startEdit = (i, field, val) => { setEditingField({ idx: i, field, was: val }); setEditingVal(val); setOpenTierMenu(null); };
     const commitFieldEdit = (i, field, val) => {
         setTiers(prev => {
             const next = prev.map((t, ti) => {
@@ -263,7 +267,7 @@ export const ApprovalTiersDetail = ({ settings, setSettings, onBack, setSettings
             subtitle="Discount thresholds that need approval — and who approves each"
             statusDetail={`${tiers.length} tiers · ${modeWords}`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             <div style={{ display:'grid', gridTemplateColumns:'1fr 360px', gap:20 }}>
                 {/* ── LEFT COLUMN ─────────────────────────────────── */}

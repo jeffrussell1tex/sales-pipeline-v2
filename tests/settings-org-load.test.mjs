@@ -436,13 +436,13 @@ test('App loads the active org, and ends unsaved Settings edits on a switch', ()
     assert.ok(appSrc.includes('} = useSettings({ reportLoad });'), 'the hook takes no org: it loads the one App names, and saves nothing (§0.170)');
     assert.ok(appSrc.includes('loadSettings(clerkUser, orgSwitched, organization?.id || null);'),
         'a load without its org loads nothing');
-    assert.ok(/useEffect\(\(\) => \{\s*setSettingsDirty\(false\);\s*settingsSaveRef\.current = null;\s*\}, \[activeOrgId\]\);/.test(appSrc),
+    assert.ok(/useEffect\(\(\) => \{\s*setSettingsDirty\(false\);\s*settingsSaveRef\.current = null;\s*(?:\/\/[^\n]*\s*)?settingsTypedRef\.current = false;\s*setShowNavGuard\(false\);\s*setNavGuardSaving\(false\);\s*setPendingNavTab\(null\);\s*\}, \[activeOrgId\]\);/.test(appSrc),
         "the leave guard's Save must not run the previous org's panel save after a switch");
     assert.ok(/\n        settingsOrgId,\s/.test(appSrc.slice(appSrc.indexOf('const appContextValue'))), 'the context carries it to Settings and Sales Manager');
 });
 
 test("the Sales Manager tiers and SPIFFs save only over the loaded org's settings", () => {
-    assert.ok(/const saveExtra = async \(patch, label\) => \{\s*if \(!settingsLoaded\) \{/.test(mgrSrc),
+    assert.ok(/const saveExtra = async \(patch, label\) => \{\s*const card = [^\n]*;\s*if \(!settingsLoaded\) \{/.test(mgrSrc),
         'the patch is built from the settings on screen — the defaults until the load succeeds');
     // The saves are the page's since §0.170 (its drafts outlive the sub-tabs).
     assert.ok(mgrSrc.includes('const settingsLoaded = !!activeOrgId && settingsOrgId === activeOrgId;'));

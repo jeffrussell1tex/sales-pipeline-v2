@@ -8,7 +8,7 @@ import { revsAfter, listChanged } from '../../../utils/settingsRevs.js';
 // A stale refusal whose latest list already holds what was sent is an earlier press that landed (state §0.265).
 import { listHolds } from '../../../utils/settingsRevs.js';
 // Only the server's own refusal is "not"; any other answer may have written (state §0.264, the unknown-save rule, Part 5).
-import { maybeSaid } from '../../../utils/refusalWords.js';
+import { maybeSaid, thrownSaid, failureWords } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
 import { UserAvatar } from '../shared/ui.jsx';
 // The owner a territory holds that the select's list leaves out, drawn as itself and disabled, and what an Assign owner
@@ -185,7 +185,7 @@ const TerritoryModal = ({ mode, territory, settings, setSettings, onStale, onClo
             }));
             onClose();
         } catch(e) {
-            setErr(e.message || 'Save failed.');
+            setErr(thrownSaid(e, 'The territory'));
         } finally { setSaving(false); }
     };
 
@@ -374,7 +374,7 @@ export const TerritoriesDetail = ({ settings, setSettings, onBack }) => {
                 }
                 // Only the server's own refusal is "not deleted"; any other answer is putSettings' may-have sentence, the
                 // territory left on the list and no rep sent (state §0.264, the unknown-save rule, Part 5).
-                if (!gone) { setDeleteErr(settingsSaid(e, (x) => `Territory not deleted — ${x.message}`)); return; }
+                if (!gone) { setDeleteErr(settingsSaid(e, (x) => `Territory not deleted — ${failureWords(x)}`)); return; }
             }
             if (!gone) setSettings(prev => ({ ...prev, territories: updatedTerritories, revs: revsAfter(prev.revs, answer?.revs) }));
             // The territory is gone; now the rep rows. One that did not update is

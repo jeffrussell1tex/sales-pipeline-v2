@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
 import { putSettings, settingsSaid } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
+import { useTyped } from '../shared/useTyped.js';
 import { STILL_SAVING } from '../../../utils/settingsRevs.js';
 import { readRefusal, failureWords, maybeSaid } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
@@ -151,6 +152,9 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
     const [formMonth, setFormMonth] = useState(String(now.getMonth()));
     const [formDay,   setFormDay]   = useState(String(now.getDate()));
     const [formName,  setFormName]  = useState('');
+    // Text typed and not saved: the leave guards ask about it (state §0.411).
+    const dayWas = useRef(formDay);   // the day the form opened with
+    useTyped(showForm && (!!formName.trim() || formDay !== dayWas.current));
     const [formError, setFormError] = useState('');
     const [syncing, setSyncing]     = useState(false);
     const [syncMsg, setSyncMsg]     = useState('');
@@ -164,6 +168,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
         setSyncing(true);
         setSyncMsg('');
         const askedOrg = requestOrg();   // after an org switch its answer changes nothing (state §0.175)
+        let sent = false;   // the holidays not read: nothing was saved, so nothing may have been (state §0.411)
         try {
             const res  = await dbFetch(`/.netlify/functions/holidays?year=${year}`);
             // The ok check before the body (state §0.246): a 502's page said "Unexpected token '<'"; a refusal says the
@@ -185,6 +190,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
             // old bare dbFetch did not, and a rejected save still reported
             // "✓ Synced N federal holidays".
             const patch = { customHolidays: preserved, federalHolidays: fresh };
+            sent = true;
             try {
                 const answer = await putSettings(patch, opened);
                 setSettings(prev => ({ ...prev, ...patch }));   // the copy follows the save (state §0.375)
@@ -208,7 +214,8 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
             console.error('sync holidays error', err);
             // The house words, kept until its Close or the next Sync — never on a timer (state §0.246, Q11).
             // A save whose answer proved nothing says putSettings' may-have sentence as it is (state §0.264, Part 5).
-            setSyncMsg(settingsSaid(err, (e) => `Failed to sync — ${failureWords(e)}`));
+            const notSynced = (e) => `Failed to sync — ${failureWords(e)}`;
+            setSyncMsg(sent ? settingsSaid(err, notSynced) : notSynced(err));
         }
         setSyncing(false);
     };
@@ -220,7 +227,7 @@ export const CompanyCalendarDetail = ({ settings, setSettings, onBack }) => {
         return toDate(a.date) - toDate(b.date);
     });
 
-    const resetForm = () => { setFormName(''); setFormMonth(String(now.getMonth())); setFormDay('1'); setFormError(''); setShowForm(false); };
+    const resetForm = () => { setFormName(''); setFormMonth(String(now.getMonth())); setFormDay('1'); dayWas.current = '1'; setFormError(''); setShowForm(false); };
 
     const handleAddHoliday = async () => {
         if (!formName.trim()) { setFormError('Name is required.'); return; }

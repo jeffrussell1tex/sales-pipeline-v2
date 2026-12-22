@@ -6,7 +6,7 @@ import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { readRefusal, failureWords } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 import { licenseLevelsOf } from '../../../utils/licenseRank.js';
@@ -220,7 +220,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
     const [tmplMenu, setTmplMenu] = useState(null);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const selected = templates.find(t => t.id === selectedId);
 
@@ -229,7 +229,7 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
         // it from moving on. A save while the equipment list is unread could not carry the requirements' migration —
         // refused until a reload reads the list (state §0.247).
         if (equipError) { setSaveError(EQUIP_SAVE_REFUSED); throw new Error(EQUIP_SAVE_REFUSED); }
-        setSaving(true);
+        setSaving(true); setTmplMenu(null);   // drawn on the page, outside what is held (state §0.411)
         // A field still mid-edit ('' or '3.') must not reach the blob — the New
         // Job template picker and the preview panel both read these as numbers.
         const clean = templates.map(t => ({
@@ -251,8 +251,8 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
             if (e.stale && await panelStale(e)) throw e;
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
-            // flag here is what made a 403 look like success. putSettings' words pass through failureWords (§0.247).
-            setSaveError(failureWords(e));
+            // flag here is what made a 403 look like success. putSettings' words are said as they are (§0.247; settingsSaid).
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -348,8 +348,8 @@ export const DispatchJobTemplatesDetail = ({ settings, setSettings, onBack, setS
         <CategoryDetailChrome error={saveError || equipError} crumb="Job templates" category="Dispatch" title="Job templates"
             subtitle="When an opportunity moves to Closed Won, Accelerep can auto-create a Job using the template tied to the customer's type. Defaults pre-fill — dispatchers can still edit before scheduling."
             onBack={onBack} dirty={dirty}
-            onCancel={() => { setTemplates(JSON.parse(JSON.stringify(saved)).map(migrateTemplate).map(migrateAxes).map(t => (equipMigrated ? migrateEquipment(t, equipCategories, legacyEquipBlob) : t))); setSaveError(''); setDirty(false); }}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            onCancel={() => { setTemplates(JSON.parse(JSON.stringify(saved)).map(migrateTemplate).map(migrateAxes).map(t => (equipMigrated ? migrateEquipment(t, equipCategories, legacyEquipBlob) : t))); setSaveError(keptAfterCancel); setDirty(false); reopen(); }}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             extraActions={
                 <>
                     <button onClick={()=>{ const id='tmpl_'+Date.now(); setTemplates(p=>[...p,{id,name:'',ctypes:[],propertyTypes:[],crew:1,hrs:2,skills:[],minLicense:'',vehicleType:'',equipCategories:[],equipUnmatched:[],autojob:true,priority:'normal'}]); setSelectedId(id); setDirty(true); }} style={{ padding:'7px 14px', background:T.ink, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ New template</button>

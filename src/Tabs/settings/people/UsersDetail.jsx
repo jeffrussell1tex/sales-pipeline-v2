@@ -28,6 +28,9 @@ import { popoverPlacement } from '../../../utils/popoverPlacement.js';
 import { quarterFigures, usd, attainWords } from '../../../utils/quarterFigures.js';
 import { areRead, unreadWords } from '../../../utils/listLoads.js';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
+import { useGuardNote } from '../shared/useGuardNote.js';
+import { guardFailureOf } from '../shared/leaveGuard.js';
 // THE ROLE VALUES come from the one list the server checks (src/utils/roles.js,
 // re-exported by auth.mjs as APP_ROLES). This file carried its own copy of five,
 // which is how a role added on the server went missing here; the server refuses
@@ -158,7 +161,7 @@ const SectionCard = ({ title, description, headAction, children }) => (
     </div>
 );
 
-const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) => {
+const UsersInvitePage = ({ settings, onBack, onUsers: toUsers, askLeave, heldWords = '', onHeld }) => {
     const { setSettings } = useApp();
     const [rows, setRows] = useState([
         { id:1, email:'', role:'User', team:'', territory:'', valid:true, error:'' },
@@ -184,7 +187,17 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
     // Held by the People panel (state §0.266): the page opened again keeps it, with its words, until Settings → Users is
     // opened again and reads the roster afresh.
     const [held, setHeldHere] = useState(!!heldWords);
-    const setHeld = (words) => { setHeldHere(true); setError(words); if (onHeld) onHeld(words); };
+    const noteToGuard = useGuardNote();   // how a send ended, to a leave guard standing over the page (state §0.411)
+    const setHeld = (words) => { setHeldHere(true); setError(words); noteToGuard('unknown'); if (onHeld) onHeld(words); };
+    // An address typed and not sent is asked about before it is left (state §0.411, guide §18b225), and while Send is out in words
+    // of its own: left then, a refusal was seen nowhere. Not once Send is held, nor one on the roster: sent, or refused here. The
+    // way back a moment after "Sent!" is this page's alone, and drops nothing typed since.
+    const onRoster = new Set((settings.users || []).map(u => (u.email || '').toLowerCase()));
+    const typed = !held && rows.some(r => r.email.trim() && !onRoster.has(r.email.trim().toLowerCase()));
+    useTyped(saving ? 'sending' : typed);
+    const now = React.useRef(null);
+    useEffect(() => { now.current = { typed }; return () => { now.current = null; }; });
+    const onUsers = () => { if (now.current && !now.current.typed) toUsers(); };
 
     const allTeams  = [...new Set((settings.teams || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean))].sort();
     const allTerr   = [...new Set((settings.territories || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean))].sort();
@@ -218,6 +231,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
         if (invalid.length > 0) { setError(`Fix ${invalid.length} error${invalid.length > 1 ? 's' : ''} before sending.`); return; }
         setSaving(true); setError('');
         const askedOrg = requestOrg();   // cut by an org switch, it stops (state §0.175)
+        let went = false;   // some of them went out
         try {
             const invites = validated.map(r => ({ email:r.email.trim(), role:r.role||defaultRole, team:r.team, teamId: teamIdNamed(settings.teams, r.team), territory:r.territory, expiresInDays: expiry }));
             let resp;
@@ -230,6 +244,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             }
             const d = await resp.json().catch(() => ({}));
             if (!stillOrg(askedOrg)) return;   // and the last org's team list is never PUT into the new org
+            if (!d) { setHeld(maybeSaid('The invitations', 'sent', resp.ok ? 'Its answer could not be read.' : refusalWords(resp, d), true)); return; }   // a body of `null` proves nothing
             // Only the server's own refusal — a 4xx with a top-level `error` — proves none went out (state §0.264, the
             // unknown-save rule, Part 5) — or the 400 users.mjs answers when every row failed, each marked as never gone out
             // (`maybeSent: false`, state §0.406; Jeff, 15 Dec, Q50 A): each row says its reason, Send left usable. Any other
@@ -242,6 +257,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
                     const why = new Map(validated.map((r, i) => [r.id, failed[i].error]));   // one error a row, in the order sent
                     setRows(prev => prev.map(r => (why.has(r.id) ? { ...r, valid: false, error: why.get(r.id) } : r)));   // over the rows as they stand: one added meanwhile stays
                     setError('No invitations were sent — each row below says why.');
+                    noteToGuard(true);
                     return;
                 }
                 const rowsSaid = failed.length ? saying(failed) : refusalWords(resp, d);
@@ -268,6 +284,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
                 if (!stillOrg(askedOrg)) return;   // a roster read that failed after an org switch says nothing here
                 const teamed = invites.some(i => i.team) ? " They were not added to their teams' lists — add them on the Teams page." : '';
                 setNoticeWarn(!reread);
+                if (teamed) noteToGuard('partial');
                 setNotice(reread
                     ? `The invitations were sent. Its answer could not be read — the list of users was read again to show them.${teamed}`
                     : `The invitations were sent. Its answer could not be read.${teamed} The roster could not be read again — reload the page to see it: ${why}`);
@@ -276,6 +293,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             // The new rows join the roster on screen — the list showed none of
             // them until a reload (state §0.165).
             const sent = Array.isArray(d.invited) ? d.invited : [];
+            went = sent.length > 0;
             if (sent.length) setSettings(prev => {
                 const byId = new Map((prev.users || []).map(u => [u.id, u]));
                 sent.forEach(u => byId.set(u.id, { ...(byId.get(u.id) || {}), ...u }));
@@ -306,6 +324,7 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
             setTimeout(() => { if (!stillOrg(askedOrg)) return; setSaved(false); onUsers(); }, 1500);
         } catch(err) {
             if (!stillOrg(askedOrg)) return;   // a send that failed after an org switch says nothing here
+            noteToGuard(went ? 'partial' : true);
             setError(failureWords(err));
         } finally { setSaving(false); }
     };
@@ -315,14 +334,14 @@ const UsersInvitePage = ({ settings, onBack, onUsers, heldWords = '', onHeld }) 
 
     return (
         <div style={{ fontFamily:T.sans }}>
-            <PeopleCrumb onBack={onBack} onUsers={onUsers} leaf="Invite" />
+            <PeopleCrumb onBack={onBack} onUsers={() => askLeave(toUsers)} leaf="Invite" />
             <PeoplePageHeader
                 title="Invite users"
                 subtitle={`Send invitations to join the workspace. Clerk emails each invitee a link that lasts ${expiry} days.`}
                 statusDetail={readyCount > 0 ? `${readyCount} ready to send` : null}
                 statusState="read"
                 rightActions={<>
-                    <PeopleSecBtn onClick={onUsers}>Cancel</PeopleSecBtn>
+                    <PeopleSecBtn onClick={() => (saving ? askLeave(toUsers) : toUsers())}>Cancel</PeopleSecBtn>
                     <PeoplePriBtn onClick={handleSend} disabled={saving || held || readyCount === 0}>
                         {saving ? 'Sending…' : saved ? '✓ Sent!' : `Send ${readyCount > 0 ? readyCount : ''} invite${readyCount !== 1 ? 's' : ''}`}
                     </PeoplePriBtn>
@@ -1243,6 +1262,7 @@ const emailHint = (user, status) => (user.clerkUserId ? (user.email ? 'The addre
     : 'No sign-in is linked yet. This is the address they will sign in with.');
 const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, mfaByEmail, clerkById, mfaFailed, setSettingsDirty, settingsSaveRef }) => {
     const { setSettings, showConfirm, setMyProfile } = useApp();
+    const noteToGuard = useGuardNote();   // a pick the server refused is put back, nothing left unsaved: a guard over the page read "saved" (state §0.411)
     // The member as this page holds them (state §0.211): the roster's row it opened on, then the row as stored after
     // each save — what the title band, the crumb and "Save changes" read (OPEN_ITEMS §4.3, "after a save").
     const [user, setUser]     = useState(opened);
@@ -1595,7 +1615,7 @@ const UserProfilePage = ({ user: opened, settings, onBack, onUsers, onRemoved, m
                             Delete user
                         </button>
                     )}
-                    {dirty && <PeoplePriBtn onClick={() => handleSave().catch(() => {})} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}
+                    {dirty && <PeoplePriBtn onClick={() => handleSave().catch((e) => noteToGuard(guardFailureOf(e)))} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</PeoplePriBtn>}
                 </div>
             </div>
 
@@ -1933,7 +1953,7 @@ export const UsersDetail = ({ settings, onBack, askLeave = (go) => go(), setSett
     };
 
     // Sub-page router
-    if (peopleView === 'invite')   return <UsersInvitePage   settings={settings} onBack={onBack} onUsers={onUsers} heldWords={inviteHeld} onHeld={setInviteHeld}/>;
+    if (peopleView === 'invite')   return <UsersInvitePage   settings={settings} onBack={onBack} onUsers={onUsers} askLeave={askLeave} heldWords={inviteHeld} onHeld={setInviteHeld}/>;
     if (peopleView === 'export')   return <UsersExportPage   settings={settings} onBack={onBack} onUsers={onUsers} mfaByEmail={mfaByEmail} clerkById={clerkById}/>;
     if (peopleView === 'pending')  return <UsersPendingPage  settings={settings} onBack={onBack} onUsers={onUsers}/>;
     if (peopleView === 'seats')    return <UsersSeatPage     settings={settings} onBack={onBack} onUsers={onUsers} seats={seats} seatsFailed={seatsFailed}/>;

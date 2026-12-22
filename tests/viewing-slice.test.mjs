@@ -17,6 +17,7 @@ import { createElement } from 'react';
 import { pressNoticeOf } from '../src/utils/pressNotice.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { slicedTo, viewingNameOf, viewingWords, UNKNOWN_MEMBER, pendingMoveOf, arrivalOf, sliceSeedOf, sliceSeedNoteOf, SLICE_SCREENS } from '../src/utils/viewingSlice.js';
+import { guardFailureOf, leavesWork } from '../src/Tabs/settings/shared/leaveGuard.js';
 
 const ROOT = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8').replace(/\r\n/g, '\n');
@@ -217,9 +218,9 @@ const guardOf = (start) => {
     const S = { tab: 'salesManager', dirty: true, org: ORG, rep: null, pending: null, guard: false, closed: {}, notices: [], ...start };
     const handlers = () => {
         const scope = {
-            React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org,
+            React: { useCallback: (fn) => fn }, arrivalOf, pendingMoveOf, requestOrg: () => S.org, stillOrg: (o) => o === S.org,
             setViewingRep: (v) => { S.rep = v; }, setActiveTab: (t) => { S.tab = t; }, setActivePipelineId: (p) => { S.pipeline = p; },
-            activeTab: S.tab, settingsDirtyRef: { get current() { return S.dirty; } }, pendingNavTab: S.pending,
+            activeTab: S.tab, settingsDirtyRef: { get current() { return S.dirty; } }, settingsTypedRef: { current: false }, leavesWork, guardFailureOf, setGuardNote: () => {}, pendingNavTab: S.pending,
             setPendingNavTab: (v) => { S.pending = v; }, setNavGuardFailed: () => {}, setShowNavGuard: (v) => { S.guard = v; },
             setNavGuardSaving: () => {}, setSettingsDirty: (v) => { S.dirty = v; }, settingsSaveRef: { current: async () => {} },
             tabClosedRef: { current: (t) => S.closed[t] || '' }, setPressNotices: (f) => { S.notices = f(S.notices); }, pressNoticeOf,

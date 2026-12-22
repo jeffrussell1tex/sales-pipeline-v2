@@ -121,6 +121,7 @@ const AFTER_SAVE = [
     ['salesProcess/LeadConversionDetail.jsx',   'putSettings({ leadConvBenchmarks: rows }, opened)',  'setSettings(prev => ({ ...prev, leadConvBenchmarks: rows }));'],
     ['salesProcess/LeadScoringDetail.jsx',      'putSettings({ leadScoring: cfg }, opened)',          'setSettings(prev => ({ ...prev, leadScoring: cfg }));'],
     ['salesProcess/LeadVisibilityDetail.jsx',   'putSettings(patch, opened)',                         'setSettings(prev => ({ ...prev, ...patch }));'],
+    ['salesProcess/LeadRoutingDetail.jsx',      'putSettings(patch, opened)',                         'setSettings(prev => ({ ...prev, ...patch }));'],
     ['company/CompanyProfileDetail.jsx',        'putSettings(patch, opened)',                         'setSettings(prev => ({ ...prev, ...patch }));'],
     ['company/FiscalYearDetail.jsx',            'putSettings(payload, opened)',                       'setSettings(prev => ({ ...prev, ...payload }));'],   // only what changed (state §0.203)
     // Moved in §0.324: the levels stored as names, the templates as the server carried them (tests/license-levels.test.mjs).
@@ -156,6 +157,7 @@ const WIRED = [
     ['salesProcess/IndustriesDetail.jsx', 'industries'],
     ['salesProcess/LeadScoringDetail.jsx', 'lead-scoring'],
     ['salesProcess/LeadVisibilityDetail.jsx', 'lead-visibility'],
+    ['salesProcess/LeadRoutingDetail.jsx', 'lead-routing'],
     ['salesProcess/LeadConversionDetail.jsx', 'lead-conv-benchmarks'],
     ['quoting/QuoteTemplatesDetail.jsx', 'quote-templates'],
     ['quoting/ApprovalTiersDetail.jsx', 'approval-tiers'],
@@ -196,7 +198,7 @@ test('one dialog: the shared LeaveGuardModal, in AdminView and App', () => {
     assert.ok(!/const LeaveGuardModal\s*=/.test(av), 'no copy of its own');
     const app = code(read('src/App.jsx'));
     assert.ok(app.includes("import { LeaveGuardModal } from './Tabs/settings/shared/LeaveGuardModal.jsx';"));
-    assert.ok(/<LeaveGuardModal saving=\{navGuardSaving\} failed=\{navGuardFailed\}\s+canSave=\{!!settingsSaveRef\.current\}/.test(app));
+    assert.ok(/<LeaveGuardModal saving=\{navGuardSaving\} failed=\{navGuardFailed \|\| \(!navGuardSaving && guardNote\)\}\s+canSave=\{!!settingsSaveRef\.current\} unsaved=\{leavesWork\(settingsDirtyRef, settingsTypedRef\)\}/.test(app));
 });
 
 test('every way out of a tab asks first on a page with unsaved edits — the guard nothing called is wired', () => {
@@ -204,7 +206,7 @@ test('every way out of a tab asks first on a page with unsaved edits — the gua
     assert.ok(!app.includes('handleNavClick'), 'the uncalled guard is gone');
     // Repointed in §0.368 (A1): a move may carry the Viewing slice (pendingMoveOf), held while the guard asks, taken by arrive.
     const nav = between(app, 'const navigateTo = React.useCallback((tab, opts) => {', '}, [activeTab, arrive]);');
-    assert.ok(nav.includes("if ((activeTab === 'settings' || activeTab === 'salesManager') && settingsDirtyRef.current && tab !== activeTab) {"), 'Settings and the Sales Manager page');
+    assert.ok(nav.includes("if ((activeTab === 'settings' || activeTab === 'salesManager') && leavesWork(settingsDirtyRef, settingsTypedRef) && tab !== activeTab) {"), 'Settings and the Sales Manager page');
     assert.ok(nav.includes('return false;') && nav.includes('return true;'));
     assert.ok(nav.includes('setPendingNavTab(move);') && nav.includes('arrive(move);'), 'the move held while the guard asks, else taken at once');
     assert.ok(app.includes('navigateToRef.current = navigateTo;'));
@@ -221,7 +223,7 @@ test('every way out of a tab asks first on a page with unsaved edits — the gua
     const save = between(app, 'const navGuardSave = React.useCallback(async () => {', '}, [pendingNavTab, arrive]);');
     // Moved in §0.264 (the unknown-save rule, Part 5): a save whose answer proved nothing (`unknown: true`) keeps the
     // dialog too, marked 'unknown' — LeaveGuardModal says it may have gone through.
-    assert.ok(/try \{\s*await save\(\);\s*\} catch \(e\) \{\s*setNavGuardSaving\(false\);\s*setNavGuardFailed\(e\?\.tookLatest \? \(e\.partial \? 'stale-partial' : 'stale'\) : e\?\.partial \? 'partial' : e\?\.unknown === true \? 'unknown' : true\);\s*return;/.test(save),
+    assert.ok(/try \{\s*await save\(\);\s*\} catch \(e\) \{\s*if \(!stillOrg\(askedOrg\)\) return;\s*setNavGuardSaving\(false\);\s*setNavGuardFailed\(guardFailureOf\(e\)\);\s*return;/.test(save),
         'a save that throws keeps the dialog — one refused as stale, the latest taken, says so (state §0.226 — J-B11); one whose answer proved nothing says it may have saved (state §0.264)');
 });
 
@@ -247,13 +249,13 @@ test('Sales Manager: the drafts are the page\'s — kept across sub-tabs, droppe
     const s = code(read('src/Tabs/SalesManagerTab.jsx'));
     const page = s.slice(s.indexOf('export default function SalesManagerTab'));
     assert.ok(page.includes('const [quotaDrafts, setQuotaDrafts] = useState({});'));
-    assert.ok(page.includes('useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setSaveState({ status: \'idle\', msg: \'\' }); setSaid([]); }, [activeOrgId]);'),
+    assert.ok(page.includes('useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setCardWords({}); setSaveState({ status: \'idle\', msg: \'\' }); setSaid([]); }, [activeOrgId]);'),
         'one org\'s drafts never go out with the next org\'s token');
     assert.ok(page.includes('useRegisterSave(settingsSaveRef, adminDirty, saveAdminDrafts);'));
     assert.ok(page.includes("useEffect(() => { if (setSettingsDirty) setSettingsDirty(adminDirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [adminDirty]);"));
     const all = between(page, 'const saveAdminDrafts = async () => {', '};');
     assert.ok(all.includes('await saveQuotas();') && all.includes('await saveCommission();') && all.includes('await saveSpiffBoard();'));
-    assert.ok(/if \(!await saveExtra\(\{ quotaData \}, 'commission tiers'\)\) throw new Error/.test(page), 'a refused save throws');
+    assert.ok(/const how = await saveExtra\(\{ quotaData \}, 'commission tiers'\);\s*if \(how !== true\) throw notSaved\(/.test(page), 'a refused save throws');
     // Moved in §0.249 (the refusal sweep, Part 12): the refusal read inside the ok check, its words with their ref.
     // Moved in §0.249 (review fixes, last pass, F4): the server's own refusal (ownRefusal) refused, any other answer "may have been saved".
     assert.ok(page.includes("            throw ownRefusal(res.status, refused) ? refuse(refusalWords(res, refused)) : unsure(`The quotas may have been saved — reload the page to see whether they were: ${refusalWords(res, refused)}`);"), 'a refused quota save throws');

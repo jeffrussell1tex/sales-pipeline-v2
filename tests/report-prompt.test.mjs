@@ -351,8 +351,7 @@ test('the switch: settings.aiReportPromptsEnabled in BOTH halves of settings.mjs
     const f = code(read('src/Tabs/settings/data/FeaturesDetail.jsx'));
     assert.ok(f.includes('const [aiPrompts, setAiPrompts] = React.useState(false);'));
     assert.ok(f.includes('setAiPrompts(settings.aiReportPromptsEnabled === true);'), 'read from the settings prop, never self-fetched');
-    // Lead routing rides the same payload since §0.388.
-    assert.ok(f.includes('                aiReportPromptsEnabled: aiPrompts,\n                leadRouting,\n            };'), 'saved with the panel');
+    assert.ok(f.includes('                aiReportPromptsEnabled: aiPrompts,\n            };'), 'saved with the panel');
     assert.ok(f.includes('Claude reads report prompts'));
 });
 

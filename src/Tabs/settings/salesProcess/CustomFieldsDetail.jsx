@@ -2,9 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import AnchoredMenu from '../../../components/ui/AnchoredMenu.jsx';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable, SPDrag } from './shared.jsx';
@@ -53,13 +54,18 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
     const [newType, setNewType]     = useState('Text');
     const [newReq, setNewReq]       = useState(false);
     const [addErr, setAddErr]       = useState('');
+    const [openFieldKebab, setOpenFieldKebab] = useState(null); // api key of open kebab
 
-    const handleCancel = () => { setFields(JSON.parse(JSON.stringify(saved))); setDirty(false); setShowAdd(false); };
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => {
+        setFields(JSON.parse(JSON.stringify(saved))); setDirty(false); setSaveError(keptAfterCancel); reopen();
+        setShowAdd(false); setNewLabel(''); setNewType('Text'); setNewReq(false); setAddErr(''); setEditingField(null);
+    };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
-        setSaving(true);
+        setSaving(true); setOpenFieldKebab(null);   // drawn on the page, outside what is held (state §0.411)
         try {
             const answer = await putSettings({ customFieldsByObject: fields }, opened);
             // The app's copy follows the save (state §0.170): set before it, a refused save showed anyway.
@@ -74,7 +80,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -109,15 +115,19 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
     const reqFields    = allFields.filter(f => f.required).length;
 
     const FIELD_TYPES = ['Text','Number','Date','Picklist','Toggle','URL','Month','Email','Phone'];
-    const [openFieldKebab, setOpenFieldKebab] = useState(null); // api key of open kebab
     const [fieldKebabAt, setFieldKebabAt] = useState(null); // the ⋯ it hangs from
-    const [editingFieldIdx, setEditingFieldIdx] = useState(null); // index in activeObj array
+    // The field being edited, by its object too (state §0.411): its place alone, on another object's tab, renamed a field there.
+    const [editingField, setEditingField] = useState(null); // { obj, api }
     const [editLabel, setEditLabel] = useState('');
     const [editType, setEditType]   = useState('Text');
     const [editReq, setEditReq]     = useState(false);
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    const editedField = editingField && (fields[editingField.obj] || []).find(f => f.api === editingField.api);
+    useTyped((showAdd && !!newLabel.trim())
+        || (!!editedField && (editLabel !== editedField.label || editType !== editedField.type || editReq !== (editedField.required || false))));
 
-    const startEdit = (f, realIdx) => {
-        setEditingFieldIdx(realIdx);
+    const startEdit = (f) => {
+        setEditingField({ obj: activeObj, api: f.api });
         setEditLabel(f.label);
         setEditType(f.type);
         setEditReq(f.required || false);
@@ -127,15 +137,15 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
     const saveEdit = () => {
         if (!editLabel.trim()) return;
         setFields(prev => {
-            const updated = [...(prev[activeObj]||[])];
-            updated[editingFieldIdx] = { ...updated[editingFieldIdx], label: editLabel.trim(), type: editType, required: editReq };
+            const updated = [...(prev[activeObj]||[])], at = updated.findIndex(f => f.api === editingField.api);
+            updated[at] = { ...updated[at], label: editLabel.trim(), type: editType, required: editReq };
             return { ...prev, [activeObj]: updated };
         });
-        setEditingFieldIdx(null);
+        setEditingField(null);
         setDirty(true);
     };
 
-    const cancelEdit = () => setEditingFieldIdx(null);
+    const cancelEdit = () => setEditingField(null);
 
     return (
         <CategoryDetailChrome error={saveError}
@@ -143,7 +153,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
             subtitle="Extend Accounts, Contacts, Leads, and Opportunities"
             statusDetail={`${totalFields} custom fields`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             disablePrimary={!dirty || saving}
         >
             {/* Object tabs + search */}
@@ -221,8 +231,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
                             { key:'kebab', label:'',           w:'36px' },
                         ]}
                         rows={activeFields.map((f,i) => {
-                            const realIdx = (fields[activeObj]||[]).findIndex(ff => ff.api === f.api);
-                            const isEditing = editingFieldIdx === realIdx;
+                            const isEditing = editingField?.obj === activeObj && editingField.api === f.api;
                             return {
                                 drag:  <SPDrag/>,
                                 label: isEditing ? (
@@ -293,7 +302,7 @@ export const CustomFieldsDetail = ({ settings, setSettings, onBack, setSettingsD
                 return (
                         <AnchoredMenu anchor={fieldKebabAt} align="right" onClose={() => setOpenFieldKebab(null)} style={{ minWidth:140 }}>
                             <button
-                                onClick={() => { startEdit(f, realIdx); setOpenFieldKebab(null); }}
+                                onClick={() => { startEdit(f); setOpenFieldKebab(null); }}
                                 style={{ display:'block', width:'100%', padding:'9px 14px', background:'none', border:'none', textAlign:'left', fontSize:13, color:T.ink, cursor:'pointer', fontFamily:T.sans }}
                                 onMouseEnter={e => e.currentTarget.style.background = T.surface2}
                                 onMouseLeave={e => e.currentTarget.style.background = 'none'}>

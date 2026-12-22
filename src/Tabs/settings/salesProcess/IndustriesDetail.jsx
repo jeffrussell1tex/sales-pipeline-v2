@@ -2,10 +2,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { createPortal } from 'react-dom';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPDrag } from './shared.jsx';
@@ -50,13 +51,18 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
     const [newInd, setNewInd]   = useState('');
     const [dragIdx, setDragIdx] = useState(null);
     const [overIdx, setOverIdx] = useState(null);
+    const [openIndKebab, setOpenIndKebab]     = useState(null); // industry key
 
-    const handleCancel = () => { setIndustries(cloneIndustries(saved)); setDirty(false); };
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => {
+        setIndustries(cloneIndustries(saved)); setDirty(false); setSaveError(keptAfterCancel); reopen();
+        setShowAddInd(false); setNewInd(''); setAddingSubTo(null); setNewSub(''); setRenamingInd(null); setRenameIndVal('');
+    };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
-        setSaving(true);
+        setSaving(true); setOpenIndKebab(null);   // drawn on the page, outside what is held (state §0.411)
         try {
             const answer = await putSettings({ industries }, opened);
             // The app's copy follows the save (state §0.170): set before it, a refused save showed anyway.
@@ -71,7 +77,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner, then rethrow: the leave guard's "Save and
             // continue" runs this too, and only a throw keeps it from moving on.
             setSaving(false);
@@ -84,11 +90,12 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
     // Industry kebab state
-    const [openIndKebab, setOpenIndKebab]     = useState(null); // industry key
     const [kebabPos, setKebabPos]             = useState(null);
     const kebabMenuRef = useRef(null);
     const [renamingInd,  setRenamingInd]      = useState(null); // industry key
     const [renameIndVal, setRenameIndVal]     = useState('');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped((showAddInd && !!newInd.trim()) || (!!addingSubTo && !!newSub.trim()) || (!!renamingInd && !!renameIndVal.trim() && renameIndVal.trim() !== renamingInd));
 
     // Close kebab on click-outside, scroll or resize — but not on an event inside it (its own scrollbar).
     // A resize's target is the window, which `contains` refuses: the node check comes first (state §0.212).
@@ -192,7 +199,7 @@ export const IndustriesDetail = ({ settings, setSettings, onBack, setActiveTab, 
             subtitle="Primary and sub-industry taxonomy"
             statusDetail={`${industries.length} industries · ${totalSubs} sub-types`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
                 <div style={{ display:'flex', gap:8 }}>
                     <button onClick={() => setShowAddInd(true)} style={{ padding:'7px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>+ New industry</button>

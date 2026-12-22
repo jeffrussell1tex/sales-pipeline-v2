@@ -400,8 +400,12 @@ test('SN14 the benchmarks mounted: a bad order says which figure to change and s
     for (const [value, sources] of [[{}, 9], [[], 0], [[{ source: null }, null, bench('Inbound', 20, 10, 10)], 1]]) {
         const odd = open('LeadConversionDetail', { leadConvBenchmarks: value });
         assert.equal(odd.numbers().length, sources * 3, `${JSON.stringify(value)}: the page opens, to be repaired`);
+        // Nothing changed is nothing to save (state §0.411): the first edit is, and sends the rows as repaired.
+        assert.equal(odd.s.button('Save benchmarks').props.disabled, true);
+        odd.s.type(odd.s.one((n) => n.type === 'input' && /^Add a source/.test(n.props.placeholder || '')), 'Conference');
+        odd.s.press(odd.s.button('+ Add source'));
         assert.equal(await odd.press('Save benchmarks'), null);
-        assert.equal(odd.sent[0].leadConvBenchmarks.length, sources);
+        assert.equal(odd.sent[0].leadConvBenchmarks.length, sources + 1);
     }
 });
 
@@ -419,7 +423,6 @@ test('SN16 words that a save may have landed stay while the draft is typed on or
         assert.ok(said(), `${name}: ${s.text().slice(0, 400)}`);
         s.type(box(), '41'); await s.turns(2);
         assert.ok(said(), `REGRESSION: ${name}: typing cleared that the save may have landed`);
-        if (name === 'LeadConversionDetail') continue;   // no Cancel
         s.press(s.button('Cancel')); await s.turns(2);
         assert.ok(said(), `REGRESSION: ${name}: Cancel cleared it`);
     }

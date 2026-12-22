@@ -10,10 +10,12 @@
 // on their ids); their kinds are the Admin's to change.
 import React, { useState } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
-import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
+import { failureWords } from '../../../utils/refusalWords.js';
 import { cleanProductTypes, BUILTIN_PRODUCT_TYPES, JOB_LINE_TYPES } from '../../../utils/invoices.js';
 
 const KIND_LABELS = { labor: 'Labor', part: 'Part', material: 'Material', fee: 'Fee', discount: 'Discount' };
@@ -30,12 +32,14 @@ export const ProductTypesDetail = ({ settings, setSettings, onBack, setSettingsD
     const [types,   setTypes]   = useState(() => cleanProductTypes(settings?.productTypes));
     const [newName, setNewName] = useState('');
     const [newKind, setNewKind] = useState('part');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!newName.trim());
     const [dirty,   setDirty]   = useState(false);
     const [saving,  setSaving]  = useState(false);
     const [error,   setError]   = useState('');
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const touch = () => { setDirty(true); setSettingsDirty && setSettingsDirty(true); };
 
@@ -66,7 +70,7 @@ export const ProductTypesDetail = ({ settings, setSettings, onBack, setSettingsD
             if (e.stale && await panelStale(e)) throw e;
             // Surfaced, never swallowed — a failed PUT must not look like a save. "Could not save" only for the server's own
             // refusal; an answer that proves nothing says it may have saved (state §0.264, the unknown-save rule, Part 5).
-            setError(settingsSaid(e, (e) => 'Could not save: ' + e.message));
+            setError(settingsSaid(e, (e) => 'Could not save: ' + failureWords(e)));
             throw e;
         } finally {
             setSaving(false);
@@ -84,11 +88,12 @@ export const ProductTypesDetail = ({ settings, setSettings, onBack, setSettingsD
             onBack={onBack}
             dirty={dirty}
             onCancel={() => {
-                setTypes(cleanProductTypes(settings?.productTypes)); setDirty(false); setError('');
+                setTypes(cleanProductTypes(settings?.productTypes)); setDirty(false); setError(keptAfterCancel);
+                setNewName(''); setNewKind('part'); reopen();   // an empty form, and the saved values' tokens (state §0.411)
                 setSettingsDirty && setSettingsDirty(false);   // App's unsaved flag too: touch() set it (state §0.226)
             }}
             primaryAction={handleSave}
-            primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             {error && (
                 <div role="alert" style={{ padding: '8px 12px', marginBottom: 12, borderRadius: T.r,

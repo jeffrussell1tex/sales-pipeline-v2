@@ -1,8 +1,9 @@
 // settings/salesProcess/FlatListDetail.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { dbFetch } from '../../../utils/storage';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
@@ -16,11 +17,13 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
     const [saveError, setSaveError] = useState('');
     const [saving, setSaving] = useState(false);
     const [newItem, setNewItem] = useState('');
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!newItem.trim());
     const inputRef = useRef(null);
 
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         setSaving(true);
         try {
@@ -37,7 +40,7 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
             // Another save landed first (state §0.226): AdminView takes the latest and remounts this panel, its words above
             // it. Unread, the server's words below and the draft kept.
             if (e.stale && await panelStale(e)) throw e;
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             setSaving(false);
             throw e;
         }
@@ -46,7 +49,8 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
     // Sync dirty state to app-level nav guard
     React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
     useRegisterSave(settingsSaveRef, dirty, handleSave);
-    const handleCancel = () => { setItems([...saved]); setDirty(false); };
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => { setItems([...saved]); setDirty(false); setSaveError(keptAfterCancel); setNewItem(''); reopen(); };
 
     const addItem = () => {
         const val = newItem.trim();
@@ -75,7 +79,7 @@ function FlatListDetail({ title, emptyNote = '', description, placeholder, where
             crumb={title} title={title} subtitle={description}
             statusDetail={`${items.length} ${items.length === 1 ? title.toLowerCase().replace(/s$/, '') : title.toLowerCase()}`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
                 <div style={{ display:'flex', gap:8 }}>
                     <button type="button" onClick={handleCancel} style={{ padding:'7px 14px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>Cancel</button>

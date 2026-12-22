@@ -178,7 +178,7 @@ const openFeatures = (settings, saved, latest) => {
         return latest ? ok({ settings: latest }) : { ok: false, status: 500, statusText: '', json: async () => ({}) };
     };
     const s = st.screen = mount(() => createElement(FeaturesDetail, { settings, setSettings: (f) => { settings = f(settings); }, onBack: () => {}, setSettingsDirty: () => {}, settingsSaveRef: st.save }));
-    st.routing = (words) => s.press(s.one((n) => n.type === 'button' && n.props.role === 'radio' && s.textOf(n) === words, words));
+    st.change = () => s.type(s.one((n) => n.type === 'select' && s.textOf(n).includes('All roles')), 'Admin only');
     st.go = async () => { await settled(st.save.current()); await s.turns(); };
     return st;
 };
@@ -187,10 +187,10 @@ test('the Features panel, mounted: a save that answers a key the panel did not s
     const was = Object.fromEntries(['fetch', 'window', 'document', 'localStorage'].map((k) => [k, globalThis[k]]));
     t.after(() => Object.assign(globalThis, was));
     const opened = { featureFlags: {}, aiSettings: {}, revs: {} };
-    const latest = { featureFlags: {}, aiSettings: {}, leadRouting: 'me', anthropicApiKeySet: true, anthropicApiKeyLast4: 'wxyz', revs: { aiSettings: 'A2', anthropicApiKey: 'K1' } };
+    const latest = { featureFlags: {}, aiSettings: {}, anthropicApiKeySet: true, anthropicApiKeyLast4: 'wxyz', revs: { aiSettings: 'A2', anthropicApiKey: 'K1' } };
     // Another panel's save moved the key since this one opened: the server answers this save no token for it.
     const st = openFeatures(opened, { success: true, anthropicApiKeySet: true, revs: { aiSettings: 'A2' } }, latest);
-    st.routing('Whoever creates it');
+    st.change();
     await st.go();
     assert.equal(st.reads, 1, 'REGRESSION: the key shown, and its token never read');
     assert.ok(st.screen.text().includes('wxyz'), 'the key shown by its last four');
@@ -200,13 +200,13 @@ test('the Features panel, mounted: a save that answers a key the panel did not s
     assert.equal(st.sent[1].ifRevs.anthropicApiKey, 'K1', 'REGRESSION: Remove names no token for the key on screen — refused as changed since');
     // The latest unread: the save landed all the same.
     const unread = openFeatures(opened, { success: true, anthropicApiKeySet: true, revs: { aiSettings: 'A2' } }, null);
-    unread.routing('Whoever creates it');
+    unread.change();
     await unread.go();
     assert.ok(unread.reads === 1 && !unread.screen.text().includes('Failed to save'));
     // The token answered, or a key the panel already showed: nothing more is read.
     for (const [from, revs] of [[opened, { aiSettings: 'A2', anthropicApiKey: 'K1' }], [{ ...opened, anthropicApiKeySet: true, revs: { anthropicApiKey: 'K1' } }, { aiSettings: 'A2' }]]) {
         const own = openFeatures(from, { success: true, anthropicApiKeySet: true, revs }, latest);
-        own.routing('Whoever creates it');
+        own.change();
         await own.go();
         assert.equal(own.reads, 0);
         own.screen.press(own.screen.button('Remove key'));

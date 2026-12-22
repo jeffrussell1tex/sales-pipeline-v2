@@ -16,6 +16,8 @@ import { FREQUENCIES, WEEKDAYS, RETENTIONS, RETENTION_CEILING_DAYS, DEFAULT_SCHE
 import { fileCountsOf, fileTakenAt, HOLDS_WORDS, NOT_HELD_WORDS, NO_CREDENTIAL_WORDS } from '../../../utils/backupRestore.js';
 import TimeDropdown from '../../../components/ui/TimeDropdown';
 import { T } from '../shared/tokens.js';
+import { useRecordGuard } from '../shared/useRecordGuard.js';
+import { Held } from '../shared/Held.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { DataStatCard, DataCard, DPill, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot, FieldRefusal, HELD_VALUE, heldShown } from './shared.jsx';
 import { downloadByLink } from '../../../utils/signedDownload.js';
@@ -523,6 +525,8 @@ export const BackupDetail = ({ onBack }) => {
     const [schedField,   setSchedField]   = useState(null);
     const [schedSaved,   setSchedSaved]   = useState(false);
     const [editSched,    setEditSched]    = useState(null); // working copy while editing
+    // This form has a Save of its own, which the leave guards cannot press: they ask before its changes go (state §0.411).
+    const noteToGuard = useRecordGuard([[schedDirty ? 'schedule' : null, schedDirty, schedSaving]]);
 
     // Derived from snapshots: the stored ready ones are the backups (an import row records a restore; a failed or
     // pre-§0.340 row has no file).
@@ -649,6 +653,7 @@ export const BackupDetail = ({ onBack }) => {
             // The edit stays, dirty; a thrown fetch or an answer that proves nothing says it may have been saved (state
             // §0.264, the unknown-save rule, Part 5).
             setSchedField(e?.field || null);
+            noteToGuard(unknownOf(e) ? 'unknown' : true, 'schedule');   // the leave guard over it never says it was not saved (state §0.411)
             setSchedError(thrownSaid(e, 'The schedule', 'saved'));
         } finally {
             setSchedSaving(false);
@@ -760,7 +765,7 @@ export const BackupDetail = ({ onBack }) => {
                     scheduleRead && schedDirty ? (
                         <div style={{ display:'flex', gap:8, alignItems:'center' }}>
                             {schedSaved && <span style={{ fontSize:12, color:T.ok, fontWeight:600 }}>✓ Saved</span>}
-                            <DataBtn label="Cancel" onClick={() => { setEditSched(schedule); setSchedDirty(false); closeSchedError(); }}/>
+                            <DataBtn label="Cancel" disabled={schedSaving} onClick={() => { setEditSched(schedule); setSchedDirty(false); closeSchedError(); }}/>
                             <DataBtn label={schedSaving ? 'Saving…' : 'Save schedule'} primary disabled={schedSaving} onClick={handleSaveSchedule}/>
                         </div>
                     ) : schedSaved ? (
@@ -778,8 +783,8 @@ export const BackupDetail = ({ onBack }) => {
                     </div>
                 ) : (
                     <>
-                        <ScheduleFields sched={curSched} onChange={updateSched}
-                            refusal={besideField ? { field: schedField, words: schedError } : null} onCloseRefusal={closeSchedError}/>
+                        <Held saving={schedSaving}><ScheduleFields sched={curSched} onChange={updateSched}
+                            refusal={besideField ? { field: schedField, words: schedError } : null} onCloseRefusal={closeSchedError}/></Held>
                         {/* No schedule saved (§0.340, Jeff 7 Dec: every org is backed up): the default runs, said. */}
                         {schedule.saved === false && (
                             <div style={{ marginTop:12, fontSize:12, color:T.inkMid }}>

@@ -1,0 +1,658 @@
+// tests/panel-drafts.test.mjs — a settings panel's draft, from the edit to the save's answer (state §0.411, guide §18b225).
+//
+// Every panel that hands the leave guard a save is mounted here and pressed: held while its save is out, so nothing typed
+// then is lost at the landing; a refusal in the server's words, the draft kept; Cancel back to the saved values with their
+// tokens; words typed and not added told to the leave guards. An Add in a panel is a draft — only the panel's Save sends it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { REV_KEYS } from '../src/utils/settingsRevs.js';
+import { bundleOf, mount, page } from './helpers/mounted.mjs';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const DIR = 'src/Tabs/settings/';
+const code = (f) => readFileSync(ROOT + f, 'utf8').replace(/\r\n/g, '\n');
+
+// ── What a test presses ──────────────────────────────────────────────────────────────────────────────────────────────
+const box = (s, placeholder) => s.one((n) => ['input', 'textarea'].includes(n.type) && n.props.placeholder === placeholder, placeholder);
+const nth = (s, type, i = 0, kind) => s.all((n) => n.type === type && (!kind || n.props.type === kind)).at(i);
+const holding = (s, value) => s.one((n) => n.type === 'input' && n.props.value === value, `an input holding ${value}`);
+const press = (s, words, i = 0) => { const b = s.all((n) => n.type === 'button' && s.textOf(n) === words)[i]; assert.ok(b, `a button ${words}`); s.press(b); };
+// A menu's item, a button or a pressed row: the innermost thing that says it.
+const item = (s, words) => s.press(s.all((n) => typeof n.props.onClick === 'function' && s.textOf(n).includes(words)).at(-1));
+const tick = (s, i = 0) => { const n = nth(s, 'input', i, 'checkbox'); n.props.onChange({ target: { checked: !n.props.checked } }); s.settle(); };
+// One entry added by the panel's own form; `n` tells a second from the first.
+const adds = (form, words, placeholder, add = 'Add') => (s, n = '') => { if (form) press(s, form); s.type(s.all((x) => x.props.placeholder === placeholder)[0], words + n); press(s, add); };
+
+// Each panel that hands the leave guard a save: one change made in it, and what it needs stored.
+const TIER = [{ tier: 'Gold', hex: '#7a6a48', range: '$1M+', sla: '2h', owner: 'East', count: 0 }];
+const PANELS = {
+    'company/CompanyProfileDetail': { edit: (s, n = '') => s.type(box(s, 'Your company name'), 'Acme' + n) },
+    'company/FiscalYearDetail': { edit: (s, n) => s.type(nth(s, 'select', 1), n ? 'quarters' : 'months') },
+    'data/FeaturesDetail': { edit: (s, n) => s.type(s.one((x) => x.type === 'select' && s.textOf(x).includes('All roles')), n ? 'Admin + Manager only' : 'Admin only'), cancel: false, stored: { anthropicApiKeySet: true, anthropicApiKeyLast4: '1234' } },
+    'dispatch/DispatchBlockTypesDetail': { edit: adds('', 'Leave', 'e.g. Parental leave') },
+    'dispatch/DispatchCrewsDetail': { edit: adds('+ New crew', 'North', 'Crew name') },
+    'dispatch/DispatchCustomerNotificationsDetail': { edit: (s, n) => press(s, n ? 'On' : 'Off') },
+    'dispatch/DispatchJobTemplatesDetail': { edit: (s) => press(s, '+ New template') },
+    'dispatch/DispatchJobTypesDetail': { edit: adds('', 'Cooling', 'e.g. Refrigeration') },
+    'dispatch/DispatchPropertyTypesDetail': { edit: adds('', 'Farm', 'e.g. Retail', '+ Add type') },
+    'dispatch/DispatchSkillsDetail': { edit: (s, n = '') => { press(s, '+ Add level'); s.type(nth(s, 'input', -1), 'Foreman' + n); } },
+    'quoting/ApprovalTiersDetail': { edit: (s) => press(s, '+ Add tier') },
+    'quoting/ProductTypesDetail': { edit: adds('', 'Permit', 'e.g. Equipment, Permit, Consumables') },
+    'quoting/QuoteTemplatesDetail': { edit: (s, n = '') => s.type(box(s, 'None'), '7' + (n && '5')) },
+    'salesProcess/AccountSegmentsDetail': { edit: adds('+ New tier', 'Silver', 'e.g. Enterprise'), stored: { accountSegmentTiers: TIER } },
+    'salesProcess/BuyerPersonasDetail': { edit: (s) => { press(s, '⋯'); item(s, 'Duplicate'); } },
+    'salesProcess/CustomFieldsDetail': { edit: adds('+ New field', 'Colour', 'e.g. Partner tier') },
+    'salesProcess/CustomerTypesDetail': { edit: adds('+ New tier', 'Silver', 'e.g. Enterprise'), stored: { customerTypeTiers: TIER } },
+    'salesProcess/EmailTemplatesDetail': { edit: (s) => press(s, '+ New template') },
+    'salesProcess/FlatListDetail': { name: 'ReasonsWonDetail', edit: adds('', 'Price', 'e.g. Best price, Strong support…', '+ Add') },
+    'salesProcess/FunnelStagesDetail': { edit: (s, n = '') => { press(s, '+ Add stage'); s.type(s.all((x) => x.type === 'input' && !x.props.value && x.props.type !== 'number')[0], 'Pilot' + n); } },
+    'salesProcess/IndustriesDetail': { edit: adds('+ New industry', 'Farming', 'Industry name…') },
+    'salesProcess/KPIThresholdsDetail': { edit: adds('+ New KPI', 'Calls a day', 'e.g. Emails per deal') },
+    'salesProcess/LeadConversionDetail': { edit: adds('', 'Conference', 'Add a source (e.g. Conference)…', '+ Add source'), save: 'Save benchmarks' },
+    'salesProcess/LeadRoutingDetail': { edit: (s, n) => item(s, n ? 'Whoever creates it' : 'Unassigned') },
+    'salesProcess/LeadScoringDetail': { edit: (s) => tick(s) },
+    'salesProcess/LeadVisibilityDetail': { edit: (s) => tick(s, 1) },
+    'salesProcess/PainPointsDetail': { edit: (s) => press(s, '×') },
+};
+const nameOf = (file) => PANELS[file]?.name || file.split('/')[1];
+// The panels with a Save of their own beside each form: no draft of a list, so nothing for the guard but what is typed.
+const OTHERS = ['salesProcess/PipelinesDetail', 'company/CompanyCalendarDetail', 'dispatch/DispatchServicePlansDetail', 'dispatch/DispatchVehiclesDetail', 'data/BackupDetail', 'people/TeamsDetail', 'people/TerritoriesDetail'];
+
+// Every token the server keeps, at one value; and the values a save named.
+const tokens = (v) => Object.fromEntries([...REV_KEYS].map((k) => [k, v]));
+const tokenOf = (put) => [...new Set(Object.values(put.body.ifRevs))].join();
+
+let built = null;
+const app = () => (built ??= bundleOf([...Object.keys(PANELS), ...OTHERS].map((f) => `export { ${nameOf(f)} } from './${DIR}${f}.jsx';`).join('\n')
+    + `export { AppProvider } from './src/AppContext.jsx';
+    export { PanelStaleContext } from './${DIR}shared/usePanelRevs.js';
+    export { settingsSaid, keptAfterCancel, maybeSettingsError } from './${DIR}shared/saveSettings.js';
+    export { setRequestOrg } from './src/utils/storage.js';
+    export { useState } from 'react';`));
+
+const answer = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body), clone() { return this; } });
+// One panel over the org's settings. Every settings PUT waits in `st.puts` for the test's answer; `st.latest` is what a
+// GET of the settings answers. `st.dirty` is the app's unsaved flag, `st.typed.current` the typed one.
+const open = (file, { stored = {}, takes = false, get = null } = {}) => {
+    page();
+    globalThis.Node ??= class Node {};
+    globalThis.window.__getClerkToken = async () => 't';
+    const B = app();
+    B.setRequestOrg('org_a');
+    const p = PANELS[file] || {};
+    const st = { puts: [], dirty: false, typed: { current: false }, saveRef: { current: null }, took: [], sets: null, breaks: false, here: true, thrown: [], confirms: [] };
+    globalThis.fetch = (url, { method = 'GET', body } = {}) => {
+        if (method === 'PUT' && String(url).endsWith('/settings')) return new Promise((give) => st.puts.push({ body: JSON.parse(body), give: (status, b) => give(answer(status, b)) }));
+        if (method === 'POST' && st.post) return new Promise((give) => { st.post = (status, b) => give(answer(status, b)); });
+        return Promise.resolve(answer(200, get?.(String(url)) ?? {}));
+    };
+    const noop = () => {};
+    const App = () => {
+        const [settings, setSettings] = B.useState(() => ({ users: [], teams: [], territories: [], revs: tokens('r0'), ...p.stored, ...stored }));
+        st.settings = settings; st.sets = setSettings;
+        // A landing the page breaks on: what an error the runtime raised after the answer looks like.
+        const set = (f) => { if (st.breaks) throw new TypeError("Cannot read properties of undefined (reading 'map')"); setSettings(f); };
+        const ctx = { settings, setSettings: set, activeOrgId: 'org_a', userRole: 'Admin', opportunities: [], setOpportunities: noop, loadOpportunities: noop, leads: st.leads || [], accounts: [], contacts: [],
+            calendarEvents: [], settingsTypedRef: st.typed, showConfirm: (words, run) => st.confirms.push({ words, run }) };
+        return createElement(B.AppProvider, { value: ctx }, createElement(B.PanelStaleContext.Provider, { value: { took: async (e, words) => { st.took.push(words); return takes; }, landed: noop } },
+            st.here && createElement(B[nameOf(file)], { settings, setSettings: set, onBack: noop, setSettingsDirty: (v) => { st.dirty = v; }, settingsSaveRef: st.saveRef })));
+    };
+    const s = st.s = mount(() => createElement(App), { nodeOf: () => ({ offsetWidth: 200, offsetHeight: 200, contains: () => true, focus() {}, getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) }) });
+    st.save = p.save || 'Save changes';
+    st.press = async (words) => { const b = s.button(words); assert.ok(!b.props.disabled, `${words} is offered`); const out = b.props.onClick({ preventDefault() {}, stopPropagation() {} }); if (out?.then) out.then(null, (e) => st.thrown.push(e)); await s.turns(6); };
+    st.answer = async (status, b, i = -1) => { st.puts.at(i).give(status, b); await s.turns(12); };
+    st.edit = (n) => p.edit(s, n);
+    return st;
+};
+const landed = (st, rev = 'r1') => st.answer(200, { success: true, revs: tokens(rev) });
+// The controls a hand can reach: under no box held inert.
+const CONTROL = (n) => ['input', 'select', 'textarea', 'button', 'a'].includes(n.type) || ['onClick', 'onMouseDown', 'onDrop', 'onChange', 'onKeyDown'].some((k) => typeof n.props[k] === 'function');
+const reached = (s) => {
+    const held = new Set(s.all((n) => n.props.inert !== undefined).flatMap((n) => { assert.equal(n.props.inert, '', 'React 18 writes inert from a string alone'); return s.all(() => true, [n]); }));
+    return s.all((n) => CONTROL(n) && !held.has(n));
+};
+const settingsPanels = () => ['company', 'data', 'dispatch', 'people', 'quoting', 'salesProcess', 'integrations', 'audit'].flatMap((d) => { try { return readdirSync(ROOT + DIR + d).filter((f) => f.endsWith('.jsx')).map((f) => `${d}/${f.slice(0, -4)}`); } catch { return []; } });
+
+// ── Every panel ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('PD1 every settings panel that hands over a save is in the table below — the member page alone has a rule of its own', () => {
+    const registering = settingsPanels().filter((f) => /useRegisterSave\(settingsSaveRef/.test(code(`${DIR}${f}.jsx`)));
+    assert.deepEqual(registering.sort(), [...Object.keys(PANELS), 'people/UsersDetail'].sort(), 'a new panel gets its line here (tests/member-page.test.mjs mounts the member page)');
+});
+
+test('PD2 while a panel\'s save is out nothing in it can be pressed or typed but the way back; refused, the draft stays with the server\'s words; Cancel drops both', async () => {
+    for (const file of Object.keys(PANELS)) {
+        const st = open(file), { s } = st;
+        await s.turns(6);
+        const start = reached(s).length;
+        assert.ok(start > 2, `${file}: live as it opens`);
+        st.edit(); await s.turns(2);
+        assert.deepEqual([st.dirty, st.puts.length], [true, 0], `${file}: a change is unsaved, and sent by no press of its own`);
+        const edited = reached(s).length;
+        await st.press(st.save);
+        assert.equal(st.puts.length, 1, `${file}: sent`);
+        assert.equal(reached(s).length, 2, `REGRESSION: ${file}: a control is live while its save is out — what it changes goes, unsaid, when the save lands: ${reached(s).map((n) => s.textOf(n) || n.props.placeholder || n.type).join(' | ')}`);
+        const boxes = () => s.all((n) => n.props['aria-busy']);
+        assert.ok(boxes().length && boxes().every((n) => n.props.inert === ''), `${file}: what is held says it is busy`);
+        await st.answer(400, { error: 'That name is too long.' });
+        assert.equal(boxes().length, 0);
+        assert.equal(reached(s).length, edited, `${file}: live again`);
+        assert.deepEqual([st.dirty, st.thrown.length, st.took.length], [true, 1, 0], `${file}: the draft kept, and the leave guard told`);
+        assert.ok(s.text().includes('That name is too long.'), `REGRESSION: ${file}: the refusal's words not said`);
+        await st.press(st.save);
+        assert.ok(!boxes().some((n) => s.textOf(n).includes('That name is too long.')), `${file}: a refusal's words are never in what is held`);
+        await st.answer(400, { error: 'That name is too long.' });
+        if (PANELS[file].cancel === false) continue;
+        await st.press('Cancel');
+        assert.deepEqual([st.dirty, s.text().includes('That name is too long.')], [false, false], `REGRESSION: ${file}: a refusal stood over the values Cancel put back`);
+        assert.equal(reached(s).length, start, `${file}: as it opened`);
+    }
+});
+
+test('PD3 a save that lands frees the page, clean; the next one names the token it answered', async () => {
+    for (const file of Object.keys(PANELS)) {
+        const st = open(file), { s } = st;
+        await s.turns(6);
+        st.edit(); await st.press(st.save);
+        assert.equal(tokenOf(st.puts[0]), 'r0', `${file}: the token it opened with`);
+        await landed(st);
+        assert.deepEqual([st.dirty, st.thrown], [false, []], `${file}: landed`);
+        assert.ok(reached(s).length > 2, `REGRESSION: ${file}: held for good once its save landed`);
+        st.saveRef.current = null;
+        st.edit(' two'); await s.turns(2);
+        assert.equal(st.dirty, true, `${file}: a second change is one`);
+        await st.press(st.save);
+        assert.equal(st.puts.length, 2, `${file}: the second save is sent`);
+        assert.equal(tokenOf(st.puts[1]), 'r1', `${file}: the token the first one answered`);
+    }
+});
+
+test('PD4 an error the page raises after its save landed says the settings may have been saved, never the runtime\'s words; Cancel leaves that said', async () => {
+    for (const file of Object.keys(PANELS)) {
+        const st = open(file), { s } = st;
+        await s.turns(6);
+        st.edit(); await st.press(st.save);
+        st.breaks = true;
+        await landed(st);
+        const text = s.text();
+        assert.ok(/The settings may have been saved — reload the page to see whether they were/.test(text) && !text.includes('Cannot read'), `REGRESSION: ${file}: ${st.thrown.at(-1)?.message}`);
+        assert.equal(st.dirty, true, `${file}: the draft kept`);
+        if (PANELS[file].cancel === false) continue;
+        await st.press('Cancel');
+        assert.ok(s.text().includes('may have been saved'), `REGRESSION: ${file}: Cancel cleared that the save may have landed — the values it puts back may not be the stored ones`);
+    }
+});
+
+test('PD5 Cancel after the settings were read again names the tokens of the values it shows', async () => {
+    for (const file of Object.keys(PANELS)) {
+        if (PANELS[file].cancel === false) continue;
+        const st = open(file), { s } = st;
+        await s.turns(6);
+        st.edit(); await s.turns(2);
+        st.sets((prev) => ({ ...prev, revs: tokens('r9') })); await s.turns(4);
+        assert.equal(st.dirty, true, `${file}: the draft stands through the reload`);
+        await st.press('Cancel');
+        st.edit(); await s.turns(2);
+        await st.press(st.save);
+        assert.equal(tokenOf(st.puts[0]), 'r9', `REGRESSION: ${file}: refused as changed since, over the latest values`);
+    }
+});
+
+test('PD6 a list saved, added to and saved again holds both; a press on Cancel while the save is out reaches nothing', async () => {
+    const st = open('salesProcess/FlatListDetail', { stored: { reasonsWon: ['Old'] } }), { s } = st;
+    st.edit(); await st.press('Save changes');
+    assert.ok(!reached(s).some((n) => s.textOf(n) === 'Cancel'), 'REGRESSION: Cancel live — the page showed the old list, and the next save took the new entry off');
+    await landed(st);
+    s.type(box(s, 'e.g. Best price, Strong support…'), 'Speed'); press(s, '+ Add');
+    await st.press('Save changes');
+    assert.deepEqual(st.puts.map((p) => p.body.reasonsWon), [['Old', 'Price'], ['Old', 'Price', 'Speed']]);
+});
+
+// ── A draft and a reload ─────────────────────────────────────────────────────────────────────────────────────────────
+
+test('PD7 Lead scoring and Lead visibility keep an edit when the settings are read again, and its token; with none they take the new values and theirs', async () => {
+    const cases = {
+        'salesProcess/LeadScoringDetail': { first: { leadScoring: { enabled: true, fit: { rules: [] }, engagement: { rules: [] }, buckets: { cold: [0, 40], warm: [41, 70], hot: [71, 100] } } }, on: (s) => nth(s, 'input', 0, 'checkbox').props.checked, sent: (b) => b.leadScoring.enabled },
+        'salesProcess/LeadVisibilityDetail': { first: { unassignedLeadsVisibleToReps: true, unassignedDealsVisibleToReps: true }, on: (s) => nth(s, 'input', 1, 'checkbox').props.checked, sent: (b) => b.unassignedDealsVisibleToReps },
+    };
+    for (const [file, c] of Object.entries(cases)) {
+        const off = { target: { checked: false } };
+        const reload = (st, on) => { st.sets((prev) => ({ ...prev, ...(prev.leadScoring ? { leadScoring: { ...prev.leadScoring, enabled: on } } : { unassignedLeadsVisibleToReps: !prev.unassignedLeadsVisibleToReps, unassignedDealsVisibleToReps: on }), revs: tokens('r5') })); };
+        const flip = (s, ev = off) => { nth(s, 'input', file.includes('Scoring') ? 0 : 1, 'checkbox').props.onChange(ev); s.settle(); };
+        // An edit, then the settings again — as they were, and otherwise.
+        for (const on of [true, false]) {
+            const st = open(file, { stored: c.first }), { s } = st;
+            flip(s);
+            reload(st, on); await s.turns(3);
+            assert.deepEqual([st.dirty, c.on(s)], [true, false], `REGRESSION: ${file}: a reload dropped the edit with no word`);
+            await st.press('Save changes');
+            assert.deepEqual([tokenOf(st.puts[0]), c.sent(st.puts[0].body)], ['r0', false], `${file}: with its own token, so another's save is never written over`);
+        }
+        // Nothing changed: the page follows.
+        const st = open(file, { stored: c.first }), { s } = st;
+        reload(st, false); await s.turns(3);
+        assert.deepEqual([st.dirty, c.on(s)], [false, false], `${file}: the values read again`);
+        flip(s, { target: { checked: true } });
+        await st.press('Save changes');
+        assert.equal(tokenOf(st.puts[0]), 'r5', `${file}: with their token`);
+        // Saved, changed and saved again.
+        await landed(st, 'r6');
+        flip(s); await st.press('Save changes');
+        assert.deepEqual([st.puts.length, tokenOf(st.puts[1]), c.sent(st.puts[1].body)], [2, 'r6', false], file);
+        // Cancel after a reload shows what was read, not what the page opened with.
+        const back = open(file, { stored: c.first });
+        flip(back.s); reload(back, false); await back.s.turns(3);
+        await back.press('Cancel');
+        assert.deepEqual([back.dirty, c.on(back.s)], [false, false], `${file}: Cancel shows the settings as they stand`);
+    }
+});
+
+test('PD8 a panel that seeds its draft from the settings again asks first whether it holds an edit', () => {
+    const found = [];
+    for (const f of settingsPanels()) {
+        const s = code(`${DIR}${f}.jsx`);
+        for (const m of s.matchAll(/useEffect\(\(\) => \{((?:(?!useEffect\()[\s\S])*?)\}, \[([^\]]*)\]\);/g)) {
+            if (!/\bsettings\b/.test(m[2]) || !/\breopen\(|\btakeProp\(/.test(m[1])) continue;
+            found.push(f);
+            assert.match(m[1], /if \((?:!dirty\)|dirty\) return)/, `REGRESSION: ${f}: a reload drops the edit with no word`);
+        }
+    }
+    assert.deepEqual(found.sort(), ['data/FeaturesDetail', 'salesProcess/LeadRoutingDetail', 'salesProcess/LeadScoringDetail', 'salesProcess/LeadVisibilityDetail'], 'the four that do');
+});
+
+test('PD9 Lead scoring is held while its model trains, and its next save names the token training answered', async () => {
+    const st = open('salesProcess/LeadScoringDetail'), { s } = st;
+    st.post = true;
+    await st.press('Train now');
+    assert.equal(reached(s).length, 2, 'REGRESSION: a rule changed while the model trained, and dropped when it answered');
+    st.post(200, { ok: true, trained: true, leadScoring: { ...st.settings.leadScoring, enabled: true, fit: { rules: [] }, engagement: { rules: [] } }, revs: tokens('r7') });
+    await s.turns(12);
+    assert.ok(reached(s).length > 2, 'live again');
+    st.edit(); await st.press('Save changes');
+    assert.equal(tokenOf(st.puts[0]), 'r7');
+});
+
+// ── Text typed and not added ─────────────────────────────────────────────────────────────────────────────────────────
+
+const PLAN = { id: 'plan_1', name: 'Gold plan', cadence: 'annual', active: true, coveredJobTypes: [], leadDays: 14, renewalLeadDays: null };
+const VAN = { id: 'veh_1', name: 'Van 1', type: 'van', status: 'available' }, METER = { id: 'eq_1', name: 'Meter', category: 'Tester', status: 'available' };
+const fleet = (url) => (url.includes('dispatch-vehicles') ? { vehicles: [VAN] } : url.includes('dispatch-equipment') ? { equipment: [METER] } : url.includes('service-plans') ? { plans: [PLAN] } : null);
+const named = (words) => (s) => s.press(s.all((n) => typeof n.props.onClick === 'function' && s.textOf(n) === words).at(-1));
+// A template's name is typed on its card, opened by the Edit its hover shows.
+const templateName = (s) => {
+    s.all((n) => typeof n.props.onMouseEnter === 'function' && s.textOf(n).includes('Plain')).at(-1).props.onMouseEnter(); s.settle();
+    s.one((n) => typeof n.props.onMouseDown === 'function' && s.textOf(n) === '✎ Edit').props.onMouseDown({ preventDefault() {}, stopPropagation() {} }); s.settle();
+};
+// Each form a panel adds or renames in: how it is opened, its box, what it holds as it opens; `shut` closes it unsaved.
+const FORMS = [
+    ['company/CompanyCalendarDetail', { opens: (s) => press(s, '+ Add holiday'), at: (s) => box(s, 'e.g. Company offsite'), shut: 'Cancel' }],
+    ['dispatch/DispatchBlockTypesDetail', { at: (s) => box(s, 'e.g. Parental leave') }],
+    ['dispatch/DispatchCrewsDetail', { opens: (s) => press(s, '+ New crew'), at: (s) => box(s, 'Crew name') }],
+    ['dispatch/DispatchCrewsDetail', { opens: (s) => press(s, '+ New crew'), at: (s) => box(s, 'Coverage area') }],
+    ['dispatch/DispatchJobTypesDetail', { at: (s) => box(s, 'e.g. Refrigeration') }],
+    ['dispatch/DispatchJobTypesDetail', { at: (s) => box(s, 'e.g. Compressor change') }],
+    ['dispatch/DispatchPropertyTypesDetail', { at: (s) => box(s, 'e.g. Retail') }],
+    ['dispatch/DispatchSkillsDetail', { opens: (s) => press(s, '+ Add skill'), at: (s) => box(s, 'Skill name') }],
+    ['dispatch/DispatchSkillsDetail', { opens: (s) => press(s, '+ Add certification'), at: (s) => box(s, 'Cert name e.g. EPA 608') }],
+    ['dispatch/DispatchServicePlansDetail', { opens: named('Gold plan'), at: (s) => holding(s, 'Gold plan'), was: 'Gold plan', shut: 'Cancel', get: fleet }],
+    ['dispatch/DispatchServicePlansDetail', { opens: (s) => press(s, '+ New plan'), at: (s) => nth(s, 'input'), shut: 'Cancel', get: fleet }],
+    ['dispatch/DispatchVehiclesDetail', { opens: named('Van 1'), at: (s) => holding(s, 'Van 1'), was: 'Van 1', shut: 'Cancel', get: fleet }],
+    ['dispatch/DispatchVehiclesDetail', { opens: named('Meter'), at: (s) => holding(s, 'Meter'), was: 'Meter', shut: 'Cancel', get: fleet }],
+    ['quoting/ApprovalTiersDetail', { opens: (s) => press(s, '10% – 20%'), at: (s) => nth(s, 'input', 0, 'number'), was: '20' }],
+    ['quoting/QuoteTemplatesDetail', { opens: templateName, at: (s) => holding(s, 'Plain'), was: 'Plain' }],
+    ['quoting/ProductTypesDetail', { at: (s) => box(s, 'e.g. Equipment, Permit, Consumables') }],
+    ['salesProcess/AccountSegmentsDetail', { opens: (s) => press(s, '+ New tier'), at: (s) => box(s, '$250M+') }],
+    ['salesProcess/AccountSegmentsDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Edit tier'); }, at: (s) => holding(s, 'Gold'), was: 'Gold' }],
+    ['salesProcess/CustomerTypesDetail', { opens: (s) => press(s, '+ New tier'), at: (s) => box(s, 'e.g. Enterprise') }],
+    ['salesProcess/CustomerTypesDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Edit tier'); }, at: (s) => holding(s, 'Gold'), was: 'Gold' }],
+    ['salesProcess/CustomFieldsDetail', { opens: (s) => press(s, '+ New field'), at: (s) => box(s, 'e.g. Partner tier') }],
+    ['salesProcess/CustomFieldsDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Edit'); }, at: (s) => holding(s, 'Primary industry'), was: 'Primary industry' }],
+    ['salesProcess/FlatListDetail', { at: (s) => box(s, 'e.g. Best price, Strong support…') }],
+    ['salesProcess/IndustriesDetail', { opens: (s) => press(s, '+ New industry'), at: (s) => box(s, 'Industry name…') }],
+    ['salesProcess/IndustriesDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Add sub-industry…'); }, at: (s) => box(s, 'Sub-type…') }],
+    ['salesProcess/IndustriesDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Edit industry'); }, at: (s) => holding(s, 'Mining'), was: 'Mining' }],
+    ['salesProcess/KPIThresholdsDetail', { opens: (s) => press(s, '+ New KPI'), at: (s) => box(s, 'e.g. Emails per deal') }],
+    ['salesProcess/LeadConversionDetail', { at: (s) => box(s, 'Add a source (e.g. Conference)…') }],
+    ['salesProcess/PainPointsDetail', { opens: (s) => press(s, '+ New pain point'), at: (s) => box(s, 'Category name…') }],
+    ['salesProcess/PainPointsDetail', { opens: (s) => press(s, '+ Add'), at: (s) => box(s, 'Pain point description…') }],
+    ['salesProcess/PipelinesDetail', { opens: (s) => press(s, '+ New pipeline'), at: (s) => box(s, 'e.g. Partner deals'), shut: 'Cancel' }],
+    ['salesProcess/PipelinesDetail', { opens: (s) => { press(s, '⋯'); item(s, 'Rename'); }, at: (s) => holding(s, 'New Business'), was: 'New Business', shut: 'Cancel' }],
+];
+const FORM_STORED = { quoteTemplates: [{ id: 'tpl_1', name: 'Plain', tags: [], usedTimes: 0, status: 'live' }], industries: [{ k: 'Mining', subs: [] }], accountSegmentTiers: TIER, customerTypeTiers: TIER };
+
+test('PD10 text typed in an add or rename form and not added is told to the leave guards — never an open form with nothing typed, nor one shut, cancelled or gone', async () => {
+    for (const [file, { opens, at, was = '', shut, get }] of FORMS) {
+        const make = async (edited) => { const st = open(file, { stored: FORM_STORED, get }); await st.s.turns(8); if (edited) { st.edit(); await st.s.turns(2); } opens?.(st.s); await st.s.turns(2); return st; };
+        const st = await make(), { s, typed } = st, which = `${file} ${opens ? String(opens).slice(0, 60) : ''}`;
+        assert.equal(typed.current, false, `${which}: an open form is no question`);
+        s.type(at(s), 'Half');
+        assert.equal(typed.current, true, `REGRESSION: ${which}: what was typed is lost with no word`);
+        const again = () => s.all((n) => n.type === 'input' && n.props.value === 'Half')[0];
+        if (again()) { s.type(again(), was); assert.equal(typed.current, false, `${which}: as it was, no question`); }
+        else assert.fail(`${which}: the box does not hold what was typed`);
+        // The form's own Cancel, where it has one; then the panel's, which empties its forms with the draft.
+        const cancels = (x) => x.all((n) => n.type === 'button' && x.textOf(n) === 'Cancel' && !n.props.disabled);
+        if (PANELS[file]) {
+            const own = await make();
+            own.s.type(at(own.s), 'Half');
+            const close = cancels(own.s).find((n) => n.props.style?.background === 'transparent' || n.props.style?.background === 'none');
+            if (close) { own.s.press(close); assert.equal(own.typed.current, false, `REGRESSION: ${which}: asked about a form that was shut`); }
+        }
+        const other = await make(!shut);
+        other.s.type(at(other.s), 'Half');
+        assert.equal(other.typed.current, true);
+        if (shut) press(other.s, shut); else other.s.press(cancels(other.s)[0]);
+        await other.s.turns(4);
+        assert.equal(other.typed.current, false, `REGRESSION: ${which}: asked about text that Cancel took away`);
+        const gone = await make();
+        gone.s.type(at(gone.s), 'Half'); gone.here = false; gone.s.settle();
+        assert.equal(gone.typed.current, false, `${which}: gone with its page`);
+    }
+});
+
+test('PD11 every panel with a form of its own is in the table above, or its text is all in the draft or in a window that asks', () => {
+    const told = settingsPanels().filter((f) => /\buse(?:Typed|RecordGuard)\(/.test(code(`${DIR}${f}.jsx`)) && f !== 'people/UsersDetail');
+    assert.deepEqual(told.sort(), [...new Set(FORMS.map(([f]) => f)), 'data/BackupDetail'].sort(), 'each mounted here: the schedule in PD12');
+});
+
+test('PD12 a backup schedule changed and not saved is told to the leave guards; saved or cancelled it is not', async () => {
+    const schedule = { frequency: 'Daily', time: '03:00', timeOfDay: '03:00', retentionDays: 30, saved: true };
+    const st = open('data/BackupDetail', { get: (url) => (url.includes('backup') ? { schedule, snapshots: [], history: [] } : null) }), { s } = st;
+    await s.turns(12);
+    const pick = s.all((n) => n.type === 'select')[0];
+    assert.ok(pick, s.text().slice(0, 900));
+    assert.equal(st.typed.current, false);
+    s.type(pick, 'Monthly');
+    assert.equal(st.typed.current, true, 'REGRESSION: a schedule changed, lost with no word');
+    await st.press('Cancel');
+    assert.equal(st.typed.current, false);
+});
+
+// ── What a held page and a Cancel leave (state §0.411) ───────────────────────────────────────────────────────────────
+
+// Every ⋯ of a panel, its menu opened before the Save is pressed — as Enter on Save, which no press outside the menu goes before.
+const MENUS = { dispatchSkills: [{ id: 'sk_1', name: 'Weld' }], dispatchCerts: [{ id: 'cert_1', name: 'EPA 608' }], dispatchLicenses: ['Helper', 'Tech'], industries: [{ k: 'Mining', subs: [] }],
+    dispatchJobTemplates: [{ id: 'tmpl_1', name: 'Tune-up' }], accountSegmentTiers: TIER, customerTypeTiers: TIER, customFieldsByObject: { Accounts: [{ label: 'Region', api: 'account.region', type: 'Text' }] } };
+test('PD20 a row\'s ⋯ menu open when the save starts is shut: drawn on the page, outside what is held, its Delete was taken back at the landing with no word', async () => {
+    const onPage = {};
+    for (const file of Object.keys(PANELS)) {
+        const make = async () => { const st = open(file, { stored: MENUS }); await st.s.turns(6); st.edit(); await st.s.turns(2); return st; };
+        const dots = (s) => s.all((n) => n.type === 'button' && s.textOf(n) === '⋯');
+        const many = dots((await make()).s).length;
+        for (let i = 0; i < many; i++) {
+            const st = await make(), { s } = st;
+            // What is portaled stands at the tab's popover place, 12000; the harness draws it where it was asked for.
+            const portaled = () => s.all((n) => n.props.style?.position === 'fixed' && n.props.style.zIndex === 12000);
+            s.press(dots(s)[i]); await s.turns(2);
+            const out = portaled().length;
+            if (out) onPage[file] = (onPage[file] || 0) + 1;
+            await st.press(st.save);
+            assert.equal(portaled().length, 0, `REGRESSION: ${file}: its ⋯ menu ${i} is live while the save is out`);
+            await landed(st);
+            assert.equal(portaled().length, 0, `${file}: and stays shut`);
+            assert.equal(st.dirty, false, file);
+        }
+    }
+    assert.deepEqual(Object.keys(onPage).sort(), ['dispatch/DispatchJobTemplatesDetail', 'dispatch/DispatchSkillsDetail', 'salesProcess/CustomFieldsDetail', 'salesProcess/IndustriesDetail'], 'the four that draw one on the page');
+    assert.ok(onPage['dispatch/DispatchSkillsDetail'] >= 3, 'a skill\'s, a certification\'s and a level\'s');
+});
+
+// A box a hand types in; a search is no work.
+const typable = (s) => s.all((n) => (n.type === 'textarea' || (n.type === 'input' && [undefined, 'text', 'number', 'date'].includes(n.props.type))) && typeof n.props.onChange === 'function' && !/^Search/.test(n.props.placeholder || ''));
+test('PD21 every box of a panel typed in is a change unsaved or text told to the leave guards; put back as it was, no question', async () => {
+    for (const [file, { opens, get }] of FORMS) {
+        const make = async () => { const st = open(file, { stored: { ...FORM_STORED, dispatchJobTemplates: [] }, get }); await st.s.turns(8); opens?.(st.s); await st.s.turns(2); return st; };
+        const many = typable((await make()).s).length;
+        assert.ok(many > 0, file);
+        for (let i = 0; i < many; i++) {
+            const st = await make(), { s } = st, n = typable(s)[i], was = n.props.value ?? '';
+            const which = `${file} ${opens ? String(opens).slice(0, 50) : ''} box ${i} (${n.props.placeholder || n.props.type || 'text'}, ${was})`;
+            s.type(n, n.props.type === 'number' ? '7' : n.props.type === 'date' ? '2027-03-04' : 'Half');
+            assert.ok(st.dirty || st.typed.current, `REGRESSION: ${which}: typed in, and lost with no word`);
+            if (st.dirty) continue;
+            const back = typable(s)[i];
+            s.type(back, String(was));
+            assert.equal(st.typed.current, false, `REGRESSION: ${which}: as it opened, and asked about`);
+            // Left as it stands, by Tab.
+            if (get && back.props.onBlur) { typable(s)[i].props.onBlur({ target: { value: String(was) } }); s.settle(); assert.equal(st.typed.current, false, `${which}: passed through`); }
+        }
+    }
+});
+
+// What stands on the page: its words, every box, and how each thing is drawn.
+const drawn = (s) => s.all(() => true).map((n) => [n.type, n.props.value, n.props.checked, n.props.disabled, n.props.placeholder, JSON.stringify(n.props.style)].join('|')).join('\n') + s.text();
+const CSV = { arrayBuffer: async () => new TextEncoder().encode('category,pain point\nCost,Too dear\n').buffer };
+const fill = async (s) => {
+    const fields = () => s.all((n) => ['input', 'select', 'textarea'].includes(n.type) && typeof n.props.onChange === 'function' && !n.props.disabled && !/^Search/.test(n.props.placeholder || ''));
+    for (let i = 0; i < fields().length; i++) {
+        const n = fields()[i], kind = n.type === 'select' ? 'select' : n.props.type;
+        const value = kind === 'select' ? s.all((o) => o.type === 'option' && !o.props.disabled, [n]).map((o) => o.props.value ?? s.textOf(o)).at(-1) : kind === 'number' ? '7' : kind === 'color' ? '#123456' : 'Half';
+        n.props.onChange({ target: { value, checked: !n.props.checked, files: [CSV], style: {} } });
+        await s.turns(3);
+    }
+};
+test('PD22 Cancel puts a panel back whole: its forms opened again are as on a fresh page — no text, pick, error or note of what was dropped', async () => {
+    const stored = { ...FORM_STORED, approvalRouting: 'role', leadConvBenchmarks: [{ source: 'Web', good: 30, avg: 5, poor: 5 }] };
+    const forms = FORMS.filter(([f, { shut }]) => PANELS[f] && !shut), without = Object.keys(PANELS).filter((f) => PANELS[f].cancel !== false && !forms.some(([g]) => g === f)).map((f) => [f, {}]);
+    for (const [file, { opens }] of [...forms, ...without]) {
+        const make = async () => { const st = open(file, { stored }); await st.s.turns(6); return st; };
+        const fresh = await make();
+        opens?.(fresh.s); await fresh.s.turns(3);
+        // Filled in; or its Add pressed on what it refuses.
+        for (const how of ['filled', 'refused']) {
+            const st = await make(), { s } = st;
+            st.edit(); await s.turns(2);
+            opens?.(s); await s.turns(2);
+            if (how === 'filled') await fill(s);
+            else {
+                if (file.endsWith('LeadConversionDetail')) s.type(box(s, 'Add a source (e.g. Conference)…'), 'Web');
+                s.all((n) => n.type === 'button' && /^(\+ )?Add( source)?$/.test(s.textOf(n))).filter((n) => !n.props.disabled).slice(0, 1).forEach((n) => s.press(n));
+                await s.turns(2);
+            }
+            const cancel = s.all((n) => n.type === 'button' && s.textOf(n) === 'Cancel' && !n.props.disabled)[0];
+            s.press(cancel); await s.turns(3);
+            assert.equal(st.dirty, false, file);
+            opens?.(s); await s.turns(3);
+            const [a, b] = [drawn(s).split('\n'), drawn(fresh.s).split('\n')];
+            assert.equal(a.find((x, i) => x !== b[i]), b.find((x, i) => x !== a[i]), `REGRESSION: ${file} (${how}) ${opens ? String(opens).slice(0, 50) : ''}: Cancel left something of what it dropped`);
+        }
+    }
+});
+
+test('PD23 an entry added leaves its box empty and nothing to ask about; a rename emptied is no text', async () => {
+    for (const [file, placeholder, add, i = 0] of [['dispatch/DispatchJobTypesDetail', 'e.g. Refrigeration', 'Add'], ['dispatch/DispatchJobTypesDetail', 'e.g. Compressor change', 'Add', 1], ['dispatch/DispatchBlockTypesDetail', 'e.g. Parental leave', 'Add'],
+        ['dispatch/DispatchPropertyTypesDetail', 'e.g. Retail', '+ Add type'], ['quoting/ProductTypesDetail', 'e.g. Equipment, Permit, Consumables', 'Add'], ['salesProcess/FlatListDetail', 'e.g. Best price, Strong support…', '+ Add'], ['salesProcess/LeadConversionDetail', 'Add a source (e.g. Conference)…', '+ Add source']]) {
+        const st = open(file), { s } = st; await s.turns(4);
+        s.type(box(s, placeholder), 'Half'); press(s, add, i); await s.turns(2);
+        assert.deepEqual([box(s, placeholder).props.value, st.typed.current, st.dirty], ['', false, true], `REGRESSION: ${file}: ${placeholder}: asked about what was added`);
+    }
+    for (const [file, { opens, at, was }] of FORMS.filter(([f]) => ['salesProcess/IndustriesDetail', 'quoting/QuoteTemplatesDetail', 'salesProcess/PipelinesDetail'].includes(f))) {
+        if (!was) continue;
+        const st = open(file, { stored: FORM_STORED }), { s } = st; await s.turns(4);
+        opens(s); s.type(at(s), '');
+        assert.equal(st.typed.current, false, `REGRESSION: ${file}: an emptied name, which saves nothing, asked about`);
+    }
+});
+
+test('PD24 Custom fields: a field\'s edit is its object\'s — another tab neither shows it, asks about it, nor is renamed by it', async () => {
+    const st = open('salesProcess/CustomFieldsDetail'), { s } = st, tab = (words) => s.press(s.all((n) => n.type === 'div' && typeof n.props.onClick === 'function' && s.textOf(n).startsWith(words))[0]);
+    await s.turns(4);
+    press(s, '⋯'); item(s, 'Edit');
+    tab('Contacts');
+    assert.deepEqual([st.typed.current, s.all((n) => n.type === 'input' && n.props.value === 'Primary industry').length], [false, 0], 'REGRESSION: the first contact field drawn as the account field being edited');
+    tab('Accounts');
+    s.type(holding(s, 'Primary industry'), 'Sector');
+    tab('Contacts');
+    assert.equal(st.typed.current, true, 'typed, and still there');
+    tab('Accounts');
+    press(s, 'Save'); await st.press('Save changes');
+    const sent = st.puts[0].body.customFieldsByObject;
+    assert.deepEqual([sent.Accounts[0].label, sent.Accounts[0].api, sent.Contacts[0].label, sent.Accounts.length], ['Sector', 'account.primary_industry', 'LinkedIn URL', 6]);
+    // A row above it deleted: the edit stays on its own field.
+    const two = open('salesProcess/CustomFieldsDetail'), t = two.s; await t.turns(4);
+    press(t, '⋯', 1); item(t, 'Edit'); t.type(holding(t, 'Renewal month'), 'Renews in');
+    press(t, '⋯', 0); item(t, 'Delete'); press(t, 'Save');
+    await two.press('Save changes');
+    assert.deepEqual(two.puts[0].body.customFieldsByObject.Accounts.slice(0, 2).map((f) => f.label), ['Renews in', 'ARR tier'], 'REGRESSION: the row that moved up renamed');
+    // Its type or its Required alone, changed and not saved, is told too.
+    for (const change of [(x) => x.type(x.all((n) => n.type === 'select')[0], 'Date'), (x) => tick(x)]) {
+        const one = open('salesProcess/CustomFieldsDetail'); await one.s.turns(4);
+        press(one.s, '⋯'); item(one.s, 'Edit'); change(one.s);
+        assert.equal(one.typed.current, true, 'REGRESSION: a field\'s type or Required changed, lost with no word');
+    }
+});
+
+test('PD25 what a form opened with is no change: a day after Cancel, a row the server answers with nulls, ticks put back in another order, a form shut on its text', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 9).getTime() });
+    const cal = open('company/CompanyCalendarDetail'); await cal.s.turns(6);
+    press(cal.s, '+ Add holiday'); cal.s.type(nth(cal.s, 'input', 0, 'number'), '9');
+    assert.equal(cal.typed.current, true);
+    press(cal.s, 'Cancel'); press(cal.s, '+ Add holiday');
+    assert.equal(cal.typed.current, false, 'REGRESSION: the form opened afresh asked about');
+    // As dispatch-service-plans answers a plan that names neither.
+    const jobTypes = [{ id: 'jt_1', name: 'Repair' }, { id: 'jt_2', name: 'Install' }];
+    const plan = open('dispatch/DispatchServicePlansDetail', { stored: { dispatchJobTypes: jobTypes }, get: (url) => (url.includes('service-plans') ? { plans: [{ ...PLAN, description: null, price: null, coveredJobTypes: ['jt_1', 'jt_2'] }] } : null) }), { s } = plan;
+    await s.turns(8); named('Gold plan')(s);
+    for (let i = 0; i < typable(s).length; i++) {
+        const n = typable(s)[i], was = n.props.value ?? '';
+        s.type(n, n.props.type === 'number' ? '7' : 'Half'); assert.equal(plan.typed.current, true);
+        s.type(typable(s)[i], String(was)); assert.equal(plan.typed.current, false, `REGRESSION: box ${i} emptied again, and asked about`);
+    }
+    // A price stored '120.00' (Postgres numeric) put back as 120 when its box is left.
+    const priced = open('dispatch/DispatchServicePlansDetail', { get: (url) => (url.includes('service-plans') ? { plans: [{ ...PLAN, price: '120.00' }] } : null) }), p = priced.s;
+    await p.turns(8); named('Gold plan')(p);
+    const price = () => p.one((n) => n.type === 'input' && Number(n.props.value) === 120, 'the price');
+    price().props.onBlur({ target: { value: '120.00' } }); p.settle();
+    assert.deepEqual([price().props.value, priced.typed.current], [120, false], 'REGRESSION: a price looked at and left asked about');
+    p.type(price(), '121'); assert.equal(priced.typed.current, true);
+    // A space at the end of a text is none.
+    const title = () => p.one((n) => n.type === 'input' && String(n.props.value).startsWith('Gold plan'), 'the name');
+    p.type(p.one((n) => n.type === 'input' && String(n.props.value) === '121', 'the price typed'), '120'); price().props.onBlur({ target: { value: '120' } }); p.settle(); p.type(title(), 'Gold plan ');
+    assert.equal(priced.typed.current, false, 'REGRESSION: a space typed asked about');
+    const chip = () => s.all((n) => typeof n.props.onClick === 'function' && s.textOf(n) === 'Repair')[0];
+    s.press(chip()); assert.equal(plan.typed.current, true);
+    s.press(chip()); assert.equal(plan.typed.current, false, 'REGRESSION: a type ticked again asked about');
+    // As dispatch-vehicles and dispatch-equipment answer one with its fields empty.
+    const cars = open('dispatch/DispatchVehiclesDetail', { get: (url) => (url.includes('dispatch-vehicles') ? { vehicles: [{ ...VAN, licensePlate: null, make: null, model: null, notes: null, odometer: null }] } : url.includes('dispatch-equipment') ? { equipment: [{ ...METER, serialNumber: null, assetTag: null, notes: null }] } : null) }), c = cars.s;
+    await c.turns(8);
+    for (const who of ['Van 1', 'Meter']) {
+        named(who)(c); assert.ok(typable(c).length > 3, who);
+        for (let i = 0; i < typable(c).length; i++) {
+            const n = typable(c)[i], was = n.props.value ?? '';
+            c.type(n, n.props.type === 'number' ? '7' : 'Half'); assert.equal(cars.typed.current, true);
+            c.type(typable(c)[i], String(was)); assert.equal(cars.typed.current, false, `REGRESSION: ${who}: box ${i} as it opened, and asked about`);
+        }
+        press(c, 'Cancel');
+    }
+    const pipe = open('salesProcess/PipelinesDetail'); await pipe.s.turns(4);
+    press(pipe.s, '+ New pipeline'); pipe.s.type(box(pipe.s, 'e.g. Partner deals'), 'Half');
+    box(pipe.s, 'e.g. Partner deals').props.onKeyDown({ key: 'Escape', defaultPrevented: false, preventDefault() {} }); pipe.s.settle();
+    assert.equal(pipe.typed.current, false, 'REGRESSION: a form shut asked about');
+});
+
+test('PD26 Approval tiers: Cancel drops the approvers a change of routing asked for', async () => {
+    const st = open('quoting/ApprovalTiersDetail', { stored: { approvalRouting: 'person', approvalTiers: [{ id: 't1', label: 'Any', min: 0, max: 100, approverUserId: 'usr_b' }] } }), { s } = st; await s.turns(4);
+    const route = (i) => { nth(s, 'input', i, 'radio').props.onChange({ target: { checked: true } }); s.settle(); };
+    const asked = () => (s.text().match(/Choose an approver…/g) || []).length;
+    assert.equal(asked(), 0);
+    route(0); route(1);
+    assert.ok(asked() > 0, s.text().slice(0, 600));
+    await st.press('Cancel');
+    assert.equal(asked(), 0, 'REGRESSION: tiers marked for a choice nobody asked for');
+});
+
+// ── One panel's own ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('PD13 Lead conversion benchmarks: its title says a change is unsaved; Save only then; Cancel puts the saved rows back', async () => {
+    const bench = (source, good) => ({ source, good, avg: 5, poor: 5 });
+    const st = open('salesProcess/LeadConversionDetail', { stored: { leadConvBenchmarks: [bench('Web', 30), bench('_default', 20)] } }), { s } = st;
+    const chip = () => s.text().includes('● Unsaved changes');
+    assert.deepEqual([chip(), s.button('Save benchmarks').props.disabled], [false, true], 'nothing changed: nothing to save');
+    s.type(nth(s, 'input', 0, 'number'), '44');
+    assert.deepEqual([chip(), !!s.button('Save benchmarks').props.disabled], [true, false], 'REGRESSION: a change not said');
+    await st.press('Cancel');
+    assert.deepEqual([chip(), nth(s, 'input', 0, 'number').props.value, st.dirty], [false, 30, false]);
+    s.type(nth(s, 'input', 0, 'number'), '45'); await st.press('Save benchmarks');
+    await landed(st);
+    assert.deepEqual([chip(), s.button('Save benchmarks').props.disabled, st.puts[0].body.leadConvBenchmarks[0].good], [false, true, 45]);
+});
+
+const STALE = (key) => ({ error: 'These settings changed since this page loaded. Reload the page to see the latest, then make your change again.', code: 'stale', stale: [key] });
+test('PD14 Features: a key being removed is never asked for again, and stays marked; one typed is asked for and never kept', async () => {
+    const { PANEL_CHANGED, PANEL_CHANGED_KEY } = await import('../src/utils/settingsRevs.js');
+    const run = async (change, takes) => { const st = open('data/FeaturesDetail', { takes }); await st.s.turns(6); change(st.s); await st.press('Save changes'); await st.answer(409, STALE('anthropicApiKey')); return st; };
+    const remove = (s) => press(s, 'Remove key'), type = (s) => s.type(nth(s, 'input', 0, 'password'), 'sk-ant-new');
+    assert.deepEqual((await run(remove, true)).took, [PANEL_CHANGED], 'REGRESSION: "Enter the API key again." to an Admin removing it');
+    assert.deepEqual((await run(type, true)).took, [PANEL_CHANGED_KEY]);
+    const removed = await run(remove, false);
+    assert.equal(removed.puts[0].body.anthropicApiKey, null);
+    assert.ok(removed.s.text().includes('Key will be removed on save') && !removed.s.text().includes('Enter the API key again'), 'REGRESSION: the removal dropped, the page still reading unsaved');
+    const typed = await run(type, false);
+    assert.ok(typed.s.text().includes('Enter the API key again.'));
+    assert.equal(nth(typed.s, 'input', 0, 'password').props.value, '');
+});
+
+test('PD15 a save answered 200 with no body has landed: nothing is said against it', async () => {
+    const st = open('data/FeaturesDetail'), { s } = st;
+    await s.turns(6);
+    st.edit(); await st.press('Save changes');
+    await st.answer(200, null);
+    assert.deepEqual([st.dirty, st.thrown, /Failed to save|may have been/.test(s.text())], [false, [], false], 'REGRESSION: a landed save said to have failed');
+});
+
+test('PD16 a panel\'s words for a failure: a refusal the server\'s, an unproven answer and an error the runtime raised may-have, never the runtime\'s own', () => {
+    const { settingsSaid, keptAfterCancel, maybeSettingsError } = app(), not = (e) => `Not saved — ${e.message}`;
+    const MAYBE = 'The settings may have been saved — reload the page to see whether they were: ';
+    assert.equal(settingsSaid(maybeSettingsError('The server returned 502.'), not), `${MAYBE}The server returned 502.`);
+    assert.equal(settingsSaid(Object.assign(new Error('Too long.'), { unknown: false })), 'Too long.');
+    assert.equal(settingsSaid(new Error('Keep one type.'), not), 'Not saved — Keep one type.', 'a panel\'s own refusal');
+    for (const [e, words] of [[new TypeError("Cannot read properties of null (reading 'revs')"), 'The server could not be reached.'], [new SyntaxError('Unexpected token <'), 'Its answer could not be read.']]) {
+        const said = settingsSaid(e, not);
+        assert.ok(said.startsWith(MAYBE) && !said.includes(e.message), said);
+        assert.ok(said.endsWith(words) || said.length > MAYBE.length, said);
+        assert.equal(keptAfterCancel(said), said);
+    }
+    assert.deepEqual([keptAfterCancel('Too long.'), keptAfterCancel(''), keptAfterCancel(undefined)], ['', '', '']);
+});
+
+test('PD17 a team or territory window whose page breaks after its save landed says it may have been saved, never the runtime\'s words', async () => {
+    for (const [file, opens, placeholder, save, said] of [['people/TeamsDetail', 'New team', 'e.g. SMB West', 'Create team', 'The team'], ['people/TerritoriesDetail', 'New territory', 'e.g. NAM West', 'Save', 'The territory']]) {
+        const st = open(file), { s } = st;
+        await s.turns(6);
+        press(s, opens); s.type(box(s, placeholder), 'West');
+        await st.press(save);
+        assert.equal(st.puts.length, 1, file);
+        st.breaks = true;
+        await landed(st);
+        const text = s.text();
+        assert.ok(text.includes(`${said} may have been saved`) && !text.includes('Cannot read'), `REGRESSION: ${file}: ${text.slice(-400)}`);
+        assert.equal(box(s, placeholder).props.value, 'West', 'the window stays, what was typed in it');
+    }
+});
+
+test('PD18 a new pipeline refused keeps the form and its question; landed, there is none', async () => {
+    const st = open('salesProcess/PipelinesDetail'), { s } = st;
+    await s.turns(6);
+    press(s, '+ New pipeline'); s.type(box(s, 'e.g. Partner deals'), 'Partners');
+    await st.press('Create');
+    await st.answer(400, { error: 'That name is taken.' });
+    assert.ok(s.text().includes('That name is taken.'));
+    assert.equal(st.typed.current, true);
+    await st.press('Create');
+    await landed(st);
+    assert.equal(st.typed.current, false, 'REGRESSION: asked about a pipeline already made');
+});
+
+test('PD19 one record\'s form opened after another\'s is measured by its own record', async () => {
+    const st = open('dispatch/DispatchVehiclesDetail', { get: fleet }), { s } = st;
+    await s.turns(8);
+    named('Van 1')(s); s.type(holding(s, 'Van 1'), 'Half');
+    assert.equal(st.typed.current, true);
+    press(s, 'Cancel'); press(s, '+ Add vehicle');
+    assert.equal(st.typed.current, false, 'REGRESSION: a new form nobody typed in asked about');
+    named('Van 1')(s);
+    assert.equal(st.typed.current, false);
+});

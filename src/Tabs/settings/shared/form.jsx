@@ -2,6 +2,7 @@
 import React from 'react';
 import { T } from './tokens.js';
 import { StatusChip } from './ui.jsx';
+import { Held } from './Held.jsx';
 
 export const CField = ({ label, hint, children, half }) => (
     <div style={{ display:'flex', flexDirection:'column', gap:5, ...(half ? { gridColumn:'span 1' } : {}) }}>
@@ -48,7 +49,7 @@ export const CSectionCard = ({ title, description, children, headAction }) => (
 );
 
 // Shared chrome wrapper for all three detail pages
-export const DetailPageChrome = ({ crumb, title, subtitle, statusDetail, updatedBy, updatedAt, onBack, dirty, onCancel, primaryAction, primaryLabel, disablePrimary, rightActions, error, children }) => (
+export const DetailPageChrome = ({ crumb, title, subtitle, statusDetail, updatedBy, updatedAt, onBack, dirty, onCancel, primaryAction, primaryLabel, disablePrimary, rightActions, error, saving, children }) => (
     <div style={{ fontFamily:T.sans }}>
         {/* Breadcrumb */}
         <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color:T.inkMuted, marginBottom:10 }}>
@@ -76,12 +77,12 @@ export const DetailPageChrome = ({ crumb, title, subtitle, statusDetail, updated
                     </>)}
                 </div>
             </div>
-            <div style={{ display:'flex', gap:8, flexShrink:0, alignItems:'center' }}>
+            <Held saving={saving} style={{ display:'flex', gap:8, flexShrink:0, alignItems:'center' }}>
                 {rightActions || (<>
                 <button onClick={onCancel} style={{ padding:'8px 16px', background:T.surface, color:T.ink, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor:'pointer', fontFamily:T.sans }}>Cancel</button>
                 <button onClick={primaryAction} disabled={disablePrimary !== undefined ? disablePrimary : !dirty} style={{ padding:'8px 16px', background: (disablePrimary !== undefined ? !disablePrimary : dirty) ? T.ink : T.borderStrong, color:'#fbf8f3', border:'none', borderRadius:T.r, fontSize:12.5, fontWeight:600, cursor: (disablePrimary !== undefined ? !disablePrimary : dirty) ? 'pointer' : 'default', fontFamily:T.sans, transition:'background 120ms' }}>{primaryLabel}</button>
                 </>)}
-            </div>
+            </Held>
         </div>
 
         {/* Same contract as CategoryDetailChrome: a panel that clears its dirty flag
@@ -102,6 +103,6 @@ export const DetailPageChrome = ({ crumb, title, subtitle, statusDetail, updated
 
         )}
 
-        {children}
+        <Held saving={saving}>{children}</Held>
     </div>
 );

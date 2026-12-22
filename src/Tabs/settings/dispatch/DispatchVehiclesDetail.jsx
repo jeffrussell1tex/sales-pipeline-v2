@@ -25,9 +25,12 @@ import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thr
 import { heldCreate, overStored, keptSaid } from '../../../utils/createResend.js';
 import { planImport, importCardShows, IMPORT_UNREAD } from '../../../utils/legacyDispatchImport.js';
 import { T } from '../shared/tokens.js';
+import { useRecordGuard } from '../shared/useRecordGuard.js';
+import { Held } from '../shared/Held.jsx';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from '../salesProcess/shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { useEdited } from '../shared/useEdited.js';
 
 const VEHICLE_TYPES  = ['van', 'truck', 'car', 'trailer', 'other'];
 const VEHICLE_STATUS = ['available', 'in_use', 'maintenance', 'out_of_service'];
@@ -241,8 +244,16 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
 
     const [vDraft, setVDraft] = useState(null);
     const [eDraft, setEDraft] = useState(null);
+    // What each form was last filled from: its edits are measured against that (useEdited.js, state §0.411).
+    const [vFrom, setVFrom] = useState(null);
+    const [eFrom, setEFrom] = useState(null);
+    const openVehicle = (rec) => { setVDraft(rec); setVFrom(rec); setVError(''); };
+    const openEquipment = (rec) => { setEDraft(rec); setEFrom(rec); setEError(''); };
     const [vBusy,  setVBusy]  = useState(false);   // each card its own: one's press out never frees, or holds, the other's form
     const [eBusy,  setEBusy]  = useState(false);
+    // Text typed and not saved: the leave guards ask about it (state §0.411).
+    const vEdited = useEdited(vDraft, vFrom), eEdited = useEdited(eDraft, eFrom);
+    const noteToGuard = useRecordGuard([[vDraft && vFrom, vEdited, vBusy], [eDraft && eFrom, eEdited, eBusy]]);
     const [vError, setVError] = useState('');
     const [eError, setEError] = useState('');
     // A create answered with the record an earlier press made, standing otherwise now: said, until its Close (§0.291).
@@ -350,7 +361,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                 delete unproven.current[vDraft.id];
                 setVehicles(prev => [...prev.filter(x => x.id !== held.id), held]);   // shown though the read after it fails
                 await load();
-                if (shown.mine.length) { setVDraft(d => (d && d.id === held.id ? overStored({ ...d, name: (d.name || '').trim() }, held, bodies).draft : d)); setVError(keptSaid('The vehicle')); setVBusy(false); return; }
+                if (shown.mine.length) { setVFrom(held); setVDraft(d => (d && d.id === held.id ? overStored({ ...d, name: (d.name || '').trim() }, held, bodies).draft : d)); setVError(keptSaid('The vehicle')); setVBusy(false); return; }
                 if (shown.differs) setVSaid(alreadySaid('The vehicle', 'created'));
                 setVDraft(null); setVBusy(false); return;
             }
@@ -361,6 +372,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
             // An answer that proves nothing may have saved it: said so, the draft kept with its id — a press again is answered
             // with the vehicle it made (state §0.264, the unknown-save rule, Part 5; §0.291).
             if (unknownOf(err)) keepSentNew(sentNew);
+            noteToGuard(unknownOf(err) ? 'unknown' : true, vFrom);
             setVError(thrownSaid(err, 'The vehicle', 'saved'));
         }
         setVBusy(false);
@@ -376,8 +388,9 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
             // "HTTP N" (§0.247 Part 8).
             if (!res.ok) { const r = await writeRefusalOf(res, 'Your role cannot delete vehicles.'); throw refusalError(r.words, r.heard); }
             await load();
-            setVDraft(null);
+            setVDraft(null); noteToGuard('deleted');
         } catch (err) {
+            noteToGuard(unknownOf(err) ? 'delete-unknown' : 'delete-refused');
             setVError(thrownSaid(err, 'The vehicle', 'deleted'));   // maybe (state §0.264, the unknown-save rule, Part 5)
         }
         setVBusy(false);
@@ -414,7 +427,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                 delete unproven.current[eDraft.id];
                 setEquipment(prev => [...prev.filter(x => x.id !== held.id), held]);
                 await load();
-                if (shown.mine.length) { setEDraft(d => (d && d.id === held.id ? overStored({ ...d, name: (d.name || '').trim(), category: (d.category || '').trim() }, held, bodies).draft : d)); setEError(keptSaid('The equipment')); setEBusy(false); return; }
+                if (shown.mine.length) { setEFrom(held); setEDraft(d => (d && d.id === held.id ? overStored({ ...d, name: (d.name || '').trim(), category: (d.category || '').trim() }, held, bodies).draft : d)); setEError(keptSaid('The equipment')); setEBusy(false); return; }
                 if (shown.differs) setESaid(alreadySaid('The equipment', 'created'));
                 setEDraft(null); setEBusy(false); return;
             }
@@ -424,6 +437,7 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
         } catch (err) {
             // An answer that proves nothing may have saved it: said so, the draft kept with its id (state §0.264, Part 5; §0.291).
             if (unknownOf(err)) keepSentNew(sentNew);
+            noteToGuard(unknownOf(err) ? 'unknown' : true, eFrom);
             setEError(thrownSaid(err, 'The equipment', 'saved'));
         }
         setEBusy(false);
@@ -438,8 +452,9 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
             // A 403 keeps the role's sentence (Q13); any other refusal the server's words, else its status (§0.247).
             if (!res.ok) { const r = await writeRefusalOf(res, 'Your role cannot delete equipment.'); throw refusalError(r.words, r.heard); }
             await load();
-            setEDraft(null);
+            setEDraft(null); noteToGuard('deleted');
         } catch (err) {
+            noteToGuard(unknownOf(err) ? 'delete-unknown' : 'delete-refused');
             setEError(thrownSaid(err, 'The equipment', 'deleted'));   // maybe (state §0.264, the unknown-save rule, Part 5)
         }
         setEBusy(false);
@@ -570,12 +585,12 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                     { key: 'more',   label: '',            w: '28px' },
                 ]} rows={vehicles.map(v => ({
                     name:   <span style={{ fontWeight: 600, color: T.ink, cursor: 'pointer' }}
-                                onClick={() => { if (vBusy) return; setVDraft({ ...v }); setVError(''); }}>{v.name}</span>,
+                                onClick={() => { if (vBusy) return; openVehicle({ ...v }); }}>{v.name}</span>,
                     type:   <span style={{ fontSize: 12, color: T.inkMid }}>{labelise(v.type)}</span>,
                     plate:  <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{v.licensePlate || '—'}</span>,
                     tech:   <span style={{ fontSize: 12, color: T.inkMid }}>{techName(v.assignedTechId) || '—'}</span>,
                     status: <StatusPill status={v.status || 'available'}/>,
-                    more:   <RowMenuButton onOpen={() => { if (vBusy) return; setVDraft({ ...v }); setVError(''); }}/>,
+                    more:   <RowMenuButton onOpen={() => { if (vBusy) return; openVehicle({ ...v }); }}/>,
                 }))}/>
                 {vehicles.length === 0 && !loading && (
                     <div style={{ padding: '14px 2px', fontSize: 12.5, color: T.inkMuted, fontStyle: 'italic', fontFamily: T.sans }}>
@@ -597,13 +612,13 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 12, fontFamily: T.sans }}>
                             {vDraft._isNew ? 'New vehicle' : vDraft.name}
                         </div>
-                        <VehicleForm draft={vDraft} techs={techs} busy={vBusy} error={vError}
+                        <Held saving={vBusy}><VehicleForm draft={vDraft} techs={techs} busy={vBusy} error={vError}
                             set={(k, val) => setVDraft(d => ({ ...d, [k]: val }))}
                             onSave={saveVehicle} onDelete={deleteVehicle}
-                            onCancel={() => { if (vBusy) return; setVDraft(null); setVError(''); }}/>
+                            onCancel={() => { if (vBusy) return; setVDraft(null); setVError(''); }}/></Held>
                     </div>
                 ) : (
-                    <button onClick={() => { setVDraft({ id: 'veh_' + crypto.randomUUID(), _isNew: true, name: '', type: 'van', status: 'available', licensePlate: null, make: null, model: null, assignedTechId: null, odometer: null, notes: null }); setVError(''); }}
+                    <button onClick={() => { openVehicle({ id: 'veh_' + crypto.randomUUID(), _isNew: true, name: '', type: 'van', status: 'available', licensePlate: null, make: null, model: null, assignedTechId: null, odometer: null, notes: null }); }}
                         style={{ ...btnGhost, marginTop: 12, color: T.ink }}>+ Add vehicle</button>
                 )}
             </CSectionCard>
@@ -636,12 +651,12 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                     { key: 'more',   label: '',            w: '28px' },
                 ]} rows={equipment.map(e => ({
                     name:   <span style={{ fontWeight: 600, color: T.ink, cursor: 'pointer' }}
-                                onClick={() => { if (eBusy) return; setEDraft({ ...e }); setEError(''); }}>{e.name}</span>,
+                                onClick={() => { if (eBusy) return; openEquipment({ ...e }); }}>{e.name}</span>,
                     cat:    <span style={{ fontSize: 12, color: T.inkMid }}>{e.category || '—'}</span>,
                     serial: <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{e.serialNumber || '—'}</span>,
                     out:    <span style={{ fontSize: 12, color: T.inkMid }}>{techName(e.checkedOutToId) || '—'}</span>,
                     status: <StatusPill status={e.status || 'available'}/>,
-                    more:   <RowMenuButton onOpen={() => { if (eBusy) return; setEDraft({ ...e }); setEError(''); }}/>,
+                    more:   <RowMenuButton onOpen={() => { if (eBusy) return; openEquipment({ ...e }); }}/>,
                 }))}/>
                 {equipment.length === 0 && !loading && (
                     <div style={{ padding: '14px 2px', fontSize: 12.5, color: T.inkMuted, fontStyle: 'italic', fontFamily: T.sans }}>
@@ -663,13 +678,13 @@ export const DispatchVehiclesDetail = ({ settings, onBack, setSettingsDirty }) =
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 12, fontFamily: T.sans }}>
                             {eDraft._isNew ? 'New equipment item' : eDraft.name}
                         </div>
-                        <EquipmentForm draft={eDraft} categories={categories} techs={techs} busy={eBusy} error={eError}
+                        <Held saving={eBusy}><EquipmentForm draft={eDraft} categories={categories} techs={techs} busy={eBusy} error={eError}
                             set={(k, val) => setEDraft(d => ({ ...d, [k]: val }))}
                             onSave={saveEquipment} onDelete={deleteEquipment}
-                            onCancel={() => { if (eBusy) return; setEDraft(null); setEError(''); }}/>
+                            onCancel={() => { if (eBusy) return; setEDraft(null); setEError(''); }}/></Held>
                     </div>
                 ) : (
-                    <button onClick={() => { setEDraft({ id: 'eq_' + crypto.randomUUID(), _isNew: true, name: '', category: '', status: 'available', serialNumber: null, assetTag: null, nextCalibrationDate: null, checkedOutToId: null, notes: null }); setEError(''); }}
+                    <button onClick={() => { openEquipment({ id: 'eq_' + crypto.randomUUID(), _isNew: true, name: '', category: '', status: 'available', serialNumber: null, assetTag: null, nextCalibrationDate: null, checkedOutToId: null, notes: null }); }}
                         style={{ ...btnGhost, marginTop: 12, color: T.ink }}>+ Add item</button>
                 )}
             </CSectionCard>

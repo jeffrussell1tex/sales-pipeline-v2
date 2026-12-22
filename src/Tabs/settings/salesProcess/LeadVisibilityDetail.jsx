@@ -14,7 +14,8 @@
 // are different rules and conflating them is how 18b20-shaped bugs start.
 import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
-import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
+import { failureWords } from '../../../utils/refusalWords.js';
 // The save names the tokens this panel opened with; a stale refusal remounts it on the latest (state §0.226).
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T } from '../shared/tokens.js';
@@ -48,18 +49,18 @@ export const LeadVisibilityDetail = ({ settings, setSettings, onBack, setSetting
         deals: settings?.unassignedDealsVisibleToReps ?? false,
     });
     const [vis, setVis]         = useState(seed);
-    const [saved, setSaved]     = useState(seed);
     const [dirty, setDirty]     = useState(false);
     const [saving, setSaving]   = useState(false);
     const [saveError, setSaveError] = useState('');
     // The tokens as this panel opened (state §0.226): every save names them, a landed save merges what it answered.
     const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
-    // Re-seeded from the prop, the draft takes the prop's tokens with it (state §0.226).
-    useEffect(() => { const s = seed(); setVis(s); setSaved(s); setDirty(false); reopen(); /* eslint-disable-next-line */ }, [settings?.unassignedLeadsVisibleToReps, settings?.unassignedDealsVisibleToReps]);
+    // Re-seeded from the prop, the draft takes the prop's tokens with it (state §0.226) — never over an edit (state §0.411).
+    const takeProp = () => { setVis(seed()); setDirty(false); reopen(); };
+    useEffect(() => { if (dirty) return; takeProp(); /* eslint-disable-next-line */ }, [settings?.unassignedLeadsVisibleToReps, settings?.unassignedDealsVisibleToReps]);
 
     const setOne = (key, value) => { setVis(v => ({ ...v, [key]: value })); setDirty(true); };
-    const handleCancel = () => { setVis(saved); setDirty(false); };
+    const handleCancel = () => { takeProp(); setSaveError(keptAfterCancel); };
     // One save at a time: the leave guard's Save while this one is out shares its outcome (state §0.226 — JB3-10).
     const handleSave   = once(async () => {
         setSaving(true);
@@ -73,14 +74,13 @@ export const LeadVisibilityDetail = ({ settings, setSettings, onBack, setSetting
             const answer = await putSettings(patch, opened);
             setSettings(prev => ({ ...prev, ...patch }));
             landed(answer);
-            setSaved(vis);
             setDirty(false);
         } catch (e) {
             // Refused because another save landed first: AdminView shows the latest and says so (state §0.226 — J-B5).
             if (e.stale && await panelStale(e)) throw e;
             // The server's own refusal "not saved"; any other answer putSettings' may-have sentence (state §0.264, the
             // unknown-save rule, Part 5) — the draft kept either way.
-            setSaveError(settingsSaid(e, (x) => `Visibility not saved — ${x.message}`));
+            setSaveError(settingsSaid(e, (x) => `Visibility not saved — ${failureWords(x)}`));
             // Clear the spinner, then rethrow: the leave guard's "Save and
             // continue" runs this too, and only a throw keeps it from moving on.
             setSaving(false);
@@ -98,7 +98,7 @@ export const LeadVisibilityDetail = ({ settings, setSettings, onBack, setSetting
             crumb="Lead & deal visibility" category="Sales process" title="Lead & deal visibility"
             subtitle="Whether sales reps can see unassigned leads and deals. Enforced by the server on every load."
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 20 }}>
                 <VisibilityCard

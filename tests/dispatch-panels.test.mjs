@@ -153,6 +153,7 @@ const mount = async ({ vehicles = [], equipment = [], technicians = [], settings
         readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, thrownSaid, unknownOf, alreadySaid, heldCreate, overStored, keptSaid,
         planImport, importCardShows, IMPORT_UNREAD, T: new Proxy({}, { get: (_, k) => String(k) }),
         CSectionCard: 'CSectionCard', SPTable: 'SPTable', CategoryDetailChrome: 'CategoryDetailChrome',
+        useEdited: () => false, useRecordGuard: () => () => {}, Held: 'Held',   // tests/panel-drafts.test.mjs and leave-guard.test.mjs LG16 mount them
     };
     assert.deepEqual([...IMPORTED].sort(), Object.keys(env).sort(), 'every name the panel imports is handed to it — the real helper');
     const panel = new Function('h', ...Object.keys(env), `${PANEL_CODE}\nreturn DispatchVehiclesDetail;`)(h, ...Object.values(env));

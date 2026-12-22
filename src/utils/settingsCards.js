@@ -26,6 +26,7 @@ import { painPointCount } from './painPoints.js';
 import { backupsHealthy } from './backupSchedule.js';
 import { subscriptionFailing } from './webhookSubs.js';
 import { pipelinesOf } from './pipelines.js';
+import { LEAD_ROUTING_LABELS, leadRoutingModeOf } from './leadRouting.js';
 
 // ── counting helpers (state §0.88) ───────────────────────────────────────────
 // Every count below reads the key the card's OWN panel saves. The catalogue
@@ -85,6 +86,8 @@ export function cardStateOf(item, settings, liveCounts = {}) {
     if (item.id === 'territories') statusDetail = countOrNull(len(settings?.territories), 'territory', 'territories');
     // The six roles are the code's (src/utils/roles.js) — no stored list to count (§0.171).
     if (item.id === 'roles')       statusDetail = plural(APP_ROLES.length, 'role');
+    // Lead routing: the choice as it runs — Round-robin where none was saved (state §0.411).
+    if (item.id === 'lead-routing') statusDetail = LEAD_ROUTING_LABELS[leadRoutingModeOf(settings)];
     // Lead visibility — show the policy actually in force, not the static text.
     // An absent key reads as the default (visible), same as the server.
     // Deals (§0.151) default the other way: an absent key reads as hidden.
@@ -225,6 +228,21 @@ export function cardStateOf(item, settings, liveCounts = {}) {
 // name: an answer that was refused, never came, or was not JSON is null — no count, the card blank (as MFA and the
 // jobs always were), and no check in the denominator.
 
+/** Whether the seven reads are still out: liveCountsOf sets `unread` once every answer is in (state §0.411, guide §18b225). */
+export const readingOf = (liveCounts) => !Array.isArray(liveCounts?.unread);
+// The card of each read, and the count it draws from — left out when the read failed.
+const LIVE_CARDS = { 'api-keys': 'apiKeysTotal', webhooks: 'webhooksTotal', automations: 'autosTotal', 'audit-log': 'auditEvents', backup: 'backupChecked', mfa: 'mfa' };
+/**
+ * A card's words: its detail, else why it has none — its read still out or failed (the Users card's is the team's: 'read',
+ * 'reading' or 'unread'), or nothing to show. "No data" stood for all three (state §0.411).
+ */
+export function cardWordsOf(item, { status, statusDetail }, liveCounts, team) {
+    if (statusDetail) return statusDetail;
+    const count = LIVE_CARDS[item.id];
+    const state = item.id === 'users' ? team : count && liveCounts?.[count] === undefined ? (readingOf(liveCounts) ? 'reading' : 'unread') : 'read';
+    return state === 'reading' ? 'Reading…' : state === 'unread' ? 'Could not be read' : status === 'none' ? 'No data' : null;
+}
+
 /** The body of one Promise.allSettled answer — null when it was refused, never came, or was not JSON. */
 export const answerOf = async (settled) => {
     if (!settled || settled.status !== 'fulfilled') return null;
@@ -258,8 +276,9 @@ export const mfaAnswerRead = (d) => !!d && typeof d.total === 'number' && typeof
 export async function liveCountsOf([keysRes, webhooksRes, autosRes, auditRes, backupRes, mfaRes, jobsRes] = []) {
     const counts = {};
     let d = await answerOf(keysRes);
-    if (d) {
-        const keys = d.keys || [];
+    // Each list required, as the webhooks' (state §0.411): an answer without it read "No active keys", "No rules yet", "0 recent events".
+    if (d && Array.isArray(d.keys)) {
+        const keys = d.keys;
         counts.apiKeysActive  = keys.filter(k => !k.revokedAt).length;
         counts.apiKeysTotal   = keys.length;
     }
@@ -276,22 +295,22 @@ export async function liveCountsOf([keysRes, webhooksRes, autosRes, auditRes, ba
         counts.webhooksFailing = subs.filter(subscriptionFailing).length;
     }
     d = await answerOf(autosRes);
-    if (d) {
-        const autos = d.automations || [];
+    if (d && Array.isArray(d.automations)) {
+        const autos = d.automations;
         counts.autosTotal  = autos.length;
         counts.autosActive = autos.filter(a => a.active).length;
     }
     d = await answerOf(auditRes);
-    if (d) counts.auditEvents = (d.entries || []).length;
+    if (d && Array.isArray(d.entries)) counts.auditEvents = d.entries.length;
     d = await answerOf(backupRes);
-    if (d) counts.backupChecked = true;   // an answer, even "no snapshots"
+    const snapshots = d && Array.isArray(d.snapshots) ? d.snapshots : null;
+    if (snapshots) counts.backupChecked = true;   // an answer, even "no snapshots"
     // A backup is a stored ready snapshot (state §0.340): never an import row (a restore's record), a failed one or one
     // made before backups were stored. The check is the org's own cadence (backupSchedule.js backupsHealthy: the
     // newest covers the latest slot whose 2 h grace has passed — 26 h Daily, 14 h Every 12 hours, 7 days + 2 h Weekly),
     // measured on the schedule as the server answered it, the default when none is saved.
-    const last = d && Array.isArray(d.snapshots)
-        ? d.snapshots.find((s) => s && s.stored === true && s.status === 'ready' && s.type !== 'import') || null : null;
-    if (d) counts.backupHealthy = backupsHealthy(d.schedule && typeof d.schedule === 'object' ? d.schedule : null, last ? last.createdAt : null, new Date());
+    const last = snapshots ? snapshots.find((s) => s && s.stored === true && s.status === 'ready' && s.type !== 'import') || null : null;
+    if (snapshots) counts.backupHealthy = backupsHealthy(d.schedule && typeof d.schedule === 'object' ? d.schedule : null, last ? last.createdAt : null, new Date());
     if (last) {
         const diffH = Math.round((Date.now() - new Date(last.createdAt)) / 3600000);
         counts.backupLastLabel = diffH < 1 ? 'just now' : diffH < 24 ? diffH + 'h ago' : Math.round(diffH/24) + 'd ago';
@@ -398,9 +417,10 @@ export function unreadSentenceOf(unread) {
 
 /**
  * Needs attention's words when no visible item needs it — { words, ok }: ok draws them green. With every check read,
- * today's words exactly; with any unread, never "All checks passing".
+ * today's words exactly; with any unread, never "All checks passing"; with the reads still out, only that (state §0.411).
  */
-export function allClearOf(hiddenCount = 0, unreadCount = 0) {
+export function allClearOf(hiddenCount = 0, unreadCount = 0, reading = false) {
+    if (reading) return { ok: false, words: 'Reading the checks…' };
     const unread = `${unreadCount === 1 ? '1 check' : `${unreadCount} checks`} could not be read`;
     if (unreadCount > 0) {
         return { ok: false, words: hiddenCount > 0

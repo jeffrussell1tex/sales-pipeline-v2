@@ -2,10 +2,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { LIcon } from '../shared/ui.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
@@ -1067,7 +1068,7 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
     const [editBoilerplate, setEditBoilerplate] = useState(false);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     // Commit inline name edit
     const commitNameEdit = () => {
@@ -1081,7 +1082,13 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
         setEditingName('');
     };
 
-    const handleCancel = () => { setTemplates(JSON.parse(JSON.stringify(savedTemplates))); setDefaults({ ...savedDefaults }); setTaxRateText(taxRateInputOf(defaultTaxRateOf(savedDefaults))); setBoilerplate(savedBoilerplate); setDirty(false); };
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(!!editingTplId && !!editingName.trim() && editingName.trim() !== templates.find(t => t.id === editingTplId)?.name);
+    // The saved values back, their tokens and an empty form with them (state §0.411).
+    const handleCancel = () => {
+        setTemplates(JSON.parse(JSON.stringify(savedTemplates))); setDefaults({ ...savedDefaults }); setTaxRateText(taxRateInputOf(defaultTaxRateOf(savedDefaults))); setBoilerplate(savedBoilerplate); setDirty(false);
+        setEditingTplId(null); setEditingName(''); setSaveError(keptAfterCancel); reopen();
+    };
     const handleSave = once(async () => {
         // A default tax rate the rules refuse is said, nothing sent — and the throw keeps the leave guard's "Save and
         // continue" from moving on, as a refused save does.
@@ -1102,7 +1109,7 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner, then rethrow: the leave guard's "Save and
             // continue" runs this too, and only a throw keeps it from moving on.
             setSaving(false);
@@ -1172,7 +1179,7 @@ export const QuoteTemplatesDetail = ({ settings, setSettings, onBack, setSetting
             subtitle="Header, footer, terms boilerplate, and PDF styling for sent quotes"
             statusDetail={`${templates.length} templates · brand locked`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             {/* New template modal */}
             {showNewModal && <NewTemplateModal templates={templates} onClose={() => setShowNewModal(false)} onCreate={handleCreateTemplate} orgName={brandName}/>}

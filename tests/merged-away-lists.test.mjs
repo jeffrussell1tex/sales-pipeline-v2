@@ -1037,7 +1037,9 @@ const guard = (files, source, { context = WHOLE_CONTEXT } = {}) => {
             assert.ok(name, `${file}:${fn.loc.start.line} useApp() in a function with no name — not a component the guard can name`);
             out.holders[file].push(name);
             const tracked = new Map(), own = new Set(), ctx = new Map();
-            for (const call of calls) {
+            for (const made of calls) {
+                // `useApp() || {}`, for a hook drawn outside the app (useTyped.js, state §0.411): the same context.
+                const or = it.parentOf.get(made), call = or.type === 'LogicalExpression' && or.left === made ? or : made;
                 const p = it.parentOf.get(call);
                 if (p.type === 'VariableDeclarator' && p.init === call && p.id.type === 'ObjectPattern') {
                     for (const q of p.id.properties) {

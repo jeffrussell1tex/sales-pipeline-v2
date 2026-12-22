@@ -5,7 +5,7 @@ import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { useApp } from '../../../AppContext';
 import { unarchived } from '../../../utils/pickLink.js';
 import { dbFetch } from '../../../utils/storage';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { T, eb } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
@@ -122,7 +122,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
     // ── Handlers ──
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     const handleSave = once(async () => {
         setSaving(true);
         try {
@@ -138,7 +138,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
             // Another save landed first (state §0.226): AdminView takes the latest and remounts this panel, its words above
             // it. Unread, the server's words below and the draft kept.
             if (e.stale && await panelStale(e)) throw e;
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             setSaving(false);
             throw e;
         }
@@ -148,7 +148,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
     React.useEffect(() => { if (setSettingsDirty) setSettingsDirty(dirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [dirty]);
     useRegisterSave(settingsSaveRef, dirty, handleSave);
 
-    const handleCancel = () => { setPersonas(JSON.parse(JSON.stringify(saved))); setSaveError(''); setDirty(false); };
+    const handleCancel = () => { setPersonas(JSON.parse(JSON.stringify(saved))); setSaveError(keptAfterCancel); setDirty(false); reopen(); };   // the saved values, and their tokens (state §0.411)
 
     const mutate = (fn) => { setPersonas(prev => { const next = fn([...prev]); return next; }); setDirty(true); };
 
@@ -212,7 +212,7 @@ export const BuyerPersonasDetail = ({ settings, setSettings, onBack, setSettings
             subtitle="Contact persona tags used in the contact form"
             statusDetail={`${personas.filter(p => p.active !== false).length} active personas`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             rightActions={
                 <div style={{ display: 'flex', gap: 8 }}>
                     <button onClick={handleCancel} disabled={!dirty} style={{ padding: '7px 14px', background: T.surface, color: dirty ? T.ink : T.inkMuted, border: `1px solid ${T.borderStrong}`, borderRadius: T.r, fontSize: 12.5, fontWeight: 600, cursor: dirty ? 'pointer' : 'default', fontFamily: T.sans }}>Cancel</button>

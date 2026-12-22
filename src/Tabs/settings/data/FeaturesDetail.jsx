@@ -4,14 +4,14 @@ import { useRegisterSave } from '../shared/useRegisterSave.js';
 // The save names the tokens this panel opened with; a stale refusal remounts it on the latest (state §0.226).
 import { putSettings, settingsSaid, takeLatestSettings } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
+import { Held } from '../shared/Held.jsx';
+import { failureWords } from '../../../utils/refusalWords.js';
 import { PANEL_CHANGED, PANEL_CHANGED_KEY } from '../../../utils/settingsRevs.js';
 import { T } from '../shared/tokens.js';
 // The AI models an Admin may choose and who may ask Claude (state §0.238); the panel asks which the key can call.
 import { AI_MODELS, AI_ACCESS, modelOf, fallbackOf, aiAccessOf, modelLabel, aiSettingsToSave, aiKeyState, aiKeyLine, aiKeyCheckWords, aiPromptsWords, aiScoringWords } from '../../../utils/aiModels.js';
 import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { DataCard, DataCrumb, DataTitle, DataBtn, DataModal, DataModalHead, DataModalFoot } from './shared.jsx';
-// Who a new lead goes to from the lead window (state §0.388): a choice of three, not an on/off switch.
-import { LEAD_ROUTINGS, LEAD_ROUTING_LABELS, DEFAULT_LEAD_ROUTING, leadRoutingModeOf } from '../../../utils/leadRouting.js';
 
 const FLAG_DEFS = [
     { id:'deal-scoring',      name:'Deal scoring',           desc:'Each open deal\'s chance of winning (Win %) — its stage, its health, and what this workspace has won and lost. Settings → Deal scoring.',   beta:false, new:false, live:true  },
@@ -23,8 +23,6 @@ const FLAG_DEFS = [
     { id:'meeting-summaries', name:'Meeting summaries',      desc:'Auto-summarize Zoom/Teams calls and post to the related record.',                           beta:true,  new:false, live:false },
     { id:'sentiment',         name:'Email sentiment',        desc:'Score reply sentiment on incoming email threads.',                                           beta:true,  new:true,  live:false },
     { id:'forecast-roll',     name:'Forecast rollup',        desc:'Hierarchical forecast with manager overrides and commit/best-case roll-up.',                beta:false, new:false, live:false },
-    // Live since §0.388 (Jeff, 21 Dec: "Features → Lead routing"): a choice of three, `settings.leadRouting`, not a flag.
-    { id:'lead-routing',      name:'Lead routing',           desc:'Who a new lead goes to when an Admin or Manager makes it in the lead window. Each lead can still be reassigned there; web-form leads land unassigned, and the lead import is not changed by it.', beta:false, new:false, live:true, choice:true },
     { id:'mobile-offline',    name:'Mobile offline mode',    desc:'Cache and sync recent records on iOS/Android when offline.',                                beta:false, new:false, live:false },
     { id:'mobile-voice',      name:'Mobile voice notes',     desc:'Dictate notes on the go with auto-transcription.',                                          beta:false, new:true,  live:false },
     { id:'quote-redlines',    name:'Quote redlines',         desc:'Track legal redline rounds on quote PDFs.',                                                  beta:false, new:false, live:false },
@@ -34,34 +32,9 @@ const FLAG_DEFS = [
     { id:'audit-streaming',   name:'Audit log streaming',    desc:'Push audit events to Splunk / Datadog / S3.',                                               beta:false, new:false, live:false },
     { id:'workflows-loops',   name:'Workflow loops',         desc:'For-each automation steps over record collections.',                                         beta:true,  new:false, live:false },
 ];
-// The on/off flags: Lead routing is a choice of its own, counted with none of them (state §0.388).
-const TOGGLE_DEFS = FLAG_DEFS.filter(f => !f.choice);
 
 // The "Reset AI training data?" dialog came out (state §0.238 — Jeff, 9 Nov, Q4): its facts were invented ("Claude
 // Sonnet 4.5", "~84,200 prompts") and "Request reset" only closed it (guide §18b64.1).
-
-// Lead routing's row (state §0.388): the flag's name and words, and its three choices — the one stored marked. Module scope,
-// data as props.
-const LeadRoutingRow = ({ flag, last, value, onPick, disabled }) => (
-    <div style={{ display:'flex', alignItems:'center', gap:14, padding:'12px 0', borderBottom: last ? 'none' : `1px solid ${T.border}`, flexWrap:'wrap' }}>
-        <div style={{ width:30, flexShrink:0 }}/>
-        <div style={{ flex:1, minWidth:220 }}>
-            <div style={{ fontSize:13, fontWeight:600, color:T.ink, fontFamily:T.sans, display:'flex', alignItems:'center', gap:6 }}>
-                {flag.name}
-                <span style={{ padding:'1px 6px', borderRadius:10, background:'rgba(77,107,61,0.12)', color:T.ok, fontSize:10.5, fontWeight:700 }}>Live</span>
-            </div>
-            <div style={{ fontSize:11.5, color:T.inkMuted, marginTop:2, fontFamily:T.sans }}>{flag.desc}</div>
-        </div>
-        <div role="radiogroup" aria-label="Lead routing" style={{ display:'flex', gap:4, flexWrap:'wrap' }}>
-            {LEAD_ROUTINGS.map(v => (
-                <button key={v} type="button" role="radio" aria-checked={value === v} disabled={disabled} onClick={() => onPick(v)}
-                    style={{ padding:'5px 10px', borderRadius:3, border:`1px solid ${value === v ? T.ink : T.border}`, background: value === v ? T.ink : T.surface, color: value === v ? '#fbf8f3' : T.inkMid, fontSize:11.5, fontWeight:600, cursor: disabled ? 'default' : 'pointer', fontFamily:T.sans }}>
-                    {LEAD_ROUTING_LABELS[v]}
-                </button>
-            ))}
-        </div>
-    </div>
-);
 
 const FL = ({ label, children }) => (<div><label style={{ display:'block', fontSize:11.5, fontWeight:600, color:T.inkMid, marginBottom:5, fontFamily:T.sans }}>{label}</label>{children}</div>);
 
@@ -90,8 +63,6 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
     // "Explain this deal"). Before §0.188 settings.mjs read and saved the switch, and no screen showed it — so it was
     // off in every workspace, for good.
     const [aiScoring, setAiScoring] = React.useState(false);
-    // settings.leadRouting (state §0.388): Round-robin, Whoever creates it or Unassigned.
-    const [leadRouting, setLeadRouting] = React.useState(DEFAULT_LEAD_ROUTING);
     // The tokens as this panel opened (state §0.226): every save names them, a landed save merges what it answered,
     // and the effect below re-takes them whenever it re-seeds the draft from the settings prop.
     const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
@@ -119,7 +90,6 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
             setAiSettings(settings.aiSettings || AI_DEFAULTS);
             setAiPrompts(settings.aiReportPromptsEnabled === true);
             setAiScoring(settings.aiScoringEnabled === true);
-            setLeadRouting(leadRoutingModeOf(settings));
             // The draft is the prop's again, so its tokens are too (state §0.226).
             reopen();
         }
@@ -162,7 +132,6 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
                 repsCanUseDispatch: tabViz.repsCanUseDispatch,
                 aiScoringEnabled: aiScoring,
                 aiReportPromptsEnabled: aiPrompts,
-                leadRouting,
             };
             if (keyAction === 'set' && apiKeyInput.trim()) payload.anthropicApiKey = apiKeyInput.trim();
             if (keyAction === 'clear')                     payload.anthropicApiKey = null;
@@ -182,7 +151,6 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
                 repsCanUseDispatch: tabViz.repsCanUseDispatch,
                 aiScoringEnabled: aiScoring,
                 aiReportPromptsEnabled: aiPrompts,
-                leadRouting,
                 // Reflect the new key state locally, as the save answered it — a save that names no key can store one too (the
                 // server moves a key an older panel left in the settings blob; state §0.293). The plaintext is never held
                 // in app state: a key just typed leaves its last four, a removed one none.
@@ -201,13 +169,14 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
         } catch (e) {
             // Refused because another save landed first (J-B5): AdminView reads the latest and remounts this panel on
             // it — the typed key gone with the old mount — and says so, asking for the key again when one was sent
-            // (state §0.226 — J-B12; by the payload: 'set' with an empty box sends none).
-            if (e.stale && await panelStale(e, 'anthropicApiKey' in payload ? PANEL_CHANGED_KEY : PANEL_CHANGED)) throw e;
-            // The latest could not be read: the draft stays with the server's words — but never the typed key.
-            if (e.stale && 'anthropicApiKey' in payload) { setApiKeyInput(''); setKeyAction(null); setError('Failed to save: ' + e.message + ' Enter the API key again.'); throw e; }
+            // (state §0.226 — J-B12; by the payload: 'set' with an empty box sends none, and Remove key sends none either: null
+            // — state §0.411).
+            if (e.stale && await panelStale(e, payload?.anthropicApiKey ? PANEL_CHANGED_KEY : PANEL_CHANGED)) throw e;
+            // The latest could not be read: the draft stays with the server's words, a Remove key in it — but never the typed key.
+            if (e.stale && payload?.anthropicApiKey) { setApiKeyInput(''); setKeyAction(null); setError('Failed to save: ' + failureWords(e) + ' Enter the API key again.'); throw e; }
             // A save whose answer proved nothing says putSettings' may-have sentence as it is, the draft kept (state §0.264,
             // the unknown-save rule, Part 5).
-            setError(settingsSaid(e, (e) => 'Failed to save: ' + e.message));
+            setError(settingsSaid(e, (x) => 'Failed to save: ' + failureWords(x)));
             // Rethrow for the navigation guard. `finally` still clears the spinner.
             throw e;
         } finally {
@@ -235,8 +204,8 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
     };
 
     const isOn = (flagId) => flags[flagId] !== false;
-    const onCount  = TOGGLE_DEFS.filter(f => isOn(f.id)).length;
-    const betaOn   = TOGGLE_DEFS.filter(f => f.beta && isOn(f.id)).length;
+    const onCount  = FLAG_DEFS.filter(f => isOn(f.id)).length;
+    const betaOn   = FLAG_DEFS.filter(f => f.beta && isOn(f.id)).length;
 
     // Which of the models the key in use can call (state §0.238 — Jeff's decision 4): asked as the panel opens, by this
     // org's key on the server (ai-models.mjs, an Admin's). A model the key cannot call is shown and cannot be picked.
@@ -285,17 +254,21 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
             <DataTitle
                 title="Features & AI"
                 sub="App-wide feature flags and AI controls (the model, who may use AI, your own key)"
-                badge={`${onCount} of ${TOGGLE_DEFS.length} on · AI · ${modelLabel(modelOf(aiSettings))}`}
+                badge={`${onCount} of ${FLAG_DEFS.length} on · AI · ${modelLabel(modelOf(aiSettings))}`}
                 dirty={dirty}
-                actions={[
-                    <DataBtn key="exp" label="Export config" onClick={handleExportConfig}/>,
-                    <DataBtn key="sav" label={saving ? 'Saving…' : 'Save changes'} primary disabled={saving || !dirty} onClick={handleSaveAi}/>,
-                ]}
+                actions={
+                    <Held saving={saving} style={{ display:'flex', gap:8 }}>
+                        <DataBtn label="Export config" onClick={handleExportConfig}/>
+                        <DataBtn label={saving ? 'Saving…' : 'Save changes'} primary disabled={saving || !dirty} onClick={handleSaveAi}/>
+                    </Held>
+                }
             />
 
             {error && (
                 <div style={{ padding:'11px 16px', background:'rgba(156,58,46,0.08)', borderLeft:`3px solid ${T.danger}`, borderRadius:4, marginBottom:16, fontSize:12.5, color:T.danger }}>{error}</div>
             )}
+
+            <Held saving={saving}>
 
             {betaOn > 0 && (
                 <div style={{ padding:'11px 16px', background:'rgba(58,90,122,0.08)', borderLeft:`3px solid ${T.info}`, borderRadius:4, marginBottom:16, fontSize:12.5, color:T.inkMid }}>
@@ -336,7 +309,7 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
             </DataCard>
 
             {/* ── Feature flags ── */}
-            <DataCard title={`Feature flags (${onCount} / ${TOGGLE_DEFS.length} on)`} desc="Toggle workspace-wide features. Live flags take effect immediately. Coming soon flags are stored but not yet active.">
+            <DataCard title={`Feature flags (${onCount} / ${FLAG_DEFS.length} on)`} desc="Toggle workspace-wide features. Live flags take effect immediately. Coming soon flags are stored but not yet active.">
                 <div style={{ display:'flex', gap:6, marginBottom:12 }}>
                     {CAT_FILTERS.map(cat => (
                         <span key={cat} onClick={() => setFilterCat(cat)}
@@ -347,11 +320,6 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
                 </div>
                 {visibleFlags.map((flag, i) => {
                     const on = isOn(flag.id);
-                    // Lead routing (state §0.388): its three choices where a flag's switch stands.
-                    if (flag.choice) return (
-                        <LeadRoutingRow key={flag.id} flag={flag} last={i === visibleFlags.length - 1} value={leadRouting}
-                            onPick={(v) => { if (v !== leadRouting) { setLeadRouting(v); setDirty(true); } }} disabled={saving}/>
-                    );
                     return (
                         <div key={flag.id} style={{ display:'flex', alignItems:'center', gap:14, padding:'12px 0', borderBottom: i < visibleFlags.length-1 ? `1px solid ${T.border}` : 'none', opacity: flag.live ? 1 : 0.72 }}>
                             {/* Toggle — disabled for coming-soon */}
@@ -488,6 +456,7 @@ export const FeaturesDetail = ({ settings, setSettings, onBack, setSettingsDirty
 
             {/* The "AI · Governance" card came out (state §0.238 — Q4): its DPA date, audit logging choice and block list were
                 saved and read by nothing — every AI request is audited whatever it said — and its Reset only opened the dialog. */}
+            </Held>
         </div>
     );
 };

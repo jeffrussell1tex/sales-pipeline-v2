@@ -344,11 +344,11 @@ test('SCHEDULE: a save sends only what changed — the weekday too; a field the 
         const did = { sent: [], error: [], field: [], schedule: [], notes: [], dirty: [] };
         const go = new Function('schedSaving', 'scheduleRead', 'schedule', 'editSched', 'setSchedSaving', 'setSchedError', 'setSchedField', 'setSchedSaved',
             'setSchedule', 'setEditSched', 'setScheduleNotes', 'setSchedDirty', 'dbFetch', 'scheduleChanges', 'scheduleRefusal', 'readSchedule', 'setTimeout',
-            'writeRefusalOf', 'refusalError', 'thrownSaid', `${fnText}\nreturn handleSaveSchedule;`)(
+            'writeRefusalOf', 'refusalError', 'thrownSaid', 'unknownOf', 'noteToGuard', `${fnText}\nreturn handleSaveSchedule;`)(
             false, true, schedule, edited, () => {}, (v) => did.error.push(v), (v) => did.field.push(v), () => {},
             (v) => did.schedule.push(v), () => {}, (v) => did.notes.push(v), (v) => did.dirty.push(v),
             async (url, opts) => { did.sent.push([url, opts.method, opts.body]); if (answer instanceof Error) throw answer; return answer; },
-            SCREEN.scheduleChanges, SCH.scheduleRefusal, SCH.readSchedule, () => {}, W.writeRefusalOf, W.refusalError, W.thrownSaid);
+            SCREEN.scheduleChanges, SCH.scheduleRefusal, SCH.readSchedule, () => {}, W.writeRefusalOf, W.refusalError, W.thrownSaid, W.unknownOf, () => {});
         await go();
         return did;
     };

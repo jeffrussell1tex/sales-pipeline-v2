@@ -1,11 +1,12 @@
 // settings/dispatch/DispatchCrewsDetail.jsx
 import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
+import { useTyped } from '../shared/useTyped.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
 import { readRefusal, failureWords } from '../../../utils/refusalWords.js';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
 
 // Each side by itself, not the `border` shorthand: a changed shorthand overwrote the crew's
@@ -17,6 +18,8 @@ const crewEdge = (selected) => `1.5px solid ${selected ? T.goldInk : T.border}`;
 // id stays selected and is saved as is.
 const heldVehicleLabel = (id, vehiclesRead, vehiclesError) => (vehiclesRead ? `Unknown vehicle (${id})`
     : vehiclesError ? `Saved vehicle (${id}) — not checked` : `Saved vehicle (${id})`);
+
+const BLANK_CREW = { name: '', area: '', color: '#3a5a7a', defaultVehicle: '' };
 
 export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettingsDirty, settingsSaveRef }) => {
     const saved = settings?.dispatchCrews || [];
@@ -83,10 +86,12 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
     const [selectedId, setSelectedId] = useState(saved[0]?.id || null);
     const [showAddMember, setShowAddMember] = useState(false);
     const [showAdd, setShowAdd] = useState(false);
-    const [newCrew, setNewCrew] = useState({ name: '', area: '', color: '#3a5a7a', defaultVehicle: '' });
+    const [newCrew, setNewCrew] = useState(BLANK_CREW);
+    // Text typed and not added: no save sends it, so the leave guards ask about it (state §0.411).
+    useTyped(showAdd && !!(newCrew.name.trim() || newCrew.area.trim()));
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const selectedCrew = crews.find(c => c.id === selectedId);
 
@@ -105,8 +110,8 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
             if (e.stale && await panelStale(e)) throw e;
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
-            // flag here is what made a 403 look like success. putSettings' words pass through failureWords (§0.247).
-            setSaveError(failureWords(e));
+            // flag here is what made a 403 look like success. putSettings' words are said as they are (§0.247; settingsSaid).
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -129,7 +134,7 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
         const id = 'crew_' + crypto.randomUUID();
         setCrews(prev => [...prev, { id, ...newCrew, members: [], lead: null, activeJobs: 0, hoursWeek: 0 }]);
         setSelectedId(id);
-        setNewCrew({ name: '', area: '', color: '#3a5a7a', defaultVehicle: '' });
+        setNewCrew(BLANK_CREW);
         setShowAdd(false); setDirty(true);
     };
 
@@ -152,8 +157,8 @@ export const DispatchCrewsDetail = ({ settings, setSettings, onBack, setSettings
         <CategoryDetailChrome error={saveError} crumb="Crews" category="Dispatch" title="Crews"
             subtitle="Named groups of techs who work together in the field. Distinct from CRM Sales teams (which structure reps for reporting)."
             onBack={onBack} dirty={dirty}
-            onCancel={() => { setCrews(JSON.parse(JSON.stringify(saved))); setDirty(false); }}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            onCancel={() => { setCrews(JSON.parse(JSON.stringify(saved))); setDirty(false); setSaveError(keptAfterCancel); setShowAdd(false); setNewCrew(BLANK_CREW); reopen(); }}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             extraActions={
                 <>
                     <button style={{ padding:'7px 14px', background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:T.r, fontSize:12.5, fontWeight:500, color:T.inkMid, cursor:'pointer', fontFamily:T.sans }}>Import preset</button>

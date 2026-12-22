@@ -5,7 +5,7 @@ import { useApp } from '../../../AppContext';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../../../utils/storage';
 import { putSettings, writeSettings, takeLatestSettings, settingsSaid, listToSend } from '../shared/saveSettings.js';
 // Only the server's own refusal is "not"; any other answer may have written (state §0.264, the unknown-save rule, Part 5).
-import { maybeSaid } from '../../../utils/refusalWords.js';
+import { maybeSaid, thrownSaid, failureWords } from '../../../utils/refusalWords.js';
 // A teams save names the token its list was read with, and a stale refusal takes the latest (state §0.225).
 import { revsAfter, listChanged } from '../../../utils/settingsRevs.js';
 // A stale refusal whose latest list already holds what was sent is an earlier press that landed (state §0.265).
@@ -181,7 +181,7 @@ const TeamModal = ({ team, settings, setSettings, onSave, onStale, onClose }) =>
             onSave(updatedTeams);
             onClose();
         } catch(e) {
-            setErr(e.message || 'Save failed.');
+            setErr(thrownSaid(e, 'The team'));
         } finally {
             setSaving(false);
         }
@@ -513,7 +513,7 @@ export const TeamsDetail = ({ settings, setSettings, onBack }) => {
                 }
                 // Only the server's own refusal is "not deleted"; any other answer is putSettings' may-have sentence, the team
                 // left on the list and no member sent (state §0.264, the unknown-save rule, Part 5).
-                if (!gone) { setDeleteErr(settingsSaid(e, (x) => `Team not deleted — ${x.message}`)); return; }
+                if (!gone) { setDeleteErr(settingsSaid(e, (x) => `Team not deleted — ${failureWords(x)}`)); return; }
             }
             // The list landed: the copy takes it and its token now, before the member rows — a save made while they go
             // out sends the list as it stands, with its token.

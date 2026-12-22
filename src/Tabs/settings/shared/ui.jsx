@@ -57,7 +57,7 @@ export const RCheck = ({ on, onChange }) => (
 );
 
 // ── Ring (quota/health gauge) ─────────────────────────────────
-export const Ring = ({ value=0, max=100, size=72, stroke=7, color='#4d6b3d', trackColor }) => {
+export const Ring = ({ value=0, max=100, size=72, stroke=7, color='#4d6b3d', trackColor, label }) => {
     const r = (size - stroke) / 2;
     const c = 2 * Math.PI * r;
     const pct = Math.max(0, Math.min(1, value / max));
@@ -68,7 +68,7 @@ export const Ring = ({ value=0, max=100, size=72, stroke=7, color='#4d6b3d', tra
                 <circle cx={size/2} cy={size/2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeDasharray={c} strokeDashoffset={c*(1-pct)} strokeLinecap="round" transform={`rotate(-90 ${size/2} ${size/2})`}/>
             </svg>
             <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', fontSize:Math.round(size*0.22), fontWeight:700, color:T.ink, fontFamily:T.sans }}>
-                {Math.round(pct*100)}%
+                {label ?? `${Math.round(pct*100)}%`}
             </div>
         </div>
     );

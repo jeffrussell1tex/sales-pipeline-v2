@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { dbFetch } from '../../../utils/storage';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { T } from '../shared/tokens.js';
 import { CField, CInput, CTextarea, CSelect, CSectionCard, DetailPageChrome } from '../shared/form.jsx';
 
@@ -27,10 +27,10 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
     const [saving, setSaving] = useState(false);
     // The tokens this panel opened with (state §0.226): its save names them, a landed save re-bases them, and a second
     // save while one is out shares the first one's outcome.
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
 
     const set = (k, v) => { setForm(p => ({ ...p, [k]: v })); setDirty(true); };
-    const handleCancel = () => { setForm({ ...saved }); setDirty(false); };
+    const handleCancel = () => { setForm({ ...saved }); setDirty(false); setSaveError(keptAfterCancel); reopen(); };   // the saved values, and their tokens (state §0.411)
     const handleSave = once(async () => {
         setSaving(true);
         const patch = {
@@ -59,7 +59,7 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
             // Refused because another save landed first: AdminView puts the latest in a fresh panel and says so (state
             // §0.226 — J-B5). When the latest could not be read, the words below say why and the draft stays.
             if (e.stale && await panelStale(e)) throw e;
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             setSaving(false);
             throw e;
         }
@@ -78,7 +78,7 @@ export const CompanyProfileDetail = ({ settings, setSettings, onBack, setSetting
             subtitle="Your name, address, phone and support email — printed on your quotes and your customers' emails"
             statusDetail="Complete"
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
         >
             <div style={{ display:'grid', gridTemplateColumns:'1fr 420px', gap:20 }}>
                 {/* LEFT */}

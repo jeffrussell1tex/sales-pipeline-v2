@@ -431,7 +431,7 @@ test('the board saves once: the rows checked first, then one PUT ?quotas=true na
         '            throw ownRefusal(res.status, refused) ? refuse(refusalWords(res, refused)) : unsure(`The quotas may have been saved — reload the page to see whether they were: ${refusalWords(res, refused)}`);',
         '        const answer = await res.json().catch(() => null);',
         '        if (!stillOrg(askedOrg)) return;',
-        "        if (!Array.isArray(answer?.users)) { setQuotaDrafts({}); setSaveState({ status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }); return; }",
+        "        if (!Array.isArray(answer?.users)) { setQuotaDrafts({}); tell('quotas', { status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }); return; }",
         '        const rows = new Map(answer.users.map(u => [u.id, u]));',
         '        setSettings(prev => ({ ...prev, users: (prev.users || []).filter(u => !removed.has(u.id)).map(u => (rows.has(u.id) ? withCallsHeld(rows.get(u.id), u) : u)) }));',
         '        setQuotaDrafts({});');
@@ -447,7 +447,7 @@ test('the board saves once: the rows checked first, then one PUT ?quotas=true na
         '            quotaSaving.current = sendQuotas().finally(() => { quotaSaving.current = null; setQuotaSending(false); });',
         '        return quotaSaving.current;');
     assert.ok(m.includes("    const busy = saveState.status === 'saving' || quotaSending;"), 'locked while a quota save is out, whatever another save does to the banner');
-    assert.ok(m.includes("    const unsure = (msg) => { setSaveState({ status: 'error', msg }); return new Error(msg); };"), 'said as it is, never "Not saved"');
+    assert.ok(m.includes("    const unsure = (msg) => { tell('quotas', { status: 'error', msg }); return Object.assign(new Error(msg), { unknown: true }); };"), 'said as it is, never "Not saved"');
 });
 
 test('Home and Reports read the member\'s own plan for the year they show', () => {
@@ -501,7 +501,7 @@ test('the Fiscal year page: only what changed is saved; the quota periods; no ma
         '    const periods = pickedPeriods ?? savedPeriods;',
         '    const startChanged = picked !== undefined && picked !== savedPick;',
         '    const periodsChanged = pickedPeriods !== undefined && pickedPeriods !== savedPeriods;',
-        '    const handleCancel = () => { setPicked(undefined); setPickedPeriods(undefined); };',
+        '    const handleCancel = () => { setPicked(undefined); setPickedPeriods(undefined); setSaveError(keptAfterCancel); reopen(); };',
         '            setSettings(prev => ({ ...prev, ...payload }));',
         '            setPicked(undefined); setPickedPeriods(undefined);',
         '    const fiscalStart = shownStart + 1;',

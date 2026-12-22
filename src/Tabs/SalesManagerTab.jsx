@@ -15,6 +15,8 @@ import { laneReader } from '../utils/stages.js';
 import { figureToSave } from '../utils/forecastCall.js';   // a blur that changed nothing saves nothing (state §0.315)
 import { T } from '../tokens.js';
 import { useRegisterSave } from './settings/shared/useRegisterSave.js';
+import { useGuardNote } from './settings/shared/useGuardNote.js';
+import { guardFailureOf } from './settings/shared/leaveGuard.js';
 import { writeSettings, takeLatestSettings } from './settings/shared/saveSettings.js';
 import { listChanged, revsAfter } from '../utils/settingsRevs.js';
 import { recordsOf, isOwnedBy, memberIdSet, inMembers, rosterById, ownerShownOf, ownerWords } from '../utils/recordOwner.js';
@@ -276,6 +278,19 @@ function DraftActions({ label, busy, onSave, onCancel }) {
     );
 }
 
+// The page's refusal again under the card whose save it was (state §0.411): the banner stands at the top of the page, out of
+// sight from the SPIFF board — a refused Save SPIFFs looked like nothing.
+function CardRefusal({ words, onClose }) {
+    if (!words) return null;
+    return (
+        <div role="alert" style={{ display:'flex', alignItems:'center', gap:8, padding:'8px 16px', background:'rgba(156,58,46,0.10)', borderBottom:`1px solid ${T.border}`, fontSize:11.5, fontWeight:600, color:T.danger, fontFamily:T.sans }}>
+            <span style={{ flex:1 }}>{words}</span>
+            <button type="button" onClick={onClose} title="Close"
+                style={{ marginLeft:'auto', background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:14 }}>×</button>
+        </div>
+    );
+}
+
 // What an unset figure is made of (forecastCall.js commitOf, bestCaseOf): the tooltip's, the help line's and the export's words.
 const COMMIT_BASIS    = 'closed plus open commit deals closing this quarter';
 const BEST_CASE_BASIS = '60% of open pipeline, or Commit or Closed when higher';
@@ -475,7 +490,7 @@ function ForecastTab({ lines, say, commitHasEstimates, card, cardHdr, eyebrow, r
 // `fyRange` is the board's fiscal year { from, to } (planYear's): a rep's FY
 // attainment is that year's won by close day against that year's plan — not
 // every deal ever (state §0.80), and never another year's plan (§0.203).
-function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSaveState, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
+function AdminTab({ cardWords, closeWords, card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, opportunities, saveState, setActiveTab, setSettings, setSpiffClaims, settings, showConfirm, spiffClaims, visibleReps, activeOrgId,
                    planYear, setQuotaYear, thisYear, breakdown, fiscalStart, settingsLoaded,
                    quotaDrafts, onQuotaChange, tiersDraft, setTiersDraft, spiffsDraft, setSpiffsDraft, saveQuotas, quotaSending, cancelQuotas, saveCommission, cancelCommission, commissionSending, saveSpiffBoard, cancelSpiffBoard, spiffsSending, claimLines, say }) {
     // The territories a rep stands in (state §0.351; DESIGN.md Q9 A — Jeff, 13 Dec: "List, then name", "Under every list"):
@@ -617,6 +632,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
     const editTiers  = next => setTiersDraft(next);
     const editSpiffs = next => setSpiffsDraft(next);
     const busy = saveState.status === 'saving' || quotaSending;
+    const cardSaid = (card) => <CardRefusal words={cardWords[card]} onClose={() => closeWords(cardWords[card])}/>;
     const yearLocked = hasQuotaDrafts || busy || !settingsLoaded;
     // The commission plan and the SPIFF board are locked while a save is out (state §0.228), as the quota board is:
     // what was typed then was lost — the save out sends the draft it began with and, landed, drops the draft, and
@@ -654,7 +670,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                      : saveState.status === 'saved' ? 'Changes saved'
                      : saveState.msg}</span>
                 {saveState.status === 'error' && (
-                    <button onClick={() => setSaveState({ status:'idle', msg:'' })}
+                    <button onClick={() => closeWords(saveState.msg)}
                         style={{ marginLeft:'auto', background:'none', border:'none', color:T.danger, cursor:'pointer', fontSize:14 }}>×</button>
                 )}
             </div>
@@ -712,6 +728,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                     </select>
                 </div>
             </div>
+            {cardSaid('quotas')}
             <div style={{ padding:'6px 16px', fontSize:10.5, color:T.inkMuted, fontFamily:T.sans, borderBottom:`1px solid ${T.border}` }}>
                 Each rep's {breakdown === 'months' ? 'months' : 'quarters'} must add up to their yearly quota. Each fiscal year has its own plan — nothing carries over. Whether quotas are broken into quarters or months is set by an Admin in Settings → Company → Fiscal year.
             </div>
@@ -782,6 +799,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                         <DraftActions label="Save plan" busy={busy} onSave={saveCommission} onCancel={cancelCommission}/>
                     )}
                 </div>
+                {cardSaid('tiers')}
                 <div style={{ padding:'16px 20px' }}>
                     {tierList.map((tier,idx) => (
                         <div key={idx} style={{ display:'flex', gap:8, marginBottom:8, alignItems:'center', padding:'8px 10px', background:T.surface2, borderRadius:T.r, border:`1px solid ${T.border}` }}>
@@ -821,6 +839,7 @@ function AdminTab({ card, cardHdr, currentUser, eyebrow, fyRange, isAdmin, oppor
                     {canEditIncentives && <button onClick={()=>editSpiffs([...spiffList,{id:'spiff_'+Date.now(),name:'',amount:'',type:'flat',condition:'',active:true}])}
                         style={{ padding:'4px 10px', background:T.ink, color:T.surface, border:'none', borderRadius:T.r, fontSize:11, fontWeight:700, cursor:'pointer', fontFamily:T.sans, marginLeft: spiffsDraft !== null ? 6 : 'auto' }}>+ Add SPIFF</button>}
                 </div>
+                {cardSaid('spiffs')}
                 <div style={{ padding:'12px 16px' }}>
                     {spiffList.length === 0
                         ? <div style={{ textAlign:'center', padding:'1.5rem', color:T.inkMuted, fontSize:11, fontFamily:T.sans }}>No SPIFFs defined yet.</div>
@@ -1487,6 +1506,11 @@ export default function SalesManagerTab() {
     // The Administration page's saves — the quotas, the commission plan, the SPIFF board: its banner, and over another
     // sub-tab a refusal the leave guard's save left there.
     const [saveState, setSaveState] = useState({ status: 'idle', msg: '' });
+    // What each card's last save was refused with ('quotas', 'tiers', 'spiffs'; state §0.411). The banner speaks of one save, the
+    // last to end: with two out, one landing took the other's refusal away.
+    const [cardWords, setCardWords] = useState({});
+    const tell = (card, now) => { setSaveState(now); setCardWords(c => ({ ...c, [card]: now.status === 'error' ? now.msg : null })); };
+    const closeWords = (msg) => { setSaveState(s => (s.msg === msg ? { status: 'idle', msg: '' } : s)); setCardWords(c => Object.fromEntries(Object.entries(c).filter(([, words]) => words !== msg))); };
 
     // The refusals of a call, a claim or a note, beside what was pressed (RefusalLines): `say` puts one in its place by its
     // key — a later press of the same control replaces or clears its own, never another's. No message clears it.
@@ -1574,7 +1598,7 @@ export default function SalesManagerTab() {
     const draftSpiffs = (next) => { if (spiffsDraft === null) setOpened(o => ({ ...o, spiffs: settings.revs?.spiffs ?? null })); setSpiffsDraft(next); };
     // A draft is this org's: an org switch drops it (state §0.162's rule), or a
     // save would send one org's figures with the next org's token.
-    useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setSaveState({ status: 'idle', msg: '' }); setSaid([]); }, [activeOrgId]);   // the messages too: they were the other org's (state §0.371)
+    useEffect(() => { setQuotaDrafts({}); setTiersDraft(null); setSpiffsDraft(null); setCardWords({}); setSaveState({ status: 'idle', msg: '' }); setSaid([]); }, [activeOrgId]);   // the messages too: they were the other org's (state §0.371)
     // and the board goes back to this year (state §0.203).
     useEffect(() => { setQuotaYear(null); }, [activeOrgId]);
 
@@ -1598,18 +1622,19 @@ export default function SalesManagerTab() {
     // over the org's real ones.
     const settingsLoaded = !!activeOrgId && settingsOrgId === activeOrgId;
     const saveExtra = async (patch, label) => {
+        const card = 'quotaData' in patch ? 'tiers' : 'spiffs';
         if (!settingsLoaded) {
-            setSaveState({ status: 'error', msg: `Not saved — this organization's settings have not loaded. Reload the page and try again.` });
+            tell(card, { status: 'error', msg: `Not saved — this organization's settings have not loaded. Reload the page and try again.` });
             return false;
         }
-        setSaveState({ status: 'saving', msg: '' });
+        tell(card, { status: 'saving', msg: '' });
         // With the token its draft began with (state §0.228 — JB3-5). writeSettings never throws, and never settles
         // after an org switch.
         const w = await writeSettings(patch, opened);
         if (w.ok) {
             // The tokens it answered go in before the caller puts the values in: the next draft begins with them.
             setSettings(prev => ({ ...prev, revs: revsAfter(prev.revs, w.revs) }));
-            setSaveState({ status: 'saved', msg: '' });
+            tell(card, { status: 'saved', msg: '' });
             return true;
         }
         if (w.stale) {
@@ -1621,27 +1646,28 @@ export default function SalesManagerTab() {
                 if ('quotaData' in patch) setTiersDraft(null);
                 if ('spiffs' in patch) setSpiffsDraft(null);
                 const msg = listChanged('quotaData' in patch ? 'commission tier' : 'SPIFF');
-                setSaveState({ status: 'error', msg });
+                tell(card, { status: 'error', msg });
                 throw Object.assign(new Error(msg), { stale: w.stale, tookLatest: true });
             }
         }
-        setSaveState({ status: 'error', msg: w.status === 403
+        tell(card, { status: 'error', msg: w.status === 403
             ? `Not saved — only Admins can change ${label}.`
             // Only the server's own refusal is "Not saved" (§0.249, §0.261): no answer, a 5xx, a page or a wordless 4xx may
             // have written it — settings.mjs answers a 500 after its transaction. writeSettings says which (`unknown`).
             : w.unknown ? maybeSaid(`The ${label}`, 'saved', w.error.trim(), true) : `Not saved — ${w.error.trim()}` });
-        return false;
+        return w.unknown ? 'unknown' : false;
     };
 
     // Each save throws when nothing was saved — the page's banner says why — so
     // the leave guard's "Save and continue" stays; a card's own button swallows it.
-    const refuse = (msg) => { setSaveState({ status: 'error', msg: `Not saved — ${msg}` }); return new Error(msg); };
-    const unsure = (msg) => { setSaveState({ status: 'error', msg }); return new Error(msg); };
+    const refuse = (msg, card = 'quotas') => { tell(card, { status: 'error', msg: `Not saved — ${msg}` }); return new Error(msg); };
+    const unsure = (msg) => { tell('quotas', { status: 'error', msg }); return Object.assign(new Error(msg), { unknown: true }); };   // the leave guard says it may have gone through (state §0.411)
+    const notSaved = (words, how) => Object.assign(new Error(words), { unknown: how === 'unknown' });
     // A card's own refusal goes with the draft it was about (state §0.409): typed over, removed or cancelled. Any other words —
     // the server's, another card's, one that may have been saved — stay.
-    const cardRefused = React.useRef(null);
-    const refuseCard = (card, msg) => { cardRefused.current = { card, msg: `Not saved — ${msg}` }; return refuse(msg); };
-    const dropRefusal = (card) => { const r = cardRefused.current; if (r?.card === card) setSaveState(s => (s.status === 'error' && s.msg === r.msg ? { status: 'idle', msg: '' } : s)); };
+    const cardRefused = React.useRef({});
+    const refuseCard = (card, msg) => { cardRefused.current[card] = `Not saved — ${msg}`; return refuse(msg, card); };
+    const dropRefusal = (card) => { const words = cardRefused.current[card]; if (words) { delete cardRefused.current[card]; closeWords(words); } };
     useEffect(() => { dropRefusal('quotas'); }, [quotaDrafts]);
     useEffect(() => { dropRefusal('tiers'); }, [tiersDraft]);
     useEffect(() => { dropRefusal('spiffs'); }, [spiffsDraft]);
@@ -1677,7 +1703,7 @@ export default function SalesManagerTab() {
             return;
         }
         const askedOrg = requestOrg();
-        setSaveState({ status: 'saving', msg: '' });
+        tell('quotas', { status: 'saving', msg: '' });
         let res = null;
         try {
             res = await dbFetch('/.netlify/functions/users?quotas=true', {
@@ -1704,7 +1730,7 @@ export default function SalesManagerTab() {
         if (!stillOrg(askedOrg)) return;
         // Saved, with an answer that cannot be read: the plans are in, but not the rows the server gave back — said, the
         // board's drafts cleared (sent), never the copy sent shown as stored.
-        if (!Array.isArray(answer?.users)) { setQuotaDrafts({}); setSaveState({ status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }); return; }
+        if (!Array.isArray(answer?.users)) { setQuotaDrafts({}); tell('quotas', { status: 'error', msg: 'Saved — Its answer could not be read. Reload the page to see the quotas as stored.' }); return; }
         const rows = new Map(answer.users.map(u => [u.id, u]));
         const removed = new Set(answer.removed || []);
         // Its rows' forecast calls are left: a call that landed while the quotas were out is newer than they are (state §0.371).
@@ -1716,10 +1742,11 @@ export default function SalesManagerTab() {
         setQuotaDrafts({});
         const lost = removed.size + gone.length;
         const but = [notHere && `${notHere}, so their quota was not saved`, lost ? `${lost === 1 ? 'a rep was' : `${lost} reps were`} removed since the page loaded; reload it` : ''].filter(Boolean).join('; ');
-        setSaveState(but ? { status: 'error', msg: `Saved — but ${but}.` } : { status: 'saved', msg: '' });
+        tell('quotas', but ? { status: 'error', msg: `Saved — but ${but}.` } : { status: 'saved', msg: '' });
         // A typed figure left out of a save that landed: thrown, so the leave guard stays once with the banner behind it —
         // resolved, it left the page and the banner with it. The card's own button swallows it.
         if (notHere) throw Object.assign(new Error(`${notHere}.`), { tookLatest: true, partial: true });
+        return lost ? 'partial' : undefined;   // a figure typed for a rep since removed (state §0.411)
     };
     // A second save while one is out waits for that one and shares its outcome (state §0.203) —
     // the leave guard's "Save and continue" during a save: refused, it unlocked the board
@@ -1753,7 +1780,8 @@ export default function SalesManagerTab() {
         const badTier = commissionTiersRefused(quotaData, settings.quotaData);
         if (badTier) throw refuseCard('tiers', badTier.error);
         const askedOrg = requestOrg();
-        if (!await saveExtra({ quotaData }, 'commission tiers')) throw new Error('Commission plan not saved.');
+        const how = await saveExtra({ quotaData }, 'commission tiers');
+        if (how !== true) throw notSaved('Commission plan not saved.', how);
         landedDrafts.current.add(tiersDraft);
         if (!stillOrg(askedOrg)) return;
         setSettings(prev => ({ ...prev, quotaData }));
@@ -1778,7 +1806,8 @@ export default function SalesManagerTab() {
         const badSpiff = spiffsRefused(spiffsDraft, settings.spiffs);
         if (badSpiff) throw refuseCard('spiffs', badSpiff.error);
         const askedOrg = requestOrg();
-        if (!await saveExtra({ spiffs: spiffsDraft }, 'SPIFFs')) throw new Error('SPIFFs not saved.');
+        const how = await saveExtra({ spiffs: spiffsDraft }, 'SPIFFs');
+        if (how !== true) throw notSaved('SPIFFs not saved.', how);
         landedDrafts.current.add(spiffsDraft);
         if (!stillOrg(askedOrg)) return;
         setSettings(prev => ({ ...prev, spiffs: spiffsDraft }));
@@ -1809,6 +1838,10 @@ export default function SalesManagerTab() {
             if (spiffsDraft !== null) await saveSpiffBoard();
         } catch (e) { if (landedOne) e.partial = true; throw e; }
     };
+    // A card's own Save tells the leave guard standing over it how it ended (state §0.411, guide §18b225): a draft dropped, its
+    // list changed since, read "Your changes were saved". The guard's own save says its own.
+    const noteToGuard = useGuardNote();
+    const noted = (save) => () => save().then((left) => noteToGuard(left || 'landed'), (e) => { noteToGuard(guardFailureOf(e)); throw e; });
     // The page's unsaved state and its save, for the leave guard (App).
     const adminDirty = Object.keys(quotaDrafts).length > 0 || tiersDraft !== null || spiffsDraft !== null;
     useEffect(() => { if (setSettingsDirty) setSettingsDirty(adminDirty); return () => { if (setSettingsDirty) setSettingsDirty(false); }; }, [adminDirty]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -1854,7 +1887,7 @@ export default function SalesManagerTab() {
             </div>
 
             <SubTabs subTab={subTab} setSubTab={setSubTabPersist} />
-            <RefusalLines lines={elsewhere} say={(tab, key, msg) => (key === 'page' ? setSaveState({ status: 'idle', msg: '' }) : say(tab, key, msg))} />
+            <RefusalLines lines={elsewhere} say={(tab, key, msg) => (key === 'page' ? closeWords(saveState.msg) : say(tab, key, msg))} />
 
             {subTab === 'forecast' && <ForecastTab commitHasEstimates={commitHasEstimates} lines={linesOn('forecast')} say={say}
                 card={card} cardHdr={cardHdr} eyebrow={eyebrow} repStats={repStats} saveForecastCall={saveForecastCall} callUnproven={callUnproven}
@@ -1881,9 +1914,9 @@ export default function SalesManagerTab() {
                 planYear={planYear} setQuotaYear={setQuotaYear} thisYear={curQ.fiscalYear} breakdown={quotaBreakdown} fiscalStart={fiscalStart} settingsLoaded={settingsLoaded}
                 quotaDrafts={quotaDrafts} onQuotaChange={onQuotaChange}
                 tiersDraft={tiersDraft} setTiersDraft={draftTiers} spiffsDraft={spiffsDraft} setSpiffsDraft={draftSpiffs}
-                saveQuotas={saveQuotas} quotaSending={quotaSending} cancelQuotas={cancelQuotas} saveCommission={saveCommission} cancelCommission={cancelCommission}
-                saveSpiffBoard={saveSpiffBoard} cancelSpiffBoard={cancelSpiffBoard} commissionSending={commissionSending} spiffsSending={spiffsSending}
-                saveState={saveState} setSaveState={setSaveState} claimLines={linesOn('admin')} say={say}
+                saveQuotas={noted(saveQuotas)} quotaSending={quotaSending} cancelQuotas={cancelQuotas} saveCommission={noted(saveCommission)} cancelCommission={cancelCommission}
+                saveSpiffBoard={noted(saveSpiffBoard)} cancelSpiffBoard={cancelSpiffBoard} commissionSending={commissionSending} spiffsSending={spiffsSending}
+                saveState={saveState} cardWords={cardWords} closeWords={closeWords} claimLines={linesOn('admin')} say={say}
                 setActiveTab={setActiveTab}
                 showConfirm={showConfirm} spiffClaims={spiffClaims} setSpiffClaims={setSpiffClaims} />}
         </div>

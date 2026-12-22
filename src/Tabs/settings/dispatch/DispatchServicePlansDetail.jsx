@@ -15,9 +15,12 @@ import { dbFetch, requestOrg, stillOrg } from '../../../utils/storage';
 import { readRefusal, failureWords, maybeSaid, writeRefusalOf, refusalError, unknownOf, thrownSaid, alreadySaid } from '../../../utils/refusalWords.js';
 import { heldCreate, overStored, keptSaid } from '../../../utils/createResend.js';
 import { T } from '../shared/tokens.js';
+import { useRecordGuard } from '../shared/useRecordGuard.js';
+import { Held } from '../shared/Held.jsx';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from '../salesProcess/shared.jsx';
 import { CategoryDetailChrome } from '../shared/CategoryDetailChrome.jsx';
+import { useEdited } from '../shared/useEdited.js';
 // A legacy label's plan (state §0.223): its name and whether this org has one already — one rule with the tests.
 import { labelise, legacyPlansToCreate } from '../../../utils/planLinks.js';
 
@@ -253,8 +256,12 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
     const [loading,   setLoading]   = useState(true);
     const [loadError, setLoadError] = useState('');
     const [draft,     setDraft]     = useState(null);
+    const [from,      setFrom]      = useState(null);   // what the form was last filled from: its edits are measured against that (useEdited.js, state §0.411)
+    const openPlan = (rec) => { setDraft(rec); setFrom(rec); setError(''); };
     const [busy,      setBusy]      = useState(false);
     const [error,     setError]     = useState('');
+    // Text typed and not saved: the leave guards ask about it (state §0.411).
+    const noteToGuard = useRecordGuard([[draft && from, useEdited(draft, from, { renewalLeadDays: 60 }), busy]]);   // none is drawn as 60
     // A create answered with the plan an earlier press made, standing otherwise now: said, until its Close (§0.291).
     const [saidPlan,  setSaidPlan]  = useState('');
     // A new record's bodies whose answer proved nothing, by its id (state §0.291): any may be the one stored.
@@ -343,7 +350,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
                 delete unproven.current[draft.id];
                 setPlans(prev => [...prev.filter(x => x.id !== held.id), held]);   // shown though the read after it fails
                 await load();
-                if (shown.mine.length) { setDraft(d => (d && d.id === held.id ? overStored(asStored({ ...d, name: (d.name || '').trim() }), held, bodies.map(asStored)).draft : d)); setError(keptSaid('The plan')); setBusy(false); return; }
+                if (shown.mine.length) { setFrom(held); setDraft(d => (d && d.id === held.id ? overStored(asStored({ ...d, name: (d.name || '').trim() }), held, bodies.map(asStored)).draft : d)); setError(keptSaid('The plan')); setBusy(false); return; }
                 if (shown.differs) setSaidPlan(alreadySaid('The plan', 'created'));
                 setDraft(null); setBusy(false); return;
             }
@@ -352,7 +359,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
             setDraft(null);
         // An answer that proves nothing may have saved it: said so, the draft kept with its id — a press again is answered
         // with the plan it made (state §0.264, the unknown-save rule, Part 5; §0.291).
-        } catch (err) { if (unknownOf(err)) keepSentNew(sentNew); setError(thrownSaid(err, 'The plan', 'saved')); }
+        } catch (err) { if (unknownOf(err)) keepSentNew(sentNew); noteToGuard(unknownOf(err) ? 'unknown' : true, from); setError(thrownSaid(err, 'The plan', 'saved')); }
         setBusy(false);
     };
 
@@ -366,8 +373,8 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
             // words with their ref (state §0.248, Part 11); a 403 the role's sentence (Q13).
             if (!res.ok) { const r = await writeRefusalOf(res, 'Your role cannot delete service plans.'); throw refusalError(r.words, r.heard); }
             await load();
-            setDraft(null);
-        } catch (err) { setError(thrownSaid(err, 'The plan', 'deleted')); }   // maybe (state §0.264, the unknown-save rule, Part 5)
+            setDraft(null); noteToGuard('deleted');
+        } catch (err) { noteToGuard(unknownOf(err) ? 'delete-unknown' : 'delete-refused'); setError(thrownSaid(err, 'The plan', 'deleted')); }   // maybe (state §0.264, the unknown-save rule, Part 5)
         setBusy(false);
     };
 
@@ -467,7 +474,7 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
                 ]} rows={plans.map(p => ({
                     name:    <span style={{ fontWeight: 600, color: T.info, cursor: 'pointer', textDecoration: 'underline',
                                  textDecorationStyle: 'dotted', textUnderlineOffset: 3 }}
-                                 onClick={() => { if (busy) return; setDraft({ ...p }); setError(''); }}>{p.name}</span>,
+                                 onClick={() => { if (busy) return; openPlan({ ...p }); }}>{p.name}</span>,
                     cadence: <span style={{ fontSize: 12, color: T.inkMid }}>{cadenceLabel(p.cadence)}</span>,
                     visits:  <span style={{ fontSize: 12, color: T.inkMuted, fontFamily: 'ui-monospace,Menlo,monospace' }}>{p.visitsPerYear ?? '—'}</span>,
                     lead:    <span style={{ fontSize: 12, color: T.inkMid }} title={p.anchorMode === 'rolling' ? 'Rolling from last completed visit' : 'Fixed contract grid'}>
@@ -508,14 +515,14 @@ export const DispatchServicePlansDetail = ({ settings, onBack, setSettingsDirty 
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 12, fontFamily: T.sans }}>
                             {draft._isNew ? 'New service plan' : draft.name}
                         </div>
-                        <PlanForm draft={draft} templates={templates} jobTypes={jobTypes}
+                        <Held saving={busy}><PlanForm draft={draft} templates={templates} jobTypes={jobTypes}
                             holders={draft._isNew ? 0 : holdersOf(draft.id)} busy={busy} error={error}
                             set={(k, v) => setDraft(d => ({ ...d, [k]: v }))}
                             onSave={save} onDelete={remove}
-                            onCancel={() => { if (busy) return; setDraft(null); setError(''); }}/>
+                            onCancel={() => { if (busy) return; setDraft(null); setError(''); }}/></Held>
                     </div>
                 ) : (
-                    <button onClick={() => { setDraft({ id: 'plan_' + crypto.randomUUID(), _isNew: true, name: '', cadence: 'annual', active: true, coveredJobTypes: [], leadDays: 14, renewalLeadDays: 60, anchorMode: 'fixed', description: null, visitTemplateId: null, includedHours: null, responseHours: null, price: null, billingPeriod: 'annual', discountPercent: null }); setError(''); }}
+                    <button onClick={() => { openPlan({ id: 'plan_' + crypto.randomUUID(), _isNew: true, name: '', cadence: 'annual', active: true, coveredJobTypes: [], leadDays: 14, renewalLeadDays: 60, anchorMode: 'fixed', description: null, visitTemplateId: null, includedHours: null, responseHours: null, price: null, billingPeriod: 'annual', discountPercent: null }); }}
                         style={{ ...btnGhost, marginTop: 12, color: T.ink }}>+ New plan</button>
                 )}
             </CSectionCard>

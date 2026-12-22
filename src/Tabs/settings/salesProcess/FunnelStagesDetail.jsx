@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { useRegisterSave } from '../shared/useRegisterSave.js';
 import { T } from '../shared/tokens.js';
-import { putSettings } from '../shared/saveSettings.js';
+import { putSettings, settingsSaid, keptAfterCancel } from '../shared/saveSettings.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
 import { CSectionCard } from '../shared/form.jsx';
 import { SPTable } from './shared.jsx';
@@ -37,11 +37,11 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
     const change = (fn) => { setRows(fn); setDirty(true); };
     const update = (key, field, val) => change(prev => editedRow(prev, key, field, val));
     const addStage = () => { const n = added.current += 1; change(prev => addedRow(prev, n)); };
-    // Not while a save is out: what it sent is what the page shows when it lands (the controls below wait too).
-    const handleCancel = () => { if (saving) return; setRows(saved); setDirty(false); setSaveError(''); };
+    // The saved values, and their tokens. While a save is out the chrome holds this and every control below (state §0.411).
+    const handleCancel = () => { setRows(saved); setDirty(false); setSaveError(keptAfterCancel); reopen(); };
     // The tokens as this panel opened (state §0.226): its save sends them, a landed save merges what it answered, and a
     // save refused because another landed first remounts the panel on the latest (J-B5).
-    const { opened, landed, panelStale, once } = usePanelRevs(settings, setSettings);
+    const { opened, landed, reopen, panelStale, once } = usePanelRevs(settings, setSettings);
     // A rename of another's landed first, or one of this page's own did unanswered: the deals are read again, and this browser's
     // saved views follow the page's own where the latest list shows it landed (state §0.302).
     const afterLatest = async () => {
@@ -81,7 +81,7 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
             // Keep the panel dirty: the change was not saved, or may not have been (an answer that proved nothing, said as
             // maybe — state §0.264); clearing the
             // flag here is what made a 403 look like success.
-            setSaveError(e.message);
+            setSaveError(settingsSaid(e));
             // Clear the spinner BEFORE rethrowing — the `setSaving(false)` after
             // this try/catch is skipped by the throw, and the panel would sit on
             // "Saving…" for the rest of the session.
@@ -110,10 +110,10 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
             subtitle="Stage names, order and default win probability"
             statusDetail={`${rows.length} stages`}
             onBack={onBack} dirty={dirty} onCancel={handleCancel}
-            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'}
+            primaryAction={handleSave} primaryLabel={saving ? 'Saving…' : 'Save changes'} saving={saving}
             disablePrimary={!dirty || saving}
         >
-            <fieldset disabled={saving} style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) 380px', gap:20, border:'none', padding:0, margin:0, minWidth:0 }}>
+            <div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) 380px', gap:20 }}>
                 {/* Left: stage table */}
                 <div>
                     <CSectionCard
@@ -206,7 +206,7 @@ export const FunnelStagesDetail = ({ settings, setSettings, onBack, setSettingsD
                         </div>
                     </div>
                 </div>
-            </fieldset>
+            </div>
         </CategoryDetailChrome>
     );
 };

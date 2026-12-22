@@ -2,7 +2,9 @@
 import React, { useState } from 'react';
 import { useLocalLayer } from '../../../hooks/useLocalLayer';
 import { putSettings, settingsSaid } from '../shared/saveSettings.js';
+import { failureWords } from '../../../utils/refusalWords.js';
 import { usePanelRevs } from '../shared/usePanelRevs.js';
+import { useTyped } from '../shared/useTyped.js';
 import { STILL_SAVING } from '../../../utils/settingsRevs.js';
 import { T } from '../shared/tokens.js';
 import { CSectionCard } from '../shared/form.jsx';
@@ -75,7 +77,7 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
             // change after one that landed is refused as stale, and the panel is drawn again on the latest.
             const maybe = e.unknown === true;
             if (maybe) setSettings(prev => ({ ...prev, ...patch }));
-            setSaveError(settingsSaid(e, (x) => `${label} not saved — ${x.message}`));
+            setSaveError(settingsSaid(e, (x) => `${label} not saved — ${failureWords(x)}`));
             // The gate opens only now (state §0.228): opened before panelStale answered, a change made while
             // AdminView read the latest went out with the old tokens. A panel drawn again on the latest has a
             // gate of its own; one that has closed needs none.
@@ -158,6 +160,10 @@ export const PipelinesDetail = ({ settings, setSettings, onBack }) => {
         setSelectedId(newPipeline.id);
         setNewName(''); setNewDefault(false); setNewErr(''); setShowNewForm(false);
     };
+
+    // Text typed and not saved: the leave guards ask about it (state §0.411).
+    useTyped((showNewForm && !!newName.trim())
+        || (!!renaming && !!renaming.name.trim() && renaming.name.trim() !== pipelines.find(p => p.id === renaming.id)?.name));
 
     // ── Rename pipeline ───────────────────────────────────────
     const handleRename = async () => {

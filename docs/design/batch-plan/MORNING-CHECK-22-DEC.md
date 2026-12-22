@@ -1,12 +1,12 @@
 # Browser check, 22 December
 
-Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.410).
+Everything still to be tried by hand for the batches not yet pushed (§0.386 to §0.411).
 
 **Where:** http://localhost:8888, in the **Accelerep QA** workspace. Check the name at the top left first. Use only the TEST records named here.
 **How to answer:** by step number, for example "A1 to A6 passed, A7 said …".
 **Already passed** on 21 December and not repeated: the won reason, a contact made from a deal, the quote accept, the double save, the pipeline move and chips, and the two-tab account and contact edits.
 
-**Passed by Jeff on 22 December:** A1 to A5, A7 and A9 to A13. A6 and A8 cannot be tried by hand here; A16 and A18 have nothing in Accelerep QA to try them on (Jeff is an Admin in every workspace; no audit destination).
+**Passed by Jeff on 22 December:** A1 to A5, A7, A9 to A15, A17, A19, A21 to A23, A26, A31, A33, A35 and A37. A6 and A8 cannot be tried by hand here; A16 and A18 have nothing in Accelerep QA to try them on (Jeff is an Admin in every workspace; no audit destination).
 
 Press F5 once before you start, so the page has tonight's code.
 
@@ -45,7 +45,7 @@ Close the deal without saving.
 
 **A11. Convert a lead.** Leads → All → a "TEST 0343" lead → Convert → Create under Account → Convert. The row reads Converted straight away.
 
-**A12. Lead routing (optional).** Settings → Data → Features & AI → the Feature flags card → Lead routing shows three choices: Round-robin, Whoever creates it, Unassigned. Change it, press F5, and check it kept your choice. Set it back.
+**A12. Lead routing (optional).** Settings → Sales process → **Lead routing** (its own page since 22 Dec) shows three choices: Round-robin, Whoever creates it, Unassigned. Change it, press F5, and check it kept your choice. Set it back.
 
 **A13. Dispatch customer.** Dispatch → Customers → a TEST customer → Edit → change only the notes → Save. Its linked account is unchanged.
 
@@ -68,6 +68,8 @@ Close the deal without saving.
 - Better still, have a deal window open at that moment: the reminder is on top of it.
 - Dismiss it, press F5. It does not come back.
 
+**Checked by Claude in the pane, 22 Dec afternoon (every save blocked but A28's): A24, A25, A29, A30, A32, A34, A36 passed; A28 passed with real saves on Karen, both put back.** A34 left one flaw: the Sales Manager's refusal stands at the top of the page, out of sight of the board scrolled to — fixed with step 65. A25's lead and saved report questions were read in code, its task's in the pane.
+
 **A20. The numbers on Tasks.** The Tasks tab at the top shows a small number when you have overdue tasks: yours and the unassigned ones, not everybody's. A second number, with an @, counts notes that mention you and that you have not read.
 
 **A21. The bell.** Open the bell. Press a task's entry: that task opens. Press a deal's entry: that deal opens. If a maintenance agreement is about to expire, it stands under "DISPATCH ALERTS".
@@ -88,7 +90,7 @@ Close the deal without saving.
 
 **A27. On your phone (after the push to dev; not now).** In the lead import's preview, swipe sideways over the table: it moves.
 
-**A28. Two people saving one member.** Open Settings → Users → Karen in two tabs. Tab 1: Edit, change the Title, Save. Tab 2, without reloading: Edit, change the Territory, Save. Reload: both changes are there, and Karen's role and status are as they were. Put both back.
+**A28. Two people saving one member.** Open Settings → Users → Karen in two tabs. Tab 1: change Job title, Save changes. Tab 2, without reloading: change the Territory, Save changes. Reload: both changes are there, and Karen's role and status are as they were. Put both back.
 
 **A29. A member's page.** Settings → People & Teams → Users → Karen.
 - On the right, Activity shows her open deals, this quarter's quota and attainment, and Audit log lists her last five changes.
@@ -115,12 +117,20 @@ Close the deal without saving.
 **A36. A list entry something still uses.** Nothing is saved in this step if it works.
 - Settings → **Buyer personas** → the ⋯ on **Champion**: Delete is off, and says "1 contact still uses this". Leave without saving.
 - Settings → **Property types**: the × on one that says "1 in use" or more is greyed. The × on one with "0 in use" takes it off. Press **Cancel**: it is back.
-- Dispatch → Technicians → a TEST technician → Edit → press **Cancel**: the form opens with their skills and certifications as they were.
+- Not tried: a technician's skills — Accelerep QA has no skills or certifications list, and the page has no Edit or Cancel (its fields are open, with Save changes).
 
 **A37. The Tasks page.**
 - Open the task "test": its status under the title can be read. Close it.
 - "N done this week" at the top is the same number as "N tasks completed" on the Recent activity line, with **This week** and **All** picked.
 - Under **Coming up**, press **See all 2 →**: "TEST 0.317c undo keeps the date" joins the list, with its date, Dec 31. **Show fewer** puts it away.
+
+**A38. A SPIFF refused beside its board.** Nothing is saved in this step. Checked by Claude in the pane, 22 Dec: passed.
+- Sales Manager → Administration → scroll to **SPIFF Board**. On "TEST B13 Pct 5" change 5 to **150** and press **Save SPIFFs**. The reason stands right under the SPIFF Board heading.
+- Press **Cancel** on that board. The 5 is back.
+
+**A39. A name typed and not added.** Nothing is saved in this step. Checked by Claude in the pane, 22 Dec: passed.
+- Settings → **Pipelines** → **+ New pipeline** → type "Half", then press **Settings** at the top left of the page. It asks: "Something typed here has not been added or saved." Press **Stay here**: "Half" is still in the box.
+- Press **Settings** again, then **Discard and continue**. No pipeline was made.
 
 ## Part B. As yourself: merges and undo
 
@@ -146,9 +156,9 @@ Accounts: Settings → "Find & merge duplicate accounts". Contacts: Settings →
 
 **B6. A renamed contact.** Change Cara Ross's last name to "Rossi" and save. The TEST deal she is on shows the new name.
 
-**B7. Invoices on a merge (skip it if QA has no draft and sent invoice on one account).** Merge an account that has one draft and one sent invoice. The message counts the one left behind; the draft moves. Undo it.
+**B7. Invoices on a merge. SKIP: QA has no draft invoice (read 22 Dec).** Merge an account that has one draft and one sent invoice. The message counts the one left behind; the draft moves. Undo it.
 
-**B8. Delete a merged pair and undo.** Tick an account that has another merged into it, press Delete, then Undo. It comes back, and the merged one is still merged.
+**B8. Delete a merged pair and undo.** "TEST Undo Co" has "TEST Undo, Inc." merged into it. On Accounts, tick TEST Undo Co, press Delete, then Undo. It comes back, and the merged one is still merged.
 
 ## Part C. As Karen, in the app's browser pane
 
