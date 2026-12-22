@@ -402,7 +402,7 @@ export default function ModalLayer() {
                             : undoToast.notice
                                 ? <>✓ {undoToast.notice}</>
                                 : undoToast.merged
-                                    ? <>Merged <strong>“{undoToast.merged}”</strong> into <strong>“{undoToast.into}”</strong></>
+                                    ? <>Merged <strong>“{undoToast.merged}”</strong> into <strong>“{undoToast.into}”</strong>{undoToast.left && `.${undoToast.left}`}</>
                                     : <>🗑 <strong>{undoToast.label}</strong> deleted</>}
                     </span>
                     {undoToast.restore && (

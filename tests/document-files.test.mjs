@@ -81,6 +81,10 @@ test('DF3 a document\'s type is its current file\'s — made, a new version, a r
     assert.deepEqual([wrote(back, 'documents')[0].ext, wrote(back, 'documents')[0].contentType, wrote(back, 'document_versions')[0].contentType], ['pdf', 'application/pdf', 'application/pdf']);
     const kept = await ask('POST', { qs: { action: 'restore-version' }, body: { id: 'x1', v: 1 }, rows: { documents: [doc({ ext: 'docx', version: 2, storageKey: 'org_a/x1/v2/b.docx' })], document_versions: [{ ...versions[0], storageKey: 'org_a/x1/v1/no_ending', contentType: 'application/pdf' }] } });
     assert.equal(wrote(kept, 'documents')[0].ext, 'pdf', 'a version whose key has no ending: the type it was stored as');
+    assert.deepEqual([wrote(added, 'documents')[0].version, wrote(back, 'documents')[0].version], [2, 3], 'REGRESSION: the version answered, the document left on its last one');
+    // The longest key one is stored under (170 and its ending) is no cut one: its own ending stands.
+    const long = await ask('POST', { qs: { action: 'new-version' }, body: { id: 'x1', version: 2, storageKey: `org_a/x1/v2/${'a'.repeat(170)}.docx`, sizeKb: 5 }, rows: { documents: [doc()] } });
+    assert.deepEqual([long.status, wrote(long, 'documents')[0].ext], [200, 'docx'], 'REGRESSION: a long name\'s own ending read as cut');
     const before = await ask('GET', { rows: { documents: [doc({ version: 2, storageKey: 'org_a/x1/v2/b.docx' })] } });
     assert.equal(before.body.documents[0].ext, 'docx', 'REGRESSION: a Word version added before §0.393 still listed as a PDF');
     const rows = { documents: [doc()], document_links: [LINK], document_versions: versions };
@@ -142,6 +146,8 @@ test('DF6 the library draws and finds a document by its records\' names now, and
     assert.equal(s.all((n) => n.type === 'span' && n.props.title === '“Acme Co” was merged into “Acme Corp”').length, 1);
     const search = s.one((n) => n.props.placeholder === 'Search documents');
     for (const [q, shown] of [['acme corp', 1], ['old deal', 1], ['acme co', 1], ['nobody', 0]]) { s.type(search, q); assert.ok(s.text().includes(`${shown} shown`), q); }
+    const three = drawn(DocumentsTab, APP({ documents: [{ ...doc(), links: [...LINKS, link('4', 'contact', 'will', 'Will Stone')] }] }));
+    assert.ok(three.text().includes('+1'), 'REGRESSION: a third record is not said to be there');
     const tech = drawn(DocumentsTab, APP({ userRole: 'Technician', accounts: [], contacts: [], opportunities: [], documents: [{ ...doc(), links: [{ id: '3', type: 'opportunity', recordId: null, name: null, withheld: true }] }] }));
     assert.ok(tech.text().includes("A deal you can't open"), tech.text());
     tech.type(tech.one((n) => n.props.placeholder === 'Search documents'), 'deal you');
@@ -224,7 +230,7 @@ const upload = async ({ library, readIn = null, kind = 'new', put = (x) => x.end
     };
     globalThis.XMLHttpRequest = class {
         constructor() { this.upload = {}; }
-        open() {} setRequestHeader(k, v) { if (k === 'Content-Type') seen.type = v; } abort() { seen.aborted = true; }
+        open() {} setRequestHeader(k, v) { if (k === 'Content-Type') seen.type = v; } abort() { this.gone = true; seen.aborted = true; }
         end(status) { this.status = status; this.onload(); }
         send() { setImmediate(() => put(this)); }
     };

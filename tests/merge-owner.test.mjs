@@ -208,6 +208,41 @@ test('MO8 the batch asks that nothing in the org is left on the record merged aw
     assert.deepEqual(list.split(', ').map((p) => own2.params[Number(p.slice(1)) - 1]), ['Acme'], 'REGRESSION: a merge that keeps the other\'s name refuses itself');
 });
 
+test('MO15 an account merge moves the draft invoices alone; those sent, paid or void are counted, said and left (Jeff, 15 Dec, Q38 A; state §0.394); the Undo moves back only one still a draft', async () => {
+    const INVOICES = [['d', 'draft', 'org_a'], ['sent', 'issued', 'org_a'], ['paid', 'paid', 'org_a'], ['b', 'draft', 'org_b'], ['b2', 'issued', 'org_b']];
+    // The rows each read asks for, by its own text: the org and account named, the status compared.
+    const read1 = (op) => { const { text, params } = op.sql(), at = (re) => { const m = re.exec(text); return m ? params[Number(m[1]) - 1] : null; };
+        const org = at(/"invoices"."org_id" = \$(\d+)/), is = at(/"invoices"."status" = \$(\d+)/), not = at(/"invoices"."status" <> \$(\d+)/);
+        assert.equal(at(/"invoices"."account_id" = \$(\d+)/), 'a');
+        return INVOICES.filter(([, s, o]) => (!org || o === org) && (!is || s === is) && (!not || s !== not)).map(([id]) => ({ id })); };
+    const rows = (op) => (op.table === 'invoices' && op.kind === 'select' ? read1(op) : linked(op));
+    const r = await ask('merge', 'POST', MERGE, rows);
+    assert.deepEqual([r.status, r.body.invoicesLeft, r.body.rewriteSummary.invoices], [200, 2, 1], JSON.stringify(r.body));
+    const row = r.ops.find((o) => o.table === 'merge_log' && o.kind === 'insert').given, moved = row.rewrites.find((w) => w.table === 'invoices');
+    assert.deepEqual([moved.kind, moved.column, moved.ids, moved.oldValue, moved.newValue], ['id', 'accountId', ['d'], 'a', 's']);
+    const [w, ...more] = writes(r, 'invoices'), q = w.sql(), where = q.text.split(' where ')[1];
+    assert.deepEqual([more.length, w.given.accountId], [0, 's']);
+    for (const c of ['"org_id" = ', '"id" in (', '"account_id" = ', '"status" = ']) assert.ok(where.includes('"invoices".' + c), `REGRESSION: one sent as the merge was made moved, or another's: ${where}`);
+    assert.ok(['d', 'a', 'draft', 'org_a'].every((p) => q.params.includes(p)));
+    // Its batch asks last that no draft is left there; one past draft refuses nothing.
+    const end = r.ops.filter((o) => o.kind === 'select' && o.table === 'accounts').map((o) => o.sql()).find((x) => x.text.includes('"tasks"'));
+    assert.match(end.text, /exists \(select 1 from "invoices" where \("invoices"\."org_id" = \$\d+ and \("invoices"\."account_id" = \$\d+ and \("invoices"\."status" = \$\d+ or "invoices"\."id" in \((\$\d+)\)\)\)\)/, 'REGRESSION: a draft made while they were merged is left behind, one sent meanwhile is counted as moved, or one sent before refuses the merge');
+    assert.equal(end.params[Number(/"invoices"\."id" in \(\$(\d+)\)/.exec(end.text)[1]) - 1], 'd');
+    const said = (x) => x.ops.find((o) => o.table === 'audit_log' && o.kind === 'insert').given.detail;
+    assert.ok(said(r).includes(' · 2 sent, paid or void invoices stay on the account merged away · undo '), said(r));
+    const none = await ask('merge', 'POST', MERGE, (op) => (op.table === 'invoices' ? [] : linked(op)));
+    assert.deepEqual([none.body.invoicesLeft, /invoice/.test(said(none))], [0, false]);
+
+    const log = { ...row, status: 'merged', reversedAt: null, createdAt: new Date() };
+    const gone = { ...ACCOUNTS[1], mergeArchived: true, mergedIntoId: 's', archivedAt: new Date() };
+    const u = await ask('merge', 'POST', { reverse: true, mergeLogId: log.id }, (op) => (op.table === 'merge_log' ? [log] : op.table === 'accounts' ? byId([ACCOUNTS[0], gone])(op) : []));
+    assert.equal(u.status, 200, JSON.stringify(u.body));
+    const back = writes(u, 'invoices');
+    assert.deepEqual([back.length, back[0].given.accountId], [1, 'a']);
+    assert.ok(back[0].sql().text.split(' where ')[1].includes('"invoices"."status" = ') && back[0].sql().params.includes('draft'), 'REGRESSION: an invoice sent since the merge is moved off the account it was sent under');
+    assert.ok(!writes(u, 'tasks')[0].sql().text.includes('"status" = '), 'the rest as before');
+});
+
 const person = (id, firstName, lastName, o) => ({ id, orgId: 'org_a', firstName, lastName, title: null, email: null, company: null, accountId: null, assignedRep: null, ownerId: null, managers: [], directReports: [], mergeArchived: false, mergedIntoId: null, ...o });
 const PEOPLE = [person('bo', 'Bo', 'Chen', { title: 'Buyer' }), person('ann', 'Ann', 'Lee'), person('bo2', 'Bo', 'Chen')];
 const DEALS = [

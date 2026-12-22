@@ -308,6 +308,10 @@ export function mergeWords(r) {
     return r.error || `The server returned ${r.status}.`;
 }
 
+// The invoices an account merge leaves where they were: past draft, each is a document made out to the account it names
+// (state §0.394; Jeff, 15 Dec, Q38 A).
+export const invoicesLeftWords = (n) => `${n} sent, paid or void ${n === 1 ? 'invoice stays' : 'invoices stay'}`;
+
 // A merge that landed but whose answer named no log id (its body unread): no Undo to send from the toast — Past
 // merges holds it.
 export const mergedNoticeWords = (merged, into) => `Merged “${merged}” into “${into}” — its Undo is under Past merges on this page.`;

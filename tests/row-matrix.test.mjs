@@ -247,7 +247,7 @@ test('every read, update and delete in the functions compares its org in its own
     assert.ok(n >= 565, `the statements read (${n})`);
     NO_ORG_IN_TEXT.forEach(([f, x, why], i) => assert.ok(used.has(i) && why, `${f} ${x}: named, and not there — take it out`));
     const merge = sourceOf('merge');
-    assert.deepEqual([merge.split('await snapIds(').length - 1, (merge.match(/await snapIds\(t\.table, and\((?:eq\(t\.col, \w+\)|inArray\(t\.table\.id, ids\)), eq\(t\.table\.orgId, orgId\)/g) || []).length], [3, 3], "merge: each of snapIds' callers names its org");
+    assert.deepEqual([merge.split('await snapIds(').length - 1, (merge.match(/await snapIds\((?:t\.table, and\((?:eq\(t\.col, \w+\)|inArray\(t\.table\.id, ids\)), eq\(t\.table\.orgId, orgId\)|invoices, and\(eq\(invoices\.accountId, archivedId\), eq\(invoices\.orgId, orgId\))/g) || []).length], [4, 4], "merge: each of snapIds' callers names its org");
     const api = sourceOf('public-api').split('\r\n').join('\n');
     for (const t of ['opportunities', 'accounts', 'contacts', 'activities', 'leads', 'tasks']) assert.equal(api.split(`[eq(${t}.orgId, orgId)]`).length, 2, `public-api: ${t}' conditions open with the key's org`);
 });

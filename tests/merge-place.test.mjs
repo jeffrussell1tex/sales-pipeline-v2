@@ -184,7 +184,7 @@ test('THE SERVER (state §0.219): the merge reads its place before anything is b
 
 test('THE SERVER (state §0.219): the Undo reads the survivor\'s deals with no account id by its names, in this org, and asks the name again in its statement only when the read found it alone', () => {
     const g = read('netlify/functions/merge.mjs');
-    assert.ok(g.includes("import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';"));
+    assert.ok(g.includes("import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail, invoicesLeftWords } from '../../src/utils/mergeUndo.js';"));
     const dn = between(g, 'const dealsNamed = async (names, orgId) => {', '\n};\n');
     assert.ok(dn.includes('.where(and(isNull(opportunities.accountId), inArray(opportunities.account, of), eq(opportunities.orgId, orgId))) : [];'), "in this org, with no account id (REGRESSION: another org's deal of the name)");
     assert.ok(g.includes("const named = kind === 'account' ? await dealsNamed([rows.survivor?.name, log.survivorSnapshot?.name], orgId) : null;"), 'its name as it stands and as it was');

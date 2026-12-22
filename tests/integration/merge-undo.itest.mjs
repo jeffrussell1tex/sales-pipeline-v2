@@ -94,7 +94,7 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
 const { handler: mergeFn } = await import('../../netlify/functions/merge.mjs');
 const { handler: contactsFn } = await import('../../netlify/functions/contacts.mjs');
 const { db } = await import('../../db/index.js');
-const { accounts, contacts, opportunities, tasks, activities, mergeLog, auditLog, users, spiffClaims } = await import('../../db/schema.js');
+const { accounts, contacts, opportunities, tasks, activities, mergeLog, auditLog, users, spiffClaims, invoices } = await import('../../db/schema.js');
 const { eq, and, inArray, isNull, sql, getTableColumns } = await import('drizzle-orm');
 const { invalidateRoster } = await import('../../netlify/functions/_lib.mjs');
 
@@ -169,7 +169,7 @@ const capture = async (label, kind, logId) => {
 
 const cleanup = async () => {
     for (const o of [A, B]) {
-        for (const t of [tasks, activities, opportunities, contacts, accounts, mergeLog, auditLog, users, spiffClaims]) await db.delete(t).where(eq(t.orgId, o));
+        for (const t of [tasks, activities, opportunities, contacts, accounts, mergeLog, auditLog, users, spiffClaims, invoices]) await db.delete(t).where(eq(t.orgId, o));
     }
     invalidateRoster(A); invalidateRoster(B);
 };
@@ -1430,4 +1430,36 @@ test('I37 — a merge undone after people on its deals were renamed still puts t
     assert.deepEqual((await peopleOf(r)).deal, [[r.ann, r.bill], 'Ann Lee (COO), Bill Stone'], 'REGRESSION: a colleague retitled since, and the deal stays on the record it was merged into');
     assert.deepEqual([(await one(contacts, r.will)).lastName, (await one(opportunities, LATE)).contacts, (await one(opportunities, BD)).contacts], ['Stone', 'William Stone (VP)', 'William Stone-Hill (VP)']);
     await db.delete(opportunities).where(eq(opportunities.id, BD));
+});
+
+test('I38 — an account merge moves the draft invoices alone; one sent, paid or void stays and is counted, in the answer and the audit row; the Undo puts back those still drafts; org B\'s left', async () => {
+    const [X, Y] = [ID('i38_x'), ID('i38_y')], inv = (k, status, extra) => ({ id: ID('i38_' + k), orgId: A, invoiceNumber: 'I38-' + k, accountId: X, status, ...extra });
+    await db.insert(accounts).values([acct(X, 'I38 Old'), acct(Y, 'I38 New')]);
+    await db.insert(invoices).values([inv('d1', 'draft'), inv('d2', 'draft'), inv('d3', 'draft'), inv('sent', 'issued'), inv('paid', 'paid'), inv('void', 'void'), inv('own', 'draft', { accountId: Y }), inv('b', 'draft', { orgId: B }), inv('bsent', 'issued', { orgId: B })]);
+    const on = async () => Object.fromEntries((await db.select().from(invoices).where(inArray(invoices.accountId, [X, Y]))).map((r) => [r.id.slice(ID('i38_').length), r.accountId === X ? 'X' : 'Y']).sort());
+    const seeded = await on(), body = { entityType: 'account', survivorId: Y, archivedId: X };
+    assert.equal(Object.keys(seeded).length, 9);
+
+    // A draft made on the record while it is merged away refuses the merge; another org's does not.
+    const x = await racedMerge(body, () => db.insert(invoices).values(inv('late', 'draft')));
+    assert.deepEqual([x.status, x.body.error], [409, 'One of these records changed while the merge was being made. Please re-open and review again.'], JSON.stringify(x.body));
+    await db.delete(invoices).where(eq(invoices.id, ID('i38_late')));
+    assert.deepEqual(await on(), seeded, 'nothing written');
+
+    // So does one sent meanwhile: asked again, the merge leaves it and counts it.
+    const sent = await racedMerge(body, () => db.update(invoices).set({ status: 'issued' }).where(eq(invoices.id, ID('i38_d3'))));
+    assert.deepEqual([sent.status, await on()], [409, seeded], JSON.stringify(sent.body));
+    const r = await call(A, body);
+    assert.deepEqual([r.status, r.body.invoicesLeft, r.body.rewriteSummary.invoices], [200, 4, 2], JSON.stringify(r.body));
+    assert.deepEqual(await on(), { ...seeded, d1: 'Y', d2: 'Y' }, 'REGRESSION: an invoice sent, paid or void moved, a draft left, or org B\'s touched');
+    const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, A), eq(auditLog.action, 'account.merged'), eq(auditLog.entityId, Y)));
+    assert.ok(audit.detail.includes(' · 4 sent, paid or void invoices stay on the account merged away · undo '), audit.detail);
+
+    // Sent since the merge: it stays on the account it was sent under, and is counted.
+    await db.update(invoices).set({ status: 'issued' }).where(eq(invoices.id, ID('i38_d2')));
+    const u = await undo(r.body.mergeLogId);
+    assert.equal(u.status, 200, JSON.stringify(u.body));
+    assert.deepEqual(await on(), { ...seeded, d2: 'Y' }, 'REGRESSION: a draft left on the survivor, its own draft taken, or a sent one moved');
+    assert.equal(u.body.keptLinks, 1, 'the one sent since, counted');
+    await db.delete(invoices).where(eq(invoices.orgId, B));
 });

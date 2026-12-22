@@ -344,6 +344,17 @@ test('T7 — the merge hook, run (react-dom/server, fetch stubbed): a merge that
         assert.deepEqual({ merged: offers[0].merged, into: offers[0].into, restore: typeof offers[0].restore }, { merged: 'Resinall, Inc.', into: 'Resinall', restore: 'function' },
             'the toast: "Merged “Resinall, Inc.” into “Resinall” · ↩ Undo"');
 
+        assert.equal(offers[0].left, '', 'no invoice left: nothing said of one');
+        // invoices past draft stay on the record merged away, and the toast counts them (state §0.394; Q38 A)
+        for (const [n, said] of [[1, ' 1 sent, paid or void invoice stays on the account merged away.'], [3, ' 3 sent, paid or void invoices stay on the account merged away.']]) {
+            reset(); answer = () => respond(200, { ...MERGED, invoicesLeft: n });
+            await api.handleMerge(PAYLOAD);
+            assert.equal(offers[0].left, said);
+        }
+        reset(); answer = () => respond(200, { ...MERGED, mergeLogId: undefined, invoicesLeft: 2 });
+        await api.handleMerge(PAYLOAD);
+        assert.equal(offers[0].notice, 'Merged “Resinall, Inc.” into “Resinall” — its Undo is under Past merges on this page. 2 sent, paid or void invoices stay on the account merged away.');
+
         reset(); answer = () => respond(409, { error: 'That record has already been merged.' });
         assert.equal(await api.handleMerge(PAYLOAD), null, 'refused: the window stays open');
         assert.deepEqual(log.slice(1), [], 'nothing set, read or offered');
@@ -506,7 +517,7 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
         'REGRESSION: a deal linked to the survivor while the Undo ran — or, since §0.219, saved with no id under the name it gets back — is left on it, a site again; or one in another org keeps it where it stands');
     once(g, "const notASite = (id, orgId) => sql`exists (select 1 from ${accounts} where ${accounts.id} = ${id} and ${accounts.orgId} = ${orgId} and ${accounts.accountTier} is distinct from 'site')`;",
         'REGRESSION: a deal moved back to the record merged away, a site — or the ask without its org (a code rule: every statement names this org; no behaviour — the un-archive before it holds that row in this org by its id)');
-    once(g, "import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';");
+    once(g, "import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail, invoicesLeftWords } from '../../src/utils/mergeUndo.js';");
     once(g, "import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';");
     const undoOps = between(g, 'export function undoOps(', 'export const undoBatch = ');
     assert.equal(between(undoOps, ind(4, 'const ops = [\n'), ind(4, '];\n')), [
@@ -723,7 +734,7 @@ test("T11 — the toast: four shapes in one slot — an error, a notice, a merge
         ind(28, ': undoToast.notice'),
         ind(32, '? <>✓ {undoToast.notice}</>'),
         ind(32, ': undoToast.merged'),
-        ind(36, '? <>Merged <strong>“{undoToast.merged}”</strong> into <strong>“{undoToast.into}”</strong></>'),
+        ind(36, '? <>Merged <strong>“{undoToast.merged}”</strong> into <strong>“{undoToast.into}”</strong>{undoToast.left && `.${undoToast.left}`}</>'),
         ind(36, ': <>🗑 <strong>{undoToast.label}</strong> deleted</>}'),
         ind(20, '</span>'),
         ind(20, '{undoToast.restore && ('),
@@ -1327,7 +1338,7 @@ test('T23 — the account window counts contacts as an account\'s rail reads the
     // its words (re-pinned on purpose, state §0.218): the shared Undo tail is T13's
     const words = between(src, ind(20, 'Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b>'), ind(20, "{' '}Then {names.from} is archived."));   // the summary's names tagged where the two read alike (§0.380)
     for (const said of ['{moves.contacts} contacts</b> linked to {names.from} to {names.to}', 'each taking that name', 'Those that name {names.from} with no link are renamed too, unless another account has that name.',
-        'The SPIFF claims on those opportunities take the name their opportunity carries', 'Dispatch customers and jobs move to {names.to} too', '{names.to} is a site, so the opportunities from {names.from}',
+        'The SPIFF claims on those opportunities take the name their opportunity carries', 'Dispatch customers, jobs and draft invoices move to {names.to} too; an invoice sent, paid or void stays on {names.from}.', '{names.to} is a site, so the opportunities from {names.from}',
         'go up to the account above it when it has one', 'with “{moves.name}” as their Site Name']) {
         assert.equal(count(words, said), 1, `REGRESSION: the account window's words leave out, or misstate, what the merge does: ${said}`);
     }

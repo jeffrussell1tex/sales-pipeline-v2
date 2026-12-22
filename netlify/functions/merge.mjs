@@ -1,14 +1,14 @@
 import { db } from '../../db/index.js';
 import {
     accounts, contacts, tasks, activities, opportunities,
-    spiffClaims, dispatchCustomers, dispatchJobs, mergeLog,
+    spiffClaims, dispatchCustomers, dispatchJobs, invoices, mergeLog,
 } from '../../db/schema.js';
-import { eq, and, or, isNull, inArray, notInArray, desc, sql, getTableColumns } from 'drizzle-orm';
+import { eq, ne, and, or, isNull, inArray, notInArray, desc, sql, getTableColumns } from 'drizzle-orm';
 import { verifyAuth } from './auth.mjs';
 import { serverErrorBody, auditAs, getCallerName, CUSTOMER_ACCOUNT_INDEX, violatesIndex, memberNamesOf } from './_lib.mjs';
 import { rosterById } from '../../src/utils/recordOwner.js';
 import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
-import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';
+import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail, invoicesLeftWords } from '../../src/utils/mergeUndo.js';
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
 import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched, ownerPairOf, activityMerged, taskMerged, dealMerged, dealParted, alike } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
@@ -46,11 +46,13 @@ const CONTACT_FIELDS = [
     'doNotContact', 'buyerPersona',
 ];
 
+const isDraft = eq(invoices.status, 'draft');
+
 // Lookup used by the reversal path to resolve a snapshotted table name back to its
 // Drizzle table object.
 const TABLE_BY_NAME = {
     tasks, activities, opportunities, spiffClaims, dispatchCustomers,
-    dispatchJobs, accounts, contacts,
+    dispatchJobs, invoices, accounts, contacts,
 };
 
 // A merge's batch (Jeff, 30 Oct: Q18 — two merges at once). Its claim — the record merged away archived and the survivor
@@ -216,15 +218,20 @@ export const handler = async (event) => {
             { name: 'activities', table: activities, column: 'accountId', col: activities.accountId },
             { name: 'dispatchCustomers', table: dispatchCustomers, column: 'accountId', col: dispatchCustomers.accountId },
             { name: 'dispatchJobs', table: dispatchJobs, column: 'accountId', col: dispatchJobs.accountId },
+            // A draft invoice alone: one sent, paid or void stays on the account it was made out for, and is counted (state
+            // §0.394; Jeff, 15 Dec, Q38 A).
+            { name: 'invoices', table: invoices, column: 'accountId', col: invoices.accountId, only: isDraft },
             // A deal keeps the account picked, by id (state §0.198); a merge moves it with the
             // tasks and activities, and its undo moves it back, with its account's name, while it
             // still names the survivor (D14: "Yes, in batch 1"; state §0.207).
             { name: 'opportunities', table: opportunities, column: 'accountId', col: opportunities.accountId },
         ];
         for (const t of idTargets) {
-            const ids = await snapIds(t.table, and(eq(t.col, archivedId), eq(t.table.orgId, orgId)));
+            const ids = await snapIds(t.table, and(eq(t.col, archivedId), eq(t.table.orgId, orgId), t.only));
             if (ids.length) rewrites.push({ table: t.name, column: t.column, kind: 'id', ids, oldValue: archivedId, newValue: survivorId });
         }
+
+        const invoicesLeft = (await snapIds(invoices, and(eq(invoices.accountId, archivedId), eq(invoices.orgId, orgId), ne(invoices.status, 'draft')))).length;
 
         // Re-parent the archived account's children onto the survivor — each one's tier logged as it stood (state §0.207;
         // the re-check, 17 Oct): an Undo puts one back under the record merged away whatever its rank only at that tier
@@ -334,6 +341,7 @@ export const handler = async (event) => {
         ops.push(db.update(activities).set({ accountId: survivorId, updatedAt: now }).where(and(eq(activities.orgId, orgId), onArchived(activities, 'activities'))));
         ops.push(db.update(dispatchCustomers).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchCustomers.orgId, orgId), onArchived(dispatchCustomers, 'dispatchCustomers'))));
         ops.push(db.update(dispatchJobs).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchJobs.orgId, orgId), onArchived(dispatchJobs, 'dispatchJobs'))));
+        ops.push(db.update(invoices).set({ accountId: survivorId, updatedAt: now }).where(and(eq(invoices.orgId, orgId), onArchived(invoices, 'invoices'), isDraft)));
         // A deal moved by its id takes the survivor's name with it, in the same statement — a deal's account id and name
         // move together (state §0.218; DESIGN "the deal pairing"): one whose text was not one of the two names kept it.
         ops.push(db.update(opportunities).set({ accountId: survivorId, account: survName, updatedAt: now }).where(and(eq(opportunities.orgId, orgId), onArchived(opportunities, 'opportunities'))));
@@ -357,8 +365,10 @@ export const handler = async (event) => {
         // Nothing of the org is still on the record merged away, or under a name the merge took from the pair (1 / 0: 22012
         // otherwise, the claim's refusal; state §0.391): a row linked while the merge was made keeps its save, and the merge is asked again.
         const oldNames = nameOldValues.filter((n) => n != null && n !== survName);
+        const draftsLogged = rewrites.find((r) => r.table === 'invoices')?.ids || [];
         const nothingLeft = or(...[
             ...[tasks, activities, dispatchCustomers, dispatchJobs, opportunities, contacts].map((t) => [t, eq(t.accountId, archivedId)]),
+            [invoices, and(eq(invoices.accountId, archivedId), or(isDraft, inArray(invoices.id, draftsLogged)))],   // one sent meanwhile too: it would be counted as moved
             [opportunities, and(inArray(opportunities.account, oldNames), dealsOfMerge())], [contacts, and(inArray(contacts.company, oldNames), contactsOfMerge())],
         ].map(([t, left]) => sql`exists (select 1 from ${t} where ${and(eq(t.orgId, orgId), left)})`));
         ops.push(db.select({ ok: sql`1 / (case when ${nothingLeft} then 0 else 1 end)` }).from(accounts).where(and(eq(accounts.id, survivorId), eq(accounts.orgId, orgId))));
@@ -407,9 +417,9 @@ export const handler = async (event) => {
         const [updatedSurvivor] = done.results[survivorAt];
         const summary = recordsTouched(rewrites, (r) => r.table);
         // The merge log is the undo record; the audit log is the who-did-what record (§0.143).
-        await auditAs(orgId, userId, { action: 'account.merged', entityType: 'account', entityId: survivorId, entityName: survName, detail: `${archName} merged in · ${Object.values(summary).reduce((a, n) => a + n, 0)} references repointed · undo ${logId}` });
+        await auditAs(orgId, userId, { action: 'account.merged', entityType: 'account', entityId: survivorId, entityName: survName, detail: `${archName} merged in · ${Object.values(summary).reduce((a, n) => a + n, 0)} references repointed${invoicesLeft ? ` · ${invoicesLeftWords(invoicesLeft)} on the account merged away` : ''} · undo ${logId}` });
 
-        return { statusCode: 200, headers, body: JSON.stringify({ account: updatedSurvivor, archivedId, mergeLogId: logId, rewriteSummary: summary }) };
+        return { statusCode: 200, headers, body: JSON.stringify({ account: updatedSurvivor, archivedId, mergeLogId: logId, rewriteSummary: summary, invoicesLeft }) };
     } catch (err) {
         console.error('Merge error:', err.message);
         console.error('Merge error stack:', err.stack);
@@ -622,6 +632,7 @@ const accountRestores = (log, orgId, now, ops, restores, subs) => {
         ops.push(db.update(table).set({ [rw.column]: rw.oldValue, ...(dealId ? { account: nameNow(log.archivedId, orgId) } : {}), updatedAt: now })
             .where(and(inArray(table.id, writes), eq(table.orgId, orgId), eq(table[rw.column], rw.newValue), ...(dealName ? [isNull(table.accountId)] : []),
                 ...(dealId || toArchivedName ? [notASite(log.archivedId, orgId)] : []),
+                ...(rw.table === 'invoices' ? [isDraft] : []),   // sent since: it stays on the account it was sent under
                 ...(contactName ? [or(isNull(table.accountId), sql`${table.accountId} <> ${log.survivorId}`)] : []),
                 ...(claimName ? [sql`(${table.opportunityId} is null or not exists (select 1 from ${opportunities} where ${opportunities.id} = ${table.opportunityId} and ${opportunities.orgId} = ${orgId}) or exists (select 1 from ${opportunities} where ${opportunities.id} = ${table.opportunityId} and ${opportunities.orgId} = ${orgId} and ${opportunities.account} = ${rw.oldValue}))`] : [])))
             .returning({ id: table.id }));

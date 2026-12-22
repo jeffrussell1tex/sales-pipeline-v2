@@ -193,7 +193,7 @@ export default function MergeReviewModal() {
 
                 <div style={{ padding: '1.1rem 1.25rem 0.5rem' }}>
                     <div style={{ fontSize: 12, color: C.muted, marginBottom: '0.75rem' }}>
-                        Choose the record that survives. The other is archived, and what stands on it moves to the survivor. You can undo the merge afterward under Past merges on this page.
+                        Choose the record that survives. The other is archived, and what stands on it moves to the survivor, as said below. You can undo the merge afterward under Past merges on this page.
                     </div>
 
                     {mergeError && (
@@ -263,7 +263,7 @@ export default function MergeReviewModal() {
                     into a site, the deals moved up to the account above it (D22). Dispatch and the claims are not in the
                     app's context, so they are named without counts. */}
                 <div style={{ margin: '0.9rem 1.25rem 0', padding: '0.6rem 0.8rem', background: C.warnBg, border: `1px solid ${C.warnBorder}`, borderRadius: C.r, fontSize: 12, color: '#7a5a2c', lineHeight: 1.45 }}>
-                    Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b> and <b style={{ fontWeight: 700 }}>{moves.contacts} contacts</b> linked to {names.from} to {names.to}, each taking that name, with <b style={{ fontWeight: 700 }}>{aCounts.activities} activities</b>{aCounts.tasks ? <>, <b style={{ fontWeight: 700 }}>{aCounts.tasks} tasks</b></> : null}{aCounts.subs ? <> and <b style={{ fontWeight: 700 }}>{aCounts.subs} sub-accounts</b></> : null}. Those that name {names.from} with no link are renamed too, unless another account has that name. The SPIFF claims on those opportunities take the name their opportunity carries, and its Dispatch customers and jobs move to {names.to} too.
+                    Merging moves the <b style={{ fontWeight: 700 }}>{moves.opps} opportunities</b> and <b style={{ fontWeight: 700 }}>{moves.contacts} contacts</b> linked to {names.from} to {names.to}, each taking that name, with <b style={{ fontWeight: 700 }}>{aCounts.activities} activities</b>{aCounts.tasks ? <>, <b style={{ fontWeight: 700 }}>{aCounts.tasks} tasks</b></> : null}{aCounts.subs ? <> and <b style={{ fontWeight: 700 }}>{aCounts.subs} sub-accounts</b></> : null}. Those that name {names.from} with no link are renamed too, unless another account has that name. The SPIFF claims on those opportunities take the name their opportunity carries, and its Dispatch customers, jobs and draft invoices move to {names.to} too; an invoice sent, paid or void stays on {names.from}.
                     {survivor.accountTier === 'site' ? <> {names.to} is a site, so the opportunities from {names.from} go up to the account above it when it has one, with “{moves.name}” as their Site Name.</> : null}
                     {' '}Then {names.from} is archived.
                 </div>

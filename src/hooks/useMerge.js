@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { dbFetch, dbWrite, requestOrg, stillOrg } from '../utils/storage.js';
-import { mergeWords, undoWords, mergedNoticeWords } from '../utils/mergeUndo.js';
+import { mergeWords, undoWords, mergedNoticeWords, invoicesLeftWords } from '../utils/mergeUndo.js';
 import { readRefusal } from '../utils/refusalWords.js';
 
 // Client side of the duplicate merge. Talks to /duplicates (the scans) and /merge (a merge, its Undo, and the
@@ -85,10 +85,11 @@ export function useMerge(deps) {
     // merge has landed in the org that merged — App's offerUndo: five seconds, then Past merges keeps the Undo. One
     // press: the toast goes before the request, or a second press would answer 409. A merge whose answer named no
     // log id has no Undo to send from here: the toast says where it is.
-    const offerMergeUndo = (entityType, mergeLogId, merged, into, askedOrg) => {
-        if (!mergeLogId) { offerUndo?.({ notice: mergedNoticeWords(merged, into) }); return; }
+    const offerMergeUndo = (entityType, mergeLogId, merged, into, askedOrg, invoicesLeft = 0) => {
+        const left = invoicesLeft ? ` ${invoicesLeftWords(invoicesLeft)} on the account merged away.` : '';
+        if (!mergeLogId) { offerUndo?.({ notice: mergedNoticeWords(merged, into) + left }); return; }
         offerUndo?.({
-            merged, into,
+            merged, into, left,
             restore: async () => {
                 setUndoToast?.(null);
                 const r = await undoMerge(mergeLogId, entityType, merged);
@@ -141,7 +142,7 @@ export function useMerge(deps) {
                 .map(a => (data.account && a.id === data.account.id) ? data.account : a));
             refreshAfter('account');
             offerMergeUndo('account', data.mergeLogId, payload.archivedName || payload.archivedId,
-                payload.survivorName || data.account?.name || payload.survivorId, askedOrg);
+                payload.survivorName || data.account?.name || payload.survivorId, askedOrg, data.invoicesLeft);
 
             return data; // { account, archivedId, mergeLogId, rewriteSummary }
         } finally {

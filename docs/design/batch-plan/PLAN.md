@@ -63,7 +63,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred; pushed to dev 21 Dec); part 2: the move answer built 20 Dec (§0.384; harness deferred; pushed to dev 21 Dec); part 3 built 21 Dec (§0.389; harness deferred; not pushed); two items wait for Jeff** | Claude | L | 9 |
 | 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390), part 2 built 21 Dec (§0.391); harness deferred; not pushed; Dispatch's half built 22 Dec (§0.392)** | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
-| 49 | Documents and what a merge moves (with the document_links index) — **documents built 22 Dec (§0.393; harness deferred; not pushed); draft invoices next (§0.394); the index, the owner's id and the R2 sweep wait for Jeff** | Claude | L | 11 |
+| 49 | Documents and what a merge moves (with the document_links index) — **documents built 22 Dec (§0.393; harness deferred; not pushed); draft invoices built 22 Dec (§0.394); the index, the owner's id and the R2 sweep wait for Jeff** | Claude | L | 11 |
 | 50 | Merge Undo races and D22 edges | Claude | L | 7 |
 | 51 | Tasks and activities: QuickLog, rail, endpoints and Undo | Claude | L | 18 |
 | 52 | Typed lists cut and ranked, and search field keys | Claude | L | 4 |
@@ -961,7 +961,7 @@ After: Contact merge moves every link; Sitting: read-only database counts.
 
 From Jeff: Go on adding the new index (test DB, then main); invoices past draft on a merge. The old index drop is asked after prod ship 3. Decided 15 Dec: invoices past draft on a merge, ANSWERS-2.md Q38 A (they stay, counted in the merge's words).
 
-- `4.7/merge-document-links-invoice` — A merge moves no document's links, and an account merge no invoice's account *(§4.7 line 4376)* Decided 15 Dec: ANSWERS-2.md Q38 A (draft invoices move, those past draft stay). — the links **done in §0.393** (drawn as the record kept); the invoices next, §0.394
+- `4.7/merge-document-links-invoice` — A merge moves no document's links, and an account merge no invoice's account *(§4.7 line 4376)* Decided 15 Dec: ANSWERS-2.md Q38 A (draft invoices move, those past draft stay). — the links **done in §0.393** (drawn as the record kept); the draft invoices **done in §0.394**
 - `4.6/document-ownerid-clerk` — A document's ownerId is the Clerk id while Tier 1 tables hold users.id *(§4.6 line 4281)* — **waits for Jeff**: a backfill
 - `2.4/schema-document-links-org-idx` — Schema: org_id in document_links_unique_idx *(§2.4 line 1266)* — **waits for Jeff**
 - `4.1/doc-rail-org-switch` — An open document rail asks for its versions in the org switched to (two 404s logged) *(§4.1 line 1718)* — **done in §0.393**
