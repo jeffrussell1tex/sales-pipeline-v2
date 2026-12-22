@@ -7,6 +7,9 @@ Everything still to be tried by hand for the batches not yet pushed (§0.386 to 
 **Already passed** on 21 December and not repeated: the won reason, a contact made from a deal, the quote accept, the double save, the pipeline move and chips, and the two-tab account and contact edits.
 
 **Passed by Jeff on 22 December:** A1 to A5, A7, A9 to A15, A17, A19, A21 to A23, A26, A31, A33, A35 and A37. A6 and A8 cannot be tried by hand here; A16 and A18 have nothing in Accelerep QA to try them on (Jeff is an Admin in every workspace; no audit destination).
+**Tried by Claude on 22 December, passed:** A24, A25, A28 to A30, A32, A34, A36, A38, A39 and B1 to B6 (each merge and undo read back from the stored records).
+**Left:** B8, Part C and Part D. A27 waits for a phone after the push.
+**Found:** the Save a merged-away or withheld account or contact refuses is off, but drawn black, not grey (OPEN_ITEMS "Left by §0.411" (n)).
 
 Press F5 once before you start, so the page has tonight's code.
 
@@ -158,7 +161,7 @@ Accounts: Settings → "Find & merge duplicate accounts". Contacts: Settings →
 
 **B7. Invoices on a merge. SKIP: QA has no draft invoice (read 22 Dec).** Merge an account that has one draft and one sent invoice. The message counts the one left behind; the draft moves. Undo it.
 
-**B8. Delete a merged pair and undo.** "TEST Undo Co" has "TEST Undo, Inc." merged into it. On Accounts, tick TEST Undo Co, press Delete, then Undo. It comes back, and the merged one is still merged.
+**B8. Delete a merged pair and undo.** "TEST382 Corp Q" has "TEST382 Zenith" merged into it (made in B4; "TEST Undo Co" holds three open deals, so its delete is refused). Do this before D3. On Accounts, tick TEST382 Corp Q, press Delete, then Undo. It comes back, and the merged one is still merged.
 
 ## Part C. As Karen, in the app's browser pane
 
@@ -179,7 +182,7 @@ Stay in Chrome as yourself. In the pane, sign out, then sign in as `accelerep@ou
 
 ## Part D. Deletes and clean-up (you press Delete)
 
-**D1.** Make "Zz Delete Check" with a sub-account "Zz Delete Check Site". Delete the parent: the question says 1 sub-account moves to the top level. Undo: both are back as they were.
-**D2.** Give "TEST380 Shell" an open deal. Tick it together with "TEST380 Shell2" → Delete. Only Shell2 goes, and the question names what is kept.
+**D1.** "Zz Delete Check" and its sub-account "Zz Delete Check Site" are made (22 Dec). Delete the parent: the question says 1 sub-account moves to the top level. Undo: both are back as they were.
+**D2.** "TEST380 Shell" has an open deal, "TEST380 open deal" (made 22 Dec). Tick it together with "TEST380 Shell2" → Delete. Only Shell2 goes, and the question names what is kept.
 **D3.** Undo every merge still under Past merges.
-**D4.** Delete the TEST380, TEST382 and Zz records, "TEST378 Karen New", "TEST376 Double", "test376" and "TEST372 Dana". Move any open deal out of pipeline "TEST376 Pipe", then delete the pipeline. Remove the "TEST375 Holiday" holiday. Give TEST Elsewhere and Tia Linked back to Karen.
+**D4.** Delete the deals "TEST382 merge deal" and "TEST380 open deal", the task "TEST382 merge task" and the contacts "TEST382 Cara Lee" and "TEST382 Cara Rossi"; then the TEST380, TEST382 and Zz accounts, "TEST378 Karen New", "TEST376 Double", "test376" and "TEST372 Dana". Move any open deal out of pipeline "TEST376 Pipe", then delete the pipeline. Remove the "TEST375 Holiday" holiday. Give TEST Elsewhere and Tia Linked back to Karen.

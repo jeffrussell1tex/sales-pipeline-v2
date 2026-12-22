@@ -1309,6 +1309,7 @@ Built with it: the two buttons at the foot of the card, each with its count, the
 Open (Jeff): where the pending and the paid claims go. Recommended: "My claims" keeps the pending ones, and a paid claim stands under Approved with its Paid mark, since it was approved first.
 
 - `new/home-spiff-approved-rejected` — Two buttons at the foot of Home's SPIFFs card open the member's approved or rejected claims, newest first *(Jeff, 22 Dec)*
+- `4.2/refused-save-not-grey` — The Save an account's or a contact's rail refuses is off but drawn black *(OPEN_ITEMS "Left by §0.411" (n), seen 22 Dec)*
 
 ### 66. Sales-process settings panels
 
