@@ -407,9 +407,10 @@ export const ROWS = {
     'documents': [
         ['GET no query', [
             'Admin: documents=mine,none documents.links=mine,none ; from documents where org_id = \'org_a\' order by modified_at desc ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\'))',
-            'Manager User Dispatcher Technician ReadOnly Nonsense: documents=mine,none documents.links=mine,none ; from documents where org_id = \'org_a\' order by modified_at desc ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.canManage changed',
+            'Manager User Dispatcher ReadOnly Nonsense: documents=mine,none documents.links=mine,none ; from documents where org_id = \'org_a\' order by modified_at desc ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.canManage changed',
+            'Technician: documents=mine,none documents.links=mine,none ; from documents where org_id = \'org_a\' order by modified_at desc ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.links changed, documents.canManage changed, documents.links.withheld added, documents.links.recordId changed, documents.links.name changed, documents.links.sub changed',
         ], {
-            'documents': 'canManage category contentType createdAt ext id links modifiedAt name note orgId ownerId ownerName sizeKb storageKey updatedAt uploadedAt version visibility visibilityKind visibilityUserIds',
+            'documents': 'canManage category contentType createdAt ext id links modifiedAt name note orgId ownerId ownerName sizeKb updatedAt uploadedAt version visibility visibilityKind visibilityUserIds',
             'documents.links': 'id name recordId sub type',
         }],
         ['GET ?action=download', [
@@ -419,13 +420,14 @@ export const ROWS = {
         ['GET ?action=versions', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: versions=mine,theirs,none ; from documents where (id = \'x1\' and org_id = \'org_a\') ; from document_versions where (org_id = \'org_a\' and document_id = \'x1\') order by v desc',
         ], {
-            'versions': 'byId byName contentType createdAt documentId id note orgId sizeKb storageKey v',
+            'versions': 'byId byName contentType createdAt documentId id note orgId sizeKb v',
         }],
         ['GET ?linkedTo=true', [
             'Admin: documents=mine,none documents.links=mine,none ; from document_links where (org_id = \'org_a\' and record_id = \'true\') ; from documents where (org_id = \'org_a\' and id in (\'documents:mine\', \'documents:theirs\', \'documents:none\')) ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\'))',
-            'Manager User Dispatcher Technician ReadOnly Nonsense: documents=mine,none documents.links=mine,none ; from document_links where (org_id = \'org_a\' and record_id = \'true\') ; from documents where (org_id = \'org_a\' and id in (\'documents:mine\', \'documents:theirs\', \'documents:none\')) ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.canManage changed',
+            'Manager User Dispatcher ReadOnly Nonsense: documents=mine,none documents.links=mine,none ; from document_links where (org_id = \'org_a\' and record_id = \'true\') ; from documents where (org_id = \'org_a\' and id in (\'documents:mine\', \'documents:theirs\', \'documents:none\')) ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.canManage changed',
+            'Technician: documents=',
         ], {
-            'documents': 'canManage category contentType createdAt ext id links modifiedAt name note orgId ownerId ownerName sizeKb storageKey updatedAt uploadedAt version visibility visibilityKind visibilityUserIds',
+            'documents': 'canManage category contentType createdAt ext id links modifiedAt name note orgId ownerId ownerName sizeKb updatedAt uploadedAt version visibility visibilityKind visibilityUserIds',
             'documents.links': 'id name recordId sub type',
         }],
         ['a version of a document', [
@@ -438,13 +440,14 @@ export const ROWS = {
         ['versions of the document none', [
             'Admin Manager User Dispatcher Technician ReadOnly Nonsense: versions=mine,theirs,none ; from documents where (id = \'documents:none\' and org_id = \'org_a\') ; from document_versions where (org_id = \'org_a\' and document_id = \'documents:none\') order by v desc',
         ], {
-            'versions': 'byId byName contentType createdAt documentId id note orgId sizeKb storageKey v',
+            'versions': 'byId byName contentType createdAt documentId id note orgId sizeKb v',
         }],
         ['a kind of record and its id', [
             'Admin: documents=mine,none documents.links=mine,none ; from document_links where (org_id = \'org_a\' and record_type = \'account\' and record_id = \'accounts:mine\') ; from documents where (org_id = \'org_a\' and id in (\'documents:mine\', \'documents:theirs\', \'documents:none\')) ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\'))',
-            'Manager User Dispatcher Technician ReadOnly Nonsense: documents=mine,none documents.links=mine,none ; from document_links where (org_id = \'org_a\' and record_type = \'account\' and record_id = \'accounts:mine\') ; from documents where (org_id = \'org_a\' and id in (\'documents:mine\', \'documents:theirs\', \'documents:none\')) ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.canManage changed',
+            'Manager User Dispatcher ReadOnly Nonsense: documents=mine,none documents.links=mine,none ; from document_links where (org_id = \'org_a\' and record_type = \'account\' and record_id = \'accounts:mine\') ; from documents where (org_id = \'org_a\' and id in (\'documents:mine\', \'documents:theirs\', \'documents:none\')) ; from document_links where (org_id = \'org_a\' and document_id in (\'documents:mine\', \'documents:none\')) ; less than an Admin: documents.canManage changed',
+            'Technician: documents=',
         ], {
-            'documents': 'canManage category contentType createdAt ext id links modifiedAt name note orgId ownerId ownerName sizeKb storageKey updatedAt uploadedAt version visibility visibilityKind visibilityUserIds',
+            'documents': 'canManage category contentType createdAt ext id links modifiedAt name note orgId ownerId ownerName sizeKb updatedAt uploadedAt version visibility visibilityKind visibilityUserIds',
             'documents.links': 'id name recordId sub type',
         }],
     ],

@@ -63,7 +63,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred; pushed to dev 21 Dec); part 2: the move answer built 20 Dec (§0.384; harness deferred; pushed to dev 21 Dec); part 3 built 21 Dec (§0.389; harness deferred; not pushed); two items wait for Jeff** | Claude | L | 9 |
 | 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390), part 2 built 21 Dec (§0.391); harness deferred; not pushed; Dispatch's half built 22 Dec (§0.392)** | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
-| 49 | Documents and what a merge moves (with the document_links index) | Claude | L | 11 |
+| 49 | Documents and what a merge moves (with the document_links index) — **documents built 22 Dec (§0.393; harness deferred; not pushed); draft invoices next (§0.394); the index, the owner's id and the R2 sweep wait for Jeff** | Claude | L | 11 |
 | 50 | Merge Undo races and D22 edges | Claude | L | 7 |
 | 51 | Tasks and activities: QuickLog, rail, endpoints and Undo | Claude | L | 18 |
 | 52 | Typed lists cut and ranked, and search field keys | Claude | L | 4 |
@@ -949,7 +949,7 @@ Price Book monospace; hide document links a viewer cannot read; whether non-Admi
 
 - `2.4/call-price-book-monospace` — Small call: Price book panel's monospace money — match it or leave it *(§2.4 line 1322)*
 - `4.6/settings-get-webform-token` — settings.mjs GET answers the web form's token (webToLead.token) to every role *(§4.6 line 3752 (Left by §0.298 (a)))* Decided 15 Dec: ANSWERS-2.md Q36 A.
-- `4.6/document-links-withheld` — A document's links name records the viewer's lists withhold (linked record id and stored name) *(§4.6 line 3778 (Found by §0.288 (a)))* Decided 15 Dec: ANSWERS-2.md Q35 A.
+- `4.6/document-links-withheld` — A document's links name records the viewer's lists withhold (linked record id and stored name) *(§4.6 line 3778 (Found by §0.288 (a)))* Decided 15 Dec: ANSWERS-2.md Q35 A. — **done in §0.393**
 
 ### 49. Documents and what a merge moves (with the document_links index)
 
@@ -961,17 +961,17 @@ After: Contact merge moves every link; Sitting: read-only database counts.
 
 From Jeff: Go on adding the new index (test DB, then main); invoices past draft on a merge. The old index drop is asked after prod ship 3. Decided 15 Dec: invoices past draft on a merge, ANSWERS-2.md Q38 A (they stay, counted in the merge's words).
 
-- `4.7/merge-document-links-invoice` — A merge moves no document's links, and an account merge no invoice's account *(§4.7 line 4376)* Decided 15 Dec: ANSWERS-2.md Q38 A (draft invoices move, those past draft stay).
-- `4.6/document-ownerid-clerk` — A document's ownerId is the Clerk id while Tier 1 tables hold users.id *(§4.6 line 4281)*
-- `2.4/schema-document-links-org-idx` — Schema: org_id in document_links_unique_idx *(§2.4 line 1266)*
-- `4.1/doc-rail-org-switch` — An open document rail asks for its versions in the org switched to (two 404s logged) *(§4.1 line 1718)*
-- `4.8/upload-timeout` — A document upload's timeout never fires (xhr.timeout is never set) and its words carry no step prefix *(§4.8 line 5435)*
-- `4.8/r2-orphan-sweep` — A refused or failed document record leaves its file in R2; a retry stores it again *(§4.8 line 5436)*
-- `4.8/upload-reload-list` — Neither upload screen reloads the documents list after an upload that landed with an unreadable answer *(§4.8 line 5437)*
-- `4.2/document-links-follow-merge` — documents.mjs follows no merge: a link to a merged-away account/contact is stored and drawn by its stored name with no word of the merge *(§4.2 line 2397)*
-- `4.6/documents-storagekey` — A documents answer carries storageKey, which no screen needs *(§4.6 line 3759 (Left by §0.298 (h)))*
-- `4.4/upload-content-type` — A document upload signs the content type its request names (x.pdf can be stored as text/html) *(§4.4 line 3320 (Left by §0.334 (a)))*
-- `new/csv-upload-formula-served` — An uploaded .csv document is served byte for byte, a formula cell intact (Documents) *(new (critic 37; OPEN_ITEMS Left by §0.332 (f) (:3341)))*
+- `4.7/merge-document-links-invoice` — A merge moves no document's links, and an account merge no invoice's account *(§4.7 line 4376)* Decided 15 Dec: ANSWERS-2.md Q38 A (draft invoices move, those past draft stay). — the links **done in §0.393** (drawn as the record kept); the invoices next, §0.394
+- `4.6/document-ownerid-clerk` — A document's ownerId is the Clerk id while Tier 1 tables hold users.id *(§4.6 line 4281)* — **waits for Jeff**: a backfill
+- `2.4/schema-document-links-org-idx` — Schema: org_id in document_links_unique_idx *(§2.4 line 1266)* — **waits for Jeff**
+- `4.1/doc-rail-org-switch` — An open document rail asks for its versions in the org switched to (two 404s logged) *(§4.1 line 1718)* — **done in §0.393**
+- `4.8/upload-timeout` — A document upload's timeout never fires (xhr.timeout is never set) and its words carry no step prefix *(§4.8 line 5435)* — **done in §0.393**
+- `4.8/r2-orphan-sweep` — A refused or failed document record leaves its file in R2; a retry stores it again *(§4.8 line 5436)* — **waits for Jeff**: it deletes stored files
+- `4.8/upload-reload-list` — Neither upload screen reloads the documents list after an upload that landed with an unreadable answer *(§4.8 line 5437)* — **done in §0.393**
+- `4.2/document-links-follow-merge` — documents.mjs follows no merge: a link to a merged-away account/contact is stored and drawn by its stored name with no word of the merge *(§4.2 line 2397)* — **done in §0.393** (on the screens)
+- `4.6/documents-storagekey` — A documents answer carries storageKey, which no screen needs *(§4.6 line 3759 (Left by §0.298 (h)))* — **done in §0.393**
+- `4.4/upload-content-type` — A document upload signs the content type its request names (x.pdf can be stored as text/html) *(§4.4 line 3320 (Left by §0.334 (a)))* — **done in §0.393**
+- `new/csv-upload-formula-served` — An uploaded .csv document is served byte for byte, a formula cell intact (Documents) *(new (critic 37; OPEN_ITEMS Left by §0.332 (f) (:3341)))* — **closed as by design (§0.393)**
 
 ### 50. Merge Undo races and D22 edges
 

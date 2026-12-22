@@ -14,7 +14,8 @@ import { useApp } from '../../AppContext';
 import { requestOrg, stillOrg } from '../../utils/storage';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { T, fmtDate, EntityGlyph, ENTITY_META } from './atoms';
-import { unarchived, survivorOf, isMergeArchived, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';
+import { unarchived, survivorOf, isMergeArchived } from '../../utils/pickLink.js';
+import { CANT_OPEN } from '../../utils/documentLinks.js';
 
 const ORDER = ['account', 'opportunity', 'contact', 'task', 'activity'];
 const money = (v) => (Number(v) ? `$${Number(v).toLocaleString()}` : null);
@@ -22,7 +23,6 @@ const join = (parts) => parts.filter(Boolean).join(' · ');
 
 // What a held link's row says when the offer leaves its record out (state §0.209): one merged into another names
 // the record it was merged into (through the whole list), else the record is one the caller's list does not hold.
-const CANT_OPEN = { account: HIDDEN_ACCOUNT, opportunity: HIDDEN_DEAL, contact: "A contact you can't open", task: "A task you can't open", activity: "An activity you can't open" };
 const heldLinkSub = (link, accounts, contacts) => {
     const list = link.type === 'account' ? accounts : link.type === 'contact' ? contacts : null;
     const rec = list ? list.find((r) => r.id === link.recordId) : null;

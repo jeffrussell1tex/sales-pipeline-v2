@@ -6,6 +6,7 @@ import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { useLocalLayer } from '../hooks/useLocalLayer';
 import ReactDOM from 'react-dom';
 import { useApp } from '../AppContext';
+import { useShownLinks } from '../hooks/useShownLinks';
 import { canEditCrm } from '../utils/roles.js';
 import {
     T, fmtSize, fmtDate, fileMeta, FileTypeBadge, CategoryPill, LinkedToRow, CATEGORIES,
@@ -50,7 +51,7 @@ function RowMenu({ anchor, onClose, onPreview, onDownload, onOpen, onDelete }) {
     );
 }
 
-function DocRow({ doc, onOpen, onMenu }) {
+function DocRow({ doc, links, onOpen, onMenu }) {
     const [hover, setHover] = useState(false);
     const m = fileMeta(doc.ext);
     return (
@@ -74,7 +75,7 @@ function DocRow({ doc, onOpen, onMenu }) {
                 </div>
             </div>
             <div><CategoryPill category={doc.category} /></div>
-            <div style={{ minWidth: 0 }}><LinkedToRow links={doc.links} max={2} /></div>
+            <div style={{ minWidth: 0 }}><LinkedToRow links={links} max={2} /></div>
             <div style={{ fontSize: 12, color: T.inkMid, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.ownerName || '—'}</div>
             <div style={{ fontSize: 12, color: T.inkMid }}>{fmtDate(doc.modifiedAt)}</div>
             <div style={{ fontSize: 12, color: T.inkMid }}>{fmtSize(doc.sizeKb)}</div>
@@ -105,6 +106,7 @@ export default function DocumentsTab() {
     // requireWrite's list (state §0.182); a reader browses, opens and downloads. Delete is
     // a document's owner's or an Admin's (doc.canManage, the server's rule — state §0.183).
     const canEdit = canEditCrm(userRole);
+    const shownLinks = useShownLinks();
 
     const [search, setSearch] = useState('');
     const [cat, setCat] = useState('all');
@@ -118,13 +120,13 @@ export default function DocumentsTab() {
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
         return documents.filter((d) => {
-            if (q && !((d.name || '').toLowerCase().includes(q) || (d.links || []).some((l) => (l.name || '').toLowerCase().includes(q)))) return false;
+            if (q && !((d.name || '').toLowerCase().includes(q) || (d.links || []).some((l) => (l.name || '').toLowerCase().includes(q)) || shownLinks(d.links).some((c) => c.name.toLowerCase().includes(q)))) return false;
             if (cat !== 'all' && d.category !== cat) return false;
             if (type !== 'all' && (d.ext || '').toLowerCase() !== type) return false;
             if (owner !== 'all' && d.ownerName !== owner) return false;
             return true;
         });
-    }, [documents, search, cat, type, owner]);
+    }, [documents, search, cat, type, owner, shownLinks]);
 
     const totalSize = useMemo(() => documents.reduce((s, d) => s + (Number(d.sizeKb) || 0), 0), [documents]);
 
@@ -206,7 +208,7 @@ export default function DocumentsTab() {
                     </div>
                 ) : (
                     filtered.map((doc) => (
-                        <DocRow key={doc.id} doc={doc}
+                        <DocRow key={doc.id} doc={doc} links={shownLinks(doc.links)}
                             onOpen={(d) => setDocumentRailId && setDocumentRailId(d.id)}
                             onMenu={(d, anchor) => setMenu(m => (m && m.doc.id === d.id ? null : { doc: d, anchor }))} />
                     ))

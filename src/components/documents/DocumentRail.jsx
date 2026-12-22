@@ -6,6 +6,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../AppContext';
+import { useShownLinks } from '../../hooks/useShownLinks';
+import { requestOrg, stillOrg } from '../../utils/storage.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { canEditCrm } from '../../utils/roles.js';
 import { failureWords } from '../../utils/refusalWords.js';
@@ -48,6 +50,7 @@ export default function DocumentRail() {
     } = useApp();
 
     const doc = documentRailId ? (documents.find((d) => d.id === documentRailId) || null) : null;
+    const shownLinks = useShownLinks();
 
     const [versions, setVersions] = useState([]);
     const [loadingVersions, setLoadingVersions] = useState(false);
@@ -77,7 +80,9 @@ export default function DocumentRail() {
     // until the rail was reopened, no row Current and the new version missing (state
     // §0.182). The list on screen stays while it refreshes.
     useEffect(() => {
-        if (!doc) return;
+        // An org switch draws the rail once more before the lists are emptied: the last org's document is not asked for in
+        // the org switched to (state §0.393).
+        if (!doc || !stillOrg(doc.orgId)) return;
         let cancelled = false;
         setLoadingVersions(true);
         setVersionsFailed('');
@@ -104,6 +109,16 @@ export default function DocumentRail() {
     if (!doc) return null;
 
     const m = fileMeta(doc.ext);
+    const chips = shownLinks(doc.links);
+    // A chip's × takes off every link it stands for — a merge can leave a document linked to both records — stopping at a
+    // refusal, which the app's message says, and at an org switch (as RecordDocuments' unlinkHere).
+    const unlinkChip = async (chip) => {
+        const askedOrg = requestOrg();
+        for (const id of chip.ids) {
+            if (!stillOrg(askedOrg)) return;
+            if (!(await unlinkDocument(doc.id, id)).ok) return;
+        }
+    };
     // Every edit here is offered to whom the server lets write — canEditCrm, requireWrite's
     // list (state §0.182). A ReadOnly user, a Technician or a Dispatcher saw each one and
     // was refused; they see the document, its links and its history, and download it.
@@ -186,13 +201,13 @@ export default function DocumentRail() {
                 <div style={{ flex: 1, overflowY: 'auto', minHeight: 0, padding: '14px 18px' }}>
 
                     {/* Linked to */}
-                    <SectionHeading label={`Linked to · ${(doc.links || []).length} records`} action={canEdit ? <button style={linkText} onClick={onAddLink}>＋ Add link</button> : null} />
-                    {(doc.links || []).length === 0 ? (
+                    <SectionHeading label={`Linked to · ${chips.length} record${chips.length === 1 ? '' : 's'}`} action={canEdit ? <button style={linkText} onClick={onAddLink}>＋ Add link</button> : null} />
+                    {chips.length === 0 ? (
                         <div style={{ fontSize: 12, color: T.inkMuted, fontStyle: 'italic' }}>Not linked to any records yet.</div>
                     ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                            {(doc.links || []).map((l) => (
-                                <LinkChip key={l.id || `${l.type}:${l.recordId}`} link={l} onRemove={canEdit ? (lk) => unlinkDocument && unlinkDocument(doc.id, lk.id) : undefined} />
+                            {chips.map((c) => (
+                                <LinkChip key={c.key} link={c} onRemove={canEdit ? unlinkChip : undefined} />
                             ))}
                         </div>
                     )}

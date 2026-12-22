@@ -86,7 +86,7 @@ export class S3Client { async send() { G.ops.push({ kind: 'store', table: '' });
 class Command { constructor(input) { this.input = input; } }   // what was asked, as the SDK's own keep it
 export class PutObjectCommand extends Command {} export class GetObjectCommand extends Command {} export class DeleteObjectCommand extends Command {} export class DeleteObjectsCommand extends Command {} export class HeadObjectCommand extends Command {} export class CopyObjectCommand extends Command {} export class ListObjectsV2Command extends Command {}
 `);
-const SIGNED = dataUrl("export const getSignedUrl = async () => 'https://store.test/signed';");
+const SIGNED = dataUrl("export const getSignedUrl = async (client, command) => { (globalThis.__gates.signed ??= []).push(command); return 'https://store.test/signed'; };");
 const cuts = new Map();   // the URL of a copy → the range of its source left out
 registerHooks({
     resolve(spec, context, next) {

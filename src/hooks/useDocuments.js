@@ -101,13 +101,29 @@ export function useDocuments(_deps = {}) {
         return Array.isArray(data.versions) ? data.versions : [];
     }, []);
 
+    // An upload that landed, or may have, with no answer to show (documentsStorage's `landed`): that document alone is read
+    // again and put on screen where it was made (state §0.393) — the words said to reload, and the list stood without it.
+    // Never the whole list laid over this one: the next file of the batch may have been made since. A read that fails says
+    // nothing: the upload's own words already say to reload. One cut by an org switch never settles (documentsStorage).
+    const readAgain = async (id) => {
+        const askedOrg = requestOrg();
+        try {
+            const r = await dbFetch(DOCS_FN);
+            const rows = r.ok ? (await r.json()).documents : null;
+            const row = Array.isArray(rows) && rows.find((d) => d.id === id);
+            if (row && stillOrg(askedOrg)) setDocuments((prev) => [row, ...prev.filter((d) => d.id !== id)]);
+        } catch { /* the upload's words stand */ }
+    };
+    const orRead = (id, request) => request.catch((e) => { if (e?.landed) readAgain(id); throw e; });
+
     // ── Create: upload bytes to R2, persist metadata, prepend to state ──────
     // opts: { name, category, visibility, visibilityUserIds, links, note, onProgress }
     // After an org switch an answer changes nothing on screen (state §0.175); the
     // caller still gets its result.
     const createDocument = useCallback(async (file, opts = {}) => {
         const askedOrg = requestOrg();
-        const doc = await uploadNewDocument(dbFetch, { file, ...opts });
+        const id = 'doc_' + crypto.randomUUID();
+        const doc = await orRead(id, uploadNewDocument(dbFetch, { ...opts, file, id }));
         if (stillOrg(askedOrg)) setDocuments((prev) => [doc, ...prev.filter((d) => d.id !== doc.id)]);
         return doc;
     }, []);
@@ -115,10 +131,11 @@ export function useDocuments(_deps = {}) {
     // ── New version: upload bytes, bump server, optimistically patch state ──
     const addDocumentVersion = useCallback(async (documentId, file, { note, onProgress } = {}) => {
         const askedOrg = requestOrg();
-        const version = await uploadNewVersion(dbFetch, { documentId, file, note, onProgress });
+        const version = await orRead(documentId, uploadNewVersion(dbFetch, { documentId, file, note, onProgress }));
         const sizeKb = Math.max(1, Math.round(file.size / 1024));
+        const ext = file.name.split('.').pop().toLowerCase();   // the document's type is its current file's
         if (stillOrg(askedOrg)) setDocuments((prev) => prev.map((d) =>
-            d.id === documentId ? { ...d, version, sizeKb, modifiedAt: new Date().toISOString() } : d));
+            d.id === documentId ? { ...d, version, ext, sizeKb, modifiedAt: new Date().toISOString() } : d));
         return version;
     }, []);
 

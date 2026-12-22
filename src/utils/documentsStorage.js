@@ -95,22 +95,31 @@ export function validateFile(file) {
   return null;
 }
 
+// How long an upload may stand still before it is given up (state §0.393) — nothing sent and no answer for this long; one
+// that is still moving, however slowly, goes on. It waited on the browser, for ever.
+export const STALL_MS = 60 * 1000;
+const STALLED = 'It stopped moving for a minute, so the upload was given up. Try again.';
+
 // PUT bytes straight to R2 with upload progress. fetch() can't report upload
 // progress; XHR can, which the dropzone's progress bar needs. The Content-Type
-// MUST match the ContentType the presigned URL was signed with, or R2 rejects.
+// is the one the server names, by the file's ending (state §0.393): it is what the file is stored as.
 function putToR2(uploadUrl, file, contentType, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    let stall;
+    const over = (end) => (...a) => { clearTimeout(stall); end(...a); };
+    const moving = () => { clearTimeout(stall); stall = setTimeout(() => { reject(new Error(stepped(STEP_STORE, STALLED))); xhr.abort(); }, STALL_MS); };
     xhr.open('PUT', uploadUrl, true);
     xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (e) => {
+      moving();
       if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     };
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300)
+    xhr.onload = over(() => (xhr.status >= 200 && xhr.status < 300)
       ? resolve()
-      : reject(new Error(stepped(STEP_STORE, r2Refusal(xhr))));
-    xhr.onerror = () => reject(new Error(stepped(STEP_STORE, 'The server could not be reached.')));
-    xhr.ontimeout = () => reject(new Error('Upload timed out'));
+      : reject(new Error(stepped(STEP_STORE, r2Refusal(xhr)))));
+    xhr.onerror = over(() => reject(new Error(stepped(STEP_STORE, 'The server could not be reached.'))));
+    moving();
     xhr.send(file);
   });
 }
@@ -129,29 +138,28 @@ async function requestUploadUrl(dbFetch, { documentId, filename, contentType, si
   const data = await res.json().catch(() => null);
   // A link to put the file to, or nothing can be sent (a presign stores nothing).
   if (!data || typeof data.uploadUrl !== 'string' || !data.uploadUrl) throw new Error('The upload could not start — Its answer could not be read.');
-  return data; // { storageKey, uploadUrl, version }
+  return data; // { storageKey, uploadUrl, contentType, version } — the type it was signed for, by the file's ending
 }
 
 // Upload a brand-new document: presign → PUT to R2 → create the metadata row.
 // `links` is [{ type, recordId|id, name, sub }]. Returns the created document.
 export async function uploadNewDocument(dbFetch, {
-  file, name, category = 'Note', visibility = 'team', visibilityUserIds = [],
+  id = 'doc_' + crypto.randomUUID(), file, name, category = 'Note', visibility = 'team', visibilityUserIds = [],
   links = [], note = '', onProgress,
 }) {
   const invalid = validateFile(file);
   if (invalid) throw new Error(invalid);
 
   const askedOrg = requestOrg();
-  const id = 'doc_' + crypto.randomUUID();
   const contentType = file.type || 'application/octet-stream';
   const sizeKb = kbOf(file);
   const ext = extOf(file.name);
 
-  const { storageKey, uploadUrl } = await requestUploadUrl(dbFetch, {
+  const { storageKey, uploadUrl, contentType: signedFor = contentType } = await requestUploadUrl(dbFetch, {
     documentId: id, filename: file.name, contentType, sizeKb, kind: 'new',
   }, askedOrg);
   if (!stillOrg(askedOrg)) return stopped();
-  await putToR2(uploadUrl, file, contentType, onProgress).catch((e) => { if (!stillOrg(askedOrg)) return stopped(); throw e; });
+  await putToR2(uploadUrl, file, signedFor, onProgress).catch((e) => { if (!stillOrg(askedOrg)) return stopped(); throw e; });
   if (!stillOrg(askedOrg)) return stopped();
 
   const res = await reached(dbFetch(DOCS_FN, {
@@ -187,11 +195,11 @@ export async function uploadNewVersion(dbFetch, { file, documentId, note = '', o
   const contentType = file.type || 'application/octet-stream';
   const sizeKb = kbOf(file);
 
-  const { storageKey, uploadUrl, version: presigned } = await requestUploadUrl(dbFetch, {
+  const { storageKey, uploadUrl, version: presigned, contentType: signedFor = contentType } = await requestUploadUrl(dbFetch, {
     documentId, filename: file.name, contentType, sizeKb, kind: 'version',
   }, askedOrg);
   if (!stillOrg(askedOrg)) return stopped();
-  await putToR2(uploadUrl, file, contentType, onProgress).catch((e) => { if (!stillOrg(askedOrg)) return stopped(); throw e; });
+  await putToR2(uploadUrl, file, signedFor, onProgress).catch((e) => { if (!stillOrg(askedOrg)) return stopped(); throw e; });
   if (!stillOrg(askedOrg)) return stopped();
 
   const res = await reached(dbFetch(`${DOCS_FN}?action=new-version`, {

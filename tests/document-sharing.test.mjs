@@ -133,7 +133,7 @@ test('a restore answers the document it left', () => {
     const restore = between(fn(), "if (action === 'restore-version') {", "if (action === 'link') {");
     // Moved in §0.267: the update answers from inside the restore's batch.
     assert.ok(restore.includes('.where(and(eq(documents.id, id), eq(documents.orgId, orgId))).returning(),') && restore.includes('const [, [restored]] = await db.batch(['));
-    assert.ok(restore.includes('document: restored ? { ...restored, visibility: restored.visibilityKind } : null'));
+    assert.ok(restore.includes('document: restored ? { ...shown(restored), visibility: restored.visibilityKind } : null'));
     const hook = read('src/hooks/useDocuments.js');
     assert.ok(hook.includes("d.id === id ? { ...d, modifiedAt: new Date().toISOString(), ...(r.data.document || {}), version: r.data.version } : d));"),
         'the hook takes its size and file');

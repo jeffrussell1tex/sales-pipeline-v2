@@ -122,10 +122,11 @@ export function EntityGlyph({ type, size = 14, color }) {
 }
 
 // ── Link chip (a document's association to a record) ─────────────────────────
+// `link`: a chip of documentLinks.js linkNamer — its title says a merge — or a record picked for a new upload.
 export function LinkChip({ link, onRemove }) {
     const meta = ENTITY_META[link.type] || ENTITY_META.account;
     return (
-        <span style={{
+        <span title={link.title || undefined} style={{
             display: 'inline-flex', alignItems: 'center', gap: 6, background: T.surface, border: `1px solid ${T.border}`,
             borderRadius: 999, padding: onRemove ? '3px 6px 3px 9px' : '3px 10px', fontSize: 11, color: T.ink,
             fontFamily: T.sans, maxWidth: 220,
@@ -251,7 +252,7 @@ export function LinkedToRow({ links = [], max = 2 }) {
     const extra = links.length - shown.length;
     return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', overflow: 'hidden' }}>
-            {shown.map((l) => <LinkChip key={l.id || `${l.type}:${l.recordId}`} link={l} />)}
+            {shown.map((l) => <LinkChip key={l.key} link={l} />)}
             {extra > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: T.inkMuted, flexShrink: 0 }}>+{extra}</span>}
         </div>
     );

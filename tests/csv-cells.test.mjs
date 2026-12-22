@@ -387,7 +387,7 @@ const NAMES_ONE = {
     'src/components/documents/RecordDocuments.jsx': [['takes a file'], 'a record\'s documents dropped on it — uploaded as they are, never parsed'],
     'src/components/documents/atoms.jsx': [["'csv'"], 'a document\'s type label'],
     'src/utils/documentsStorage.js': [["'csv'"], 'an upload\'s allowed types'],
-    'netlify/functions/documents.mjs': [["'csv'"], 'an upload\'s allowed types'],
+    'netlify/functions/documents.mjs': [["'csv'", 'text/csv'], 'an upload\'s allowed types, and what each is stored and served as'],
     'netlify/functions/_exportAudit.mjs': [["'csv'"], 'an export record\'s format, checked — it records a file the browser makes, and makes none (state §0.337)'],
     'src/Tabs/settings/data/ExportDetail.jsx': [["'csv'", 'makes a file'], 'Settings → Data: the format picked; it saves the file the server built (rowsToCsv) as handed back'],
     // §0.342: the Download hands over the file the server built (its name and type buildExportFile's); a schedule's formats

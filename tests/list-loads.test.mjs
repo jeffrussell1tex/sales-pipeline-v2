@@ -486,7 +486,7 @@ const COVERED = {
 };
 const SAYS_ITS_OWN = {
     'src/components/documents/AttachmentsStrip.jsx': 'the library, said (below)', 'src/components/documents/DocumentPicker.jsx': 'the library, said (below)',
-    'src/components/documents/DocumentRail.jsx': 'one document by its id, from a list that names it', 'src/Tabs/DocumentsTab.jsx': 'docsError (refusals-said 5d)',
+    'src/components/documents/DocumentRail.jsx': 'one document by its id, from a list that names it', 'src/hooks/useShownLinks.js': 'a document link\'s name now: a record not read keeps the name the link stores', 'src/Tabs/DocumentsTab.jsx': 'docsError (refusals-said 5d)',
     'src/components/modals/OpportunityModal.jsx': "a deal's quotes, said (below); its lists are the window's props",
     'src/components/layout/AppHeader.jsx': 'the search and the bell, said (below)',
     'src/components/layout/ModalLayer.jsx': 'hands the lists to the windows it draws once they were read (L8); the claim window waits inside itself (below); the reminders show a task that stands in the list',

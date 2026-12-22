@@ -201,6 +201,7 @@ test('a restore answers the document it left — its size the restored version\'
     assert.equal(r.status, 200);
     assert.equal(r.body.version, 3);
     assert.equal(r.body.document.sizeKb, 7, 'version 1\'s, not version 2\'s 9');
-    assert.equal(r.body.document.storageKey, `${A}/${REST}/v1/f.pdf`);
-    assert.equal((await docRow(REST)).sizeKb, 7);
+    assert.ok(!('storageKey' in r.body.document), 'where it is kept is not answered (state §0.393)');
+    const kept = await docRow(REST);
+    assert.deepEqual([kept.sizeKb, kept.storageKey], [7, `${A}/${REST}/v1/f.pdf`]);
 });

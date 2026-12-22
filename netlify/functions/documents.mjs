@@ -53,6 +53,18 @@ const ALLOWED_EXT = new Set([
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'csv', 'txt',
 ]);
+// What each type is served and stored as (state §0.393): by the file's own ending, never the type a request names — a page
+// stored as x.pdf would open as one.
+const TYPE_OF = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  csv: 'text/csv', txt: 'text/plain',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+const typeOf = (ext) => TYPE_OF[ext] || 'application/octet-stream';
+// And back, for a file whose key lost its ending; never from vnd.ms-excel, which is what Windows calls a .csv.
+const EXT_OF = Object.fromEntries(Object.entries({ ...TYPE_OF, xls: null }).filter(([, type]) => type).reverse().map(([ext, type]) => [type, ext]));
 const PUT_TTL = 600; // presigned upload URL lifetime (s)
 const GET_TTL = 300; // presigned download URL lifetime (s)
 const RECORD_TYPES = new Set(['account', 'contact', 'opportunity', 'task', 'activity']);
@@ -82,8 +94,18 @@ const safeName = (s = '') => s.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 180);
 
 // Blob key is namespaced by orgId FIRST — so even a leaked/forged key can never
 // reach another tenant's bytes; every mutation re-checks the key it is given.
-const buildKey = (orgId, docId, v, filename) =>
-  `${orgId}/${docId}/v${v}/${safeName(filename)}`;
+// The file's ending is kept whatever the name's length: the key is where a version's type is read (state §0.393).
+const buildKey = (orgId, docId, v, filename) => {
+  const ext = extOf(filename);
+  return `${orgId}/${docId}/v${v}/${safeName(filename.slice(0, -(ext.length + 1))).slice(0, 170)}.${ext}`;
+};
+// A stored file's ending: its key's. A name 180 long was cut before §0.393, its ending with it (.docx to .doc): that one's is
+// the type its version was stored as, else the document's.
+const fileExt = (key, fallback, storedAs) => {
+  const ext = extOf(key || '');
+  const cut = String(key || '').split('/').pop().length >= 180;
+  return ALLOWED_EXT.has(ext) && !cut ? ext : (EXT_OF[storedAs] || fallback || '');
+};
 // The key must be one upload-url could have issued — buildKey's exact shape, for
 // this org, this document and this version — never a client's own path under
 // the prefix (state §0.166: the check took any key below it).
@@ -91,12 +113,13 @@ const KEY_SHAPE = /^[^/]+\/[^/]+\/v\d+\/[A-Za-z0-9._-]+$/;
 const keyIs = (key, orgId, docId, v) =>
   typeof key === 'string' && key.startsWith(`${orgId}/${docId}/v${v}/`) && KEY_SHAPE.test(key);
 
-async function presignPut(key, contentType) {
-  return getSignedUrl(r2(), new PutObjectCommand({ Bucket: BUCKET(), Key: key, ContentType: contentType }), { expiresIn: PUT_TTL });
+async function presignPut(key) {
+  return getSignedUrl(r2(), new PutObjectCommand({ Bucket: BUCKET(), Key: key, ContentType: typeOf(extOf(key)) }), { expiresIn: PUT_TTL });
 }
-async function presignGet(key, filename, disposition = 'attachment') {
-  const cd = `${disposition}; filename="${safeName(filename || 'download')}"`;
-  return getSignedUrl(r2(), new GetObjectCommand({ Bucket: BUCKET(), Key: key, ResponseContentDisposition: cd }), { expiresIn: GET_TTL });
+// The type is said on the way out too, so a file stored under another before §0.393 is served by its ending.
+async function presignGet(key, name, ext, disposition = 'attachment') {
+  const cd = `${disposition}; filename="${safeName(name)}.${ext || 'bin'}"`;
+  return getSignedUrl(r2(), new GetObjectCommand({ Bucket: BUCKET(), Key: key, ResponseContentDisposition: cd, ResponseContentType: typeOf(ext) }), { expiresIn: GET_TTL });
 }
 
 // Visibility: a doc is visible to a requester when it's team-wide, owned by
@@ -191,6 +214,15 @@ async function resolveLinks(auth, viewer, links, headers) {
   return { rows };
 }
 
+// A document as a screen is given it: where its file is kept is the server's own (state §0.393) — a file is asked for by id —
+// and its type is that file's, where a version of another type was added before §0.393 too.
+const shown = ({ storageKey, ...row }) => ({ ...row, ext: fileExt(storageKey, row.ext, row.contentType) });
+// A record's link as the caller reads it (Jeff, 15 Dec, Q35 A): a Technician reads none of the CRM, so theirs says a link is
+// there and of what kind — never which record, or its name. Everyone else keeps the stored name.
+const linkShown = (l, viewer) => (crmReadScope(viewer.userRole) === 'none'
+  ? { id: l.id, type: l.recordType, recordId: null, name: null, sub: null, withheld: true }
+  : { id: l.id, type: l.recordType, recordId: l.recordId, name: l.recordName, sub: l.recordSub });
+
 // Attach each document's links (one query for the whole page, grouped in JS).
 async function withLinks(orgId, docs, viewer) {
   if (!docs.length) return [];
@@ -200,10 +232,10 @@ async function withLinks(orgId, docs, viewer) {
   const byDoc = new Map();
   for (const l of links) {
     if (!byDoc.has(l.documentId)) byDoc.set(l.documentId, []);
-    byDoc.get(l.documentId).push({ id: l.id, type: l.recordType, recordId: l.recordId, name: l.recordName, sub: l.recordSub });
+    byDoc.get(l.documentId).push(linkShown(l, viewer));
   }
   return docs.map((d) => ({
-    ...d,
+    ...shown(d),
     visibility: d.visibilityKind, // flatten for the UI's VisibilityControl
     canManage: mayManage(d, viewer), // the screens offer Visibility and Delete by it (state §0.183)
     links: byDoc.get(d.id) || [],
@@ -246,17 +278,17 @@ export const handler = async (event) => {
         if (!doc) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
         if (!canSee(doc, viewer)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden' }) };
 
-        let key = doc.storageKey;
-        let fname = `${doc.name}.${doc.ext || 'bin'}`;
+        let key = doc.storageKey, storedAs = doc.contentType;
+        let fname = doc.name;
         if (qs.v) {
           const [ver] = await db.select().from(documentVersions)
             .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, doc.id), eq(documentVersions.v, Number(qs.v))));
           if (!ver) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Version not found' }) };
-          key = ver.storageKey;
-          fname = `${doc.name}-v${ver.v}.${doc.ext || 'bin'}`;
+          key = ver.storageKey; storedAs = ver.contentType;
+          fname = `${doc.name}-v${ver.v}`;
         }
         const disposition = qs.disposition === 'inline' ? 'inline' : 'attachment';
-        const url = await presignGet(key, fname, disposition);
+        const url = await presignGet(key, fname, fileExt(key, doc.ext, storedAs), disposition);
         return { statusCode: 200, headers, body: JSON.stringify({ url, expiresIn: GET_TTL }) };
       }
 
@@ -270,11 +302,13 @@ export const handler = async (event) => {
         const vers = await db.select().from(documentVersions)
           .where(and(eq(documentVersions.orgId, orgId), eq(documentVersions.documentId, qs.id)))
           .orderBy(desc(documentVersions.v));
-        return { statusCode: 200, headers, body: JSON.stringify({ versions: vers }) };
+        return { statusCode: 200, headers, body: JSON.stringify({ versions: vers.map(({ storageKey, ...v }) => v) }) };
       }
 
       // A record's documents (reverse view: a tab or attachments strip)
       if (qs.linkedTo) {
+        // Which documents a record holds says the record is there: none to a caller who reads no record (state §0.393).
+        if (crmReadScope(userRole) === 'none') return { statusCode: 200, headers, body: JSON.stringify({ documents: [] }) };
         const recType = qs.type;
         if (recType && !RECORD_TYPES.has(recType)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'bad type' }) };
         const linkWhere = recType
@@ -304,7 +338,7 @@ export const handler = async (event) => {
 
       // 1) Mint a presigned PUT URL (client uploads bytes straight to R2)
       if (action === 'upload-url') {
-        const { documentId, filename, contentType, sizeKb, kind = 'new' } = data;
+        const { documentId, filename, sizeKb, kind = 'new' } = data;
         if (!documentId || !filename) return { statusCode: 400, headers, body: JSON.stringify({ error: 'documentId and filename required' }) };
         const ext = extOf(filename);
         if (!ALLOWED_EXT.has(ext)) return { statusCode: 415, headers, body: JSON.stringify({ error: `Unsupported file type: .${ext}` }) };
@@ -323,13 +357,15 @@ export const handler = async (event) => {
           if (taken) return { statusCode: 409, headers, body: JSON.stringify({ error: 'That document id is already in use.' }) };
         }
         const key = buildKey(orgId, documentId, v, filename);
-        const uploadUrl = await presignPut(key, contentType || 'application/octet-stream');
-        return { statusCode: 200, headers, body: JSON.stringify({ storageKey: key, uploadUrl, version: v, expiresIn: PUT_TTL }) };
+        const uploadUrl = await presignPut(key);
+        // The type of the file's own ending, for the browser to send it under. R2 stores what it is sent as — the signature
+        // covers no type — so every way out names the type again (presignGet).
+        return { statusCode: 200, headers, body: JSON.stringify({ storageKey: key, uploadUrl, contentType: typeOf(extOf(key)), version: v, expiresIn: PUT_TTL }) };
       }
 
       // 2) Create the document row (after bytes are uploaded to storageKey)
       if (!action || action === 'create') {
-        const { id, name, ext, category, sizeKb, storageKey, contentType, visibility, visibilityUserIds, note, links: asked } = data;
+        const { id, name, ext, category, sizeKb, storageKey, visibility, visibilityUserIds, note, links: asked } = data;
         if (!id || !name) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id and name required' }) };
         if (!keyIs(storageKey, orgId, id, 1)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'storageKey/org mismatch' }) };
         if (ext && !ALLOWED_EXT.has(String(ext).toLowerCase())) return { statusCode: 415, headers, body: JSON.stringify({ error: 'Unsupported file type' }) };
@@ -342,14 +378,15 @@ export const handler = async (event) => {
         const links = linked.rows;
 
         const now = new Date();
+        const own = fileExt(storageKey, String(ext || '').toLowerCase());   // the file's, as stored
         const row = {
-          id, orgId, name, ext: (ext || '').toLowerCase(), category: category || 'Note',
+          id, orgId, name, ext: own, category: category || 'Note',
           // The caller's roster name (state §0.166). verifyAuth has never carried a
           // userName, so every document and version read "Unknown"; a name the
           // client sends is not taken for who did it.
           sizeKb: Number(sizeKb) || 0, ownerId: userId, ownerName: (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown',
           visibilityKind: visibility || 'team', visibilityUserIds: who.ids,
-          version: 1, storageKey, contentType: contentType || null, note: note || null,
+          version: 1, storageKey, contentType: typeOf(own), note: note || null,
           uploadedAt: now, modifiedAt: now, createdAt: now, updatedAt: now,
         };
         // A create never takes over an id (state §0.166): an id a document holds — another org's, or this org's (a create
@@ -369,24 +406,26 @@ export const handler = async (event) => {
           db.insert(documents).values(row),
           db.insert(documentVersions).values({
             id: 'dvr_' + crypto.randomUUID(), orgId, documentId: id, v: 1,
-            storageKey, sizeKb: Number(sizeKb) || 0, contentType: contentType || null,
+            storageKey, sizeKb: Number(sizeKb) || 0, contentType: row.contentType,
             byId: userId, byName: row.ownerName, note: 'Initial upload', createdAt: now,
           }),
           ...(linkRows.length ? [insertLinkRows(linkRows)] : []),
         ]);
         const inserted = linkRows.length ? linksAnswered(made[2]) : [];
         await auditAs(orgId, userId, { action: 'document.created', entityType: 'document', entityId: id, entityName: name, detail: `${row.category} · ${row.ext || 'file'} · ${row.sizeKb} KB · ${row.visibilityKind}${inserted.length ? ` · linked to ${inserted.length}` : ''}` });
-        return { statusCode: 201, headers, body: JSON.stringify({ document: { ...row, visibility: row.visibilityKind, canManage: mayManage(row, viewer), links: inserted } }) };
+        return { statusCode: 201, headers, body: JSON.stringify({ document: { ...shown(row), visibility: row.visibilityKind, canManage: mayManage(row, viewer), links: inserted } }) };
       }
 
       // 3) Append a new version
       if (action === 'new-version') {
-        const { id, storageKey, sizeKb, contentType, note } = data;
+        const { id, storageKey, sizeKb, note } = data;
         const { doc, refusal } = await writableDoc(id, orgId, viewer, headers);
         if (refusal) return refusal;
         const v = (doc.version || 1) + 1;
         if (!keyIs(storageKey, orgId, id, v)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'storageKey/org mismatch' }) };
         const now = new Date();
+        // The document's type is its current file's (state §0.393): a Word file added to a PDF was handed out as .pdf.
+        const ext = fileExt(storageKey, doc.ext);
         const byName = (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown';
         // The version row and the document's move to it: one batch (state §0.267). Two statements before, a failure
         // between them left a version the document never pointed at — and the next new-version read the old number and
@@ -394,11 +433,11 @@ export const handler = async (event) => {
         await db.batch([
           db.insert(documentVersions).values({
             id: 'dvr_' + crypto.randomUUID(), orgId, documentId: id, v,
-            storageKey, sizeKb: Number(sizeKb) || 0, contentType: contentType || null,
+            storageKey, sizeKb: Number(sizeKb) || 0, contentType: typeOf(ext),
             byId: userId, byName, note: note || null, createdAt: now,
           }),
           db.update(documents)
-            .set({ version: v, storageKey, sizeKb: Number(sizeKb) || 0, contentType: contentType || doc.contentType, modifiedAt: now, updatedAt: now })
+            .set({ version: v, storageKey, ext, sizeKb: Number(sizeKb) || 0, contentType: typeOf(ext), modifiedAt: now, updatedAt: now })
             .where(and(eq(documents.id, id), eq(documents.orgId, orgId))),
         ]);
         await auditAs(orgId, userId, { action: 'document.version_added', entityType: 'document', entityId: id, entityName: doc.name, detail: `v${v} · ${Number(sizeKb) || 0} KB${note ? ' · ' + String(note).slice(0, 120) : ''}` });
@@ -415,23 +454,24 @@ export const handler = async (event) => {
         if (!src) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Version not found' }) };
         const v = (doc.version || 1) + 1;
         const now = new Date();
+        const ext = fileExt(src.storageKey, doc.ext, src.contentType);
         const byName = (await getCallerName(userId, orgId, { fresh: true })) || 'Unknown';
         // The restored version and the document's move to it: one batch (state §0.267), as a new version is.
         const [, [restored]] = await db.batch([
           db.insert(documentVersions).values({
             id: 'dvr_' + crypto.randomUUID(), orgId, documentId: id, v,
-            storageKey: src.storageKey, sizeKb: src.sizeKb, contentType: src.contentType,
+            storageKey: src.storageKey, sizeKb: src.sizeKb, contentType: typeOf(ext),
             byId: userId, byName, note: `Restored from v${src.v}`, createdAt: now,
           }),
           db.update(documents)
-            .set({ version: v, storageKey: src.storageKey, sizeKb: src.sizeKb, modifiedAt: now, updatedAt: now })
+            .set({ version: v, storageKey: src.storageKey, ext, sizeKb: src.sizeKb, contentType: typeOf(ext), modifiedAt: now, updatedAt: now })
             .where(and(eq(documents.id, id), eq(documents.orgId, orgId))).returning(),
         ]);
         await auditAs(orgId, userId, { action: 'document.version_restored', entityType: 'document', entityId: id, entityName: doc.name, detail: `v${v} restored from v${src.v}` });
         // The document as the restore left it (state §0.183): its size and file are the
         // restored version's — the answer was the number alone, and the screens kept the
         // size of the version restored over.
-        return { statusCode: 200, headers, body: JSON.stringify({ ok: true, version: v, document: restored ? { ...restored, visibility: restored.visibilityKind } : null }) };
+        return { statusCode: 200, headers, body: JSON.stringify({ ok: true, version: v, document: restored ? { ...shown(restored), visibility: restored.visibilityKind } : null }) };
       }
 
       // 5) Add one or more links to an existing document
@@ -473,7 +513,7 @@ export const handler = async (event) => {
         .where(and(eq(documents.id, data.id), eq(documents.orgId, orgId))).returning();
       if (!updated) return { statusCode: 404, headers, body: JSON.stringify({ error: 'Not found' }) };
       await auditAs(orgId, userId, { action: 'document.updated', entityType: 'document', entityId: updated.id, entityName: updated.name, detail: Object.keys(set).filter(k => k !== 'updatedAt').join(', ') || null });
-      return { statusCode: 200, headers, body: JSON.stringify({ document: { ...updated, visibility: updated.visibilityKind, canManage: mayManage(updated, viewer) } }) };
+      return { statusCode: 200, headers, body: JSON.stringify({ document: { ...shown(updated), visibility: updated.visibilityKind, canManage: mayManage(updated, viewer) } }) };
     }
 
     // ── DELETE — remove a link, or the whole document ─────────────────────────

@@ -9188,7 +9188,7 @@ test('Part 12c: WIRING — documentsStorage: no asJson, every request ok-first t
     // Moved in §0.249 (review fixes, round 2, D2): 4 -> 6, the two refusal bodies read in their ok checks.
     assert.equal(count(s, 'await res.json().catch(() => null);'), 6);
     assert.ok(!/HTTP \$\{|'HTTP '|check your connection|failed to save|Could not start the upload|Could not get a download link/.test(s), 'REGRESSION: the old words');
-    order(s, 'xhr.onload = ', ': reject(new Error(stepped(STEP_STORE, r2Refusal(xhr))));', "xhr.onerror = () => reject(new Error(stepped(STEP_STORE, 'The server could not be reached.')));");
+    order(s, 'xhr.onload = ', ': reject(new Error(stepped(STEP_STORE, r2Refusal(xhr)))));', "xhr.onerror = over(() => reject(new Error(stepped(STEP_STORE, 'The server could not be reached.'))));");
 });
 
 test('Part 12c: the bulk importer — a chunk whose request threw ends the run in the house words and keeps what landed before it; it never throws — RUN', async () => {

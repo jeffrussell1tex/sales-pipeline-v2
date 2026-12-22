@@ -42,8 +42,9 @@ import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import {
     unarchived, isMergeArchived, survivorOf, resolveLink, linkRefusal, standsFor, mergedInto, mergedSearchWords, accountOfDeal,
-    heldAccountOption, HIDDEN_ACCOUNT, HIDDEN_DEAL, openDealsByAccount,
+    heldAccountOption, HIDDEN_ACCOUNT, openDealsByAccount,
 } from '../src/utils/pickLink.js';
+import { CANT_OPEN } from '../src/utils/documentLinks.js';
 import { customerForText, typedCustomerRefusal } from '../src/utils/dispatchCustomer.js';
 import { matchSearch, searchKey } from '../src/utils/searchMatch.js';
 import { contactLogs, linkedToContact, taskDay } from '../src/utils/historyFeed.js';
@@ -447,7 +448,7 @@ const PICKER = 'src/components/documents/DocumentLinkPicker.jsx';
 
 test('C7 — the document link picker offers no merged-away account or contact; a link the document holds that the offer leaves out is drawn under "Already linked", ticked, saying why (run as written)', () => {
     const p = read(PICKER);
-    assert.ok(p.includes("import { unarchived, survivorOf, isMergeArchived, HIDDEN_ACCOUNT, HIDDEN_DEAL } from '../../utils/pickLink.js';"));
+    assert.ok(p.includes("import { unarchived, survivorOf, isMergeArchived } from '../../utils/pickLink.js';"));
     const c = code(p);
     for (const l of [
         S(8) + 'accounts: allAccounts = [], contacts: allContacts = [], opportunities = [], tasks = [], activities = [],',
@@ -465,7 +466,6 @@ test('C7 — the document link picker offers no merged-away account or contact; 
     const old = build(ACCOUNTS, CONTACTS).map((x) => x.recordId);
     assert.ok(old.includes('acc_resinall_inc') && old.includes('con_lee_dup'), 'the builder on the whole lists (as it stood) offered both');
     // The held links: one merged away, one the list does not hold, one live (offered, so no held row).
-    const CANT_OPEN = runSlice(initOf(p, null, 'CANT_OPEN'), { HIDDEN_ACCOUNT, HIDDEN_DEAL });
     const heldLinkSub = runSlice(initOf(p, null, 'heldLinkSub'), { isMergeArchived, survivorOf, CANT_OPEN });
     const candidates = build(accounts, contacts);
     const ctx = { currentLinks: [

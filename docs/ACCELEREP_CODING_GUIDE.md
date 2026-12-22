@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b206** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b207** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,18 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b207. A Stored File And The Links On It (hard rule)
+
+**Origin (§0.393, 22 Dec 2026).** A file was served as the type a request had named, and a link was drawn by the name its record had when it was linked.
+
+1. **A stored file's type is its own ending's** (`fileExt` and `typeOf`, documents.mjs), never a request's, and every signed link out names it (`ResponseContentType`): the signature of an upload covers no content type, so what R2 stored it under proves nothing. A document's `ext` is its current file's.
+2. **Where a file is kept is the server's own.** A row goes out through `shown`; only the upload's own answer carries `storageKey`. A file is asked for by its document's id and version.
+3. **A document's link names no record to a role that reads none of the CRM** (`linkShown`, `crmReadScope`): a Technician's says its kind and `withheld`. Everyone else keeps the stored name, as guide §18b91 rule 4 has it.
+4. **A screen draws a link through `useShownLinks`** (src/utils/documentLinks.js), never `l.name`: the record's name now, a merged-away one as the record it was merged into. No merge moves a link; its × takes off every link the chip stands for (`ids`).
+5. **What may have landed is read again one row at a time.** An answer that lays a whole list over the screen's drops what was made while it was out.
+
+THE GUARD: tests/document-files.test.mjs.
 
 ## 18b206. A Dispatch Form's Edit Sends Its Changes (hard rule)
 

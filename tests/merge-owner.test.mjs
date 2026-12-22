@@ -45,6 +45,7 @@ test('MO1 the owner a merge keeps is one of the two records\', by the id sent â€
     for (const v of ['', '  ', null]) assert.deepEqual(of({ accountOwner: v }, one, two), { set: { accountOwner: v, ownerId: null } }, 'no owner kept, asked by an older window');
     assert.equal(of({}, one, two), null);
     assert.equal(of(undefined, one, two), null);
+    assert.equal(OWNER_NOT_OURS, 'The owner must be one of the two records being merged.');   // the member's words
     for (const sent of [{ ownerId: 'usr_9' }, { ownerId: null }, { accountOwner: 'Sue Ray' }, { accountOwner: 'Sue Ray', ownerId: 'usr_9' }]) assert.deepEqual(of(sent, one, two), { error: OWNER_NOT_OURS }, JSON.stringify(sent));
     for (const n of ['Nobody', '']) assert.deepEqual(of({ accountOwner: n, ownerId: 'usr_1' }, one, own('S. Hill', 'usr_1')), { error: OWNER_NOT_OURS }, 'an id sent never takes the owner off');
     assert.deepEqual(ownerPairOf({ assignedRep: 'Sam Hill', ownerId: 'usr_2' }, { assignedRep: 'Sam Hill', ownerId: 'usr_1' }, { assignedRep: 'Sam Hill', ownerId: 'usr_2' }, 'contact'), { set: { assignedRep: 'Sam Hill', ownerId: 'usr_2' } });
