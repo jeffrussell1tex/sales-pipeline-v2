@@ -266,20 +266,16 @@ test('BULK AND MERGE: a writer that changes the owner name moves the owner id wi
     assert.ok(deals.includes('rows: keyed.rows.filter(r => !hidden.has(r.id)),'), 'opportunities: the keyed rows the caller may read are written');
     assert.ok(deals.includes('ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners'), 'opportunities: and reported');
     const merge = read('netlify/functions/merge.mjs');
-    const pick = between(merge, 'const mergedOwnerId = (key, resolved, surv, arch) => {', '\n};\n');
-    assert.ok(pick.includes("if (!name.trim()) return { ownerId: null };"));
-    assert.ok(pick.includes("if (name === String(surv[key] ?? '')) return { ownerId: surv.ownerId ?? null };"));
-    assert.ok(pick.includes("if (name === String(arch[key] ?? '')) return { ownerId: arch.ownerId ?? null };"));
-    assert.ok(pick.includes("return { error: 'The owner must be one of the two records being merged.' };"), 'neither record\'s: refused');
-    assert.ok(merge.includes("const owner = 'accountOwner' in resolved ? mergedOwnerId('accountOwner', resolved, surv, arch) : null;"));
-    assert.ok(merge.includes("const owner = 'assignedRep' in resolved ? mergedOwnerId('assignedRep', resolved, surv, arch) : null;"));
+    // The rule itself, run: tests/merge-owner.test.mjs (state §0.391 — the id sent beside the name, mergeLinks.js ownerPairOf).
+    assert.ok(merge.includes("const owner = ownerPairOf(resolvedFields, surv, arch, 'account');"));
+    assert.ok(merge.includes("const owner = ownerPairOf(resolvedFields, surv, arch, 'contact');"));
     assert.equal(count(merge, "if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };"), 2);
-    assert.equal(count(merge, 'if (owner) survSet.ownerId = owner.ownerId;'), 2);
+    assert.equal(count(merge, 'Object.assign(resolved, owner?.set);'), 2, 'written, and logged for the Undo');
     // An undo (state §0.207, src/utils/mergeUndo.js survivorRestore): the owner id back with the owner name, from a
     // snapshot that holds one — an account's owner, a contact's rep.
     const mu = read('src/utils/mergeUndo.js');
     assert.ok(mu.includes("    const ownerKey = entityType === 'contact' ? 'assignedRep' : 'accountOwner';"), 'a contact undo: its rep');
-    assert.ok(mu.includes("    if (ownerKey in set && 'ownerId' in snap) set.ownerId = snap.ownerId ?? null;"), 'an account undo and a contact undo');
+    assert.ok(mu.includes("    if (ownerKey in set && !('ownerId' in resolved) && 'ownerId' in snap) set.ownerId = snap.ownerId ?? null;"), 'an account undo and a contact undo, of a merge logged before §0.391');
 });
 
 test('DIALOG: the number and letter shortcuts wait while the dialog is open', () => {

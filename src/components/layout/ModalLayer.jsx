@@ -639,6 +639,8 @@ export default function ModalLayer() {
                             // The server moved owner ids with the rep names (state §0.193); the app's copy reads them back — and reads
                             // again what it still lists as live, merged away since: the next import matches the survivor (§0.389).
                             if (ow.merged.length || (ow.appliedIds.length && overwritesWithIds.some(r => 'assignedRep' in r))) loadContacts();
+                            // A name or title the file fills is on their deals now (state §0.391).
+                            if (ow.appliedIds.length && overwritesWithIds.some(r => ['firstName', 'lastName', 'title'].some(k => k in r))) loadOpportunities();
                             phases.push(receiptFromUpdate(ow));
                         }
                         // The app's copy holds the id it sent, not the name the server stamped with it: read them back.

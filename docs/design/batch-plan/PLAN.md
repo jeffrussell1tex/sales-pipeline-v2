@@ -61,7 +61,7 @@ Jeff, 14 Dec: "please arrange all the open fixes into batches that can most effi
 | 44 | Account rail, its stale save and twin account names — **name part built 20 Dec (§0.378), the rail's stale save built 20 Dec (§0.379), the merge words built 21 Dec (§0.380); harness deferred; pushed to dev 21 Dec; the tasks list and the twins' tell-apart wait for Jeff** | Claude | L | 15 |
 | 45 | Merged-away rails and lookups — **built 21 Dec (§0.381, §0.382; harness deferred; pushed to dev 21 Dec) but two items waiting for Jeff (OPEN_ITEMS "Left by §0.382" (a))** | Claude | L | 8 |
 | 46 | Account deletes and Undo — **part 1 built 20 Dec (§0.383; harness deferred; pushed to dev 21 Dec); part 2: the move answer built 20 Dec (§0.384; harness deferred; pushed to dev 21 Dec); part 3 built 21 Dec (§0.389; harness deferred; not pushed); two items wait for Jeff** | Claude | L | 9 |
-| 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390; harness deferred; not pushed), part 2 next** | Claude | L | 10 |
+| 47 | Contact merge moves every link — **part 1 built 21 Dec (§0.390), part 2 built 21 Dec (§0.391); harness deferred; not pushed; Dispatch's half next (§0.392)** | Claude | L | 10 |
 | 48 | Decisions: documents and what other roles see | Jeff | — | 3 |
 | 49 | Documents and what a merge moves (with the document_links index) | Claude | L | 11 |
 | 50 | Merge Undo races and D22 edges | Claude | L | 7 |
@@ -936,10 +936,10 @@ After: Account deletes and Undo.
 - `4.7/account-merge-contacts-accountid` — An account merge leaves contacts' accountId on the merged-away account *(§4.7 line 4687)* — **done in §0.218**
 - `4.2/merge-reread-spiff-dispatch` — After a merge or its Undo, re-read SPIFF claims and Dispatch's lists *(§4.2 line 1955)*
 - `4.2/merge-contact-lists` — merge.mjs does not rewrite activities.contactIds, tasks.contacts or the deal's contact text *(§4.2 line 2005)* — **done in §0.390**
-- `4.2/contact-rename-deal-text` — A contact rename does not reach a deal's contact text (an account rename does) *(§4.2 line 2008)*
+- `4.2/contact-rename-deal-text` — A contact rename does not reach a deal's contact text (an account rename does) *(§4.2 line 2008)* — **done in §0.391**
 - `4.2/contactid-only-readers` — TaskRail's related activities and ContactMergeReviewModal's counts read contactId only (not contactIds) *(§4.2 line 2021)* — **done in §0.390**
-- `4.2/contact-merge-by-value` — A contact merge moves tasks and activities by predicate, not by the ids it logged (mid-merge links move unlogged; Undo leaves them) *(§4.2 line 2271)* — **done in §0.390** (the account merge's: part 2)
-- `new/merge-owner-id` — merge.mjs:53-59 mergedOwnerId: the survivor's owner after a merge decided by owner id, not by name *(new (critic 29; DESIGN.md §6))*
+- `4.2/contact-merge-by-value` — A contact merge moves tasks and activities by predicate, not by the ids it logged (mid-merge links move unlogged; Undo leaves them) *(§4.2 line 2271)* — **done in §0.390** (the account merge's: §0.391)
+- `new/merge-owner-id` — merge.mjs:53-59 mergedOwnerId: the survivor's owner after a merge decided by owner id, not by name *(new (critic 29; DESIGN.md §6))* — **done in §0.391**
 
 ### 48. Decisions: documents and what other roles see (Jeff)
 
@@ -983,7 +983,7 @@ After: Documents and what a merge moves (with the document_links index).
 
 From Jeff: Prove or accept the races.
 
-- `4.7/merge-read-then-batch-gap` — Merge's read-then-batch gap: rows linked or unlinked between the read and the batch are moved-not-logged or logged-not-moved *(§4.7 line 4848)*
+- `4.7/merge-read-then-batch-gap` — Merge's read-then-batch gap: rows linked or unlinked between the read and the batch are moved-not-logged or logged-not-moved *(§4.7 line 4848)* — **done in §0.390 and §0.391**
 - `4.7/delete-racing-undo` — An account delete racing a merge Undo deletes the record live with the restored links (DELETE's own read-then-write gap) *(§4.7 line 4863)*
 - `4.7/undo-unasked-races` — Races the merge Undo does not re-check (parent moved, account added under survivor, deal linked after noDealOn, PUT moving record under survivor) *(§4.7 line 4872)*
 - `4.7/d22-alone-live-namesakes` — D22's 'no other account has the name' counts merged-away accounts in accountParent.js sitesMade's alone (accounts.mjs half) *(§4.7 line 4413)*

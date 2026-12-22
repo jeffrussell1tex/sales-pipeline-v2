@@ -10,10 +10,11 @@ import { rosterById } from '../../src/utils/recordOwner.js';
 import { mergeCustomerRefusal, MERGE_CUSTOMER_CHANGED, undoCustomerRefusal } from '../../src/utils/dispatchCustomer.js';
 import { UNDO_CHANGED, undoRefusal, upIdOf, orgChartUnion, survivorRestore, undoPlaces, dealsByIdOf, dealsByNameOn, survivorRowsOf, undoKept, undoDetail } from '../../src/utils/mergeUndo.js';
 import { rankOf, mergePlacement } from '../../src/utils/accountParent.js';
-import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched, activityMerged, taskMerged, dealMerged, alike } from '../../src/utils/mergeLinks.js';
+import { idlessNamesOf, claimRenames, contactPairOf, companyGone, recordsTouched, ownerPairOf, activityMerged, taskMerged, dealMerged, dealParted, alike } from '../../src/utils/mergeLinks.js';
 import { MERGE_HOPS } from '../../src/utils/linkIds.js';
 import { LINKEDIN_REFUSED, linkedInRefused } from '../../src/utils/linkHrefs.js';
 import { rescoreDeals } from './_dealScore.mjs';
+import { directoryOf, renameOnDeals } from './_contactNames.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';   // text the app builds, cut to its column (state §0.335)
 
 // ── Notes on atomicity ────────────────────────────────────────────────────────
@@ -44,21 +45,6 @@ const CONTACT_FIELDS = [
     'assistantName', 'homeAddress', 'notes', 'assignedRep', 'assignedTerritory',
     'doNotContact', 'buyerPersona',
 ];
-
-// The survivor's owner id when a merge resolves its owner name (state §0.193): the
-// owner id of the record whose name was kept — the archived one's when its name
-// won, else the survivor's own. A merge wrote the name and left the id, and a save
-// that keeps the name keeps the owner, so the screen named one owner and another
-// held the record.
-// The merge screens send only the archived record's value; a name that is neither
-// record's is refused rather than paired with an owner it never had.
-const mergedOwnerId = (key, resolved, surv, arch) => {
-    const name = String(resolved[key] ?? '');
-    if (!name.trim()) return { ownerId: null };                                         // no owner kept
-    if (name === String(surv[key] ?? '')) return { ownerId: surv.ownerId ?? null };     // the survivor's (or both records')
-    if (name === String(arch[key] ?? '')) return { ownerId: arch.ownerId ?? null };     // the archived record's won
-    return { error: 'The owner must be one of the two records being merged.' };
-};
 
 // Lookup used by the reversal path to resolve a snapshotted table name back to its
 // Drizzle table object.
@@ -188,9 +174,11 @@ export const handler = async (event) => {
         // A LinkedIn address the merge names anew is a web address — either record's own, as it stands, never asked
         // again (state §0.334; linkHrefs.js linkedInRefused) — else a 400 naming the field, nothing written.
         if (linkedInRefused(resolved, surv, arch)) return { statusCode: 400, headers, body: JSON.stringify({ error: LINKEDIN_REFUSED, field: 'linkedInUrl' }) };
-        // The owner id with the owner name (§0.193), decided before anything is written.
-        const owner = 'accountOwner' in resolved ? mergedOwnerId('accountOwner', resolved, surv, arch) : null;
+        // The owner's id with their name, one of the two records' (§0.193, §0.391), decided before anything is written; both
+        // logged, so an Undo puts them back together (mergeUndo.js survivorRestore).
+        const owner = ownerPairOf(resolvedFields, surv, arch, 'account');
         if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };
+        Object.assign(resolved, owner?.set);
         // The merge's place in the hierarchy (state §0.219 — batch 3d; Jeff, 29 Oct: Q7 "Refuse, name the chain", Q8
         // "Refuse it"; 31 Oct: Q19-Q21): a merge that would close a loop, put an account under a site, or change a
         // moved account's tier is refused, nothing written, saying what to move first (accountParent.js mergePlacement,
@@ -339,13 +327,16 @@ export const handler = async (event) => {
                 .returning({ id: accounts.id })),
         ];
 
-        ops.push(db.update(tasks).set({ accountId: survivorId, updatedAt: now }).where(and(eq(tasks.accountId, archivedId), eq(tasks.orgId, orgId))));
-        ops.push(db.update(activities).set({ accountId: survivorId, updatedAt: now }).where(and(eq(activities.accountId, archivedId), eq(activities.orgId, orgId))));
-        ops.push(db.update(dispatchCustomers).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchCustomers.accountId, archivedId), eq(dispatchCustomers.orgId, orgId))));
-        ops.push(db.update(dispatchJobs).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchJobs.accountId, archivedId), eq(dispatchJobs.orgId, orgId))));
+        // Each by the ids read and logged, still on the record merged away (state §0.391): one linked to it since was moved with
+        // no line in the log, and the Undo left it. One found there at the end refuses the merge (nothingLeft, below).
+        const onArchived = (table, name) => and(inArray(table.id, rewrites.find((r) => r.table === name && r.kind === 'id')?.ids || []), eq(table.accountId, archivedId));
+        ops.push(db.update(tasks).set({ accountId: survivorId, updatedAt: now }).where(and(eq(tasks.orgId, orgId), onArchived(tasks, 'tasks'))));
+        ops.push(db.update(activities).set({ accountId: survivorId, updatedAt: now }).where(and(eq(activities.orgId, orgId), onArchived(activities, 'activities'))));
+        ops.push(db.update(dispatchCustomers).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchCustomers.orgId, orgId), onArchived(dispatchCustomers, 'dispatchCustomers'))));
+        ops.push(db.update(dispatchJobs).set({ accountId: survivorId, updatedAt: now }).where(and(eq(dispatchJobs.orgId, orgId), onArchived(dispatchJobs, 'dispatchJobs'))));
         // A deal moved by its id takes the survivor's name with it, in the same statement — a deal's account id and name
         // move together (state §0.218; DESIGN "the deal pairing"): one whose text was not one of the two names kept it.
-        ops.push(db.update(opportunities).set({ accountId: survivorId, account: survName, updatedAt: now }).where(and(eq(opportunities.accountId, archivedId), eq(opportunities.orgId, orgId))));
+        ops.push(db.update(opportunities).set({ accountId: survivorId, account: survName, updatedAt: now }).where(and(eq(opportunities.orgId, orgId), onArchived(opportunities, 'opportunities'))));
         // The sub-accounts by the ids read, each still under the record merged away — and no live one there but as read
         // (1 / 0: 22012 otherwise, the claim's refusal; state §0.219).
         const liveKids = kids.filter((k) => k.mergeArchived !== true);
@@ -354,17 +345,26 @@ export const handler = async (event) => {
         // Contacts on the record merged away, by the ids read, each still on it: the survivor's id and name together.
         if (moving.length) ops.push(db.update(contacts).set({ accountId: survivorId, company: survName, updatedAt: now }).where(and(inArray(contacts.id, moving.map((c) => c.id)), eq(contacts.accountId, archivedId), eq(contacts.orgId, orgId))));
 
-        ops.push(db.update(opportunities).set({ account: survName, updatedAt: now }).where(and(inArray(opportunities.account, nameOldValues), eq(opportunities.orgId, orgId), dealsOfMerge())));
+        // The names by the ids read too, each still under one of the two names.
+        const renamedIds = (name) => rewrites.filter((r) => r.table === name && r.kind === 'name').flatMap((r) => r.ids);
+        ops.push(db.update(opportunities).set({ account: survName, updatedAt: now }).where(and(inArray(opportunities.id, renamedIds('opportunities')), inArray(opportunities.account, nameOldValues), eq(opportunities.orgId, orgId), dealsOfMerge())));
         // Each SPIFF claim of the merge by the ids read, each still under the name read (claimRenames).
         for (const w of claimWrites) ops.push(db.update(spiffClaims).set({ account: w.newValue, updatedAt: now }).where(and(inArray(spiffClaims.id, w.ids), eq(spiffClaims.account, w.oldValue), eq(spiffClaims.orgId, orgId))));
-        ops.push(db.update(contacts).set({ company: survName, updatedAt: now }).where(and(inArray(contacts.company, nameOldValues), eq(contacts.orgId, orgId), contactsOfMerge())));
+        ops.push(db.update(contacts).set({ company: survName, updatedAt: now }).where(and(inArray(contacts.id, renamedIds('contacts')), inArray(contacts.company, nameOldValues), eq(contacts.orgId, orgId), contactsOfMerge())));
         // D22: the merged-away account's deals, on a site now, moved up — after the id and name
-        // rewrites above, so this is what they hold.
-        if (lifted.length) ops.push(db.update(opportunities).set({ accountId: up.id, account: up.name, site: survName, updatedAt: now }).where(and(inArray(opportunities.id, lifted.map((d) => d.id)), eq(opportunities.orgId, orgId))));
+        // rewrites above, so this is what they hold — one moved elsewhere since stays there.
+        if (lifted.length) ops.push(db.update(opportunities).set({ accountId: up.id, account: up.name, site: survName, updatedAt: now }).where(and(inArray(opportunities.id, lifted.map((d) => d.id)), eq(opportunities.orgId, orgId), or(eq(opportunities.accountId, survivorId), and(isNull(opportunities.accountId), eq(opportunities.account, survName))))));
+        // Nothing of the org is still on the record merged away, or under a name the merge took from the pair (1 / 0: 22012
+        // otherwise, the claim's refusal; state §0.391): a row linked while the merge was made keeps its save, and the merge is asked again.
+        const oldNames = nameOldValues.filter((n) => n != null && n !== survName);
+        const nothingLeft = or(...[
+            ...[tasks, activities, dispatchCustomers, dispatchJobs, opportunities, contacts].map((t) => [t, eq(t.accountId, archivedId)]),
+            [opportunities, and(inArray(opportunities.account, oldNames), dealsOfMerge())], [contacts, and(inArray(contacts.company, oldNames), contactsOfMerge())],
+        ].map(([t, left]) => sql`exists (select 1 from ${t} where ${and(eq(t.orgId, orgId), left)})`));
+        ops.push(db.select({ ok: sql`1 / (case when ${nothingLeft} then 0 else 1 end)` }).from(accounts).where(and(eq(accounts.id, survivorId), eq(accounts.orgId, orgId))));
 
         // Apply resolved field values to the survivor (+ name, + cycle-safe parent).
         const survSet = { ...resolved, name: survName, updatedAt: now };
-        if (owner) survSet.ownerId = owner.ownerId;   // the id with the name (§0.193)
         delete survSet.parentAccountId; // never resolved via the field map
         if (surv.parentAccountId === archivedId) survSet.parentAccountId = arch.parentAccountId || null;
         // Lifted to the top level (it stood under the account merged away, which stood at the top),
@@ -491,6 +491,15 @@ async function placementWords(orgId, tree, ids) {
 // it from going back a site (undoPlaces; Jeff, 18 Oct: "Leave such deals and count them").
 const dealsOn = async (id, orgId) => (await db.select({ id: opportunities.id }).from(opportunities)
     .where(and(eq(opportunities.accountId, id), eq(opportunities.orgId, orgId)))).map((d) => d.id);
+
+// What a contact merge's Undo reads its deals' people against (dealParted): the deals the log names as they stand, the
+// org's contacts, and the record merged away — nothing read for a merge that moved no deal.
+const dealPeopleOf = async (log, archived, orgId) => {
+    const ids = (log.rewrites || []).filter((r) => r.table === 'opportunities').flatMap((r) => (r.rows || []).map((x) => x.id));
+    if (!ids.length) return { deals: new Map(), directory: [], gone: archived };
+    const deals = await db.select({ id: opportunities.id, contactIds: opportunities.contactIds, contacts: opportunities.contacts }).from(opportunities).where(and(inArray(opportunities.id, ids), eq(opportunities.orgId, orgId)));
+    return { deals: new Map(deals.map((d) => [d.id, d])), directory: await directoryOf(orgId), gone: archived };
+};
 
 // The deals with no account id under one of these names, in this org: the survivor's name as it stands and as it was —
 // one such deal standing on it by its name once the Undo is done keeps it from going back a site too (state §0.219;
@@ -627,11 +636,24 @@ const asLogged = (table, values) => Object.entries(values).map(([k, v]) => (tabl
 // A contact merge's links: each id back while it still names the survivor; each list — a deal's contacts, a
 // colleague's managers or reports — back as it was, while it is still the list the merge wrote. Since §0.390 a task's, an
 // activity's and a deal's people are a 'pair' — every column that names them, back together while all are as the merge
-// wrote them, else all kept; a merge logged before moved an id, or a deal's ids, alone, and only that goes back.
-const contactRestores = (log, orgId, now, ops, restores) => {
+// wrote them, else all kept; a merge logged before moved an id, or a deal's ids, alone, and only that goes back. A deal's
+// people are judged by their ids (mergeLinks.js dealParted, state §0.391) and written over them as read: people — the
+// deals the log names, by id, and the org's contacts (dealPeopleOf). kept: the survivor as this Undo leaves it.
+const contactRestores = (log, orgId, now, ops, restores, people, kept) => {
     for (const rw of (log.rewrites || [])) {
         const table = TABLE_BY_NAME[rw.table];
         if (!table) continue;
+        if (rw.table === 'opportunities') {
+            for (const row of (rw.rows || [])) {
+                const d = people.deals.get(row.id), logged = rw.kind === 'pair' ? row : { old: { contactIds: row.old }, new: { contactIds: row.new } };
+                const back = d && dealParted(d, logged, people.gone, kept, people.directory);
+                restores.push({ table: rw.table, ids: [row.id], at: back ? ops.length : -1 });
+                if (back) ops.push(db.update(table).set({ ...back, updatedAt: now })
+                    .where(and(eq(table.id, row.id), eq(table.orgId, orgId), ...asLogged(table, { contactIds: d.contactIds, contacts: d.contacts })))
+                    .returning({ id: table.id }));
+            }
+            continue;
+        }
         if (rw.kind === 'id' || rw.kind === 'name') {
             if (!Array.isArray(rw.ids) || !rw.ids.length) continue;
             restores.push({ table: rw.table, ids: rw.ids, at: ops.length });
@@ -692,7 +714,7 @@ export function undoOps(kind, log, rows, orgId, now) {
             asRead(accounts.parentAccountId, placed.under.parentAccountId), asRead(accounts.accountTier, placed.under.accountTier))));
     }
     const restores = [];
-    if (kind === 'contact') contactRestores(log, orgId, now, ops, restores);
+    if (kind === 'contact') contactRestores(log, orgId, now, ops, restores, rows.people, { ...rows.survivor, ...restored.set });
     else accountRestores(log, orgId, now, ops, restores, placed.subs);
     // The deals that keep the survivor at its level, each left where it is and counted (undoPlaces held — Jeff, 18 Oct:
     // "the deal stays where it is, and it is counted"), whatever a later statement reads of them.
@@ -801,10 +823,19 @@ const undoMergeLog = async ({ kind, body, orgId, userId, headers }) => {
     const tree = kind === 'account' ? await treeOf(orgId) : null;
     const deals = kind === 'account' ? await dealsOn(log.survivorId, orgId) : null;
     const named = kind === 'account' ? await dealsNamed([rows.survivor?.name, log.survivorSnapshot?.name], orgId) : null;
-    const built = undoOps(kind, log, { ...rows, tree, deals, named }, orgId, new Date());
+    const people = kind === 'contact' ? await dealPeopleOf(log, rows.archived, orgId) : null;
+    const built = undoOps(kind, log, { ...rows, tree, deals, named, people }, orgId, new Date());
     const done = await undoBatch(built.ops, { log, table, orgId, headers });
     if (done.refused) return done.refused;
-    if (kind === 'contact') await rescoreLogged(log.rewrites, orgId);
+    if (kind === 'contact') {
+        await rescoreLogged(log.rewrites, orgId);
+        // The survivor's own name back: the deals they are on that the merge never wrote — linked since, or changed since —
+        // named them as the merge did, and with the record merged away live again each read as two people (state §0.391).
+        if (done.results[built.survivorAt]?.length) {
+            const back = built.restores.flatMap((r) => (r.table === 'opportunities' && done.results[r.at]?.length ? r.ids : []));
+            await renameOnDeals(orgId, [{ before: rows.survivor, after: { ...rows.survivor, ...built.set } }], { except: back });
+        }
+    }
     const { keptLinks, keptFields } = undoKept(built, done.results);
     await auditAs(orgId, userId, { action: kind === 'contact' ? 'contact.merge_undone' : 'account.merge_undone', entityType: kind, entityId: log.survivorId, entityName: log.survivorName, detail: undoDetail(log, mergeLogId, keptLinks, keptFields) });
 
@@ -860,9 +891,10 @@ async function mergeContacts({ body, orgId, userId, headers }) {
 
     const resolved = {};
     for (const f of CONTACT_FIELDS) if (f in resolvedFields) resolved[f] = resolvedFields[f];
-    // The owner id with the owner name (§0.193), decided before anything is written.
-    const owner = 'assignedRep' in resolved ? mergedOwnerId('assignedRep', resolved, surv, arch) : null;
+    // The rep's id with their name, as the account merge's owner (§0.193, §0.391).
+    const owner = ownerPairOf(resolvedFields, surv, arch, 'contact');
     if (owner?.error) return { statusCode: 400, headers, body: JSON.stringify({ error: owner.error }) };
+    Object.assign(resolved, owner?.set);
     // The Company with its account id, one pair, decided before anything is written (Q17): the survivor's stands, or
     // the record merged away's travels — its link checked in this org, a merged-away account followed to the one it was
     // merged into and written under that account's name as it stands; none live at the end refuses the merge (409,
@@ -958,7 +990,6 @@ async function mergeContacts({ body, orgId, userId, headers }) {
         directReports: orgChartUnion(surv.directReports, arch.directReports, archivedId, survivorId),
         updatedAt: now,
     };
-    if (owner) survSet.ownerId = owner.ownerId;   // the id with the name (§0.193)
     const survivorAt = ops.length;
     ops.push(db.update(contacts).set(survSet).where(and(eq(contacts.id, survivorId), eq(contacts.orgId, orgId))).returning());
 

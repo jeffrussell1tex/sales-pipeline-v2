@@ -72,6 +72,8 @@ process.env.NETLIFY_DATABASE_URL = process.env.DATABASE_URL_TEST;
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
+const gate = await import('../../netlify/functions/_roleGate.mjs');   // the contacts save's own gates (I36)
+
 // The caller: the test org and role from the headers; the Clerk id 'u_' + org (deal-account.itest.mjs's stub).
 mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
     namedExports: {
@@ -85,10 +87,12 @@ mock.module(new URL('../../netlify/functions/auth.mjs', import.meta.url).href, {
         isManager:    (role) => role === 'Manager',
         isReadOnly:   (role) => role === 'ReadOnly',
         isTechnician: (role) => role === 'Technician',
+        requireWrite: gate.requireWrite, requireRole: gate.requireRole,
     },
 });
 
 const { handler: mergeFn } = await import('../../netlify/functions/merge.mjs');
+const { handler: contactsFn } = await import('../../netlify/functions/contacts.mjs');
 const { db } = await import('../../db/index.js');
 const { accounts, contacts, opportunities, tasks, activities, mergeLog, auditLog, users, spiffClaims } = await import('../../db/schema.js');
 const { eq, and, inArray, isNull, sql, getTableColumns } = await import('drizzle-orm');
@@ -1289,10 +1293,10 @@ test('I31 — rows with no list, or a JSON null for one, are merged and put back
     const L = await merge(r.will, r.bill, {}, 'contact');
     assert.deepEqual((await peopleOf(r)).activity, [r.will, null]);
     assert.deepEqual((await peopleOf(r)).task, [r.will, null]);
-    await db.update(opportunities).set({ contacts: 'Ann Lee (Buyer), William Stone (CEO)' }).where(eq(opportunities.id, r.d));
+    await db.update(opportunities).set({ contactIds: [r.ann, r.will, r.b2], contacts: 'Ann Lee (Buyer), William Stone (VP), Bill Stone' }).where(eq(opportunities.id, r.d));
     const u = await undo(L);
     assert.deepEqual([u.status, u.body.keptLinks], [200, 1], JSON.stringify(u.body));
-    assert.deepEqual(await peopleOf(r), { task: [r.bill, null], activity: [r.bill, null], deal: [[r.ann, r.will], 'Ann Lee (Buyer), William Stone (CEO)'] }, 'REGRESSION: a deal put back by half — one person under another\'s name');
+    assert.deepEqual(await peopleOf(r), { task: [r.bill, null], activity: [r.bill, null], deal: [[r.ann, r.will, r.b2], 'Ann Lee (Buyer), William Stone (VP), Bill Stone'] }, 'REGRESSION: a deal put back by half — one person under another\'s name');
 });
 
 test('I32 — a save landing while a contact merge is made is never written over: one that still names the record merged away refuses the merge, nothing written; one that took it off stands', async () => {
@@ -1319,4 +1323,111 @@ test('I32 — a save landing while a contact merge is made is never written over
     const off = await raced(() => db.update(opportunities).set({ contactIds: [r.ann], contacts: 'Ann Lee (CFO)' }).where(eq(opportunities.id, r.d)));
     assert.equal(off.status, 200, JSON.stringify(off.body));
     assert.deepEqual((await peopleOf(r)).deal, [[r.ann], 'Ann Lee (CFO)'], "REGRESSION: the merge wrote its list over a colleague's save");
+});
+
+// ── §0.391: whose a merged record is, by id; an account merge by the rows it read; a contact's new name on their deals (guide §18b205) ──
+const racedMerge = async (body, then) => {
+    const real = db.batch; let ran = false;
+    db.batch = async (list) => { if (!ran) { ran = true; await then(); } return real.call(db, list); };
+    try { return await call(A, body); } finally { db.batch = real; assert.ok(ran, 'the race ran'); }
+};
+
+test('I33 — two members of one name: the merge keeps the one picked, by id, and its Undo puts the other back; an owner changed since between them is kept', async () => {
+    const [S1, S2] = [ID('i33_sam1'), ID('i33_sam2')];
+    for (const [entityType, table, key, row] of [['account', accounts, 'accountOwner', (id, o) => acct(id, id, o)], ['contact', contacts, 'assignedRep', (id, o) => person(id, 'Pat', id, o)]]) {
+        const [X, Y] = [ID('i33_x_' + entityType), ID('i33_y_' + entityType)];
+        await db.insert(table).values([row(X, { [key]: 'Sam Hill', ownerId: S1 }), row(Y, { [key]: 'Sam Hill', ownerId: S2 })]);
+        const owner = async (id) => { const r = await one(table, id); return [r[key], r.ownerId]; };
+        const L = await merge(X, Y, { resolvedFields: { [key]: 'Sam Hill', ownerId: S2 } }, entityType);
+        assert.deepEqual(await owner(X), ['Sam Hill', S2], `REGRESSION: ${entityType}: the member picked is not the owner`);
+        const u = await undo(L);
+        assert.deepEqual([u.status, u.body.keptFields, await owner(X), await owner(Y)], [200, [], ['Sam Hill', S1], ['Sam Hill', S2]], JSON.stringify(u.body));
+        const L2 = await merge(X, Y, { resolvedFields: { [key]: 'Sam Hill', ownerId: S2 } }, entityType);
+        await db.update(table).set({ ownerId: ID('i33_sam3') }).where(eq(table.id, X));
+        const kept = await undo(L2);
+        assert.deepEqual([kept.status, kept.body.keptFields, await owner(X)], [200, ['ownerId'], ['Sam Hill', ID('i33_sam3')]], 'REGRESSION: an owner changed since put back');
+    }
+});
+
+test('I34 — a row linked to the account while it is merged away refuses the merge, nothing written; one taken off it stands', async () => {
+    const [X, Y, TOP] = [ID('i34_x'), ID('i34_y'), ID('i34_top')], T = ID('i34_t'), C = ID('i34_c'), D = ID('i34_d');
+    await db.insert(accounts).values([acct(X, 'I34 Old'), acct(Y, 'I34 New'), acct(TOP, 'I34 Top')]);
+    await db.insert(tasks).values(task(T, { accountId: X }));
+    await db.insert(contacts).values(person(C, 'Lee', 'I34', { accountId: X, company: 'I34 Old' }));
+    await db.insert(opportunities).values(opp(D, X, 'I34 Old'));
+    const as = async () => JSON.stringify([(await one(tasks, T)).accountId, await linkOf(C), await deal(D), live(await one(accounts, X))]);
+    const before = await as(), body = { entityType: 'account', survivorId: Y, archivedId: X }, n = ID('i34_new');
+    const LINKS = [
+        ['a task', tasks, task(n, { accountId: X })], ['an activity', activities, { id: n, orgId: A, accountId: X }],
+        ['a deal', opportunities, opp(n, X, 'I34 Old')], ['a contact', contacts, person(n, 'New', 'I34', { accountId: X, company: 'I34 Old' })],
+        ['a deal by name alone', opportunities, opp(n, null, 'I34 Old')], ['a contact by name alone', contacts, person(n, 'New', 'I34', { company: 'I34 Old' })],
+    ];
+    for (const [what, table, row] of LINKS) {
+        const x = await racedMerge(body, () => db.insert(table).values(row));
+        assert.deepEqual([x.status, x.body.error], [409, 'One of these records changed while the merge was being made. Please re-open and review again.'], `REGRESSION: ${what}: ${JSON.stringify(x.body)}`);
+        assert.equal(await as(), before, `${what}: nothing written`);
+        await db.delete(table).where(eq(table.id, n));
+    }
+    // Another org's row on the same id holds nothing; one of this org moved elsewhere meanwhile stays there.
+    const off = await racedMerge(body, async () => { await db.insert(tasks).values({ id: n, title: 'B', orgId: B, accountId: X }); await db.update(tasks).set({ accountId: TOP }).where(eq(tasks.id, T)); });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.deepEqual([(await one(tasks, T)).accountId, (await one(tasks, n)).accountId, await linkOf(C), await deal(D)], [TOP, X, [Y, 'I34 New'], [Y, 'I34 New', null]]);
+    await db.delete(tasks).where(eq(tasks.id, n));
+    const u = await undo(off.body.mergeLogId);
+    assert.deepEqual([u.status, await linkOf(C), await deal(D)], [200, [X, 'I34 Old'], [X, 'I34 Old', null]], JSON.stringify(u.body));
+});
+
+test('I35 — a merge that takes the other record\'s name, and one into a site, still land whole', async () => {
+    const [X, Y, D, W] = ['i35_x', 'i35_y', 'i35_d', 'i35_w'].map(ID);
+    await db.insert(accounts).values([acct(X, 'I35 Old'), acct(Y, 'I35 New')]);
+    await db.insert(opportunities).values([opp(D, X, 'I35 Old'), opp(W, Y, 'I35 New')]);
+    await merge(Y, X, { resolvedFields: { name: 'I35 Old' } });
+    assert.deepEqual([await deal(D), await deal(W)], [[Y, 'I35 Old', null], [Y, 'I35 Old', null]]);
+    const [P, DOCK, Z, E] = ['i35_p', 'i35_dock', 'i35_z', 'i35_e'].map(ID);
+    await db.insert(accounts).values([acct(P, 'I35 Plant'), acct(DOCK, 'I35 Dock', { parentAccountId: P, accountTier: 'site' }), acct(Z, 'I35 Bay', { parentAccountId: P, accountTier: 'site' })]);
+    await db.insert(opportunities).values(opp(E, Z, 'I35 Bay'));
+    await merge(DOCK, Z);
+    assert.deepEqual(await deal(E), [P, 'I35 Plant', 'I35 Dock'], 'moved up, as before');
+});
+
+test('I36 — a contact renamed is renamed on every deal of the org that holds them, open or closed, their entry alone; org B\'s deal naming the same id is left; people changed meanwhile are kept; an Overwrite too', async () => {
+    const [BO, ANN, D1, D2, D3, D4] = ['i36_bo', 'i36_ann', 'i36_d1', 'i36_d2', 'i36_d3', 'i36_d4'].map(ID);
+    await db.insert(contacts).values([person(BO, 'Bo', 'I36', { title: 'Buyer' }), person(ANN, 'Ann', 'I36')]);
+    await db.insert(opportunities).values([
+        opp(D1, null, 'I36 Co', { contactIds: [ANN, BO], contacts: 'Ann I36 (GM), Bo I36 (Buyer)' }), opp(D2, null, 'I36 Co', { stage: 'Closed Won', contactIds: [BO], contacts: 'Bo I36' }),
+        opp(D3, null, 'I36 Co', { contactIds: [], contacts: 'Bo I36' }), { ...opp(D4, null, 'B Co', { contactIds: [BO], contacts: 'Bo I36' }), orgId: B },
+    ]);
+    const put = async (body, then) => {
+        const real = db.batch; let ran = false;
+        if (then) db.batch = async (list) => { if (!ran) { ran = true; await then(); } return real.call(db, list); };
+        try { const r = await contactsFn(ev(A, 'PUT', { body })); assert.ok(!then || ran, 'the race ran'); return { status: r.statusCode, body: JSON.parse(r.body) }; } finally { db.batch = real; }
+    };
+    const text = async () => { const out = []; for (const id of [D1, D2, D3, D4]) out.push((await one(opportunities, id)).contacts); return out; };
+    const r = await put({ id: BO, firstName: 'Robert', title: 'VP' });
+    assert.deepEqual([r.status, r.body.renamed, r.body.contact?.firstName], [200, true, 'Robert'], JSON.stringify(r.body));
+    assert.deepEqual(await text(), ['Ann I36 (GM), Robert I36 (VP)', 'Robert I36 (VP)', 'Bo I36', 'Bo I36'], 'REGRESSION: the old name left on their deals, or another\'s renamed');
+    const quiet = await put({ id: BO, phone: '5' });
+    assert.deepEqual([quiet.status, quiet.body.renamed], [200, false]);
+    const raced = await put({ id: BO, lastName: 'Smith' }, () => db.update(opportunities).set({ contactIds: [ANN], contacts: 'Ann I36 (GM)' }).where(eq(opportunities.id, D1)));
+    assert.equal(raced.status, 200);
+    assert.deepEqual((await text()).slice(0, 2), ['Ann I36 (GM)', 'Robert Smith (VP)'], 'REGRESSION: a colleague\'s change to the deal\'s people written over');
+    const file = await put([{ id: BO, lastName: 'Smythe' }, { id: ANN, title: 'CEO' }]);
+    assert.equal(file.status, 200, JSON.stringify(file.body));
+    assert.deepEqual(await text(), ['Ann I36 (CEO)', 'Robert Smythe (VP)', 'Bo I36', 'Bo I36']);
+    await db.delete(opportunities).where(eq(opportunities.id, D4));
+});
+
+test('I37 — a merge undone after people on its deals were renamed still puts the deals back, each person under their name now; the kept contact named as before on a deal linked since; org B\'s left', async () => {
+    const r = await crew('i37'), LATE = ID('i37_late'), BD = ID('i37_b');
+    const L = await merge(r.will, r.bill, { resolvedFields: { lastName: 'Stone-Hill' } }, 'contact');
+    assert.deepEqual((await peopleOf(r)).deal, [[r.ann, r.will], 'Ann Lee (Buyer), William Stone-Hill (VP)']);
+    await db.insert(opportunities).values([opp(LATE, null, 'I37 Co', { contactIds: [r.will], contacts: 'William Stone-Hill (VP)' }), { ...opp(BD, null, 'B Co', { contactIds: [r.will], contacts: 'William Stone-Hill (VP)' }), orgId: B }]);
+    const put = await contactsFn(ev(A, 'PUT', { body: { id: r.ann, title: 'COO' } }));
+    assert.equal(put.statusCode, 200, put.body);
+    assert.deepEqual((await peopleOf(r)).deal, [[r.ann, r.will], 'Ann Lee (COO), William Stone-Hill (VP)']);
+    const u = await undo(L);
+    assert.deepEqual([u.status, u.body.keptLinks, u.body.keptFields], [200, 0, []], JSON.stringify(u.body));
+    assert.deepEqual((await peopleOf(r)).deal, [[r.ann, r.bill], 'Ann Lee (COO), Bill Stone'], 'REGRESSION: a colleague retitled since, and the deal stays on the record it was merged into');
+    assert.deepEqual([(await one(contacts, r.will)).lastName, (await one(opportunities, LATE)).contacts, (await one(opportunities, BD)).contacts], ['Stone', 'William Stone (VP)', 'William Stone-Hill (VP)']);
+    await db.delete(opportunities).where(eq(opportunities.id, BD));
 });

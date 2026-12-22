@@ -531,7 +531,7 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
         ind(8, 'ops.push(db.select({ ok: sql`1 / count(*)` }).from(accounts).where(and(eq(accounts.orgId, orgId), eq(accounts.id, log.archivedId),'),
         ind(12, 'asRead(accounts.parentAccountId, placed.under.parentAccountId), asRead(accounts.accountTier, placed.under.accountTier))));'),
         ind(4, 'const restores = [];'),
-        ind(4, "if (kind === 'contact') contactRestores(log, orgId, now, ops, restores);"),
+        ind(4, "if (kind === 'contact') contactRestores(log, orgId, now, ops, restores, rows.people, { ...rows.survivor, ...restored.set });"),
         ind(4, 'else accountRestores(log, orgId, now, ops, restores, placed.subs);'),
         ind(4, "if (placed?.held.length) restores.push({ table: 'opportunities', ids: placed.held, at: -1, held: true });"),
         ind(4, 'const { set, keptFields } = placed || restored;'),
@@ -587,20 +587,24 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
         ind(16, '...(dealId || toArchivedName ? [notASite(log.archivedId, orgId)] : []),'),
         ind(16, '...(contactName ? [or(isNull(table.accountId), sql`${table.accountId} <> ${log.survivorId}`)] : []),'));
     // A contact merge's links
-    const cr = between(g, 'const contactRestores = (log, orgId, now, ops, restores) => {', 'export function undoOps(');
+    const cr = between(g, 'const contactRestores = (log, orgId, now, ops, restores, people, kept) => {', 'export function undoOps(');
     order(cr,
+        // A deal by its ids, over its people as read (state §0.391; run in tests/contact-merge.test.mjs CM11, CM15).
+        ind(16, 'restores.push({ table: rw.table, ids: [row.id], at: back ? ops.length : -1 });'),
+        ind(16, 'if (back) ops.push(db.update(table).set({ ...back, updatedAt: now })'),
+        ind(20, '.where(and(eq(table.id, row.id), eq(table.orgId, orgId), ...asLogged(table, { contactIds: d.contactIds, contacts: d.contacts })))'),
         ind(12, 'restores.push({ table: rw.table, ids: rw.ids, at: ops.length });'),
         ind(12, 'ops.push(db.update(table).set({ [rw.column]: rw.oldValue, updatedAt: now })'),
         ind(16, '.where(and(inArray(table.id, rw.ids), eq(table.orgId, orgId), eq(table[rw.column], rw.newValue)))'),
         ind(16, 'restores.push({ table: rw.table, ids: [row.id], at: ops.length });'),
         ind(16, 'ops.push(db.update(table).set({ [rw.column]: row.old, updatedAt: now })'),
         ind(20, '.where(and(eq(table.id, row.id), eq(table.orgId, orgId), sql`${table[rw.column]} = ${JSON.stringify(row.new)}::jsonb`))'),
-        // A task's, an activity's and a deal's people, every column together (state §0.390).
+        // A task's and an activity's people, every column together (state §0.390).
         ind(16, 'restores.push({ table: rw.table, ids: g.ids, at: ops.length });'),
         ind(16, 'ops.push(db.update(table).set({ ...g.old, updatedAt: now })'),
         ind(20, '.where(and(inArray(table.id, g.ids), eq(table.orgId, orgId), ...asLogged(table, g.new)))'));
     // An account merge's three restores — the lift, a contact moved by id with its own company (state §0.218), the rest.
-    for (const [what, s, n] of [['an account merge', ar, 3], ['a contact merge', cr, 3]]) {
+    for (const [what, s, n] of [['an account merge', ar, 3], ['a contact merge', cr, 4]]) {
         assert.equal(count(s, 'ops.push(db.update(table).set('), n, what);
         assert.equal(count(s, 'updatedAt: now })'), n, `${what}: every restore stamped, as the merge stamps the rows it moves`);
         assert.equal(count(s, '.returning({ id: table.id })'), n, `${what}: every restore answers the rows it wrote, which undoKept counts`);
@@ -623,7 +627,7 @@ test("T9 — merge.mjs's Undo, each pin in its own function: the merge logs each
         ind(4, "const tree = kind === 'account' ? await treeOf(orgId) : null;"),
         ind(4, "const deals = kind === 'account' ? await dealsOn(log.survivorId, orgId) : null;"),
         ind(4, "const named = kind === 'account' ? await dealsNamed([rows.survivor?.name, log.survivorSnapshot?.name], orgId) : null;"),
-        ind(4, 'const built = undoOps(kind, log, { ...rows, tree, deals, named }, orgId, new Date());'),
+        ind(4, 'const built = undoOps(kind, log, { ...rows, tree, deals, named, people }, orgId, new Date());'),
         ind(4, 'const done = await undoBatch(built.ops, { log, table, orgId, headers });'),
         ind(4, 'if (done.refused) return done.refused;'),
         ind(4, 'const { keptLinks, keptFields } = undoKept(built, done.results);'));
@@ -1266,15 +1270,15 @@ test('T22 — the contact window\'s Company by its link (Q17, Jeff, 30 Oct: "Sho
     // the window's own field loop and buildResolved, run as written: its Company row by link, its pair sent
     const src = code(read(CMRM));
     // Repointed in §0.368 (F-8): the Assigned rep by id too (ownerCase; its rule run in T24).
-    once(src, "import { companyCase, companyResolved, companyOption, ownerCase } from '../../utils/mergeWindow.js';");
+    once(src, "import { companyCase, companyResolved, companyOption, ownerCase, ownerResolved } from '../../utils/mergeWindow.js';");
     once(src, ind(8, 'contacts, accounts, opportunities, activities, tasks,'), 'the window reads the accounts its options name');
     const FIELDS = between(src, 'const FIELDS = [', '];');
     const helpers = [ind(0, "const norm = (v) => String(v ?? '').trim().toLowerCase();"), ind(0, "const has = (v) => String(v ?? '').trim() !== '';")];
     for (const h of helpers) once(src, h);
     const body = between(src, ind(4, 'const conflicts = []; // both non-empty + differ -> user picks'), '\n    };\n');
-    const { ownerCase } = await import('../src/utils/mergeWindow.js');
-    const win = (survivor, archived, choices = {}) => new Function('survivor', 'archived', 'accounts', 'choices', 'companyCase', 'companyResolved', 'companyOption', 'ownerCase', 'roster', 'unread',
-        `${FIELDS}\n${helpers.join('\n')}\n${body}\nreturn { conflicts, fills, resolved: buildResolved() };`)(survivor, archived, W_ACCOUNTS, choices, companyCase, companyResolved, companyOption, ownerCase, new Map(), '');
+    const { ownerCase, ownerResolved } = await import('../src/utils/mergeWindow.js');
+    const win = (survivor, archived, choices = {}) => new Function('survivor', 'archived', 'accounts', 'choices', 'companyCase', 'companyResolved', 'companyOption', 'ownerCase', 'ownerResolved', 'roster', 'unread',
+        `${FIELDS}\n${helpers.join('\n')}\n${body}\nreturn { conflicts, fills, resolved: buildResolved() };`)(survivor, archived, W_ACCOUNTS, choices, companyCase, companyResolved, companyOption, ownerCase, ownerResolved, new Map(), '');
     const twins = win({ ...wc('k_unit'), title: 'Buyer' }, { ...wc('k_site'), title: 'Lead buyer' }, { company: 'archived', title: 'archived' });
     assert.deepEqual(twins.conflicts.map((f) => [f.key, f.sv, f.svNote, f.av, f.avNote]), [
         ['title', 'Buyer', undefined, 'Lead buyer', undefined],
@@ -1304,7 +1308,7 @@ test('T23 — the account window counts contacts as an account\'s rail reads the
     assert.deepEqual(W_ACCOUNTS.filter((a) => !isMergeArchived(a)).map((a) => [a.id, old(a)]), [['a_shell', 0], ['a_unit', 3], ['a_site', 3], ['a_res', 0]], 'the old rule');
     const src = code(read(MRM));
     // Repointed in §0.368 (F-8): the Account Owner by id too (ownerCase; T24).
-    once(src, "import { contactsByAccount, mergeMoves, mergeWarning, ownerCase, summaryNames } from '../../utils/mergeWindow.js';");
+    once(src, "import { contactsByAccount, mergeMoves, mergeWarning, ownerCase, ownerResolved, summaryNames } from '../../utils/mergeWindow.js';");
     once(src, ind(8, 'const contactsOn = contactsByAccount(contacts, accounts);'));
     once(src, ind(12, 'const cts = contactsOn.get(acc.id) || 0;'), 'REGRESSION: the account window counts contacts by `company === name`');
     // The summary (the review of §0.218): what merge.mjs moves by id — every deal and contact linked to the record merged

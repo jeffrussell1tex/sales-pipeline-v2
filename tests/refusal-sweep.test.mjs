@@ -4505,8 +4505,8 @@ const P10_HOOK_PARAMS = ['setRows', 'setContactModalError', 'setContactModalSavi
     // §0.261 (the unknown-save rule): the words of an answer that proves nothing, and the list read again after a create an
     // earlier press landed.
     'heardRefusal', 'landedBefore', 'maybeSaid', 'writeRefusal', 'loadContacts', 'loadTasks', 'loadActivities',
-    // §0.366: a stale refusal answers who has the record now.
-    'currentOwnerOf'];
+    // §0.366: a stale refusal answers who has the record now. §0.391: the deals read again after a contact's save (deps).
+    'currentOwnerOf', 'deps'];
 // What each window's maybe sentence names (§0.261).
 const P10_SUBJECT = { contact: '"Lee Ng"', task: '"Call back"', activity: 'The activity' };
 const ROW_C1 = Object.freeze({ id: 'c1', name: 'as loaded' });
@@ -4521,7 +4521,7 @@ const saveRecord = async (kind, { answer, create = false, switchOrg = false }) =
     const params = P10_HOOK_PARAMS.map((p) => (p === 'setRows' ? setter : p));
     const h = p10Fn(k.file, k.start, '\n    };\n', params, k.name, '\n    };')(rows.set, setError, setSaving, setError, setSaving, () => 'org_a', (o) => o === org.now,
         p10Fetch(did, answer, org, switchOrg), sentBody, shownRow, readRefusal, refusalWords, failureWords, (...a) => did.audits.push(a), quiet, () => {}, () => {},
-        heardRefusal, landedBefore, maybeSaid, writeRefusal, ...[0, 0, 0].map(() => () => did.reloads.push(kind)), currentOwnerOf);
+        heardRefusal, landedBefore, maybeSaid, writeRefusal, ...[0, 0, 0].map(() => () => did.reloads.push(kind)), currentOwnerOf, {});
     const answered = await k.call(h, did, create, { setActivityModalError: setError, setActivityModalSaving: setSaving });
     return { ...did, answered, list: rows.value, same: rows.value === list, said: did.errors[did.errors.length - 1] };
 };

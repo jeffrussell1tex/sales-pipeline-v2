@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { load } from './gates/engine.mjs';
-import { activityMerged, taskMerged, dealMerged, alike, recordsTouched } from '../src/utils/mergeLinks.js';
+import { activityMerged, taskMerged, dealMerged, dealParted, alike, recordsTouched } from '../src/utils/mergeLinks.js';
 import { activityContactIds, dealCommittee, NO_NAME } from '../src/utils/dealEngagement.js';
 import { primaryContactId } from '../src/utils/taskLinks.js';
 import { applyPeopleOp, peopleOpOf } from '../src/utils/dealPeople.js';
@@ -174,7 +174,7 @@ test('CM11 an Undo puts every column back together, only while all are as the me
     const r = await run(MERGE, ROWS);
     const log = { ...r.ops.find((o) => o.table === 'merge_log' && o.kind === 'insert').given, status: 'merged', reversedAt: null, createdAt: new Date() };
     const gone = { ...LIVE[1], mergeArchived: true, mergedIntoId: 'will', archivedAt: new Date() };
-    const undo = (l) => run({ reverse: true, mergeLogId: l.id }, (op) => ({ merge_log: [l], contacts: [LIVE[0], gone] }[op.table]));
+    const undo = (l, deals = [{ id: 'd1', contactIds: ['will'], contacts: 'William Stone (VP)' }]) => run({ reverse: true, mergeLogId: l.id }, (op) => ({ merge_log: [l], contacts: [LIVE[0], gone], opportunities: op.kind === 'select' ? deals : [] }[op.table]));
     const u = await undo(log);
     assert.equal(u.status, 200, JSON.stringify(u.body));
     const deal = updates(u, 'opportunities')[0];
@@ -183,8 +183,85 @@ test('CM11 an Undo puts every column back together, only while all are as the me
     assert.ok(where.includes('coalesce("opportunities"."contact_ids", ') && where.includes('"opportunities"."contacts" = ') && where.includes('"opportunities"."org_id" = '), `REGRESSION: half put back over the other half's edit: ${where}`);
     assert.equal(u.body.keptLinks, 5, 'the stand-in answers no row written: each counted once — a task, two activities, a deal, a colleague');
     const before = { ...log, id: 'mrg_old', rewrites: [{ table: 'activities', column: 'contactId', kind: 'id', ids: ['a9'], oldValue: 'bill', newValue: 'will' }, { table: 'opportunities', column: 'contactIds', kind: 'jsonbArray', rows: [{ id: 'd9', old: ['bill'], new: ['will'] }] }] };
-    const o = await undo(before);
+    const o = await undo(before, [{ id: 'd9', contactIds: ['will'], contacts: 'Bill Stone' }]);
     assert.deepEqual([o.status, updates(o, 'activities')[0].given.contactId, 'contactIds' in updates(o, 'activities')[0].given, updates(o, 'opportunities')[0].given.contactIds], [200, 'bill', false, ['bill']]);
+    // Read for the org's deals the log names alone; a merge that moved none reads no deal and no directory.
+    const dealRead = u.ops.find((x) => x.table === 'opportunities' && x.kind === 'select').sql();
+    assert.ok(dealRead.text.includes('"org_id" = ') && dealRead.params.includes('d1'));
+    const none = await undo({ ...log, rewrites: log.rewrites.filter((w) => w.table === 'tasks') });
+    assert.ok(!none.ops.some((x) => x.table === 'opportunities'));
+    // The deal's people named anew since (§0.391): the Undo still puts the ids back, over the people as read, each as they are named now.
+    const since = await undo(log, [{ id: 'd1', contactIds: ['will'], contacts: 'William Stone (CEO)' }]);
+    const [w] = updates(since, 'opportunities');
+    assert.deepEqual([w?.given.contactIds, w?.given.contacts], [['bill'], 'Bill Stone'], 'REGRESSION: a contact renamed after a merge, and its Undo leaves their deals on the survivor');
+    assert.ok(w.sql().params.includes('William Stone (CEO)'), 'only over the people as read');
+    const moved = await undo(log, [{ id: 'd1', contactIds: ['will', 'ann'], contacts: 'William Stone (VP), Ann Lee' }]);
+    assert.deepEqual([updates(moved, 'opportunities').length, moved.body.keptLinks], [0, 5], 'somebody put on the deal since: kept, counted');
+});
+
+test('CM15 a deal once its merge is undone: as it was; or, somebody on it named anew since, each under their name now in the places they had', () => {
+    const gone = person('bill', 'Bill', 'Stone', { title: 'CFO', mergeArchived: true, mergedIntoId: 'will' }), will = ORG[0];
+    const DIR = [will, gone, ...ORG.slice(2)];
+    const pair = (ids, contacts, newIds, now) => ({ old: { contactIds: ids, contacts }, new: { contactIds: newIds, contacts: now } });
+    const of = (deal, logged, kept = will, dir = DIR) => { const r = dealParted(deal, logged, gone, kept, dir); return r && [r.contactIds, r.contacts]; };
+    const one = pair(['bill', 'ann'], 'Bill Stone, Ann Lee (GM)', ['will', 'ann'], 'William Stone (VP), Ann Lee (GM)');
+    assert.deepEqual(of({ ...one.new }, one), [['bill', 'ann'], 'Bill Stone, Ann Lee (GM)'], 'the text as it was, an entry of its own words too');
+    assert.deepEqual(of({ contactIds: ['will', 'ann'], contacts: 'William Stone (VP), Ann Lee (COO)' }, one), [['bill', 'ann'], 'Bill Stone (CFO), Ann Lee (COO)'], 'REGRESSION: a colleague retitled, and the deal stays on the survivor');
+    const both = pair(['ann', 'bill', 'sam', 'will'], 'Ann Lee, Bill Stone, Sam Low, Jr., William Stone', ['ann', 'will', 'sam'], 'Ann Lee, William Stone (VP), Sam Low, Jr.');
+    assert.deepEqual(of({ contactIds: ['ann', 'will', 'sam'], contacts: 'Ann Kay, William Stone (VP), Sam Low, Jr.' }, both, will, DIR.map((c) => (c.id === 'ann' ? { ...c, lastName: 'Kay' } : c))),
+        [['ann', 'bill', 'sam', 'will'], 'Ann Kay, Bill Stone (CFO), Sam Low, Jr., William Stone (VP)'], 'both on it again, where they were');
+    // The survivor's own deal, renamed by the merge: their name as the Undo leaves it.
+    const own = pair(['will', 'ann'], 'William Stone (VP), Ann Lee', ['will', 'ann'], 'Bill Stone (VP), Ann Lee');
+    assert.deepEqual(of({ contactIds: ['will', 'ann'], contacts: 'Bill Stone (VP), Ann Kay' }, own, will, DIR.map((c) => (c.id === 'will' ? { ...c, firstName: 'Bill' } : c.id === 'ann' ? { ...c, lastName: 'Kay' } : c))), [['will', 'ann'], 'William Stone (VP), Ann Kay']);
+    assert.equal(of({ contactIds: ['will'], contacts: 'William Stone (VP)' }, one), null, 'somebody taken off since');
+    // A merge logged before §0.390 left the text: it stays as it is, until a rename wrote the survivor's name into it.
+    const old = { old: { contactIds: ['bill', 'ann'] }, new: { contactIds: ['will', 'ann'] } };
+    assert.deepEqual(of({ contactIds: ['will', 'ann'], contacts: 'Bill Stone, Ann Lee' }, old), [['bill', 'ann'], 'Bill Stone, Ann Lee']);
+    assert.deepEqual(of({ contactIds: ['will', 'ann'], contacts: null }, old), [['bill', 'ann'], null]);
+    assert.deepEqual(of({ contactIds: ['will', 'ann'], contacts: 'William Stone (CEO), Ann Lee' }, old), [['bill', 'ann'], 'Bill Stone (CFO), Ann Lee'], 'REGRESSION: an old merge undone, three people on a deal of two');
+    assert.deepEqual(of({ contactIds: ['will', 'ann'], contacts: 'William Stone (CEO), Ann Lee, Bill Stone' }, old), [['bill', 'ann'], 'Bill Stone (CFO), Ann Lee'], 'the two of them on the text, one on the deal');
+    const NAMELESS = { ...will, firstName: '', lastName: '', title: 'VP' };
+    assert.deepEqual(of({ contactIds: ['ann', 'will', 'sam'], contacts: 'Ann Kay, William Stone (VP), Sam Low, Jr.' }, both, NAMELESS)?.[1].split(', ').at(-1), NO_NAME, 'a kept contact with no name');
+    // The operation is the server's: no request sends it.
+    assert.ok(peopleOpOf({ op: 'apart', contactId: 'will', ids: [], back: [] }).error);
+});
+
+test('CM16 a person the text alone names by a comma name keeps their whole entry when another\'s name begins it', () => {
+    const LOW = [person('low', 'Sam', 'Low'), person('jr', 'Sam', 'Low, Jr.'), person('ann', 'Ann', 'Lee')];
+    const r = dealMerged({ contactIds: ['low', 'ann'], contacts: 'Sam Low, Ann Lee (CEO), Sam Low, Jr.' }, 'low', LOW, { ...LOW[0], title: 'VP' });
+    assert.equal(r.new.contacts, 'Sam Low (VP), Ann Lee (CEO), Sam Low, Jr.', 'REGRESSION: "Jr." left as a person of its own');
+});
+
+test('CM17 the kept contact\'s name back by an Undo is on the deals they were put on since; the deals the Undo put back are left as they are', async () => {
+    const r = await run({ ...MERGE, resolvedFields: { firstName: 'Bill' } }, { ...ROWS, opportunities: [...ROWS.opportunities, { id: 'own', orgId: 'org_a', stage: 'Discovery', contactIds: ['will', 'ann'], contacts: 'William Stone, Ann Lee' }] });
+    const log = { ...r.ops.find((o) => o.table === 'merge_log' && o.kind === 'insert').given, status: 'merged', reversedAt: null, createdAt: new Date() };
+    const gone = { ...LIVE[1], mergeArchived: true, mergedIntoId: 'will', archivedAt: new Date() }, now = { ...LIVE[0], firstName: 'Bill', updatedAtText: 'T' };
+    const DEALS = [{ id: 'd1', contactIds: ['will'], contacts: 'Bill Stone (VP)' }, { id: 'own', contactIds: ['will', 'ann'], contacts: 'Bill Stone (VP), Ann Lee (COO)' }, { id: 'since', contactIds: ['will', 'ann'], contacts: 'Bill Stone (VP), Ann Lee' }];
+    const undo = (survivorLands) => run({ reverse: true, mergeLogId: log.id }, (op) => {
+        if (op.table === 'merge_log') return [log];
+        if (op.table === 'contacts') return op.kind === 'update' && !survivorLands ? [] : [now, gone].slice(0, op.kind === 'update' ? 1 : 2);
+        if (op.table !== 'opportunities') return null;
+        const p = op.sql().params;
+        if (op.kind !== 'select') return [{ id: ['d1', 'own', 'since'].find((id) => p.includes(id)) }];
+        return /not in/.test(op.sql().text) ? DEALS.filter((d) => !p.includes(d.id)) : DEALS.filter((d) => p.includes(d.id));
+    });
+    const u = await undo(true);
+    assert.equal(u.status, 200, JSON.stringify(u.body));
+    assert.deepEqual(updates(u, 'opportunities').map((o) => [o.given.contactIds, o.given.contacts]), [[['bill'], 'Bill Stone'], [['will', 'ann'], 'William Stone (VP), Ann Lee (COO)'], [['will', 'ann'], 'William Stone (VP), Ann Lee']], 'REGRESSION: a deal linked since names the record that is live again beside the one on it');
+    // Each part of the name counts, and the deals are read only when one came back.
+    const again = async (resolvedFields, current) => {
+        const l = { ...(await run({ ...MERGE, resolvedFields }, ROWS)).ops.find((o) => o.table === 'merge_log' && o.kind === 'insert').given, status: 'merged', reversedAt: null, createdAt: new Date() };
+        const u2 = await run({ reverse: true, mergeLogId: l.id }, (op) => (op.table === 'merge_log' ? [l] : op.table === 'contacts' ? [{ ...LIVE[0], updatedAtText: 'T', ...current }, gone].slice(0, op.kind === 'update' ? 1 : 2) : op.table === 'opportunities' && op.kind === 'select' ? [{ id: 'd1', contactIds: ['will'], contacts: 'x' }] : []));
+        assert.equal(u2.status, 200, JSON.stringify(u2.body));
+        return u2.ops.filter((o) => o.table === 'opportunities' && o.kind === 'select').map((o) => o.sql());
+    };
+    assert.equal((await again({ title: 'CEO' }, { title: 'CEO' })).length, 4, 'the title alone: the Undo\'s read, then the deals\' own, three times over one never written');
+    assert.equal((await again({ lastName: 'Rock' }, { lastName: 'Rock' })).length, 4);
+    assert.equal((await again({ phone: '5' }, { phone: '5' })).length, 1, 'no name came back: no deal read for one');
+    const missed = await again({ title: 'CEO' }, { title: 'CEO' });
+    assert.ok(!/not in/.test(missed[1].text), 'a deal the Undo did not write is not one it put back');
+    const edited = await undo(false);
+    assert.equal(updates(edited, 'opportunities').length, 2, 'the survivor edited meanwhile keeps the merged name, and so do their deals');
 });
 
 // ── The screens ──────────────────────────────────────────────────────────────

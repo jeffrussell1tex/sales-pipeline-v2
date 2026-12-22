@@ -48,15 +48,17 @@ export const stillNames = (stored, op) => !!op.name && listedContacts(stored?.co
  * one deleted since — their own id the directory lacks, though a record merged into them remains — one that may not be
  * read, one none of whose records has a name), or their name now when they had none, or NO_NAME (a contact with no
  * name; one deleted since, whom the text does not name); then the names no id accounts for. One id for each person, at
- * least one entry for each id: the two are as long as each other only when they line up. An add reads every comma name
+ * least one entry for each id: the two are as long as each other only when they line up. All but a remove read every comma name
  * the directory holds whole: "Sam Low, Jr." the text alone names is his one entry, never a piece of it "Sam Low"'s.
  */
 export function applyPeopleOp(stored, op, directory) {
     // { op: 'named', contactId, gone, label } is the server's own, never a request's (peopleOpOf): that person and the one
     // merged into them (gone), either on the deal by id, are one from here on — one id, one entry, the label — where the
-    // first of the two stood.
+    // first of the two stood. { op: 'apart', contactId, ids, back: [{ id, label }] } is the server's too, a merge's Undo
+    // (state §0.391): the person kept, on the deal by id, is those of the two the deal held before, each under their label,
+    // everyone linked in the ids' order as it was.
     const ix = contactIndex(directory);
-    const people = dealCommittee(stored, ix, [], op.op === 'add' ? ix.list : []);
+    const people = dealCommittee(stored, ix, [], op.op === 'remove' ? [] : ix.list);
     const onIt = (id) => people.find((p) => p.id === ix.survivor(id) || p.rawIds.includes(id));
     const unread = (id) => ix.list.some((c) => c.unread && ix.survivor(c.id) === id);
     if (op.op === 'named') {
@@ -64,6 +66,12 @@ export function applyPeopleOp(stored, op, directory) {
         if (!one) return null;
         for (const p of theirs) if (p !== one) people.splice(people.indexOf(p), 1);
         Object.assign(one, { rawIds: [op.contactId], label: op.label || NO_NAME });
+    } else if (op.op === 'apart') {
+        const one = people.find((p) => p.id === op.contactId && p.rawIds.length);
+        if (!one) return null;
+        people.splice(people.indexOf(one), 1, ...op.back.map((b) => ({ id: b.id, rawIds: [b.id], raws: [], label: b.label })));
+        const place = (p) => (p.rawIds.length ? op.ids.indexOf(p.rawIds[0]) : op.ids.length);
+        people.sort((a, b) => place(a) - place(b));
     } else if (op.op === 'remove') {
         const p = op.name ? people.find((r) => !r.rawIds.length && r.raws.includes(op.name)) : onIt(op.contactId);
         if (!p || (!op.name && !p.rawIds.length)) return null;

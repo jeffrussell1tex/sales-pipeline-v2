@@ -119,6 +119,9 @@ export const REQUESTS = {
     contacts: [...requests('contacts', contact, { city: 'Dallas' }), ...owners('contacts', contact, 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...picks('contacts', contact),
         // Item 5 (OPEN_ITEMS 4.6 contacts-owner-before-check): the owner asked only after the ownership check.
         { what: "a rep naming a name two members hold on another rep's contact", method: 'PUT', body: { id: 'x1', assignedRep: 'Twin Crm1' }, rows: { users: roster365, contacts: [other(contact)] }, userId },
+        // A new name on the deals they are on (state §0.391): the single save's, and an Overwrite's.
+        ...[{ id: 'x1', lastName: 'Leigh' }, [{ id: 'x1', lastName: 'Leigh' }]].map((body) => ({ what: `${Array.isArray(body) ? 'an Overwrite' : 'a save'} that gives a contact another name (§0.391)`, method: 'PUT', body, userId,
+            rows: (op) => ({ users, opportunities: [{ id: 'o1', contactIds: ['x1'], contacts: 'Ann Lee' }], contacts: [op.kind !== 'select' || globalThis.__gates.ops.some((o) => o.kind === 'insert' && o.table === 'contacts') ? { ...own(contact), lastName: 'Leigh' } : own(contact)] }[op.table] || []) })),
         ...imports('contacts', 'assignedRep', { id: 'n1', firstName: 'Bo', lastName: 'Chen' }), ...mergedAway('contacts', contact)],
     tasks: [...requests('tasks', task, { priority: 'High' }), ...owners('tasks', task, 'assignedTo', { id: 'n1', title: 'Call' }), ...picks('tasks', task),
         // A delete's Undo: the owner it was stored with, by id, any status — never refused for being deactivated.

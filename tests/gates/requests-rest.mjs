@@ -197,8 +197,14 @@ const mergeAccounts = [
 ];
 const mergeContacts = ['x1', 'x2'].map((id) => ({ id, orgId: 'org_a', firstName: 'Ann', lastName: 'Lee', company: null, accountId: null, managers: [], directReports: [], mergeArchived: false }));
 const merge = [
+    { what: 'an account merge: each link moved by the ids read (state §0.391)', method: 'POST', body: { entityType: 'account', survivorId: 'x1', archivedId: 'x2', resolvedFields: { name: 'Acme Co' } },
+        rows: { accounts: mergeAccounts, tasks: [{ id: 't1' }], contacts: [{ id: 'c1', company: 'Acme Co' }] } },
     { what: "a contact merge that moves an activity of a deal: the deal's score made again (state §0.376)", method: 'POST', body: { entityType: 'contact', survivorId: 'x1', archivedId: 'x2' },
         rows: { contacts: mergeContacts, activities: [{ id: 'a1', orgId: 'org_a', type: 'Call', date: '2026-11-02', contactId: 'x2', opportunityId: 'opp_1', dealId: 'opp_1' }], opportunities: [{ id: 'opp_1', orgId: 'org_a', opportunityName: 'Acme', stage: 'Discovery', contactIds: [] }] } },
+    { what: "a contact merge's Undo: a task, a deal and a colleague put back, the kept contact's name with them (state §0.391)", method: 'POST', body: { reverse: true, mergeLogId: 'mrg_1' },
+        rows: { merge_log: [{ id: 'mrg_1', orgId: 'org_a', entityType: 'contact', status: 'merged', survivorId: 'x1', survivorName: 'Bo Lee', archivedId: 'x2', archivedName: 'Ann Lee', resolvedFields: { firstName: 'Bo', lastName: 'Lee' }, survivorSnapshot: mergeContacts[0], archivedSnapshot: mergeContacts[1], performedBy: 'Me', createdAt: new Date('2026-11-02T12:00:00Z'),
+                rewrites: [{ table: 'tasks', column: 'contacts', kind: 'pair', rows: [{ id: 't1', old: { contactId: 'x2', contacts: null }, new: { contactId: 'x1', contacts: null } }] }, { table: 'opportunities', column: 'contactIds', kind: 'pair', rows: [{ id: 'opp_1', old: { contactIds: ['x2'], contacts: 'Ann Lee' }, new: { contactIds: ['x1'], contacts: 'Bo Lee' } }] }, { table: 'contacts', column: 'managers', kind: 'jsonbObjArray', rows: [{ id: 'c1', old: [{ id: 'x2', name: 'Ann Lee' }], new: [{ id: 'x1', name: 'Bo Lee' }] }] }, { table: 'activities', column: 'contactId', kind: 'id', ids: ['a1'], oldValue: 'x2', newValue: 'x1' }] }],
+            contacts: [{ ...mergeContacts[0], firstName: 'Bo' }, { ...mergeContacts[1], mergeArchived: true, mergedIntoId: 'x1' }], opportunities: [{ id: 'opp_1', orgId: 'org_a', opportunityName: 'Acme', stage: 'Discovery', contactIds: ['x1'], contacts: 'Bo Lee' }] } },
     { what: 'an account merge that would leave the survivor two dispatch customers - refused in words', method: 'POST',
         body: { entityType: 'account', survivorId: 'x1', archivedId: 'x2', performedBy: 'Me' },
         rows: { accounts: mergeAccounts, dispatch_customers: [{ id: 'dc1', name: 'Acme', customerNumber: 'CUST-0001' }, { id: 'dc2', name: 'Acme Co', customerNumber: 'CUST-0002' }] } },

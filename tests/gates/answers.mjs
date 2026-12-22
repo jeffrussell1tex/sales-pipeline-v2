@@ -344,6 +344,9 @@ export const ANSWERS = {
             ["a pick from an owner the record no longer has, the record another's (§0.366)", "409 409 own disp tech ro unk out"],
             ["a pick taking the owner off the caller's record, from the owner it has (§0.366)", "200 200 200 disp tech ro unk out"],
             ["a rep naming a name two members hold on another rep's contact", "409 409 own disp tech ro unk out"],
+            // §0.391: their new name on their deals, whoever may save them.
+            ['a save that gives a contact another name (§0.391)', "200 200 200 disp tech ro unk out"],
+            ['an Overwrite that gives a contact another name (§0.391)', "200 200 200 disp tech ro unk out"],
             // §0.369: as the accounts import's.
             ["a check of a bulk create's owners naming a deactivated member (§0.369)", "400 400 400 disp tech ro unk out"],
             ["a check of a bulk create's owners naming another member by id (§0.369)", "200 200 200 disp tech ro unk out"],
@@ -701,7 +704,9 @@ export const ANSWERS = {
     'netlify/functions/merge.mjs': {
         plain: { GET: ". . mrg mrg mrg mrg mrg out", POST: ". . mrg mrg mrg mrg mrg out", PUT: "x x mrg mrg mrg mrg mrg out", PATCH: "x x mrg mrg mrg mrg mrg out", DELETE: "x x mrg mrg mrg mrg mrg out", HEAD: "x x mrg mrg mrg mrg mrg out" },
         aimed: [
+            ['an account merge: each link moved by the ids read (state §0.391)', '200 200 mrg mrg mrg mrg mrg out'],
             ["a contact merge that moves an activity of a deal: the deal's score made again (state §0.376)", '200 200 mrg mrg mrg mrg mrg out'],
+            ["a contact merge's Undo: a task, a deal and a colleague put back, the kept contact's name with them (state §0.391)", '200 200 mrg mrg mrg mrg mrg out'],
             ['an account merge that would leave the survivor two dispatch customers - refused in words', '409 409 mrg mrg mrg mrg mrg out'],   // §0.318
         ],
     },

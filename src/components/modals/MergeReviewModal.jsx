@@ -4,7 +4,7 @@ import { requestOrg, stillOrg } from '../../utils/storage';
 import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
-import { contactsByAccount, mergeMoves, mergeWarning, ownerCase, summaryNames } from '../../utils/mergeWindow.js';
+import { contactsByAccount, mergeMoves, mergeWarning, ownerCase, ownerResolved, summaryNames } from '../../utils/mergeWindow.js';
 import { rosterById } from '../../utils/recordOwner.js';
 import { accountOwnerLineOf } from '../../utils/accountOwner.js';
 import { unreadWords } from '../../utils/listLoads.js';
@@ -130,7 +130,7 @@ export default function MergeReviewModal() {
         if (key === 'accountOwner') {
             const o = ownerCase(survivor, archived, 'account', roster, { unread });
             if (o.kind === 'conflict') conflicts.push({ label, key, sv: o.sv, av: o.av, svShown: o.svShown, avShown: o.avShown });
-            else if (o.kind === 'fill') fills.push({ label, key, av: o.av });
+            else if (o.kind === 'fill') fills.push({ label, key, av: o.avShown });
             continue;
         }
         const sv = survivor[key], av = archived[key];
@@ -141,10 +141,11 @@ export default function MergeReviewModal() {
     const buildResolved = () => {
         const resolved = {};
         for (const f of conflicts) {
-            if ((choices[f.key] || 'survivor') === 'archived') resolved[f.key] = f.av;
+            if (f.key !== 'accountOwner' && (choices[f.key] || 'survivor') === 'archived') resolved[f.key] = f.av;
         }
-        for (const f of fills) resolved[f.key] = f.av; // fill gaps from the archived record
-        return resolved;
+        for (const f of fills) if (f.key !== 'accountOwner') resolved[f.key] = f.av; // fill gaps from the archived record
+        // The Owner's name and their id travel together, the picked record's (mergeWindow.js ownerResolved — §0.391).
+        return { ...resolved, ...ownerResolved(survivor, archived, 'account', choices.accountOwner || 'survivor') };
     };
 
     const onMerge = async () => {

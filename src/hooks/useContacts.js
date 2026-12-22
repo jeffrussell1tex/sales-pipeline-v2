@@ -195,6 +195,7 @@ export function useContacts(deps) {
                 if (!stillOrg(askedOrg)) return;
                 // A landed edit that cannot be read: the row as listed, what was sent over it — never the rail's whole copy (§0.381).
                 setContacts(prev => prev.map(c => c.id === editingContact.id ? (data.contact || { ...c, ...sentBody(payload) }) : c));
+                if (data.renamed || !data.contact) deps.reloadDeals?.();   // their new name is on their deals (state §0.391)
                 addAudit('update', 'contact', editingContact.id, fullName || editingContact.id, contactData.company || '');
                 setShowContactModal(false); setContactModalError(null);
             } catch (err) {

@@ -15,6 +15,7 @@ import { ownerColumnOf, mayMutate } from './_ownership.mjs';
 import { deletionAudit } from './_audit.mjs';
 import { openDealNamingContact, openDealNamingAnyContact, openDealRefusal } from './_openDeals.mjs';
 import { notMerged, mergedDeleteRefusal, mergedPutRefusal, survivorSeenBy, mergedAwayIds, mergedApart, mergeMarkBack } from './_mergedDelete.mjs';   // a merged-away contact is never deleted (state §0.282), nor saved over (§0.389)
+import { renameOnDeals, renameFromFile } from './_contactNames.mjs';   // a new name on the deals they are on (state §0.391)
 import { partialRows } from './_sanitize.mjs';
 import { fitColumn } from '../../src/utils/columnFit.js';
 import { checkLinks, checkBulkLinks, clearStrayLinks } from './_links.mjs';
@@ -234,6 +235,9 @@ export const handler = async (event) => {
                     canSeeAll: canSeeAll(userRole),
                     only: notMerged(contacts),   // one merged away since the read above (state §0.389)
                 });
+                // A name or title the file fills, on their deals too (state §0.391).
+                const refilled = new Set(data.filter(d => ['firstName', 'lastName', 'title'].some(k => k in d)).map(d => d.id));
+                await renameFromFile(orgId, stored.filter(r => refilled.has(r.id)));
                 return { statusCode: 200, headers, body: JSON.stringify({ ...(await mergedApart('contact', result, merged, orgId, may)), ambiguousOwners: keyed.ambiguousOwners, unmatchedOwners: keyed.unmatchedOwners }) };
             }
             if (!data.id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id is required' }) };
@@ -281,7 +285,9 @@ export const handler = async (event) => {
                 .where(and(eq(contacts.id, data.id), eq(contacts.orgId, orgId), mine, notMerged(contacts)))
                 .returning();
             if (!upserted) return (await mergedAway()) || await missedWrite({ table: contacts, id: data.id, orgId, headers, gone: { statusCode: 404, headers, body: JSON.stringify({ error: 'Contact not found' }) } });
-            return { statusCode: 200, headers, body: JSON.stringify({ contact: upserted }) };
+            // Their new name or title on every deal they are on (state §0.391), as an account's rename: the screen reads its deals again.
+            const renamed = await renameOnDeals(orgId, [{ before: target, after: upserted }]);
+            return { statusCode: 200, headers, body: JSON.stringify({ contact: upserted, renamed }) };
         }
         if (event.httpMethod === 'DELETE') {
             if (event.queryStringParameters?.clear === 'true') {

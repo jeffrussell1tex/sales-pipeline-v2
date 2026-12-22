@@ -5,7 +5,7 @@ import { T } from '../../tokens.js';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { unarchived } from '../../utils/pickLink.js';
 import { logContactIds } from '../../utils/accountRecords.js';
-import { companyCase, companyResolved, companyOption, ownerCase } from '../../utils/mergeWindow.js';
+import { companyCase, companyResolved, companyOption, ownerCase, ownerResolved } from '../../utils/mergeWindow.js';
 import { rosterById } from '../../utils/recordOwner.js';
 import { unreadWords } from '../../utils/listLoads.js';
 
@@ -135,7 +135,7 @@ export default function ContactMergeReviewModal() {
         if (key === 'assignedRep') {
             const o = ownerCase(survivor, archived, 'contact', roster, { unread });
             if (o.kind === 'conflict') conflicts.push({ label, key, sv: o.sv, av: o.av, svShown: o.svShown, avShown: o.avShown });
-            else if (o.kind === 'fill') fills.push({ label, key, av: o.av });
+            else if (o.kind === 'fill') fills.push({ label, key, av: o.avShown });
             continue;
         }
         const sv = survivor[key], av = archived[key];
@@ -144,14 +144,16 @@ export default function ContactMergeReviewModal() {
     }
 
     const buildResolved = () => {
+        const PAIRS = ['company', 'assignedRep'];
         const resolved = {};
         for (const f of conflicts) {
-            if (f.key !== 'company' && (choices[f.key] || 'survivor') === 'archived') resolved[f.key] = f.av;
+            if (!PAIRS.includes(f.key) && (choices[f.key] || 'survivor') === 'archived') resolved[f.key] = f.av;
         }
-        for (const f of fills) if (f.key !== 'company') resolved[f.key] = f.av; // fill gaps from the archived record
+        for (const f of fills) if (!PAIRS.includes(f.key)) resolved[f.key] = f.av; // fill gaps from the archived record
         // The Company and its account id travel together, the picked record's pair (mergeWindow.js companyResolved; the
-        // server's contract is mergeLinks.js contactPairOf — a pair neither contact holds is refused).
-        return { ...resolved, ...companyResolved(survivor, archived, choices.company || 'survivor') };
+        // server's contract is mergeLinks.js contactPairOf — a pair neither contact holds is refused); the rep's name and
+        // their id too (ownerResolved, ownerPairOf — §0.391).
+        return { ...resolved, ...companyResolved(survivor, archived, choices.company || 'survivor'), ...ownerResolved(survivor, archived, 'contact', choices.assignedRep || 'survivor') };
     };
 
     const onMerge = async () => {

@@ -11,7 +11,7 @@ import { unarchived, isMergeArchived, survivorOf, HIDDEN_ACCOUNT } from './pickL
 import { linkedAccount } from './railLinks.js';
 import { accountNote } from './importLinks.js';
 import { mergePlacement, namesApart } from './accountParent.js';
-import { OWNER_NAME_KEYS, ownerIdOf, ownerLineWords } from './recordOwner.js';
+import { OWNER_NAME_KEYS, memberLabels, ownerIdOf, ownerLineWords } from './recordOwner.js';
 
 const idOf = (v) => (v == null || v === '' ? null : String(v));
 const has = (v) => String(v ?? '').trim() !== '';
@@ -125,18 +125,35 @@ export function companyOption(contact, accounts) {
 // A merge's Owner (an account's) or Assigned rep (a contact's) is a member by id: two records one member owns are no
 // conflict, whatever names they carry (a renamed member's two spellings asked which to keep, and either kept the same
 // owner); a survivor a member owns by id is never filled from the record merged away. Each side is drawn as its owner
-// by id (Q4's words; the team's load words while it was not read — `unread`), never the stored text. What is sent is
-// unchanged — the stored name, which merge.mjs pairs with that record's owner id (mergedOwnerId; its pick by name is
-// "Left by §0.368": two members of one stored name are not asked, the survivor's kept, as before). { kind: 'conflict' | 'fill' | null, sv, av, svShown, avShown }.
+// by id (Q4's words; the team's load words while it was not read — `unread`), never the stored text. Since
+// §0.391 two members are always asked, two of one name told apart (memberLabels); a name with no member beside a member of
+// that name is asked too; and what is sent is the picked record's pair (ownerResolved). { kind: 'conflict' | 'fill' | null, sv, av, svShown, avShown }.
 export function ownerCase(surv, arch, entity, byId, { unread = '' } = {}) {
     const key = OWNER_NAME_KEYS[entity];
     if (!key) throw new Error(`ownerCase: no owner on '${entity}'`);
     const s = ownerIdOf(surv), a = ownerIdOf(arch);
     const sv = surv?.[key], av = arch?.[key];
     const shownOf = (r) => ownerLineWords(r, byId, entity, unread) || 'Unassigned';
-    const out = (kind) => ({ kind, sv, av, svShown: shownOf(surv), avShown: shownOf(arch) });
-    if (s && a && s === a) return out(null);
-    if (has(sv) && has(av) && norm(sv) !== norm(av)) return out('conflict');
-    if (s && a && !has(sv) && has(av)) return out('conflict');   // a survivor owned by id with no name stored: asked
-    return out(!has(sv) && !s && has(av) ? 'fill' : null);
+    const out = (kind) => {
+        const o = { kind, sv, av, svShown: shownOf(surv), avShown: shownOf(arch) };
+        if (s && a && s !== a && o.svShown === o.avShown) {   // two members of one name: which of them
+            const labels = memberLabels(byId);
+            const [sl, al] = [labels.get(s) ?? o.svShown, labels.get(a) ?? o.avShown];
+            // Alike still — both members removed since, or a team not read — each by the name its record stores, and its place.
+            const place = (v, l, n) => `${unread ? (has(v) ? v : 'A member') : l} (${n} of 2)`;
+            return sl !== al ? { ...o, svShown: sl, avShown: al } : { ...o, svShown: place(sv, sl, s < a ? 1 : 2), avShown: place(av, al, s < a ? 2 : 1) };
+        }
+        return o;
+    };
+    if (s && a) return out(s === a ? null : 'conflict');
+    if (has(sv) && (a || (has(av) && norm(sv) !== norm(av)))) return out('conflict');   // a: the survivor's name is no member's, the other's owner is one
+    return out(!has(sv) && !s && (a || has(av)) ? 'fill' : null);
+}
+
+// What the window sends of the owner in resolvedFields: nothing where the survivor's stands, else the record merged away's
+// pair — its member's id beside the name it stores (merge.mjs, mergeLinks.js ownerPairOf). pick: 'survivor' | 'archived'.
+export function ownerResolved(surv, arch, entity, pick) {
+    const { kind } = ownerCase(surv, arch, entity, new Map());
+    if (kind !== 'fill' && !(kind === 'conflict' && pick === 'archived')) return {};
+    return { [OWNER_NAME_KEYS[entity]]: arch?.[OWNER_NAME_KEYS[entity]] ?? null, ownerId: ownerIdOf(arch) };
 }

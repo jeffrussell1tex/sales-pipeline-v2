@@ -2,8 +2,9 @@
 // §18b108). Pure: merge.mjs reads the rows and hands them here; tests/merge-links.test.mjs runs every branch.
 // Jeff, 30 Oct: Q15 "Still on survivor", Q16 "Skip if shared", Q17 "Show it to pick", Q12 (29 Oct) "Fold it in".
 import { contactChip, contactLabel } from './taskLinks.js';
+import { OWNER_NAME_KEYS } from './recordOwner.js';
 import { applyPeopleOp } from './dealPeople.js';
-import { personLabel } from './dealEngagement.js';
+import { dealCommittee, personLabel } from './dealEngagement.js';
 
 export const PAIR_NOT_OURS = 'The Company must be one of the two contacts being merged.';
 export const companyGone = (company) => `${company ? `“${company}”` : 'That account'} no longer exists — keep the survivor's Company, or link the contact to an account first.`;
@@ -84,10 +85,32 @@ export function taskMerged(row, gone, kept) {
 // contacts as before the merge, each under the name the text knows them by — read as one person from the start, the
 // duplicate's entry was held against the survivor's name, and with another contact of the duplicate's name in the org it
 // stayed on the deal as somebody else (the review).
+const labelOf = (c) => contactLabel(c) && personLabel({ name: contactLabel(c), title: c.title });
 export function dealMerged(deal, gone, directory, kept) {
-    const label = contactLabel(kept) && personLabel({ name: contactLabel(kept), title: kept.title });
-    const now = applyPeopleOp(deal, { op: 'named', contactId: kept.id, gone, label }, directory);
+    const now = applyPeopleOp(deal, { op: 'named', contactId: kept.id, gone, label: labelOf(kept) }, directory);
     return now && change({ contactIds: deal.contactIds ?? null, contacts: deal.contacts ?? null }, now);
+}
+
+// A deal's people once that merge is undone (state §0.391): what to write over them as they stand, or null when they are
+// not the merge's any more — someone was put on the deal or taken off it since — and it is kept. The ids say whether they
+// are: a name in the text changes with a contact's own (_contactNames.mjs), and read by its text a deal stayed on the
+// survivor once anyone on it was renamed. Text and ids as the merge wrote them go back as they were; else the ids do, and
+// each entry is the person's as it stands. deal: { contactIds, contacts } now. logged: { old, new } — a merge before §0.390 logged the ids alone,
+// and left the text as it was: it stays, unless it was written since. gone: the record merged away. kept: the survivor as
+// the Undo leaves it. directory: the org's contacts before the Undo.
+export function dealParted(deal, logged, gone, kept, directory) {
+    const ids = logged.old.contactIds;
+    if (JSON.stringify(deal.contactIds ?? null) !== JSON.stringify(logged.new.contactIds ?? null)) return null;
+    if ('contacts' in logged.new) {
+        if ((deal.contacts ?? null) === (logged.new.contacts ?? null)) return logged.old;
+    } else {
+        const after = directory.map((c) => (c.id === gone.id ? { ...gone, mergeArchived: false, mergedIntoId: null } : c));
+        const reads = dealCommittee({ contactIds: ids, contacts: deal.contacts }, after, []);
+        if (!deal.contacts || reads.every((p) => (p.id === gone.id ? p.raws.length : p.id !== kept.id || p.rawIds.length))) return { contactIds: ids, contacts: deal.contacts ?? null };
+    }
+    const back = [gone, kept].filter((c) => (ids || []).includes(c.id)).map((c) => ({ id: c.id, label: labelOf(c) }));
+    const now = applyPeopleOp(deal, { op: 'apart', contactId: kept.id, ids, back }, directory);
+    return now && { contactIds: ids, contacts: now.contacts };
 }
 
 // The rows of a 'pair' rewrite, those with the same old and new together: [{ ids, old, new }] — one statement each.
@@ -118,10 +141,34 @@ export function recordsTouched(rewrites, keyOf) {
     return out;
 }
 
+// A merge's owner, one pair (state §0.193, §0.391): the member's id and the name stored beside it, one of the two records'
+// — never a name with an owner it never had. sent: what the window sent (resolvedFields) — `ownerId` beside the name, the
+// picked record's; or the name alone (an older window), which the survivor's stored name answers first. Answers null
+// (neither sent: the survivor's stands), { error }, or { set } — both columns, as the record that held them stores them.
+// Decided by the name alone, two members of one name were one: the survivor's owner stayed whichever was picked.
+export const OWNER_NOT_OURS = 'The owner must be one of the two records being merged.';
+export function ownerPairOf(sent, surv, arch, entity) {
+    const key = OWNER_NAME_KEYS[entity], r = sent || {};
+    const hasId = Object.hasOwn(r, 'ownerId'), hasName = Object.hasOwn(r, key);
+    if (!hasId && !hasName) return null;
+    const theirs = (x) => ({ set: { [key]: x[key] ?? null, ownerId: x.ownerId ?? null } });
+    if (hasId) {
+        const id = r.ownerId ?? null, s = surv.ownerId ?? null, a = arch.ownerId ?? null;
+        if (id !== s && id !== a) return { error: OWNER_NOT_OURS };
+        if (s !== a) return theirs(id === s ? surv : arch);
+        if (!hasName) return theirs(surv);   // one owner: the survivor's pair stands
+    }
+    const name = String(r[key] ?? '');
+    if (!hasId && !name.trim()) return { set: { [key]: r[key] ?? null, ownerId: null } };   // no owner kept
+    if (name === String(surv[key] ?? '')) return theirs(surv);   // the survivor's (or both records')
+    if (name === String(arch[key] ?? '')) return theirs(arch);
+    return { error: OWNER_NOT_OURS };
+}
+
 // A contact merge's Company and account id, one pair (Q17: "Show it to pick" — the Company text and the account id
 // travel together): which record's pair the survivor keeps. resolvedFields: what the window sent — `accountId` (the
 // picked record's link) and/or `company` (an older window's text alone). Answers null (neither sent: the survivor's pair
-// stands), { error } (a link or a text neither contact holds — never paired with a link it never had, as mergedOwnerId
+// stands), { error } (a link or a text neither contact holds — never paired with a link it never had, as ownerPairOf
 // refuses an owner), { from: 'survivor' } (its own pair stands), or { from: 'archived', accountId, company } (the record
 // merged away's pair — merge.mjs checks its link in this org first, a merged-away account followed).
 export function contactPairOf(resolvedFields, surv, arch) {

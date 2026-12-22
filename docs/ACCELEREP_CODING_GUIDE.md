@@ -1,6 +1,6 @@
 # Accelerep — Claude Coding Guide
 
-**Updated:** December 21, 2026 · rules current through **§18b204** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
+**Updated:** December 21, 2026 · rules current through **§18b205** (it read §18b153 from 2 Dec; the line read §18b38 while §18b39 and §18b40 stood in the body, §18b62 through §18b63 and §18b64, and §18b133 through §18b147 — set right with §18b148, 1 Dec; the header has lagged four times; the body is the record).
 A missing date line here is why a reader once judged this file stale from its
 header while the body was current — check the highest §18b number, not the date.
 
@@ -4940,6 +4940,19 @@ THE GUARD: tests/gate-matrix.test.mjs.
 6. **A dedupe is the one read whose failure is an answer, by Jeff's choice** (§0.293, 23 Nov: "Send alert again"): an alert or a reminder not known to have gone goes again, the org's rules with it (pipeline-alerts.mjs `wasRecentlyAlerted`, task-reminders.mjs `wasReminderSent`; held by tests/own-key.test.mjs) — never skipped on a failed read, and no other read takes this shape without his word.
 
 THE GUARD: tests/failed-reads.test.mjs (every function as every role, the caller's read rejected; each other read rejected alone); tests/integration/failed-reads.itest.mjs.
+
+## 18b205. A Merge Keeps An Owner By Id, Writes Only The Rows It Logged; A Contact's Name Is Carried To Their Deals (hard rule)
+
+**Origin (§0.391, 21 Dec 2026 — the batch plan's step 47 part 2).** A merge read its owner off a name, moved rows it never logged, and a renamed contact kept the old name on every deal.
+
+1. **The kept record's owner is one of the two records' pair** — the name it stores and its owner id, together (`ownerPairOf`) — chosen by the id sent, never by the name where an id was sent. An id neither record holds is refused. The log's `resolvedFields` holds both, and the Undo puts both back or keeps both.
+2. **A question whose two answers read alike is no question**: two members of one name are told apart (`memberLabels`; else "(1 of 2)").
+3. **An account merge's updates name the ids it logged** and the account they were read on; its batch asks last that nothing of the org is left on the record merged away (1 / 0 → the 409). A new table holding an account id joins the moves, that question and the tests.
+4. **A write of a contact's name or title ends in `renameOnDeals`** — the before and after rows, after the save landed; a failure there never fails the save. A new endpoint that writes a contact's name calls it.
+5. **Text the app rewrites is never proof that a person changed something**: a deal's `contacts` text follows its contacts' names, so an Undo — or any "is it still as I left it" — compares the ids, and builds the text again (`dealParted`). The first build compared both, and one retitled colleague kept a deal on the wrong contact.
+6. **A write over what was read says which rows it missed**, and those are read again: a miss left alone kept the old name for good, since the next save finds nothing changed.
+
+THE GUARD: tests/merge-owner.test.mjs MO1-MO14; tests/contact-merge.test.mjs CM11, CM15-CM17; tests/integration/merge-undo.itest.mjs I33-I37 (real rows, two orgs, the races).
 
 ## 18b204. A Contact Merge Moves Every Column That Names The Contact, Together, Over What It Read (hard rule)
 
